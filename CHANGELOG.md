@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests: the ratchet tool's own tests hold at any committed crate version
+
+Three tests of `tools/ratchet/src/tree.rs` named `0.9.0-beta.8` as "a version other than the committed one", the committed one being the root entry of `tools/ratchet/library.Cargo.lock`, which stands at `0.9.0-beta.7` (the commits of `0.9.0-beta.8` to `0.9.0-beta.12` left it there, so no `lint` job went red on them). With that root entry at `0.9.0-beta.8` the three fail (27 passed, 3 failed), and the required `lint` job, which runs them, goes red. The prerelease is now derived from the committed version (`another_prerelease`: its core with `-beta.8`, or `-beta.9` where the crate is at that one), pinned by `another_prerelease_is_never_the_version_it_is_given`; the tool's tests read 31 passed at `0.9.0-beta.7`, `0.9.0-beta.8`, `0.9.0-beta.9` and `0.9.0` on scratch copies.
+Migration: none: a test-only change of the tool.
+
 ## [0.9.0-beta.12] - 2026-11-29
 
 The 0.9.0 line's twelfth prerelease (RELEASING.md point 14), cut from `beta` at `18f58f99` after the stable line's 0.8.16 was synced in. 1 entry since beta.11.
