@@ -41,6 +41,7 @@ use super::beef_stream::{
 };
 use super::beef_tx::{BeefTx, ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::merkle_path::MerklePath;
+use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
 use super::transaction::Transaction;
 
 mod link;
@@ -161,6 +162,15 @@ impl Beef {
 
     /// Finds a MerklePath that contains the given txid.
     pub fn find_bump(&self, txid: &str) -> Option<&MerklePath> {
+        // CVE-2017-12842: an entry the ambiguous-length rule sets aside answers
+        // as one with no proof, so a caller reading this word to decide
+        // "proven" is right with no change of its own.
+        if self
+            .find_txid(txid)
+            .is_some_and(BeefTx::is_ambiguous_merkle_leaf_entry)
+        {
+            return None;
+        }
         self.bumps.iter().find(|b| b.contains(txid))
     }
 
@@ -207,7 +217,7 @@ impl Beef {
     fn update_bump_indices(&mut self, bump_index: usize) {
         let bump = &self.bumps[bump_index];
         for tx in &mut self.txs {
-            if tx.bump_index().is_none() {
+            if tx.bump_index_as_written().is_none() {
                 let txid = tx.txid();
                 // Only assign if the leaf has txid=true (a proper proven tx,
                 // not just a sibling hash used for proof computation)
@@ -323,7 +333,7 @@ impl Beef {
     /// from siblings. This matches that strict semantics. The TS SDK still
     /// has the permissive variant; fixing it there is a separate effort.
     fn try_to_validate_bump_index(&mut self, tx_idx: usize) {
-        if self.txs[tx_idx].bump_index().is_some() {
+        if self.txs[tx_idx].bump_index_as_written().is_some() {
             return;
         }
 
@@ -432,7 +442,7 @@ impl Beef {
 
             if let Some(tx) = self.find_txid(&txid) {
                 // Proven tx is self-sufficient — don't need its ancestors
-                if tx.bump_index().is_some() {
+                if tx.bump_index_as_written().is_some() {
                     continue;
                 }
                 // Unproven — need its input txids too
@@ -454,8 +464,11 @@ impl Beef {
         self.rebuild_index();
 
         // Clean up unused BUMPs and remap indices
-        let used_bump_indices: HashSet<usize> =
-            self.txs.iter().filter_map(|tx| tx.bump_index()).collect();
+        let used_bump_indices: HashSet<usize> = self
+            .txs
+            .iter()
+            .filter_map(|tx| tx.bump_index_as_written())
+            .collect();
 
         if used_bump_indices.len() < self.bumps.len() {
             let mut new_bumps = Vec::new();
@@ -472,7 +485,7 @@ impl Beef {
             self.bumps = new_bumps;
 
             for tx in &mut self.txs {
-                if let Some(old_idx) = tx.bump_index() {
+                if let Some(old_idx) = tx.bump_index_as_written() {
                     if let Some(&new_idx) = index_map.get(&old_idx) {
                         tx.set_bump_index(Some(new_idx));
                     }
@@ -606,23 +619,29 @@ impl Beef {
         }
 
         for tx in &self.txs {
-            if let Some(bump_idx) = tx.bump_index() {
-                // CVE-2017-12842 (the fourth way): a 64-byte proven entry's
-                // proof is not used (`proof_vouches`); the entry is judged as
-                // unproven, so its BUMP is not consulted here and it is not
-                // marked valid — the dependency-order check below requires its
+            if let Some(bump_idx) = tx.bump_index_as_written() {
+                // CVE-2017-12842: the claim's consistency is judged through the
+                // one shared order (`classify_proof_claim`): the as-written
+                // index, WHATEVER the entry's length, so a 64-byte entry's
+                // false claim is refused here as any entry's is, BEFORE the
+                // ambiguous-length rule sets a consistent 64-byte entry aside.
+                // A set-aside entry is judged as unproven — not marked valid
+                // here — so the dependency-order check below requires its
                 // inputs, like any unproven transaction's.
-                if !tx.proof_vouches() {
-                    continue;
-                }
-                if bump_idx >= self.bumps.len() {
-                    return Err(Kind::BumpIndexNamesNoBump);
-                }
                 let txid = tx.txid();
-                if !carried.contains(&(bump_idx, txid.as_str())) {
-                    return Err(Kind::TxidNotInBump);
+                match classify_proof_claim(
+                    Some(bump_idx),
+                    self.bumps.len(),
+                    tx.serialized_len().unwrap_or(0),
+                    |index| carried.contains(&(index, txid.as_str())),
+                ) {
+                    ProofClaim::IndexOutOfRange => return Err(Kind::BumpIndexNamesNoBump),
+                    ProofClaim::NotCarried => return Err(Kind::TxidNotInBump),
+                    ProofClaim::Unclaimed | ProofClaim::SetAside => {}
+                    ProofClaim::Proven => {
+                        valid_txids.insert(txid);
+                    }
                 }
-                valid_txids.insert(txid);
             }
         }
 
@@ -1007,7 +1026,7 @@ impl Beef {
     /// A BUMP of this BEEF proves `tx`: its BUMP index names a BUMP whose
     /// level 0 carries the txid (the reference's `#hasMatchingBump`).
     fn proves(&self, tx: &BeefTx) -> bool {
-        tx.bump_index()
+        tx.bump_index_as_written()
             .and_then(|i| self.bumps.get(i))
             .is_some_and(|bump| bump.contains(&tx.txid()))
     }
@@ -1053,7 +1072,7 @@ impl Beef {
                 if let Some(index) = self.bumps.iter().position(|b| b.contains(&txid)) {
                     keep(index, &mut beef);
                 }
-            } else if let Some(index) = tx.bump_index() {
+            } else if let Some(index) = tx.bump_index_as_written() {
                 if index >= self.bumps.len() {
                     return Err(crate::Error::BeefError(format!(
                         "{txid} names BUMP {index} of {}",
@@ -1117,7 +1136,7 @@ impl Beef {
         for (i, tx) in self.txs.iter().enumerate() {
             log.push_str(&format!("  TX {}\n", i));
             log.push_str(&format!("    txid: {}\n", tx.txid()));
-            if let Some(bump_idx) = tx.bump_index() {
+            if let Some(bump_idx) = tx.bump_index_as_written() {
                 log.push_str(&format!("    bumpIndex: {}\n", bump_idx));
             }
             if tx.is_txid_only() {

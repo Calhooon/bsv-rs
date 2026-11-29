@@ -108,8 +108,27 @@ impl BeefTx {
         }
     }
 
-    /// Returns the bump index if this transaction has a proof.
+    /// The bump index this entry's proof is read through — `None` for an
+    /// entry the ambiguous-length rule sets aside (CVE-2017-12842), which is
+    /// judged as an unproven transaction, so a caller that reads this word to
+    /// decide "proven" is right with no change of its own. The index exactly
+    /// as the entry's bytes carry it is
+    /// [`bump_index_as_written`](Self::bump_index_as_written); that one every
+    /// writer writes, so a round trip of a bundle's bytes is identical.
     pub fn bump_index(&self) -> Option<usize> {
+        if self.proof_vouches() {
+            self.bump_index
+        } else {
+            None
+        }
+    }
+
+    /// The bump index exactly as the entry's bytes carry it, whatever its
+    /// length. The writers write this (a round trip of a bundle's bytes is
+    /// identical); the proof doors read it to judge the claim's consistency
+    /// before the ambiguous-length rule sets a 64-byte entry aside. Unlike
+    /// [`bump_index`](Self::bump_index) it does not answer through the rule.
+    pub fn bump_index_as_written(&self) -> Option<usize> {
         self.bump_index
     }
 
@@ -119,28 +138,37 @@ impl BeefTx {
         self.update_input_txids();
     }
 
-    /// Returns true if this transaction has a proof (bump).
+    /// Returns true if this entry's proof vouches for it — the same as
+    /// [`proof_vouches`](Self::proof_vouches): `false` for an entry the
+    /// ambiguous-length rule sets aside (CVE-2017-12842) and for one with no
+    /// proof claim. The index as written is still
+    /// [`bump_index_as_written`](Self::bump_index_as_written).
     pub fn has_proof(&self) -> bool {
-        self.bump_index.is_some()
+        self.proof_vouches()
     }
 
-    /// Whether this entry's merkle-path proof vouches for its inputs.
+    /// Whether this entry's merkle-path proof vouches for it: the one public
+    /// predicate the proof doors use to decide "proven", and the one a caller
+    /// asks for the same.
     ///
-    /// A proof does, UNLESS the transaction serializes to the length that
-    /// collides with a merkle inner node (CVE-2017-12842): such a path cannot
-    /// be told from a path over a shallower tree, so it is not used as proof.
-    /// An entry of that shape is judged as an unproven transaction — its
-    /// inputs are required to be present, like any unproven transaction's —
-    /// through the shared rule
-    /// [`proof_ambiguity::is_ambiguous_merkle_leaf`](super::proof_ambiguity::is_ambiguous_merkle_leaf).
-    pub(crate) fn proof_vouches(&self) -> bool {
-        self.has_proof() && !self.is_ambiguous_merkle_leaf_entry()
+    /// True only when the entry carries a bump index AND is not of the length
+    /// that collides with a merkle inner node (CVE-2017-12842). A bundle whose
+    /// claim does not carry the entry at its lowest level is refused by every
+    /// verifying door ([`Beef::verify_valid`](super::beef::Beef::verify_valid),
+    /// the streaming reader, [`Transaction::verify`](super::Transaction::verify)),
+    /// so a vouching entry in a bundle those doors accept is proven at its
+    /// lowest level. An entry of the colliding length is judged as an unproven
+    /// transaction — its inputs are required to be present, like any unproven
+    /// transaction's — through the shared rule
+    /// `proof_ambiguity::is_ambiguous_merkle_leaf`.
+    pub fn proof_vouches(&self) -> bool {
+        self.bump_index.is_some() && !self.is_ambiguous_merkle_leaf_entry()
     }
 
     /// The serialized length of this entry's transaction (its raw bytes when
     /// present, else its parse), or `None` for a txid-only entry that holds no
     /// bytes to measure.
-    fn serialized_len(&self) -> Option<usize> {
+    pub(crate) fn serialized_len(&self) -> Option<usize> {
         self.raw_tx
             .as_deref()
             .map(<[u8]>::len)
@@ -149,7 +177,7 @@ impl BeefTx {
 
     /// True when this entry's transaction serializes to the merkle-inner-node
     /// length (CVE-2017-12842), so its proof is not used.
-    fn is_ambiguous_merkle_leaf_entry(&self) -> bool {
+    pub(crate) fn is_ambiguous_merkle_leaf_entry(&self) -> bool {
         self.serialized_len()
             .is_some_and(super::proof_ambiguity::is_ambiguous_merkle_leaf)
     }
