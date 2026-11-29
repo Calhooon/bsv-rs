@@ -118,7 +118,19 @@ on a transaction-budget refusal verdict it returns `Some(total)`.
 The toolbox can delete its input-work sum and pass that limit directly.
 
 The streaming BEEF reader verifies element by element, checks proof roots
-through supplied headers and executes unproven inputs. It holds an ancestry
+through supplied headers and executes unproven inputs. A transaction of the
+64-byte length whose txid collides with a merkle inner node (CVE-2017-12842) is
+never taken as proven by its path: a claimed proof that does not carry the txid
+at its lowest level is refused whatever the length, and a carrying 64-byte
+proof is set aside — the transaction is judged as unproven. Ask
+`BeefTx::proof_vouches` (not the raw proof words) to decide "proven": for a
+set-aside entry `has_proof`, `bump_index`, `Beef::find_bump`, the decoder
+element all answer as for an entry with no proof, while
+`bump_index_as_written` keeps the index the writers write. The link door —
+`Transaction::from_beef`, `from_atomic_beef` and their siblings — reads the same
+rule: it attaches no path to a 64-byte entry and links its inputs as an unproven
+entry's, so a linked transaction's `merkle_path` is set only where the proof
+vouches. It holds an ancestry
 index and needed outputs, so streaming does not mean constant memory.
 `StreamVerifier::set_work_limit` / `with_work_budget` and their async equivalents
 apply the local work bound per input. Reapply it after resuming a cursor.

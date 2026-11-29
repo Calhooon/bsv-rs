@@ -233,7 +233,7 @@ pub(super) fn content_refused(tx: &BeefTx) -> Option<Kind> {
             script: 0..0,
         })
         .collect();
-    let bump_index = tx.bump_index().map(|i| i as u64);
+    let bump_index = tx.bump_index_as_written().map(|i| i as u64);
     check_transaction(0, &inputs, &outputs, bump_index)
         .err()
         .map(|r| r.kind())

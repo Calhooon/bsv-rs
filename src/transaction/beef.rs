@@ -37,6 +37,7 @@ use crate::Result;
 
 use super::beef_stream::{atomic_unreached, display_hex, Kind};
 use super::beef_tx::{BeefTx, BEEF_V2};
+use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
 
 // The Atomic BEEF writer (#798's closure; the transaction door's subject-last form, 0.8.8's fold).
 #[path = "beef_atomic.rs"]
@@ -176,6 +177,15 @@ impl Beef {
     /// from its index (`Beef.ts:570-585` at `ts-stack@edf6e03`, a `Map.set`
     /// over the BUMPs in order). Until #732 the earliest.
     pub fn find_bump(&self, txid: &str) -> Option<&MerklePath> {
+        // CVE-2017-12842: an entry the ambiguous-length rule sets aside answers
+        // as one with no proof, so a caller reading this word to decide
+        // "proven" is right with no change of its own.
+        if self
+            .find_txid(txid)
+            .is_some_and(BeefTx::is_ambiguous_merkle_leaf_entry)
+        {
+            return None;
+        }
         self.bumps.iter().rev().find(|b| b.contains(txid))
     }
 
@@ -262,7 +272,11 @@ impl Beef {
     /// `try_to_validate_bump_index` for the strict match this was until #765.
     fn update_bump_indices(&mut self, bump_index: usize) {
         let bump = &mut self.bumps[bump_index];
-        for tx in self.txs.iter_mut().filter(|tx| tx.bump_index().is_none()) {
+        for tx in self
+            .txs
+            .iter_mut()
+            .filter(|tx| tx.bump_index_as_written().is_none())
+        {
             if bump.contains_and_mark(&tx.txid()) {
                 tx.set_bump_index(Some(bump_index));
             }
@@ -335,7 +349,7 @@ impl Beef {
     /// rule's one recorded effect a refusal of a BEEF the reference links
     /// (`tests/beef_sibling_leaf_765.rs`).
     fn try_to_validate_bump_index(&mut self, tx_idx: usize) {
-        if self.txs[tx_idx].bump_index().is_some() {
+        if self.txs[tx_idx].bump_index_as_written().is_some() {
             return;
         }
         let txid = self.txs[tx_idx].txid();
@@ -405,7 +419,7 @@ impl Beef {
 
             if let Some(tx) = self.find_txid(&txid) {
                 // Proven tx is self-sufficient — don't need its ancestors
-                if tx.bump_index().is_some() {
+                if tx.bump_index_as_written().is_some() {
                     continue;
                 }
                 // Unproven — need its input txids too
@@ -427,8 +441,11 @@ impl Beef {
         self.rebuild_index();
 
         // Clean up unused BUMPs and remap indices
-        let used_bump_indices: HashSet<usize> =
-            self.txs.iter().filter_map(|tx| tx.bump_index()).collect();
+        let used_bump_indices: HashSet<usize> = self
+            .txs
+            .iter()
+            .filter_map(|tx| tx.bump_index_as_written())
+            .collect();
 
         if used_bump_indices.len() < self.bumps.len() {
             let mut new_bumps = Vec::new();
@@ -445,7 +462,7 @@ impl Beef {
             self.bumps = new_bumps;
 
             for tx in &mut self.txs {
-                if let Some(old_idx) = tx.bump_index() {
+                if let Some(old_idx) = tx.bump_index_as_written() {
                     if let Some(&new_idx) = index_map.get(&old_idx) {
                         tx.set_bump_index(Some(new_idx));
                     }
@@ -606,15 +623,25 @@ impl Beef {
             }
             // A raw entry's txid is a hash of its bytes: computed once.
             let txid = tx.txid();
-            let refused = match (tx.is_txid_only(), tx.bump_index()) {
-                (true, _) if !proven.contains(txid.as_str()) => Some(Kind::StubNotProven),
-                (false, Some(index)) if index >= self.bumps.len() => {
-                    Some(Kind::BumpIndexNamesNoBump)
+            let refused = if tx.is_txid_only() {
+                (!proven.contains(txid.as_str())).then_some(Kind::StubNotProven)
+            } else {
+                // The claim's consistency is judged through the one shared
+                // order (CVE-2017-12842): the as-written index, whatever the
+                // entry's length, so a 64-byte entry's false claim is refused
+                // here as any entry's is (the ambiguous-length set-aside is the
+                // sort's, below, and refuses nothing). A consistent claim —
+                // proven, set aside, or none — is not refused at this pass.
+                match classify_proof_claim(
+                    tx.bump_index_as_written(),
+                    self.bumps.len(),
+                    tx.serialized_len().unwrap_or(0),
+                    |index| carried.contains(&(index, txid.as_str())),
+                ) {
+                    ProofClaim::IndexOutOfRange => Some(Kind::BumpIndexNamesNoBump),
+                    ProofClaim::NotCarried => Some(Kind::TxidNotInBump),
+                    ProofClaim::Unclaimed | ProofClaim::Proven | ProofClaim::SetAside => None,
                 }
-                (false, Some(index)) if !carried.contains(&(index, txid.as_str())) => {
-                    Some(Kind::TxidNotInBump)
-                }
-                _ => None,
             };
             if let Some(kind) = refused {
                 return Err(kind);
@@ -767,7 +794,7 @@ impl Beef {
         }
         for (i, tx) in self.txs.iter().enumerate() {
             log.push_str(&format!("  TX {}\n    txid: {}\n", i, tx.txid()));
-            if let Some(bump_idx) = tx.bump_index() {
+            if let Some(bump_idx) = tx.bump_index_as_written() {
                 log.push_str(&format!("    bumpIndex: {}\n", bump_idx));
             }
             if tx.is_txid_only() {

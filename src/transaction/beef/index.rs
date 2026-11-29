@@ -312,7 +312,7 @@ impl Beef {
         let before = tx.to_binary();
         let value = edit(&mut tx);
         let entry = &self.txs[idx];
-        let bump = entry.bump_index();
+        let bump = entry.bump_index_as_written();
         let is_valid = entry.is_valid;
         if tx.to_binary() == before {
             // The same transaction bytes: the entry keeps its txid and the
