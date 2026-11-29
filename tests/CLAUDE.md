@@ -666,6 +666,7 @@ Transaction test vectors in `tests/transaction/vectors/`:
 
 ### Compat (`compat` feature)
 - **`compat_bip39_tests.rs`** — TREZOR vectors: entropy↔mnemonic (22 vectors), mnemonic→seed, validation (bad sentences, wrong word count, bad checksum), generation (12/15/18/21/24 words), randomized roundtrips (100 iterations per entropy size)
+- **`src/compat/bip32.rs` and `src/compat/bip32_vector4_tests.rs` (unit tests)**: BIP-32 test vectors 1 and 2, and in the latter file since #1074 vector 4: the master, `m/0H` (a parent key with a leading zero byte, guarded) and `m/0H/1H`, its serialized `xprv` and `xpub` reached by path, by `derive_child` and from the parsed parent; the `m/0H/1H` test RED on a scratch copy whose hardened step drops the parent key's leading zero bytes, every other test green there
 - **`compat_integration_tests.rs`** — BIP-39+BIP-32 HD wallet flows, BSM sign/verify, ECIES (Electrum/Bitcore), Base58, cross-module integration, error handling, type/enum tests
 
 ### Auth (`auth` feature)

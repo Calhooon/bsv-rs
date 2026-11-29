@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests: BIP-32 test vector 4 pins the hardened child of a leading-zero parent (#1074)
+
+The unit tests of `src/compat/bip32.rs` pinned BIP-32's test vectors 1 and 2 alone; neither has a parent private key whose leading byte is zero, so a hardened derivation that wrote such a parent's key in fewer than the 32 bytes of `ser256` (the HMAC data `0x00 || ser256(k) || ser32(i)`) passed every test while deriving another key. Vector 4 (seed `3ddd5602...b678`) is that case: the key at `m/0H` begins with `00`. Three tests in `src/compat/bip32_vector4_tests.rs` (a `#[path]` child of `bip32.rs`, kept apart for the file-size ratchet) now pin it: `test_vector_4_master_1074` (the master `xprv` and `xpub`), `test_vector_4_chain_m_0h_is_a_leading_zero_parent_1074` (`m/0H`'s `xprv` and `xpub`, and the guard that its key's leading byte is zero) and `test_vector_4_hardened_child_of_a_leading_zero_parent_1074` (`m/0H/1H`'s `xprv` and `xpub`, reached by `derive_path("m/0H/1H")`, by two `derive_child` steps and from the parsed `m/0H` string), the strings BIP-32's own, recomputed by a reference written from the specification text alone. The derivation was already right: the tests pass on beta unchanged; on a scratch copy whose hardened step drops the parent key's leading zero bytes the `m/0H/1H` test fails and the module's other 39 tests, vectors 1 and 2 among them, still pass.
+Migration: none: a test-only change.
+
+### Notes: cross-SDK parity (#1074)
+
+No behaviour moves. `ts-stack@4d0ea63` `HD.ts` writes the parent key as `privKey.toArray('be', 32)` in the hardened data (`:318`), the 32 bytes `ser256` names; go-sdk pins vector 4's `m/0H/1H` at `2a6559f4` (`compat/bip32/leadingzero_test.go`). This crate's `derive_child` writes the stored 32 bytes (`self.key[1..33]`).
+
 ### Tests: the ratchet tool's own tests hold at any committed crate version
 
 Three tests of `tools/ratchet/src/tree.rs` named `0.9.0-beta.8` as "a version other than the committed one", the committed one being the root entry of `tools/ratchet/library.Cargo.lock`, which stands at `0.9.0-beta.7` (the commits of `0.9.0-beta.8` to `0.9.0-beta.12` left it there, so no `lint` job went red on them). With that root entry at `0.9.0-beta.8` the three fail (27 passed, 3 failed), and the required `lint` job, which runs them, goes red. The prerelease is now derived from the committed version (`another_prerelease`: its core with `-beta.8`, or `-beta.9` where the crate is at that one), pinned by `another_prerelease_is_never_the_version_it_is_given`; the tool's tests read 31 passed at `0.9.0-beta.7`, `0.9.0-beta.8`, `0.9.0-beta.9` and `0.9.0` on scratch copies.
