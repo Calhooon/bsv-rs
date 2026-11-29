@@ -1802,15 +1802,19 @@ impl Transaction {
             // false when `block_height + 100 > height`, so an offset-0 proof
             // under 100 blocks deep (a coinbase's maturity) is not proven.
             if let Some(ref merkle_path) = tx.merkle_path {
-                if !is_ambiguous_merkle_leaf(tx.to_binary().len()) {
-                    if merkle_path.verify(&txid, chain_tracker).await? {
-                        continue;
-                    } else {
-                        return Err(crate::Error::TransactionError(format!(
-                            "Invalid merkle path for transaction {}",
-                            txid
-                        )));
-                    }
+                if is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+                    // CVE-2017-12842: the path is not used as proof, but a path
+                    // that does not bind this txid is a false claim, refused in
+                    // the words every version used (the compute_root refusal)
+                    // before the entry is set aside and judged as unproven.
+                    merkle_path.compute_root(Some(&txid))?;
+                } else if merkle_path.verify(&txid, chain_tracker).await? {
+                    continue;
+                } else {
+                    return Err(crate::Error::TransactionError(format!(
+                        "Invalid merkle path for transaction {}",
+                        txid
+                    )));
                 }
             }
 

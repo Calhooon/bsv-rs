@@ -30,6 +30,7 @@
 //! unported: this check has no timeout path.
 
 use crate::overlay::OutputListItem;
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::{Beef, BeefTx, Transaction};
 use crate::Error;
 use std::collections::HashSet;
@@ -187,7 +188,14 @@ fn assert_unconfirmed_graph<'a>(beef: &'a Beef, subject: &'a Transaction) -> Res
         if inputs > INPUTS || script_bytes > SCRIPT_BYTES {
             return Err(limit("TransactionEvidence.ts:170-171"));
         }
-        if beef.find_bump(&id).is_some() {
+        // CVE-2017-12842: a transaction of the 64-byte length that collides
+        // with a merkle inner node is not taken as confirmed by a BUMP naming
+        // it — the same shared rule the transaction proof doors read. Such an
+        // entry is judged as unproven: its parents are required like any
+        // unconfirmed transaction's, so the walk does not stop at it. (The
+        // 0.9 prerelease carried this guard; on the stable line the first
+        // 64-byte patch did not reach this walk.)
+        if beef.find_bump(&id).is_some() && !is_ambiguous_merkle_leaf(current.to_binary().len()) {
             continue;
         }
         if current.inputs.is_empty() {
@@ -354,3 +362,7 @@ mod tests {
         assert!(admit(&out(beef.to_binary(), 0)).unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "evidence_sixty_four_byte_bump_tests.rs"]
+mod tests_sixty_four_byte_bump;

@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::transaction::merkle_path::MerklePath;
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::Transaction;
 use crate::Result;
 
@@ -599,19 +600,28 @@ impl Beef {
         let find_bump = |txid: &str| bump_by_txid.get(txid).copied();
 
         // Attach a transaction's own proof; a proven transaction is not
-        // descended (its frame starts with no input left to link).
+        // descended (its frame starts with no input left to link). A
+        // transaction of the 64-byte length whose txid collides with a merkle
+        // inner node (CVE-2017-12842) is NEVER linked as proven: its BUMP is
+        // not attached and its inputs are descended, exactly as an unproven
+        // entry's, so `merkle_path` comes out `Some` only where the proof
+        // vouches (`proof_ambiguity::is_ambiguous_merkle_leaf`, the one rule
+        // every proof door shares). This crate declines the path for the
+        // colliding length alone (the link-door half).
         let enter = |mut tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
             if tx.merkle_path.is_none() {
                 if let Some(mp) = find_bump(&tx.id()) {
-                    // The BUMP is cloned into this proven transaction, one deep
-                    // copy per distinct proven txid. One copy is in the BEEF's
-                    // own bytes, so it does not count toward the wire bound (the
-                    // first full link is free); but a BEEF of K parents sharing
-                    // one K-leaf BUMP holds K heap copies of that O(K) path, the
-                    // shared-proof amplification, which the heap bound must see
-                    // (bsv-rs #749 fold / fold-c).
-                    meter.charge(0, bump_heap(mp))?;
-                    tx.merkle_path = Some(mp.clone());
+                    if !is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+                        // The BUMP is cloned into this proven transaction, one
+                        // deep copy per distinct proven txid. One copy is in the
+                        // BEEF's own bytes, so it does not count toward the wire
+                        // bound (the first full link is free); but a BEEF of K
+                        // parents sharing one K-leaf BUMP holds K heap copies of
+                        // that O(K) path, the shared-proof amplification, which
+                        // the heap bound must see (bsv-rs #749 fold / fold-c).
+                        meter.charge(0, bump_heap(mp))?;
+                        tx.merkle_path = Some(mp.clone());
+                    }
                 }
             }
             let next_input = if tx.merkle_path.is_some() {
@@ -675,7 +685,17 @@ impl Beef {
             // the honest DAG case the order makes no difference (a transaction
             // is never reachable from inside its own ancestry). Its wire size,
             // computed once here, is the byte weight each later repeat adds.
-            let bump = find_bump(&src_txid);
+            //
+            // CVE-2017-12842: a 64-byte source is never linked as proven — no
+            // BUMP is attached to its stub and its inputs are descended, exactly
+            // as for any unproven entry (the same rule `enter` applies to a full
+            // link; `proof_ambiguity::is_ambiguous_merkle_leaf`). For an honest
+            // bundle (no 64-byte entry) the guard never fires, so `path_weight`
+            // and every metered figure are unchanged.
+            let bump = match find_bump(&src_txid) {
+                Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
+                _ => None,
+            };
             // The stub carries a proof — the source's own path when it has one,
             // else this BEEF's BUMP (as `bare_stub` attaches it) — which
             // `to_binary` leaves out. One deep copy goes into the map-held stub

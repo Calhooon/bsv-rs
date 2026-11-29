@@ -88,7 +88,7 @@ use crate::script::{p2sh_redeem::Redeem, LockingScript, Spend, TxSpendParams, Un
 use super::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::chain_tracker::{ChainTracker, ChainTrackerError};
 use super::merkle_path::{MerklePath, MerklePathLeaf};
-use super::proof_ambiguity::is_ambiguous_merkle_leaf;
+use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
 /// node; its display form is the bytes reversed, in hex).
@@ -1050,7 +1050,26 @@ impl BeefDecoder {
     /// Reads from `input` until one element is complete, the frame is
     /// complete or the input is used up, and advances `input` past what it
     /// read.
+    ///
+    /// A [`Element::Tx`] of the length that collides with a merkle inner node
+    /// (CVE-2017-12842) answers `bump_index: None`, as an entry with no proof
+    /// does: the ambiguous-length rule is applied at the element, so a caller
+    /// that reads the decoded element to decide "proven" is right with no
+    /// change of its own. The crate's own verifiers fold the as-written index
+    /// through `next_raw`.
     pub fn next(&mut self, input: &mut &[u8]) -> Result<Step, Refusal> {
+        match self.next_raw(input)? {
+            Step::Element(element) => Ok(Step::Element(element_through_rule(element))),
+            step => Ok(step),
+        }
+    }
+
+    /// Reads one element with its bump index exactly as the bytes carry it,
+    /// whatever the entry's length — the crate's verifiers judge the claim's
+    /// consistency through it before the ambiguous-length rule sets a 64-byte
+    /// entry aside. [`next`](Self::next) answers the ambiguous-length entry's
+    /// index through the rule.
+    pub(crate) fn next_raw(&mut self, input: &mut &[u8]) -> Result<Step, Refusal> {
         loop {
             if self.st == St::Boundary {
                 self.leave_boundary();
@@ -1648,39 +1667,6 @@ impl<R: Read> BeefStream<R> {
     pub fn subject(&self) -> Option<Hash32> {
         self.decoder.subject()
     }
-
-    /// The next element, `None` at the frame's end, or what stopped the
-    /// stream.
-    pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
-        if self.ended {
-            return Ok(None);
-        }
-        loop {
-            let mut input = &self.buf[self.start..self.end];
-            let before = input.len();
-            let step = self.decoder.next(&mut input);
-            self.start += before - input.len();
-            match step? {
-                Step::Element(element) => return Ok(Some(element)),
-                Step::Done | Step::NeedMore => {}
-            }
-            // The chunk is used up: the next one, or the stream's end.
-            let n = loop {
-                match self.source.read(&mut self.buf) {
-                    Ok(n) => break n,
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(e) => return Err(StreamError::Io(e)),
-                }
-            };
-            self.start = 0;
-            self.end = n;
-            if n == 0 {
-                self.decoder.finish()?;
-                self.ended = true;
-                return Ok(None);
-            }
-        }
-    }
 }
 
 impl<R: Read> Iterator for BeefStream<R> {
@@ -1695,7 +1681,9 @@ impl<R: Read> Iterator for BeefStream<R> {
 // The headers
 // ---------------------------------------------------------------------------
 
+mod ambiguous_length;
 mod budget;
+use ambiguous_length::element_through_rule;
 use budget::Budget;
 mod headers;
 pub use headers::{ChainTip, Headers, HeadersFn};
@@ -2100,33 +2088,56 @@ impl BeefIndex {
                 // The path offered for it is simply not used. The structure
                 // readers (`verify_stream_structure`, `Beef::verify_structure`)
                 // apply the same rule, so both readers still agree.
-                let bump_index: Option<u64> = match bump_index {
-                    Some(index) if !is_ambiguous_merkle_leaf(body.raw.len()) => Some(*index),
-                    _ => None,
+                // The claim's consistency is judged through the one shared
+                // order (`classify_proof_claim`, CVE-2017-12842): the
+                // as-written index, WHATEVER the entry's length, so a 64-byte
+                // entry's false claim is refused here as any entry's is
+                // (`BumpIndexNamesNoBump`, `TxidNotInBump`), BEFORE the
+                // ambiguous-length rule sets a consistent 64-byte entry aside.
+                // The entry set aside is judged as an unproven transaction; its
+                // inputs must name earlier transactions of this BEEF. The
+                // structure readers apply the same rule, so both still agree.
+                // The verify folds the as-written index (`BeefDecoder::next_raw`);
+                // external element readers see the index answer through the rule.
+                let as_written = *bump_index;
+                let bump_index: Option<u64> = match classify_proof_claim(
+                    as_written.map(|i| i as usize),
+                    self.bumps.len(),
+                    body.raw.len(),
+                    |index| self.bump_carries(index as u64, txid),
+                ) {
+                    ProofClaim::IndexOutOfRange => {
+                        return Err(Refusal::new(
+                            *offset,
+                            Reason::BumpIndexNamesNoBump {
+                                index: as_written.unwrap_or(0),
+                            },
+                        )
+                        .into());
+                    }
+                    ProofClaim::NotCarried => {
+                        return Err(Refusal::new(
+                            *offset,
+                            Reason::TxidNotInBump {
+                                index: as_written.unwrap_or(0),
+                                txid: *txid,
+                            },
+                        )
+                        .into());
+                    }
+                    ProofClaim::SetAside => None,
+                    ProofClaim::Unclaimed => None,
+                    ProofClaim::Proven => as_written,
                 };
                 // Hand-built elements obey the decoder's mining byte checks
                 // in the same order, even when the index has seen this txid.
                 check_transaction(*offset, &body.inputs, &body.outputs, bump_index)?;
-                // The Lean's `checkTx`: with a BUMP index, the BUMP carries
-                // the txid and its proof vouches for the inputs; without one,
-                // each input names an earlier transaction of this BEEF.
+                // The Lean's `checkTx`: with a BUMP index (judged above), the
+                // BUMP carries the txid and its proof vouches for the inputs;
+                // without one, each input names an earlier transaction of this
+                // BEEF.
                 match bump_index {
-                    Some(index) => {
-                        if index >= self.bumps.len() as u64 {
-                            return Err(Refusal::new(
-                                *offset,
-                                Reason::BumpIndexNamesNoBump { index },
-                            )
-                            .into());
-                        }
-                        if !self.bump_carries(index, txid) {
-                            return Err(Refusal::new(
-                                *offset,
-                                Reason::TxidNotInBump { index, txid: *txid },
-                            )
-                            .into());
-                        }
-                    }
+                    Some(_index) => {}
                     None => {
                         for input in &body.inputs {
                             if !self.txs.contains_key(&input.prev) {
@@ -3317,7 +3328,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         let (element, from) = match self.held.take() {
             Some(held) => held,
             None => {
-                let element = match self.source.next_element() {
+                let element = match self.source.next_element_raw() {
                     Err(StreamError::Io(e)) => return Err(e),
                     Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
                     Ok(element) => element,
@@ -3547,7 +3558,7 @@ impl AsyncStreamVerifier {
             };
             let mut input = chunk.as_slice();
             loop {
-                let step = match self.decoder.next(&mut input) {
+                let step = match self.decoder.next_raw(&mut input) {
                     Ok(step) => step,
                     Err(r) => return Ok(r.into()),
                 };
