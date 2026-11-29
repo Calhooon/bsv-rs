@@ -249,8 +249,12 @@ async fn proven(tx: &Transaction, txid: &str, tracker: &dyn ChainTracker) -> Res
     // that cannot be told from one, so its merkle path is NOT used as proof
     // (`proof_ambiguity::is_ambiguous_merkle_leaf`, the shared rule). It is not
     // proven by that path; the walk judges it as an unproven transaction, its
-    // inputs' sources required the way any unproven transaction's are.
+    // inputs' sources required the way any unproven transaction's are. The
+    // claim's consistency is still judged first: a path that does not bind this
+    // txid is a false claim, refused in the words every version used (the
+    // `compute_root` refusal) before the entry is set aside.
     if is_ambiguous_merkle_leaf(tx.to_binary().len()) {
+        path.compute_root(Some(txid))?;
         return Ok(false);
     }
     // The reference's `MerklePath.verify` (`MerklePath.ts:476-500`, #734): an

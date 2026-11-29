@@ -124,7 +124,7 @@ impl Beef {
     /// A BUMP of this BEEF proves `tx`: its BUMP index names a BUMP whose
     /// level 0 carries the txid (the reference's `#hasMatchingBump`).
     fn proves(&self, tx: &BeefTx) -> bool {
-        tx.bump_index()
+        tx.bump_index_as_written()
             .and_then(|i| self.bumps.get(i))
             .is_some_and(|bump| bump.contains(&tx.txid()))
     }
@@ -155,7 +155,7 @@ impl Beef {
             // Any index stops the walk, matching or not: the reference's
             // `bumpIndex` setter empties `inputTxids` (`BeefTx.ts:90-92`,
             // `:219-221`), so `:427-431` has nothing to descend (#798).
-            if tx.is_txid_only() || tx.has_proof() {
+            if tx.is_txid_only() || tx.bump_index_as_written().is_some() {
                 continue;
             }
             stack.extend(in_memory::spent_txids(tx).iter().filter_map(|t| at.get(t)));
@@ -173,7 +173,7 @@ impl Beef {
             if !self.proves(tx) {
                 continue;
             }
-            if let Some(index) = tx.bump_index() {
+            if let Some(index) = tx.bump_index_as_written() {
                 renumbered.entry(index).or_insert_with(|| {
                     beef.bumps.push(self.bumps[index].clone());
                     beef.bumps.len() - 1
@@ -199,7 +199,10 @@ impl Beef {
             #[cfg(test)]
             cost::copy_loop();
             let mut copy = tx.clone();
-            copy.set_bump_index(tx.bump_index().and_then(|i| renumbered.get(&i).copied()));
+            copy.set_bump_index(
+                tx.bump_index_as_written()
+                    .and_then(|i| renumbered.get(&i).copied()),
+            );
             if tx.held_raw() {
                 copy.input_txids = tx.input_txids.clone();
             }

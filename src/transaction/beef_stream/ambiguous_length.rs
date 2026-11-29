@@ -1,0 +1,93 @@
+//! The CVE-2017-12842 ambiguous-length rule applied at the BEEF stream reader.
+//! The element-level rule ([`element_through_rule`]) and the stream's element
+//! readers that fold the rule or read the index as written
+//! ([`BeefStream::next_element`], [`BeefStream::next_element_raw`]) live here,
+//! out of line from `beef_stream.rs`. Each function is the one that stood in
+//! `beef_stream.rs`, unchanged but for the module it sits in and the
+//! `pub(super)` the parent's callers need.
+
+use std::io::Read;
+
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
+
+use super::{BeefStream, Element, Step, StreamError};
+
+/// The ambiguous-length rule (CVE-2017-12842) applied at a decoded element: a
+/// [`Element::Tx`] whose transaction serializes to the length that collides
+/// with a merkle inner node answers `bump_index: None`, as an entry with no
+/// proof does, so a caller reading the element to decide "proven" is right.
+/// The crate's verifiers read the as-written index through
+/// [`BeefDecoder::next_raw`](super::BeefDecoder::next_raw) and apply the rule after judging the claim.
+pub(super) fn element_through_rule(element: Element) -> Element {
+    match element {
+        Element::Tx {
+            offset,
+            txid,
+            bump_index: Some(_),
+            body,
+        } if is_ambiguous_merkle_leaf(body.raw.len()) => Element::Tx {
+            offset,
+            txid,
+            bump_index: None,
+            body,
+        },
+        other => other,
+    }
+}
+
+impl<R: Read> BeefStream<R> {
+    /// The next element, `None` at the frame's end, or what stopped the
+    /// stream.
+    ///
+    /// A [`Element::Tx`] of the ambiguous merkle-inner-node length
+    /// (CVE-2017-12842) answers `bump_index: None`, as an entry with no proof
+    /// does; the crate's verifiers fold the as-written index through
+    /// `next_element_raw`.
+    pub fn next_element(&mut self) -> Result<Option<Element>, StreamError> {
+        self.next_element_inner(true)
+    }
+
+    /// The next element with its bump index exactly as the bytes carry it,
+    /// whatever the entry's length (for the crate's verifiers).
+    pub(crate) fn next_element_raw(&mut self) -> Result<Option<Element>, StreamError> {
+        self.next_element_inner(false)
+    }
+
+    fn next_element_inner(&mut self, through_rule: bool) -> Result<Option<Element>, StreamError> {
+        if self.ended {
+            return Ok(None);
+        }
+        loop {
+            let mut input = &self.buf[self.start..self.end];
+            let before = input.len();
+            let step = self.decoder.next_raw(&mut input);
+            self.start += before - input.len();
+            match step? {
+                Step::Element(element) => {
+                    let element = if through_rule {
+                        element_through_rule(element)
+                    } else {
+                        element
+                    };
+                    return Ok(Some(element));
+                }
+                Step::Done | Step::NeedMore => {}
+            }
+            // The chunk is used up: the next one, or the stream's end.
+            let n = loop {
+                match self.source.read(&mut self.buf) {
+                    Ok(n) => break n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(StreamError::Io(e)),
+                }
+            };
+            self.start = 0;
+            self.end = n;
+            if n == 0 {
+                self.decoder.finish()?;
+                self.ended = true;
+                return Ok(None);
+            }
+        }
+    }
+}
