@@ -39,3 +39,50 @@ pub(crate) const AMBIGUOUS_MERKLE_LEAF_LEN: usize = 64;
 pub(crate) fn is_ambiguous_merkle_leaf(serialized_len: usize) -> bool {
     serialized_len == AMBIGUOUS_MERKLE_LEAF_LEN
 }
+
+/// What a proof door does with one entry's claimed merkle path, the two rules
+/// applied in the one order every proof door shares: the CONSISTENCY of the
+/// claim first — a named refusal when the entry's bump index names no bump, or
+/// names a bump that does not carry the entry at its lowest level, WHATEVER the
+/// entry's length — and only then the ambiguous-length rule, which sets a
+/// consistent claim of the colliding length aside (the entry is judged as an
+/// unproven transaction, never a refusal). See [`ProofClaim`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProofClaim {
+    /// No proof is claimed; the entry is judged as an unproven transaction.
+    Unclaimed,
+    /// The claim is consistent and the entry is not of the ambiguous length:
+    /// the entry is proven by its path.
+    Proven,
+    /// The claim is consistent but the entry is of the ambiguous length
+    /// (CVE-2017-12842): it is set aside — judged as an unproven transaction.
+    SetAside,
+    /// The claimed bump index names no bump of the bundle.
+    IndexOutOfRange,
+    /// The named bump does not carry the entry's txid at its lowest level.
+    NotCarried,
+}
+
+/// Classify one entry's proof claim through the one shared order every proof
+/// door reads, so that no door forgets to judge the claim's consistency BEFORE
+/// the ambiguous-length rule (the regression this point closes): a false claim
+/// is refused whatever the entry's length. `claimed_index` is the bump index
+/// the entry's bytes carry (its as-written index, `None` when it claims no
+/// proof); `bumps_len` is the bundle's bump count; `carries(index)` answers
+/// whether bump `index` carries the entry's txid at its lowest level, called
+/// only for an in-range index; `serialized_len` is the entry's transaction
+/// length.
+pub(crate) fn classify_proof_claim<F: FnOnce(usize) -> bool>(
+    claimed_index: Option<usize>,
+    bumps_len: usize,
+    serialized_len: usize,
+    carries: F,
+) -> ProofClaim {
+    match claimed_index {
+        None => ProofClaim::Unclaimed,
+        Some(index) if index >= bumps_len => ProofClaim::IndexOutOfRange,
+        Some(index) if !carries(index) => ProofClaim::NotCarried,
+        Some(_) if is_ambiguous_merkle_leaf(serialized_len) => ProofClaim::SetAside,
+        Some(_) => ProofClaim::Proven,
+    }
+}

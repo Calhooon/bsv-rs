@@ -127,7 +127,11 @@ impl Beef {
         }
         let mut input = bin;
         loop {
-            match decoder.next(&mut input) {
+            // The collected entry keeps its bump index exactly as the bytes
+            // carry it (a round trip is identical); the ambiguous-length rule
+            // (CVE-2017-12842) is applied by the verifying doors, and the index
+            // a caller reads back answers through the rule at the accessor.
+            match decoder.next_raw(&mut input) {
                 Ok(Step::Element(element)) => {
                     match decoder.take_deferred() {
                         Some(refusal) => judge.note(refusal),

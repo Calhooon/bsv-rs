@@ -47,13 +47,13 @@ impl Beef {
             }
             let bump = current.merkle_path.clone().map(|p| self.merge_bump(p));
             let idx = self.push_transaction(txid, current.clone_for_beef(), bump);
-            if self.txs[idx].bump_index().is_none() {
+            if self.txs[idx].bump_index_as_written().is_none() {
                 let sources = current.inputs().iter().rev();
                 stack.extend(sources.filter_map(|i| i.source_transaction.as_deref()));
             }
         }
         let idx = self.index_of(&root).unwrap_or(self.txs.len() - 1);
-        let bump = self.txs[idx].bump_index();
+        let bump = self.txs[idx].bump_index_as_written();
         self.txs[idx] = BeefTx::from_tx(tx, bump).with_txid(root);
         &self.txs[idx]
     }

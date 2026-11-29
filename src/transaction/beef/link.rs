@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::transaction::merkle_path::MerklePath;
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::Transaction;
 use crate::Result;
 
@@ -609,10 +610,12 @@ impl Beef {
         // This BEEF's proof replaces any path the transaction carries, and a
         // transaction it proves is not descended; one it does not prove is,
         // a caller's path kept (`Beef.ts:658-666` at `ts-stack@edf6e03`;
-        // until #757 a caller's path was kept and ended the walk).
+        // until #757 a caller's path was kept and ended the walk). A 64-byte
+        // transaction (CVE-2017-12842) is never linked as proven: no BUMP is
+        // attached and its inputs descended (`is_ambiguous_merkle_leaf`).
         let enter = |mut tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
             let next_input = match find_bump(&tx.id()) {
-                Some(mp) => {
+                Some(mp) if !is_ambiguous_merkle_leaf(tx.to_binary().len()) => {
                     // The BUMP is cloned into this proven transaction, one deep
                     // copy per distinct proven txid. One copy is in the BEEF's
                     // own bytes, so it does not count toward the wire bound (the
@@ -624,7 +627,7 @@ impl Beef {
                     tx.merkle_path = Some(mp.clone());
                     tx.inputs().len()
                 }
-                None => 0,
+                _ => 0,
             };
             Ok(Frame { tx, next_input })
         };
@@ -696,7 +699,14 @@ impl Beef {
             // the honest DAG case the order makes no difference (a transaction
             // is never reachable from inside its own ancestry). Its wire size,
             // computed once here, is the byte weight each later repeat adds.
-            let bump = find_bump(&src_txid);
+            // CVE-2017-12842: a 64-byte source is never linked as proven — no
+            // BUMP goes on its stub and its inputs are descended, as for any
+            // unproven entry (honest bundles never fire the guard; `path_weight`
+            // unchanged).
+            let bump = match find_bump(&src_txid) {
+                Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
+                _ => None,
+            };
             // The stub carries a proof — this BEEF's BUMP when it proves the
             // parent, else the source's own path — which `to_binary` leaves
             // out. That path is cloned into the map-held stub here and again
