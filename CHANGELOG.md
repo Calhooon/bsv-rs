@@ -28,6 +28,14 @@ No behaviour moves. `ts-stack@4d0ea63` `HD.ts` writes the parent key as `privKey
 ### Notes: cross-SDK parity (#802)
 
 No source line under `src/`, no wire byte, verdict or error text moves, and no row of the root `CLAUDE.md` divergence list is touched: the change is the fuzz crate's generator, eight seed files, a test and one line of `ci.yml`. No vector is edited.
+### Docs: the lone-leaf divergence note says the reference refuses a lone leaf off offset 0 at its head (#1078)
+
+- **What was wrong.** The whole-BEEF row of `CLAUDE.md`'s divergence list said the reference's `MerklePath` returns the txid as the root of a one-level path holding one leaf at any offset (`MerklePath.ts:345,390-391`), with ts-stack #1460 pending. That was the pin `ts-stack@edf6e03`'s reading; the reference has refused the shape since ts-stack PR #1240 (`45b56c8fe`, merged 2026-10-23, in `@bsv/sdk` 4.0.0 and later): at the head `ts-stack@57c5f130`, `assertSingleTransactionOffset` (`packages/sdk/src/transaction/MerklePath.ts:22-27`), called in the constructor and both root paths (`:251`, `:360`, `:411`), refuses it in `Missing hash for index <offset> at height 0`. go-sdk refuses it at parse since `cea332b` (go-sdk PR #391, v1.7.4; read at `2a6559f4`).
+- **What changed.** Documents and one code comment alone, no behaviour: the row's lone-leaf clause now says the reference refuses it at its head, the pin returned the txid, and this crate refuses it in the reader's words (`MissingSibling`), both sides refusing in other words; the row's `Theirs:` names #1460 as answered at the head (the issue open on 2026-11-29); the comment at `src/transaction/merkle_path_walk.rs` and the filing queue's row 3 say the same. The row's other clauses (framing, the txid-only policy, the atomic rule) are unchanged.
+- **Pinned by.** `tests/merkle_path_lone_leaf.rs`, unchanged and green: it pins this crate's refusal, which did not move. No test pinned the reference's old reading.
+- **Parity.** Read at the heads, not run: `ts-stack@57c5f130` and the published `@bsv/sdk` 4.0.0 and 4.2.0 (their `dist` carries `assertSingleTransactionOffset`); `go-sdk@2a6559f4`. The pinned conformance corpus stays at `ts-stack@edf6e03`, whose reading is the old one; no total moves.
+
+Migration: none: documents alone.
 
 ### Tests: the ratchet tool's own tests hold at any committed crate version
 

@@ -1,4 +1,4 @@
-FILE — third in [the keeper's order](https://github.com/Calhooon/bsv-rs/issues/375#issuecomment-6517160425); filed as bsv-blockchain/ts-stack#1460 on 2026-10-31 under the owner's name (cadence (b), the owner's word of 16:2xZ through the keeper); answer pending.
+FILE — third in [the keeper's order](https://github.com/Calhooon/bsv-rs/issues/375#issuecomment-6517160425); filed as bsv-blockchain/ts-stack#1460 on 2026-10-31 under the owner's name (cadence (b), the owner's word of 16:2xZ through the keeper); answered at the head by ts-stack PR #1240 (`45b56c8fe`, merged 2026-10-23, before the filing; `@bsv/sdk` 4.0.0 and later), the issue open on 2026-11-29 (#1078).
 
 # Reject a one-transaction Merkle proof with a nonzero leaf offset
 
