@@ -95,3 +95,68 @@ fn a_matching_entry_passes_and_a_skipped_bench_is_named_not_passed() {
         "{stdout}"
     );
 }
+
+/// The entries the committed baseline holds, by key. A record on a machine
+/// with no entry adds one here in the same pull request.
+const RECORDED_KEYS: [&str; 2] = [
+    "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
+    "macos-aarch64 / Apple M1 Max / 10 cores",
+];
+
+/// Every entry of `benches/baseline.json`, not only the one whose key sorts
+/// ahead (#911): each is a saved run the binary reads and judges against the
+/// committed file whole, so the tool's strict reader, `validate_run` and the
+/// inventory check reach the M1 Max entry as they reach the Linux one.
+#[test]
+fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/baseline.json");
+    let baseline: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let platforms = baseline["platforms"].as_object().unwrap();
+    let keys: Vec<&str> = platforms.keys().map(String::as_str).collect();
+    assert_eq!(keys, RECORDED_KEYS, "the entries of {}", path.display());
+
+    let inventory = |run: &Value| -> Vec<String> {
+        run["benchmarks"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    let expected = inventory(&platforms[RECORDED_KEYS[0]]);
+    for (key, run) in platforms {
+        let own = format!(
+            "{} / {} / {} cores",
+            run["platform"].as_str().unwrap(),
+            run["machine"]["model"].as_str().unwrap(),
+            run["machine"]["cores"]
+        );
+        assert_eq!(&own, key, "an entry is filed under its own machine's key");
+        assert_eq!(
+            inventory(run),
+            expected,
+            "{key}: the same benchmark rows as every entry"
+        );
+
+        let dir = scratch(&format!("entry-{}", run["platform"].as_str().unwrap()));
+        let run_path = dir.join("run.json");
+        std::fs::write(&run_path, serde_json::to_vec(run).unwrap()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_bench-compare"))
+            .arg("--from-run")
+            .arg(&run_path)
+            .arg("--baseline")
+            .arg(&path)
+            .arg("--output")
+            .arg(dir.join("out"))
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{key}: {stderr}{stdout}");
+        assert!(
+            stdout.contains("PASS (9 of 9 benches measured)"),
+            "{key}: {stdout}"
+        );
+    }
+}

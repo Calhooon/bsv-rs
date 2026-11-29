@@ -193,31 +193,36 @@ has no option to silently widen it.
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has ten tests. Eight (`src/tests.rs`) judge a fixture
-built in the test and never open `benches/baseline.json`. Two
-(`tests/from_run.rs`) read the file as JSON and take the entry whose key sorts
-ahead of every other, today the Linux one (`linux-x86_64 ...` sorts ahead of
-`macos-aarch64 ...`), as a saved run: the
-binary must answer exit 3 with that run's key against an empty baseline and
-exit 0 against a baseline holding that entry alone. So the tests hold two
-things of the file: it is JSON, and the entry that leads its sorted keys is a run
-`validate_run` accepts (a break of the JSON anywhere, or a required row
-deleted from the Linux entry, fails both of the two). They do not hold what
-follows; every line but the last was run on a scratch copy with a hand edit
-(#911; the runs are in `docs/lanes/bench-245-linux-entry.md`):
+`tools/bench-compare` has eleven tests. Eight (`src/tests.rs`) judge a fixture
+built in the test and never open `benches/baseline.json`. Three
+(`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
+of every other (today the Linux one) as a saved run: the binary must answer
+exit 3 with that run's key against an empty baseline and exit 0 against a
+baseline holding that entry alone. The third,
+`every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
+reads every entry (#911): the file's keys are the two it lists, each entry is
+filed under its own platform, CPU model and core count, every entry holds the
+same benchmark rows, and each entry, given to the binary as a saved run
+against the committed file whole, answers `PASS (9 of 9 benches measured)`,
+exit 0. So a hand edit to either entry that deletes a row, puts a p99 under its
+p50, adds an unknown member (the tool would refuse the whole file), files it
+under another machine's key or deletes the entry fails that test; each was run
+on a scratch copy with a hand edit to the M1 Max entry, and the other two
+tests passed each time (`docs/lanes/b-bench911.md`). A record on a machine with
+no entry adds its key to the test's list in the same pull request.
 
-- Any number of either entry. With a p99 of the Linux entry doubled, all ten
-  pass, and the gate passes a run that much slower.
-- Anything of an entry that does not lead the sorted keys. With a p99 of the M1 Max
-  entry multiplied by ten, with one of its required rows deleted, with a p99
-  put under its p50, and with the entry deleted whole, all ten pass: no test
-  in the tree reads the M1 Max entry.
-- That the tool can read the file. With an unknown member added to the M1 Max
-  entry all ten pass, and the tool then refuses the whole file (`unknown
-  field`, exit 2) for a run on any machine, the Linux runner's included.
+What they do not hold:
+
+- Any number of an entry that keeps p50 at or under p99. With a p99 of the
+  M1 Max entry multiplied by ten, all eleven pass, and the gate passes a run
+  that much slower on that machine.
 - That an entry is the measurement of a run. Nothing compares an entry with
   its run's evidence; the review of a record's pull request does (the
   artifact's entry against the committed one, byte for byte).
+- Any pull request. The tool's tests run in `bench.yml` alone (its
+  `benchmarks` job, on a dispatch and before every tag), not in `ci.yml`, so a
+  hand edit to the file is caught at the next dispatch or tag, not by the
+  required set.
 
 ## Stack alignment
 
