@@ -832,6 +832,10 @@ pub fn derive_public_keys_for_path(
 }
 
 #[cfg(test)]
+#[path = "bip32_vector4_tests.rs"]
+mod vector4_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::primitives::encoding::from_hex;
