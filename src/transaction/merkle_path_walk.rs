@@ -82,8 +82,8 @@ impl<'a> RootWalker<'a> {
         let mut working_hash = txid.to_string();
 
         // A block with one transaction has its lone leaf at offset 0.
-        // Match the BEEF reader; TS returns the txid at any offset
-        // (ts-stack@edf6e03 MerklePath.ts:345,390-391).
+        // Match the BEEF reader and the reference since @bsv/sdk 4.0.0
+        // (ts-stack@57c5f130 MerklePath.ts:22-27; the pin edf6e03 did not).
         if self.path.len() == 1 && self.path[0].len() == 1 {
             if index != 0 {
                 return Err(crate::Error::MerklePathError(format!(
