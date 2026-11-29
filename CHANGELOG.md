@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-beta.12] - 2026-11-29
+
+The 0.9.0 line's twelfth prerelease (RELEASING.md point 14), cut from `beta` at `18f58f99` after the stable line's 0.8.16 was synced in. 1 entry since beta.11.
+
+**Security carry.** This prerelease carries the one fix the stable line shipped in 0.8.16 — the 64-byte merkle-proof residue; see its entry (its security advisory is published once both lines are on the registry). A dependent pinned to `=0.9.0-beta.11` or earlier moves to this prerelease for the carry.
+
 A follow-up security patch closing the residue of beta.11's 64-byte merkle-ambiguity fix (GHSA-jjhc-7hvh-c3hm): the first patch skipped the proof claim's consistency check for a 64-byte entry, so a false claim with verifying inputs was no longer refused at the streaming reader; the public words that describe an entry's proof still reported a proof for an entry the verifier set aside; and the BEEF link door (`from_beef` and its siblings) attached a merkle path to a carrying 64-byte entry and dropped its proven source, so a caller reading the linked `Transaction::merkle_path` took "proven" for an entry the crate set aside.
 
 **Breaking since beta.11.** None. Two public items are added — `BeefTx::proof_vouches` (the predicate was `pub(crate)`) and `BeefTx::bump_index_as_written` — and nothing is removed or changed; a `=0.9.0-beta.11` pin moves to this prerelease by the version alone. `cargo-semver-checks` reports no breaking change.
