@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.16] - 2026-11-29
+
 A follow-up security patch closing the residue of 0.8.15's 64-byte merkle-ambiguity fix (GHSA-jjhc-7hvh-c3hm): the first patch skipped the proof claim's consistency check for a 64-byte entry, so a false claim with verifying inputs was no longer refused at the whole-bundle and streaming verifiers; the public words describing an entry's proof still reported a proof for an entry the verifier set aside; the BEEF link door (`from_beef` and its siblings) attached a merkle path to a carrying 64-byte entry and dropped its proven source, so a caller reading the linked `Transaction::merkle_path` took "proven" for an entry the crate set aside; and the identity lookup-evidence walk — which 0.8.15 did not reach — still took a 64-byte ancestor named by a BUMP as confirmed.
 
 **Breaking since 0.8.15.** None. Two public items are added — `BeefTx::proof_vouches` (the predicate was `pub(crate)`) and `BeefTx::bump_index_as_written` — and nothing is removed or changed; a `0.8.15` pin moves to this release on `cargo update`. `cargo-semver-checks` reports no breaking change.
