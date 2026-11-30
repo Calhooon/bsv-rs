@@ -268,7 +268,7 @@ pub struct RankChangeEvent {
 Traverses transaction ancestry to build chronological history. Follows `input.source_transaction` references depth first on an explicit stack (0.3.35: the recursive walk overflowed a 1 MiB stack at a few thousand links).
 
 - **`Historian<T, C>`** - Async version with `InterpreterFn<T, C>` callback, optional caching via `tokio::sync::RwLock`, and `interpreter_version` for cache invalidation. Cache key format: `"{version}|{txid}|{ctx_key}"`
-- **`SyncHistorian<T, C>`** - Synchronous version with builder methods `with_debug()` and `with_version()`
+- **`SyncHistorian<T, C>`** - Synchronous version with builder methods `with_debug()`, `with_version()` and `with_link_limits()`; `build_history_from_beef(beef, txid, context)` links the BEEF under those limits then walks it. Both Historians gain `with_link_limits(BeefLinkLimits)` and `build_history_from_beef`, which links an untrusted BEEF under a caller's whole-form ceiling before walking its ancestry (bsv-rs #749)
 
 ```rust
 pub struct HistorianConfig<T, C> {

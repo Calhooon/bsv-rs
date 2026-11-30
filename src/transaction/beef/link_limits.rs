@@ -31,6 +31,15 @@
 /// concurrent links against one pool, use [`BeefLinkBudget::shared`](crate::transaction::BeefLinkBudget::shared) with
 /// [`Transaction::from_beef_with_budget`](crate::transaction::Transaction::from_beef_with_budget).
 ///
+/// Both of the bounds above charge only what a shared parent re-materializes
+/// beyond the BEEF's own bytes; the full links (one per distinct parent) are the
+/// BEEF's own bytes and are not counted.
+/// [`max_linked_form_heap_bytes`](Self::max_linked_form_heap_bytes) is an opt-in
+/// bound on the heap of the WHOLE linked form (every link counted, a distinct
+/// parent included) for a caller that must bound the memory a linked answer can
+/// hold whatever its shape. It is `None` by default: with it unset every link
+/// door behaves exactly as it does without this field.
+///
 /// Build from [`default`](Self::default) or [`unbounded`](Self::unbounded) and
 /// adjust with [`with_max_link_bytes`](Self::with_max_link_bytes); the struct is
 /// `#[non_exhaustive]` so a later bound can be added without a break. No struct
@@ -82,6 +91,45 @@ pub struct BeefLinkLimits {
     /// explicit `max_link_bytes` and wants its full wire reach raises this in
     /// step.
     pub max_link_heap_bytes: Option<u64>,
+
+    /// The maximum number of HEAP bytes the WHOLE linked form may hold (every
+    /// link counted, a distinct parent's full link included, not only the repeat
+    /// clones and shared proofs [`max_link_heap_bytes`](Self::max_link_heap_bytes)
+    /// weighs) before linking is refused. `None`, the default, disables it: with
+    /// it unset every link door behaves exactly as without this field, and no
+    /// valid bundle that links today is refused.
+    ///
+    /// The two bounds above leave the full links (one per distinct parent)
+    /// uncounted, since each such link is the BEEF's own bytes. This bound counts
+    /// them too, for a caller that must cap the memory a linked answer can hold
+    /// whatever its shape: it weighs, through the same accounting, the heap every
+    /// linked node holds (its struct backings, its serialization, the buffers its
+    /// scripts and source txids own, and the proof it carries), and refuses
+    /// before a repeat stub's clone that would hold past the bound; a distinct
+    /// parent (and the subject) is cloned out of the BEEF, with its stub
+    /// template, before its own charge is checked, so a refused link can hold one
+    /// node past the figure besides the templates the paragraph below counts.
+    ///
+    /// A linked transaction holds more heap than its wire bytes; the crate's own
+    /// peak-heap tests measure the figure for representative shapes. A host with a
+    /// fixed memory budget sets this from that budget and the measured heap a
+    /// linked form of the size it expects holds. There is no default figure: the
+    /// right value is the host's to choose, so the default leaves it unset and the
+    /// crate offers none.
+    ///
+    /// This figure bounds the heap the RETAINED linked form holds. While a link
+    /// is built or refused the heap in use can reach about TWICE this figure
+    /// above the parse's own share: the walk keeps a bare stub template for each
+    /// distinct parent beside the form it is building, a cost this figure does
+    /// not count (`tests/beef_link_form_heap.rs` pins a refused link's peak near
+    /// a small multiple of the figure). So a host with a fixed memory budget sets
+    /// this well under half of what it can spare.
+    ///
+    /// It also bounds the heap AT LINK TIME only, not a cache a later reader
+    /// fills: calling `to_hex` on a linked node, or evaluating its scripts, fills
+    /// caches the link left empty, so re-serializing or evaluating the whole
+    /// linked form can grow it past this figure after linking returns.
+    pub max_linked_form_heap_bytes: Option<u64>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(BeefLinkLimits, bsv_rs::transaction::BeefLinkLimits);
@@ -91,6 +139,9 @@ impl Default for BeefLinkLimits {
         Self {
             max_link_bytes: Some(Self::DEFAULT_MAX_LINK_BYTES),
             max_link_heap_bytes: Some(Self::DEFAULT_MAX_LINK_HEAP_BYTES),
+            // Off by default: the whole-form bound is the caller's to set. The
+            // default leaves every link door exactly as it was before this field.
+            max_linked_form_heap_bytes: None,
         }
     }
 }
@@ -171,6 +222,7 @@ impl BeefLinkLimits {
         Self {
             max_link_bytes: None,
             max_link_heap_bytes: None,
+            max_linked_form_heap_bytes: None,
         }
     }
 
@@ -189,6 +241,20 @@ impl BeefLinkLimits {
     #[must_use]
     pub fn with_max_link_heap_bytes(mut self, max_link_heap_bytes: Option<u64>) -> Self {
         self.max_link_heap_bytes = max_link_heap_bytes;
+        self
+    }
+
+    /// Sets [`max_linked_form_heap_bytes`](Self::max_linked_form_heap_bytes), the
+    /// opt-in bound on the heap the WHOLE linked form holds (every link counted,
+    /// a distinct parent included). `None` (the default) disables it, leaving
+    /// every link door exactly as it was without this field. The other two bounds
+    /// are unchanged.
+    #[must_use]
+    pub fn with_max_linked_form_heap_bytes(
+        mut self,
+        max_linked_form_heap_bytes: Option<u64>,
+    ) -> Self {
+        self.max_linked_form_heap_bytes = max_linked_form_heap_bytes;
         self
     }
 }

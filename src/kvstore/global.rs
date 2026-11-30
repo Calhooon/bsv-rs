@@ -246,6 +246,8 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             || self.remove_internal(key, &controller, &options),
             || self.topic_broadcaster(),
             Error::KvStoreError,
+            // The default limits reproduce today's link exactly (bsv-rs #749).
+            crate::transaction::BeefLinkLimits::default(),
         )
         .await;
 

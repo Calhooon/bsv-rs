@@ -1,6 +1,10 @@
 //! The shared rule's classification tests, independent of an identity client.
+#![cfg(test)]
 use super::*;
 use crate::overlay::{LookupResolver, LookupResolverConfig};
+use crate::primitives::from_hex;
+use crate::script::LockingScript;
+use crate::transaction::{Beef, MerklePath, TransactionInput, TransactionOutput};
 use crate::wallet::{ReviewActionResult, ReviewActionsRefusal};
 
 fn review() -> Error {
@@ -64,6 +68,7 @@ async fn success_and_unrelated_errors_never_request_a_broadcaster() {
         || async { Ok(42) },
         || panic!("successful operation must not synchronize"),
         Error::OverlayError,
+        BeefLinkLimits::default(),
     )
     .await;
     assert_eq!(result, Ok(42));
@@ -72,6 +77,7 @@ async fn success_and_unrelated_errors_never_request_a_broadcaster() {
         || async { Err::<(), _>(error.clone()) },
         || panic!("unstructured error must not synchronize"),
         Error::OverlayError,
+        BeefLinkLimits::default(),
     )
     .await;
     assert_eq!(result, Err(error));
@@ -98,6 +104,7 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
             .map(Arc::new)
         },
         Error::OverlayError,
+        BeefLinkLimits::default(),
     )
     .await;
     assert_eq!(
@@ -105,5 +112,90 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
         Err(Error::OverlayError(
             "Wallet returned malformed competing transaction evidence.".into()
         ))
+    );
+}
+
+/// A BEEF of a coinbase-proven source and a chain of `n` distinct unproven
+/// parents, built by this crate's own writer; returns the bytes and the
+/// chain-top txid as 32 bytes. The chain links to a form whose heap grows with
+/// its length, which the per-link byte and heap bounds leave uncounted.
+fn competing_chain(n: u32) -> (Vec<u8>, [u8; 32]) {
+    fn op_true() -> LockingScript {
+        LockingScript::from_binary(&[0x51]).unwrap()
+    }
+    let mut source = Transaction::new();
+    source
+        .add_input(TransactionInput::new("22".repeat(32), 0))
+        .unwrap();
+    source
+        .add_output(TransactionOutput::new(1000, op_true()))
+        .unwrap();
+    let src_id = source.id();
+    let mut beef = Beef::new();
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&src_id, 800_000));
+    beef.merge_raw_tx(source.to_binary(), Some(bump)).unwrap();
+    let mut prev = src_id;
+    let mut top = prev.clone();
+    for _ in 0..n {
+        let mut t = Transaction::new();
+        t.add_input(TransactionInput::new(prev.clone(), 0)).unwrap();
+        t.add_output(TransactionOutput::new(1, op_true())).unwrap();
+        let id = t.id();
+        beef.merge_raw_tx(t.to_binary(), None).unwrap();
+        prev = id.clone();
+        top = id;
+    }
+    let mut txid = [0u8; 32];
+    txid.copy_from_slice(&from_hex(&top).unwrap());
+    (beef.to_binary().unwrap(), txid)
+}
+
+#[tokio::test]
+async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() {
+    // The competing BEEF is outside bytes the wallet relayed. Under a whole-form
+    // ceiling the link is refused before the clone, and the refusal is read as
+    // malformed evidence (as the default bounds already were), so the broadcaster
+    // is never reached; without a ceiling the link runs under the default byte and
+    // heap bounds, exactly as before (bsv-rs #749).
+    let (beef, top) = competing_chain(60);
+    let error = Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
+        ReviewActionResult {
+            txid: [0x22; 32],
+            status: ReviewActionResultStatus::DoubleSpend,
+            competing_txs: Some(vec![top]),
+            competing_beef: Some(beef),
+        },
+    ])));
+    let limits = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(8 * 1024));
+    let result = with_wallet_double_spend_retry(
+        || async { Err::<(), _>(error.clone()) },
+        || {
+            // A broadcaster with no host: reached only if the link were NOT
+            // refused first (the pre-fold path), where its failure is a different
+            // error than the form refusal's.
+            let resolver = LookupResolver::new(LookupResolverConfig {
+                host_overrides: Some([("ls_ship".into(), vec![])].into()),
+                slap_trackers: Some(vec![]),
+                ..Default::default()
+            });
+            TopicBroadcaster::new(
+                vec!["tm_test".into()],
+                crate::overlay::TopicBroadcasterConfig {
+                    resolver: Some(Arc::new(resolver)),
+                    ..Default::default()
+                },
+            )
+            .map(Arc::new)
+        },
+        Error::OverlayError,
+        limits,
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(Error::OverlayError(
+            "Wallet returned malformed competing transaction evidence.".into()
+        )),
+        "the form ceiling refuses the competing chain's link before broadcast"
     );
 }
