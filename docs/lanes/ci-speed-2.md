@@ -235,7 +235,7 @@ loop's recorded figures.
 |---|---|---|
 | One | the seven cuts (#665, #664, #666, #667) | closed ("Loop one closed" above) |
 | Two | the docs-only exit (#668), the ten slowest tests (#670), the shard by step (#671) | closed ("Loop two closed" above) |
-| Three | compile time by evidence; the reads sharing the lane's build | open: rows one and two landed (#672 as #691, #696 as #700; "Loop three, rows one and two landed" above); #693 (the binaries' measurement) and #699 (the checks cache key) open; #673 next |
+| Three | compile time by evidence; the reads sharing the lane's build | open: rows one and two landed (#672 as #691, #696 as #700; "Loop three, rows one and two landed" above); #693 (the binaries' measurement) and #699 (the checks cache key) open; #673, the reads sharing the head's build, recorded in `docs/lanes/ci-lp3-73.md` |
 | Four | the landing latency measured and cut; the slot occupancy by hour and the quiet hours | open: #674 (the landing latency's definition and figures), #675 (the occupancy read, now the fleet tool's) |
 
 ## Verified here, and not
