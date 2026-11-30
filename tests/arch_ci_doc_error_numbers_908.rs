@@ -192,8 +192,8 @@ fn a_changed_doc_job_is_refused_908() {
     let plants: [(&str, &str, &str); 7] = [
         // The job would hold every publish on a nightly compiler.
         (
-            "    if: github.event_name == 'workflow_dispatch'\n",
-            "",
+            "    name: doc error numbers\n    if: github.event_name == 'workflow_dispatch'\n",
+            "    name: doc error numbers\n",
             "not the pinned text",
         ),
         // A moving nightly: a run that changes under the same commit.

@@ -41,6 +41,18 @@ This crate has had no third-party security audit. The advisories published so fa
 3. The patch lands, is tagged and is published to crates.io in one sitting, and the advisory is published then on this repository's Security tab: the affected range, the patched versions, and the migration if there is one. An advisory may be published with no patched version: GHSA-82g9-h6jw-r99f named none on either line on 2026-11-16, and its text says what a caller does instead. No file is sent to the RustSec advisory database ("Published advisories", below; "CVE ids" there says what is true of a CVE id).
 4. The advisory on the Security tab is what reaches users. `cargo audit` and `cargo deny` report no advisory of this crate published after 2026-11-13: "Published advisories", below, says what each tool reports and how to hear of an advisory. A defect that every published release carries is answered by the patch and the advisory, and nothing is yanked (where the advisory names no patched version, as GHSA-82g9-h6jw-r99f, by the advisory alone, until a version is patched): a yank reaches no lockfile and leaves a build with nothing to resolve to. A release that is wrong against its predecessor is yanked and superseded (`RELEASING.md` step 9).
 
+## Verifying a release
+
+A version whose GitHub Release page carries `*.sigstore.json` bundles was built, described and signed by this repository's release workflow: a build provenance of its package and an SBOM (CycloneDX) attestation bound to the package, signed through Sigstore with the run's identity (no stored key). Download the package (`https://static.crates.io/crates/bsv-rs/bsv-rs-X.Y.Z.crate`, or the Release page's asset) and run:
+
+```sh
+gh attestation verify bsv-rs-X.Y.Z.crate --repo Calhooon/bsv-rs \
+  --signer-workflow Calhooon/bsv-rs/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
+For the SBOM, add `--predicate-type https://cyclonedx.org/bom`. The Release page's `*.sigstore.json` bundles verify without GitHub's attestation API with `--bundle <file>` (add `--custom-trusted-root <file>` to verify with no network). The Release page also carries the lockfile the package was built from and `SHA256SUMS`; crates.io's index records the same SHA-256 for the package it serves.
+
 ## Published advisories
 
 They are on this repository's [Security tab](https://github.com/Calhooon/bsv-rs/security/advisories): each one's affected ranges, its patched versions, its workaround and its own corrections, dated inside it. That tab is the record, and the one place where every advisory of this crate is published.

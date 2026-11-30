@@ -1,17 +1,20 @@
 //! Everything a tag's run calls runs on `beta` once a week (#1025).
 //!
 //! `release.yml` calls `ci.yml` (whose whole test matrix runs on a call and a dispatch alone)
-//! and five workflows of its own (`docs.yml`, `msrv.yml`, `features.yml`, `machete.yml`,
-//! `bench.yml`), none of which a push runs. Between two prerelease tags beta's line once went
+//! and six workflows of its own (`docs.yml`, `msrv.yml`, `features.yml`, `machete.yml`,
+//! `bench.yml` and, since #99, `release-checks.yml`), none of which a push runs. Between two prerelease tags beta's line once went
 //! 198 commits without them, and the next tag's run was the one that found five faults only
 //! they could show. `weekly.yml` dispatches each of them on `beta` every week. This file pins:
 //!
 //! - its triggers: a `schedule` of one weekly cron (minute and hour literal, a day of the week,
 //!   every day of the month and every month) and a `workflow_dispatch`, nothing else;
-//! - what it dispatches: exactly the workflows `release.yml` calls, read from `release.yml`'s
-//!   `uses: ./.github/workflows/<file>` lines, so a call added to the tag's run and not to the
-//!   week is refused; each with `--ref beta`, and each job's wait listing that workflow on
-//!   `--branch beta`;
+//! - what it dispatches: workflows `release.yml` calls alone, read from `release.yml`'s
+//!   `uses: ./.github/workflows/<file>` lines, and every one of them covered: dispatched, or
+//!   called by a dispatched workflow on its dispatch path (a job of it whose `if:` is absent
+//!   or names `workflow_dispatch`, in a workflow whose `on:` carries `workflow_dispatch`:
+//!   `docs.yml`'s `release-checks` job reaching `release-checks.yml`, #99), so a call added to
+//!   the tag's run and reached by no week is refused; each with `--ref beta`, and each job's
+//!   wait listing that workflow on `--branch beta`;
 //! - its order: one chain, each dispatch job needing the one before it alone, every job under
 //!   `!cancelled()` (a red run does not stop the next), and the issue's job needing all six;
 //! - the issue: one job holding `issues: write`, titled `weekly: beta`, opened or rewritten on
@@ -48,6 +51,30 @@ fn release_calls(release: &str) -> Vec<String> {
         .collect()
 }
 
+/// The workflows a workflow's `workflow_dispatch` run calls: its jobs whose `uses:` names a
+/// workflow of this repository and whose `if:` is absent or names the dispatch, when its `on:`
+/// carries `workflow_dispatch` at all.
+fn dispatch_calls(text: &str) -> Vec<String> {
+    if !block(text, "on")
+        .iter()
+        .any(|(k, _)| k == "workflow_dispatch")
+    {
+        return Vec::new();
+    }
+    block(text, "jobs")
+        .iter()
+        .filter(|(_, lines)| {
+            field(lines, "if").is_none_or(|cond| {
+                cond.trim_start_matches("${{").trim_end_matches("}}").trim()
+                    == "github.event_name == 'workflow_dispatch'"
+            })
+        })
+        .filter_map(|(_, lines)| field(lines, "uses"))
+        .filter_map(|uses| uses.strip_prefix("./.github/workflows/"))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// A cron of five fields that fires once a week.
 fn weekly_cron(line: &str) -> bool {
     let Some(spec) = line.trim().strip_prefix("- cron:") else {
@@ -64,7 +91,12 @@ fn weekly_cron(line: &str) -> bool {
         if digits(m) && digits(h) && d.len() == 1 && ("0".."7").contains(d))
 }
 
-fn weekly_errors(weekly: &str, release: &str, releasing: &str) -> Vec<String> {
+fn weekly_errors(
+    weekly: &str,
+    release: &str,
+    releasing: &str,
+    others: &[(String, String)],
+) -> Vec<String> {
     let mut errors = Vec::new();
 
     // the triggers
@@ -153,12 +185,18 @@ fn weekly_errors(weekly: &str, release: &str, releasing: &str) -> Vec<String> {
         }
         started.extend(targets);
     }
-    let (mut want, mut got) = (calls.clone(), started.clone());
-    want.sort();
-    got.sort();
-    if want != got {
+    // covered: dispatched, or called on the dispatch path of a dispatched workflow
+    let mut covered = started.clone();
+    for target in &started {
+        if let Some((_, text)) = others.iter().find(|(name, _)| name == target) {
+            covered.extend(dispatch_calls(text));
+        }
+    }
+    let stray = started.iter().any(|s| !calls.contains(s));
+    let missed = calls.iter().any(|c| !covered.contains(c));
+    if stray || missed {
         errors.push(format!(
-            "weekly.yml: dispatches {started:?} on beta, where a tag's run calls {calls:?}"
+            "weekly.yml: dispatches {started:?} on beta, reaching {covered:?}, where a tag's run calls {calls:?}"
         ));
     }
 
@@ -248,12 +286,13 @@ fn releasing_step(releasing: &str, number: &str) -> String {
     step
 }
 
-fn tree() -> (String, String, String) {
+fn tree() -> (String, String, String, Vec<(String, String)>) {
     let all = workflows();
     (
         text_of(&all, "weekly.yml").to_owned(),
         text_of(&all, "release.yml").to_owned(),
         releasing(),
+        all,
     )
 }
 
@@ -266,7 +305,7 @@ fn refused(errors: &[String], needle: &str) {
 
 #[test]
 fn everything_a_tags_run_calls_is_dispatched_on_beta_every_week_1025() {
-    let (weekly, release, releasing) = tree();
+    let (weekly, release, releasing, all) = tree();
     assert_eq!(
         release_calls(&release),
         [
@@ -275,17 +314,23 @@ fn everything_a_tags_run_calls_is_dispatched_on_beta_every_week_1025() {
             "msrv.yml",
             "features.yml",
             "machete.yml",
-            "bench.yml"
+            "bench.yml",
+            "release-checks.yml"
         ]
     );
-    let errors = weekly_errors(&weekly, &release, &releasing);
+    // release-checks.yml is not dispatched by the week: docs.yml's dispatch calls it (#99)
+    assert_eq!(
+        dispatch_calls(text_of(&all, "docs.yml")),
+        ["release-checks.yml"]
+    );
+    let errors = weekly_errors(&weekly, &release, &releasing, &all);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[test]
 fn a_planted_weekly_or_release_change_is_refused_1025() {
-    let (weekly, release, releasing) = tree();
-    let plants: [(&str, &str, &str, &str); 14] = [
+    let (weekly, release, releasing, all) = tree();
+    let plants: [(&str, &str, &str, &str); 16] = [
         ("weekly", "  schedule:\n    - cron: \"41 4 * * 0\"\n", "", "not a schedule and a dispatch alone"),
         ("weekly", "\"41 4 * * 0\"", "\"41 4 * * *\"", "not one cron that fires once a week"),
         ("weekly", "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches: [beta]\n", "not a schedule and a dispatch alone"),
@@ -298,20 +343,30 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("weekly", "title=\"weekly: beta\"", "title=\"weekly\"", "the title `weekly: beta`"),
         ("weekly", "      gh api -X PATCH \"repos/$GITHUB_REPOSITORY/issues/$n\" --silent -f state=closed\n", "", "the close of a green week"),
         ("release", "  docs:\n", "  extra:\n    uses: ./.github/workflows/front-pages.yml\n  docs:\n", "where a tag's run calls"),
+        // the chain's two links (#99): docs.yml no longer calls release-checks.yml on a
+        // dispatch, and weekly.yml no longer dispatches docs.yml
+        ("docs", "    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml\n", "    if: github.event_name == 'workflow_call'\n    uses: ./.github/workflows/release-checks.yml\n", "where a tag's run calls"),
+        ("weekly", "gh workflow run docs.yml --repo \"$GITHUB_REPOSITORY\" --ref beta", "echo docs.yml", "where a tag's run calls"),
         ("releasing", "A prerelease's witness is all six", "A prerelease's witness is", "does not name `witness is all six`"),
         ("releasing", "\n\n   A prerelease's witness is all six", "\n\n15. A step between.\n\n   A prerelease's witness is all six", "does not name `weekly.yml`"),
     ];
     for (file, from, to, needle) in plants {
         let (mut w, mut r, mut s) = (weekly.clone(), release.clone(), releasing.clone());
+        let mut others = all.clone();
         let text = match file {
             "weekly" => &mut w,
             "release" => &mut r,
+            "docs" => others
+                .iter_mut()
+                .find(|(name, _)| name == "docs.yml")
+                .map(|(_, text)| text)
+                .expect("docs.yml"),
             _ => &mut s,
         };
         let planted = text.replacen(from, to, 1);
         assert_ne!(&planted, text, "the plant `{from}` found nothing in {file}");
         *text = planted;
-        refused(&weekly_errors(&w, &r, &s), needle);
+        refused(&weekly_errors(&w, &r, &s, &others), needle);
     }
     // a second job holding the issue grant
     let widened = weekly.replacen(
@@ -321,7 +376,7 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
     );
     assert_ne!(widened, weekly);
     refused(
-        &weekly_errors(&widened, &release, &releasing),
+        &weekly_errors(&widened, &release, &releasing, &all),
         "not `report` alone",
     );
 }

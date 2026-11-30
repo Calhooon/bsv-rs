@@ -249,7 +249,7 @@ const RELEASE_INHERITS: &str = "permissions:\n  contents: read\n\nconcurrency:\n
 
 /// `release.yml`'s jobs, in order, each a key at two spaces written `  <id>:` once: a job id in
 /// another spelling (quoted, in flow style, written twice) is no row of this list.
-const RELEASE_JOBS: [&str; 11] = [
+const RELEASE_JOBS: [&str; 14] = [
     "version",
     "ci",
     "docs",
@@ -258,7 +258,10 @@ const RELEASE_JOBS: [&str; 11] = [
     "machete",
     "advisories",
     "bench",
+    "checks",
+    "attest",
     "publish",
+    "served",
     "page",
     "front-pages",
 ];
@@ -1077,8 +1080,8 @@ fn a_tag_reads_all_four_checks_on_the_three_graphs_before_it_publishes_1034() {
         "no `advisories` job",
     );
     one(
-        ", machete, advisories]\n",
-        ", machete]\n",
+        ", machete, advisories, checks, attest]\n",
+        ", machete, checks, attest]\n",
         "`publish` does not wait for `advisories`",
     );
     one(
@@ -1576,9 +1579,9 @@ fn every_key_that_can_silence_the_alarm_or_the_tags_gate_is_refused_by_its_pin_1
         "    if : ${{ !success() || true }}\n",
     ] {
         let text = release.replacen(
-            "    needs: [version, ci, docs, msrv, features, machete, advisories]\n",
+            "    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n",
             &format!(
-                "    needs: [version, ci, docs, msrv, features, machete, advisories]\n{planted}"
+                "    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n{planted}"
             ),
             1,
         );

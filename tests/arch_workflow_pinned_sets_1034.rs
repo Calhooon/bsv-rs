@@ -545,7 +545,7 @@ const GROUPS: [(&str, &str, &str); 26] = [
     ("weekly.yml", "concurrency/group", "weekly"),
 ];
 /// Every job's call of a reusable workflow, what it passes, and every `cache-mode`.
-const CALLS: [(&str, &str, &str); 8] = [
+const CALLS: [(&str, &str, &str); 10] = [
     (
         "release.yml",
         "jobs/bench/secrets/BSV_SCRIPT_CORPUS_TOKEN",
@@ -582,10 +582,20 @@ const CALLS: [(&str, &str, &str); 8] = [
         "jobs/msrv/uses",
         "./.github/workflows/msrv.yml",
     ),
+    (
+        "docs.yml",
+        "jobs/release-checks/uses",
+        "./.github/workflows/release-checks.yml",
+    ),
+    (
+        "release.yml",
+        "jobs/checks/uses",
+        "./.github/workflows/release-checks.yml",
+    ),
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 51] = [
+const TRIGGERS: [(&str, &str, &str); 60] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -731,11 +741,48 @@ const TRIGGERS: [(&str, &str, &str); 51] = [
     ("sibling-run.yml", "on", "workflow_dispatch"),
     ("sync-main-into-beta.yml", "on", "push"),
     ("sync-main-into-beta.yml", "on", "workflow_dispatch"),
+    ("release-checks.yml", "on", "workflow_call"),
+    ("release-checks.yml", "on", "workflow_dispatch"),
+    (
+        "release-checks.yml",
+        "on/workflow_call/inputs/tag/default",
+        "",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_call/inputs/tag/required",
+        "false",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_call/inputs/tag/type",
+        "string",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_call/outputs/toolchain/value",
+        "${{ jobs.package.outputs.toolchain }}",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_dispatch/inputs/tag/default",
+        "",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_dispatch/inputs/tag/required",
+        "false",
+    ),
+    (
+        "release-checks.yml",
+        "on/workflow_dispatch/inputs/tag/type",
+        "string",
+    ),
     ("weekly.yml", "on", "schedule"),
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 62] = [
+const PERMISSIONS: [(&str, &str, &str); 72] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -776,6 +823,13 @@ const PERMISSIONS: [(&str, &str, &str); 62] = [
     ("nightly.yml", "jobs/source/permissions/actions", "read"),
     ("nightly.yml", "jobs/source/permissions/contents", "read"),
     ("nightly.yml", "permissions", "{}"),
+    (
+        "release.yml",
+        "jobs/attest/permissions/attestations",
+        "write",
+    ),
+    ("release.yml", "jobs/attest/permissions/contents", "read"),
+    ("release.yml", "jobs/attest/permissions/id-token", "write"),
     (
         "release.yml",
         "jobs/advisories/permissions/contents",
@@ -854,6 +908,29 @@ const PERMISSIONS: [(&str, &str, &str); 62] = [
         "write",
     ),
     ("sync-main-into-beta.yml", "permissions/contents", "read"),
+    (
+        "docs.yml",
+        "jobs/release-checks/permissions/contents",
+        "read",
+    ),
+    (
+        "release-checks.yml",
+        "jobs/package/permissions/contents",
+        "read",
+    ),
+    (
+        "release-checks.yml",
+        "jobs/semver/permissions/contents",
+        "read",
+    ),
+    (
+        "release-checks.yml",
+        "jobs/tag/permissions/contents",
+        "read",
+    ),
+    ("release-checks.yml", "permissions/contents", "read"),
+    ("release.yml", "jobs/checks/permissions/contents", "read"),
+    ("release.yml", "jobs/served/permissions/contents", "read"),
     ("weekly.yml", "jobs/bench/permissions/actions", "write"),
     ("weekly.yml", "jobs/ci/permissions/actions", "write"),
     ("weekly.yml", "jobs/docs/permissions/actions", "write"),
@@ -867,7 +944,7 @@ const PERMISSIONS: [(&str, &str, &str); 62] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 387] = [
+static EXPRESSIONS: [(&str, &str, &str); 410] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1161,12 +1238,23 @@ static EXPRESSIONS: [(&str, &str, &str); 387] = [
     ("nightly.yml", "jobs/source/steps/[7]/env/LOCKFILE", "${{ steps.plan.outputs.lockfile }}"),
     ("nightly.yml", "jobs/source/steps/[8]/with/path", "${{ runner.temp }}"),
     ("release.yml", "concurrency/group", "${{ github.ref }}"),
+    ("release.yml", "jobs/attest/steps/[0]/with/path", "${{ runner.temp }}"),
+    ("release.yml", "jobs/attest/steps/[2]/with/subject-path", "${{ steps.names.outputs.crate }}"),
+    ("release.yml", "jobs/attest/steps/[3]/with/sbom-path", "${{ steps.names.outputs.sbom }}"),
+    ("release.yml", "jobs/attest/steps/[3]/with/subject-path", "${{ steps.names.outputs.crate }}"),
+    ("release.yml", "jobs/attest/steps/[4]/env/PROVENANCE", "${{ steps.provenance.outputs.bundle-path }}"),
+    ("release.yml", "jobs/attest/steps/[4]/env/SBOM", "${{ steps.sbom.outputs.bundle-path }}"),
+    ("release.yml", "jobs/attest/steps/[5]/with/path", "${{ runner.temp }}"),
     ("release.yml", "jobs/bench/secrets/BSV_SCRIPT_CORPUS_TOKEN", "${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}"),
     ("release.yml", "jobs/ci/secrets/DEPENDENTS_READ_TOKEN", "${{ secrets.DEPENDENTS_READ_TOKEN }}"),
     ("release.yml", "jobs/front-pages/steps/[1]/env/GH_TOKEN", "${{ github.token }}"),
     ("release.yml", "jobs/page/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
     ("release.yml", "jobs/page/steps/[3]/env/GH_TOKEN", "${{ github.token }}"),
-    ("release.yml", "jobs/publish/steps/[4]/env/CARGO_REGISTRY_TOKEN", "${{ steps.auth.outputs.token }}"),
+    ("release.yml", "jobs/page/steps/[4]/with/path", "${{ runner.temp }}"),
+    ("release.yml", "jobs/page/steps/[5]/with/path", "${{ runner.temp }}"),
+    ("release.yml", "jobs/page/steps/[6]/env/GH_TOKEN", "${{ github.token }}"),
+    ("release.yml", "jobs/publish/steps/[2]/with/path", "${{ runner.temp }}"),
+    ("release.yml", "jobs/publish/steps/[6]/env/CARGO_REGISTRY_TOKEN", "${{ steps.auth.outputs.token }}"),
     ("release.yml", "jobs/version/steps/[6]/env/GH_TOKEN", "${{ github.token }}"),
     ("sibling-judge.yml", "concurrency/group", "${{ github.event.workflow_run.head_sha || inputs.run_id }}"),
     ("sibling-judge.yml", "jobs/judge/if", "github.ref == 'refs/heads/main'"),
@@ -1231,6 +1319,18 @@ static EXPRESSIONS: [(&str, &str, &str); 387] = [
     ("sync-main-into-beta.yml", "jobs/sync/steps/[4]/if", "steps.pick.outputs.push == 'true'"),
     ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
     ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/if", "steps.pick.outputs.push == 'true'"),
+    ("docs.yml", "jobs/release-checks/if", "github.event_name == 'workflow_dispatch'"),
+    ("release-checks.yml", "jobs/package/outputs/toolchain", "${{ steps.toolchain.outputs.version }}"),
+    ("release-checks.yml", "jobs/package/steps/[5]/env/TAG", "${{ needs.tag.outputs.tag }}"),
+    ("release-checks.yml", "jobs/package/steps/[6]/env/TAG", "${{ needs.tag.outputs.tag }}"),
+    ("release-checks.yml", "jobs/package/steps/[7]/with/path", "${{ runner.temp }}"),
+    ("release-checks.yml", "jobs/semver/steps/[3]/env/TAG", "${{ needs.tag.outputs.tag }}"),
+    ("release-checks.yml", "jobs/tag/outputs/tag", "${{ steps.tag.outputs.tag }}"),
+    ("release-checks.yml", "jobs/tag/steps/[2]/env/TAG_INPUT", "${{ inputs.tag }}"),
+    ("release-checks.yml", "on/workflow_call/outputs/toolchain/value", "${{ jobs.package.outputs.toolchain }}"),
+    ("release.yml", "jobs/checks/with/tag", "${{ github.ref_name }}"),
+    ("release.yml", "jobs/publish/steps/[1]/with/toolchain", "${{ needs.checks.outputs.toolchain }}"),
+    ("release.yml", "jobs/served/steps/[0]/with/path", "${{ runner.temp }}"),
     ("weekly.yml", "jobs/bench/if", "${{ !cancelled() }}"),
     ("weekly.yml", "jobs/bench/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
     ("weekly.yml", "jobs/bench/outputs/run", "${{ steps.watch.outputs.run }}"),
