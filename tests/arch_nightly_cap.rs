@@ -502,7 +502,7 @@ fn tail_errors(nightly: &str) -> Vec<String> {
 fn the_waves_past_the_window_run_in_a_tail_matrix_at_six_791() {
     let nightly = read(".github/workflows/nightly.yml");
     assert_eq!(tail_errors(&nightly), Vec::<String>::new());
-    assert!(nightly.contains("    needs: [source, mutants]\n    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' }}\n"));
+    assert!(nightly.contains("    needs: [source, mutants]\n    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}\n"));
     assert!(
         nightly.contains("        include: ${{ fromJSON(needs.source.outputs.matrix_tail) }}\n")
     );
@@ -1085,6 +1085,533 @@ fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
             [format!(
                 "nightly.yml {job}: runs on a probe (no `inputs.probe_file == ''` in its `if:`)"
             )]
+        );
+    }
+}
+
+/// The source job's steps after its diff read (`id: diff`), each as its lines.
+fn steps_after_diff<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut steps: Vec<Vec<&str>> = Vec::new();
+    for line in lines {
+        if line.starts_with("      - ") {
+            steps.push(vec![line]);
+        } else if let Some(step) = steps.last_mut() {
+            step.push(line);
+        }
+    }
+    let at = steps
+        .iter()
+        .position(|step| step.iter().any(|line| line.trim() == "id: diff"));
+    at.map_or_else(Vec::new, |at| steps.split_off(at + 1))
+}
+
+/// The probe of a diff's refusals (#705): the `probe_base` dispatch input, off by default,
+/// read by the source job's step after the pin (`probe-diff`, which says a diff that
+/// changes no measured file and skips every later step of the job, so such a run ends green
+/// in the pin job, unbuilt) and by the plan (`--probe-base`); every heavy job after the
+/// shards (the fuzz stage, both lines' full-set dispatches, the bench) skips on the input, and
+/// the shards and the score skip on the skip.
+fn probe_base_errors(nightly: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let input = nightly
+        .find("      probe_base:\n        description: ")
+        .map(|at| &nightly[at..])
+        .and_then(|rest| rest.split_once("\n\n").map(|(head, _)| head));
+    match input {
+        None => errors.push("nightly.yml: no `probe_base` dispatch input".to_owned()),
+        Some(input) if !input.contains("        required: false\n        default: ''") => {
+            errors.push("nightly.yml: the `probe_base` input is not off by default".to_owned())
+        }
+        Some(_) => {}
+    }
+    for line in [
+        "PROBE_BASE: ${{ inputs.probe_base }}",
+        "--probe-base \"$PROBE_BASE\"",
+        "nightly_mutants.py probe-diff --base \"$PROBE_BASE\" --commit \"$COMMIT\"",
+        "probe_skip: ${{ steps.diff.outputs.skip }}",
+    ] {
+        if !nightly.contains(line) {
+            errors.push(format!("nightly.yml: the source job lacks `{line}`"));
+        }
+    }
+    let all = jobs(nightly);
+    for (name, lines) in &all {
+        let condition = lines
+            .iter()
+            .find(|line| line.starts_with("    if: "))
+            .copied()
+            .unwrap_or("");
+        if ["fuzz", "ci-full-beta", "ci-full-main", "bench"].contains(&name.as_str())
+            && !condition.contains("&& inputs.probe_base == ''")
+        {
+            errors.push(format!(
+                "nightly.yml {name}: runs on a probe of a diff (no `inputs.probe_base == ''` in its `if:`)"
+            ));
+        }
+        if ["mutants", "mutants-tail", "mutation-score"].contains(&name.as_str())
+            && !condition.contains("&& needs.source.outputs.probe_skip != 'true'")
+        {
+            errors.push(format!(
+                "nightly.yml {name}: runs on a diff that measures nothing (no `needs.source.outputs.probe_skip != 'true'` in its `if:`)"
+            ));
+        }
+        if name == "source" {
+            let after = steps_after_diff(lines);
+            if after.is_empty() {
+                errors.push("nightly.yml source: no step after the diff read".to_owned());
+            }
+            for step in after {
+                let skipped = step.iter().any(|line| {
+                    line.trim_start().starts_with("if: ")
+                        && line.contains("steps.diff.outputs.skip != 'true'")
+                });
+                if !skipped {
+                    errors.push(format!(
+                        "nightly.yml source: `{}` runs on a diff that measures nothing",
+                        step[0].trim()
+                    ));
+                }
+            }
+        }
+    }
+    errors
+}
+
+#[test]
+fn a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705() {
+    let nightly = read(".github/workflows/nightly.yml");
+    assert_eq!(probe_base_errors(&nightly), Vec::<String>::new());
+    let plan = read(".github/scripts/nightly_mutants.py");
+    assert!(plan.contains("planner.add_argument(\"--probe-base\""));
+    assert!(plan.contains("probe_base, not both"));
+    let at = nightly.find("      probe_base:\n").expect("the input");
+    let on = format!(
+        "{}{}",
+        &nightly[..at],
+        nightly[at..].replacen("        default: ''", "        default: 'origin/beta'", 1)
+    );
+    assert!(probe_base_errors(&on)
+        .contains(&"nightly.yml: the `probe_base` input is not off by default".to_owned()));
+    let unread = nightly.replacen(" --probe-base \"$PROBE_BASE\"", "", 1);
+    assert_eq!(
+        probe_base_errors(&unread),
+        ["nightly.yml: the source job lacks `--probe-base \"$PROBE_BASE\"`"]
+    );
+    for job in ["fuzz", "ci-full-beta", "ci-full-main", "bench"] {
+        let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
+        let end = at + nightly[at..].find("    steps:").expect("its steps");
+        let edited = nightly[at..end].replacen(" && inputs.probe_base == ''", "", 1);
+        assert_ne!(edited, nightly[at..end], "{job}");
+        let ungated = format!("{}{edited}{}", &nightly[..at], &nightly[end..]);
+        assert_eq!(
+            probe_base_errors(&ungated),
+            [format!(
+                "nightly.yml {job}: runs on a probe of a diff (no `inputs.probe_base == ''` in its `if:`)"
+            )]
+        );
+    }
+    for job in ["mutants", "mutants-tail", "mutation-score"] {
+        let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
+        let end = at + nightly[at..].find("    steps:").expect("its steps");
+        let edited =
+            nightly[at..end].replacen(" && needs.source.outputs.probe_skip != 'true'", "", 1);
+        assert_ne!(edited, nightly[at..end], "{job}");
+        let ungated = format!("{}{edited}{}", &nightly[..at], &nightly[end..]);
+        assert_eq!(
+            probe_base_errors(&ungated),
+            [format!(
+                "nightly.yml {job}: runs on a diff that measures nothing (no `needs.source.outputs.probe_skip != 'true'` in its `if:`)"
+            )]
+        );
+    }
+    let built = nightly.replacen(
+        "        if: ${{ steps.diff.outputs.skip != 'true' }}\n        uses: dtolnay/rust-toolchain",
+        "        uses: dtolnay/rust-toolchain",
+        1,
+    );
+    assert_ne!(built, nightly);
+    assert_eq!(
+        probe_base_errors(&built),
+        ["nightly.yml source: `- name: Install Rust` runs on a diff that measures nothing"]
+    );
+}
+
+/// The steps of a job, each as its lines (a step opens at `      - `).
+fn job_steps<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut steps: Vec<Vec<&str>> = Vec::new();
+    let mut open = false;
+    for line in lines {
+        if line.starts_with("    steps:") {
+            open = true;
+        } else if open && line.starts_with("      - ") {
+            steps.push(vec![line]);
+        } else if open && line.starts_with("    ") && !line.starts_with("     ") {
+            open = false;
+        } else if let Some(step) = steps.last_mut().filter(|_| open) {
+            step.push(line);
+        }
+    }
+    steps
+}
+
+/// A probe of an open pull request's head from the dispatched commit's copy of the workflow
+/// (#705, `probe_head`): the input off by default and handed to the pin, which pins the head
+/// in the commit's place; every job that checks out the pinned commit (the pin job, the shards,
+/// their tail and the score) runs the dispatched commit's `.github/scripts`, put in place of
+/// the head's before any step reads them; the nightly names no repository secret, and no step
+/// of those jobs holding a token runs under a probe.
+fn probe_head_errors(nightly: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let input = nightly
+        .find("      probe_head:\n        description: ")
+        .map(|at| &nightly[at..])
+        .and_then(|rest| rest.split_once("\n\n").map(|(head, _)| head));
+    match input {
+        None => errors.push("nightly.yml: no `probe_head` dispatch input".to_owned()),
+        Some(input) if !input.contains("        required: false\n        default: ''") => {
+            errors.push("nightly.yml: the `probe_head` input is not off by default".to_owned())
+        }
+        Some(_) => {}
+    }
+    for line in [
+        "PROBE_HEAD: ${{ inputs.probe_head }}",
+        "--head \"$PROBE_HEAD\" --requested \"$REQUESTED\" --probe-base \"$DIFF_BASE\"",
+    ] {
+        if !nightly.contains(line) {
+            errors.push(format!("nightly.yml: the pin step lacks `{line}`"));
+        }
+    }
+    if nightly.contains("secrets.") {
+        errors.push("nightly.yml: names a repository secret".to_owned());
+    }
+    for (name, lines) in &jobs(nightly) {
+        if !["source", "mutants", "mutants-tail", "mutation-score"].contains(&name.as_str()) {
+            continue;
+        }
+        let steps = job_steps(lines);
+        let reads = |step: &Vec<&str>| {
+            step.iter().any(|line| {
+                let line = line.trim_start();
+                !line.starts_with('#') && line.contains(".github/scripts/")
+            })
+        };
+        let gated = |step: &Vec<&str>| {
+            step.iter()
+                .any(|line| line.trim_start() == "if: ${{ inputs.probe_head != '' }}")
+        };
+        let first_read = steps.iter().position(reads);
+        let put = if name == "source" {
+            steps.iter().position(|step| {
+                gated(step)
+                    && step.iter().any(|line| {
+                        line.contains(
+                        "git -c advice.detachedHead=false checkout --quiet --detach \"$COMMIT\"",
+                    )
+                    })
+                    && step.iter().any(|line| {
+                        line.contains("cp -R \"$RUNNER_TEMP/dispatched-scripts\" .github/scripts")
+                    })
+            })
+        } else {
+            let fetched = steps.iter().position(|step| {
+                gated(step)
+                    && step
+                        .iter()
+                        .any(|line| line.trim() == "ref: ${{ github.sha }}")
+                    && step
+                        .iter()
+                        .any(|line| line.trim() == "sparse-checkout: .github/scripts")
+            });
+            let placed = steps.iter().position(|step| {
+                gated(step)
+                    && step.iter().any(|line| {
+                        line.trim() == "mv .nightly-scripts/.github/scripts .github/scripts"
+                    })
+            });
+            match (fetched, placed) {
+                (Some(f), Some(p)) if f < p => Some(p),
+                _ => None,
+            }
+        };
+        let diff = steps
+            .iter()
+            .position(|step| step.iter().any(|line| line.trim() == "id: diff"));
+        match put {
+            None => errors.push(format!(
+                "nightly.yml {name}: a probe's head would run its own scripts (no step puts the dispatched commit's in their place)"
+            )),
+            Some(at) if name == "source" && diff.is_none_or(|d| at > d) => errors.push(format!(
+                "nightly.yml {name}: the probe's head is checked out after its diff is read"
+            )),
+            Some(at) if name != "source" && first_read.is_none_or(|r| at > r) => {
+                errors.push(format!(
+                    "nightly.yml {name}: a script runs before the dispatched scripts are in place"
+                ))
+            }
+            Some(_) => {}
+        }
+        for step in &steps {
+            let holds = step.iter().any(|line| {
+                line.contains("GH_TOKEN")
+                    || line.contains("github.token")
+                    || line.contains("token:")
+            });
+            let skipped = step.iter().any(|line| {
+                line.trim_start().starts_with("if: ")
+                    && line.contains("inputs.probe_file == '' && inputs.probe_base == ''")
+            });
+            if holds && !skipped {
+                errors.push(format!(
+                    "nightly.yml {name}: `{}` holds a token under a probe",
+                    step[0].trim()
+                ));
+            }
+        }
+    }
+    errors
+}
+
+#[test]
+fn a_probe_of_a_pull_requests_head_runs_the_dispatched_scripts_and_holds_no_token_705() {
+    let nightly = read(".github/workflows/nightly.yml");
+    assert_eq!(probe_head_errors(&nightly), Vec::<String>::new());
+    let plan = read(".github/scripts/nightly_mutants.py");
+    assert!(plan.contains("(a head from another repository is refused) (#705)"));
+    assert!(plan.contains("pinner.add_argument(\"--head\""));
+    let at = nightly.find("      probe_head:\n").expect("the input");
+    let on = format!(
+        "{}{}",
+        &nightly[..at],
+        nightly[at..].replacen("        default: ''", "        default: 'beta'", 1)
+    );
+    assert_eq!(
+        probe_head_errors(&on),
+        ["nightly.yml: the `probe_head` input is not off by default"]
+    );
+    let unread = nightly.replacen(
+        "\n          --head \"$PROBE_HEAD\" --requested \"$REQUESTED\" --probe-base \"$DIFF_BASE\"",
+        "",
+        1,
+    );
+    assert_eq!(
+        probe_head_errors(&unread),
+        ["nightly.yml: the pin step lacks `--head \"$PROBE_HEAD\" --requested \"$REQUESTED\" --probe-base \"$DIFF_BASE\"`"]
+    );
+    let secret = nightly.replacen("${{ github.token }}", "${{ secrets.ANY }}", 1);
+    assert!(
+        probe_head_errors(&secret).contains(&"nightly.yml: names a repository secret".to_owned())
+    );
+    // the record step, the one step of these jobs holding a token, run under a probe
+    let record = nightly.replacen(
+        "inputs.mode != 'complete' && inputs.probe_file == '' && inputs.probe_base == '' && ",
+        "inputs.mode != 'complete' && ",
+        1,
+    );
+    assert_ne!(record, nightly);
+    assert_eq!(
+        probe_head_errors(&record),
+        ["nightly.yml source: `- name: Find the record the night carries from` holds a token under a probe"]
+    );
+    // the head checked out without the scripts put back
+    let own = nightly.replacen(
+        "          cp -R \"$RUNNER_TEMP/dispatched-scripts\" .github/scripts\n",
+        "",
+        1,
+    );
+    assert_eq!(
+        probe_head_errors(&own),
+        ["nightly.yml source: a probe's head would run its own scripts (no step puts the dispatched commit's in their place)"]
+    );
+    for job in ["mutants", "mutants-tail", "mutation-score"] {
+        let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
+        // the job ends at the next job's line (two spaces, then a key)
+        let end = nightly[at + 1..]
+            .match_indices("\n  ")
+            .find(|(i, _)| !nightly[at + 1 + i + 3..].starts_with(' '))
+            .map_or(nightly.len(), |(i, _)| at + 1 + i);
+        let cut = nightly[at..end].replacen(
+            "          mv .nightly-scripts/.github/scripts .github/scripts\n",
+            "",
+            1,
+        );
+        assert_ne!(cut, nightly[at..end], "{job}");
+        let ungated = format!("{}{cut}{}", &nightly[..at], &nightly[end..]);
+        assert_eq!(
+            probe_head_errors(&ungated),
+            [format!("nightly.yml {job}: a probe's head would run its own scripts (no step puts the dispatched commit's in their place)")],
+            "{job}"
+        );
+    }
+    // the scripts put in place after the score's first script
+    let at = nightly.find("\n  mutation-score:\n").expect("the score");
+    let late = format!(
+        "{}{}",
+        &nightly[..at],
+        nightly[at..].replacen(
+            "    steps:\n",
+            "    steps:\n      - run: python3 .github/scripts/nightly_mutants.py report\n",
+            1
+        )
+    );
+    assert_eq!(
+        probe_head_errors(&late),
+        ["nightly.yml mutation-score: a script runs before the dispatched scripts are in place"]
+    );
+}
+
+/// The step that takes root from the job's user under `probe_head` (#705), comments aside:
+/// the probed head's build scripts and tests run as that user, so before any of them runs
+/// the other doors to root are shut, the sudo rule removed, and each proven shut.
+const DROP_ROOT_STEP: &[&str] = &[
+    "      - name: Drop root before the probe's head is built",
+    "        if: ${{ inputs.probe_head != '' }}",
+    "        run: |",
+    "          user=\"$(id -un)\"",
+    "          sudo sh -euc '",
+    "            if [ \"$(cat /proc/sys/kernel/yama/ptrace_scope)\" = 0 ]; then echo 1 > /proc/sys/kernel/yama/ptrace_scope; fi",
+    "            if [ -S /var/run/docker.sock ]; then chown root:root /var/run/docker.sock; chmod 0600 /var/run/docker.sock; fi",
+    "            for group in sudo admin docker; do gpasswd -d \"$1\" \"$group\" > /dev/null 2>&1 || true; done",
+    "            rm -f \"/etc/sudoers.d/$1\"",
+    "          ' sh \"$user\"",
+    "          sudo -k",
+    "          if sudo -n true 2> /dev/null; then echo \"::error::sudo is still held under a probe's head\"; exit 1; fi",
+    "          if [ -w /var/run/docker.sock ]; then echo \"::error::the container socket is still open under a probe's head\"; exit 1; fi",
+    "          case \"$(cat /proc/sys/kernel/yama/ptrace_scope)\" in",
+    "            1|2|3) ;;",
+    "            *) echo \"::error::another process of the user can still be attached to under a probe's head\"; exit 1 ;;",
+    "          esac",
+];
+
+/// Under `probe_head` (#705) each job that builds or runs the probed head's code (the pin job,
+/// the shards and their tail) drops root before any of that code runs: the step right after
+/// the one that puts the dispatched scripts in place is `DROP_ROOT_STEP`, line for line, and
+/// no step ahead of it runs cargo or installs a toolchain.
+fn drop_root_errors(nightly: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut found = 0;
+    for (name, lines) in &jobs(nightly) {
+        if !["source", "mutants", "mutants-tail"].contains(&name.as_str()) {
+            continue;
+        }
+        found += 1;
+        let steps = job_steps(lines);
+        let code = |step: &Vec<&str>| -> Vec<String> {
+            step.iter()
+                .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+                .map(|line| line.trim_end().to_owned())
+                .collect()
+        };
+        let put = steps.iter().position(|step| {
+            step.iter().any(|line| {
+                line.trim() == "mv .nightly-scripts/.github/scripts .github/scripts"
+                    || line.trim() == "cp -R \"$RUNNER_TEMP/dispatched-scripts\" .github/scripts"
+            })
+        });
+        let drop = steps.iter().position(|step| code(step) == DROP_ROOT_STEP);
+        match (put, drop) {
+            (_, None) => errors.push(format!(
+                "nightly.yml {name}: a probe's head would be built with root in reach (no step equal to DROP_ROOT_STEP)"
+            )),
+            (Some(p), Some(d)) if d != p + 1 => errors.push(format!(
+                "nightly.yml {name}: root is not dropped right after the dispatched scripts are in place"
+            )),
+            (None, Some(_)) => errors.push(format!(
+                "nightly.yml {name}: root is dropped with no dispatched scripts in place"
+            )),
+            (Some(_), Some(_)) => {}
+        }
+        let builds = steps.iter().position(|step| {
+            code(step).iter().any(|line| {
+                let line = line.trim_start();
+                line.starts_with("cargo ")
+                    || line.contains(" cargo ")
+                    || line.contains("rust-toolchain@")
+            })
+        });
+        if let (Some(d), Some(b)) = (drop, builds) {
+            if b < d {
+                errors.push(format!(
+                    "nightly.yml {name}: `{}` builds before root is dropped",
+                    steps[b][0].trim()
+                ));
+            }
+        }
+    }
+    if found != 3 {
+        errors.push("nightly.yml: no source, mutants and mutants-tail jobs".to_owned());
+    }
+    errors
+}
+
+#[test]
+fn a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705() {
+    let nightly = read(".github/workflows/nightly.yml");
+    assert_eq!(drop_root_errors(&nightly), Vec::<String>::new());
+    let job_text = |job: &str| {
+        let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
+        let end = nightly[at + 1..]
+            .match_indices("\n  ")
+            .find(|(i, _)| !nightly[at + 1 + i + 3..].starts_with(' '))
+            .map_or(nightly.len(), |(i, _)| at + 1 + i);
+        (at, end)
+    };
+    for job in ["source", "mutants", "mutants-tail"] {
+        let (at, end) = job_text(job);
+        let planted = |from: &str, to: &str| {
+            let cut = nightly[at..end].replacen(from, to, 1);
+            assert_ne!(cut, nightly[at..end], "{job}: {from}");
+            format!("{}{cut}{}", &nightly[..at], &nightly[end..])
+        };
+        let missing = format!(
+            "nightly.yml {job}: a probe's head would be built with root in reach (no step equal to DROP_ROOT_STEP)"
+        );
+        // the sudo rule kept, the proof softened, the proof gone, the step run on every dispatch
+        // but a probe's, the container socket left open, the attach left open
+        for (from, to) in [
+            ("            rm -f \"/etc/sudoers.d/$1\"\n", ""),
+            (
+                "then echo \"::error::sudo is still held under a probe's head\"; exit 1; fi",
+                "then echo \"::warning::sudo is still held under a probe's head\"; fi",
+            ),
+            ("          sudo -k\n          if sudo -n true 2> /dev/null; then echo \"::error::sudo is still held under a probe's head\"; exit 1; fi\n", ""),
+            (
+                "      - name: Drop root before the probe's head is built\n        if: ${{ inputs.probe_head != '' }}\n",
+                "      - name: Drop root before the probe's head is built\n        if: ${{ inputs.probe_head == '' }}\n",
+            ),
+            ("chown root:root /var/run/docker.sock; chmod 0600 /var/run/docker.sock; ", ""),
+            ("            1|2|3) ;;\n", "            0|1|2|3) ;;\n"),
+        ] {
+            assert_eq!(
+                drop_root_errors(&planted(from, to)),
+                std::slice::from_ref(&missing),
+                "{job}: {from}"
+            );
+        }
+        // the step moved behind the toolchain's install
+        let (step_at, step_end) = {
+            let text = &nightly[at..end];
+            let a = text
+                .find("      - name: Drop root before the probe's head is built\n")
+                .expect("the step");
+            let e =
+                a + text[a..].find("          esac\n").expect("its end") + "          esac\n".len();
+            (at + a, at + e)
+        };
+        let step = &nightly[step_at..step_end];
+        let without = format!("{}{}", &nightly[..step_at], &nightly[step_end..]);
+        let install = without[at..]
+            .find("      - name: Install Rust\n")
+            .map(|i| at + i)
+            .expect("the install");
+        let after = install + without[install..].find("\n\n").expect("the install's end") + 1;
+        let late = format!("{}\n{step}{}", &without[..after], &without[after..]);
+        assert_eq!(
+            drop_root_errors(&late),
+            [
+                format!("nightly.yml {job}: root is not dropped right after the dispatched scripts are in place"),
+                format!("nightly.yml {job}: `- name: Install Rust` builds before root is dropped"),
+            ],
+            "{job}"
         );
     }
 }

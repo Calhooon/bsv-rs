@@ -36,6 +36,16 @@ on:
         required: false
         default: ''
 
+      probe_base:
+        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/beta` for a pull request into beta; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, one shard per surface the diff touches, the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no measured file ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
+        required: false
+        default: ''
+
+      probe_head:
+        description: With probe_base (#705) - the head to probe, a branch of this repository or a full sha on one (empty for the dispatched commit); the workflow and its scripts are the dispatched commit's, the head only the tree measured; a head of another repository is refused
+        required: false
+        default: ''
+
 # Every job names its own permissions; only the fuzz job, which files its
 # crashes, may write issues.
 permissions: {}
@@ -83,7 +93,7 @@ jobs:
     name: CI full set (beta)
     needs: [mutants, fuzz]
     # A probe (#705) dispatches neither line's full set.
-    if: ${{ !cancelled() && inputs.probe_file == '' }}
+    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' }}
     runs-on: ubuntu-latest
     # beta's run alone took 22m42s; the wait gives up at 55 minutes, inside
     # the job's 60, and main's dispatch follows anyway
@@ -165,7 +175,7 @@ jobs:
   ci-full-main:
     name: CI full set (main)
     needs: [ci-full-beta, bench]
-    if: ${{ !cancelled() && inputs.probe_file == '' }}
+    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -189,7 +199,7 @@ jobs:
   bench:
     name: Bench (weekly)
     needs: [mutants, fuzz, ci-full-beta]
-    if: ${{ !cancelled() && inputs.weekly }}
+    if: ${{ !cancelled() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' }}
     runs-on: ubuntu-latest
     # The wait gives up at 115 minutes, inside the job's 120, and main's
     # dispatch follows anyway (the A/B runs two measurements of the suite,
@@ -283,6 +293,8 @@ jobs:
       max_parallel_tail: ${{ steps.plan.outputs.max_parallel_tail }}
       max_parallel_fuzz: ${{ steps.plan.outputs.max_parallel_fuzz }}
       matrix_tail: ${{ steps.plan.outputs.matrix_tail }}
+      # #705: a probe of a diff that changes no measured file skips the rest of the run.
+      probe_skip: ${{ steps.diff.outputs.skip }}
     steps:
       # #629: the pin is the dispatch's commit (the input's, else github.sha,
       # which GitHub fixes when it creates the run), never the line's tip when
@@ -293,19 +305,83 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # #705: a probe's head (`probe_head`) is pinned in the commit's place: a branch of this
+      # repository or a full sha on one, read from the checkout's branches; the dispatch's
+      # commit is still the one checked on its line, and its scripts the run's.
       - id: source
         env:
           COMMIT: ${{ inputs.commit || github.sha }}
           LINE: ${{ github.ref_name }}
-        run: python3 .github/scripts/nightly_mutants.py pin --commit "$COMMIT" --line "$LINE"
+          PROBE_HEAD: ${{ inputs.probe_head }}
+          REQUESTED: ${{ inputs.commit }}
+          DIFF_BASE: ${{ inputs.probe_base }}
+        run: >-
+          python3 .github/scripts/nightly_mutants.py pin --commit "$COMMIT" --line "$LINE"
+          --head "$PROBE_HEAD" --requested "$REQUESTED" --probe-base "$DIFF_BASE"
 
+      # The scripts' own tests, on the dispatched commit's tree (they read its fixtures by
+      # path), so before a probe's head is checked out (#705).
       - name: Check the scoreboard's failure cases
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py' -v
         env:
           TMPDIR: ${{ runner.temp }}
 
+      # #705: the probe's head is the tree measured, under the dispatched commit's scripts:
+      # the head is checked out and its `.github/scripts` replaced by this checkout's before
+      # any later step reads it. No step of this job after it is handed a token.
+      - name: Check out the probe's head under the dispatched scripts
+        if: ${{ inputs.probe_head != '' }}
+        env:
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          cp -R .github/scripts "$RUNNER_TEMP/dispatched-scripts"
+          git -c advice.detachedHead=false checkout --quiet --detach "$COMMIT"
+          rm -rf .github/scripts
+          cp -R "$RUNNER_TEMP/dispatched-scripts" .github/scripts
+
+      # #705: the probed head's build scripts and tests run as the job's user. Before any of
+      # them runs, that user loses root: the other doors to it are shut while sudo is still
+      # held (the container socket, a debugger's attach to another process of the user), then
+      # the sudo rule itself goes, and each is proven shut, so the head's code cannot read
+      # another process's memory on the runner.
+      - name: Drop root before the probe's head is built
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          user="$(id -un)"
+          sudo sh -euc '
+            if [ "$(cat /proc/sys/kernel/yama/ptrace_scope)" = 0 ]; then echo 1 > /proc/sys/kernel/yama/ptrace_scope; fi
+            if [ -S /var/run/docker.sock ]; then chown root:root /var/run/docker.sock; chmod 0600 /var/run/docker.sock; fi
+            for group in sudo admin docker; do gpasswd -d "$1" "$group" > /dev/null 2>&1 || true; done
+            rm -f "/etc/sudoers.d/$1"
+          ' sh "$user"
+          sudo -k
+          if sudo -n true 2> /dev/null; then echo "::error::sudo is still held under a probe's head"; exit 1; fi
+          if [ -w /var/run/docker.sock ]; then echo "::error::the container socket is still open under a probe's head"; exit 1; fi
+          case "$(cat /proc/sys/kernel/yama/ptrace_scope)" in
+            1|2|3) ;;
+            *) echo "::error::another process of the user can still be attached to under a probe's head"; exit 1 ;;
+          esac
+
+      # #705: a probe of a diff reads its diff before anything is installed, from the merge base
+      # of the base and the pin; a diff that changes no measured file (documents, tests or workflows alone,
+      # or `src/` outside the six surfaces) says so in the summary and skips every later
+      # step, so the run ends green here, nothing built.
+      - name: Read the probe's diff
+        id: diff
+        if: ${{ inputs.probe_base != '' }}
+        env:
+          PROBE_BASE: ${{ inputs.probe_base }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+          # The plan's refusals of the dispatch, read before a skip can end the run green.
+          ONE_FILE: ${{ inputs.probe_file }}
+          MODE: ${{ inputs.mode || 'incremental' }}
+        run: >-
+          python3 .github/scripts/nightly_mutants.py probe-diff --base "$PROBE_BASE" --commit "$COMMIT"
+          --probe "$ONE_FILE" --mode "$MODE"
+
       # The mutant listing below and a complete run's lockfile both need cargo.
       - name: Install Rust
+        if: ${{ steps.diff.outputs.skip != 'true' }}
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: stable
@@ -316,6 +392,7 @@ jobs:
       # mutant runs and survives, and the file reads below its true figure. The
       # same check as ci.yml's `checks` job; the message names the re-point.
       - name: Refuse a stale equivalence entry
+        if: ${{ steps.diff.outputs.skip != 'true' }}
         run: |
           python3 -B -m unittest discover -s .github/scripts -p 'test_mutants_entries.py'
           cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked \
@@ -325,9 +402,9 @@ jobs:
       # The record is an artifact, never a commit: no write permission on beta,
       # no race with the sequencer. The newest `mutation-record` of the line
       # whose run measured an ancestor of the pin; none, and the night runs
-      # complete.
+      # complete. A probe carries nothing (#705), so no step holding a token runs under one.
       - name: Find the record the night carries from
-        if: ${{ inputs.mode != 'complete' }}
+        if: ${{ inputs.mode != 'complete' && inputs.probe_file == '' && inputs.probe_base == '' && steps.diff.outputs.skip != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.source.outputs.commit }}
@@ -338,6 +415,7 @@ jobs:
 
       - name: Plan the night by the reach rule
         id: plan
+        if: ${{ steps.diff.outputs.skip != 'true' }}
         env:
           COMMIT: ${{ steps.source.outputs.commit }}
           MODE: ${{ inputs.mode || 'incremental' }}
@@ -345,11 +423,13 @@ jobs:
           HEAVY_MAX_PARALLEL: ${{ inputs.heavy_max_parallel }}
           # #705: a probe's one file; empty, the reach rule's night.
           PROBE_FILE: ${{ inputs.probe_file }}
+          # #705: a probe of a diff's base; empty, none.
+          PROBE_BASE: ${{ inputs.probe_base }}
         run: |
           mkdir -p "$RUNNER_TEMP/plan/base"
           python3 .github/scripts/nightly_mutants.py plan --commit "$COMMIT" --mode "$MODE" \
             --base-record "$RUNNER_TEMP/plan/base" --output "$RUNNER_TEMP/plan/plan.json" \
-            --max-parallel "$HEAVY_MAX_PARALLEL" --probe "$PROBE_FILE"
+            --max-parallel "$HEAVY_MAX_PARALLEL" --probe "$PROBE_FILE" --probe-base "$PROBE_BASE"
 
       # This library does not commit Cargo.lock. A complete run resolves it once
       # here, so every shard builds one graph under `--locked` (#574); a night
@@ -357,6 +437,7 @@ jobs:
       # since cannot move a carried figure's oracle unseen (a manifest change
       # re-measures everything with a fresh resolution).
       - name: Resolve or carry the mutation lockfile
+        if: ${{ steps.diff.outputs.skip != 'true' }}
         env:
           LOCKFILE: ${{ steps.plan.outputs.lockfile }}
         run: |
@@ -374,6 +455,7 @@ jobs:
           fi
 
       - name: Upload the plan
+        if: ${{ steps.diff.outputs.skip != 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutation-plan
@@ -387,7 +469,7 @@ jobs:
     needs: source
     # An empty plan (a night of documentation) runs no shard; the score job
     # carries every figure.
-    if: ${{ needs.source.outputs.shards != '0' }}
+    if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}
     timeout-minutes: 360
     permissions:
       contents: read
@@ -431,6 +513,47 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
+
+      # #705: a probe's head runs the dispatched commit's scripts, never its own: they are
+      # checked out beside the tree and put in place of the head's before any step reads them.
+      - name: Check out the dispatched scripts
+        if: ${{ inputs.probe_head != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: .nightly-scripts
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Put the dispatched scripts in the head's place
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          rm -rf .github/scripts
+          mv .nightly-scripts/.github/scripts .github/scripts
+          rm -rf .nightly-scripts
+
+      # #705: the probed head's build scripts and tests run as the job's user. Before any of
+      # them runs, that user loses root: the other doors to it are shut while sudo is still
+      # held (the container socket, a debugger's attach to another process of the user), then
+      # the sudo rule itself goes, and each is proven shut, so the head's code cannot read
+      # another process's memory on the runner.
+      - name: Drop root before the probe's head is built
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          user="$(id -un)"
+          sudo sh -euc '
+            if [ "$(cat /proc/sys/kernel/yama/ptrace_scope)" = 0 ]; then echo 1 > /proc/sys/kernel/yama/ptrace_scope; fi
+            if [ -S /var/run/docker.sock ]; then chown root:root /var/run/docker.sock; chmod 0600 /var/run/docker.sock; fi
+            for group in sudo admin docker; do gpasswd -d "$1" "$group" > /dev/null 2>&1 || true; done
+            rm -f "/etc/sudoers.d/$1"
+          ' sh "$user"
+          sudo -k
+          if sudo -n true 2> /dev/null; then echo "::error::sudo is still held under a probe's head"; exit 1; fi
+          if [ -w /var/run/docker.sock ]; then echo "::error::the container socket is still open under a probe's head"; exit 1; fi
+          case "$(cat /proc/sys/kernel/yama/ptrace_scope)" in
+            1|2|3) ;;
+            *) echo "::error::another process of the user can still be attached to under a probe's head"; exit 1 ;;
+          esac
 
       - name: Check out the ts-stack conformance corpus
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -569,7 +692,7 @@ jobs:
     name: Mutants tail (${{ matrix.surface }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     needs: [source, mutants]
-    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}
     timeout-minutes: 360
     permissions:
       contents: read
@@ -594,6 +717,47 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
+
+      # #705: a probe's head runs the dispatched commit's scripts, never its own: they are
+      # checked out beside the tree and put in place of the head's before any step reads them.
+      - name: Check out the dispatched scripts
+        if: ${{ inputs.probe_head != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: .nightly-scripts
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Put the dispatched scripts in the head's place
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          rm -rf .github/scripts
+          mv .nightly-scripts/.github/scripts .github/scripts
+          rm -rf .nightly-scripts
+
+      # #705: the probed head's build scripts and tests run as the job's user. Before any of
+      # them runs, that user loses root: the other doors to it are shut while sudo is still
+      # held (the container socket, a debugger's attach to another process of the user), then
+      # the sudo rule itself goes, and each is proven shut, so the head's code cannot read
+      # another process's memory on the runner.
+      - name: Drop root before the probe's head is built
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          user="$(id -un)"
+          sudo sh -euc '
+            if [ "$(cat /proc/sys/kernel/yama/ptrace_scope)" = 0 ]; then echo 1 > /proc/sys/kernel/yama/ptrace_scope; fi
+            if [ -S /var/run/docker.sock ]; then chown root:root /var/run/docker.sock; chmod 0600 /var/run/docker.sock; fi
+            for group in sudo admin docker; do gpasswd -d "$1" "$group" > /dev/null 2>&1 || true; done
+            rm -f "/etc/sudoers.d/$1"
+          ' sh "$user"
+          sudo -k
+          if sudo -n true 2> /dev/null; then echo "::error::sudo is still held under a probe's head"; exit 1; fi
+          if [ -w /var/run/docker.sock ]; then echo "::error::the container socket is still open under a probe's head"; exit 1; fi
+          case "$(cat /proc/sys/kernel/yama/ptrace_scope)" in
+            1|2|3) ;;
+            *) echo "::error::another process of the user can still be attached to under a probe's head"; exit 1 ;;
+          esac
 
       - name: Check out the ts-stack conformance corpus
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -721,7 +885,7 @@ jobs:
   mutation-score:
     name: Mutation score floor
     needs: [source, mutants, mutants-tail]
-    if: ${{ always() && needs.source.result == 'success' }}
+    if: ${{ always() && needs.source.result == 'success' && needs.source.outputs.probe_skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -731,6 +895,24 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
+
+      # #705: a probe's head runs the dispatched commit's scripts, never its own: they are
+      # checked out beside the tree and put in place of the head's before any step reads them.
+      - name: Check out the dispatched scripts
+        if: ${{ inputs.probe_head != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: .nightly-scripts
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Put the dispatched scripts in the head's place
+        if: ${{ inputs.probe_head != '' }}
+        run: |
+          rm -rf .github/scripts
+          mv .nightly-scripts/.github/scripts .github/scripts
+          rm -rf .nightly-scripts
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -795,7 +977,7 @@ jobs:
     # plan's `max_parallel_fuzz`: the window's figure, six after a tail (see `mutants`).
     # A probe (#705) runs no fuzz target.
     needs: [source, mutants, mutants-tail]
-    if: ${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' && inputs.probe_base == '' }}
     timeout-minutes: 45
     permissions:
       contents: read

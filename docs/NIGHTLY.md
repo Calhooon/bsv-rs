@@ -303,6 +303,78 @@ pass, its artifact holds `stage/1/<n>/` and `stage/2/0/`, the summary's line
 counts the kills by stage, and `mutants_record.py fetch` and `write --previous`
 read it as a complete run's shard.
 
+**A probe of a diff (#705).** The dispatch input `probe_base` (empty by
+default; a ref or a sha as the runner's checkout names it, `origin/beta` for a
+pull request into `beta`; a bare branch name resolves to nothing there)
+measures only the mutants on the lines the probed commit adds or changes
+against its merge base with the base. Renames are not followed
+(`--no-renames`): a renamed file, and code moved between or inside files, is
+read as added, so every mutant in it is listed whatever its text. The pin job
+reads the diff of `src/` before anything is installed (`nightly_mutants.py
+probe-diff`), after the plan's refusals of the dispatch (`probe_file` and
+`probe_base` together, `probe_base` with the complete mode, a base that names
+no commit); a diff that adds or changes no line of a measured file says so in
+the summary and skips every later step and job, so the run ends green there
+with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
+the diff beside `plan.json` with its digest, one shard per surface the diff
+touches, and each shard lists its candidates by cargo-mutants' own `--in-diff`
+of it (27.1.0), then runs the two stages and the lone re-run as a night's
+shard does. A surface's mutants run in one shard whatever their number, under
+the job's 360 minutes: a diff across many files of one surface may need a
+complete run instead. The score job lists each missed mutant (its file, the
+lines of its span, the mutation and the stage whose set it survived) with the
+counts, judges no floor (the floors judge complete runs alone), checks that
+each shard ran on the plan's diff by its digest, and is red only on missing or
+broken evidence; no record is written, and the fuzz stage, both full-set
+dispatches and the bench skip.
+
+**The probed head (`probe_head`).** Empty by default (the dispatched commit),
+or a branch of this repository or a full sha on one: the pin job reads the
+head from its checkout's branches (it fetches every branch) and pins it in the
+commit's place, refusing a head no branch holds (a pull request from another
+repository) in words, a head with `commit`, and a head without `probe_base`.
+The workflow and its scripts are the dispatched commit's, the head only the
+tree measured: the pin job, the shards, their tail and the score put the
+dispatched commit's `.github/scripts` in place of the head's before any step
+reads them. So any open pull request of this repository is probed from
+`beta`'s copy of the workflow, its head's own copy unread:
+`gh workflow run nightly.yml --ref beta -f mode=incremental -f
+probe_base=origin/beta -f probe_head=<its branch>`.
+
+What a probe's jobs hold: the workflow names no repository secret, and no step
+of the pin job, the shards, their tail or the score is handed a token under a
+probe. The pin job (`contents: read`, `actions: read`) has one step that is
+handed one on a night, the record's lookup (`GH_TOKEN`), which skips under
+either probe; the shards, their tail and the score (`contents: read`) have
+none. Their checkouts (the repository, the scripts, the conformance corpus)
+take the job's own read token inside the checkout action, never persisted
+(`persist-credentials: false`).
+
+Under `probe_head` the pin job, the shards and their tail take root from the
+job's user before any of the head's code runs, in the step right after the
+dispatched scripts are in place (`Drop root before the probe's head is built`):
+while sudo is still held it closes the container socket to root alone and sets
+the kernel to refuse a debugger's attach to a process that is not a child, then
+removes the user from the groups that reach root and removes its sudo rule; it
+then proves each shut (`sudo -n true` fails, the socket is not writable, the
+attach setting reads 1 to 3) and fails the job otherwise. So the head's build
+scripts and tests are not root on the runner and cannot read another process's
+memory there. The scripts are the dispatched commit's until the head's own code
+runs: its build scripts and tests run as the job's user and can rewrite what
+that user owns, the workspace and the files the later steps of that job run
+among them, so a probe's shard evidence is as honest as the head; the score job
+reads it from a clean checkout, and a probe is a reader's aid, never a gate.
+The full sets' and the bench's dispatches, whose runs read the repository's
+secrets (the dependents' read token, the bench's corpus token), skip under
+either probe.
+
+A probe holds one slot a surface its diff touches, at most six. The
+concurrency group is the dispatched ref's (`nightly-<ref>`): a probe dispatched
+on its own branch runs beside a night on `beta` (dispatch it with
+`-f heavy_max_parallel=1` while a night runs), and one dispatched on `beta`
+with `probe_head` waits for a running night, as GitHub keeps one run of a group
+pending and cancels it when a later run of the group is queued.
+
 The lone re-runs use copied source trees, with `--in-place` absent; the stages
 run in place (above). Both copies and build products are under the runner's
 temporary directory, outside the checkout.
