@@ -30,6 +30,8 @@ mod bigtx;
 mod bump_invalid;
 #[path = "../../../tests/transaction/vectors/bump_valid.rs"]
 mod bump_valid;
+// `fuzz_overlay_admin_token`'s seeds (#1077).
+mod overlay_admin_token;
 #[path = "../../../tests/transaction/vectors/tx_valid.rs"]
 mod tx_valid;
 
@@ -903,6 +905,8 @@ fn signature_corpus(base: &Path) {
         der.add(&format!("signer-{i}"), &sig.to_der());
     }
     der.report("fuzz_signature_der");
+    // The advertisement readers' seeds (#1077), in the same run.
+    overlay_admin_token::overlay_admin_token_corpus(base);
 }
 
 /// The six targets that predate this corpus: the parsers' inputs as the

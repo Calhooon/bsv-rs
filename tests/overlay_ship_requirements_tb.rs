@@ -529,9 +529,10 @@ async fn a_failed_broadcast_carries_the_txid_the_reference_leaves_out_stated_815
 // reads them (`SHIPBroadcaster.ts:420`, `this.topics =
 // canonicalTopics(topics, 'Broadcast topics')`; `:156-179`: not an array,
 // empty or over 64 `<label> must be a bounded array of canonical topic
-// names.`, a name failing `/^(?=.{1,50}$)tm_[a-z]+(?:_[a-z]+)*$/` (`:171`)
+// names.`, a name failing the pin's `/^(?=.{1,50}$)tm_[a-z]+(?:_[a-z]+)*$/` (`:171`)
 // or seen before `<label> must contain unique canonical tm_ topic names.`),
-// ahead of the requirements. Recorded as `broadcast_topics`.
+// ahead of the requirements. Recorded as `broadcast_topics` at the pin;
+// this crate reads the head's grammar since #1077 (`HEAD_ADMITS_1077`).
 // =============================================================================
 
 fn broadcast_topic_case(name: &str) -> &'static Value {
@@ -542,6 +543,14 @@ fn broadcast_topic_case(name: &str) -> &'static Value {
         .find(|c| c["name"] == name)
         .unwrap_or_else(|| panic!("no recorded case {name}"))
 }
+
+/// The recorded cases whose verdict moved with #1077: the recording is the
+/// pin's (`ts-stack@edf6e03` `SHIPBroadcaster.ts:171`, a 50-byte `[a-z]`
+/// name), and since #1077 this crate reads the head's grammar
+/// (`ts-stack@57c5f13` `OverlayNames.ts:16`, `SHIPBroadcaster.ts:172`:
+/// `[a-z0-9]` segments, 256 bytes), which admits both. The vector is left
+/// as recorded; `tests/overlay_topic_names_1077.rs` pins the head's edges.
+const HEAD_ADMITS_1077: [&str; 2] = ["not_canonical_digit", "fifty_one_characters"];
 
 /// `new` over the case's own topics and requirement, against the recording.
 fn assert_broadcast_topics_case(name: &str) {
@@ -557,6 +566,10 @@ fn assert_broadcast_topics_case(name: &str) {
         .map(|_| ())
         .map_err(|e| e.to_string());
     let theirs = match case["constructor_refusal"].as_str() {
+        Some(_) if HEAD_ADMITS_1077.contains(&name) => Ok(()),
+        None if HEAD_ADMITS_1077.contains(&name) => panic!(
+            "{name}: recorded as constructed, so HEAD_ADMITS_1077 no longer names a moved cell"
+        ),
         Some(words) => Err(Error::OverlayError(words.into()).to_string()),
         None => Ok(()),
     };
@@ -568,7 +581,6 @@ fn a_non_canonical_broadcast_topic_is_refused_at_new_815() {
     for name in [
         "not_canonical_upper_case",
         "not_canonical_prefix",
-        "not_canonical_digit",
         "not_canonical_trailing_underscore",
         "not_canonical_double_underscore",
         "not_canonical_bare_prefix",
@@ -608,9 +620,23 @@ fn a_repeated_broadcast_topic_is_refused_815() {
 }
 
 #[test]
-fn fifty_characters_pass_and_fifty_one_are_refused_815() {
+fn a_recorded_digit_refused_at_the_pin_is_taken_at_the_head_815_1077() {
+    assert_broadcast_topics_case("not_canonical_digit");
+    assert_eq!(
+        broadcast_topic_case("not_canonical_digit")["constructor_refusal"],
+        "Broadcast topics must contain unique canonical tm_ topic names."
+    );
+}
+
+#[test]
+fn fifty_characters_pass_and_fifty_one_pass_at_the_head_815_1077() {
     assert_broadcast_topics_case("fifty_characters");
+    // Refused in the recording (the pin's 50 bytes), taken since #1077.
     assert_broadcast_topics_case("fifty_one_characters");
+    assert_eq!(
+        broadcast_topic_case("fifty_one_characters")["constructor_refusal"],
+        "Broadcast topics must contain unique canonical tm_ topic names."
+    );
     assert_eq!(
         broadcast_topic_case("fifty_characters")["constructed"],
         true
