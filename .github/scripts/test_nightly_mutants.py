@@ -820,8 +820,40 @@ class PinIsTheDispatchCommit(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def pin(self, commit):
-        return nightly.pin(argparse.Namespace(commit=commit, line="beta", repo=self.repo))
+    def pin(self, commit, head=None, requested=None, probe_base="origin/beta"):
+        return nightly.pin(argparse.Namespace(commit=commit, line="beta", repo=self.repo,
+                                              head=head, requested=requested,
+                                              probe_base=probe_base))
+
+    def test_705_a_probe_s_head_is_a_branch_of_this_repository_or_a_sha_on_one(self):
+        # A pull request's branch, fetched by the pin job's checkout as every branch is.
+        self.git("update-ref", "refs/remotes/origin/pull-request", self.off_line)
+        for head in ("pull-request", self.off_line):
+            if self.output.exists():
+                self.output.unlink()
+            with patch("sys.stdout", new=io.StringIO()):
+                self.assertEqual(self.pin(self.dispatched, head=head), 0, head)
+            self.assertEqual(self.output.read_text(), f"commit={self.off_line}\n", head)
+
+    def test_705_a_head_from_another_repository_is_refused_in_words(self):
+        # A commit no branch of this repository holds: a fork's head, as the checkout sees it.
+        self.git("checkout", "-q", "-b", "fork", self.dispatched)
+        foreign = self.commit("D")
+        for head in (foreign, "fork", "pull/7/head", "--all", "beta..side", "-x", "a b"):
+            out = io.StringIO()
+            with patch("sys.stdout", new=out):
+                self.assertEqual(self.pin(self.dispatched, head=head), 1, head)
+            self.assertIn(f"the probe's head {head!r} is no branch of this repository and no "
+                          "commit on one (a head from another repository is refused) (#705)",
+                          out.getvalue(), head)
+        self.git("update-ref", "refs/remotes/origin/pull-request", self.off_line)
+        for kwargs, words in (({"requested": self.dispatched}, "dispatch probe_head or commit"),
+                              ({"probe_base": ""}, "dispatch probe_head with probe_base")):
+            out = io.StringIO()
+            with patch("sys.stdout", new=out):
+                self.assertEqual(self.pin(self.dispatched, head="pull-request", **kwargs), 1)
+            self.assertIn(words, out.getvalue())
+        self.assertFalse(self.output.exists())
 
     def test_a_queued_run_pins_the_dispatch_commit_not_the_line_tip_at_dequeue(self):
         self.assertEqual(self.pin(self.dispatched), 0)
@@ -1967,9 +1999,10 @@ class TwoStageConfirmation705(unittest.TestCase):
     def outcomes(self, entries):
         return TimeoutReRun781.outcomes([(self.mutants[k], s) for k, s in entries])
 
-    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None):
+    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None, listing=None):
         """`run` on the witness's shard, cargo faked: its calls, status and `run.json`;
-        `exit_of(stage, code)` the fake's exit code for a pass of that stage."""
+        `exit_of(stage, code)` the fake's exit code for a pass of that stage; `listing` the
+        listing's text, else the witness's mutants as JSON."""
         plan = plan or dict(self.PLAN)
         night = Path(self.temp.name) / "plan.json"
         nightly.write_json(night, night_plan or {"mode": "incremental",
@@ -1981,7 +2014,8 @@ class TwoStageConfirmation705(unittest.TestCase):
         def cargo(command, stdout=None, **_):
             calls.append(command)
             if "--list" in command:
-                stdout.write(json.dumps(list(self.mutants.values())))
+                stdout.write(json.dumps(list(self.mutants.values())) if listing is None
+                             else listing)
                 return subprocess.CompletedProcess(command, 0)
             where = command[command.index("--output") + 1]
             stage = 1 if "/stage/1/" in where else 2 if "/stage/2/" in where else 3
@@ -2378,6 +2412,261 @@ class StageOneOnTheTree705(unittest.TestCase):
                          ["--in-diff", "/r/lines.diff", "--in-place", "--minimum-test-timeout",
                           str(nightly.MINIMUM_TEST_TIMEOUT["wire"]), "--timeout-multiplier",
                           str(nightly.TEST_TIMEOUT_MULTIPLIER), "--build-timeout", "300"])
+
+
+class ProbeOfADiff705(unittest.TestCase):
+    """#705's probe of a pull request's own diff (`probe_base`): only the mutants on the lines
+    the dispatched commit adds or changes against the merge base with the base, cargo-mutants'
+    own `--in-diff` on the shard's listing, one shard a surface, the two stages unchanged; the
+    score lists every missed mutant and judges the evidence alone, no floor."""
+
+    def setUp(self):
+        self.fixture = ReachRuleFixture("test_the_plan_diffs_from_the_complete_run_and_sizes_the_night")
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.repo = self.fixture.repo
+
+    def plan(self, probe_base, probe=None, mode="incremental"):
+        output = self.repo / "plan" / "plan.json"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), patch("sys.stdout", new=io.StringIO()):
+            nightly.plan(argparse.Namespace(
+                commit=self.fixture.git("rev-parse", "HEAD"), mode=mode, base_record=None,
+                repo=self.repo, output=output, at=OUTSIDE, max_parallel=None, probe=probe,
+                probe_base=probe_base))
+        return json.loads(output.read_text())
+
+    def edit(self, path, line):
+        source = self.repo / path
+        source.write_text(source.read_text() + line)
+
+    def test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard(self):
+        self.fixture.git("checkout", "-q", "-b", "change")
+        self.edit("src/script/script.rs", "pub fn added() -> bool { true }\n")
+        self.edit("src/script/spend/flow.rs", "pub fn more() -> u8 { 1 }\n")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+        planned = self.plan("beta")
+        self.assertEqual(planned["mode"], "probe")
+        self.assertIsNone(planned["probe"])
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs",
+                                                       "src/script/spend/flow.rs"]})
+        self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]],
+                         [("script", "0/1")])
+        diff = planned["probe_base"]
+        self.assertEqual((diff["ref"], diff["merge_base"], diff["diff"]),
+                         ("beta", self.fixture.base, "probe.diff"))
+        text = (self.repo / "plan" / "probe.diff").read_text()
+        self.assertEqual(diff["diff_sha256"], nightly.hashlib.sha256(text.encode()).hexdigest())
+        # The diff is `src/` alone, with the prefixes cargo-mutants strips.
+        self.assertIn("+++ b/src/script/script.rs\n", text)
+        self.assertIn("+pub fn added() -> bool { true }\n", text)
+        self.assertNotIn("NIGHTLY", text)
+        self.assertEqual((planned["lockfile"], planned["base"], planned["carried"]),
+                         ("generate", None, []))
+
+    def test_705_a_diff_with_no_line_of_src_plans_no_shard_and_says_so(self):
+        self.fixture.git("checkout", "-q", "-b", "docs")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.edit("tests/script_parse_603.rs", "// a comment\n")
+        self.fixture.git("commit", "-q", "-am", "documents and tests alone")
+        planned = self.plan("beta")
+        self.assertEqual((planned["files"], planned["matrix"], planned["shards"]), ({}, [], 0))
+        out = self.repo / "github_output"
+        summary = self.repo / "summary.md"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.probe_diff_step(argparse.Namespace(
+                base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
+                probe=None, mode="incremental"))
+        self.assertEqual(status, 0)
+        self.assertEqual(out.read_text(), "skip=true\n")
+        self.assertIn("adds or changes no line of `src/` (a deleted file is left out): "
+                      "nothing to mutate", summary.read_text())
+        # A line of `src/` outside the six surfaces: said by name, no shard either.
+        self.edit("src/lib.rs", "// a comment\n")
+        self.fixture.git("commit", "-q", "-am", "the crate root")
+        out.unlink()
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.probe_diff_step(argparse.Namespace(
+                base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
+                probe=None, mode="incremental"))
+        self.assertEqual(out.read_text(), "skip=true\n")
+        self.assertIn("`src/lib.rs`, no measured file", summary.read_text())
+
+    def test_705_both_probe_inputs_at_once_are_refused(self):
+        with self.assertRaisesRegex(SystemExit, "dispatch probe_file or probe_base, not both"):
+            self.plan("beta", probe="src/script/script.rs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the incremental mode"):
+            self.plan("beta", mode="complete")
+        with self.assertRaisesRegex(SystemExit, "the probe's base 'nowhere' names no commit "
+                                    "\\(a branch is `origin/<name>` in the runner's checkout\\)"):
+            self.plan("nowhere")
+        # A base that reads as an option is a revision to resolve, never an option of git.
+        with self.assertRaisesRegex(SystemExit, "the probe's base '--all' names no commit"):
+            self.plan("--all")
+
+    def test_705_both_inputs_are_refused_at_the_pin_step_even_on_an_unmeasured_diff(self):
+        self.fixture.git("checkout", "-q", "-b", "docs")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.fixture.git("commit", "-q", "-am", "documents alone")
+        out = self.repo / "github_output"
+        for kwargs, words in (({"probe": "src/script/script.rs"}, "probe_base, not both"),
+                              ({"mode": "complete"}, "dispatch it with the incremental mode")):
+            args = dict(base="beta", commit=self.fixture.git("rev-parse", "HEAD"),
+                        repo=self.repo, probe=None, mode="incremental", **{})
+            args.update(kwargs)
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": ""}), \
+                    patch("sys.stdout", new=io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, words):
+                    nightly.probe_diff_step(argparse.Namespace(**args))
+            # No skip written: the refusal is the step's red, never a green skip.
+            self.assertFalse(out.exists())
+
+    def test_705_a_base_that_is_not_an_ancestor_is_read_from_the_merge_base(self):
+        self.fixture.git("checkout", "-q", "-b", "side")
+        self.edit("src/transaction/beef.rs", "pub fn side() {}\n")
+        self.fixture.git("commit", "-q", "-am", "the base moved on")
+        self.fixture.git("checkout", "-q", "beta")
+        self.edit("src/script/script.rs", "pub fn mine() {}\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+        planned = self.plan("side")
+        self.assertEqual(planned["probe_base"]["merge_base"], self.fixture.base)
+        self.assertNotEqual(planned["probe_base"]["base_commit"], self.fixture.base)
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs"]})
+        self.assertNotIn("beef", (self.repo / "plan" / "probe.diff").read_text())
+
+
+class ProbeOfADiffShard705(unittest.TestCase):
+    """The diff probe's shard on #705's witness: the listing filtered by the plan's diff, the
+    stages and the lone re-run as they are, the judge and the score reading its evidence."""
+
+    def setUp(self):
+        self.w = TwoStageConfirmation705("test_705_no_survivor_of_stage_one_runs_no_stage_two")
+        self.w.setUp()
+        self.addCleanup(self.w.doCleanups)
+
+    def diff_plan(self, text="--- a/x\n+++ b/x\n"):
+        where = Path(self.w.temp.name)
+        (where / "probe.diff").write_text(text)
+        return {"mode": "probe", "probe": None, "files": {"wire": [self.w.A, self.w.B]},
+                "surface_tests": {"wire": self.w.WHOLE},
+                "stage_one": {self.w.A: ["t_a"], self.w.B: []},
+                "probe_base": {"ref": "beta", "base_commit": "b" * 40, "merge_base": "b" * 40,
+                               "files": [self.w.A, self.w.B], "src_files": [self.w.A, self.w.B],
+                               "diff": "probe.diff",
+                               "diff_sha256": nightly.hashlib.sha256(text.encode()).hexdigest()}}
+
+    def test_705_the_shard_lists_by_the_plan_s_diff_and_the_re_run_names_one_diff(self):
+        status, calls, metadata = self.w.run_night(night_plan=self.diff_plan())
+        listing, rerun = calls[0], calls[-1]
+        self.assertIn("--list", listing)
+        self.assertEqual(listing[listing.index("--in-diff") + 1],
+                         str((Path(self.w.temp.name) / "probe.diff").resolve()))
+        self.assertEqual(rerun.count("--in-diff"), 1)
+        self.assertTrue(rerun[rerun.index("--in-diff") + 1].endswith("line.diff"))
+        self.assertEqual(metadata["probe_base"]["merge_base"], "b" * 40)
+        self.assertEqual(status, 3)
+
+    def test_705_a_diff_that_is_not_the_plan_s_is_refused(self):
+        plan = self.diff_plan()
+        (Path(self.w.temp.name) / "probe.diff").write_text("another\n")
+        with self.assertRaisesRegex(SystemExit, "the probe's diff is not the plan's"):
+            self.w.run_night(night_plan=plan)
+
+    def test_705_a_diff_that_reaches_no_mutant_lists_nothing_and_runs_nothing(self):
+        # cargo-mutants 27.1.0 prints nothing for `--list --json` when the diff meets no
+        # mutant (`in_diff.rs`'s `NoMutants`, exit 0, before the listing).
+        status, calls, metadata = self.w.run_night(night_plan=self.diff_plan(), listing="")
+        self.assertEqual((status, len(calls), metadata.get("empty")), (0, 1, True))
+
+    def test_705_the_judge_and_the_score_read_a_diff_probe_without_a_floor(self):
+        artifact = self.packaged_diff()
+        # The floor is not judged: the survivor b1 is listed, not an error.
+        result = nightly.collect(artifact, None, {}, floors_judged=False)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual([(r["file"], r["line"], self.w.key[r["mutant"]], r["stage"])
+                          for r in result["survivors"]], [(self.w.B, 1, "b1", "two")])
+        self.assertTrue(all(row["passed"] is None for row in result["files"]))
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["passed"], summary["mode"]), (0, True, "probe"))
+        self.assertIn("Mode: a probe of the diff against beta (2 files, 4 mutants)", markdown)
+        self.assertIn(f"- MISSED `{self.w.B}` line 1: `{self.w.mutants['b1']['name']}` (its "
+                      "span meets a changed line; survived stage one and stage two, the "
+                      "shard's whole set)", markdown)
+        self.assertIn("stage two's `missed.txt` (`stage/2/0/`) is the survivors", markdown)
+        self.assertIn("Caught 3, missed 1, timeout 0, unviable 0.", markdown)
+        self.assertIn("| PROBED |", markdown)
+        self.assertFalse((Path(self.w.temp.name) / "record" / "record.json").exists())
+        # Broken evidence is the probe's one red: a survivor stage two never read.
+        metadata = json.loads((artifact / "run" / "run.json").read_text())
+        metadata["stages"] = metadata["stages"][:2]
+        nightly.write_json(artifact / "run" / "run.json", metadata)
+        status, summary, _ = self.report(artifact)
+        self.assertEqual(status, 1)
+        self.assertIn("('wire', '0/1'): 2 stage-one survivors and no stage two", summary["errors"])
+
+    def test_705_the_package_keeps_the_tool_s_missed_txt(self):
+        artifact = self.packaged_diff()
+        self.assertEqual((artifact / "run" / "stage" / "2" / "0" / "missed.txt").read_text(),
+                         self.w.mutants["b1"]["name"] + "\n")
+
+    def test_705_a_shard_without_the_plan_s_diff_is_red(self):
+        artifact = self.packaged_diff()
+        metadata = json.loads((artifact / "run" / "run.json").read_text())
+        del metadata["probe_base"]
+        nightly.write_json(artifact / "run" / "run.json", metadata)
+        status, summary, _ = self.report(artifact)
+        self.assertEqual((status, summary["passed"]), (1, False))
+        self.assertIn("run: a shard not run on the plan's diff (#705)", summary["errors"])
+
+    def test_705_a_missed_mutant_spanning_lines_is_printed_with_its_span(self):
+        self.w.mutants["b1"]["span"]["end"] = {"line": 2, "column": 2}
+        _, _, markdown = self.report(self.packaged_diff())
+        self.assertIn(f"- MISSED `{self.w.B}` line 1-2: `{self.w.mutants['b1']['name']}`",
+                      markdown)
+
+    def test_705_no_survivor_and_a_timeout_twice_says_the_timeout(self):
+        plan = dict(self.w.PLAN, b1=("CaughtMutant", None, None),
+                    b2=("Timeout", None, "Timeout"))
+        artifact = self.packaged_diff(plan=plan)
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual(summary["survivors"], [])
+        self.assertIn("- No mutant missed; 1 timed out twice and are not judged (see the "
+                      "timeout table).", markdown)
+        self.assertNotIn("- No mutant missed.\n", markdown)
+
+    def test_705_a_diff_meeting_no_mutant_in_any_shard_scores_green(self):
+        self.w.run_night(night_plan=self.diff_plan(), listing="")
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["passed"]), (0, True), summary["errors"])
+        self.assertIn("Caught 0, missed 0", markdown)
+        self.assertIn("- No mutant missed.\n", markdown)
+
+    def packaged_diff(self, plan=None):
+        self.w.run_night(night_plan=self.diff_plan(), plan=plan)
+        out = Path(self.w.temp.name) / "run" / "stage" / "2" / "0" / "mutants.out"
+        (out / "missed.txt").write_text(self.w.mutants["b1"]["name"] + "\n")
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return artifact
+
+    def report(self, artifact):
+        where = Path(self.w.temp.name)
+        plan = dict(self.diff_plan(), commit="c" * 40,
+                    matrix=[{"surface": "wire", "shard": "0/1"}])
+        nightly.write_json(where / "plan.json", plan)
+        (where / "ratchets.json").write_text("{}")
+        output = where / "summary.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), patch("sys.stdout", new=io.StringIO()):
+            status = nightly.report(argparse.Namespace(
+                input=artifact, output=output, expected_shards=None,
+                floors=where / "ratchets.json", commit="c" * 40, plan=where / "plan.json",
+                base_record=None, record_output=where / "record" / "record.json",
+                lockfile=None, run_id="1"))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
 
 
 if __name__ == "__main__":

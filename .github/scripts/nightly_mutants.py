@@ -202,6 +202,13 @@ def shard_tests(chosen, files):
 CONFIRMATION_STAGES = 2
 # The probe's plan mode (#705): one measured file in one shard, judged, never recorded.
 PROBE_MODE = "probe"
+# A probe of a diff (#705, `probe_base`): the plan writes the diff of `src/` from the merge
+# base of the base and the pinned commit to the commit beside `plan.json`, and each shard
+# lists its candidates through cargo-mutants' own `--in-diff` of it (27.1.0 filters before
+# it shards, `main.rs:596-611`), so only a mutant on a line the commit adds or changes (or
+# beside a line it removes, `in_diff.rs`'s `affected_lines`) runs. Its floors are not judged:
+# a missed mutant is listed for a reader, and the floors judge complete runs alone.
+PROBE_DIFF = "probe.diff"
 STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
                 "set of files sharing them; stage two: the shard's whole set on stage "
                 "one's survivors; a timeout of either is re-run once alone (#705, #781)")
@@ -295,8 +302,37 @@ def mutation_args(surface, shard, files=(), tests=None):
     return args
 
 
+# A branch name as a probe's head may name (#705): the characters of a branch, never an
+# option, a range or a revision expression.
+BRANCH_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+
+def probe_head(repo, head):
+    """A probe's head (#705): a branch of this repository (`refs/remotes/origin/<name>` in
+    the pin job's checkout, which fetches every branch) or a full sha on one, as its commit;
+    anything else, a pull request's head from another repository among them, refused."""
+    refused = (f"the probe's head {head!r} is no branch of this repository and no commit on "
+               f"one (a head from another repository is refused) (#705)")
+    if FULL_SHA.fullmatch(head):
+        on = subprocess.run(["git", "for-each-ref", "--contains", head, "--format=%(refname)",
+                             "refs/remotes/origin/"], cwd=repo, capture_output=True, text=True,
+                            check=False)
+        if on.returncode != 0 or not on.stdout.strip():
+            raise SystemExit(refused)
+        return head
+    if not BRANCH_NAME.fullmatch(head) or ".." in head or head.endswith((".", "/", ".lock")):
+        raise SystemExit(refused)
+    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+                               f"refs/remotes/origin/{head}^{{commit}}"], cwd=repo,
+                              capture_output=True, text=True, check=False)
+    if resolved.returncode != 0:
+        raise SystemExit(refused)
+    return resolved.stdout.strip()
+
+
 def pin(args):
-    """The run's source commit: the dispatch's, never a line's tip at dequeue (#629)."""
+    """The run's source commit: the dispatch's, never a line's tip at dequeue (#629); a
+    probe's head (#705) in its place, the dispatch's commit still checked on its line."""
     commit = args.commit.strip()
     if not FULL_SHA.fullmatch(commit):
         print(f"::error::the pin {args.commit!r} is not a full commit sha (#629)")
@@ -307,6 +343,23 @@ def pin(args):
     if held.returncode != 0:
         print(f"::error::the dispatch names {commit}, which is not on {args.line}: refused (#629)")
         return 1
+    head = (getattr(args, "head", None) or "").strip()
+    if head:
+        # #705: the workflow and its scripts are the dispatch's commit; the head is only the
+        # tree measured, against the probe's base.
+        if (getattr(args, "requested", None) or "").strip():
+            print("::error::a probe's head is its own commit: dispatch probe_head or commit, "
+                  "not both (#705)")
+            return 1
+        if not (getattr(args, "probe_base", None) or "").strip():
+            print("::error::a probe's head is measured against its base: dispatch probe_head "
+                  "with probe_base (#705)")
+            return 1
+        try:
+            commit = probe_head(args.repo, head)
+        except SystemExit as refusal:
+            print(f"::error::{refusal}")
+            return 1
     print(f"commit={commit}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -371,15 +424,27 @@ def run(args):
         # #685: the plan's per-file sets, the union over the surface's files tonight.
         tests = night["surface_tests"][args.surface]
         stage_sets = night.get("stage_one")
+        probe = night.get("probe_base")
     else:
-        stage_sets = None
+        stage_sets = probe = None
     stages = getattr(args, "stages", CONFIRMATION_STAGES)
     command = mutation_args(args.surface, args.shard, files, tests)
+    if probe:
+        # #705: the plan's diff, its digest checked; the tool's own diff mode filters the
+        # listing, so a shard's candidates are the mutants on the commit's own lines.
+        diff = (Path(plan_path).parent / probe["diff"]).resolve()
+        if hashlib.sha256(diff.read_bytes()).hexdigest() != probe["diff_sha256"]:
+            raise SystemExit("the probe's diff is not the plan's")
+        command += ["--in-diff", str(diff)]
     environment = dict(os.environ, CARGO_INCREMENTAL="1")
     print(shlex.join(command), flush=True)
     # A separate manifest exists even if the baseline or a worker fails.
     with (root / "candidates.json").open("w") as dest:
         subprocess.run(command + ["--list", "--json"], stdout=dest, check=True, env=environment)
+    if probe and not (root / "candidates.json").read_text().strip():
+        # cargo-mutants 27.1.0 prints nothing when the diff meets no mutant (`NoMutants`,
+        # exit 0, before the listing): no candidate.
+        (root / "candidates.json").write_text("[]\n")
     candidates = json.loads((root / "candidates.json").read_text())
     metadata = {
         "surface": args.surface, "shard": args.shard,
@@ -394,6 +459,8 @@ def run(args):
         )},
         "files": sorted({str(p) for pattern in files or SURFACES[args.surface]
                          for p in Path().glob(pattern)}),
+        **({"probe_base": {k: probe[k] for k in ("ref", "base_commit", "merge_base",
+                                                  "diff_sha256")}} if probe else {}),
     }
     if not candidates and allow_empty:
         # A night's file may generate no mutant (a module of declarations), and a
@@ -440,10 +507,10 @@ def exact_name(name):
 
 # The options `lone_command` drops with their values: the sharding, the output, and the
 # shard's limits, which `run` appends to the stored command in place and `lone_reruns`
-# appends again; clap refuses an option given twice (`ArgAction::Set`, clap_builder
+# appends again, and a diff probe's `--in-diff` (#705), which the re-run names by its line; clap refuses an option given twice (`ArgAction::Set`, clap_builder
 # 4.5.27 `parser.rs:1201-1209`, cargo-mutants 27.1.0's lock), which cargo-mutants exits 1.
 LONE_DROPPED = ("--sharding", "--shard", "--output", "--minimum-test-timeout",
-                "--timeout-multiplier", "--build-timeout", "--jobs")
+                "--timeout-multiplier", "--build-timeout", "--jobs", "--in-diff")
 
 
 def lone_command(command, mutant, diff):
@@ -670,7 +737,9 @@ def package(args):
         part = Path("stage") / str(stage["stage"]) / str(stage["index"])
         where, kept = args.run / part, dest / part
         kept.mkdir(parents=True, exist_ok=True)
-        for source in (where / "mutants.out" / "outcomes.json", where / "lines.diff"):
+        # #705: the tool's own `missed.txt` beside its `outcomes.json`, for a probe's reader.
+        for source in (where / "mutants.out" / "outcomes.json",
+                       where / "mutants.out" / "missed.txt", where / "lines.diff"):
             if source.exists():
                 shutil.copyfile(source, kept / source.name)
         if (where / "mutants.out" / "diff").exists():
@@ -701,12 +770,15 @@ def command_signature(command):
     return result
 
 
-def collect(root, expected_shards, floors, planned=None, floor_files=True):
+def collect(root, expected_shards, floors, planned=None, floor_files=True, floors_judged=True):
+    """The shards' evidence judged; `floors_judged` False for a probe of a diff (#705): its
+    files hold only the diff's mutants, so no row is held to a floor, every missed mutant is
+    listed (`survivors`), and the evidence's own faults are its errors."""
     errors, rows, seen_runs, seen_mutants, commits = [], {}, set(), set(), set()
     file_surfaces, complete_surfaces = {}, set()
     invalid_surfaces = set()
     commands, methods, timeouts = {}, set(), []
-    confirmations, kills = set(), []
+    confirmations, kills, survivors = set(), [], []
     runs = sorted(root.rglob("run.json"))
     for manifest in runs:
         run_error_count = len(errors)
@@ -776,6 +848,11 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
                     if final == "timeout":
                         timeouts.append(timeout_row(label, rerun))
                 rows.setdefault(mutant["file"], Counter())[final] += 1
+                if final == "missed":
+                    survivors.append({"file": mutant["file"], "mutant": name, "stage": stage,
+                                      "line": mutant["span"]["start"]["line"],
+                                      "end_line": mutant["span"].get(
+                                          "end", mutant["span"]["start"])["line"]})
                 if final == "caught":
                     rows[mutant["file"]][f"caught_stage_{stage}"] += 1
                     kills.append({"file": mutant["file"], "mutant": name, "stage": stage,
@@ -913,7 +990,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
                    and all(surface_viable[s] > 0 for s in file_surfaces.get(file, ())))
         if vacuous:
             passed = None
-        if not scope_complete:
+        if not scope_complete or not floors_judged:
             passed = None
         row = {"file": file, **{k: counts[k] for k in ("generated", *OUTCOMES.values())},
                "viable": viable, "score_percent": score, "floor_percent": floor,
@@ -940,6 +1017,8 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
             "confirmation": "two stages" if staged else "one pass",
             **({"stage_kills": sorted(kills, key=lambda r: (r["file"], r["mutant"]))}
                if staged else {}),
+            **({} if floors_judged else {"survivors": sorted(
+                survivors, key=lambda r: (r["file"], r["line"], r["mutant"]))}),
             "files": files, "errors": errors, "passed": not errors}
 
 
@@ -1760,10 +1839,78 @@ def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo, text=True)
 
 
+def probe_diff(repo, base, commit, measured=None):
+    """A probe's diff (#705): `base` (a ref or a sha) resolved, its merge base with `commit`,
+    the diff of `src/` from that merge base to `commit` (deleted files left out; renames not
+    followed, so a renamed file is read as a new one, every line of it its own; the `a/` and
+    `b/` prefixes cargo-mutants strips), the `src/` files it changes and the measured ones
+    among them."""
+    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+                               f"{base}^{{commit}}"],
+                              cwd=repo, capture_output=True, text=True, check=False)
+    if not base.strip() or resolved.returncode != 0:
+        raise SystemExit(f"the probe's base {base!r} names no commit (a branch is "
+                         f"`origin/<name>` in the runner's checkout)")
+    base_commit = resolved.stdout.strip()
+    merged = subprocess.run(["git", "merge-base", base_commit, commit], cwd=repo,
+                            capture_output=True, text=True, check=False)
+    if merged.returncode != 0:
+        raise SystemExit(f"the probe's base {base} shares no history with {commit}: no diff")
+    merge_base = merged.stdout.strip()
+    options = ["--no-color", "--no-ext-diff", "--no-renames", "--diff-filter=d",
+               "--src-prefix=a/", "--dst-prefix=b/", merge_base, commit, "--", "src/"]
+    src_files = sorted(git(repo, "diff", "--name-only", *options).split())
+    measured = measured_files(repo) if measured is None else measured
+    return {"ref": base, "base_commit": base_commit, "merge_base": merge_base,
+            "src_files": src_files, "files": [f for f in src_files if f in measured],
+            "diff": git(repo, "diff", *options)}
+
+
+def probe_diff_text(found):
+    """The probe's line on its diff: what it measures, or why it measures nothing."""
+    against = f"the diff against {found['ref']} (from the merge base `{found['merge_base']}`)"
+    if not found["src_files"]:
+        return (f"Mode: a probe of {against}: it adds or changes no line of `src/` (a deleted "
+                f"file is left out): nothing to mutate, no shard runs.")
+    if not found["files"]:
+        named = ", ".join(f"`{f}`" for f in found["src_files"])
+        return (f"Mode: a probe of {against}: it changes {named}, no measured file (the six "
+                f"surfaces' globs): nothing to mutate, no shard runs.")
+    return (f"Mode: a probe of {against}: {len(found['files'])} measured files, "
+            + ", ".join(f"`{f}`" for f in found["files"]) + ".")
+
+
+def probe_diff_step(args):
+    """The pin job's read of a probe's diff (#705): a diff that changes no measured
+    file says so and skips every later step (`skip=true`), so the run ends green unbuilt.
+    The plan's refusals of the dispatch come first, so a refused dispatch is never a skip."""
+    if (getattr(args, "probe", None) or "").strip():
+        raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
+                         "probe_base, not both")
+    if getattr(args, "mode", "incremental") == "complete":
+        raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
+                         "incremental mode")
+    found = probe_diff(args.repo, args.base, args.commit)
+    text = probe_diff_text(found)
+    skip = not found["files"]
+    print(text)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"skip={'true' if skip else 'false'}\n")
+    if skip and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write(f"## Mutation probe (#705)\n\n{text}\n")
+    return 0
+
+
 def plan(args):
     """The night's plan: the files to mutate, their shards, the base it carries from."""
     repo, commit = args.repo, args.commit
     probe = getattr(args, "probe", None) or None
+    probe_base = getattr(args, "probe_base", None) or None
+    if probe is not None and probe_base is not None:
+        raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
+                         "probe_base, not both")
     base_record = None
     if args.base_record is not None and (args.base_record / "record.json").exists():
         base_record = json.loads((args.base_record / "record.json").read_text())
@@ -1783,6 +1930,23 @@ def plan(args):
         base_record = None
         result["probe"] = probe
         files = {probe}
+    elif probe_base is not None:
+        # The probe of a diff (#705): the measured files the diff changes, each shard listing
+        # only the mutants on its lines; the reach rule and the record unread, as a probe's.
+        if args.mode == "complete":
+            raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
+                             "incremental mode")
+        base_record = None
+        found = probe_diff(repo, probe_base, commit, measured)
+        diff_path = Path(args.output).parent / PROBE_DIFF
+        diff_path.parent.mkdir(parents=True, exist_ok=True)
+        diff_path.write_bytes(found["diff"].encode())
+        result["probe"] = None
+        result["probe_base"] = {**{k: found[k] for k in ("ref", "base_commit", "merge_base",
+                                                          "src_files", "files")},
+                                "diff": PROBE_DIFF,
+                                "diff_sha256": hashlib.sha256(found["diff"].encode()).hexdigest()}
+        files = set(found["files"])
     elif args.mode == "complete":
         why = "dispatched complete (a prerelease pin, or by hand)"
     elif base_record is None:
@@ -1823,7 +1987,7 @@ def plan(args):
                 without = reach(changed, repo, base_mutants, base_rows=base_rows, callee=False,
                                 base_text=base_text)[2]
                 result["callee_added"] = sorted(files - without)
-    if probe is not None:
+    if probe is not None or probe_base is not None:
         result["mode"] = PROBE_MODE
     elif why:
         result.update(mode="complete", why_complete=why, callee_added=[])
@@ -1860,7 +2024,8 @@ def plan(args):
     result["shards_tail"], result["max_parallel_tail"] = len(tail), SHARED_PARALLEL
     # The fuzz stage starts after the last shard: the tail's figure when there is one.
     result["max_parallel_fuzz"] = SHARED_PARALLEL if tail else result["max_parallel"]
-    result["carried"] = [] if probe is not None else sorted(set(measured) - files)
+    result["carried"] = ([] if probe is not None or probe_base is not None
+                         else sorted(set(measured) - files))
     write_json(args.output, result)
     print(json.dumps({k: result[k] for k in ("mode", "why_complete", "base", "files", "matrix",
                                               "shards", "max_parallel",
@@ -1872,6 +2037,8 @@ def plan(args):
     print(selection_line(result))
     print(stage_line(result))
     print(callee_line(result))
+    if probe_base is not None:
+        print(probe_diff_text(result["probe_base"]))
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"mode={result['mode']}\n")
@@ -1927,7 +2094,9 @@ def callee_line(the_plan):
     """The scoreboard's line: how many files the callee rule added tonight, and which."""
     added = the_plan.get("callee_added", [])
     mode = ("complete: every file measured" if the_plan["mode"] == "complete"
-            else f"a probe of `{the_plan['probe']}` alone" if the_plan["mode"] == PROBE_MODE
+            else (f"a probe of the diff against {the_plan['probe_base']['ref']}"
+                  if the_plan.get("probe_base") else f"a probe of `{the_plan['probe']}` alone")
+            if the_plan["mode"] == PROBE_MODE
             else the_plan["mode"])
     count = f"added {len(added)} file{'' if len(added) == 1 else 's'} tonight ({mode})"
     names = (": " + ", ".join(f"`{file}`" for file in added)) if added else ""
@@ -2078,10 +2247,28 @@ def report(args):
             result = collect(args.input, args.expected_shards, floors)
         elif the_plan["mode"] == PROBE_MODE:
             # The probe (#705): its one shard judged as a night's is, nothing carried and no
-            # record written, so no night carries from a probe.
+            # record written, so no night carries from a probe. A probe of a diff judges no
+            # floor: its job is red only on missing or broken evidence.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
-            result = collect(args.input, None, floors, planned=expected, floor_files=False)
-            result.update(mode=PROBE_MODE, probe=the_plan["probe"])
+            diff = the_plan.get("probe_base")
+            if expected or not diff:
+                result = collect(args.input, None, floors, planned=expected, floor_files=False,
+                                 floors_judged=diff is None)
+                if diff:
+                    # Each shard ran on the plan's own diff, by its digest.
+                    for manifest in sorted(args.input.rglob("run.json")):
+                        ran = json.loads(manifest.read_text()).get("probe_base") or {}
+                        if ran.get("diff_sha256") != diff["diff_sha256"]:
+                            result["errors"].append(f"{manifest.parent.name}: a shard not run "
+                                                    f"on the plan's diff (#705)")
+                            result["passed"] = False
+            else:
+                result = {"schema_version": 1, "cargo_mutants_version": "27.1.0",
+                          "commits": [the_plan["commit"]], "complete": True, "files": [],
+                          "errors": [], "passed": True, "survivors": []}
+            result.update(mode=PROBE_MODE, probe=the_plan.get("probe"))
+            if diff:
+                result["probe_base"] = diff
         else:
             # Cut 7: the night's shards against the plan's, then the carried figures.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
@@ -2135,7 +2322,9 @@ def report(args):
                 f"run {carried_from['run_id']} at `{carried_from['commit']}` and the nights since "
                 f"(cut 7).", ""] if carried_from and result.get("mode") == "incremental" else []),
              *([f"Mode: a probe of `{result['probe']}` alone in one shard (#705): nothing "
-                f"carried, no record written.", ""] if result.get("mode") == PROBE_MODE else []),
+                f"carried, no record written.", ""]
+               if result.get("mode") == PROBE_MODE and not result.get("probe_base") else []),
+             *(probe_lines(result) if result.get("probe_base") else []),
              *([callee_line(the_plan), ""] if the_plan else []),
              *([stage_text(result), ""] if stage_text(result) else []),
              "| File | Caught | Missed | Timeout | Unviable | Score | Floor | Result | Figure |",
@@ -2148,6 +2337,8 @@ def report(args):
         status = "PASS" if row["passed"] else "FAIL"
         if row["passed"] is None:
             status = "NO MUTANTS" if row["scope_complete"] else "PARTIAL"
+            if result.get("probe_base") and row["generated"]:
+                status = "PROBED"
             if row["scope_complete"] and row.get("no_viable"):
                 status = "NO VIABLE MUTANTS"
             if row["scope_complete"] and row.get("unjudged"):
@@ -2186,6 +2377,38 @@ def report(args):
             summary.write(markdown)
     print(markdown, end="")
     return 0 if result["passed"] else 1
+
+
+def probe_lines(result):
+    """A probe of a diff's lines on the scoreboard (#705): its mode, each missed mutant (its
+    file, its line, the mutation in the tool's words, the stage whose set it survived), the
+    counts, and where the tool's own files are."""
+    diff = result["probe_base"]
+    rows = result["files"]
+    counts = {kind: sum(row[kind] for row in rows) for kind in OUTCOMES.values()}
+    survived = {"two": "stage one and stage two, the shard's whole set",
+                "rerun": "a timeout's lone re-run, the shard's whole set",
+                "one": "stage one, its reaching rows"}
+    lines = [f"Mode: a probe of the diff against {diff['ref']} ({len(diff['files'])} files, "
+             f"{sum(row['generated'] for row in rows)} mutants), from the merge base "
+             f"`{diff['merge_base']}` (#705): only the mutants on the lines the commit adds or "
+             f"changes (a moved or renamed line counts as added); nothing carried, no record written, no floor judged. A missed mutant "
+             f"informs a reader and fails nothing; the job is red only on missing or broken "
+             f"evidence.", ""]
+    lines += [f"- MISSED `{row['file']}` line {row['line']}"
+              + (f"-{row['end_line']}" if row.get("end_line", row["line"]) != row["line"] else "")
+              + f": `{row['mutant']}` (its span meets a changed line; survived "
+              f"{survived.get(row['stage'], row['stage'])})"
+              for row in result.get("survivors", [])] or [
+        "- No mutant missed." if not counts["timeout"] else
+        f"- No mutant missed; {counts['timeout']} timed out twice and are not judged (see the "
+        f"timeout table)."]
+    lines += ["", f"Caught {counts['caught']}, missed {counts['missed']}, timeout "
+              f"{counts['timeout']}, unviable {counts['unviable']}. The tool's own `missed.txt` "
+              f"and `outcomes.json` of each pass are in each shard's `mutants-<label>` artifact; "
+              f"stage two's `missed.txt` (`stage/2/0/`) is the survivors, stage one's lists what "
+              f"stage two re-ran.", ""]
+    return lines
 
 
 def main():
@@ -2231,6 +2454,10 @@ def main():
     planner.add_argument("--probe", default=None,
                          help="one measured file, measured alone in one shard and recorded "
                               "nowhere (the dispatch's probe_file input; empty: none, #705)")
+    planner.add_argument("--probe-base", default=None,
+                         help="a ref or a sha: measure only the mutants on the lines the commit "
+                              "adds or changes against its merge base with it (the dispatch's "
+                              "probe_base input; empty: none, #705)")
     planner.add_argument("--max-parallel", default=None,
                          help="the dispatch's heavy_max_parallel input, 1 to 20 (empty: the window, #791)")
     planner.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),
@@ -2242,9 +2469,23 @@ def main():
     finder.add_argument("--repo", type=Path, default=Path("."))
     finder.add_argument("--dest", type=Path, required=True)
     finder.set_defaults(func=latest_record)
+    differ = subs.add_parser("probe-diff", help="read a probe's diff; skip a run that measures "
+                                                "no file (#705)")
+    differ.add_argument("--base", required=True, help="the dispatch's probe_base input")
+    differ.add_argument("--commit", required=True, help="the pinned commit")
+    differ.add_argument("--probe", default=None, help="the dispatch's probe_file input")
+    differ.add_argument("--mode", default="incremental", help="the dispatch's mode input")
+    differ.add_argument("--repo", type=Path, default=Path("."))
+    differ.set_defaults(func=probe_diff_step)
     pinner = subs.add_parser("pin", help="pin the run to the dispatch's commit (#629)")
     pinner.add_argument("--commit", required=True, help="the dispatch's commit, a full sha")
     pinner.add_argument("--line", required=True, help="the line the commit must be on")
+    pinner.add_argument("--head", default=None,
+                        help="the dispatch's probe_head input: a branch of this repository or a "
+                             "full sha on one, pinned in the commit's place (empty: none, #705)")
+    pinner.add_argument("--requested", default=None,
+                        help="the dispatch's commit input as given (empty: none)")
+    pinner.add_argument("--probe-base", default=None, help="the dispatch's probe_base input")
     pinner.add_argument("--repo", type=Path, default=Path("."))
     pinner.set_defaults(func=pin)
     args = parser.parse_args()
