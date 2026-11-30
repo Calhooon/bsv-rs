@@ -1654,6 +1654,66 @@ fn releasing_names_the_settings_that_silence_the_judge_and_the_syncs_cancelled_r
     assert!(releasing_refusals("", "", "").is_empty());
 }
 
+/// What the ritual reads back of the key's environment (#958, the bucket's line on
+/// `can_admins_bypass`): while the trampoline's `report` job takes its token from the environment
+/// `sibling-judge`, `RELEASING.md` step 25 reads that environment back beside the protection, by
+/// the two `gh api` lines that print its bypass setting and its branch policy, and names the
+/// answers a sitting must read (`can_admins_bypass` false, the one policy `main`). No test can
+/// hold a repository setting; the read-back in the ritual is the machine.
+fn environment_refusals(releasing: &str, judge: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    if !judge.contains("    environment: sibling-judge\n") {
+        return errors;
+    }
+    for (needle, why) in [
+        (
+            "gh api repos/Calhooon/bsv-rs/environments/sibling-judge --jq '{can_admins_bypass, deployment_branch_policy}'",
+            "the environment's bypass setting has its read-back",
+        ),
+        (
+            "gh api repos/Calhooon/bsv-rs/environments/sibling-judge/deployment-branch-policies",
+            "the environment's branch policy has its read-back",
+        ),
+        (
+            "answering `can_admins_bypass` false",
+            "the read-back names the answer a sitting must read",
+        ),
+        (
+            "answering the one entry `main` of type `branch`",
+            "the read-back names the one branch the policy admits",
+        ),
+    ] {
+        if !releasing.contains(needle) {
+            errors.push(format!("RELEASING.md: {why}; it lacks `{needle}` (#958)"));
+        }
+    }
+    errors
+}
+
+#[test]
+fn releasing_reads_back_the_keys_environment_beside_the_protection_958() {
+    let releasing = read("RELEASING.md");
+    let judge = read(".github/workflows/sibling-judge.yml");
+    let errors = environment_refusals(&releasing, &judge);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    for needle in [
+        "--jq '{can_admins_bypass, deployment_branch_policy}'",
+        "/deployment-branch-policies",
+        "answering `can_admins_bypass` false",
+        "answering the one entry `main` of type `branch`",
+    ] {
+        let planted = releasing.replace(needle, "");
+        assert_ne!(planted, releasing, "{needle}");
+        assert!(
+            environment_refusals(&planted, &judge)
+                .iter()
+                .any(|e| e.contains("(#958)")),
+            "{needle}: not refused"
+        );
+    }
+    assert!(environment_refusals("", "").is_empty());
+}
+
 /// What `RELEASING.md` prescribed until #849 and may not prescribe again: a RustSec file, a pull
 /// request to that database, a CVE request, each of them a standing duty of a release sitting.
 const STALE_ADVISORY_DUTIES_849: &[&str] = &[
