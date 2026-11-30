@@ -2,7 +2,6 @@
 #![cfg(test)]
 use super::*;
 use crate::overlay::{LookupResolver, LookupResolverConfig};
-use crate::primitives::from_hex;
 use crate::script::LockingScript;
 use crate::transaction::{Beef, MerklePath, TransactionInput, TransactionOutput};
 use crate::wallet::{ReviewActionResult, ReviewActionsRefusal};
@@ -10,9 +9,11 @@ use crate::wallet::{ReviewActionResult, ReviewActionsRefusal};
 fn review() -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: [0x22; 32],
+            txid: crate::transaction::Txid::from_display_bytes([0x22; 32]),
             status: ReviewActionResultStatus::DoubleSpend,
-            competing_txs: Some(vec![[0x33; 32]]),
+            competing_txs: Some(vec![crate::transaction::Txid::from_display_bytes(
+                [0x33; 32],
+            )]),
             competing_beef: Some(vec![1]),
         },
     ])))
@@ -34,12 +35,13 @@ fn absent_empty_or_duplicate_competing_evidence_is_not_retried() {
     let Error::WalletReviewActions(error) = review() else {
         unreachable!()
     };
+    let id = crate::transaction::Txid::from_display_bytes([0x33; 32]);
     for (txids, beef) in [
         (None, Some(vec![1])),
         (Some(vec![]), Some(vec![1])),
-        (Some(vec![[0x33; 32]; 2]), Some(vec![1])),
-        (Some(vec![[0x33; 32]]), None),
-        (Some(vec![[0x33; 32]]), Some(vec![])),
+        (Some(vec![id; 2]), Some(vec![1])),
+        (Some(vec![id]), None),
+        (Some(vec![id]), Some(vec![])),
     ] {
         let mut error = error.clone();
         error.review_action_results[0].competing_txs = txids;
@@ -58,7 +60,10 @@ fn review_result_and_competing_transaction_counts_are_bounded() {
     error.review_action_results.truncate(256);
     assert!(evidence(&Error::WalletReviewActions(error.clone())).is_some());
     error.review_action_results.truncate(1);
-    error.review_action_results[0].competing_txs = Some(vec![[0x33; 32]; 257]);
+    error.review_action_results[0].competing_txs = Some(vec![
+            crate::transaction::Txid::from_display_bytes([0x33; 32]);
+            257
+        ]);
     assert!(evidence(&Error::WalletReviewActions(error)).is_none());
 }
 
@@ -117,9 +122,9 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
 
 /// A BEEF of a coinbase-proven source and a chain of `n` distinct unproven
 /// parents, built by this crate's own writer; returns the bytes and the
-/// chain-top txid as 32 bytes. The chain links to a form whose heap grows with
+/// chain-top `Txid`. The chain links to a form whose heap grows with
 /// its length, which the per-link byte and heap bounds leave uncounted.
-fn competing_chain(n: u32) -> (Vec<u8>, [u8; 32]) {
+fn competing_chain(n: u32) -> (Vec<u8>, crate::transaction::Txid) {
     fn op_true() -> LockingScript {
         LockingScript::from_binary(&[0x51]).unwrap()
     }
@@ -146,8 +151,7 @@ fn competing_chain(n: u32) -> (Vec<u8>, [u8; 32]) {
         prev = id.clone();
         top = id;
     }
-    let mut txid = [0u8; 32];
-    txid.copy_from_slice(&from_hex(&top).unwrap());
+    let txid = crate::transaction::Txid::from_hex(&top).unwrap();
     (beef.to_binary().unwrap(), txid)
 }
 
@@ -159,9 +163,17 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
     // is never reached; without a ceiling the link runs under the default byte and
     // heap bounds, exactly as before (bsv-rs #749).
     let (beef, top) = competing_chain(60);
+    // The chain top is the BEEF's own subject, so the refusal below is the
+    // ceiling's and not a txid the BEEF does not hold (#843, W1).
+    assert_eq!(
+        Transaction::from_beef_subject(&beef, Some(&top.to_string()))
+            .unwrap()
+            .txid(),
+        top
+    );
     let error = Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: [0x22; 32],
+            txid: crate::transaction::Txid::from_display_bytes([0x22; 32]),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: Some(vec![top]),
             competing_beef: Some(beef),

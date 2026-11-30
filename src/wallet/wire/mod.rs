@@ -88,12 +88,16 @@ mod requests;
 mod result_validation;
 mod results;
 mod transceiver;
+mod txid_codec;
 mod validation;
 
 pub use calls::WalletCall;
 pub use encoding::{WireReader, WireWriter};
 pub use processor::WalletWireProcessor;
 pub use transceiver::WalletWireTransceiver;
+// The certificate binary (`auth`) is the pair's one reader outside this module.
+#[cfg(feature = "auth")]
+pub(crate) use txid_codec::{read_txid, write_txid};
 
 use crate::primitives::PublicKey;
 use crate::wallet::types::{Counterparty, Protocol};

@@ -130,11 +130,11 @@ fn outcome(answer: Result<bool, Error>) -> Value {
         Err(Error::WalletReviewActions(r)) => json!({ "review": {
             "message": r.message,
             "reviewActionResults": r.review_action_results.iter().map(|x| json!({
-                "txid": to_hex(&x.txid),
+                "txid": x.txid.to_string(),
                 "status": serde_json::to_value(x.status).unwrap(),
             })).collect::<Vec<_>>(),
             "sendWithResults": serde_json::to_value(&r.send_with_results).unwrap(),
-            "txid": r.txid.map(|t| to_hex(&t)),
+            "txid": r.txid.map(|t| t.to_string()),
         } }),
         Err(Error::WalletError(words)) => json!({ "error": words }),
         Err(other) => json!({ "other": format!("{other:?}") }),
@@ -203,11 +203,11 @@ async fn a_held_body_without_a_name_in_the_wallets_words_is_read_with_its_status
     let Err(Error::WalletReviewActions(review)) = internalize(atomic, 400, &body).await else {
         panic!("the held payment is not read as the review refusal")
     };
-    assert_eq!(to_hex(&review.txid.unwrap()), subject);
+    assert_eq!(review.txid.unwrap().to_string(), subject);
     assert_eq!(review.tx, None);
     assert_eq!(review.no_send_change, None);
     assert_eq!(review.send_with_results.len(), 1);
-    assert_eq!(to_hex(&review.send_with_results[0].txid), subject);
+    assert_eq!(review.send_with_results[0].txid.to_string(), subject);
     assert_eq!(
         review.send_with_results[0].status,
         SendWithResultStatus::Sending

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::script::LockingScript;
-use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput, Txid};
 use crate::wallet::{ListOutputsResult, Outpoint, ProtoWallet, WalletOutput};
 
 fn op_true() -> LockingScript {
@@ -20,7 +20,7 @@ fn op_true() -> LockingScript {
 /// re-materialises ~699 stubs of that parent, over the default #749 heap bound,
 /// which the subject door never pays because it reads the subject alone. (The
 /// fan-in that `tests/beef_link_heap_749c.rs` pins as refused under the default.)
-fn listed_with_fanin_ancestry() -> (Vec<u8>, [u8; 32]) {
+fn listed_with_fanin_ancestry() -> (Vec<u8>, Txid) {
     let mut parent = Transaction::new();
     parent
         .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
@@ -44,8 +44,7 @@ fn listed_with_fanin_ancestry() -> (Vec<u8>, [u8; 32]) {
     let mut beef = Beef::new();
     beef.merge_raw_tx(parent.to_binary(), None).unwrap();
     beef.merge_raw_tx(child.to_binary(), None).unwrap();
-    let mut txid = [0u8; 32];
-    txid.copy_from_slice(&crate::primitives::from_hex(&cid).unwrap());
+    let txid = Txid::from_hex(&cid).unwrap();
     (beef.to_binary().unwrap(), txid)
 }
 
