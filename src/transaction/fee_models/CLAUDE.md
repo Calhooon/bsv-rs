@@ -98,7 +98,7 @@ The `estimate_size` method calculates transaction size by summing:
 
 ### Varint Encoding
 
-Bitcoin uses variable-length integers for counts and lengths. The module includes a helper function `varint_size()`:
+Bitcoin uses variable-length integers for counts and lengths. `estimate_size` sizes through the public `crate::transaction::transaction_size` (#1067), whose varint widths are `var_uint_size` (`primitives::var_int_len`):
 
 | Value Range | Encoded Size |
 |-------------|--------------|

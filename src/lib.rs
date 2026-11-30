@@ -111,6 +111,7 @@ pub use script::{Address, LockingScript, Script, ScriptChunk, UnlockingScript};
 // Convenience re-exports from transaction
 #[cfg(feature = "transaction")]
 pub use transaction::{
+    transaction_input_size, transaction_output_size, transaction_size, var_uint_size,
     ChangeDistribution, Transaction, TransactionInput, TransactionOutput, TransactionParts,
     TransactionPartsMut,
 };
