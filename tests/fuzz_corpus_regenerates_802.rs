@@ -152,6 +152,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_broadcast_answers", 45, 0),
     ("fuzz_bsm", 18, 0),
     ("fuzz_chain_primitives", 4, 0),
+    ("fuzz_cursor_resume", 19, 0),
     ("fuzz_ecies", 25, 1),
     ("fuzz_http_json_responses", 111, 0),
     ("fuzz_lookup_answer", 32, 0),

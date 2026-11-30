@@ -999,6 +999,7 @@ jobs:
           - fuzz_broadcast_answers
           - fuzz_bsm
           - fuzz_chain_primitives
+          - fuzz_cursor_resume
           - fuzz_ecies
           - fuzz_http_json_responses
           - fuzz_lookup_answer

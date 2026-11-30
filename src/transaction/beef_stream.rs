@@ -132,6 +132,9 @@ pub fn display_hex(hash: &Hash32) -> String {
 mod ambiguous_length;
 mod budget;
 use ambiguous_length::element_through_rule;
+mod cursor_ranges;
+#[cfg(test)]
+mod cursor_ranges_tests;
 mod cursor_tip;
 pub use cursor_tip::{CursorTip, TipProof};
 use cursor_tip::{RawEntry, RawProof};
@@ -897,7 +900,7 @@ impl BeefDecoder {
                     let take = self.run_left.min(input.len() as u64) as usize;
                     let (chunk, rest) = input.split_at(take);
                     *input = rest;
-                    self.frame.pos += take as u64;
+                    self.frame.pos = self.frame.pos.saturating_add(take as u64);
                     self.run_left -= take as u64;
                     if let Some(tx) = self.tx.as_mut() {
                         tx.hasher.update(chunk);
@@ -911,7 +914,7 @@ impl BeefDecoder {
                 }
             };
             if let Some(element) = produced {
-                self.frame.k += 1;
+                self.frame.k = self.frame.k.saturating_add(1);
                 self.st = St::Boundary;
                 return Ok(Step::Element(element));
             }
@@ -948,7 +951,7 @@ impl BeefDecoder {
         self.scratch[self.have..self.have + take].copy_from_slice(&input[..take]);
         *input = &input[take..];
         self.have += take;
-        self.frame.pos += take as u64;
+        self.frame.pos = self.frame.pos.saturating_add(take as u64);
         self.have >= n
     }
 
@@ -1865,10 +1868,10 @@ impl BeefIndex {
     /// the (level-0 txid, BUMP) pairs, the distinct proven txids once more,
     /// and the inputs counted. The bound `memory_bounded_per_element` is
     /// stated on this number; this index keeps the edges only under a
-    /// subject, and a repeat's once.
+    /// subject, and a repeat's once. The sum saturates at `u64::MAX`.
     pub fn spec_size(&self) -> u64 {
-        (self.bumps.len() + 2 * self.proven.len() + self.proven_again.len() + self.txs.len()) as u64
-            + self.inputs
+        let tables = self.bumps.len() + 2 * self.proven.len() + self.proven_again.len();
+        ((tables + self.txs.len()) as u64).saturating_add(self.inputs)
     }
 
     /// The Lean cost model's count for the elements folded in: one unit per
@@ -1958,8 +1961,7 @@ impl BeefIndex {
         }
         let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
         let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
-        self.steps += 1;
-        self.work += bump.wire_len + walk + 1 + 2 * hashed;
+        self.count_fold(bump.wire_len + walk + 1 + 2 * hashed);
         Ok(())
     }
 
@@ -2104,8 +2106,7 @@ impl BeefIndex {
             outputs: None,
             live: 0,
         });
-        self.steps += 1;
-        self.work += 32 + 3;
+        self.count_fold(32 + 3);
         Ok(Folded::In { txid: *txid, new })
     }
 
@@ -2200,7 +2201,7 @@ impl BeefIndex {
                 self.spend_output(&input.prev, input.vout);
             }
         }
-        self.inputs += n_inputs as u64;
+        self.inputs = self.inputs.saturating_add(n_inputs as u64);
         let prevs = if self.atomic {
             (0..n_inputs).map(|i| body.input(i).prev).collect()
         } else {
@@ -2262,8 +2263,7 @@ impl BeefIndex {
             body.wire_len(),
             RawProof::Recorded(bump_index),
         );
-        self.steps += 1;
-        self.work += body.wire_len() + 5 + 2 * n_inputs as u64;
+        self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
         Ok(Folded::In { txid: *txid, new })
     }
 
@@ -2334,7 +2334,7 @@ impl BeefIndex {
         // The pass over the table and the walk's fuel three times (one per
         // entry, one per edge, two for the subject).
         let entries = self.txs.len() as u64;
-        self.work += entries + 3 * (entries + self.inputs + 2);
+        self.count_end(entries);
         Ok(())
     }
 }
@@ -2796,13 +2796,15 @@ impl Cursor {
         w.into_bytes()
     }
 
-    /// A cursor from its bytes. These bytes are this crate's own versioned
-    /// format and are OPAQUE: a caller reads the cursor through its typed words
-    /// ([`Cursor::tip`] and the rest), never by their layout. A BSC6 (and the
-    /// earlier BSC3, BSC4, BSC5) transaction's flags byte is 0 or 2, the raw
-    /// bit; any other value is refused. A cursor an earlier version wrote reads
-    /// here and resumes; its last raw transaction answers
-    /// [`TipProof::NotRecorded`] where a proof carries it.
+    /// A cursor from its bytes. These bytes are this crate's own versioned format and are OPAQUE: a
+    /// caller reads the cursor through its typed words ([`Cursor::tip`] and the rest), never by
+    /// their layout. A BSC6 (and the earlier BSC3, BSC4, BSC5) transaction's flags byte is 0 or 2,
+    /// the raw bit; any other value is refused. A cursor an earlier version wrote reads here and
+    /// resumes; its last raw transaction answers [`TipProof::NotRecorded`] where a proof carries
+    /// it. A field whose use could index, cast, sum or vouch for a proof and that holds a value
+    /// this crate's writer never writes is refused before any use, as `BeefError("not a cursor:
+    /// ...")`; past the bytes left, a retained output's script length is [`crate::Error::ReaderUnderflow`]
+    /// and a held transaction's is `BeefError("not a cursor: bytes cut short")`, on every target.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
         fn bad(what: &str) -> crate::Error {
             crate::Error::BeefError(format!("not a cursor: {what}"))
@@ -2905,7 +2907,7 @@ impl Cursor {
                             let satoshis = r.read_u64_le()?;
                             Some(Retained {
                                 satoshis,
-                                script: r.read_var_bytes()?.into(),
+                                script: cursor_ranges::var_bytes(&mut r)?.into(),
                             })
                         }
                         _ => return Err(bad("a presence byte")),
@@ -2957,6 +2959,7 @@ impl Cursor {
         index.subject = subject.or(frame_subject);
         index.atomic = subject.is_some() || frame_subject.is_some();
         index.check_raw_entries(frame.pos).map_err(bad)?;
+        index.check_recorded_proofs().map_err(bad)?;
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
@@ -3013,11 +3016,8 @@ impl Cursor {
             let offset = r.read_u64_le()?;
             let txid = hash(&mut r)?;
             let input = r.read_u32_le()?;
-            // A pause inside a held transaction a step released names it
-            // where the stream read it, before the frame (bsv-rs#240).
-            if offset < frame.pos && !index.deferred.is_ready(offset, &txid) {
-                return Err(bad("a pause before its frame"));
-            }
+            cursor_ranges::check_pause(&index.deferred, frame.pos, offset, &txid, input)
+                .map_err(bad)?;
             Some(Pending {
                 offset,
                 txid,

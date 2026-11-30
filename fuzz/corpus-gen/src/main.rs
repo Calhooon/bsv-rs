@@ -862,6 +862,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     broadcast_corpus(base);
     registry_corpus(base);
     lookup_corpus(base);
+    cursor_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
@@ -1469,4 +1470,47 @@ fn lookup_corpus(base: &Path) {
         }
     }
     lookup.report("fuzz_lookup_answer");
+}
+
+/// The cursor seeds: every cursor this crate's writer writes while reading
+/// six BEEFs of `tests/vectors/beef_of_any_size/` under headers that carry
+/// every root, the reading paused at every input, each seed the cursor's
+/// length (`u16`, little-endian), its bytes and the rest of the BEEF from the
+/// cursor's offset (`fuzz_cursor_resume`'s layout).
+fn cursor_corpus(base: &Path) {
+    use bsv_rs::transaction::beef_stream::{Hash32, HeadersFn};
+    use bsv_rs::transaction::{Progress, StreamVerifier, Timed};
+    let mut cursors = Corpus::new(base, "fuzz_cursor_resume");
+    for name in [
+        "example",
+        "example_atomic_parent",
+        "example_atomic_payment",
+        "compound",
+        "lone",
+        "orphan",
+    ] {
+        let bytes =
+            fs::read(root().join(format!("tests/vectors/beef_of_any_size/{name}.bin"))).unwrap();
+        let headers = HeadersFn(|_: u64, _: &Hash32| true);
+        let mut reader = StreamVerifier::new(bytes.as_slice(), headers, None);
+        let mut taken = vec![reader.cursor()];
+        // Every step a cursor, until the verdict.
+        while let Timed::Paused | Timed::Progress(Progress::Stepped) =
+            reader.step_until(&mut || true).unwrap()
+        {
+            taken.push(reader.cursor());
+        }
+        for (i, cursor) in taken.iter().enumerate() {
+            let stored = cursor.to_binary();
+            let Ok(len) = u16::try_from(stored.len()) else {
+                continue;
+            };
+            let at = usize::try_from(cursor.offset()).unwrap().min(bytes.len());
+            let mut seed = len.to_le_bytes().to_vec();
+            seed.extend_from_slice(&stored);
+            seed.extend_from_slice(&bytes[at..]);
+            cursors.add(&format!("{name}-{i}"), &seed);
+        }
+    }
+    cursors.report("fuzz_cursor_resume");
 }

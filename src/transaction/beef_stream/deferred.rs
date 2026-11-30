@@ -548,6 +548,9 @@ pub(super) fn read_held(
         previous = Some(offset);
         let txid = hash(r)?;
         let wire_len = r.read_var_int().map_err(underflow)?;
+        if offset.checked_add(wire_len).is_none_or(|end| end > pos) {
+            return Err("a held transaction past its frame");
+        }
         let n_inputs = count(r, 48)?;
         let mut inputs = Vec::with_capacity(bounded_capacity(n_inputs, r.remaining(), 48));
         for _ in 0..n_inputs {
