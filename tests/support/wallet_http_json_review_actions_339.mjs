@@ -27,10 +27,28 @@
 // body, the text written with each byte as `<n>.0` (`JSON.stringify`
 // writes `1`). An answer is recorded as its `txid` and `tx` (hex).
 
-import { readFileSync, writeFileSync } from 'node:fs'
+// The `--internalize-1058` mode (#1058) records instead the body the
+// reference's wallet writes when its internalizeAction is held
+// (`WalletError.unknownToJson(new WERR_REVIEW_ACTIONS(ndrs, swrs, r.txid))`,
+// `WalletError.ts:31-43`, `wallet-toolbox/src/Wallet.ts:1543-1550`) and what
+// the reference's client answers to it (`HTTPWalletJSON.ts:209-212`):
+//   ~/.nvm/versions/node/v22.18.0/bin/node tests/support/wallet_http_json_review_actions_339.mjs \
+//     --internalize-1058 "$W/sdk.mjs" tests/vectors/wallet_http_json_review_actions_1058.json <atomic hex>
+// The request's `tx` is the Atomic BEEF this crate's writer builds
+// (`tests/wallet_http_json_review_actions_1058.rs`, `atomic`: a parent
+// proven alone at height 800,000 and its child spending it, the shape of
+// #105's `signed` witness; the reference's argument check asks for a
+// complete Atomic BEEF), handed in as hex, written as its SHA-256
+// (`atomic_sha256`, so the BEEF seed census of #621 does not read it) and as
+// `$ATOMIC` in an args; the subject is its txid as the reference reads it.
 
-const [sdkPath, outPath] = process.argv.slice(2)
-const { HTTPWalletJSON, Transaction, Utils } = await import(sdkPath)
+import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+
+const internalize1058 = process.argv[2] === '--internalize-1058'
+const [sdkPath, outPath, atomicHex] = process.argv.slice(internalize1058 ? 3 : 2)
+const sdk = await import(sdkPath)
+const { HTTPWalletJSON, Transaction, Utils } = sdk
 const competing = JSON.parse(
   readFileSync(new URL('../vectors/identity_revocation_checks_327.json', import.meta.url))
 ).competing
@@ -78,6 +96,11 @@ const signCompeting = {
   reference: 'UlJSUlJSUlI=',
   spends: { 0: { unlockingScript: competingTx.inputs[0].unlockingScript.toHex() } }
 }
+if (internalize1058) {
+  await recordInternalize1058()
+  process.exit(0)
+}
+
 const result = (members) => ({ txid: A, status: 'doubleSpend', ...members })
 const BEEF_OBJECT = Object.fromEntries(BEEF.map((b, i) => [String(i), b]))
 const BEEF_FLOAT = '$BEEF_FLOAT'
@@ -248,3 +271,55 @@ for (const [name, call, args, status, body] of cases) {
 }
 writeFileSync(outPath, JSON.stringify({ source: 'ts-stack@edf6e03', cases: out }, null, 2) + '\n')
 for (const c of out) console.log(c.name, JSON.stringify(c.reference).slice(0, 140))
+
+// #1058: the held internalizeAction's body, written by the reference's
+// wallet, and the reference client's answer to it and to its neighbours.
+async function recordInternalize1058 () {
+  const { WalletError, WERR_REVIEW_ACTIONS } = sdk
+  const atomic = Utils.toArray(atomicHex, 'hex')
+  const S = Transaction.fromAtomicBEEF(atomic).id('hex')
+  const args = {
+    tx: atomic,
+    outputs: [{ outputIndex: 0, protocol: 'basket insertion', insertionRemittance: { basket: 'held payments' } }],
+    description: 'a held payment'
+  }
+  const held = JSON.parse(WalletError.unknownToJson(
+    new WERR_REVIEW_ACTIONS([{ txid: S, status: 'serviceError' }], [{ txid: S, status: 'sending' }], S)
+  ))
+  const cases = [
+    ['held_payment', 'internalizeAction', args, 400, held],
+    ['held_message_too_long', 'internalizeAction', args, 400, { ...held, message: 'x'.repeat(4097) }],
+    ['held_not_an_error', 'internalizeAction', args, 400, { ...held, isError: false }],
+    ['held_answered_to_list_outputs', 'listOutputs', { basket: 'held payments' }, 400, held]
+  ]
+  const out = []
+  for (const [name, call, callArgs, status, body] of cases) {
+    const text = JSON.stringify(body)
+    const fetch = async () => {
+      const bytes = new TextEncoder().encode(text)
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => null },
+        body: null,
+        arrayBuffer: async () => bytes.buffer
+      }
+    }
+    const wallet = new HTTPWalletJSON('example.com', 'http://localhost:3321', fetch)
+    let outcome
+    try {
+      const r = await wallet[call](structuredClone(callArgs))
+      outcome = { answered: r }
+    } catch (e) {
+      outcome = e?.name === 'WERR_REVIEW_ACTIONS'
+        ? { review: { message: e.message, reviewActionResults: e.reviewActionResults, sendWithResults: e.sendWithResults, txid: e.txid ?? null } }
+        : { error: e.message }
+    }
+    const recorded = callArgs === args ? { ...args, tx: '$ATOMIC' } : callArgs
+    out.push({ name, call, args: recorded, status, body, reference: outcome })
+  }
+  writeFileSync(outPath, JSON.stringify({
+    source: 'ts-stack@edf6e03', subject: S, atomic_sha256: createHash('sha256').update(Buffer.from(atomicHex, 'hex')).digest('hex'), cases: out
+  }, null, 2) + '\n')
+  for (const c of out) console.log(c.name, JSON.stringify(c.reference).slice(0, 140))
+}

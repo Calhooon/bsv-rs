@@ -152,7 +152,7 @@ impl HttpWalletJson {
         method: &str,
         args: &T,
         _originator: Option<&str>,
-        review: Option<&ReviewRequest>,
+        review: Option<&ReviewRequest<'_>>,
     ) -> Result<R, Error> {
         let Some(originator) = self.originator.as_deref() else {
             return Err(Error::WalletError(ORIGINATOR_REQUIRED.to_string()));
@@ -462,7 +462,9 @@ impl HttpWalletJson {
         originator: Option<&str>,
     ) -> Result<InternalizeActionResult, Error> {
         crate::wallet::validation::validate_internalize_action_args(&args)?;
-        self.request("internalizeAction", &args, originator).await
+        // a held payment's code-5 body is bound to the subject of `tx` (#1058)
+        let review = ReviewRequest::internalize_action(&args);
+        (self.request_bound("internalizeAction", &args, originator, Some(&review))).await
     }
 
     // =========================================================================

@@ -12,6 +12,8 @@ pub(in crate::wallet::substrates) fn body(text: &str) -> Option<Value> {
 
 #[derive(Clone, Copy)]
 enum Shape {
+    /// A member kept by its presence alone (`true`), its value never parsed.
+    Presence,
     Scalar,
     Bytes,
     Strings,
@@ -34,6 +36,10 @@ impl Shape {
                 ("noSendChange", Shape::Strings),
                 ("sendWithResults", Shape::Sends),
                 ("reviewActionResults", Shape::Reviews),
+                // its presence alone, which internalizeAction's held answer
+                // refuses (#1058); the createAction and signAction reading
+                // never reads it
+                ("signableTransaction", Shape::Presence),
             ],
             Shape::Send => &[("txid", Shape::Scalar), ("status", Shape::Scalar)],
             Shape::Review => &[
@@ -48,6 +54,9 @@ impl Shape {
 }
 
 fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
+    if matches!(shape, Shape::Presence) {
+        return Some(Value::Bool(true));
+    }
     let text = raw.get();
     if text.starts_with('{') {
         let object: Object<'_> = serde_json::from_str(text).ok()?;

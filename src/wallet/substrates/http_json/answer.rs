@@ -13,11 +13,12 @@ use reqwest::{Response, StatusCode};
 use serde::Deserialize;
 
 /// The error an answer with an error status is, read against `review`, the
-/// createAction or signAction asked, when its body is a code-5 one.
+/// createAction, signAction or internalizeAction asked, when its body is a
+/// code-5 one.
 pub(super) async fn refusal(
     response: Response,
     method: &str,
-    review: Option<&ReviewRequest>,
+    review: Option<&ReviewRequest<'_>>,
     binding: &serde_json::Value,
 ) -> Error {
     let status = response.status();
