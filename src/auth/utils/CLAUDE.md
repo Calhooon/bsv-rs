@@ -62,8 +62,10 @@ canonical text and decoded lengths in `AuthMessageValidation.ts:355-389` order.
 
 The HMAC is computed using BRC-42 key derivation with:
 - **Protocol**: `"server hmac"` (exported as `NONCE_PROTOCOL`)
-- **Security Level**: App
-- **Key ID**: base64-encoded random portion
+- **Security Level**: 2 (Counterparty), the TypeScript reference's (`createNonce.ts:29-37` at `ts-stack@57c5f13`), since #1098
+- **Key ID**: the random portion read as text by `TextDecoder` (a leading byte-order mark dropped, an ill-formed sequence one U+FFFD), the reference's `toUTF8`, since #1098
+
+`verify_nonce` accepts that form and, failing it, the older one this crate issued before #1098 (security level 1, the key id the random portion's base64), through the whole 0.9 line (its removal a later minor's); a miss under the reference's inputs asks the wallet a second HMAC, and a wallet error under them is returned as it came, the older inputs not then asked. Pinned by `tests/auth_nonce_hmac_inputs_1098.rs` against `tests/vectors/nonce_hmac_inputs_1098.json`.
 
 ### create_nonce
 
