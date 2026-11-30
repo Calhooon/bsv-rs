@@ -669,6 +669,9 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("auth/clients/payment.rs parse_known_txids_header", |s| {
             auth::clients::parse_known_txids_header(Some(s))
         }),
+        door!("auth/clients/payment.rs payment_transports_header", |s| {
+            auth::clients::payment_transports_header(Some(s))
+        }),
         door!("auth/transports/socketio/codec.rs decode", |s| {
             auth::transports::socketio::codec::EngineIoPacket::decode(s)
         }),
@@ -736,4 +739,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 111;
+const DOORS: usize = 112;

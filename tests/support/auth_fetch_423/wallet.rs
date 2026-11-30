@@ -12,6 +12,9 @@ pub struct TestWallet {
     row: Value,
     pub actions: Arc<Mutex<Vec<Value>>>,
     pub payment_keys: Arc<Mutex<Vec<String>>>,
+    /// The `server hmac` HMACs asked for: the handshake's nonces and a
+    /// payment's derivation suffix (#1084).
+    pub nonces: Arc<Mutex<usize>>,
 }
 impl TestWallet {
     pub fn new(row: Value) -> Self {
@@ -20,6 +23,7 @@ impl TestWallet {
             row,
             actions: Arc::default(),
             payment_keys: Arc::default(),
+            nonces: Arc::default(),
         }
     }
 }
@@ -68,6 +72,9 @@ impl WalletInterface for TestWallet {
         args: CreateHmacArgs,
         originator: Option<&str>,
     ) -> Result<CreateHmacResult> {
+        if args.protocol_id.protocol_name == bsv_rs::auth::utils::NONCE_PROTOCOL {
+            *self.nonces.lock().unwrap() += 1;
+        }
         WalletInterface::create_hmac(&self.inner, args, originator).await
     }
     async fn verify_hmac(

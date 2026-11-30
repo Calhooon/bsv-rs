@@ -39,7 +39,7 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 | `clients/transport.rs` | Reference Content-Type/UTF-8 checks and configured general-payload bounds at the Peer boundary |
 | `clients/labels.rs` | Reference base64 label conversion and ECMAScript whitespace; AuthFetchOptions::payment_labels |
 | `clients/retry.rs` | One counter across nested fetch/payment backoff attempts |
-| `clients/payment.rs` | BRC-105 action, labels, known-txids, payment reuse and bounded retries; the server's identity key read as the counterparty through `wallet::validate_public_key` (#498, #582, `payment_key_strictness_498_tests.rs`) |
+| `clients/payment.rs` | BRC-105 action, labels, known-txids, payment reuse and bounded retries; the server's identity key read as the counterparty through `wallet::validate_public_key` (#498, #582, `payment_key_strictness_498_tests.rs`); a 402's `x-bsv-payment-transports` read as the reference's head reads it, absent as `header`, a 402 naming no known transport or not `header` refused before any wallet call (#1084, `payment_transports_1084_tests.rs`) |
 | `clients/fallback.rs` | Fallback auth-header and status validation; native HTTP only |
 | `transports/fetch_client.rs` | Native fallback I/O, keeping network clients at the transport boundary; the alias `NativeFetchClient` is crate-private since #843dforeign (`AuthFetch::with_client` names `reqwest::Client`, the caller's own instance, the reference's `fetchClient`, `AuthFetch.ts:197`) |
 | `clients/shared_wallet.rs` | Internal Arc adapter forwarding the same wallet without requiring Clone |
@@ -106,7 +106,7 @@ pub const AUTH_PROTOCOL_ID: &str = "auth message signature";
 Re-exports from `mod.rs`:
 - `Certificate`, `MasterCertificate`, `VerifiableCertificate` (certificates)
 - `Peer`, `PeerOptions` (peer)
-- `AuthFetch`, `AuthFetchOptions`, `Response` (clients; also `parse_known_txids_header` under `clients`)
+- `AuthFetch`, `AuthFetchOptions`, `Response` (clients; also `parse_known_txids_header` and `payment_transports_header` (#1084) under `clients`)
 - `SessionManager` (session_manager); `SessionManagerHandle`, `SessionManagerReadGuard`, `SessionManagerWriteGuard` (session_handle, #843dforeign)
 - `MockTransport`, `SimplifiedFetchTransport`, `Transport` (transports)
 - `headers`, `TransportCallback`, `HttpRequest`, `HttpResponse` (transports)

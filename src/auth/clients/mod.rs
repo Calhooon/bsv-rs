@@ -12,5 +12,5 @@ mod transport;
 
 pub mod auth_fetch;
 pub use auth_fetch::{AuthFetch, AuthFetchOptions};
-pub use payment::parse_known_txids_header;
+pub use payment::{parse_known_txids_header, payment_transports_header};
 pub use response::Response;
