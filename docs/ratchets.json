@@ -166,6 +166,26 @@
     }
   ],
   "mutation_floors": {
+    "src/identity/client_attributes.rs": {
+      "percent": 93,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/contacts.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/contacts_cache.rs": {
+      "percent": 86,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/evidence.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/query_bounds.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
     "src/wallet/substrates/http_json.rs": {
       "percent": 92,
       "issue": "https://github.com/Calhooon/bsv-rs/issues/602"

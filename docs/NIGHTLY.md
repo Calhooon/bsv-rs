@@ -125,13 +125,14 @@ job, which files its crashes as issues, adds `issues: write`.
 --version 27.1.0 --locked`. Every action is pinned to a commit with its version
 beside it, following `ci.yml`. The mutation jobs' token has only `contents: read`.
 
-The shards are the plan's (cut 7, below): a complete run is twenty-three, eight
-script, three BEEF, one Merkle, three wire and eight substrates since #703's
-second fold (twenty before it: eleven, three, one, two and three until #685), at
+The shards are the plan's (cut 7, below): a complete run is twenty-four, eight
+script, three BEEF, one Merkle, three wire, eight substrates and one identity
+since #907 line 4 (twenty-three, without the identity shard, since #703's
+second fold; twenty before it: eleven, three, one, two and three until #685), at
 the plan's figure by window (below; at six, the fleet's cap of the keeper's line
-of 10:0xZ 2026-11-03 until #791, four waves, 6, 6, 6 and 5; the twenty of the
+of 10:0xZ 2026-11-03 until #791, four waves, 6, 6, 6 and 6 (6, 6, 6 and 5 before the identity shard); the twenty of the
 fixed lists replayed at about 3h07m from run 41579707627's shard times,
-`docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 9, the second the
+`docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 10 (14 and 9 before it), the second the
 tail at six when it is projected past 09:00Z, below); a night is as many as its
 files' estimated minutes need, at the same figure.
 
@@ -364,6 +365,7 @@ credentials and makes no live wallet call.
 | merkle path | `src/transaction/merkle_path.rs` | the BEEF surface's 107 (one module) |
 | wallet wire | `src/wallet/wire/**/*.rs` | 131: those naming `wallet` |
 | wallet substrates | `src/wallet/substrates/**/*.rs` | the wire surface's 131 (one module) |
+| identity | the five files one run measured (#907 line 4): `src/identity/client_attributes.rs`, `query_bounds.rs`, `evidence.rs`, `contacts.rs`, `contacts_cache.rs` | 53: those naming `identity`; each file floored at its measured score (93, 100, 100, 100, 86), the module's other files when a run of their own has measured them |
 
 **The selection** (#685, the keeper's row of 2026-11-03 and word of
 16:1xZ; `selection` in `nightly_mutants.py`). A measured file's test targets are
@@ -626,7 +628,8 @@ and `Error` has no `Default`. A floor cannot be set on such a file.
 On the owner's word of 2026-11-01 14:1xZ through the keeper: 80% caught on
 the gate paths (`src/script/**`, `src/transaction/beef*.rs`,
 `src/transaction/merkle_path.rs`), and elsewhere (`src/wallet/wire/**`,
-`src/wallet/substrates/**`) the measured value is the floor, never lowered,
+`src/wallet/substrates/**`, and the identity surface's five files since #907
+line 4) the measured value is the floor, never lowered,
 raised by a landing that raises the score. The floors live in the ratchet's
 record, `docs/ratchets.json`'s `mutation_floors` member (`{"percent": N,
 "issue": URL}` per file), which the score job reads from the measured commit

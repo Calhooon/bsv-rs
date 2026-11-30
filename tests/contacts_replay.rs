@@ -894,16 +894,20 @@ async fn a_save_caches_the_validated_record_959() {
     assert_eq!(manager.search_contacts(&notes).await.unwrap().len(), 1);
 }
 
-/// Stated (#959): a read by a text `validateIdentityKey` refuses answers
-/// `None` and asks the wallet nothing, cold or warm, where the reference's
-/// `getContacts(identityKey)` throws before its load (`:316-317`): no
-/// contact is held under such a text on either side.
+/// #959: a read by a text `validateIdentityKey` refuses is refused
+/// in its words before any wallet call, cold or warm, as the reference's
+/// `getContacts(identityKey)` throws before its load (`:316-317`), where it
+/// answered `None` (stated until then).
 #[tokio::test]
-async fn a_read_by_a_text_that_is_no_key_asks_the_wallet_nothing_stated_959() {
+async fn a_read_by_a_text_that_is_no_key_is_refused_before_any_call_959() {
     let wallet = Basket::new();
     let manager = cold(&wallet);
     let (found, calls) = calls_of!(wallet, vec![], manager.get_contact("nonexistent").await);
-    assert!(found.unwrap().is_none());
+    let words = "Invalid contact: identityKey must be a canonical compressed public key";
+    assert!(
+        matches!(&found, Err(Error::IdentityError(w)) if w == words),
+        "{found:?}"
+    );
     assert!(calls.is_empty(), "{calls:?}");
     assert!(!manager.is_cache_initialized().await);
 }
