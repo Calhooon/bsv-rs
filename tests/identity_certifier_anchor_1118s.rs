@@ -50,15 +50,15 @@ impl OverlayLookupFacilitator for Answering {
 }
 
 fn client(tag: &str, outputs: Vec<OutputListItem>) -> IdentityClient<ProtoWallet> {
-    let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(Answering(outputs))),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(std::collections::HashMap::from([(
-            "ls_identity".to_string(),
-            vec![format!("https://ls_identity.{tag}-1118s.invalid")],
-        )])),
-        ..Default::default()
-    }));
+    let resolver = Arc::new(LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(Answering(outputs))))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(std::collections::HashMap::from([(
+                "ls_identity".to_string(),
+                vec![format!("https://ls_identity.{tag}-1118s.invalid")],
+            )]))),
+    ));
     IdentityClient::with_resolver(
         ProtoWallet::new(None),
         IdentityClientConfig::default(),
