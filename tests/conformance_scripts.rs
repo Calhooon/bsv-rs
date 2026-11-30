@@ -31,10 +31,11 @@
 //! flags (P2SH, STRICTENC, UTXO_AFTER_GENESIS, ...). Since 0.3.26
 //! `Spend::set_flags(ScriptFlags::from_names(..))` can express a node word
 //! (the rules above become the word's, with NULLFAIL, MINIMALIF and
-//! DISCOURAGE_UPGRADABLE_NOPS); driving the fixtures through it is the
-//! census's next step. Until then, vectors whose expected outcome depends on
-//! a flag configuration the default mode cannot express are counted per-class
-//! below, with the class totals pinned.
+//! DISCOURAGE_UPGRADABLE_NOPS); the node's own fixtures are driven through
+//! the era words by `tests/conformance_node_words_1059.rs` (#1059), read in
+//! place from a bitcoin-sv checkout. Here, in the default mode, vectors whose
+//! expected outcome depends on a flag configuration the default mode cannot
+//! express are counted per-class below, with the class totals pinned.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 

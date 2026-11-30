@@ -717,6 +717,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
+      # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
+      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
       # the mutants-entries gate's tool, at the job level so the cache step's key carries it
       # (rust-cache hashes the job's CARGO* variables into its key and ignores a `key:` input
       # beside `shared-key:`): a version bump misses once, builds the tool and saves it under
@@ -764,6 +766,30 @@ jobs:
           path: ts-stack
           sparse-checkout: conformance
           persist-credentials: false
+
+      # the node's script and digest fixtures and the sources of its flag words, at bitcoin-sv
+      # v1.2.3, the commit the node census's pins were audited against (#1059): only the nine
+      # files the census reads, never copied into the tree (the Open BSV licence); the census
+      # fails when BSV_NODE_DIR names no checkout, so it cannot skip here
+      - name: Check out the node's fixtures and flag sources
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/test/data/script_tests.json
+            /src/test/data/sighash.json
+            /src/test/scriptflags.cpp
+            /src/script/opcodes.h
+            /src/script/opcodes.cpp
+            /src/script/script_flags.h
+            /src/script/standard.h
+            /src/policy/policy.h
+            /src/verify_script_flags.cpp
 
       - name: Install Rust
         if: steps.plan.outputs.docs_only != 'true'
@@ -825,16 +851,17 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS judge-tests"; else echo "FAIL judge-tests"; fi' EXIT
           python3 -B -m unittest discover -s .github/scripts -p 'test_sibling_*.py'
 
-      # the conformance vectors as one named gate: the shared JSON under tests/vectors/ and the
-      # ts-stack corpus
+      # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
+      # ts-stack corpus and the node's own fixtures
       - name: vectors
         id: vectors
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS vectors"; else echo "FAIL vectors"; fi' EXIT
           test -f "$BSV_CONFORMANCE_DIR/META.json"
+          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
           cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --verbose -- --nocapture
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --verbose -- --nocapture
 
       - name: fixtures
         id: fixtures
