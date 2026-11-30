@@ -6,7 +6,7 @@ use serde_json::value::RawValue;
 use super::{
     body, client, headers, json_syntax, response_bounds, unauthenticated, SimplifiedFetchTransport,
 };
-use crate::auth::{AuthMessage, RequestedCertificateSet};
+use crate::auth::{AuthMessage, MessageType, RequestedCertificateSet};
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, Result};
 
@@ -40,6 +40,12 @@ impl SimplifiedFetchTransport {
                 &body,
                 &[],
             ));
+        }
+        // Only an initialRequest must be answered: an empty 2xx reply to any
+        // other message completes the send with nothing to dispatch, as both
+        // references complete it (#1071). A non-empty body is still parsed.
+        if body.is_empty() && message.message_type != MessageType::InitialRequest {
+            return Ok(());
         }
         // The reference's TextDecoder replaces invalid UTF-8 and drops a BOM.
         let text = String::from_utf8_lossy(body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body));
