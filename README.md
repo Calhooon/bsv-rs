@@ -8,7 +8,7 @@ A Rust SDK for BSV: keys and cryptography, Script and its interpreter, transacti
 
 ## Why choose it
 
-- **Ported from the TypeScript SDK, its corpus counted.** Every one of the 5,116 vectors of the `ts-stack` script evaluation corpus, at a pinned commit, is run or counted under a named reason, and CI fails when the total or a reason's count moves ([tests/conformance_scripts.rs](tests/conformance_scripts.rs)). <!-- F2 -->
+- **Ported from the TypeScript SDK, its corpus counted.** Every one of the 5,122 vectors of the `ts-stack` script evaluation corpus, at a pinned commit, is run or counted under a named reason, and CI fails when the total or a reason's count moves ([tests/conformance_scripts.rs](tests/conformance_scripts.rs)). <!-- F2 -->
 - **Differences are stated.** Where this crate differs from the TypeScript or Go SDK, a row of [the divergence list](CLAUDE.md#known-cross-sdk-divergences-keep-this-list-honest) says so and cites the source it was read against; where the other SDK's behaviour is a defect a peer's input can reach, its maintainers hear of it privately before a new row names it. <!-- F3 -->
 - **Script verdicts checked against a specification.** On `beta` and before every tag cut from it, CI compares the interpreter's verdicts on the 13,765 script entries of 9 corpora, less the pre-Genesis ones it has no word for, with bsv-script-lean, a Lean specification of bitcoin-sv's script interpreter, and a divergence fails the build ([tests/sibling](tests/sibling/CLAUDE.md)). <!-- F4 -->
 - **Malformed input is refused with an `Err`, and the readers are fuzzed.** Parsers bound each allocation by the bytes remaining and return `Err`; 27 fuzz targets run the readers they name ([fuzz/Cargo.toml](fuzz/Cargo.toml)). <!-- F5 -->

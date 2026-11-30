@@ -474,12 +474,12 @@ The globs include files directly in each directory and its descendants.
 ts-stack corpus and skip, passing vacuously, when `BSV_CONFORMANCE_DIR` names
 no `META.json`. Since #602 each mutation job checks the corpus out as `ci.yml`'s
 `checks` job does for its vectors step (`bsv-blockchain/ts-stack` at
-`edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9`, the commit the pinned totals were
+`57c5f13055b555b83c1ef368fff3650abd21b6ef` since #1080 (`edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9` until then), the commit the pinned totals were
 audited against, sparse `conformance`, no credentials, `path: ts-stack`), sets
 `BSV_CONFORMANCE_DIR` to `$GITHUB_WORKSPACE/ts-stack/conformance` in the job's
 environment and asserts `META.json` before the baseline, so `conformance_scripts`
 (script surface) and `conformance_beef` (BEEF and Merkle surfaces) run the
-corpus's script evaluation (5,116 vectors) and BEEF vectors against every
+corpus's script evaluation (5,122 vectors since #1080) and BEEF vectors against every
 mutant. The runner passes its environment to cargo-mutants, which passes it to
 each test run in its copy of the tree; the variable names the checkout's corpus,
 not the copy's (cargo-mutants also copies the `ts-stack/` directory, about

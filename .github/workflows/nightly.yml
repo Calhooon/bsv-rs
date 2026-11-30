@@ -430,7 +430,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: bsv-blockchain/ts-stack
-          ref: edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
           path: ts-stack
           sparse-checkout: conformance
           persist-credentials: false
@@ -593,7 +593,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: bsv-blockchain/ts-stack
-          ref: edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
           path: ts-stack
           sparse-checkout: conformance
           persist-credentials: false

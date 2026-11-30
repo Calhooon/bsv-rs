@@ -256,7 +256,7 @@ cargo test --features "full,http,websocket" --no-fail-fast 2>&1 | grep "^test re
 
 The conformance files skipped their external corpus in this run (no
 `BSV_CONFORMANCE_DIR`, no `../ts-stack` beside a lane worktree); their pinned
-constants (5,116 evaluation vectors) hold whenever the corpus is present, and
+constants (5,122 evaluation vectors since #1080) hold whenever the corpus is present, and
 CI's `checks` job checks it out for its vectors step. The 7 `memory_profiling` tests sit behind
 `dhat-profiling` and run alone, outside the sum.
 

@@ -506,9 +506,12 @@ fn conformance_scripts_evaluation() {
     let Some(dir) = corpus_dir() else { return };
     let file = load_json(&dir.join("vectors/sdk/scripts/evaluation.json"));
     let vectors = file["vectors"].as_array().expect("vectors array");
+    // The corpus at `ts-stack@57c5f130` (evaluation.json 3.0.2), CI's pin since
+    // #1080: 5,116 at `edf6e03` and the six splice-operand vectors `script-034`
+    // to `script-039` beside them, all six run and passed (none unsupported).
     assert_eq!(
         vectors.len(),
-        5116,
+        5122,
         "evaluation.json vector count changed — review new vectors and update the pins"
     );
 
@@ -1286,7 +1289,7 @@ fn finish_evaluation(summary: Summary) {
     // No silent drops: every vector is accounted for.
     assert_eq!(
         summary.run + summary.unsupported_total() + summary.skipped.len(),
-        5116,
+        5122,
         "vector accounting mismatch"
     );
     // 2 × skip:true + 35 × vector-level parity_class:"intended" (the
