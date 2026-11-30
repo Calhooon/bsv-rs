@@ -158,3 +158,9 @@ name = "fuzz_broadcast_answers"
 path = "fuzz_targets/fuzz_broadcast_answers.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_uhrp_url"
+path = "fuzz_targets/fuzz_uhrp_url.rs"
+test = false
+doc = false

@@ -135,16 +135,17 @@ impl RenewFileResult {
 
 /// Response from upload info endpoint.
 #[cfg(feature = "http")]
-#[derive(Clone, Serialize, Deserialize)] // Debug redacts the URL and headers (below)
+#[derive(Clone, Deserialize)] // Debug redacts the URL and headers (below)
 pub(crate) struct UploadInfo {
     /// Status of the request.
     pub status: String,
     /// URL to upload the file to.
     #[serde(rename = "uploadURL")]
     pub upload_url: String,
-    /// Required headers for the upload request.
+    /// Required headers for the upload request, as written: judged by
+    /// `upload_headers::validate` before any is sent.
     #[serde(rename = "requiredHeaders", default)]
-    pub required_headers: std::collections::HashMap<String, String>,
+    pub required_headers: super::upload_headers::RequiredHeaders,
     /// Amount charged (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amount: Option<i64>,
@@ -157,11 +158,11 @@ pub(crate) struct UploadInfo {
 #[cfg(feature = "http")]
 impl std::fmt::Debug for UploadInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::util::debug_redact::{HeaderMap, Url};
+        use crate::util::debug_redact::Url;
         f.debug_struct("UploadInfo")
             .field("status", &self.status)
             .field("upload_url", &Url(&self.upload_url))
-            .field("required_headers", &HeaderMap(&self.required_headers))
+            .field("required_headers", &self.required_headers)
             .field("amount", &self.amount)
             .finish()
     }
@@ -177,14 +178,10 @@ mod upload_info_debug_tests {
             status: "success".into(),
             upload_url: "https://bucket.invalid/obj?X-Amz-Signature=sig0123&X-Amz-Credential=cred"
                 .into(),
-            required_headers: [
-                ("x-amz-security-token".to_owned(), "tok4567".to_owned()),
-                (
-                    "Content-Type".to_owned(),
-                    "application/octet-stream".to_owned(),
-                ),
-            ]
-            .into(),
+            required_headers: serde_json::from_str(
+                r#"{"x-amz-security-token":"tok4567","Content-Type":"application/octet-stream"}"#,
+            )
+            .unwrap(),
             amount: Some(5),
         };
         for out in [format!("{info:?}"), format!("{info:#?}")] {

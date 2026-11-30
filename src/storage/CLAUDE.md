@@ -11,12 +11,13 @@ This module provides decentralized file storage using content-addressed UHRP URL
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `mod.rs` | 98 | Module root; re-exports public API |
-| `types.rs` | 255 | Core types (UploadableFile, DownloadResult, etc.); the crate-private `UploadInfo`'s `Debug` redacts its presigned URL's query and its header values (`crate::util::debug_redact`, the secret Debug lane's second fold) |
-| `utils.rs` | 503 | UHRP URL generation, parsing, validation, and cross-SDK test vectors |
-| `downloader.rs` | 286 | Download files from UHRP URLs via overlay lookup; an advertisement decoded lock-before alone, as `UHRPAdvertisementValidation.ts:40` does, a lock-after one naming no host (#537, `tests/storage_lock_position_537.rs`); since #544 each output read through `advertisement.rs`, then bound to the file the URL names, unexpired, one host per location (`StorageDownloader.ts:116-121`; `tests/storage_advertisement_envelope_544.rs`) |
+| `mod.rs` | 101 | Module root; re-exports public API |
+| `types.rs` | 252 | Core types (UploadableFile, DownloadResult, etc.); the crate-private `UploadInfo`'s `Debug` redacts its presigned URL's query and its header values (`crate::util::debug_redact`) |
+| `utils.rs` | 517 | UHRP URL generation, parsing, validation, and cross-SDK test vectors |
+| `downloader.rs` | 291 | Download files from UHRP URLs via overlay lookup; an advertisement decoded lock-before alone, as `UHRPAdvertisementValidation.ts:40` does, a lock-after one naming no host (#537, `tests/storage_lock_position_537.rs`); since #544 each output read through `advertisement.rs`, then bound to the file the URL names, unexpired, one host per location (`StorageDownloader.ts:116-121`; `tests/storage_advertisement_envelope_544.rs`) |
 | `advertisement.rs` | 189 | #544: `decodeAndVerifyUHRPAdvertisement` (`ts-stack@edf6e03` `UHRPAdvertisementValidation.ts:37-115`): the canonical six-field envelope and bounds, the host's canonical key, the 32-byte hash, a credential-free HTTPS location, positive canonical CompactSize expiry and size, a canonical DER signature of 8 to 80 bytes, the host-linked locking key, the host's signature over the five data fields, each refusal in the reference's words (crate-internal; its unit test replays the recorded words) |
-| `uploader.rs` | 445 | Upload files to storage services with retention management |
+| `uploader.rs` | 465 | Upload files to storage services with retention management |
+| `upload_headers.rs` | 371 | The upload route's `requiredHeaders`, held as written (absent, not an object, its members in a JavaScript object's walk order, or past 1 MiB of JSON text, the reference's bound on the answer, then refused ahead of the answer's other checks and none kept), a name written twice kept once in one pass through a hash map (linear work, pinned by a count of hashes and comparisons) and validated as the reference's uploader validates them (`StorageUploader.ts:245-300` at `57c5f13`) before any is sent; crate-private, under `http`; its readings pinned by `upload_headers_tests.rs` and the door by `tests/storage_upload_required_headers.rs` |
 
 ## Key Exports
 
@@ -170,6 +171,9 @@ let hash_hex: String = get_hash_hex_from_url("uhrp://...").unwrap();
 // Normalize URL (remove prefix)
 let encoded = normalize_url("uhrp://abc123"); // Returns "abc123"
 let encoded = normalize_url("web+uhrp://abc123"); // Returns "abc123"
+let encoded = normalize_url("web+uhrp:abc123"); // Returns "abc123" (#1072)
+let encoded = normalize_url("//abc123"); // Returns "abc123" (#1072)
+// get_hash_from_url refuses a decoded length other than 38 (#1073)
 ```
 
 ### Validate URLs
@@ -237,7 +241,7 @@ println!("Downloaded {} bytes", result.data.len());
 
 ### How Resolution Works
 
-1. Query `ls_uhrp` lookup service with the UHRP URL
+1. Query `ls_uhrp` lookup service with the UHRP URL normalized (`uhrpUrl: normalize_url(url)`, as `StorageDownloader.ts:132` asks it)
 2. Parse BEEF outputs to get PushDrop advertisement tokens
 3. Authenticate each as the reference's `decodeAndVerifyUHRPAdvertisement` does (fields: host identity key, hash, HTTPS location, expiry, size, signature; #544), a refused one skipped
 4. Drop an advertisement for another file (its hash not the URL's) or an expired one (`StorageDownloader.ts:117`)
@@ -317,8 +321,8 @@ println!("New expiry: {}", renewal.new_expiry);
 ### Upload Flow
 
 1. Request upload info from `/upload` endpoint (POST with `fileSize` and `retentionPeriod`)
-2. Receive presigned URL and required headers from response
-3. PUT file to presigned URL with content-type header and any required headers
+2. Receive presigned URL and required headers from response; the required headers are validated as the reference's uploader validates them (`upload_headers.rs`), the names lowercased, one value a name
+3. PUT file to presigned URL with any required headers, and the file's content-type header only when no required header is named `content-type` (#1068)
 4. Generate UHRP URL from file content hash using `get_url_for_file`
 
 ### API Endpoints
@@ -421,7 +425,7 @@ These types are used internally (`pub(crate)`) and not exported:
 pub(crate) struct UploadInfo {
     pub status: String,
     pub upload_url: String,                           // JSON: "uploadURL"
-    pub required_headers: HashMap<String, String>,    // JSON: "requiredHeaders"
+    pub required_headers: RequiredHeaders,            // JSON: "requiredHeaders", as written
     pub amount: Option<i64>,
 }
 ```

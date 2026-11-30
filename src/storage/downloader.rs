@@ -89,7 +89,11 @@ impl StorageDownloader {
             return Err(Error::InvalidBase58("Invalid UHRP URL".to_string()));
         }
 
-        let question = LookupQuestion::new("ls_uhrp", serde_json::json!({ "uhrpUrl": uhrp_url }));
+        // The URL without its scheme, as `StorageDownloader.ts:132` asks it.
+        let question = LookupQuestion::new(
+            "ls_uhrp",
+            serde_json::json!({ "uhrpUrl": super::utils::normalize_url(uhrp_url) }),
+        );
 
         let answer = self.resolver.query(&question, self.timeout_ms).await?;
 
