@@ -5,7 +5,9 @@ Stage R (a workflow on the pull request's head, no secret) runs beta's `sibling_
 on the head's tree, from its `judge/` checkout of beta, and uploads what it wrote as the artifact
 `sibling-raw`; the head's own copy of this folder is never executed. GitHub runs the workflow file
 of the event's ref, so a pull request that edits `sibling-run.yml` runs its own stage R: a class J
-head, judged by the same rules and titled `JUDGE CHANGE`, its artifact what that file writes. Stage J (a workflow on the default branch,
+head, judged by the same rules, its artifact what that file writes, and never posted a success:
+where every entry agrees the failure is titled `JUDGE CHANGE (stage R ran this head's own file)`.
+Stage J (a workflow on the default branch,
 started by the end of stage R) checks out beta, runs `judge` there with no key, and hands four
 one-line outputs to `report`, the one job that holds the App's token and posts the check run
 `sibling-judge`. Nothing the pull request carries decides the verdict: the judging files, the
@@ -94,6 +96,10 @@ WHERE = "the artifact"
 RED = "RED"
 REFUSED = "REFUSED"
 NOT_JUDGED = "NOT JUDGED"
+# the title of a head that changes stage R's own file: GitHub ran that file, so its artifact is what
+# the file wrote, and the judge posts no success on it (#97, the judge change); a repository
+# administrator lifts the context for its one merge
+OWN_STAGE_R = "JUDGE CHANGE (stage R ran this head's own file)"
 
 # the classes of a changed path, the earliest match deciding (tests/sibling/CLAUDE.md)
 JUDGE_FILES = (RUN_WORKFLOW, JUDGE_WORKFLOW, "tests/arch_ci_sibling_judge_97.rs")
@@ -883,12 +889,24 @@ def _judge(args, gh, temp):
             files = j.artifact_files(args) if not args.dry_run else local_artifact(args.artifact)
             j.check_stamp(files, facts)
             lines = j.verdict(files, facts)
-            check.title = f"JUDGE CHANGE: {', '.join(j.judge_paths)}" if j.judge_paths else "GREEN"
-            check.title = clean(check.title, 240)
-            check.text = bounded(j.header() + ["Every entry's verdict is the node's and every word the column's.",
-                                               *j.notes, *[f"Not made in a dry run: {what}" for what in j.unmade]],
-                                 lines, None)
-            check.passed()
+            if RUN_WORKFLOW in j.judge_paths:
+                # the head's `sibling-run.yml` differs from beta's (a changed path of the diff), so
+                # stage R ran the head's own file and its artifact is what that file wrote: every
+                # entry agreed, and still no success is posted (the conclusion stays `failure`)
+                check.title = clean(f"{OWN_STAGE_R}: {', '.join(j.judge_paths)}", 240)
+                check.text = bounded(j.header() + [
+                    "Every entry's verdict is the node's and every word the column's, in an artifact the head's own "
+                    f"{RUN_WORKFLOW} wrote: GitHub ran that file, not beta's, so this agreement is not the judge's.",
+                    "No success is posted on such a head; a repository administrator lifts sibling-judge from beta's "
+                    "protection for its one merge after its reads, and restores it (RELEASING.md step 25).",
+                    *j.notes, *[f"Not made in a dry run: {what}" for what in j.unmade]], lines, None)
+            else:
+                check.title = f"JUDGE CHANGE: {', '.join(j.judge_paths)}" if j.judge_paths else "GREEN"
+                check.title = clean(check.title, 240)
+                check.text = bounded(j.header() + ["Every entry's verdict is the node's and every word the column's.",
+                                                   *j.notes, *[f"Not made in a dry run: {what}" for what in j.unmade]],
+                                     lines, None)
+                check.passed()
         except Verdict as verdict:
             check.post = verdict.post
             change = f" (JUDGE CHANGE: {', '.join(j.judge_paths)})" if j.judge_paths else ""

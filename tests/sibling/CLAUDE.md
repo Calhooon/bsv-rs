@@ -190,9 +190,11 @@ writes its own artifact; the rule read's R2 of lane 1, pinned by `test_sibling_j
 pull request's own `sibling-run.yml` for a `pull_request` run and the branch's for a dispatch, so a
 pull request that edits `sibling-run.yml` runs ITS stage R, whatever that file says, and uploads
 what that file writes. The judge reads the artifact by the same rules as any other; the head is
-class J, and a green on it is posted as a success titled `JUDGE CHANGE: <files>`, whose only
-signal is that title (the reviewer's, and the sequencer's line in `RELEASING.md` step 25 that it
-never lands a J diff):
+class J, and since #97's judge change it is never posted a success: where every entry agrees the
+check is a failure titled `JUDGE CHANGE (stage R ran this head's own file): <files>` (a RED or a
+REFUSED keeps its own title), and only a repository administrator lifting `sibling-judge` from
+beta's protection for that one merge lands it (`RELEASING.md` step 25). Every other J diff's green
+is a success titled `JUDGE CHANGE: <files>`:
 
 ```sh
 python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head --sibling sibling \
@@ -263,7 +265,15 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    At most one of J, P, C; N rides with any; W rides with C, with P or alone, never beside J (so
    in a J diff the column is beta's). No class makes a check green by itself: every class is
    judged from its artifact. A J diff's title reads `JUDGE CHANGE: <paths>`, in place of `GREEN`
-   or after a failure's opening word. N cannot move a verdict:
+   or after a failure's opening word, save one row:
+
+   | Head | Every entry agrees | A divergence or a refusal |
+   |---|---|---|
+   | J, `sibling-run.yml` the same blob as beta's | `success`, `JUDGE CHANGE: <paths>` | `failure`, `RED (JUDGE CHANGE: <paths>): ...` or `REFUSED (...)` |
+   | J, `sibling-run.yml` a changed path (its blob not beta's; a head that removes it starts no stage R and gets no check) | `failure`, `JUDGE CHANGE (stage R ran this head's own file): <paths>` | as the row above |
+
+   The second row's artifact is what the head's own stage R file wrote, so no agreement in it is the
+   judge's (`test_a_head_whose_own_stage_r_file_differs_from_betas_is_a_failure_titled_judge_change_97`). N cannot move a verdict:
    `tests/arch_ci_sibling_judge_97.rs` refuses an `include_str!`, `include_bytes!` or
    `include!` of such a file under `src/` or in `build.rs`.
 5. **The pin.** The head's PIN blob is `^[0-9a-f]{40}\n$`, beta's unless the class is P, and
@@ -408,7 +418,9 @@ dependencies and the crate itself on the runner that writes that output. A head 
 raw output (a `build.rs` that rewrites the words, a crate that prints the column's answers) is
 held by the reads of the change, no machine: review's to catch. The same holds of a pull request
 that edits `sibling-run.yml` (class J): GitHub runs that pull request's own stage R, so its
-artifact is whatever its file writes, and its success reads `JUDGE CHANGE`, not `GREEN`.
+artifact is whatever its file writes, and so the judge posts it no success: its best check is the
+failure `JUDGE CHANGE (stage R ran this head's own file)`, and a repository administrator's lift of
+the context for its one merge is what lands it, after its reads.
 
 The `report` job's reads (the run, `commits/<sha>/pulls`, the trampoline's runs, the check runs)
 go through the App's token, which holds `checks: write` alone: they work only while the
