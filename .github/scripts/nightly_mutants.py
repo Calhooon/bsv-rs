@@ -137,9 +137,14 @@ def write_json(path, value):
 # left to the full-suite gate (docs/NIGHTLY.md): a bound on time is no verdict on a
 # mutant, and on a loaded runner it can fail the baseline. `wallet_http_json_linear_432`
 # (#432's time ratios) joins the five the BEEF and Merkle surfaces left out since #685
-# brought it into the wallet surfaces' reach.
+# brought it into the wallet surfaces' reach. `overlay_ship_discovery_804` (#705's
+# probe, run 46372808784) is a stress suite of the memory kind: its honest run holds
+# three tests of 16 MiB BEEFs at once, about 3.2 GB resident, past the job's
+# `ulimit -v 4000000` (the next binary of the script set, 0.8 GB), so the whole-set
+# baseline aborted on a refused allocation before any mutant ran.
 COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_stream_pause",
-               "beef_stream_linear_spend", "wallet_http_json_linear_432"}
+               "beef_stream_linear_spend", "wallet_http_json_linear_432",
+               "overlay_ship_discovery_804"}
 
 
 # #603: a surface's feature word and the binaries it runs whatever its selection. The wire
@@ -175,6 +180,89 @@ def selection(files, root=Path("."), tree=None):
 def shard_tests(chosen, files):
     """The union of `files`' sets in `chosen`: the one test command their shard runs."""
     return sorted({test for file in files for test in chosen.get(file, ())})
+
+
+# #705: a survivor is confirmed in two stages. Stage one runs `--lib` and a measured
+# file's reaching rows, the binaries of its direct set (`selection`, with the surface's
+# own `SURFACE_TESTS`) that name the FILE rather than its module: a `tests/CLAUDE.md` row
+# naming its path or its file name, or a source naming one of the file's own items (a
+# top-level `pub` item, or the file's module name) inside a `bsv_rs::` path or a
+# `bsv_rs::{...}` group. Stage two runs only on the mutants stage one did not catch, with
+# the shard's whole set, the one-pass command's: so a survivor is a survivor of the whole
+# direct set, as before, and a kill in stage one is a kill by a binary of that set. The
+# saving is on the kills: a mutant whose own file's tests fail no longer waits behind
+# every other binary of its module that cargo runs ahead of them.
+CONFIRMATION_STAGES = 2
+# The probe's plan mode (#705): one measured file in one shard, judged, never recorded.
+PROBE_MODE = "probe"
+STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
+                "set of files sharing them; stage two: the shard's whole set on stage "
+                "one's survivors; a timeout of either is re-run once alone (#705, #781)")
+OWN_ITEM = re.compile(r"^pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?"
+                      r"(?:fn|struct|enum|trait|type|const|static|mod|union)\s+([A-Za-z_]\w*)",
+                      re.MULTILINE)
+CRATE_PATH = r"\b{crate}::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)"
+
+
+def own_items(path, root=Path(".")):
+    """The names a test can reach a file by: its top-level `pub` items and its module's name."""
+    file = Path(path)
+    names = set(OWN_ITEM.findall((root / file).read_text(errors="replace")))
+    names.add(file.parent.name if file.name == "mod.rs" else file.stem)
+    return names
+
+
+CRATE_GROUP = r"\b{crate}::(?:[A-Za-z_]\w*::)*\{{"
+
+
+def crate_names(text):
+    """Every name a source writes inside a `bsv_rs::` path or a `bsv_rs::...::{...}` group
+    at any depth (`bsv_rs as x` read the same), comments of a group dropped."""
+    found = set()
+    for crate in {"bsv_rs", *re.findall(r"\bbsv_rs\s+as\s+([a-z_]\w*)", text)}:
+        for match in re.finditer(CRATE_PATH.format(crate=re.escape(crate)), text):
+            found |= set(match.group(1).split("::"))
+        for match in re.finditer(CRATE_GROUP.format(crate=re.escape(crate)), text):
+            depth, end = 1, match.end()
+            while end < len(text) and depth:
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            body = re.sub(r"//[^\n]*", "", text[match.end():end - 1])
+            found |= set(re.findall(r"[A-Za-z_]\w*", body))
+    return found
+
+
+def row_names_file(row, path):
+    """True when a `tests/CLAUDE.md` row names `path`: the whole path, or its file name
+    (`mod.rs` and the other generic names never by the name alone)."""
+    import affected_tests
+    name = Path(path).name
+    if path in row:
+        return True
+    return name not in affected_tests.GENERIC_NAMES and re.search(
+        rf"(?<![\w.-]){re.escape(name)}(?![\w-])", row) is not None
+
+
+def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
+    """Each measured file of `chosen` (`selection`'s map) to its stage-one binaries: the
+    members of its direct set and of its surface's `SURFACE_TESTS` that name the file."""
+    import affected_tests
+    tree = tree or affected_tests.Tree(root)
+    surfaces = surfaces or measured_files(root)
+    names = {}
+    result = {}
+    for file, direct in sorted(chosen.items()):
+        items = own_items(file, root)
+        kept = []
+        for binary in sorted({*direct, *SURFACE_TESTS.get(surfaces.get(file), ())}):
+            if binary not in tree.texts:
+                continue
+            if binary not in names:
+                names[binary] = crate_names(tree.texts[binary])
+            if row_names_file(tree.rows.get(binary, ""), file) or items & names[binary]:
+                kept.append(binary)
+        result[file] = kept
+    return result
 
 
 def mutation_args(surface, shard, files=(), tests=None):
@@ -268,12 +356,16 @@ def run(args):
     if plan_path is not None:
         # Cut 7: an incremental plan names the files to mutate; a complete one, the globs.
         night = json.loads(Path(plan_path).read_text())
-        if night["mode"] == "incremental":
+        if night["mode"] in ("incremental", PROBE_MODE):
             files, allow_empty = night["files"].get(args.surface, []), True
             if not files:
                 raise SystemExit(f"the plan measures no file of {args.surface}: no shard of it runs")
         # #685: the plan's per-file sets, the union over the surface's files tonight.
         tests = night["surface_tests"][args.surface]
+        stage_sets = night.get("stage_one")
+    else:
+        stage_sets = None
+    stages = getattr(args, "stages", CONFIRMATION_STAGES)
     command = mutation_args(args.surface, args.shard, files, tests)
     environment = dict(os.environ, CARGO_INCREMENTAL="1")
     print(shlex.join(command), flush=True)
@@ -302,9 +394,19 @@ def run(args):
         write_json(root / "run.json", metadata)
         print(f"{args.surface} {args.shard}: no mutant in this shard of the night's files")
         return 0
+    if stages == CONFIRMATION_STAGES:
+        if stage_sets is None:
+            import affected_tests
+            tree = affected_tests.Tree(Path("."))
+            stage_sets = stage_one(selection(metadata["files"], tree=tree), tree=tree)
+        metadata["confirmation"] = CONFIRMATION_STAGES
+        metadata["stage_one"] = {f: stage_sets.get(f, []) for f in sorted(
+            {m["file"] for m in candidates})}
     write_json(root / "run.json", metadata)
     limits = timeout_args(args.surface)
     command += [*limits, "--output", str(root)]
+    if stages == CONFIRMATION_STAGES:
+        return staged_run(root, args.surface, metadata, candidates, environment)
     print(shlex.join(command), flush=True)
     result = subprocess.run(command, check=False, env=environment)
     metadata["exit_code"] = result.returncode
@@ -379,12 +481,18 @@ def log_names(path):
 def lone_reruns(root, command, limits, environment):
     """Every mutant the shard's pass timed out, re-run once alone under `rerun/<n>/`."""
     out = root / "mutants.out"
-    reruns, status = [], 0
     if not (out / "outcomes.json").exists():
-        return reruns, status
-    timed_out = [entry for entry in json.loads((out / "outcomes.json").read_text())["outcomes"]
+        return [], 0
+    timed_out = [(entry, out) for entry in json.loads((out / "outcomes.json").read_text())["outcomes"]
                  if entry["scenario"] != "Baseline" and entry["summary"] == "Timeout"]
-    for index, entry in enumerate(timed_out):
+    return reruns_of(root, timed_out, command, limits, environment)
+
+
+def reruns_of(root, timed_out, command, limits, environment):
+    """Each `(entry, out)` timed out in the pass whose output is `out`, re-run once alone
+    under `rerun/<n>/` by the shard's whole command (#781; #705's two stages share it)."""
+    reruns, status = [], 0
+    for index, (entry, out) in enumerate(timed_out):
         mutant = entry["scenario"]["Mutant"]
         where = root / "rerun" / str(index)
         where.mkdir(parents=True)
@@ -417,6 +525,121 @@ def lone_reruns(root, command, limits, environment):
     return reruns, status
 
 
+def lines_diff(mutants):
+    """A diff touching each mutant's line alone, its text unchanged: `line_diff` over many,
+    one hunk a line, the files and lines in order."""
+    by_file = {}
+    for mutant in mutants:
+        by_file.setdefault(mutant["file"], set()).add(mutant["span"]["start"]["line"])
+    parts = []
+    for file, lines in sorted(by_file.items()):
+        text = Path(file).read_text().split("\n")
+        parts.append(f"--- a/{file}\n+++ b/{file}\n")
+        parts += [f"@@ -{line},1 +{line},1 @@\n-{text[line - 1]}\n+{text[line - 1]}\n"
+                  for line in sorted(lines)]
+    return "".join(parts)
+
+
+def shard_test_set(command):
+    """The integration targets a stored shard command runs (`--cargo-arg=--test=`)."""
+    prefix = "--cargo-arg=--test="
+    return sorted(arg[len(prefix):] for arg in command if arg.startswith(prefix))
+
+
+def stage_command(surface, mutants, tests, diff, skips=None):
+    """One stage's command (#705): the shard's features, `--lib` and `tests`, its mutants
+    by name and line, in place, so every stage of the shard builds in one tree; `skips`
+    the unit-test skip prefixes, the surface's on the tree unless given (the judge gives
+    the shard command's, so it reads no tree)."""
+    args = ["cargo", "mutants", "--no-shuffle", "--features", surface_features(surface)]
+    for file in sorted({m["file"] for m in mutants}):
+        args += ["--file", file]
+    args += ["--cargo-arg=--locked", "--cargo-arg=--lib"]
+    args += [f"--cargo-arg=--test={test}" for test in tests]
+    args += ["--cargo-test-arg=--"]
+    args += [f"--cargo-test-arg=--skip={prefix}"
+             for prefix in (test_skips(surface) if skips is None else skips)]
+    for mutant in mutants:
+        args += ["--re", exact_name(mutant["name"])]
+    # `--in-place` conflicts with `--jobs` (cargo-mutants 27.1.0 `main.rs`): in place is one
+    # mutant at a time, as `--jobs 1` is.
+    limits = timeout_args(surface)
+    at = limits.index("--jobs")
+    return args + ["--in-diff", str(diff), "--in-place", *limits[:at], *limits[at + 2:]]
+
+
+def stage_entries(out, names):
+    """A stage's outcomes for the mutants it was given, by name; another shard's mutant on
+    one of its lines (a `StructField` mutant `--re` does not filter) left out."""
+    path = out / "outcomes.json"
+    if not path.exists():
+        return {}
+    return {e["scenario"]["Mutant"]["name"]: e for e in json.loads(path.read_text())["outcomes"]
+            if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names}
+
+
+def run_stage(where, surface, mutants, tests, environment):
+    where.mkdir(parents=True)
+    (where / "lines.diff").write_text(lines_diff(mutants))
+    command = stage_command(surface, mutants, tests, where / "lines.diff") + [
+        "--output", str(where)]
+    print(shlex.join(command), flush=True)
+    result = subprocess.run(command, check=False, env=environment)
+    entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants})
+    return {"files": sorted({m["file"] for m in mutants}), "tests": list(tests),
+            "mutants": sorted(m["name"] for m in mutants), "command": command,
+            "exit_code": result.returncode}, entries
+
+
+def staged_run(root, surface, metadata, candidates, environment):
+    """The shard's two stages (#705): stage one per set of reaching rows, stage two on its
+    survivors with the whole set, then #781's lone re-run of every timeout of either."""
+    whole = sorted({*shard_test_set(metadata["command"]), *SURFACE_TESTS.get(surface, ())})
+    groups = {}
+    for mutant in candidates:
+        tests = tuple(metadata["stage_one"].get(mutant["file"], []))
+        groups.setdefault(tests, []).append(mutant)
+    stages, timed_out, survivors, status = [], [], [], 0
+    for index, (tests, mutants) in enumerate(sorted(groups.items())):
+        where = root / "stage" / "1" / str(index)
+        record, entries = run_stage(where, surface, mutants, tests, environment)
+        stages.append({"stage": 1, "index": index, **record})
+        if record["exit_code"] not in (0, 2, 3):
+            status = status or record["exit_code"]
+        for mutant in mutants:
+            entry = entries.get(mutant["name"])
+            if entry and entry["summary"] == "MissedMutant":
+                survivors.append(mutant)
+            elif entry and entry["summary"] == "Timeout":
+                timed_out.append((entry, where / "mutants.out"))
+    metadata["stages"] = stages
+    write_json(root / "run.json", metadata)
+    if status:
+        metadata["exit_code"] = status
+        write_json(root / "run.json", metadata)
+        return status
+    if survivors:
+        where = root / "stage" / "2" / "0"
+        record, entries = run_stage(where, surface, survivors, whole, environment)
+        stages.append({"stage": 2, "index": 0, **record})
+        if record["exit_code"] not in (0, 2, 3):
+            status = record["exit_code"]
+        timed_out += [(entries[m["name"]], where / "mutants.out") for m in survivors
+                      if m["name"] in entries and entries[m["name"]]["summary"] == "Timeout"]
+        missed = any(m["name"] in entries and entries[m["name"]]["summary"] == "MissedMutant"
+                     for m in survivors)
+    else:
+        missed = False
+    metadata["exit_code"] = status or (3 if timed_out else 2 if missed else 0)
+    write_json(root / "run.json", metadata)
+    if status:
+        return status
+    metadata["reruns"], status = reruns_of(root, timed_out, metadata["command"],
+                                           timeout_args(surface), environment)
+    write_json(root / "run.json", metadata)
+    return status if status not in (0, 2, 3) else metadata["exit_code"]
+
+
 def package(args):
     """Keep replay evidence, without host metadata or arbitrary test output."""
     dest = args.output / args.run.name
@@ -433,7 +656,18 @@ def package(args):
     # #781: each lone re-run's outcomes and line, no log: a log carries host paths, the
     # rustc line and the whole libtest output; what a second timeout's log names (the
     # binary, the tests past a minute) is read into `run.json`'s `named` when it ends.
-    for rerun in json.loads((args.run / "run.json").read_text()).get("reruns", []):
+    metadata = json.loads((args.run / "run.json").read_text())
+    # #705: each stage's outcomes, lines and mutant diffs, no log, as the pass's.
+    for stage in metadata.get("stages", []):
+        part = Path("stage") / str(stage["stage"]) / str(stage["index"])
+        where, kept = args.run / part, dest / part
+        kept.mkdir(parents=True, exist_ok=True)
+        for source in (where / "mutants.out" / "outcomes.json", where / "lines.diff"):
+            if source.exists():
+                shutil.copyfile(source, kept / source.name)
+        if (where / "mutants.out" / "diff").exists():
+            shutil.copytree(where / "mutants.out" / "diff", kept / "diff", dirs_exist_ok=True)
+    for rerun in metadata.get("reruns", []):
         where, kept = args.run / "rerun" / str(rerun["index"]), dest / "rerun" / str(rerun["index"])
         kept.mkdir(parents=True, exist_ok=True)
         for source in (where / "mutants.out" / "outcomes.json", where / "line.diff"):
@@ -464,6 +698,7 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
     file_surfaces, complete_surfaces = {}, set()
     invalid_surfaces = set()
     commands, methods, timeouts = {}, set(), []
+    confirmations, kills = set(), []
     runs = sorted(root.rglob("run.json"))
     for manifest in runs:
         run_error_count = len(errors)
@@ -496,6 +731,55 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
             if mutant["file"] not in metadata["files"]:
                 errors.append(f"{label}: candidate outside the source file inventory")
             rows.setdefault(mutant["file"], Counter())["generated"] += 1
+        confirmations.add(metadata.get("confirmation", 1))
+        if metadata.get("confirmation") is not None:
+            if metadata["confirmation"] != CONFIRMATION_STAGES:
+                errors.append(f"{label}: unknown confirmation {metadata['confirmation']!r}")
+                invalid_surfaces.add(label[0])
+                continue
+            if reruns is None:
+                errors.append(f"{label}: two stages without the lone re-run (#705, #781)")
+                invalid_surfaces.add(label[0])
+                continue
+            results = staged_results(directory, metadata, candidates, label, errors)
+            for key in sorted(identity(m) for m, _, _ in results.values()):
+                if key in seen_mutants:
+                    errors.append(f"duplicate mutant: {key}")
+                seen_mutants.add(key)
+            for name, (mutant, entry, stage) in sorted(results.items()):
+                kind = OUTCOMES.get(entry["summary"])
+                if kind is None:
+                    errors.append(f"{label}: unexpected outcome {entry['summary']}")
+                    continue
+                final = kind
+                timed_out_in = None
+                if kind == "timeout":
+                    rerun = reruns.pop(identity(mutant), None)
+                    if rerun is None:
+                        errors.append(f"{label}: timeout without its lone re-run: {name}")
+                        continue
+                    whole_set = sorted({*shard_test_set(metadata["command"]),
+                                        *SURFACE_TESTS.get(metadata["surface"], ())})
+                    if sorted(shard_test_set(rerun["command"])) != whole_set:
+                        errors.append(f"{label}: lone re-run of {name} runs less than the "
+                                      f"shard's whole set (#705)")
+                        continue
+                    final, timed_out_in, stage = rerun["outcome"], stage, "rerun"
+                    if final == "timeout":
+                        timeouts.append(timeout_row(label, rerun))
+                rows.setdefault(mutant["file"], Counter())[final] += 1
+                if final == "caught":
+                    rows[mutant["file"]][f"caught_stage_{stage}"] += 1
+                    kills.append({"file": mutant["file"], "mutant": name, "stage": stage,
+                                  **({"timed_out_in": timed_out_in} if timed_out_in else {})})
+            for _, name in sorted(reruns):
+                errors.append(f"{label}: a lone re-run of a mutant its pass did not time out: {name}")
+            if {identity(m) for m, _, _ in results.values()} != expected:
+                errors.append(f"{label}: candidate/result mismatch ({len(expected)} planned, "
+                              f"{len(results)} tested)")
+            if len(errors) != run_error_count:
+                invalid_surfaces.add(label[0])
+            continue
         outcome_path = directory / "outcomes.json"
         if not outcome_path.exists():
             outcome_path = directory / "mutants.out" / "outcomes.json"
@@ -573,7 +857,11 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
     if len(methods) > 1:
         errors.append("shards judged under different timeout rules (#781): "
                       "some ran the lone re-run, some did not")
+    if len(confirmations) > 1:
+        errors.append("shards confirmed under different rules (#705): "
+                      "some in two stages, some in one pass")
     rerun_rule = methods == {TIMEOUT_RERUN}
+    staged = confirmations == {CONFIRMATION_STAGES}
     complete = not errors
 
     def viable_of(counts):
@@ -623,7 +911,10 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
                "viable": viable, "score_percent": score, "floor_percent": floor,
                "issue": override.get("issue"), "passed": passed,
                "scope_complete": scope_complete, "no_viable": vacuous,
-               **({"unjudged": True} if unjudged else {})}
+               **({"unjudged": True} if unjudged else {}),
+               **({"caught_by_stage": {stage: counts[f"caught_stage_{stage}"]
+                                       for stage in ("one", "two", "rerun")}}
+                  if staged else {})}
         files.append(row)
         if passed is False and unjudged:
             errors.append(f"floor has no measured file: {file}")
@@ -638,7 +929,119 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True):
             "commits": sorted(commits), "complete": complete,
             "timeout_rule": "rerun" if rerun_rule else "counted",
             "timeouts": sorted(timeouts, key=lambda r: (r["file"], r["mutant"])),
+            "confirmation": "two stages" if staged else "one pass",
+            **({"stage_kills": sorted(kills, key=lambda r: (r["file"], r["mutant"]))}
+               if staged else {}),
             "files": files, "errors": errors, "passed": not errors}
+
+
+def stage_outcome(directory, stage, label, errors):
+    """A stage's entries by mutant name, its run checked: None when it cannot be read."""
+    where = directory / "stage" / str(stage["stage"]) / str(stage["index"])
+    name = f"{label}: stage {stage['stage']} pass {stage['index']}"
+    path = where / "outcomes.json"
+    if not path.exists():
+        path = where / "mutants.out" / "outcomes.json"
+    if stage.get("exit_code") not in (0, 2, 3):
+        errors.append(f"{name} failed ({stage.get('exit_code')})")
+    if not path.exists():
+        errors.append(f"{name} has no outcomes.json")
+        return None
+    outcome = json.loads(path.read_text())
+    if outcome.get("cargo_mutants_version") != "27.1.0" or not outcome.get("end_time"):
+        errors.append(f"{name} unfinished or another tool")
+    if [e["summary"] for e in outcome["outcomes"] if e["scenario"] == "Baseline"] != ["Success"]:
+        errors.append(f"{name}: expected one successful baseline")
+    given, found = set(stage["mutants"]), {}
+    for entry in outcome["outcomes"]:
+        if entry["scenario"] == "Baseline":
+            continue
+        mutant = entry["scenario"]["Mutant"]
+        if mutant["name"] not in given:
+            continue  # another shard's mutant on one of its lines (`stage_entries`)
+        if mutant["name"] in found:
+            errors.append(f"{name} ran {mutant['name']} twice")
+        found[mutant["name"]] = entry
+    if set(found) != given:
+        errors.append(f"{name}: {len(given)} given, {len(found)} tested")
+    return found
+
+
+def staged_results(directory, metadata, candidates, label, errors):
+    """#705: each candidate's (mutant, outcome, stage) from a staged shard's evidence:
+    stage one's verdict, or for a mutant stage one did not catch stage two's, its set the
+    shard's whole set; a timeout of either is the lone re-run's (`collect`)."""
+    by_name = {m["name"]: m for m in candidates}
+    whole = sorted({*shard_test_set(metadata["command"]),
+                    *SURFACE_TESTS.get(metadata["surface"], ())})
+    sets = metadata.get("stage_one", {})
+    ones = [s for s in metadata.get("stages", []) if s["stage"] == 1]
+    seconds = [s for s in metadata.get("stages", []) if s["stage"] == 2]
+    if any(s["stage"] not in (1, 2) for s in metadata.get("stages", [])):
+        errors.append(f"{label}: a stage other than one or two")
+    skips = [arg for arg in metadata["command"] if arg.startswith("--cargo-test-arg=--skip=")]
+    skips = [arg[len("--cargo-test-arg=--skip="):] for arg in skips]
+    for stage in metadata.get("stages", []):
+        # Each pass's command is the one its record derives: its mutants, binaries, the
+        # surface's features and limits and the shard's skips; only its paths may differ.
+        expected = stage_command(metadata["surface"],
+                                 [by_name[m] for m in stage["mutants"] if m in by_name],
+                                 stage["tests"], Path("lines.diff"), skips)
+        if command_form(stage["command"]) != command_form(expected):
+            errors.append(f"{label}: stage {stage['stage']} pass {stage['index']}: its "
+                          f"command is not its record's")
+    results, given = {}, Counter()
+    for stage in ones:
+        given.update(stage["mutants"])
+        name = f"{label}: stage 1 pass {stage['index']}"
+        if not set(stage["tests"]) <= set(whole):
+            errors.append(f"{name} runs a binary outside the shard's set: "
+                          f"{sorted(set(stage['tests']) - set(whole))}")
+        for mutant in stage["mutants"]:
+            if mutant in by_name and sorted(sets.get(by_name[mutant]["file"], [])) != sorted(
+                    stage["tests"]):
+                errors.append(f"{name} ran {mutant} by another file's reaching rows")
+        found = stage_outcome(directory, stage, label, errors)
+        for mutant, entry in (found or {}).items():
+            results[mutant] = (entry, "one")
+    for mutant, count in sorted(given.items()):
+        if count > 1:
+            errors.append(f"{label}: {mutant} in {count} stage-one passes")
+    if set(given) != set(by_name):
+        errors.append(f"{label}: stage one gave {len(set(given) & set(by_name))} of the "
+                      f"shard's {len(by_name)} mutants"
+                      + (f" and {len(set(given) - set(by_name))} outside it"
+                         if set(given) - set(by_name) else ""))
+    survivors = sorted(m for m, (e, _) in results.items() if e["summary"] == "MissedMutant")
+    if len(seconds) > 1:
+        errors.append(f"{label}: {len(seconds)} stage-two passes")
+    if survivors and not seconds:
+        errors.append(f"{label}: {len(survivors)} stage-one survivors and no stage two")
+    for stage in seconds:
+        if sorted(stage["mutants"]) != survivors:
+            errors.append(f"{label}: stage two ran {len(stage['mutants'])} mutants, "
+                          f"not stage one's {len(survivors)} survivors")
+        if sorted(stage["tests"]) != whole:
+            errors.append(f"{label}: stage two runs {len(stage['tests'])} binaries, not the "
+                          f"shard's whole set of {len(whole)}")
+        found = stage_outcome(directory, stage, label, errors)
+        for mutant, entry in (found or {}).items():
+            if mutant in survivors:
+                results[mutant] = (entry, "two")
+    return {m: (by_name[m], entry, stage) for m, (entry, stage) in results.items()
+            if m in by_name}
+
+
+def command_form(command):
+    """A stage command's arguments as a multiset, the values of `--in-diff` and `--output`
+    (its run's paths) dropped: two passes of one record compare equal by it."""
+    args, kept = iter(command), Counter()
+    for arg in args:
+        if arg in ("--in-diff", "--output"):
+            next(args, None)
+        else:
+            kept[arg] += 1
+    return kept
 
 
 def rerun_evidence(directory, metadata, label, errors):
@@ -1328,6 +1731,8 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None):
                                   (surface_targets or {}).get(surface))
         if mode == "complete":
             count = COMPLETE_SHARDS[surface]
+        elif mode == PROBE_MODE:
+            count = 1  # the probe's one shard (#705)
         else:
             count = min(COMPLETE_SHARDS[surface], max(1, math.ceil(minutes / NIGHT_SHARD_MINUTES)))
         # The label names the shard's artifact, which may not carry a slash.
@@ -1343,6 +1748,7 @@ def git(repo, *args):
 def plan(args):
     """The night's plan: the files to mutate, their shards, the base it carries from."""
     repo, commit = args.repo, args.commit
+    probe = getattr(args, "probe", None) or None
     base_record = None
     if args.base_record is not None and (args.base_record / "record.json").exists():
         base_record = json.loads((args.base_record / "record.json").read_text())
@@ -1352,7 +1758,17 @@ def plan(args):
               "measured": measured, "lockfile": "generate",
               "callee_rule": CALLEE_RULE, "callee_added": []}
     why = None
-    if args.mode == "complete":
+    if probe is not None:
+        # The probe (#705): one measured file in one shard, the reach rule and the record
+        # unread, its lockfile resolved here; the score judges the shard and writes no record.
+        if args.mode == "complete":
+            raise SystemExit("a probe measures one file: dispatch it with the incremental mode")
+        if probe not in measured:
+            raise SystemExit(f"the probe's file is no measured file: {probe}")
+        base_record = None
+        result["probe"] = probe
+        files = {probe}
+    elif args.mode == "complete":
         why = "dispatched complete (a prerelease pin, or by hand)"
     elif base_record is None:
         why = "no record of a complete run on the line to carry from"
@@ -1392,7 +1808,9 @@ def plan(args):
                 without = reach(changed, repo, base_mutants, base_rows=base_rows, callee=False,
                                 base_text=base_text)[2]
                 result["callee_added"] = sorted(files - without)
-    if why:
+    if probe is not None:
+        result["mode"] = PROBE_MODE
+    elif why:
         result.update(mode="complete", why_complete=why, callee_added=[])
         files = set(measured)
     else:
@@ -1402,8 +1820,13 @@ def plan(args):
         by_surface.setdefault(measured[file], []).append(file)
     result["files"] = by_surface
     # #685: each measured file's targets, and each surface's union over tonight's files.
-    chosen = selection(measured, repo)
+    import affected_tests
+    tree = affected_tests.Tree(repo)
+    chosen = selection(measured, repo, tree)
     result["selection"] = chosen
+    # #705: each file's stage one, the reaching rows of its set; stage two is the shard's set.
+    result["confirmation"] = CONFIRMATION_STAGES
+    result["stage_one"] = stage_one(chosen, repo, tree, measured)
     result["surface_tests"] = {s: shard_tests(chosen, f) for s, f in by_surface.items()}
     result["lib_only"] = sorted(f for f in measured if not chosen[f])
     result["matrix"] = shard_matrix(by_surface, result["mode"],
@@ -1422,7 +1845,7 @@ def plan(args):
     result["shards_tail"], result["max_parallel_tail"] = len(tail), SHARED_PARALLEL
     # The fuzz stage starts after the last shard: the tail's figure when there is one.
     result["max_parallel_fuzz"] = SHARED_PARALLEL if tail else result["max_parallel"]
-    result["carried"] = sorted(set(measured) - files)
+    result["carried"] = [] if probe is not None else sorted(set(measured) - files)
     write_json(args.output, result)
     print(json.dumps({k: result[k] for k in ("mode", "why_complete", "base", "files", "matrix",
                                               "shards", "max_parallel",
@@ -1432,6 +1855,7 @@ def plan(args):
     print(f"{sum(map(len, by_surface.values()))} files measured tonight, "
           f"{len(result['carried'])} carried")
     print(selection_line(result))
+    print(stage_line(result))
     print(callee_line(result))
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -1462,10 +1886,33 @@ def selection_line(the_plan):
             f"{unions or 'none'}; --lib alone: {lone}.")
 
 
+def stage_line(the_plan):
+    """The plan's line on #705's stage one: its sizes per measured file against the sets."""
+    sizes = sorted(len(the_plan["stage_one"][f]) for f in the_plan["measured"])
+    groups = {s: len({tuple(the_plan["stage_one"][f]) for f in files})
+              for s, files in the_plan["files"].items()}
+    passes = ", ".join(f"{s} {n}" for s, n in groups.items())
+    median = sizes[len(sizes) // 2] if sizes else 0
+    return (f"Stage one per measured file (#705): {sizes[0] if sizes else 0} to "
+            f"{sizes[-1] if sizes else 0} reaching rows beside --lib, median {median}; "
+            f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set.")
+
+
+def stage_text(result):
+    """The scoreboard's line on #705: which stage caught how many."""
+    if result.get("confirmation") != "two stages":
+        return None
+    by = Counter(row["stage"] for row in result.get("stage_kills", []))
+    return (f"Confirmation (#705): two stages; stage one caught {by['one']}, stage two "
+            f"{by['two']}, the lone re-runs {by['rerun']}; a survivor is one of the whole "
+            f"set ({STAGE_METHOD}).")
+
+
 def callee_line(the_plan):
     """The scoreboard's line: how many files the callee rule added tonight, and which."""
     added = the_plan.get("callee_added", [])
     mode = ("complete: every file measured" if the_plan["mode"] == "complete"
+            else f"a probe of `{the_plan['probe']}` alone" if the_plan["mode"] == PROBE_MODE
             else the_plan["mode"])
     count = f"added {len(added)} file{'' if len(added) == 1 else 's'} tonight ({mode})"
     names = (": " + ", ".join(f"`{file}`" for file in added)) if added else ""
@@ -1614,6 +2061,12 @@ def report(args):
         floors = load_floors(args.floors)
         if the_plan is None:
             result = collect(args.input, args.expected_shards, floors)
+        elif the_plan["mode"] == PROBE_MODE:
+            # The probe (#705): its one shard judged as a night's is, nothing carried and no
+            # record written, so no night carries from a probe.
+            expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
+            result = collect(args.input, None, floors, planned=expected, floor_files=False)
+            result.update(mode=PROBE_MODE, probe=the_plan["probe"])
         else:
             # Cut 7: the night's shards against the plan's, then the carried figures.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
@@ -1666,7 +2119,10 @@ def report(args):
              *([f"Mode: {result['mode']}; the carried figures are the record's, the complete "
                 f"run {carried_from['run_id']} at `{carried_from['commit']}` and the nights since "
                 f"(cut 7).", ""] if carried_from and result.get("mode") == "incremental" else []),
+             *([f"Mode: a probe of `{result['probe']}` alone in one shard (#705): nothing "
+                f"carried, no record written.", ""] if result.get("mode") == PROBE_MODE else []),
              *([callee_line(the_plan), ""] if the_plan else []),
+             *([stage_text(result), ""] if stage_text(result) else []),
              "| File | Caught | Missed | Timeout | Unviable | Score | Floor | Result | Figure |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |"]
     for row in result["files"]:
@@ -1727,6 +2183,10 @@ def main():
     runner.add_argument("--output", type=Path, required=True)
     runner.add_argument("--commit", help="the pin job's commit; the checkout must be at it (#629)")
     runner.add_argument("--plan", type=Path, help="the night's plan: its files for the surface (cut 7)")
+    runner.add_argument("--stages", type=int, choices=(1, CONFIRMATION_STAGES),
+                        default=CONFIRMATION_STAGES,
+                        help="2: a survivor confirmed in two stages (#705, the default); "
+                             "1: the shard's one pass")
     runner.set_defaults(func=run)
     packer = subs.add_parser("package")
     packer.add_argument("--run", type=Path, required=True)
@@ -1753,6 +2213,9 @@ def main():
                          help="the directory of the record to carry from (absent: complete)")
     planner.add_argument("--repo", type=Path, default=Path("."))
     planner.add_argument("--output", type=Path, required=True)
+    planner.add_argument("--probe", default=None,
+                         help="one measured file, measured alone in one shard and recorded "
+                              "nowhere (the dispatch's probe_file input; empty: none, #705)")
     planner.add_argument("--max-parallel", default=None,
                          help="the dispatch's heavy_max_parallel input, 1 to 20 (empty: the window, #791)")
     planner.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),

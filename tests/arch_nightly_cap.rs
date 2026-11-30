@@ -999,3 +999,92 @@ fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_68
         ["nightly.yml bench: the lookup keeps no actor (--user 'github-actions[bot]'), so a hand dispatch can be watched"]
     );
 }
+
+/// The probe's refusals (#705): the `probe_file` dispatch input, off by default, reaches the
+/// plan, and every heavy job after the shards that a probe must not start (the fuzz stage,
+/// both lines' full-set dispatches) skips on it, so a probe is its one shard and the score.
+fn probe_errors(nightly: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    if !nightly.contains("      probe_file:\n        description: ") {
+        errors.push("nightly.yml: no `probe_file` dispatch input".to_owned());
+    }
+    let input = nightly
+        .find("      probe_file:\n")
+        .map(|at| &nightly[at..])
+        .and_then(|rest| rest.split_once("\n\n").map(|(head, _)| head))
+        .unwrap_or("");
+    if !input.contains("        required: false\n        default: ''") {
+        errors.push("nightly.yml: the `probe_file` input is not off by default".to_owned());
+    }
+    for line in [
+        "PROBE_FILE: ${{ inputs.probe_file }}",
+        "--probe \"$PROBE_FILE\"",
+    ] {
+        if !nightly.contains(line) {
+            errors.push(format!("nightly.yml: the plan step lacks `{line}`"));
+        }
+    }
+    for (name, lines) in jobs(nightly) {
+        if !["fuzz", "ci-full-beta", "ci-full-main"].contains(&name.as_str()) {
+            continue;
+        }
+        let gated = lines.iter().any(|line| {
+            line.starts_with("    if: ") && line.contains("&& inputs.probe_file == ''")
+        });
+        if !gated {
+            errors.push(format!(
+                "nightly.yml {name}: runs on a probe (no `inputs.probe_file == ''` in its `if:`)"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705() {
+    let nightly = read(".github/workflows/nightly.yml");
+    assert_eq!(probe_errors(&nightly), Vec::<String>::new());
+    let plan = read(".github/scripts/nightly_mutants.py");
+    assert!(plan.contains("planner.add_argument(\"--probe\""));
+    assert!(plan.contains("            count = 1  # the probe's one shard (#705)"));
+    let gone = nightly.replacen("      probe_file:\n", "      probe:\n", 1);
+    assert!(probe_errors(&gone).contains(&"nightly.yml: no `probe_file` dispatch input".to_owned()));
+    let on = nightly.replacen(
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in one shard, with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: ''",
+        "      probe_file:\n        description: A probe of the two-stage confirmation (#705) - one measured file in one shard, with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)\n        required: false\n        default: 'src/script/script.rs'",
+        1,
+    );
+    assert_eq!(
+        probe_errors(&on),
+        ["nightly.yml: the `probe_file` input is not off by default"]
+    );
+    let unread = nightly.replacen(" --probe \"$PROBE_FILE\"", "", 1);
+    assert_eq!(
+        probe_errors(&unread),
+        ["nightly.yml: the plan step lacks `--probe \"$PROBE_FILE\"`"]
+    );
+    for (job, from) in [
+        (
+            "fuzz",
+            "needs.source.result == 'success' && inputs.probe_file == ''",
+        ),
+        ("ci-full-beta", "!cancelled() && inputs.probe_file == ''"),
+        ("ci-full-main", "!cancelled() && inputs.probe_file == ''"),
+    ] {
+        let at = nightly.find(&format!("\n  {job}:\n")).expect("the job");
+        let end = at + nightly[at..].find("    steps:").expect("its steps");
+        let edited = nightly[at..end].replacen(
+            from,
+            &from.replacen(" && inputs.probe_file == ''", "", 1),
+            1,
+        );
+        assert_ne!(edited, nightly[at..end], "{job}");
+        let ungated = format!("{}{edited}{}", &nightly[..at], &nightly[end..]);
+        assert_eq!(
+            probe_errors(&ungated),
+            [format!(
+                "nightly.yml {job}: runs on a probe (no `inputs.probe_file == ''` in its `if:`)"
+            )]
+        );
+    }
+}

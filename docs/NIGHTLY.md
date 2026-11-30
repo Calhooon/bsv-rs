@@ -232,8 +232,79 @@ seconds and logs, the test each log names, the command, the method). A job is li
 six hours. A failed baseline, interrupted job or missing shard fails the score
 check. These limits bound work; they never turn an unfinished run into a score.
 
-The runner uses copied source trees, with `--in-place` absent. Both copies and
-build products are under the runner's temporary directory, outside the checkout.
+**A survivor is confirmed in two stages (#705).** A kill ends at the earliest
+failing test binary, and cargo runs a shard's binaries in its own order, so a
+mutant of a file whose own tests sit late in that order waited behind every
+other binary of its module that cargo runs ahead of them: the kills carried 80
+percent of the complete run's mutant minutes (3,496 of 4,369, run 41753882105).
+Since #705 a shard runs in two stages. Stage one is `--lib` and each file's
+reaching rows: the binaries of the file's direct set (and its surface's
+`SURFACE_TESTS`) whose `tests/CLAUDE.md` row names the file's path or file name,
+or whose source names one of the file's own items (a top-level `pub` item, or
+the file's module name) in a `bsv_rs::` path or a `bsv_rs::...::{...}` group
+(`stage_one`, the plan's `stage_one` member; 0 to 227 binaries a file at
+`5d26f6c6`, median 0, so most files' stage one is `--lib` alone). The shard's
+mutants are grouped by their file's stage-one set, one pass a group (`stage/1/<n>/`;
+at most 25 on a script shard, 4 BEEF, 2 Merkle, 8 wire and 10 substrates, the
+distinct sets of each surface at `5d26f6c6`). Stage two runs only when stage
+one leaves survivors: one pass over them alone with the shard's whole set,
+the one-pass command's (`stage/2/0/`). So a kill in stage one is a kill by a
+binary of the shard's set, a survivor is a survivor of the whole set as before,
+and the oracle's reach is whole; a mutant either stage times out goes to #781's
+lone re-run on the shard's whole command, as before. A stage-one kill can be a
+mutant the one pass read as unviable (a binary outside stage one that the
+mutant does not let build) or as a timeout (a binary outside its reaching rows
+that it hangs), so a file's score can rise above its one-pass score; its
+survivors cannot change. A mutant stage one reads as unviable is final: stage
+one builds a subset of the whole set's targets. Each pass names its
+mutants by anchored `--re` and their lines by `--in-diff` (`lines.diff`, one
+hunk a line), runs with its own baseline (a red baseline fails the shard; the
+test timeout three times its own baseline's, at least the surface's floor) and
+runs `--in-place` in the checkout, so every pass of the shard builds in one
+tree (`--in-place` conflicts with `--jobs`; in place is one mutant at a time).
+`run.json` carries the mark (`confirmation: 2`), each file's stage-one set and
+each pass (its stage, files, binaries, mutants, command and exit code); the
+score's judge refuses a stage-one binary outside the shard's set, a mutant in
+no stage-one pass or in two, survivors without stage two, a stage two on other
+mutants than stage one's survivors or on less than the whole set, a pass that
+tested fewer mutants than it was given or whose baseline failed, a pass whose
+command is not the one its record derives (its mutants, binaries, the
+surface's features and limits, the shard's skips), a lone re-run on less than
+the shard's whole set, and shards of one night under both rules; another shard's mutant a pass meets on one of its
+lines (a `StructField` mutant `--re` does not filter) is left out. The score
+names the stage of every kill (`stage_kills`, each file's `caught_by_stage`:
+one, two or the lone re-run; a re-run's kill names the stage that timed out,
+`timed_out_in`) and the summary's line counts them. `--stages 1`
+keeps the one pass, judged as before. The cost of the stages is a baseline a
+pass (`--lib` and its rows) where the one pass had one baseline, and a mutant
+stage one does not catch is built and runs `--lib` twice; the saving, every
+kill stage one makes, is mostly the test targets a kill no longer builds
+(stage one builds `--lib` and its rows alone). Both are measured by the next
+complete run, whose record
+reads the stages: `mutants_record.py` reads each staged shard through the
+judge's own reader, so a survivor is one of the whole set as in one pass; a
+mutant's kill is named by its stage, a shard's mutants minutes are its passes'
+sum, a mutant's minutes stand under its verdict's heading whichever pass spent
+them, and the record carries `confirmation`, `stage_kills` and the kills by
+stage, held to the scoreboard's. Rows
+carried from earlier nights were judged in one pass, so a night's table can
+mix the two rules' figures.
+
+**A probe of the stages (#705).** The dispatch input `probe_file` (empty by
+default) names one measured file: the plan's mode is `probe`, the file alone in
+one shard (`<surface> 0/1`), the reach rule and the record unread and the
+lockfile resolved in the pin job; the score job judges the shard as a night's
+and writes no `mutation-record`, so no night carries from a probe; the fuzz
+stage and both lines' full-set dispatches skip (`tests/arch_nightly_cap.rs`
+pins the input and the three conditions). A probe is the smallest run that
+shows a staged shard on a hosted runner: its shard's log names each stage's
+pass, its artifact holds `stage/1/<n>/` and `stage/2/0/`, the summary's line
+counts the kills by stage, and `mutants_record.py fetch` and `write --previous`
+read it as a complete run's shard.
+
+The lone re-runs use copied source trees, with `--in-place` absent; the stages
+run in place (above). Both copies and build products are under the runner's
+temporary directory, outside the checkout.
 One worker per shard prevents independent copies from sharing mutable build
 products through a single `CARGO_TARGET_DIR`.
 The mutation runner enables `CARGO_INCREMENTAL=1`, including when the host
@@ -274,10 +345,14 @@ the three integration suites below. The full CI library gate and the lane's
 full-suite check retain those randomized tests; a mutation score never claims
 they ran for each mutant. The mutation loop also omits `merkle_path_cost`,
 `beef_deep_chain`, `beef_stream_deep`, `beef_stream_pause`,
-`beef_stream_linear_spend` and (since #685 brought it into the wallet surfaces'
-reach) `wallet_http_json_linear_432` (`COST_CHECKS`): these include
+`beef_stream_linear_spend`, (since #685 brought it into the wallet surfaces'
+reach) `wallet_http_json_linear_432` and (since #705's probe) `overlay_ship_discovery_804`
+(`COST_CHECKS`): these include
 large stress cases, wall-clock bounds and time ratios, which remain in the lane's full-suite
-gate. Within `beef_stream`, `the_whole_path_walks_a_wide_bump_in_linear_time`
+gate. `overlay_ship_discovery_804` holds three tests of 16 MiB BEEFs at once, about
+3.2 GB resident, past the shards' 4,000,000 KB virtual-memory ceiling, so a whole-set
+baseline holding it aborts before any mutant (run 46372808784); the next binary of the
+script set peaks at 0.8 GB. Within `beef_stream`, `the_whole_path_walks_a_wide_bump_in_linear_time`
 also stays in that gate on every surface, so its wall-clock bound cannot count as a caught mutant.
 HTTP tests use `wiremock`; the job has no wallet
 credentials and makes no live wallet call.
@@ -852,7 +927,8 @@ the 332 survivors took 779 minutes and the 4,136 kills 3,496 (17.8 percent of
 4,369 minutes; 2.35 minutes a survivor against 0.85 a kill), the survivors'
 share 16.7 percent of the script surface's minutes, 4.8 BEEF, 4.1 Merkle, 9.7
 wire and 24.9 substrates: the kills, most of the viable mutants, carry the run,
-where #705's row read the survivors as its cost.
+where #705's row read the survivors as its cost. The two stages (#705, "What
+runs") cut the kills' term, not the survivors'.
 
 The branch's reading before the fold, with one level of callers (216, 206 and
 166 targets), is superseded; its figures stay as the reason for the fold. It

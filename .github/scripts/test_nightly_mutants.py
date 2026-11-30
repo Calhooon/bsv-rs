@@ -605,9 +605,10 @@ class TimeoutReRun781(unittest.TestCase):
                 patch("subprocess.check_output", return_value="c" * 40), \
                 patch.object(nightly, "mutation_args", return_value=shard), \
                 patch("sys.stdout", new=io.StringIO()):
+            # The one-pass path (#705 keeps it for `--stages 1`): #781's re-run on its pass.
             status = nightly.run(argparse.Namespace(
                 output=output, file=[str(source)], plan=None, surface="wire", shard="0/1",
-                commit=None))
+                commit=None, stages=1))
         return status, seen, calls, json.loads((output / "run.json").read_text())
 
     def test_781_strength_run_writes_the_mark_before_the_pass(self):
@@ -1093,7 +1094,7 @@ class ReachRuleFixture(unittest.TestCase):
                                       head_mutants=head.replace("^src", "src", 1))
         self.assertEqual(everything, ".cargo/mutants.toml")
 
-    def plan(self, mode="incremental", record=True, at=OUTSIDE, max_parallel=None):
+    def plan(self, mode="incremental", record=True, at=OUTSIDE, max_parallel=None, probe=None):
         commit = self.git("rev-parse", "HEAD")
         base_dir = self.repo / ("base" if record else "no-record")
         if record:
@@ -1107,8 +1108,28 @@ class ReachRuleFixture(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}):
             nightly.plan(argparse.Namespace(commit=commit, mode=mode, base_record=base_dir,
                                             repo=self.repo, output=output, at=at,
-                                            max_parallel=max_parallel))
+                                            max_parallel=max_parallel, probe=probe))
         return json.loads(output.read_text())
+
+    def test_705_a_probe_plans_its_one_file_in_one_shard_and_carries_nothing(self):
+        self.land("src/transaction/beef.rs")
+        planned = self.plan(probe="src/script/script.rs")
+        self.assertEqual((planned["mode"], planned["probe"], planned["files"]),
+                         ("probe", "src/script/script.rs", {"script": ["src/script/script.rs"]}))
+        # One shard whatever its size, its lockfile resolved, the record and the reach unread.
+        self.assertEqual([(m["surface"], m["shard"], m["label"]) for m in planned["matrix"]],
+                         [("script", "0/1", "script-0-1")])
+        self.assertEqual((planned["lockfile"], planned["base"], planned["carried"],
+                          planned["changed"]), ("generate", None, [], []))
+        self.assertEqual(planned["stage_one"]["src/script/script.rs"],
+                         nightly.stage_one(nightly.selection(nightly.measured_files(self.repo),
+                                                             self.repo), self.repo)
+                         ["src/script/script.rs"])
+        self.assertEqual(self.plan(probe="")["mode"], "incremental")
+        with self.assertRaisesRegex(SystemExit, "no measured file: src/script/absent.rs"):
+            self.plan(probe="src/script/absent.rs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the incremental mode"):
+            self.plan(mode="complete", probe="src/script/script.rs")
 
     def land(self, path, body="changed\n"):
         (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -1605,6 +1626,17 @@ class SelectionWitnesses685(unittest.TestCase):
         self.assertEqual(targets & transaction_only, set())
         self.assertEqual({t for t in targets if "script" not in tree.uses[t]}, set())
 
+    def test_705_a_binary_whose_honest_run_passes_the_memory_ceiling_is_a_cost_check(self):
+        # The probe of 2026-11-30 (run 46372808784): the script shard's whole-set
+        # baseline aborted in `overlay_ship_discovery_804` on a refused allocation under
+        # the job's `ulimit -v 4000000`; its honest run peaks at about 3.2 GB resident
+        # (three tests of 16 MiB BEEFs at once), the next binary of the set at 0.8 GB.
+        # A baseline that cannot pass is no verdict on any mutant: the binary is a cost
+        # check, left to the full-suite gate, and no shard's command names it.
+        self.assertIn("overlay_ship_discovery_804", nightly.COST_CHECKS)
+        for file in ("src/script/templates/p2pkh.rs", "src/script/spend/key_point.rs"):
+            self.assertNotIn("overlay_ship_discovery_804", self.targets(file))
+
     def test_the_fixed_lists_targets_are_all_in_the_reach_sets(self):
         # The script surface's former named five and every `tests/script_*.rs` among them.
         targets = set(self.targets("src/script/spend/key_point.rs"))
@@ -1752,6 +1784,18 @@ class RecordCarriesTheFigures(unittest.TestCase):
                 lockfile=self.root / "Cargo.lock", run_id="200"))
         return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
 
+    def test_705_a_probe_is_judged_and_writes_no_record(self):
+        plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}),
+                    mode="probe", probe="src/transaction/beef.rs")
+        status, result, markdown = self.report(plan, self.night(*["CaughtMutant"] * 9,
+                                                                "MissedMutant"))
+        self.assertEqual((status, result["complete"], result["mode"]), (0, True, "probe"))
+        self.assertEqual([row["file"] for row in result["files"]], ["src/transaction/beef.rs"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        self.assertIn("Mode: a probe of `src/transaction/beef.rs` alone in one shard (#705)",
+                      markdown)
+
     def test_the_scoreboard_names_each_figures_provenance(self):
         status, result, markdown = self.report(
             self.plan([{"surface": "beef", "shard": "0/1"}], {"beef": ["src/transaction/beef.rs"]}),
@@ -1860,6 +1904,455 @@ class RecordCarriesTheFigures(unittest.TestCase):
         self.assertEqual(found["id"], 5)
         self.assertEqual(nightly.newest_record([], "beta", "f" * 40, fetch, lambda o, n: True),
                          (None, None))
+
+
+
+class TwoStageConfirmation705(unittest.TestCase):
+    """#705: a survivor is confirmed in two stages, stage one `--lib` and the file's reaching
+    rows, stage two the shard's whole set on stage one's survivors alone; a timeout of either
+    is #781's lone re-run on the shard's command, and the record names the stage of each
+    kill. The witness: two files, a kill in each stage, a survivor of both, a timeout."""
+
+    A, B = "src/wallet/wire/a.rs", "src/wallet/wire/b.rs"
+    SHARD = ["cargo", "mutants", "--sharding", "round-robin", "--shard", "0/1",
+             "--cargo-arg=--lib", "--cargo-arg=--test=t_a", "--cargo-arg=--test=t_b",
+             "--cargo-arg=--test=wire_tracing_sink"]
+    WHOLE = ["t_a", "t_b", "wire_tracing_sink"]
+    # Each mutant's outcome in stage one, stage two and its lone re-run.
+    PLAN = {"a1": ("CaughtMutant", None, None), "a2": ("MissedMutant", "CaughtMutant", None),
+            "b1": ("MissedMutant", "MissedMutant", None), "b2": ("Timeout", None, "CaughtMutant")}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.temp.name)
+        for file in (self.A, self.B):
+            Path(file).parent.mkdir(parents=True, exist_ok=True)
+            Path(file).write_text("fn f() -> usize {\n    0\n}\n")
+        self.mutants = {key: {"file": self.A if key[0] == "a" else self.B,
+                              "name": f"{self.A if key[0] == 'a' else self.B}:{key[1]}:5: "
+                                      f"replace f with {key}",
+                              "span": {"start": {"line": int(key[1]), "column": 5}},
+                              "genre": "FnValue", "replacement": "1",
+                              "function": {"function_name": "f"}}
+                        for key in self.PLAN}
+        self.key = {m["name"]: k for k, m in self.mutants.items()}
+
+    def outcomes(self, entries):
+        return TimeoutReRun781.outcomes([(self.mutants[k], s) for k, s in entries])
+
+    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None):
+        """`run` on the witness's shard, cargo faked: its calls, status and `run.json`;
+        `exit_of(stage, code)` the fake's exit code for a pass of that stage."""
+        plan = plan or dict(self.PLAN)
+        night = Path(self.temp.name) / "plan.json"
+        nightly.write_json(night, night_plan or {"mode": "incremental",
+                                                 "files": {"wire": [self.A, self.B]},
+                                                 "surface_tests": {"wire": self.WHOLE},
+                                                 "stage_one": {self.A: ["t_a"], self.B: []}})
+        output, calls = Path(self.temp.name) / "run", []
+
+        def cargo(command, stdout=None, **_):
+            calls.append(command)
+            if "--list" in command:
+                stdout.write(json.dumps(list(self.mutants.values())))
+                return subprocess.CompletedProcess(command, 0)
+            where = command[command.index("--output") + 1]
+            stage = 1 if "/stage/1/" in where else 2 if "/stage/2/" in where else 3
+            given = [self.key[n] for n in self.key
+                     if nightly.exact_name(n) in command]
+            entries = [(k, plan[k][stage - 1]) for k in given]
+            out = Path(where) / "mutants.out"
+            out.mkdir(parents=True)
+            nightly.write_json(out / "outcomes.json", self.outcomes(entries))
+            codes = {"MissedMutant": 2, "Timeout": 3}
+            code = max([codes.get(s, 0) for _, s in entries], default=0)
+            return subprocess.CompletedProcess(
+                command, exit_of(stage, code) if exit_of else code)
+
+        with patch("subprocess.run", side_effect=cargo), \
+                patch("subprocess.check_output", return_value="c" * 40), \
+                patch.object(nightly, "mutation_args",
+                             side_effect=args_of or (lambda *_, **__: list(self.SHARD))), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.run(argparse.Namespace(
+                output=output, file=[], plan=night, surface="wire", shard="0/1",
+                commit=None))
+        return status, calls, json.loads((output / "run.json").read_text())
+
+    def packaged(self):
+        """The witness's shard run, packaged as the score job reads it."""
+        self.run_night()
+        artifact = Path(self.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.temp.name) / "run", output=artifact))
+        return artifact
+
+    def test_705_stage_one_runs_each_file_s_reaching_rows_and_stage_two_its_survivors(self):
+        status, calls, metadata = self.run_night()
+        self.assertEqual((status, metadata["exit_code"], metadata["confirmation"]), (3, 3, 2))
+        lists, one_empty, one_a, two, rerun = calls
+        self.assertIn("--list", lists)
+        # Stage one: one pass per set, in place (no --jobs, no shard), each mutant by name.
+        for call in (one_empty, one_a, two):
+            self.assertIn("--in-place", call)
+            self.assertNotIn("--jobs", call)
+            self.assertNotIn("--shard", call)
+        tests = [[a.removeprefix("--cargo-arg=--test=") for a in c
+                  if a.startswith("--cargo-arg=--test=")] for c in (one_empty, one_a, two)]
+        self.assertEqual(tests, [[], ["t_a"], self.WHOLE])
+        self.assertEqual([[self.key[n] for n in self.key if nightly.exact_name(n) in c]
+                          for c in (one_empty, one_a, two)], [["b1", "b2"], ["a1", "a2"],
+                                                               ["a2", "b1"]])
+        # The timeout's lone re-run is the shard's whole command (#781), not a stage's.
+        self.assertNotIn("--in-place", rerun)
+        self.assertIn("--cargo-arg=--test=t_b", rerun)
+        self.assertEqual(rerun[rerun.index("--re") + 1],
+                         nightly.exact_name(self.mutants["b2"]["name"]))
+        self.assertEqual([(s["stage"], s["index"]) for s in metadata["stages"]],
+                         [(1, 0), (1, 1), (2, 0)])
+        diff = (Path(self.temp.name) / "run" / "stage" / "1" / "0" / "lines.diff").read_text()
+        self.assertEqual(diff, f"--- a/{self.B}\n+++ b/{self.B}\n@@ -1,1 +1,1 @@\n"
+                               f"-fn f() -> usize {{\n+fn f() -> usize {{\n"
+                               f"@@ -2,1 +2,1 @@\n-    0\n+    0\n")
+
+    def test_705_no_survivor_of_stage_one_runs_no_stage_two(self):
+        plan = {k: ("CaughtMutant", None, None) for k in self.PLAN}
+        status, calls, metadata = self.run_night(plan)
+        self.assertEqual((status, len(calls)), (0, 3))
+        self.assertEqual([s["stage"] for s in metadata["stages"]], [1, 1])
+
+    def test_705_the_record_names_the_stage_of_each_kill(self):
+        result = nightly.collect(self.packaged(), None, {})
+        self.assertEqual(result["errors"], [f"{self.B}: below 80% or no viable mutants"])
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["confirmation"], "two stages")
+        rows = {row["file"]: row for row in result["files"]}
+        self.assertEqual((rows[self.A]["caught"], rows[self.A]["missed"]), (2, 0))
+        self.assertEqual((rows[self.B]["caught"], rows[self.B]["missed"]), (1, 1))
+        self.assertEqual(rows[self.A]["caught_by_stage"], {"one": 1, "two": 1, "rerun": 0})
+        self.assertEqual(rows[self.B]["caught_by_stage"], {"one": 0, "two": 0, "rerun": 1})
+        self.assertEqual([(self.key[r["mutant"]], r["stage"]) for r in result["stage_kills"]],
+                         [("a1", "one"), ("a2", "two"), ("b2", "rerun")])
+        self.assertEqual([r.get("timed_out_in") for r in result["stage_kills"]],
+                         [None, None, "one"])
+        self.assertIn("stage one caught 1, stage two 1, the lone re-runs 1",
+                      nightly.stage_text(result))
+
+    def errors_with(self, edit):
+        artifact = self.packaged()
+        path = artifact / "run" / "run.json"
+        metadata = json.loads(path.read_text())
+        edit(metadata, artifact / "run")
+        nightly.write_json(path, metadata)
+        return nightly.collect(artifact, None, {})["errors"]
+
+    def test_705_a_survivor_without_stage_two_fails_closed(self):
+        def drop(metadata, _):
+            metadata["stages"] = metadata["stages"][:2]
+        self.assertIn("('wire', '0/1'): 2 stage-one survivors and no stage two",
+                      self.errors_with(drop))
+
+    def test_705_stage_two_on_less_than_the_whole_set_fails_closed(self):
+        def narrow(metadata, _):
+            metadata["stages"][2]["tests"] = ["t_a"]
+        self.assertIn("('wire', '0/1'): stage two runs 1 binaries, not the shard's whole set "
+                      "of 3", self.errors_with(narrow))
+
+    def test_705_stage_two_on_other_mutants_than_the_survivors_fails_closed(self):
+        def other(metadata, _):
+            metadata["stages"][2]["mutants"] = metadata["stages"][2]["mutants"][:1]
+        self.assertIn("('wire', '0/1'): stage two ran 1 mutants, not stage one's 2 survivors",
+                      self.errors_with(other))
+
+    def test_705_a_stage_one_binary_outside_the_shard_s_set_fails_closed(self):
+        def outside(metadata, _):
+            metadata["stages"][1]["tests"] = ["t_a", "elsewhere"]
+            metadata["stage_one"][TwoStageConfirmation705.A] = ["t_a", "elsewhere"]
+        self.assertIn("('wire', '0/1'): stage 1 pass 1 runs a binary outside the shard's "
+                      "set: ['elsewhere']", self.errors_with(outside))
+
+    def test_705_a_mutant_no_stage_one_pass_ran_fails_closed(self):
+        def lost(metadata, _):
+            metadata["stages"][1]["mutants"] = metadata["stages"][1]["mutants"][1:]
+        errors = self.errors_with(lost)
+        self.assertIn("('wire', '0/1'): stage one gave 3 of the shard's 4 mutants", errors)
+
+    def test_705_a_stage_that_tested_fewer_than_it_was_given_fails_closed(self):
+        def short(_, run):
+            path = run / "stage" / "2" / "0" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"] = data["outcomes"][:2]
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 2 pass 0: 2 given, 1 tested",
+                      self.errors_with(short))
+
+    def test_705_a_red_stage_baseline_fails_closed(self):
+        def red(_, run):
+            path = run / "stage" / "1" / "1" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"][0]["summary"] = "Failure"
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 1 pass 1: expected one successful baseline",
+                      self.errors_with(red))
+
+    def test_705_another_shard_s_mutant_on_a_stage_s_line_is_left_out(self):
+        def extra(_, run):
+            path = run / "stage" / "1" / "1" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"].append({"scenario": {"Mutant": dict(
+                self.mutants["a1"], name=f"{self.A}:1:9: delete field x")},
+                "summary": "MissedMutant"})
+            nightly.write_json(path, data)
+        self.assertEqual(self.errors_with(extra), [f"{self.B}: below 80% or no viable mutants"])
+
+    def test_705_shards_under_two_confirmations_fail_closed(self):
+        artifact = self.packaged()
+        # A second shard of the surface, judged in one pass: its pass's outcomes at the top.
+        other = artifact / "wire-1-2"
+        other.mkdir()
+        mutant = dict(self.mutants["a1"], name=f"{self.A}:3:1: replace f with 7")
+        nightly.write_json(other / "candidates.json", [mutant])
+        nightly.write_json(other / "outcomes.json", TimeoutReRun781.outcomes(
+            [(mutant, "CaughtMutant")]))
+        nightly.write_json(other / "run.json", {
+            "surface": "wire", "shard": "1/2", "commit": "c" * 40, "exit_code": 0,
+            "files": [self.A, self.B], "timeout_rerun": 1, "reruns": [],
+            "command": json.loads((artifact / "run" / "run.json").read_text())["command"]})
+        self.assertIn("shards confirmed under different rules (#705): some in two stages, "
+                      "some in one pass", nightly.collect(artifact, None, {})["errors"])
+
+    def staged_run_dir(self):
+        """The witness's shard as `mutants_record.py fetch` lays a run out: the shard's
+        artifact, the score job's scoreboard (`report`, its own writer), the jobs' listing
+        and the run's provenance."""
+        artifact = self.packaged()
+        run_dir = Path(self.temp.name) / "fetched"
+        shutil.copytree(artifact, run_dir / "shards" / "mutants-wire-0-1")
+        floors = Path(self.temp.name) / "ratchets.json"
+        nightly.write_json(floors, {})
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.report(argparse.Namespace(
+                input=run_dir / "shards", output=run_dir / "summary" / "mutation-summary.json",
+                expected_shards=None, floors=floors))
+        nightly.write_json(run_dir / "plan" / "plan.json", {
+            "matrix": [{"surface": "wire", "shard": "0/1"}],
+            "measured": {self.A: "wire", self.B: "wire"}})
+        nightly.write_json(run_dir / "jobs.json", [
+            {"name": "Mutants (wire, 0/1)", "status": "completed", "conclusion": "success",
+             "started_at": "2026-11-04T00:58:00Z", "completed_at": "2026-11-04T04:10:00Z"},
+            {"name": "Mutation score floor", "status": "completed", "conclusion": "failure",
+             "started_at": "2026-11-04T04:11:00Z", "completed_at": "2026-11-04T04:12:00Z"}])
+        nightly.write_json(run_dir / "meta.json", {
+            "run_id": 1, "commit": "c" * 40, "branch": "beta",
+            "dispatched": "2026-11-04T00:57:00Z", "status_at_fetch": "completed",
+            "artifacts": {"mutants-wire-0-1": 2, "mutation-summary": 3}})
+        return run_dir, floors
+
+    def test_705_the_record_reads_a_staged_shard_as_its_verdicts(self):
+        import mutants_record as record
+        run_dir, _ = self.staged_run_dir()
+        found = record.survivors(run_dir)
+        by_key = {self.key[name]: m for name, m in found.items()}
+        self.assertEqual({k: (m["outcome"], m["stage"]) for k, m in by_key.items()},
+                         {"a1": ("caught", "one"), "a2": ("caught", "two"),
+                          "b1": ("missed", "two"), "b2": ("caught", "rerun")})
+        self.assertEqual((by_key["b2"]["pass_outcome"], by_key["b2"]["timed_out_in"]),
+                         ("timeout", "one"))
+        # A survivor is one of the whole set: stage one's two misses, stage two's one.
+        self.assertEqual([self.key[m["name"]] for m in found.values()
+                          if m["outcome"] in record.survived("rerun")], ["b1"])
+        shard = record.shard_rows(run_dir)[0]
+        self.assertEqual({k: shard[k] for k in ("total_mutants", "caught", "missed", "timeout",
+                                                "unviable")},
+                         {"total_mutants": 4, "caught": 3, "missed": 1, "timeout": 0,
+                          "unviable": 0})
+        self.assertEqual((shard["confirmation"], shard["stage_passes"], shard["stage_minutes"],
+                          shard["caught_by_stage"], shard["mutants_minutes"]),
+                         ("two stages", 3, {"one": 120.0, "two": 60.0},
+                          {"one": 1, "two": 1, "rerun": 1}, 180.0))
+        # Each pass's minutes under its mutant's verdict: a2's stage-one miss with its kill,
+        # b1's two passes with the survivors, b2's timed-out pass under its own heading.
+        self.assertEqual(shard["minutes_by_outcome"],
+                         {"baseline": 2.0, "caught": 4.7, "survived": 2.3, "unviable": 0.0,
+                          "timed_out": 1.2, "rerun_baseline": 0.7})
+        self.assertEqual(record.survivor_term([shard])["wire"]["survived"], 1)
+
+    def test_705_a_complete_staged_run_is_judged_and_recorded(self):
+        import mutants_record as record
+        run_dir, floors = self.staged_run_dir()
+        previous = Path(self.temp.name) / "previous.json"
+        nightly.write_json(previous, {"runs": {"complete": {}}, "files": [],
+                                      "timeout_rule": "rerun"})
+        out = Path(self.temp.name) / "record" / "mutants-2026-11-04"
+        out.parent.mkdir()
+        with patch.object(record.subprocess, "check_output", return_value=(
+                "MUTANTS_TEST_VMEM_KB=4000000\n")), patch("sys.stdout", new=io.StringIO()):
+            self.assertEqual(record.write_complete(argparse.Namespace(
+                record=floors, widened=run_dir, previous=previous, out=out,
+                checkpoint=None, github_wait=[])), 0)
+        document = json.loads(out.with_suffix(".json").read_text())
+        self.assertEqual(document["confirmation"], "two stages")
+        self.assertEqual([(self.key[k["mutant"]], k["stage"]) for k in document["stage_kills"]],
+                         [("a1", "one"), ("a2", "two"), ("b2", "rerun")])
+        self.assertEqual(document["totals"]["caught_by_stage"], {"one": 1, "two": 1, "rerun": 1})
+        self.assertEqual(document["totals"]["survivors"], 1)
+        self.assertEqual([(g["file"], [self.key[m["name"]] for m in g["mutants"]])
+                          for g in document["survivors"]], [(self.B, ["b1"])])
+        self.assertIn("- Confirmation (#705): two stages; stage one caught 1, stage two 1, the "
+                      "lone re-runs 1", out.with_suffix(".md").read_text())
+
+    def test_705_the_record_refuses_a_staged_shard_the_judge_refuses(self):
+        import mutants_record as record
+        run_dir, _ = self.staged_run_dir()
+        path = run_dir / "shards" / "mutants-wire-0-1" / "run" / "run.json"
+        metadata = json.loads(path.read_text())
+        metadata["stages"] = metadata["stages"][:2]
+        nightly.write_json(path, metadata)
+        with self.assertRaisesRegex(SystemExit, r"2 stage-one survivors and no stage two"):
+            record.survivors(run_dir)
+        with self.assertRaisesRegex(SystemExit, r"2 stage-one survivors and no stage two"):
+            record.shard_rows(run_dir)
+        metadata["confirmation"] = 3
+        nightly.write_json(path, metadata)
+        with self.assertRaisesRegex(SystemExit, r"unknown confirmation 3"):
+            record.survivors(run_dir)
+
+    def test_705_a_mutant_in_two_stage_one_passes_fails_closed(self):
+        def twice(metadata, _):
+            metadata["stages"][0]["mutants"].append(metadata["stages"][1]["mutants"][0])
+        self.assertTrue(any("in 2 stage-one passes" in e for e in self.errors_with(twice)))
+
+    def test_705_a_stage_two_timeout_is_re_run_alone_on_the_shard_s_command(self):
+        plan = dict(self.PLAN, b1=("MissedMutant", "Timeout", "CaughtMutant"))
+        status, calls, metadata = self.run_night(plan)
+        reruns = [c for c in calls if "--output" in c and "/rerun/" in c[c.index("--output") + 1]]
+        self.assertEqual(sorted(r["mutant"] for r in metadata["reruns"]),
+                         sorted([self.mutants["b1"]["name"], self.mutants["b2"]["name"]]))
+        self.assertEqual(len(reruns), 2)
+        self.assertTrue(all("--in-place" not in r and "--cargo-arg=--test=t_b" in r
+                            for r in reruns))
+        self.assertEqual(status, 3)
+
+    def test_705_a_lone_rerun_on_less_than_the_whole_set_fails_closed(self):
+        def narrow(metadata, _):
+            metadata["reruns"][0]["command"].remove("--cargo-arg=--test=t_b")
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.mutants['b2']['name']} runs "
+                      f"less than the shard's whole set (#705)", self.errors_with(narrow))
+
+    def test_705_a_stage_command_other_than_its_record_s_fails_closed(self):
+        def other(metadata, _):
+            metadata["stages"][0]["command"].remove("--cargo-arg=--lib")
+        self.assertIn("('wire', '0/1'): stage 1 pass 0: its command is not its record's",
+                      self.errors_with(other))
+
+    def test_705_a_mutant_run_by_another_file_s_rows_fails_closed(self):
+        def moved(metadata, _):
+            metadata["stage_one"][TwoStageConfirmation705.A] = ["t_b"]
+        self.assertTrue(any("by another file's reaching rows" in e
+                            for e in self.errors_with(moved)))
+
+    def test_705_two_stage_two_passes_fail_closed(self):
+        def doubled(metadata, _):
+            metadata["stages"].append(dict(metadata["stages"][2], index=1))
+        self.assertIn("('wire', '0/1'): 2 stage-two passes", self.errors_with(doubled))
+
+    def test_705_a_failed_stage_pass_fails_closed(self):
+        def failed(metadata, _):
+            metadata["stages"][0]["exit_code"] = 101
+        self.assertIn("('wire', '0/1'): stage 1 pass 0 failed (101)", self.errors_with(failed))
+
+    def test_705_an_unfinished_stage_pass_fails_closed(self):
+        def unfinished(_, run):
+            path = run / "stage" / "1" / "0" / "outcomes.json"
+            data = json.loads(path.read_text())
+            del data["end_time"]
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 1 pass 0 unfinished or another tool",
+                      self.errors_with(unfinished))
+
+    def test_705_an_unknown_confirmation_fails_closed(self):
+        def unknown(metadata, _):
+            metadata["confirmation"] = 3
+        self.assertIn("('wire', '0/1'): unknown confirmation 3", self.errors_with(unknown))
+
+    def test_705_two_stages_without_the_lone_re_run_fail_closed(self):
+        def unmarked(metadata, _):
+            del metadata["timeout_rerun"]
+        self.assertIn("('wire', '0/1'): two stages without the lone re-run (#705, #781)",
+                      self.errors_with(unmarked))
+
+    def test_705_a_probe_s_shard_mutates_its_one_file_alone(self):
+        passed = {}
+
+        def args(surface, shard, files=(), tests=None):
+            passed.update(files=list(files), tests=tests)
+            return list(self.SHARD)
+        _, _, metadata = self.run_night(args_of=args, night_plan={
+            "mode": "probe", "probe": self.A, "files": {"wire": [self.A]},
+            "surface_tests": {"wire": self.WHOLE},
+            "stage_one": {self.A: ["t_a"], self.B: []}})
+        self.assertEqual((passed["files"], metadata["files"]), ([self.A], [self.A]))
+
+    def test_705_a_failed_stage_one_stops_the_shard_before_stage_two(self):
+        status, calls, metadata = self.run_night(
+            exit_of=lambda stage, code: 4 if stage == 1 else code)
+        outputs = [c[c.index("--output") + 1] for c in calls if "--output" in c]
+        self.assertFalse(any("/stage/2/" in o or "/rerun/" in o for o in outputs))
+        self.assertEqual((status, metadata["exit_code"]), (4, 4))
+
+
+class StageOneOnTheTree705(unittest.TestCase):
+    """#705 on the tree: a file's stage one is inside its direct set (the oracle's reach kept
+    whole: stage two runs the rest), and holds the binaries that name the file itself."""
+
+    @classmethod
+    def setUpClass(cls):
+        import affected_tests
+        cls.tree = affected_tests.Tree(Path("."))
+        cls.measured = nightly.measured_files()
+        cls.chosen = nightly.selection(cls.measured, tree=cls.tree)
+        cls.stage = nightly.stage_one(cls.chosen, tree=cls.tree, surfaces=cls.measured)
+
+    def test_705_every_file_s_stage_one_is_inside_its_shard_s_set(self):
+        """True by `stage_one`'s construction: this pins the plan's reading alone; the
+        judge's subset check (`test_705_a_stage_one_binary_outside_the_shard_s_set_fails_
+        closed`) is the guard over a run's record."""
+        for file, tests in self.stage.items():
+            surface = self.measured[file]
+            self.assertLessEqual(set(tests), {*self.chosen[file],
+                                              *nightly.SURFACE_TESTS.get(surface, ())}, file)
+
+    def test_705_multisig_s_stage_one_holds_the_625_tests_and_not_its_whole_module(self):
+        stage = self.stage["src/script/templates/multisig.rs"]
+        self.assertIn("p2pk_hybrid_625", stage)
+        self.assertLess(len(stage), len(self.chosen["src/script/templates/multisig.rs"]) // 4)
+
+    def test_705_a_row_naming_the_file_puts_its_binary_in_stage_one(self):
+        self.assertIn("wire_tracing_sink", self.stage["src/wallet/wire/diagnostics.rs"])
+
+    def test_705_a_nested_group_names_its_items(self):
+        self.assertTrue({"Multisig", "P2PK", "templates"} <= nightly.crate_names(
+            "use bsv_rs::script::templates::{Multisig, P2PK};"))
+        self.assertTrue({"Script", "op"} <= nightly.crate_names(
+            "use bsv_rs::{script::{Script, op}, // Address\n};"))
+        self.assertNotIn("Address", nightly.crate_names("use bsv_rs::{x, // Address\n};"))
+
+    def test_705_the_stage_command_names_its_mutants_runs_in_place_and_keeps_the_limits(self):
+        mutant = {"file": "src/wallet/wire/x.rs", "name": "src/wallet/wire/x.rs:3:1: replace f"}
+        command = nightly.stage_command("wire", [mutant], ["t_a"], Path("/r/lines.diff"))
+        self.assertEqual(command[:8], ["cargo", "mutants", "--no-shuffle", "--features",
+                                       "full,http,tracing", "--file", "src/wallet/wire/x.rs",
+                                       "--cargo-arg=--locked"])
+        self.assertIn("--cargo-arg=--test=t_a", command)
+        self.assertEqual(command[command.index("--re") + 1], nightly.exact_name(mutant["name"]))
+        self.assertNotIn("--jobs", command)
+        self.assertEqual(command[command.index("--in-diff"):],
+                         ["--in-diff", "/r/lines.diff", "--in-place", "--minimum-test-timeout",
+                          str(nightly.MINIMUM_TEST_TIMEOUT["wire"]), "--timeout-multiplier",
+                          str(nightly.TEST_TIMEOUT_MULTIPLIER), "--build-timeout", "300"])
 
 
 if __name__ == "__main__":

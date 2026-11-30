@@ -31,6 +31,10 @@ on:
         description: The shards' and fuzz targets' slots for this run, an integer from 1 to 20 (empty for the window's figure, 14 inside 01:00Z to 09:00Z, 6 outside; #791)
         required: false
         default: ''
+      probe_file:
+        description: A probe of the two-stage confirmation (#705) - one measured file in one shard, with the incremental mode, judged by the score job and recorded nowhere; no fuzz target and no full-set dispatch runs (empty for none)
+        required: false
+        default: ''
 
 # Every job names its own permissions; only the fuzz job, which files its
 # crashes, may write issues.
@@ -78,7 +82,8 @@ jobs:
   ci-full-beta:
     name: CI full set (beta)
     needs: [mutants, fuzz]
-    if: ${{ !cancelled() }}
+    # A probe (#705) dispatches neither line's full set.
+    if: ${{ !cancelled() && inputs.probe_file == '' }}
     runs-on: ubuntu-latest
     # beta's run alone took 22m42s; the wait gives up at 55 minutes, inside
     # the job's 60, and main's dispatch follows anyway
@@ -160,7 +165,7 @@ jobs:
   ci-full-main:
     name: CI full set (main)
     needs: [ci-full-beta, bench]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.probe_file == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -332,11 +337,13 @@ jobs:
           MODE: ${{ inputs.mode || 'incremental' }}
           # #791: the input over the window's figure; empty, the plan reads the hour.
           HEAVY_MAX_PARALLEL: ${{ inputs.heavy_max_parallel }}
+          # #705: a probe's one file; empty, the reach rule's night.
+          PROBE_FILE: ${{ inputs.probe_file }}
         run: |
           mkdir -p "$RUNNER_TEMP/plan/base"
           python3 .github/scripts/nightly_mutants.py plan --commit "$COMMIT" --mode "$MODE" \
             --base-record "$RUNNER_TEMP/plan/base" --output "$RUNNER_TEMP/plan/plan.json" \
-            --max-parallel "$HEAVY_MAX_PARALLEL"
+            --max-parallel "$HEAVY_MAX_PARALLEL" --probe "$PROBE_FILE"
 
       # This library does not commit Cargo.lock. A complete run resolves it once
       # here, so every shard builds one graph under `--locked` (#574); a night
@@ -509,10 +516,14 @@ jobs:
           status=0
           python3 .github/scripts/nightly_mutants.py run \
             --surface "$SURFACE" --shard "$SHARD" --commit "$SOURCE_COMMIT" \
-            --plan "$RUNNER_TEMP/plan/plan.json" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 \
             --output "$RUNNER_TEMP/mutations/$LABEL" || status=$?
           # Misses (2) and timeouts (3) are judged by the per-file floor below.
-          # Inside `run`, each mutant the pass timed out is re-run once alone
+          # #705: a survivor is confirmed in two stages, in place in the
+          # checkout: stage one `--lib` and each file's reaching rows (the
+          # plan's `stage_one`), stage two the shard's whole set on stage one's
+          # survivors alone, so a survivor is one of the whole set as before.
+          # Inside `run`, each mutant either stage timed out is re-run once alone
           # (#781: the baseline re-timed, under this job's timeout-minutes);
           # a second timeout is a row outside the score's denominator.
           # Baseline, setup and runner failures remain failures of this job.
@@ -520,7 +531,8 @@ jobs:
             exit "$status"
           fi
 
-      # The re-runs' outcomes and one-line diffs are kept, no mutant log (#781).
+      # The stages' and re-runs' outcomes and line diffs are kept, no mutant
+      # log (#781, #705).
       - name: Package the outcomes and mutant diffs
         if: always()
         run: |
@@ -667,10 +679,14 @@ jobs:
           status=0
           python3 .github/scripts/nightly_mutants.py run \
             --surface "$SURFACE" --shard "$SHARD" --commit "$SOURCE_COMMIT" \
-            --plan "$RUNNER_TEMP/plan/plan.json" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 \
             --output "$RUNNER_TEMP/mutations/$LABEL" || status=$?
           # Misses (2) and timeouts (3) are judged by the per-file floor below.
-          # Inside `run`, each mutant the pass timed out is re-run once alone
+          # #705: a survivor is confirmed in two stages, in place in the
+          # checkout: stage one `--lib` and each file's reaching rows (the
+          # plan's `stage_one`), stage two the shard's whole set on stage one's
+          # survivors alone, so a survivor is one of the whole set as before.
+          # Inside `run`, each mutant either stage timed out is re-run once alone
           # (#781: the baseline re-timed, under this job's timeout-minutes);
           # a second timeout is a row outside the score's denominator.
           # Baseline, setup and runner failures remain failures of this job.
@@ -678,7 +694,8 @@ jobs:
             exit "$status"
           fi
 
-      # The re-runs' outcomes and one-line diffs are kept, no mutant log (#781).
+      # The stages' and re-runs' outcomes and line diffs are kept, no mutant
+      # log (#781, #705).
       - name: Package the outcomes and mutant diffs
         if: always()
         run: |
@@ -770,8 +787,9 @@ jobs:
     runs-on: ubuntu-latest
     # After the mutant shards and their tail (whatever their result), at the
     # plan's `max_parallel_fuzz`: the window's figure, six after a tail (see `mutants`).
+    # A probe (#705) runs no fuzz target.
     needs: [source, mutants, mutants-tail]
-    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' }}
     timeout-minutes: 45
     permissions:
       contents: read
