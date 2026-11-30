@@ -187,16 +187,16 @@ fn every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709() {
     let nightly =
         |job: &str, from: &str, to: &str| with("nightly.yml", |t| in_job(t, job, from, to));
     assert_eq!(
-        give_up_errors(&nightly("bench", "55 * 60", "58 * 60")),
-        ["nightly.yml bench: the wait can run 58 minutes (the larger of the budget's 58 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 60 minus five"]
+        give_up_errors(&nightly("bench", "115 * 60", "118 * 60")),
+        ["nightly.yml bench: the wait can run 118 minutes (the larger of the budget's 118 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 120 minus five"]
     );
     assert_eq!(
         give_up_errors(&nightly("ci-full-beta", "timeout-minutes: 60", "timeout-minutes: 50")),
         ["nightly.yml ci-full-beta: the wait can run 55 minutes (the larger of the budget's 55 and the poll's 30 × 10 s, 5), past the job's timeout-minutes 50 minus five"]
     );
     assert_eq!(
-        give_up_errors(&nightly("bench", "seq 1 30", "seq 1 400")),
-        ["nightly.yml bench: the wait can run 67 minutes (the larger of the budget's 55 and the poll's 400 × 10 s, 67), past the job's timeout-minutes 60 minus five"]
+        give_up_errors(&nightly("bench", "seq 1 30", "seq 1 800")),
+        ["nightly.yml bench: the wait can run 134 minutes (the larger of the budget's 115 and the poll's 800 × 10 s, 134), past the job's timeout-minutes 120 minus five"]
     );
     assert_eq!(
         wait_workflow_errors(&nightly("bench", "--workflow bench.yml", "--workflow ci.yml")),

@@ -583,7 +583,7 @@ const CALLS: [(&str, &str, &str); 8] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 45] = [
+const TRIGGERS: [(&str, &str, &str); 47] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -592,6 +592,16 @@ const TRIGGERS: [(&str, &str, &str); 45] = [
         "bench.yml",
         "on/workflow_call/secrets/BSV_SCRIPT_CORPUS_TOKEN/required",
         "false",
+    ),
+    (
+        "bench.yml",
+        "on/workflow_dispatch/inputs/bench_base/default",
+        "",
+    ),
+    (
+        "bench.yml",
+        "on/workflow_dispatch/inputs/bench_base/type",
+        "string",
     ),
     (
         "bench.yml",
@@ -835,7 +845,7 @@ const PERMISSIONS: [(&str, &str, &str); 54] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 347] = [
+static EXPRESSIONS: [(&str, &str, &str); 357] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -848,19 +858,29 @@ static EXPRESSIONS: [(&str, &str, &str); 347] = [
     ("bench.yml", "jobs/benchmarks-build/steps/[2]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks-build/steps/[2]/with/restore-keys", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks-build/steps/[3]/env/CARGO_TARGET_DIR", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/baseline/if", "${{ !cancelled() && needs.benchmarks.outputs.entry == 'true' }}"),
+    ("bench.yml", "jobs/baseline/name", "${{ needs.benchmarks.outputs.machine || 'no run measured' }}"),
+    ("bench.yml", "jobs/baseline/steps/[2]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/if", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
+    ("bench.yml", "jobs/benchmarks/outputs/entry", "${{ steps.entry.outputs.entry }}"),
+    ("bench.yml", "jobs/benchmarks/outputs/machine", "${{ steps.entry.outputs.machine }}"),
     ("bench.yml", "jobs/benchmarks/steps/[3]/env/GH_TOKEN", "${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ hashFiles('Cargo.lock', 'tools/bench-compare/Cargo.lock') }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ env.CARGO_TARGET_DIR }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[5]/with/path", "${{ env.BASE_TARGET_DIR }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/restore-keys", "${{ runner.os }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[7]/env/RECORD_BASELINE", "${{ inputs.bench_baseline_record == true }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/if", "always()"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/with/name", "${{ runner.os }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/with/path", "${{ runner.temp }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/with/path", "${{ runner.temp }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/with/path", "${{ runner.temp }}"),
-    ("bench.yml", "jobs/benchmarks/steps/[8]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[7]/if", "inputs.bench_baseline_record == true"),
+    ("bench.yml", "jobs/benchmarks/steps/[8]/env/BENCH_BASE", "${{ inputs.bench_base }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[8]/env/PR_BASE", "${{ github.event.pull_request.base.sha }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[8]/if", "inputs.bench_baseline_record != true"),
+    ("bench.yml", "jobs/benchmarks/steps/[9]/if", "inputs.bench_baseline_record != true"),
+    ("bench.yml", "jobs/benchmarks/steps/[10]/if", "always() && steps.ab1.outcome != 'skipped'"),
+    ("bench.yml", "jobs/benchmarks/steps/[11]/if", "steps.ab1.outputs.again == 'true'"),
+    ("bench.yml", "jobs/benchmarks/steps/[12]/if", "always()"),
+    ("bench.yml", "jobs/benchmarks/steps/[12]/with/name", "${{ runner.os }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[12]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[12]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/scoreboard/if", "always()"),
     ("bench.yml", "jobs/scoreboard/steps/[1]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_COMMIT", "${{ github.sha }}"),
@@ -1232,10 +1252,10 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 12] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "65975bcfc5996a18"),
+    ("bench.yml", "jobs/benchmarks", "a8967c0337c2ad28"),
     ("ci.yml", "jobs/dependent-check", "b754c9adce2b769c"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
-    ("nightly.yml", "jobs/bench", "175a84655d37e2bf"),
+    ("nightly.yml", "jobs/bench", "d7b07bb07abe84d0"),
     ("nightly.yml", "jobs/ci-full-beta", "cdfeccec3cb6cff9"),
     ("nightly.yml", "jobs/ci-full-main", "9a4d0b920429e552"),
     ("nightly.yml", "jobs/fuzz", "67402db749ba1d9a"),

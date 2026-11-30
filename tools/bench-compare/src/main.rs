@@ -1,4 +1,6 @@
-//! Run Criterion, then gate empirical p99 against a reviewed machine baseline.
+//! Run Criterion, then gate a change by an A/B of its base and its head measured on one
+//! runner (medians, two attempts, #1107), or compare a run's p99 with a reviewed machine
+//! baseline (the scoreboard's record).
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -185,6 +187,12 @@ struct Options {
     output: PathBuf,
     from_run: Option<PathBuf>,
     skip: Vec<String>,
+    /// `--measure`: run the benches and write `run.json`, compare nothing.
+    measure: bool,
+    /// `--repo DIR`: the tree whose benches `--measure` runs (the base's worktree of an A/B).
+    bench_repo: Option<PathBuf>,
+    /// `--ab BASE HEAD`, once or twice: saved runs of the base and the head, one attempt each.
+    ab: Vec<(PathBuf, PathBuf)>,
 }
 
 fn repository() -> Result<PathBuf> {
@@ -205,6 +213,9 @@ fn options(repo: &Path) -> Result<Options> {
     let mut output = None;
     let mut from_run = None;
     let mut skip = Vec::new();
+    let mut measure = false;
+    let mut bench_repo = None;
+    let mut ab = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -220,6 +231,17 @@ fn options(repo: &Path) -> Result<Options> {
                     args.next().ok_or("--from-run needs a run.json")?,
                 ))
             }
+            "--measure" => measure = true,
+            "--repo" => {
+                bench_repo = Some(PathBuf::from(
+                    args.next().ok_or("--repo needs a directory")?,
+                ))
+            }
+            "--ab" => {
+                let base = args.next().ok_or("--ab needs a base run.json")?;
+                let head = args.next().ok_or("--ab needs a head run.json")?;
+                ab.push((PathBuf::from(base), PathBuf::from(head)));
+            }
             "--skip" => {
                 let bench = args.next().ok_or("--skip needs a bench name")?;
                 if !SKIPPABLE.contains(&bench.as_str()) {
@@ -231,11 +253,17 @@ fn options(repo: &Path) -> Result<Options> {
             }
             "--help" | "-h" => {
                 println!("bench-compare [--record] [--baseline FILE] [--output DIR] [--from-run RUN.json] [--skip BENCH]...\n\
-                    Default: run all nine benches and fail any p99 increase over 5%.\n\
+                    bench-compare --measure [--repo DIR] [--output DIR] [--skip BENCH]...\n\
+                    bench-compare --ab BASE.json HEAD.json [--ab BASE2.json HEAD2.json]\n\
+                    Default: run all nine benches and fail any p99 increase over 5% against the baseline entry.\n\
+                    --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\
+                    --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
+                    one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% in both.\n\
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
                     --from-run compares saved evidence without rerunning; cannot be used with --record.\n\
                     --skip BENCH (repeatable) does not run BENCH; it is reported as skipped, never as a pass or a regression.\n\
-                    Exit 0 pass, 1 regression, 2 setup error, 3 no baseline entry for this platform/CPU/cores.\n\
+                    Exit 0 pass, 1 regression, 2 setup error, 3 no baseline entry for this platform/CPU/cores,\n\
+                    4 an A/B attempt over the threshold that a second attempt must confirm.\n\
                     Set CARGO_TARGET_DIR outside the checkout and BSV_SCRIPT_CORPUS to corpus/seed.");
                 std::process::exit(0);
             }
@@ -247,6 +275,21 @@ fn options(repo: &Path) -> Result<Options> {
     }
     if record && !skip.is_empty() {
         return Err("--record needs every bench; cannot use --skip".into());
+    }
+    let modes = [record, from_run.is_some(), measure, !ab.is_empty()];
+    if modes.iter().filter(|m| **m).count() > 1 {
+        return Err("--record, --from-run, --measure and --ab are separate modes".into());
+    }
+    if ab.len() > 2 {
+        return Err("--ab takes one or two attempts".into());
+    }
+    if !ab.is_empty() && !skip.is_empty() {
+        return Err(
+            "--ab compares the saved runs as they name their skips; cannot use --skip".into(),
+        );
+    }
+    if bench_repo.is_some() && !measure {
+        return Err("--repo names the tree --measure runs".into());
     }
     if from_run.is_some() && !skip.is_empty() {
         return Err(
@@ -269,6 +312,9 @@ fn options(repo: &Path) -> Result<Options> {
         output,
         from_run,
         skip,
+        measure,
+        bench_repo,
+        ab,
     })
 }
 
@@ -357,7 +403,11 @@ fn measurements(root: &Path, result: &mut BTreeMap<String, Measurement>) -> Resu
     Ok(())
 }
 
-fn validate_run(run: &Run) -> Result<()> {
+/// What every run must hold whatever its tree's inventory: a machine, the settings, sound rows
+/// and well-formed skips. An A/B's base is held to this alone (an older tree may lack a row
+/// the head has, or a bench's file, which `--measure` then does not run); the head, and every
+/// baseline entry, to [`validate_run`] whole.
+fn validate_measured(run: &Run) -> Result<()> {
     if run.platform.is_empty()
         || run.machine.model.is_empty()
         || run.machine.cores == 0
@@ -365,8 +415,7 @@ fn validate_run(run: &Run) -> Result<()> {
     {
         return Err("missing machine or incompatible benchmark settings".into());
     }
-    let count = run.benchmarks.len();
-    if count == 0 {
+    if run.benchmarks.is_empty() {
         return Err("empty benchmark run".into());
     }
     for (id, m) in &run.benchmarks {
@@ -388,6 +437,11 @@ fn validate_run(run: &Run) -> Result<()> {
     if let Some(id) = run.benchmarks.keys().find(|id| run.skips_id(id)) {
         return Err(format!("a skipped bench was measured: {id}").into());
     }
+    Ok(())
+}
+
+fn validate_run(run: &Run) -> Result<()> {
+    validate_measured(run)?;
     for id in required_ids() {
         if !run.skips_id(&id) && !run.benchmarks.contains_key(&id) {
             return Err(format!("missing benchmark: {id}").into());
@@ -464,7 +518,30 @@ fn outside_checkout(path: &Path, repo: &Path) -> Result<()> {
     Ok(())
 }
 
-fn fresh_run(repo: &Path, output: &Path, skip: &[String]) -> Result<Run> {
+/// The benches `--measure` hands `cargo bench`: every one not skipped. A base tree (`full`
+/// false) may predate a bench the head carries: a bench whose file the tree lacks is named
+/// `ABSENT` and not run, since `cargo bench --bench` refuses a target its manifest does not
+/// declare, and the head's rows of it are printed `NEW` by the A/B, not compared.
+fn bench_targets(repo: &Path, skip: &[String], full: bool) -> Result<Vec<&'static str>> {
+    let mut targets = Vec::new();
+    for bench in BENCHES {
+        if skip.iter().any(|b| b == bench) {
+            println!("SKIPPED {bench}: not run (--skip)");
+        } else if !full && !repo.join("benches").join(format!("{bench}.rs")).is_file() {
+            println!(
+                "ABSENT {bench}: the base tree has no such bench; the head's rows of it are NEW, not compared"
+            );
+        } else {
+            targets.push(bench);
+        }
+    }
+    if targets.is_empty() {
+        return Err("no bench to run in this tree".into());
+    }
+    Ok(targets)
+}
+
+fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<Run> {
     if std::env::var_os("BSV_SCRIPT_CORPUS").is_none() && !skip.iter().any(|b| b == "script_spend")
     {
         return Err("BSV_SCRIPT_CORPUS is required for the gate unless --skip script_spend".into());
@@ -492,12 +569,8 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String]) -> Result<Run> {
     command
         .current_dir(repo)
         .args(["bench", "--locked", "--features", &settings.features]);
-    for bench in BENCHES {
-        if skip.iter().any(|b| b == bench) {
-            println!("SKIPPED {bench}: not run (--skip)");
-        } else {
-            command.args(["--bench", bench]);
-        }
+    for bench in bench_targets(repo, skip, full)? {
+        command.args(["--bench", bench]);
     }
     command.args([
         "--",
@@ -559,10 +632,18 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String]) -> Result<Run> {
         benchmarks,
         skipped: skip.to_vec(),
     };
-    validate_run(&run)?;
+    if full {
+        validate_run(&run)?;
+    } else {
+        validate_measured(&run)?;
+    }
     fs::write(output.join("run.json"), serde_json::to_vec_pretty(&run)?)?;
     // This run alone, in the baseline's shape: the scoreboard's input (#84),
-    // never written over benches/baseline.json.
+    // never written over benches/baseline.json. An A/B's base (another tree) writes none.
+    if !full {
+        println!("Evidence: {}", output.join("run.json").display());
+        return Ok(run);
+    }
     let proposed = Baseline {
         schema_version: 1,
         platforms: BTreeMap::from([(machine_key(&run), run.clone())]),
@@ -632,9 +713,13 @@ fn summary(passed: bool, run: &Run) -> String {
 enum Outcome {
     Pass,
     Regression,
-    /// No entry for this platform, CPU model and core count: exit 3, which CI
-    /// reads as a warning to record one, never as a pass or a failure.
+    /// No entry for this platform, CPU model and core count: exit 3. Nothing was
+    /// compared, so it is never a pass: CI shows the baseline comparison skipped,
+    /// with the CPU model in its name (#1107).
     NoBaseline,
+    /// An A/B attempt with a row over the threshold and no second attempt yet: exit 4,
+    /// measure again; a row fails only when two attempts both put it over (#1107).
+    Again,
 }
 
 impl Outcome {
@@ -643,8 +728,126 @@ impl Outcome {
             Outcome::Pass => 0,
             Outcome::Regression => 1,
             Outcome::NoBaseline => 3,
+            Outcome::Again => 4,
         }
     }
+}
+
+/// One A/B attempt: the head's median (`p50_ns`) of every row both runs measured against the
+/// base's, on one machine. Returns the rows over `+MARGIN`. A row in one run alone is named
+/// and not compared (a bench added or removed by the change is neither a pass nor a regression).
+fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String, f64>> {
+    validate_measured(base)?;
+    validate_run(head)?;
+    if base.platform != head.platform || base.machine != head.machine {
+        return Err("an A/B's base and head must be measured on one runner".into());
+    }
+    if base.settings != head.settings {
+        return Err("an A/B's base and head were measured with other settings".into());
+    }
+    if !base.skips("script_spend") && !head.skips("script_spend") && base.corpus != head.corpus {
+        return Err("an A/B's base and head read other script corpora".into());
+    }
+    println!("A/B attempt {attempt} on {}", machine_key(head));
+    println!(
+        "| benchmark | base p50 ns | head p50 ns | change | status |\n|---|---:|---:|---:|---|"
+    );
+    let mut over = BTreeMap::new();
+    for (id, actual) in &head.benchmarks {
+        let Some(expected) = base.benchmarks.get(id) else {
+            println!("| {id} | | {:.2} | | NEW (not compared) |", actual.p50_ns);
+            continue;
+        };
+        let delta = actual.p50_ns / expected.p50_ns - 1.0;
+        let ok = actual.p50_ns <= expected.p50_ns * (1.0 + MARGIN);
+        if !ok {
+            over.insert(id.clone(), delta);
+        }
+        println!(
+            "| {id} | {:.2} | {:.2} | {:+.2}% | {} |",
+            expected.p50_ns,
+            actual.p50_ns,
+            delta * 100.0,
+            if ok { "PASS" } else { "OVER" }
+        );
+    }
+    for id in base
+        .benchmarks
+        .keys()
+        .filter(|id| !head.benchmarks.contains_key(*id))
+    {
+        if !head.skips_id(id) {
+            println!(
+                "| {id} | {:.2} | | | GONE (not compared) |",
+                base.benchmarks[id].p50_ns
+            );
+        }
+    }
+    Ok(over)
+}
+
+/// Each bench the head's run skipped, named after the verdict as the record summary names it.
+fn skipped_lines(head: &Run) {
+    for bench in &head.skipped {
+        println!("SKIPPED {bench}: not measured, neither a pass nor a regression");
+    }
+}
+
+/// The A/B verdict over one or two attempts: no row over in attempt 1 is a pass; attempt 1
+/// alone with rows over asks for a second ([`Outcome::Again`]); with two, a row fails
+/// only when it is over in both, and a row over in one alone is named as noise.
+fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
+    let (Some(one), two) = (attempts.first(), attempts.get(1)) else {
+        return Err("--ab needs an attempt".into());
+    };
+    let over_one = ab_compare(1, &one.0, &one.1)?;
+    let Some(two) = two else {
+        let verdict = if over_one.is_empty() {
+            Outcome::Pass
+        } else {
+            Outcome::Again
+        };
+        println!(
+            "{} (A/B attempt 1): median threshold is +{:.0}%; {} rows over",
+            if over_one.is_empty() { "PASS" } else { "AGAIN" },
+            MARGIN * 100.0,
+            over_one.len()
+        );
+        skipped_lines(&one.1);
+        return Ok(verdict);
+    };
+    if machine_key(&two.1) != machine_key(&one.1) {
+        return Err("both A/B attempts must run on one runner".into());
+    }
+    let over_two = ab_compare(2, &two.0, &two.1)?;
+    let both: Vec<&String> = over_one
+        .keys()
+        .filter(|id| over_two.contains_key(*id))
+        .collect();
+    for id in over_one.keys().chain(over_two.keys()) {
+        if !both.contains(&id) {
+            println!("NOISE {id}: over the threshold in one attempt alone");
+        }
+    }
+    for id in &both {
+        println!(
+            "REGRESSION {id}: {:+.2}% then {:+.2}%",
+            over_one[*id] * 100.0,
+            over_two[*id] * 100.0
+        );
+    }
+    println!(
+        "{} (A/B, two attempts): median threshold is +{:.0}%; {} rows over in both",
+        if both.is_empty() { "PASS" } else { "FAIL" },
+        MARGIN * 100.0,
+        both.len()
+    );
+    skipped_lines(&one.1);
+    Ok(if both.is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Regression
+    })
 }
 
 /// Compare a validated run with its machine's entry in the baseline.
@@ -674,13 +877,34 @@ fn machine_key(run: &Run) -> String {
     )
 }
 
+fn read_run(path: &Path) -> Result<Run> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
 fn run() -> Result<Outcome> {
     let repo = repository()?;
     let opts = options(&repo)?;
+    if !opts.ab.is_empty() {
+        let attempts = opts
+            .ab
+            .iter()
+            .map(|(base, head)| Ok((read_run(base)?, read_run(head)?)))
+            .collect::<Result<Vec<_>>>()?;
+        return ab_gate(&attempts);
+    }
+    if opts.measure {
+        let tree = match &opts.bench_repo {
+            Some(dir) => dir.canonicalize()?,
+            None => repo.clone(),
+        };
+        // The head (this checkout) is held to the whole inventory; a base tree to sound rows.
+        fresh_run(&tree, &opts.output, &opts.skip, opts.bench_repo.is_none())?;
+        return Ok(Outcome::Pass);
+    }
     let measured: Run = if let Some(path) = &opts.from_run {
-        serde_json::from_slice(&fs::read(path)?)?
+        read_run(path)?
     } else {
-        fresh_run(&repo, &opts.output, &opts.skip)?
+        fresh_run(&repo, &opts.output, &opts.skip, true)?
     };
     validate_run(&measured)?;
     let platform = machine_key(&measured);

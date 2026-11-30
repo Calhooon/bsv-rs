@@ -135,7 +135,7 @@ fn every_watch_runs_under_the_budget_the_give_up_reads_713() {
     // The poll read whole: a unit-suffixed sleep is unreadable, a decoy before it no reading.
     assert_eq!(
         give_up_errors(&nightly("bench", "sleep 10\n", "sleep 2m\n")),
-        ["nightly.yml bench: a wait without a timeout-minutes, a budget, a poll count or an interval (read Some(60), Some(55), Some(30), None)"]
+        ["nightly.yml bench: a wait without a timeout-minutes, a budget, a poll count or an interval (read Some(120), Some(115), Some(30), None)"]
     );
     let decoy = nightly(
         "bench",
@@ -144,13 +144,13 @@ fn every_watch_runs_under_the_budget_the_give_up_reads_713() {
     );
     assert_eq!(give_up_errors(&decoy), Vec::<String>::new());
     let raised = with("nightly.yml", |t| {
-        let t = in_job(t, "bench", "sleep 10\n", "sleep 200\n");
+        let t = in_job(t, "bench", "sleep 10\n", "sleep 300\n");
         let before = "          before=\"$(list)\"\n";
         in_job(&t, "bench", before, &format!("          sleep 1\n{before}"))
     });
     assert_eq!(
         give_up_errors(&raised),
-        ["nightly.yml bench: the wait can run 100 minutes (the larger of the budget's 55 and the poll's 30 × 200 s, 100), past the job's timeout-minutes 60 minus five"]
+        ["nightly.yml bench: the wait can run 150 minutes (the larger of the budget's 115 and the poll's 30 × 300 s, 150), past the job's timeout-minutes 120 minus five"]
     );
 }
 
