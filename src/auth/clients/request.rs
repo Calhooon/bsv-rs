@@ -1,4 +1,5 @@
-//! AuthFetch.ts:572-674: request payload, header order and body defaults.
+//! AuthFetch.ts:572-674: request payload, header order and body defaults; the
+//! content type as `authenticatedContentType` at ts-stack@57c5f130 signs it (#1081).
 
 use super::{auth_fetch::AuthFetchOptions, response::words};
 use crate::{primitives::Writer, Result};
@@ -56,7 +57,7 @@ fn included_headers(options: &AuthFetchOptions) -> Result<Vec<(String, String)>>
             }
             value.clone()
         } else if key.starts_with("content-type") {
-            super::labels::trim(value.split(';').next().unwrap_or("")).to_owned()
+            authenticated_content_type(value)
         } else {
             return Err(words("Unsupported header in the simplified fetch implementation. Only content-type, authorization, and x-bsv-* headers are supported."));
         };
@@ -70,6 +71,23 @@ fn included_headers(options: &AuthFetchOptions) -> Result<Vec<(String, String)>>
     indices.sort_by_key(|i| positions[headers[*i].0.as_str()]);
     Ok(indices.into_iter().map(|i| headers[i].clone()).collect())
 }
+
+/// The signed and sent content type, the reference's `authenticatedContentType`
+/// (`paymentTransport.ts:84-90` at `ts-stack@57c5f130`): a `multipart/form-data`
+/// value whole, its boundary and parameters bound; any other its media type
+/// alone, as before (#1081).
+fn authenticated_content_type(value: &str) -> String {
+    let media_type = super::labels::trim(value.split(';').next().unwrap_or(""));
+    if media_type.to_lowercase() == "multipart/form-data" {
+        value.to_owned()
+    } else {
+        media_type.to_owned()
+    }
+}
+
+#[cfg(test)]
+#[path = "request_multipart_1081_tests.rs"]
+mod multipart_1081_tests;
 
 #[cfg(test)]
 mod tests {
