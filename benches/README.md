@@ -42,11 +42,46 @@ Criterion sample averages**, not a distribution of individual request latencies.
 For the script, proof and signing batches the unit is the entire batch. Original
 `sample.json` files remain in the run's `criterion` directory for inspection.
 
-An increase strictly greater than 5% in any sample p99 exits 1. Setup errors,
+## The A/B gate (#1107)
+
+The regression gate compares like for like: the base's tree and the head's,
+measured back to back on one machine, their medians (`p50_ns`) compared, so
+the CPU model and the machine's load cancel.
+
+```sh
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --repo <base worktree> --output <dir>/base1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --output <dir>/head1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --ab <dir>/base1/run.json <dir>/head1/run.json
+```
+
+`--measure` runs the benches of `--repo DIR` (default this checkout) and writes
+`run.json`; it compares nothing. The head is held to the whole inventory; a
+base tree to sound rows alone, so a row the base lacks is printed `NEW` and not
+compared, and a row the head lacks `GONE`. A base tree that has no file
+`benches/<name>.rs` for one of the nine benches is measured without it: the
+bench is printed `ABSENT` and not handed to `cargo bench`, which refuses a
+target its manifest does not declare, and the head's rows of it are `NEW`.
+A bench the head skips (`--skip`) is named `SKIPPED` after the verdict.
+`--ab BASE HEAD` judges one attempt: no median over +5% exits 0; any row over
+exits 4, measure again. Given twice (`--ab B1 H1 --ab B2 H2`), a row fails
+(exit 1) only when it is over +5% in both attempts; a row over in one alone
+is printed `NOISE` and passes. The base and the head of every attempt must be
+one machine, with one settings block and one corpus, or exit 2. CI builds
+the base without `-Dwarnings`: the base is measured, not gated, so a lint a
+newer stable adds since the base's commit does not stop the A/B. CI measures
+attempt 1 the base before the head and attempt 2 the head before the base, and
+runs attempt 2 only when
+attempt 1 exits 4.
+
+## The record comparison
+
+Without `--ab` the tool compares a run's p99 with its machine's entry in
+`benches/baseline.json`, the record the scoreboard reads. An increase strictly
+greater than 5% in any sample p99 exits 1. Setup errors,
 missing/invalid samples, absent corpus, changed benchmark inventory, a changed
 corpus digest, or a different CPU model/core count exit 2. A platform, CPU
 model and core count with no baseline entry exits 3 and prints
-`NO BASELINE ENTRY: <key>`. A run must include
+`NO BASELINE ENTRY: <key>`: nothing was compared, never a pass. A run must include
 all four codec operations for all 28 calls and all added workloads. No result
 can pass merely because a benchmark stopped being registered. The machine
 line contains only the CPU model and available logical core count. The run
@@ -55,8 +90,12 @@ also records its platform, Rust version, source commit and sampling settings.
 `run.json` contains every p50/p99 in nanoseconds and the RSS observations;
 `baseline.json` is the same run alone in the baseline's shape (the scoreboard
 job reads it from the artifact; it is never written over `benches/baseline.json`);
-`bench.log` contains the benchmark output. CI retains them even when a p99
-regression fails the job. The console prints the complete comparison table.
+`bench.log` contains the benchmark output. CI retains each measurement's
+directory under `bench-results/` (`base1` and `head1`; `head2` and `base2`
+when attempt 2 runs; `record` for a record), its `run.json`, `bench.log` and
+Criterion samples, even when the A/B fails the job. When attempt 2 runs, the
+artifact carries two proposed entries, `head1/` and `head2/`, and the
+scoreboard records both. The console prints the complete comparison table.
 
 ## Workload scope
 
@@ -156,16 +195,31 @@ word of 2026-10-27 took it off the push run). It runs on a dispatch
 calls the workflow beside the publish, which it does not hold, but only builds
 the benchmarks and collects the scoreboard: comparisons reject tag refs,
 including a tag selected for manual dispatch (#515).
+The job is the A/B above (#1107): its base is the dispatch's `bench_base`
+input (`gh workflow run bench.yml --ref <line> -f bench_base=<rev>`), else a
+pull request's merge base, else the newest `v*` tag before the head; the base
+is a worktree of the checkout at that commit, given the head's lockfile and
+benched by the head's tool, and a base equal to the head is refused. Attempt 1
+measures the base then the head; only when it exits 4 does attempt 2 measure
+the head then the base, so a run costs two measurements of the suite, four
+when a row is over the threshold. The record comparison is the workflow's
+`baseline` job: it reads the head's saved run and runs only where the
+runner's key has an entry in `benches/baseline.json`; a p99 over +5% there is
+a warning, since the A/B is the gate.
 The seed repository `Calgooon/bsv-script-lean` is private. The captain must
 provision `BSV_SCRIPT_CORPUS_TOKEN` with read access; CI downloads only
 `corpus/seed/seed.jsonl` at the named commit. No wallet or network request is
 made by a benchmark. Where the token is absent (a fork, a PR from outside, a
 repository without the secret) the job warns
 `script_spend skipped: BSV_SCRIPT_CORPUS_TOKEN not set (the script corpus is private)`
-and compares the other eight benches with `--skip script_spend`. Where the
-runner's platform/CPU/cores key has no entry (exit 3) the job warns
-`no baseline entry for <key>: record one with gh workflow run bench.yml -f bench_baseline_record=true` and
-does not fail.
+and compares the other eight benches with `--skip script_spend` on both sides.
+Where the runner's platform/CPU/cores key has no entry the `benchmarks` job
+writes the notice
+`no baseline entry for <key>: the baseline comparison is skipped, nothing is compared with the record (record one with gh workflow run bench.yml -f bench_baseline_record=true)`
+and the `baseline` job is skipped, its name `Baseline comparison (<key>)`:
+nothing was compared with the record, and it never shows green (until #1107
+that case was a warning on a green job, so the record compared nothing on the
+CPU models the runner pool assigns most).
 
 A machine's entry is recorded whole, in one run of `--record`, and the record
 is the captain's act (the dispatch below for Linux, one `--record` in a quiet
@@ -250,8 +304,17 @@ paragraph above on `--record` printing them again).
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has eleven tests. Eight (`src/tests.rs`) judge a fixture
-built in the test and never open `benches/baseline.json`. Three
+`tools/bench-compare` has twenty-four tests. Sixteen (`src/tests.rs`) judge a
+fixture built in the test and never open `benches/baseline.json`; seven of
+them hold the A/B (#1107): both sides slowed by one factor pass, the head alone
+slowed asks for a second attempt and fails in two, a row over in one attempt
+alone is noise, the threshold is inclusive at +5% on the median, a move of the
+p99 alone passes, two machines or corpora are refused, and a row on one side
+alone is not compared; an eighth holds that a base tree lacking a bench's file
+is measured without it. Five (`tests/ab.rs`) run the binary: four its `--ab`
+on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
+entry names (exit 3, never 0); a fifth holds that the new modes refuse each
+other and their misuse with exit 2. Three
 (`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
 of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
@@ -276,7 +339,8 @@ What they do not hold:
 - That an entry is the measurement of a run. Nothing compares an entry with
   its run's evidence; the review of a record's pull request does (the
   artifact's entry against the committed one, byte for byte).
-- Any pull request. The tool's tests run in `bench.yml` alone (its
+- Any pull request. (The workflow's A/B shape is held on every pull request
+  by `tests/arch_bench_ab_1107.rs`, a test of the crate.) The tool's tests run in `bench.yml` alone (its
   `benchmarks` job, on a dispatch and before every tag), not in `ci.yml`, so a
   hand edit to the file is caught at the next dispatch or tag, not by the
   required set.

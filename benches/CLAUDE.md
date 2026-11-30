@@ -176,16 +176,23 @@ cargo bench -- --baseline main
 
 ## CI Benchmark Regression Detection
 
-`tools/bench-compare` runs all nine benches with `--locked --features wallet`,
-reads Criterion samples, and fails a p99 increase greater than 5% against
-`benches/baseline.json` on matching hardware. It refuses missing samples,
-missing corpus input, changed workload inventory and different hardware.
+`tools/bench-compare` runs all nine benches with `--locked --features wallet`
+and reads Criterion samples. The gate (#1107) is an A/B on one runner: the
+base's tree (`--measure --repo`) and the head's (`--measure`) measured back to
+back and their medians compared (`--ab`); a median increase greater than 5%
+in attempt 1 exits 4, the job measures again, the head before the base, and a row
+fails only when it is over in both attempts. Without `--ab` the tool compares
+a run's p99 with `benches/baseline.json` on matching hardware, the record the
+scoreboard reads (the workflow's `baseline` job, informational). It refuses
+missing samples, missing corpus input, changed workload inventory and
+different hardware.
 `--record` is an explicit baseline update for a run that requests it (a dispatch of `bench.yml` with `bench_baseline_record`; the job runs on no pull request and no push, only on a dispatch and before every tag, 2026-10-27).
 `--skip <bench>` leaves one of the five added benches unmeasured and reports
 it as skipped, never as a pass or a regression; the job uses it for
 `script_spend`, with a warning, when `BSV_SCRIPT_CORPUS_TOKEN` is absent.
-A runner whose platform/CPU/cores key has no baseline entry exits 3, which
-the job reports as a warning to record one, not a failure.
+A runner whose platform/CPU/cores key has no baseline entry exits 3 against
+the record: nothing was compared, so the `baseline` job is skipped, its name
+carrying the key, never green (#1107); the A/B gate does not depend on it.
 
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is
