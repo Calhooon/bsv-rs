@@ -28,6 +28,16 @@ must not take the mark).
 A second miss is `notes`'s "not recorded" line, and for `flags` one line on stderr and exit 1,
 so the page job stops before a page is made with no mark.
 
+`notices [--tag <tag>] [--apply]` writes, on each Release page inside a published advisory's
+range or fixing one that does not name it, the lines `check`'s `notices` rule asks for, and
+nothing else (#1026): one block at the top of the page's body, between `NOTICE_OPEN` and
+`NOTICE_CLOSE`, the rest of the body byte for byte as it was. Dry by default: it prints each
+page's lines and writes nothing; with `--apply` it writes each page through the releases API
+(the Latest mark passed as it stands, so no page takes or loses it), reads the page back and
+is red (exit 1) when the rest of the body, the block, the prerelease or draft flag or the
+Latest page is not what it was or what it wrote. A page that already has a block has it
+rewritten from the advisories published now; run again, it writes nothing.
+
 `check` is the reconciler, red on any miss (one PASS or FAIL line per rule, exit 1 on a
 FAIL): crates.io's `max_stable_version`, GitHub's Latest release and the newest stable
 `v*` tag (`newest_stable` again: a tag whose version crates.io lists as yanked is left
@@ -315,6 +325,19 @@ class Live:
     def repo(self):
         return json.loads(gh("api", f"repos/{REPO}", "--jq", "{description, homepage}"))
 
+    def release(self, tag):
+        jq = "{id, tag_name, prerelease, draft, body}"
+        return json.loads(gh("api", f"repos/{REPO}/releases/tags/{tag}", "--jq", jq))
+
+    def edit_release(self, tag, body, make_latest):
+        # the body and the Latest mark alone: a PATCH that names no other field leaves it
+        release_id = self.release(tag)["id"]
+        payload = json.dumps({"body": body, "make_latest": "true" if make_latest else "false"})
+        done = subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/releases/{release_id}", "--input", "-", "--jq", ".id"],
+                              input=payload, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise Unavailable(f"gh api PATCH {tag}: {(done.stderr or done.stdout).strip()[:200]}")
+
     def run(self, run_id):
         jq = "{html_url, head_branch, head_sha, check_suite_id}"
         return json.loads(gh("api", f"repos/{REPO}/actions/runs/{run_id}", "--jq", jq))
@@ -390,6 +413,24 @@ class Offline:
 
     def repo(self):
         return self._json("repo.json", {})
+
+    def release(self, tag):
+        for release in self._json("releases.json", []):
+            if release["tag_name"] == tag:
+                return release
+        raise Unavailable(f"the release {tag}: Not Found")
+
+    def edit_release(self, tag, body, make_latest):
+        rows = self._json("releases.json", [])
+        for release in rows:
+            if release["tag_name"] == tag:
+                release["body"] = body
+        (self.root / "releases.json").write_text(json.dumps(rows))
+        if make_latest:
+            (self.root / "latest_release.json").write_text(json.dumps({"tag_name": tag}))
+        edits = self._json("edits.json", [])
+        edits.append({"tag": tag, "make_latest": make_latest})
+        (self.root / "edits.json").write_text(json.dumps(edits))
 
     def run(self, run_id):
         answer = self._json(f"run/{run_id}.json")
@@ -1036,6 +1077,98 @@ def check(source, readme_from=README_FROM):
     return result
 
 
+# ---------------------------------------------------------------- the notices of older pages
+
+NOTICE_OPEN = "<!-- front_pages.py notices: advisories published after this page was made -->"
+NOTICE_CLOSE = "<!-- /front_pages.py notices -->"
+NOTICE_HEAD = "Advisories published after this page was made (the notes below are as they were first written):"
+
+
+def split_notice(body):
+    """(the block `notices` wrote, or None; the rest of the body). The block is the body's
+    opening alone, from `NOTICE_OPEN` to `NOTICE_CLOSE` and the blank line after it."""
+    if body.startswith(NOTICE_OPEN + "\n"):
+        end = body.find("\n" + NOTICE_CLOSE + "\n")
+        if end != -1:
+            cut = end + len(NOTICE_CLOSE) + 2
+            if body[cut:cut + 1] == "\n":
+                cut += 1
+            return body[:cut], body[cut:]
+    return None, body
+
+
+def missing_notices(version, advisories, rest):
+    """The lines `check`'s `notices` rule asks of the version's page that `rest` lacks: the
+    notice of each advisory whose range holds the version, the Fixes line of each it fixes."""
+    fixes, affected = touching(version, advisories)
+    lines = [f"> Affected by a published advisory: {advisory_label(a)}, {patched_text(a, version)}."
+             for a in affected if a["ghsa_id"] not in rest]
+    fixed = [f"- Fixes {advisory_label(a)}: {' '.join(str(a.get('summary')).split())}."
+             for a in fixes if not re.search(rf"^- Fixes \S*{re.escape(a['ghsa_id'])}", rest, re.M)]
+    return lines, fixed
+
+
+def with_notices(version, advisories, body):
+    """The page's body with the block of its missing lines at the top, the rest unchanged (a
+    block already there rewritten from the advisories given; no block when nothing lacks)."""
+    _, rest = split_notice(body)
+    affected, fixed = missing_notices(version, advisories, rest)
+    if not (affected or fixed):
+        return rest
+    block = [NOTICE_OPEN, NOTICE_HEAD, ""] + affected + ([""] if affected and fixed else []) + fixed + [NOTICE_CLOSE]
+    return "\n".join(block) + "\n\n" + rest
+
+
+def write_notices(source, apply=False, only=None, out=print):
+    """`notices`: the exit code (0 dry or every page read back as written, 1 otherwise)."""
+    advisories = again(source.advisories)
+    latest = source.latest_release()
+    failed = changed = 0
+    for release in source.releases():
+        tag = release["tag_name"]
+        if release.get("draft") or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+            continue
+        if only is not None and tag != only:
+            continue
+        body = release.get("body") or ""
+        new = with_notices(tag[1:], advisories, body)
+        if new == body:
+            continue
+        changed += 1
+        block, rest = split_notice(new)
+        shown = [line for line in (block or "").splitlines() if line and line not in (NOTICE_OPEN, NOTICE_HEAD, NOTICE_CLOSE)]
+        out(f"{'WRITE' if apply else 'WOULD WRITE'} {tag}: {len(shown)} line(s)" + ("" if block else " (the old block removed)"))
+        for line in shown:
+            out(f"    {line}")
+        if len(new) > BODY_LIMIT:
+            out(f"FAIL {tag}: the body would be {len(new)} characters, above {BODY_LIMIT}")
+            failed += 1
+            continue
+        if not apply:
+            continue
+        source.edit_release(tag, new, make_latest=tag == latest)
+        back = source.release(tag)
+        wrong = []
+        back_block, back_rest = split_notice(back.get("body") or "")
+        if back_rest != split_notice(body)[1]:
+            wrong.append("the rest of the body is not byte-equal to what it was")
+        if back_block != block:
+            wrong.append("the block is not what was written")
+        for flag in ("prerelease", "draft"):
+            if bool(back.get(flag)) != bool(release.get(flag)):
+                wrong.append(f"its {flag} flag moved")
+        if source.latest_release() != latest:
+            wrong.append(f"the Latest page moved from {latest}")
+        if wrong:
+            out(f"FAIL {tag}: read back: {'; '.join(wrong)}")
+            failed += 1
+        else:
+            out(f"READ BACK {tag}: the block as written, the rest of the body byte-equal")
+    word = "written" if apply else "to write (dry: nothing written; --apply writes)"
+    out(f"{'FAIL' if failed else 'PASS'}: {changed} page(s) {word}, {failed} failure(s)")
+    return 1 if failed else 0
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -1053,7 +1186,10 @@ def main(argv=None):
     three = commands.add_parser("check")
     three.add_argument("--readme-from", default=README_FROM)
     three.add_argument("--wait", type=int, default=0, help="seconds to poll while only pending rules fail")
-    for sub in (one, two, three):
+    four = commands.add_parser("notices")
+    four.add_argument("--tag", help="one page alone")
+    four.add_argument("--apply", action="store_true", help="write the pages (dry without it)")
+    for sub in (one, two, three, four):
         sub.add_argument("--offline", dest="offline_sub")
     args = parser.parse_args(argv)
     root = getattr(args, "offline_sub", None) or args.offline
@@ -1063,6 +1199,8 @@ def main(argv=None):
             hand = Path(args.hand).read_text() if args.hand else None
             sys.stdout.write(notes(source, args.tag, args.run, hand))
             return 0
+        if args.command == "notices":
+            return write_notices(source, apply=args.apply, only=args.tag)
         if args.command == "flags":
             print(flags(source, args.tag))
             return 0

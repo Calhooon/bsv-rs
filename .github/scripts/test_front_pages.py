@@ -1001,5 +1001,126 @@ class ParityHeadings(World):
         self.assertNotIn("note(s)", text)
 
 
+class Notices(World):
+    """`notices` (#1026): the lines `check`'s rule asks for, written at the top of a page, the
+    rest of its body byte for byte; dry unless asked to apply."""
+
+    STRIPPED = {"v0.9.0-beta.1": "Hand notes of a prerelease.\r\n\r\nNo published advisory names this version.",
+                "v0.8.7": "A security patch on the 0.8 line.\n\n## Advisories\n\n- No published advisory names this version.\n",
+                "v0.8.6": "## Changes\n\n- a thing (#1)"}
+
+    def strip(self):
+        self.edit("releases.json", lambda r: [dict(x, body=self.STRIPPED.get(x["tag_name"], x["body"])) for x in r])
+
+    def run_notices(self, **kw):
+        lines = []
+        code = fp.write_notices(self.source(), out=lines.append, **kw)
+        return code, lines
+
+    def bodies(self):
+        return {r["tag_name"]: r["body"] for r in json.loads((self.root / "releases.json").read_text())}
+
+    def test_the_dry_run_prints_each_pages_lines_and_writes_nothing_1026(self):
+        self.strip()
+        before = (self.root / "releases.json").read_bytes()
+        code, lines = self.run_notices()
+        self.assertEqual(code, 0)
+        self.assertEqual((self.root / "releases.json").read_bytes(), before)
+        self.assertFalse((self.root / "edits.json").exists())
+        self.assertIn("WOULD WRITE v0.8.7: 1 line(s)", lines)
+        self.assertIn("WOULD WRITE v0.8.6: 1 line(s)", lines)
+        self.assertIn("WOULD WRITE v0.9.0-beta.1: 1 line(s)", lines)
+        self.assertEqual(lines[-1], "PASS: 3 page(s) to write (dry: nothing written; --apply writes), 0 failure(s)")
+        self.assertTrue(self.failing("notices"))
+
+    def test_apply_turns_the_rule_green_and_keeps_every_other_byte_1026(self):
+        self.strip()
+        self.assertTrue(self.failing("notices"))
+        code, lines = self.run_notices(apply=True)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(self.failing("notices"), [])
+        bodies = self.bodies()
+        for tag, old in self.STRIPPED.items():
+            block, rest = fp.split_notice(bodies[tag])
+            self.assertEqual(rest, old)
+            self.assertTrue(block.startswith(fp.NOTICE_OPEN + "\n" + fp.NOTICE_HEAD + "\n"))
+        self.assertIn("- Fixes [GHSA-aaaa-bbbb-cccc](https://github.com/example/bsv-rs/security/advisories/GHSA-aaaa-bbbb-cccc)"
+                      " (medium, CVSS 5.3): bsv-rs: Thing::read kept bytes after the thing.", bodies["v0.8.7"].splitlines())
+        self.assertIn("> Affected by a published advisory: [GHSA-aaaa-bbbb-cccc](https://github.com/example/bsv-rs/security/advisories/"
+                      "GHSA-aaaa-bbbb-cccc) (medium, CVSS 5.3), patched in 0.8.7.", bodies["v0.8.6"].splitlines())
+        # the draft page is no page: never written
+        self.assertEqual(bodies["v0.8.5"], "a draft page is no page")
+        self.assertEqual(sum(line.startswith("READ BACK ") for line in lines), 3)
+
+    def test_the_latest_mark_is_passed_as_it_stands_1026(self):
+        self.strip()
+        self.run_notices(apply=True)
+        edits = {e["tag"]: e["make_latest"] for e in json.loads((self.root / "edits.json").read_text())}
+        self.assertEqual(edits, {"v0.9.0-beta.1": False, "v0.8.7": True, "v0.8.6": False})
+        self.assertEqual(self.source().latest_release(), "v0.8.7")
+
+    def test_a_second_run_writes_nothing_1026(self):
+        self.strip()
+        self.run_notices(apply=True)
+        after = (self.root / "releases.json").read_bytes()
+        code, lines = self.run_notices(apply=True)
+        self.assertEqual((code, lines), (0, ["PASS: 0 page(s) written, 0 failure(s)"]))
+        self.assertEqual((self.root / "releases.json").read_bytes(), after)
+
+    def test_a_page_that_names_its_advisories_is_left_alone_1026(self):
+        before = (self.root / "releases.json").read_bytes()
+        self.assertEqual(self.run_notices(apply=True), (0, ["PASS: 0 page(s) written, 0 failure(s)"]))
+        self.assertEqual((self.root / "releases.json").read_bytes(), before)
+
+    def test_a_later_advisory_rewrites_the_block_alone_1026(self):
+        self.strip()
+        self.run_notices(apply=True)
+        first = fp.split_notice(self.bodies()["v0.8.6"])
+        self.edit("advisories.json", lambda a: a + [{
+            "ghsa_id": "GHSA-kkkk-mmmm-nnnn", "state": "published", "severity": "low", "score": None,
+            "summary": "bsv-rs: a later one", "html_url": "https://github.com/example/bsv-rs/security/advisories/GHSA-kkkk-mmmm-nnnn",
+            "vulnerabilities": [{"package": "bsv-rs", "vulnerable_version_range": "<= 0.8.6", "patched_versions": None}]}])
+        code, lines = self.run_notices(apply=True, only="v0.8.6")
+        self.assertEqual(code, 0, lines)
+        block, rest = fp.split_notice(self.bodies()["v0.8.6"])
+        self.assertEqual(rest, first[1])
+        self.assertIn("GHSA-aaaa-bbbb-cccc", block)
+        self.assertIn("> Affected by a published advisory: [GHSA-kkkk-mmmm-nnnn](https://github.com/example/bsv-rs/security/"
+                      "advisories/GHSA-kkkk-mmmm-nnnn) (low), no patched version on its line yet.", block.splitlines())
+        self.assertEqual(self.failing("notices"), [])
+
+    def test_a_read_back_that_differs_is_red_1026(self):
+        self.strip()
+        real = fp.Offline.edit_release
+
+        def mangled(source, tag, body, make_latest):
+            real(source, tag, body.replace("\r\n", "\n"), make_latest)
+
+        with mock.patch.object(fp.Offline, "edit_release", mangled):
+            code, lines = self.run_notices(apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL v0.9.0-beta.1: read back: the rest of the body is not byte-equal to what it was", lines)
+        self.assertEqual(lines[-1], "PASS: 3 page(s) written, 1 failure(s)".replace("PASS", "FAIL"))
+
+    def test_a_body_past_the_limit_is_not_written_1026(self):
+        self.strip()
+        self.edit("releases.json", lambda r: [dict(x, body="x" * fp.BODY_LIMIT) if x["tag_name"] == "v0.8.6" else x for x in r])
+        code, lines = self.run_notices(apply=True)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(line.startswith("FAIL v0.8.6: the body would be ") for line in lines))
+        self.assertEqual(self.bodies()["v0.8.6"], "x" * fp.BODY_LIMIT)
+
+    def test_the_command_line_is_dry_by_default_1026(self):
+        self.strip()
+        before = (self.root / "releases.json").read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(fp.main(["notices", "--offline", str(self.root)]), 0)
+        self.assertIn("WOULD WRITE v0.8.6: 1 line(s)", printed.getvalue())
+        self.assertEqual((self.root / "releases.json").read_bytes(), before)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fp.main(["notices", "--offline", str(self.root), "--apply"]), 0)
+        self.assertEqual(self.failing("notices"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
