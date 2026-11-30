@@ -265,6 +265,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         contact: &Contact,
         lock: &LockingScript,
         tag: &str,
+        signing: Protocol,
     ) -> Result<()> {
         let (index, key_id) = found;
         let source = Self::listed_source(existing, &existing.outputs[index])?;
@@ -280,6 +281,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         self.spend_listed(
             args,
             key_id,
+            signing,
             &source,
             Some(&lock.to_binary()),
             &spend::UPDATE,
@@ -294,7 +296,11 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// authenticated as `#trySpendContactOutput` does (`:941-959`, #544) and
     /// the one stored for `identity_key` spent with no replacement output;
     /// the cache entry is removed after the spend, or when nothing listed
-    /// stores the contact (#904).
+    /// stores the contact (#904). Where a token the 0.8 line wrote can
+    /// still store the contact (over a cold cache, for a cached contact the
+    /// 0.9 tag did not find, or for an identity whose 0.8 token the last
+    /// load left unspent), the basket is listed once more and each such
+    /// token spent with no replacement (#1096).
     ///
     /// # Arguments
     /// * `identity_key` - The identity key of the contact to remove
@@ -317,6 +323,7 @@ impl<W: WalletInterface> ContactsManager<W> {
                 "Invalid contact removal lookup result".into(),
             ));
         }
+        let mut removed = false;
         for output in &existing.outputs {
             if output.custom_instructions.is_none() {
                 continue;
@@ -328,11 +335,41 @@ impl<W: WalletInterface> ContactsManager<W> {
                     Error::IdentityError("Unable to authenticate or remove a contact output".into())
                 })?
             {
+                removed = true;
                 break;
             }
         }
-        self.cache.write().await.remove(identity_key);
-        Ok(())
+        // A contact the 0.8 line stored is removed from its 0.8 token too
+        // (#1096), asked only where one can stand: over a cold cache (no
+        // load has said what the basket holds), for a cached contact the
+        // 0.9 tag did not find, or for an identity whose 0.8 token the last
+        // load left unspent (beside its 0.9 form, a second token, a refused
+        // or unattempted re-write). A loaded cache that lacks the contact
+        // showed no such token at its load; a token whose read a failed
+        // wallet call left is shown by a later load, not removed here. A
+        // contact a loaded cache holds in the 0.9 form alone makes the
+        // reference's calls alone.
+        let ask = {
+            let cache = self.cache.read().await;
+            let noted = cache.old_beside.iter().any(|key| key == identity_key);
+            !cache.initialized || noted || (!removed && cache.get(identity_key).is_some())
+        };
+        let old = if ask {
+            self.remove_old_tokens(identity_key).await.map(drop)
+        } else {
+            Ok(())
+        };
+        // A 0.9 token spent is gone whatever the 0.8 listing answered; the
+        // identity stays noted until a listing for the 0.8 form answers, so a
+        // removal tried again asks for it.
+        if removed || old.is_ok() {
+            let mut cache = self.cache.write().await;
+            if old.is_ok() {
+                cache.old_beside.retain(|key| key != identity_key);
+            }
+            cache.remove(identity_key);
+        }
+        old
     }
 
     /// `#trySpendContactOutput` (`ContactsManager.ts:941-1021`): the output
@@ -347,6 +384,34 @@ impl<W: WalletInterface> ContactsManager<W> {
         if stored != identity_key {
             return Ok(false);
         }
+        self.delete_spend(existing, output, &source, key_id, self.protocol()?)
+            .await?;
+        Ok(true)
+    }
+
+    /// A listed output's token spent with no replacement, signed under
+    /// `signing` (the configured protocol, or the 0.8 one for a token the
+    /// 0.8 line wrote, #1096).
+    pub(super) async fn delete_listed(
+        &self,
+        existing: &ListOutputsResult,
+        output: &WalletOutput,
+        key_id: String,
+        signing: Protocol,
+    ) -> Result<()> {
+        let source = Self::listed_source(existing, output)?;
+        self.delete_spend(existing, output, &source, key_id, signing)
+            .await
+    }
+
+    async fn delete_spend(
+        &self,
+        existing: &ListOutputsResult,
+        output: &WalletOutput,
+        source: &ListedSource,
+        key_id: String,
+        signing: Protocol,
+    ) -> Result<()> {
         let beef = existing.beef.as_deref().unwrap_or_default();
         let args = edit_action(
             "Delete Contact",
@@ -355,9 +420,8 @@ impl<W: WalletInterface> ContactsManager<W> {
             beef,
             Vec::new(),
         );
-        self.spend_listed(args, key_id, &source, None, &spend::DELETE)
-            .await?;
-        Ok(true)
+        self.spend_listed(args, key_id, signing, source, None, &spend::DELETE)
+            .await
     }
 
     /// The spend of a listed token (`ContactsManager.ts:787-855`,
@@ -368,6 +432,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         &self,
         args: CreateActionArgs,
         key_id: String,
+        signing: Protocol,
         source: &ListedSource,
         lock: Option<&[u8]>,
         words: &SpendWords,
@@ -378,7 +443,14 @@ impl<W: WalletInterface> ContactsManager<W> {
             .ok_or_else(|| Error::IdentityError(words.unsigned.into()))?;
         let reference = to_base64(&signable.reference);
         let result = self
-            .sign_bound(&signable.tx, &reference, key_id, source, lock, words)
+            .sign_bound(
+                &signable.tx,
+                &reference,
+                (key_id, signing),
+                source,
+                lock,
+                words,
+            )
             .await;
         if result.is_err() {
             // The primary failure is kept; a refused abort is not reported
@@ -400,12 +472,14 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// outpoint found (`#findBoundInput`), the token's input signed there
     /// over the source's satoshis and script, the spend keyed by its index,
     /// and the signed transaction checked (#904: until then input 0 and
-    /// key 0, whatever the wallet bound).
+    /// key 0, whatever the wallet bound). The key ID is signed under the
+    /// derivation given: the configured protocol, or the 0.8 one for a
+    /// token the 0.8 line wrote (#1096).
     async fn sign_bound(
         &self,
         signable: &[u8],
         reference: &str,
-        key_id: String,
+        (key_id, signing): (String, Protocol),
         source: &ListedSource,
         lock: Option<&[u8]>,
         words: &SpendWords,
@@ -428,7 +502,7 @@ impl<W: WalletInterface> ContactsManager<W> {
                 satoshis: source.satoshis,
                 scope: SIGHASH_ALL | SIGHASH_FORKID,
             },
-            self.protocol()?,
+            signing,
             key_id,
             Counterparty::Self_,
             self.originator(),

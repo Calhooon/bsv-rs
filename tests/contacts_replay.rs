@@ -38,7 +38,14 @@
 //!   the three names (the count of each, never the interleaving);
 //! - `added_at` has no reference twin (`:171-198`): its expected value is
 //!   the recorder's statement of this crate's rule (`contacts_cache.rs`: the
-//!   time of the latest save while the cache held the contact, else 0).
+//!   time of the latest save while the cache held the contact, else 0);
+//! - a removal over a cold cache, or of a contact the cache holds that
+//!   nothing under the tag stores, lists the basket once more for a token
+//!   the 0.8 line wrote (#1096, `contacts_legacy.rs`), which the reference
+//!   never wrote: that one trailing untagged listing of the scripts, its
+//!   call and its arguments, is set aside before the comparison, and
+//!   nothing else of the step (a removal over a loaded cache that found its
+//!   contact makes the reference's calls alone).
 //!
 //! A step over a cold cache (`cold: true`: a save, an update, a read by
 //! key) is replayed as any other since #959's conforming lane: the
@@ -242,13 +249,29 @@ async fn replay(keys: &[String], steps: &[Value]) -> Option<(usize, String)> {
         if answer != expected {
             return at("answer", &answer, &expected);
         }
-        let calls: Vec<String> = calls.iter().map(|c| c.to_string()).collect();
+        let mut calls: Vec<String> = calls.iter().map(|c| c.to_string()).collect();
+        let mut args = args;
         let theirs: Vec<String> = step["calls"]
             .as_array()
             .unwrap()
             .iter()
             .map(|c| c.as_str().unwrap().to_string())
             .collect();
+        // The third reading of the header: a removal's one trailing
+        // listing for the 0.8 form.
+        if op == "remove"
+            && calls.len() == theirs.len() + 1
+            && calls[..theirs.len()] == theirs[..]
+            && calls.last().map(String::as_str) == Some("listOutputs")
+            && args.last().is_some_and(|a| {
+                a["call"] == "listOutputs"
+                    && a["tags"] == json!([])
+                    && a["include"] == json!("locking scripts")
+            })
+        {
+            calls.pop();
+            args.pop();
+        }
         if normalized(&calls) != normalized(&theirs) {
             return at("calls", &calls, &theirs);
         }

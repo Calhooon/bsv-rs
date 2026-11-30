@@ -631,9 +631,15 @@ async fn a_removal_of_a_key_the_cache_lacks_asks_the_wallet_contacts() {
     *wallet.listed.lock().unwrap() = Some(empty());
     let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
     manager.remove_contact(&identity_key()).await.unwrap();
+    // The reference's two calls, then over this cold cache one more
+    // listing for a token the 0.8 line wrote (#1096), which finds none.
     assert_eq!(
         wallet.calls(),
-        vec![wallet_call!(create_hmac), wallet_call!(list_outputs)]
+        vec![
+            wallet_call!(create_hmac),
+            wallet_call!(list_outputs),
+            wallet_call!(list_outputs)
+        ]
     );
     let recorded = case("remove_nothing_listed");
     assert_eq!(recorded["outcome"], json!({ "ok": true }));
@@ -724,7 +730,10 @@ async fn the_lookups_bounds_and_another_identitys_token_are_the_references_conta
     let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
     manager.remove_contact(&identity_key()).await.unwrap();
     assert_eq!(case("remove_listing_100")["outcome"], json!({ "ok": true }));
-    assert_eq!(wallet.calls().len(), calls("remove_listing_100"));
+    // The reference's calls, then over this cold cache one more listing for
+    // a token the 0.8 line wrote (#1096), which finds none.
+    assert_eq!(wallet.calls().len(), calls("remove_listing_100") + 1);
+    assert_eq!(wallet.calls().last(), Some(&wallet_call!(list_outputs)));
     assert_eq!(
         wallet.signs.lock().unwrap().len() as u64,
         case("remove_listing_100")["sign_action_count"]
