@@ -65,6 +65,13 @@ Migration: none: a test-only change.
 ### Notes: cross-SDK parity (#1027)
 
 No wire byte, verdict, error text or reference reading moves: the two tests time this crate's own readers and client.
+### Benchmarks: an entry for a quiet local host (an Apple M1, 8 cores) in `benches/baseline.json`
+
+- What was wrong. The two entries a local run could be compared with were CI's Linux one, which a local machine never draws, and the Apple M1 Max one, recorded row by row on a busy host whose quiet samples differ by more than the 5% tolerance in p99 on 5 to 12 percent of their rows, so a plain comparison there fails on noise alone. No entry gave a before and after a reader could trust.
+- What changed. The entry `macos-aarch64 / Apple M1 / 8 cores`, recorded whole by the tool's own `--record` at `1cff1a8a` with `rustc 1.100.1` and the seed corpus at the commit `bench.yml` pins, on a quiet local host (an Apple M1, 8 cores) after two full runs of the same commit: over 212 rows the three runs' median spread is 0.73% in p50 and 0.96% in p99, the widest 5.91% and 9.04% (the Shamir recovery rows), no row past 10%. A fourth run of the same commit against the entry fails the plain gate on 2 of 212 rows (`sha256` +15.81%, `Memory/Shamir/recover_3_of_5` +9.41%); the threshold is not widened. The other two entries' bytes are untouched. `benches/README.md` says what each of the three entries is for (the Linux one is the record a dispatch of `bench.yml` compares with; the Apple M1 one is the local measure; the M1 Max one is kept as recorded, no verdict, and is removed at the next change of the benchmark inventory instead of being recorded again), gives the numbers and the commands to compare and to record on that host.
+- Pinned by: `every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911` (`tools/bench-compare/tests/from_run.rs`), whose list of the file's keys names the three; with the two-key list it fails on the file with the entry, and with the entry and the three-key list its 11 tests pass.
+
+Migration: none: a benchmark record, a test of the tool and documents.
 
 ### Tests: a test of the benchmark tool reads every entry of `benches/baseline.json`, the M1 Max one included (#911)
 

@@ -191,6 +191,63 @@ run's URL in the landing report. If three Linux repeats demonstrate noise
 above 5%, report their numbers before proposing a wider threshold. The tool
 has no option to silently widen it.
 
+## The three entries and the quiet local host
+
+`benches/baseline.json` holds three entries, each read only by a run on its
+own platform, CPU model and core count:
+
+| entry | what it is for |
+|---|---|
+| `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws another answers exit 3); no pull request or push runs it |
+| `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
+| `macos-aarch64 / Apple M1 Max / 10 cores` | Kept as recorded, a reference and no verdict: a busy development host, recorded row by row (#993), whose three quiet samples differed by more than the 5% tolerance in p99 on 5 to 12 percent of their rows (#245). The next change of the benchmark inventory removes it instead of recording it again |
+
+The Apple M1 entry was recorded on 2026-11-30 at `1cff1a8a`, `rustc 1.100.1`
+(the stable `bench.yml` resolved that week), the lockfile resolved once and
+kept for every run, the seed corpus at the commit `bench.yml` pins
+(sha256 `bc0651d0...54b0`). Three full runs one after another, the one-minute
+load 1.77, 1.99 and 1.56 before each (the host idles at about 1.5 with nothing
+but its desktop running), the third the `--record`:
+
+| over 212 rows | p50 | p99 |
+|---|---:|---:|
+| median spread of the three runs (greatest over least) | 0.73% | 0.96% |
+| widest spread | 5.91% (`Shamir Secret Sharing/recover_private_key (3 of 5)`) | 9.04% (`Memory/Shamir/recover_3_of_5`) |
+| rows spread more than 5% | 2 | 8 |
+| rows spread more than 10% | 0 | 0 |
+
+A fourth run of the same commit, compared with the recorded entry by the
+plain gate (load 1.68 before it), answered `FAIL` on 2 of 212 rows:
+`sha256` +15.81% in p99 (its p50 moved by the same amount, 28.5 ns to
+33.1 ns, a shift of the whole distribution, where the three repeats agreed to
+0.03%) and `Memory/Shamir/recover_3_of_5` +9.41% (a row whose own three
+repeats spread 9.04%). A second comparison of the same commit, four benches
+and `merkle_path`, flagged two others (`Symmetric Encryption/encrypt/4096 bytes`
++7.56%, `Verification/P256PublicKey::verify` +5.17%). So on this host a
+flagged row is read as a change only when a second run flags it again; the
+threshold is not widened.
+
+To compare a commit on that host (no build output or measurement inside the
+checkout; the corpus is the seed file at `bench.yml`'s pinned commit; the
+lockfile is the one the entry was recorded with, so the graph is the same):
+
+```sh
+export RUSTUP_TOOLCHAIN=1.100.1
+export CARGO_TARGET_DIR=$HOME/bench-out/target
+export BSV_SCRIPT_CORPUS=$HOME/bench-out/corpus/seed.jsonl
+git checkout --detach <commit>
+cp $HOME/bench-out/Cargo.lock Cargo.lock
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --output $HOME/bench-out/runs/<fresh name>
+```
+
+Each run takes about seventeen minutes; start it only when the one-minute
+load reads under 2 and no other build runs. To record the entry again (the
+inventory changed, or the toolchain), the same lines with
+`cargo generate-lockfile` in place of the copy, three runs, the third with
+`--record --output <fresh name>`; then place that run's `run.json`, indented,
+as the entry's text, leaving the other entries' bytes as they are (the
+paragraph above on `--record` printing them again).
+
 ## What the tests hold of the entries
 
 `tools/bench-compare` has eleven tests. Eight (`src/tests.rs`) judge a fixture
@@ -200,11 +257,11 @@ of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
 baseline holding that entry alone. The third,
 `every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
-reads every entry (#911): the file's keys are the two it lists, each entry is
+reads every entry (#911): the file's keys are the three it lists, each entry is
 filed under its own platform, CPU model and core count, every entry holds the
 same benchmark rows, and each entry, given to the binary as a saved run
 against the committed file whole, answers `PASS (9 of 9 benches measured)`,
-exit 0. So a hand edit to either entry that deletes a row, puts a p99 under its
+exit 0. So a hand edit to any entry that deletes a row, puts a p99 under its
 p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
 on a scratch copy with a hand edit to the M1 Max entry, and the other two
