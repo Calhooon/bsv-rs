@@ -34,7 +34,7 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 |---|---|
 | `clients/auth_fetch.rs` | Public constructors/options/fetch (`AuthFetchOptions` `#[non_exhaustive]` since #843d8a: `Default` and six `with_` setters), origin peers, retry counter, correlation and response deadline |
 | `clients/state.rs` | Shared session manager, certificate queue, 500 ms timer, requests and bounded drainable buffer |
-| `clients/request.rs` | Exact method/path/search/header/body payload and reference header collation |
+| `clients/request.rs` | Exact method/path/search/header/body payload and reference header collation; the content type signed and sent as `authenticatedContentType` at `ts-stack@57c5f130` has it (a `multipart/form-data` value whole, boundary and parameters bound; any other its media type), `request_multipart_1081_tests.rs` against the head's recorded payloads (#1081) |
 | `clients/response.rs` | Owned response and strict bounded answer parser; a mismatched ID is ignored |
 | `clients/transport.rs` | Reference Content-Type/UTF-8 checks and configured general-payload bounds at the Peer boundary |
 | `clients/labels.rs` | Reference base64 label conversion and ECMAScript whitespace; AuthFetchOptions::payment_labels |
