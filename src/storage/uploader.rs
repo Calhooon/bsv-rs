@@ -108,11 +108,11 @@ impl StorageUploader {
     ) -> Result<UploadFileResult> {
         let retention = retention_minutes.unwrap_or(self.default_retention_minutes);
 
-        // Step 1: Get upload info from server
-        let upload_info = self.get_upload_info(file.size(), retention).await?;
+        // Step 1: Get upload info from server, its required headers judged
+        let (upload_url, required_headers) = self.get_upload_info(file.size(), retention).await?;
 
         // Step 2: Upload file to presigned URL
-        self.upload_file(&upload_info, file).await
+        self.upload_file(&upload_url, &required_headers, file).await
     }
 
     /// Upload a file to storage (without http feature).
@@ -343,7 +343,7 @@ impl StorageUploader {
         &self,
         file_size: usize,
         retention_minutes: u32,
-    ) -> Result<UploadInfo> {
+    ) -> Result<(String, Vec<(String, String)>)> {
         let url = format!("{}/upload", self.base_url);
 
         let body = serde_json::json!({
@@ -371,30 +371,50 @@ impl StorageUploader {
             .await
             .map_err(|e| Error::OverlayError(format!("Failed to parse upload info: {}", e)))?;
 
+        // A header set past the reference's bound on the answer is refused
+        // ahead of the answer's other checks, as the reference reads at most
+        // that much of the answer before any of them (`upload_headers`).
+        if matches!(
+            info.required_headers,
+            super::upload_headers::RequiredHeaders::Oversized
+        ) {
+            super::upload_headers::validate(&info.required_headers, file_size)?;
+        }
+
         if info.status == STATUS_ERROR {
             return Err(Error::OverlayError(
                 "Upload route returned an error".to_string(),
             ));
         }
 
-        Ok(info)
+        // The route's required headers, validated as the reference's
+        // uploader validates them before any is sent (`upload_headers`).
+        let headers = super::upload_headers::validate(&info.required_headers, file_size)?;
+        Ok((info.upload_url, headers))
     }
 
     #[cfg(feature = "http")]
     async fn upload_file(
         &self,
-        upload_info: &UploadInfo,
+        upload_url: &str,
+        required_headers: &[(String, String)],
         file: &UploadableFile,
     ) -> Result<UploadFileResult> {
-        let mut request = self
-            .client
-            .put(&upload_info.upload_url)
-            .header("content-type", &file.mime_type)
-            .body(file.data.clone());
+        let mut request = self.client.put(upload_url).body(file.data.clone());
+
+        // A provider's required content-type wins: the file's own is sent only
+        // when no required header names one (the names are lowercased and
+        // one per name), so the file's type never joins a provider's.
+        if !required_headers
+            .iter()
+            .any(|(name, _)| name == "content-type")
+        {
+            request = request.header("content-type", &file.mime_type);
+        }
 
         // Add required headers
-        for (key, value) in &upload_info.required_headers {
-            request = request.header(key, value);
+        for (name, value) in required_headers {
+            request = request.header(name, value);
         }
 
         let response = request

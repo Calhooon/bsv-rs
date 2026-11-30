@@ -78,6 +78,8 @@
 mod advertisement;
 pub mod downloader;
 pub mod types;
+#[cfg(feature = "http")]
+mod upload_headers;
 pub mod uploader;
 pub mod utils;
 

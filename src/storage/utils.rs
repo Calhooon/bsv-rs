@@ -25,6 +25,16 @@ pub const UHRP_PREFIX: &str = "uhrp://";
 /// Web+UHRP URL prefix (alternative format).
 pub const WEB_UHRP_PREFIX: &str = "web+uhrp://";
 
+/// The `uhrp:` scheme, removed with or without the slashes after it.
+const UHRP_SCHEME: &str = "uhrp:";
+
+/// The `web+uhrp:` scheme, removed with or without the slashes after it.
+const WEB_UHRP_SCHEME: &str = "web+uhrp:";
+
+/// Decoded length of a UHRP URL: the 2-byte prefix, the 32-byte hash and the
+/// 4-byte checksum.
+const URL_PAYLOAD_LENGTH: usize = 38;
+
 /// Base58Check version prefix for UHRP URLs (0xce, 0x00).
 const UHRP_VERSION_PREFIX: [u8; 2] = [0xce, 0x00];
 
@@ -33,7 +43,11 @@ const MIN_HASH_LENGTH: usize = 32;
 
 /// Normalize a UHRP URL by removing any prefix.
 ///
-/// Handles both `uhrp://` and `web+uhrp://` prefixes.
+/// Removes a leading `web+uhrp:` or `uhrp:` scheme (in any ASCII case) and
+/// then one leading `//`, so `uhrp://<base58>`, `uhrp:<base58>`, `web+uhrp://<base58>`,
+/// `web+uhrp:<base58>` and `//<base58>` all normalize to `<base58>`, as the Go
+/// SDK's `NormalizeURL` does. Input without these prefixes is returned
+/// unchanged, and the result is not validated.
 ///
 /// # Arguments
 ///
@@ -50,23 +64,23 @@ const MIN_HASH_LENGTH: usize = 32;
 ///
 /// let normalized = normalize_url("uhrp://5P3xLaNMFwAQGpDxgwvkGDHCw8o8rvbFQ9c2W1wMxwNHX1hm");
 /// assert!(!normalized.starts_with("uhrp://"));
+/// assert_eq!(normalize_url("//abc"), "abc");
+/// assert_eq!(normalize_url("web+uhrp:abc"), "abc");
 /// ```
 pub fn normalize_url(url: &str) -> String {
-    let lower = url.to_lowercase();
-    if lower.starts_with(WEB_UHRP_PREFIX) {
-        url[WEB_UHRP_PREFIX.len()..].to_string()
-    } else if lower.starts_with(UHRP_PREFIX) {
-        url[UHRP_PREFIX.len()..].to_string()
-    } else if lower.starts_with("uhrp:") {
-        // Handle "uhrp:" without double slashes
-        let rest = &url[5..];
-        if let Some(stripped) = rest.strip_prefix("//") {
-            stripped.to_string()
-        } else {
-            rest.to_string()
-        }
+    let rest = strip_scheme(url, WEB_UHRP_SCHEME)
+        .or_else(|| strip_scheme(url, UHRP_SCHEME))
+        .unwrap_or(url);
+    rest.strip_prefix("//").unwrap_or(rest).to_string()
+}
+
+/// `url` after `scheme`, when it begins with `scheme` in any ASCII case.
+fn strip_scheme<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
+    let head = url.get(..scheme.len())?;
+    if head.eq_ignore_ascii_case(scheme) {
+        Some(&url[scheme.len()..])
     } else {
-        url.to_string()
+        None
     }
 }
 
@@ -159,7 +173,7 @@ pub fn get_url_for_file(data: &[u8]) -> Result<String> {
 ///
 /// Returns an error if:
 /// - The URL is not valid Base58
-/// - The decoded data is too short
+/// - The decoded data is not exactly 38 bytes
 /// - The version prefix is incorrect
 /// - The checksum is invalid
 ///
@@ -178,10 +192,10 @@ pub fn get_hash_from_url(url: &str) -> Result<[u8; 32]> {
     // Decode Base58
     let decoded = from_base58(&normalized)?;
 
-    // Minimum length: 2 (prefix) + 32 (hash) + 4 (checksum) = 38 bytes
-    if decoded.len() < 38 {
+    // Exact length: 2 (prefix) + 32 (hash) + 4 (checksum) = 38 bytes
+    if decoded.len() != URL_PAYLOAD_LENGTH {
         return Err(Error::InvalidDataLength {
-            expected: 38,
+            expected: URL_PAYLOAD_LENGTH,
             actual: decoded.len(),
         });
     }

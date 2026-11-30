@@ -956,6 +956,28 @@ fn parser_corpora(base: &Path) {
     base58.add("base64", b"SGVsbG8h");
     base58.report("fuzz_base58");
 
+    let mut uhrp = Corpus::new(base, "fuzz_uhrp_url");
+    let url = bsv_rs::storage::get_url_for_file(b"hello world").unwrap();
+    let b58 = bsv_rs::storage::normalize_url(&url);
+    uhrp.add("uhrp", url.as_bytes());
+    uhrp.add("uhrp-upper", format!("UHRP://{b58}").as_bytes());
+    uhrp.add("uhrp-no-slashes", format!("uhrp:{b58}").as_bytes());
+    uhrp.add("web-uhrp", format!("web+uhrp://{b58}").as_bytes());
+    uhrp.add("web-uhrp-no-slashes", format!("web+uhrp:{b58}").as_bytes());
+    uhrp.add("slashes", format!("//{b58}").as_bytes());
+    uhrp.add("bare", b58.as_bytes());
+    let mut payload = bsv_rs::primitives::from_base58(&b58).unwrap();
+    payload.push(0);
+    uhrp.add(
+        "over-long",
+        format!("uhrp://{}", bsv_rs::primitives::to_base58(&payload)).as_bytes(),
+    );
+    let mut bad = b58.into_bytes();
+    let last = bad.len() - 1;
+    bad[last] = if bad[last] == b'2' { b'3' } else { b'2' };
+    uhrp.add("bad-checksum", &bad);
+    uhrp.report("fuzz_uhrp_url");
+
     let mut chain = Corpus::new(base, "fuzz_chain_primitives");
     // The genesis header, by its fields.
     let genesis = "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c";
