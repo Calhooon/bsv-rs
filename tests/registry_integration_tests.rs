@@ -33,14 +33,57 @@ fn test_definition_type_try_from_str() {
         Some(DefinitionType::Basket)
     );
     assert_eq!(
-        DefinitionType::try_from_str("PROTOCOL"),
+        DefinitionType::try_from_str("protocol"),
         Some(DefinitionType::Protocol)
     );
     assert_eq!(
-        DefinitionType::try_from_str("Certificate"),
+        DefinitionType::try_from_str("certificate"),
         Some(DefinitionType::Certificate)
     );
     assert_eq!(DefinitionType::try_from_str("invalid"), None);
+}
+
+/// #819: `DefinitionType::try_from_str` and `from_str` read their three texts
+/// case for case, as serde reads the type and the reference compares a
+/// definition type (`definitionType === 'basket'`, `'protocol'`,
+/// `'certificate'`, `RegistryClient.ts:168,175,189` at `ts-stack@edf6e03`);
+/// any other case is refused, in the words `from_str` used before.
+#[test]
+fn a_definition_type_parses_case_for_case_819() {
+    for text in [
+        "Basket",
+        "BASKET",
+        "PROTOCOL",
+        "Protocol",
+        "Certificate",
+        "CERTIFICATE",
+        "cErTiFiCaTe",
+    ] {
+        assert_eq!(DefinitionType::try_from_str(text), None, "{text}");
+        let refused = text.parse::<DefinitionType>().unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            bsv_rs::Error::InvalidDefinitionData(format!("Unknown definition type: {text}"))
+                .to_string(),
+            "{text}"
+        );
+        let json = format!("\"{text}\"");
+        assert!(
+            serde_json::from_str::<DefinitionType>(&json).is_err(),
+            "serde reads {text}"
+        );
+    }
+    for (text, kind) in [
+        ("basket", DefinitionType::Basket),
+        ("protocol", DefinitionType::Protocol),
+        ("certificate", DefinitionType::Certificate),
+    ] {
+        assert_eq!(DefinitionType::try_from_str(text), Some(kind));
+        assert_eq!(text.parse::<DefinitionType>().unwrap(), kind);
+        let json = format!("\"{text}\"");
+        assert_eq!(serde_json::from_str::<DefinitionType>(&json).unwrap(), kind);
+        assert_eq!(kind.as_str(), text);
+    }
 }
 
 #[test]
@@ -50,7 +93,7 @@ fn test_definition_type_from_str() {
         DefinitionType::Basket
     );
     assert_eq!(
-        "PROTOCOL".parse::<DefinitionType>().unwrap(),
+        "protocol".parse::<DefinitionType>().unwrap(),
         DefinitionType::Protocol
     );
     assert!("invalid".parse::<DefinitionType>().is_err());

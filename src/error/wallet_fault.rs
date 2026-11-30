@@ -84,10 +84,14 @@ crate::util::non_exhaustive::non_exhaustive_enum! {
 /// `{ aborted: false }` (`ts-stack@edf6e03`,
 /// `packages/wallet/wallet-toolbox/src/storage/StorageProvider.ts:878,889,927-932`),
 /// an answer this crate's processor frames as code 8 (#206). An
-/// [`super::Error::AbortAccepted`] record is framed by its `class` instead,
-/// as the [`super::Error::WalletRefusal`] of that class and message, whatever
-/// its kind: `OnChain` under `InvalidOperation` travels as code 1. The kind
-/// moves no wire byte and no display text.
+/// [`super::Error::AbortAccepted`] record of kind `OnChain` answered to
+/// abortAction is that fact: the processor frames it as the reference frames
+/// `aborted: false`, code 8 in the reference's words
+/// (`WalletWireProcessor.ts:812-820` at `ts-stack@57c5f1305`), whatever its
+/// class, and a wire client reads it as `aborted: false` (#819). A record of
+/// every other kind is framed by its `class`, as the
+/// [`super::Error::WalletRefusal`] of that class and message. No field of the
+/// record travels, and the kind moves no display text.
 ///
 /// A host may hash a kind and match it (#819).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -129,7 +133,9 @@ pub enum AbortKind {
 /// not negate the guard's refusal. Their text is boxed, and
 /// [`super::Error::AbortAccepted`] boxes the whole record to keep the unified
 /// error compact. On the wire it follows the same class code and message
-/// rules as [`super::Error::WalletRefusal`]; the typed record stays in Rust.
+/// rules as [`super::Error::WalletRefusal`], save a record of kind
+/// [`AbortKind::OnChain`] answered to abortAction, which is the reference's
+/// `aborted: false` frame, code 8 (#819); the typed record stays in Rust.
 /// This crate emits no acceptance records; the toolbox can supply one.
 ///
 /// A host builds one through [`AbortAcceptance::new`] and sets the optional

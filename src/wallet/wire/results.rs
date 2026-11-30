@@ -70,6 +70,25 @@ pub(super) fn write_wait_for_authentication_result(
     )
 }
 
+/// A wallet's refusal of an abort because the action is on chain
+/// (`Error::AbortAccepted` of kind `AbortKind::OnChain`) read as the
+/// reference's answer to that fact, `aborted: false` (its storage answers it
+/// so, `StorageProvider.ts:1090,1149` at `ts-stack@57c5f1305`), so
+/// [`write_abort_action_result`] frames it code 8
+/// (`WalletWireProcessor.ts:812-820`), whatever the record's class; every
+/// other answer, another kind of the same record included, is the wallet's
+/// as it came (#819).
+pub(super) async fn on_chain_is_not_aborted(
+    answer: impl std::future::Future<Output = Result<AbortActionResult, Error>>,
+) -> Result<AbortActionResult, Error> {
+    match answer.await {
+        Err(Error::AbortAccepted(record)) if record.kind == crate::AbortKind::OnChain => {
+            Ok(AbortActionResult { aborted: false })
+        }
+        answer => answer,
+    }
+}
+
 /// `walletErrors.abortRefused` (`WalletError.ts:79` at `ts-stack@edf6e03`).
 const ABORT_REFUSED: u8 = 8;
 
