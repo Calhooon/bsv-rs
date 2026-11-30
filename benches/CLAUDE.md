@@ -190,7 +190,10 @@ the job reports as a warning to record one, not a failure.
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is
 recorded whole, in one run, by the captain) and what the tests hold of the
-entries (no number of either, and nothing of the M1 Max entry).
+entries (each entry read as a saved run, no number of any), and the three
+entries: CI's Linux one is the record a dispatch of `bench.yml` compares
+with, the Apple M1 one is the quiet local measure, the M1 Max one a
+reference kept as recorded.
 The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output

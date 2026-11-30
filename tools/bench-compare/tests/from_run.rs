@@ -98,8 +98,9 @@ fn a_matching_entry_passes_and_a_skipped_bench_is_named_not_passed() {
 
 /// The entries the committed baseline holds, by key. A record on a machine
 /// with no entry adds one here in the same pull request.
-const RECORDED_KEYS: [&str; 2] = [
+const RECORDED_KEYS: [&str; 3] = [
     "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores",
+    "macos-aarch64 / Apple M1 / 8 cores",
     "macos-aarch64 / Apple M1 Max / 10 cores",
 ];
 
