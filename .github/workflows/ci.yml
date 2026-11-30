@@ -755,14 +755,14 @@ jobs:
           python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
 
       # vectors: the ts-stack corpus at the commit the pinned totals were audited against
-      # (5,116 evaluation vectors); the conformance files skip when it is absent
+      # (5,122 evaluation vectors, re-pinned by #1080); the conformance files skip when it is absent
       # (Calhooon/bsv-rs#31), so the vectors gate asserts its presence before the tests run
       - name: Check out the ts-stack conformance corpus
         if: steps.plan.outputs.docs_only != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: bsv-blockchain/ts-stack
-          ref: edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
           path: ts-stack
           sparse-checkout: conformance
           persist-credentials: false

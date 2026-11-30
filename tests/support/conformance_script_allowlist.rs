@@ -27,7 +27,8 @@ pub(super) fn classify_chronicle_hash_type(
 
 /// Pinned per-class unsupported counts for sdk.scripts.evaluation.
 /// Audited empirically against corpus stats (5,116 vectors, META.json
-/// last_updated 2026-05-19) — see classify_node_mismatch for what each class
+/// last_updated 2026-05-19; re-read at 5,122, `ts-stack@57c5f130`, by #1080,
+/// no class moved); see classify_node_mismatch for what each class
 /// means. THESE ARE NOT FAILURES — they are enumerated capability gaps of
 /// the default mode (strict at version <= 1, post-genesis) and its
 /// flag-independent default restrictions. Any drift (corpus update, SDK behavior change) fails
