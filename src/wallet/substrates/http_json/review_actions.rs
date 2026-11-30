@@ -19,12 +19,11 @@
 //! body arrives.
 
 use super::byte_fields::byte_array;
-use crate::primitives::{from_hex, to_hex};
 use crate::transaction::Beef;
 use crate::wallet::{
     CreateActionArgs, InternalizeActionArgs, Outpoint, ReviewActionResult,
     ReviewActionResultStatus, ReviewActionsRefusal, SendWithResult, SendWithResultStatus,
-    SignActionArgs, TxId,
+    SignActionArgs, Txid,
 };
 use crate::Error;
 use serde_json::{Map, Value};
@@ -45,7 +44,7 @@ pub(super) struct ReviewRequest<'a> {
 
 enum Binding<'a> {
     /// createAction, signAction: the reference client's rule, the submitted txids.
-    Action { send_with: Vec<TxId> },
+    Action { send_with: Vec<Txid> },
     /// internalizeAction (#1058): the request's `tx`, parsed only when a
     /// code-5 body arrives.
     Internalize { tx: &'a [u8] },
@@ -155,8 +154,8 @@ fn read_members(
     }
     super::result_values::review(data, call, binding)?;
     let action = action_result(data, request)?;
-    let mut allowed: HashSet<String> = send_with.iter().map(|t| to_hex(t)).collect();
-    allowed.extend(action.txid.map(|t| to_hex(&t)));
+    let mut allowed: HashSet<String> = send_with.iter().map(Txid::to_string).collect();
+    allowed.extend(action.txid.map(|t| t.to_string()));
     let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
     Ok(ReviewActionsRefusal::with_members(
         results,
@@ -201,7 +200,7 @@ fn internalize_members(
     {
         return Err(refused("Invalid wallet error sendWithResults"));
     }
-    let allowed = HashSet::from([to_hex(&subject)]);
+    let allowed = HashSet::from([subject.to_string()]);
     let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
     Ok(ReviewActionsRefusal::with_members(
         results,
@@ -221,14 +220,14 @@ fn safe_integer(value: Option<&Value>) -> bool {
 }
 
 struct ActionMembers {
-    txid: Option<TxId>,
+    txid: Option<Txid>,
     tx: Option<Vec<u8>>,
     no_send_change: Option<Vec<Outpoint>>,
     send_with_results: Vec<SendWithResult>,
 }
 
 /// `string(value, call, field)` then `hex(.., 32)` (`WalletResultValidation.ts:908-925`).
-fn hex32(value: &Value, call: &str, field: &str) -> Result<TxId, Error> {
+fn hex32(value: &Value, call: &str, field: &str) -> Result<Txid, Error> {
     let text = value
         .as_str()
         .ok_or_else(|| invalid(call, field, "a string"))?;
@@ -241,8 +240,8 @@ fn hex32(value: &Value, call: &str, field: &str) -> Result<TxId, Error> {
     txid_of(text).ok_or_else(|| invalid(call, field, "32 hexadecimal bytes"))
 }
 
-fn txid_of(text: &str) -> Option<TxId> {
-    from_hex(text).ok()?.try_into().ok()
+fn txid_of(text: &str) -> Option<Txid> {
+    Txid::from_hex(text).ok()
 }
 
 /// `optionalArray` (`WalletResultValidation.ts:971-976`).

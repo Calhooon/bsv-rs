@@ -340,9 +340,9 @@ async fn the_rewrite_unlocks_the_08_token_it_spends_1096() {
         .await
         .unwrap();
     let beef = after.beef.unwrap();
-    let txid = bsv_rs::primitives::to_hex(&after.outputs[0].outpoint.txid);
+    let txid = after.outputs[0].outpoint.txid.to_string();
     let tx = bsv_rs::transaction::Transaction::from_beef(&beef, Some(&txid)).unwrap();
-    let old_txid = bsv_rs::primitives::to_hex(&old_out.outpoint.txid);
+    let old_txid = old_out.outpoint.txid.to_string();
     let index = tx
         .inputs()
         .iter()

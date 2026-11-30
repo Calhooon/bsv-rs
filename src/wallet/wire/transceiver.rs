@@ -551,7 +551,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.known_txids {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);
@@ -574,7 +574,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.send_with {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);
@@ -671,7 +671,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.send_with {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);

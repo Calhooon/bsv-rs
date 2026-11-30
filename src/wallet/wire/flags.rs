@@ -5,11 +5,12 @@
 //! recorded frames by `tests/wallet_wire_flags_1002.rs`.
 
 use super::{refused, WireReader};
+use crate::transaction::Txid;
 use crate::wallet::types::{ActionStatus, QueryMode};
 use crate::Error;
 
 /// An action result's optional txid and optional tx.
-pub(super) type FlaggedTx = (Option<[u8; 32]>, Option<Vec<u8>>);
+pub(super) type FlaggedTx = (Option<Txid>, Option<Vec<u8>>);
 
 impl WireReader<'_> {
     /// An optional boolean of a request: -1 absent, 0, 1, another byte
@@ -63,9 +64,7 @@ impl WireReader<'_> {
     /// signAction; `#readBooleanFlag`, `:1971-1977`).
     pub(super) fn read_flagged_txid_and_tx(&mut self, call: &str) -> Result<FlaggedTx, Error> {
         let txid = if self.read_boolean_flag(&format!("{call} txid present"))? {
-            let mut txid = [0u8; 32];
-            txid.copy_from_slice(self.read_bytes(32)?);
-            Some(txid)
+            Some(self.read_txid()?)
         } else {
             None
         };

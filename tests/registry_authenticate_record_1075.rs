@@ -17,7 +17,7 @@ mod identity_reveal_wallet;
 #[path = "support/registry_token_fields_543.rs"]
 mod token_fields;
 
-use bsv_rs::primitives::{from_hex, to_hex};
+use bsv_rs::primitives::from_hex;
 use bsv_rs::registry::{
     DefinitionData, RegistryClient, RegistryClientConfig, RegistryRecord, TokenData,
 };
@@ -348,7 +348,10 @@ async fn a_record_in_upper_case_hex_is_accepted_and_sent_in_lower_case_1075() {
         let creates = wallet.creates.lock().unwrap().clone();
         assert_eq!(creates.len(), 1, "{name}");
         assert_eq!(
-            to_hex(&creates[0].inputs.as_ref().unwrap()[0].outpoint.txid),
+            creates[0].inputs.as_ref().unwrap()[0]
+                .outpoint
+                .txid
+                .to_string(),
             case["txid"].as_str().unwrap().to_ascii_lowercase(),
             "{name}"
         );
