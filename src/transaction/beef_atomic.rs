@@ -27,8 +27,9 @@ impl Beef {
     ///
     /// The BEEF written is the subject's BRC-95 closure, not every entry this
     /// one holds (0.8.1): from the subject, the inputs of each raw entry are
-    /// followed, stopping at an entry carrying a BUMP index (matching or not,
-    /// #798) and at a txid-only entry; every other entry is dropped. The BUMPs
+    /// followed, stopping at an entry whose proof vouches
+    /// ([`BeefTx::proof_vouches`]) and at a
+    /// txid-only entry; every other entry is dropped. The BUMPs
     /// kept are those that prove a kept entry, renumbered; an index naming no
     /// BUMP holding its entry's txid is dropped unless another kept entry's
     /// proof is the BUMP it names (the reference's `#copySelectedTransactions`). The order is
@@ -152,10 +153,12 @@ impl Beef {
                 continue;
             }
             let tx = &self.txs[i];
-            // Any index stops the walk, matching or not: the reference's
-            // `bumpIndex` setter empties `inputTxids` (`BeefTx.ts:90-92`,
-            // `:219-221`), so `:427-431` has nothing to descend (#798).
-            if tx.is_txid_only() || tx.bump_index_as_written().is_some() {
+            // A proof that vouches stops the walk (`proof_vouches`), whether
+            // or not the index matches (#798). An entry the ambiguous-length
+            // rule sets aside (CVE-2017-12842) is judged as an unproven
+            // transaction, so the walk descends its inputs and its source is
+            // written into the closure along it.
+            if tx.is_txid_only() || tx.proof_vouches() {
                 continue;
             }
             stack.extend(in_memory::spent_txids(tx).iter().filter_map(|t| at.get(t)));
