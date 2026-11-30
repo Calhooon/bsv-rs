@@ -64,14 +64,45 @@ target its manifest does not declare, and the head's rows of it are `NEW`.
 A bench the head skips (`--skip`) is named `SKIPPED` after the verdict.
 `--ab BASE HEAD` judges one attempt: no median over +5% exits 0; any row over
 exits 4, measure again. Given twice (`--ab B1 H1 --ab B2 H2`), a row fails
-(exit 1) only when it is over +5% in both attempts; a row over in one alone
-is printed `NOISE` and passes. The base and the head of every attempt must be
+(exit 1) only when its median is over +5% and over 50 ns in both attempts; a
+row over +5% in one alone is printed `NOISE` and passes. A row over +5% in
+both attempts and not over 50 ns in both is printed
+`UNRESOLVED <row>: +a% (+x ns) then +b% (+y ns); ...` and, with no
+regression, the tool exits 5: not a pass and not a regression. Each attempt's
+table marks such a row `OVER <50 ns`. The base and the head of every attempt must be
 one machine, with one settings block and one corpus, or exit 2. CI builds
 the base without `-Dwarnings`: the base is measured, not gated, so a lint a
 newer stable adds since the base's commit does not stop the A/B. CI measures
 attempt 1 the base before the head and attempt 2 the head before the base, and
 runs attempt 2 only when
 attempt 1 exits 4.
+
+The 50 ns floor (#1107's reopening) is the hosted runner's resolution, measured
+on the check's run 46375297132 (`c827d3ac` against `v0.9.0-beta.12`, an
+Intel Xeon 6975P-C, 4 cores, nothing changed on the rows below). The same
+build measured twice moved a row under a microsecond by a median 0.8% and up
+to 29.9%; two builds of one source moved
+`wire_codec/proveCertificate/request_decode` (550 ns) by +29.2 ns, then
++35.4 ns, while each build repeated itself to 1%: a shift of the build's
+layout, which a second attempt repeats and a row's own spread does not show.
+At +5% alone the run put 8 rows over in attempt 1 and 13 in attempt 2, 1 in
+both, and the size bands' rows counted as independent expect 0.69 such rows a
+run, so about one run in two went red on a change of nothing. The largest
+change of an unchanged row under a microsecond was 42.3 ns in one attempt and
+29.2 ns in both; at 50 ns no row of the run is over in both, and the expected
+count by the same reckoning is 0. So the gate fails any row of a microsecond or
+more at +5% and a smaller row once it slows by 50 ns (a 100 ns row at +50%, a
+550 ns row at +9.1%), and names, never passes, a smaller row between the two.
+To read an `UNRESOLVED` row: its four numbers are the two attempts' changes;
+measure the two commits on the quiet host (the entry below) and compare that
+row's medians there, where a build's repeats agree to under 1% on most rows.
+In CI the job's warning gives the count, the run's summary lists the rows,
+and the `A/B every row resolved` job is skipped (never green); it runs, green,
+only where the gate succeeded and no row is unresolved. The run concludes
+success either way, so `weekly.yml` and `nightly.yml` read that job of a
+successful run and warn when it is skipped or failed. A row under 50 ns
+(about thirty of the 212) fails only once it more than doubles; under 1 us
+the floor, not 5%, decides.
 
 ## The record comparison
 
@@ -304,17 +335,24 @@ paragraph above on `--record` printing them again).
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has twenty-four tests. Sixteen (`src/tests.rs`) judge a
-fixture built in the test and never open `benches/baseline.json`; seven of
+`tools/bench-compare` has twenty-eight tests. Nineteen (`src/tests.rs`) judge a
+fixture built in the test and never open `benches/baseline.json`; three of
+them hold the 50 ns floor (#1107's reopening): the red run's two tables
+(`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
+`tests/fixtures/ab_tables_from_log.py`) answer unresolved, slowdowns planted
+on those tables (a 550 ns row at +20%, a 78 ns row at +80%, rows of 1.6 us,
+37 us and over 1 ms at +6%) fail, and the floor's boundary holds on both
+sides; seven of
 them hold the A/B (#1107): both sides slowed by one factor pass, the head alone
 slowed asks for a second attempt and fails in two, a row over in one attempt
 alone is noise, the threshold is inclusive at +5% on the median, a move of the
 p99 alone passes, two machines or corpora are refused, and a row on one side
 alone is not compared; an eighth holds that a base tree lacking a bench's file
-is measured without it. Five (`tests/ab.rs`) run the binary: four its `--ab`
+is measured without it. Six (`tests/ab.rs`) run the binary: four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
-other and their misuse with exit 2. Three
+other and their misuse with exit 2; a sixth gives it the red run's two tables
+and reads exit 5 with the unresolved row's line. Three
 (`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
 of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a

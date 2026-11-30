@@ -77,7 +77,58 @@ fn both_sides_slowed_by_one_factor_pass_and_the_head_alone_slowed_fails_1107() {
     );
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL (A/B, two attempts)"), "{text}");
-    assert!(text.contains("REGRESSION sha256:"), "{text}");
+    // A 2.2 us row slowed by +20% (443 ns) fails; the 70 ns `sha256` slowed by +20% (14 ns) is
+    // under the floor of absolute change and is named unresolved beside the regressions.
+    assert!(text.contains("REGRESSION Hashing/sha512 (1KB):"), "{text}");
+    assert!(
+        text.contains("UNRESOLVED sha256: +20.00% (+14.0 ns) then +20.00% (+14.0 ns)"),
+        "{text}"
+    );
+}
+
+/// The red run of 2026-11-30 (run 46375297132): its two tables, from the job's log by
+/// `tests/fixtures/ab_tables_from_log.py`, written as saved runs on the recorded entry's
+/// shape, answer exit 5 with the one row over in both named and its numbers, never `FAIL`
+/// (exit 1, the run's answer before the floor) and never `PASS`.
+#[test]
+fn the_red_run_answers_unresolved_with_its_row_named_1107() {
+    let tables: Value = serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/run_46375297132_ab.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let side = |table: &Value| {
+        let mut run = recorded();
+        let rows = run["benchmarks"].as_object_mut().unwrap();
+        assert_eq!(rows.len(), table.as_object().unwrap().len());
+        for (id, m) in rows {
+            let p50 = table[id.as_str()].as_f64().unwrap();
+            m["p50_ns"] = json!(p50);
+            m["p99_ns"] = json!(p50);
+        }
+        run
+    };
+    let attempts: Vec<(Value, Value)> = tables["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (side(&a["base"]), side(&a["head"])))
+        .collect();
+    let (code, text) = ab("red-run", &attempts);
+    assert_eq!(code, Some(5), "{text}");
+    assert!(
+        text.contains(
+            "UNRESOLVED wire_codec/proveCertificate/request_decode: +5.32% (+29.2 ns) then +6.50% (+35.4 ns)"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("UNRESOLVED (A/B, two attempts): median threshold is +5% and +50 ns; 0 rows over in both; 1 rows unresolved"),
+        "{text}"
+    );
+    assert!(!text.contains("FAIL ("), "{text}");
 }
 
 #[test]

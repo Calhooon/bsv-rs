@@ -453,7 +453,13 @@ jobs:
           echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
           echo "beta's bench.yml run $run: ${conclusion:-in progress}"
           case "$conclusion" in
-            success) ;;
+            success)
+              # A run whose A/B left rows unresolved concludes success with its
+              # `A/B every row resolved` job skipped (#1107): never read as a pass.
+              resolved="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.name == "A/B every row resolved") | .conclusion][0] // ""')"
+              if [ -n "$resolved" ] && [ "$resolved" != "success" ]; then
+                echo "::warning::beta's bench.yml run $run left A/B rows unresolved (A/B every row resolved: $resolved); read its summary"
+              fi ;;
             "")
               echo "::error::beta's bench.yml run $run was still in progress at 55 minutes"
               exit 1 ;;

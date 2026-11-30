@@ -227,7 +227,9 @@ fn an_ab_whose_base_and_head_are_slowed_by_one_factor_passes_1107() {
 
 #[test]
 fn an_ab_whose_head_alone_is_slowed_fails_in_two_attempts_1107() {
-    let base = fixture();
+    // Rows of 9 us, where +5% passes the floor of absolute change (the floor's own tests are
+    // below).
+    let base = scaled(&fixture(), 100.0);
     let head = scaled(&base, 1.2);
     assert_eq!(
         ab_gate(&[(base.clone(), head.clone())]).unwrap(),
@@ -348,4 +350,163 @@ fn a_base_tree_lacking_a_bench_is_measured_without_it_1107() {
     fs::create_dir_all(&benches).unwrap();
     assert!(bench_targets(&tree, &[], false).is_err());
     fs::remove_dir_all(&tree).unwrap();
+}
+
+/// The two A/B tables of run 46375297132 (2026-11-30, `c827d3ac` against `v0.9.0-beta.12`, a
+/// hosted Intel Xeon 6975P-C, 4 cores), as `tests/fixtures/ab_tables_from_log.py` read them
+/// from the job's log: each attempt's (base, head) medians of 212 rows, as saved runs.
+fn red_run() -> Vec<(Run, Run)> {
+    let tables: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/run_46375297132_ab.json")).unwrap();
+    let side = |table: &Value| {
+        let mut run = fixture();
+        run.benchmarks = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, p50)| {
+                let p50 = p50.as_f64().unwrap();
+                (
+                    id.clone(),
+                    Measurement {
+                        p50_ns: p50,
+                        p99_ns: p50,
+                        samples: 100,
+                    },
+                )
+            })
+            .collect();
+        run
+    };
+    tables["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (side(&a["base"]), side(&a["head"])))
+        .collect()
+}
+
+/// `attempts` with the head's median of `id` set to its base's times `factor` in each attempt.
+fn planted(attempts: &[(Run, Run)], id: &str, factor: f64) -> Vec<(Run, Run)> {
+    attempts
+        .iter()
+        .map(|(base, head)| {
+            let mut head = head.clone();
+            let m = head.benchmarks.get_mut(id).unwrap();
+            m.p50_ns = base.benchmarks[id].p50_ns * factor;
+            m.p99_ns = m.p50_ns;
+            (base.clone(), head)
+        })
+        .collect()
+}
+
+/// The red run without a regression: its one row over +5% in both attempts
+/// (`wire_codec/proveCertificate/request_decode`, 550 ns, +29.2 then +35.4 ns) is under the
+/// floor in both, so the answer is unresolved, exit 5, never FAIL and never PASS. RED before
+/// the floor: the run answered `Regression`.
+#[test]
+fn the_red_run_without_a_regression_answers_unresolved_not_fail_1107() {
+    let attempts = red_run();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0].1.benchmarks.len(), 212);
+    let outcome = ab_gate(&attempts).unwrap();
+    assert_eq!(outcome, Outcome::Unresolved);
+    assert_eq!(outcome.code(), 5);
+    let over_one = ab_compare(1, &attempts[0].0, &attempts[0].1).unwrap();
+    let over_two = ab_compare(2, &attempts[1].0, &attempts[1].1).unwrap();
+    assert_eq!((over_one.len(), over_two.len()), (8, 13));
+    let both: Vec<_> = over_one
+        .keys()
+        .filter(|id| over_two.contains_key(*id))
+        .collect();
+    assert_eq!(both, ["wire_codec/proveCertificate/request_decode"]);
+    // Over the threshold and the floor at once: two rows over a microsecond in attempt 2
+    // alone (noise of one measurement), none in attempt 1.
+    let resolved = |over: &BTreeMap<String, Change>| -> Vec<String> {
+        over.iter()
+            .filter(|(_, c)| c.over_floor())
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    assert!(resolved(&over_one).is_empty());
+    assert_eq!(
+        resolved(&over_two),
+        [
+            "Key Derivation/PublicKey::derive_child",
+            "Memory/KeyDerivation/ecdh_shared_secret"
+        ]
+    );
+}
+
+/// Planted slowdowns on the red run's own tables stay red, one for each regime of the rule:
+/// a row under a microsecond whose change passes the floor (the unresolved row itself at +20%,
+/// 110 ns; a 78 ns row at +80%, 63 ns), and rows over a microsecond at +6%, where the floor is
+/// under 5% of them (a 1.6 us hash, a 37 us derivation, a BEEF stream row past 1 ms). RED before: none;
+/// each was red before the floor too, and these pin that the floor did not open them.
+#[test]
+fn a_planted_slowdown_on_the_red_run_stays_red_1107() {
+    let attempts = red_run();
+    for (id, factor) in [
+        ("wire_codec/proveCertificate/request_decode", 1.20),
+        ("wire_codec/discoverByIdentityKey/request_encode", 1.80),
+        ("Hashing/sha512 (1KB)", 1.06),
+        ("Memory/KeyDerivation/ecdh_shared_secret", 1.06),
+    ] {
+        let base_ns = attempts[0].0.benchmarks[id].p50_ns;
+        let outcome = ab_gate(&planted(&attempts, id, factor)).unwrap();
+        assert_eq!(
+            outcome,
+            Outcome::Regression,
+            "{id} ({base_ns} ns) at {factor}"
+        );
+    }
+    let stream = attempts[0]
+        .0
+        .benchmarks
+        .iter()
+        .find(|(id, m)| id.starts_with("beef_stream/") && m.p50_ns > 1e6)
+        .map(|(id, _)| id.clone())
+        .unwrap();
+    assert_eq!(
+        ab_gate(&planted(&attempts, &stream, 1.06)).unwrap(),
+        Outcome::Regression,
+        "{stream}"
+    );
+}
+
+/// `run` with the median and p99 of `id` set to `ns`.
+fn with_row(run: &Run, id: &str, ns: f64) -> Run {
+    let mut out = run.clone();
+    let m = out.benchmarks.get_mut(id).unwrap();
+    m.p50_ns = ns;
+    m.p99_ns = ns;
+    out
+}
+
+/// Two attempts of a base whose `sha256` median is `base_ns` against a head's `heads`.
+fn sha256_ab(base_ns: f64, heads: [f64; 2]) -> Outcome {
+    let base = with_row(&fixture(), "sha256", base_ns);
+    let attempts = heads.map(|h| (base.clone(), with_row(&base, "sha256", h)));
+    ab_gate(&attempts).unwrap()
+}
+
+/// The floor's boundary on both sides, on a row of 500 ns (where 50 ns, not 5%, binds) and
+/// one of 2 us (where 5% binds): over +5% by exactly 50 ns is unresolved, by 50.5 ns a
+/// regression; over the floor in one attempt alone is unresolved; the 2 us row at exactly +5%
+/// passes and just over it fails. RED before the floor: the 500 ns row at +30, +50 and the
+/// mixed attempts answered `Regression`.
+#[test]
+fn the_floor_holds_its_boundary_on_both_sides_1107() {
+    assert_eq!(sha256_ab(500.0, [530.0, 530.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [550.0, 550.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [550.5, 550.5]), Outcome::Regression);
+    assert_eq!(sha256_ab(500.0, [530.0, 600.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [525.0, 525.0]), Outcome::Pass);
+    assert_eq!(sha256_ab(2000.0, [2100.0, 2100.0]), Outcome::Pass);
+    assert_eq!(sha256_ab(2000.0, [2100.5, 2100.5]), Outcome::Regression);
+    // A regression beside an unresolved row: the run fails.
+    let base = with_row(&with_row(&fixture(), "sha256", 500.0), "sha512", 2000.0);
+    let head = with_row(&with_row(&base, "sha256", 530.0), "sha512", 2200.0);
+    let attempts = [(base.clone(), head.clone()), (base, head)];
+    assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Regression);
 }

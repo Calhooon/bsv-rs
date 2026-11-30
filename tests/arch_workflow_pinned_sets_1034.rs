@@ -944,7 +944,7 @@ const PERMISSIONS: [(&str, &str, &str); 72] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 410] = [
+static EXPRESSIONS: [(&str, &str, &str); 412] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -963,6 +963,7 @@ static EXPRESSIONS: [(&str, &str, &str); 410] = [
     ("bench.yml", "jobs/benchmarks/if", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("bench.yml", "jobs/benchmarks/outputs/entry", "${{ steps.entry.outputs.entry }}"),
     ("bench.yml", "jobs/benchmarks/outputs/machine", "${{ steps.entry.outputs.machine }}"),
+    ("bench.yml", "jobs/benchmarks/outputs/unresolved", "${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}"),
     ("bench.yml", "jobs/benchmarks/steps/[3]/env/GH_TOKEN", "${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ hashFiles('Cargo.lock', 'tools/bench-compare/Cargo.lock') }}"),
     ("bench.yml", "jobs/benchmarks/steps/[5]/with/key", "${{ runner.os }}"),
@@ -985,6 +986,7 @@ static EXPRESSIONS: [(&str, &str, &str); 410] = [
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_COMMIT", "${{ github.sha }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_REPOSITORY", "${{ github.repository }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_RUN", "${{ github.run_id }}"),
+    ("bench.yml", "jobs/resolution/if", "${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}"),
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "${{ github.event_name }}"),
     ("ci.yml", "concurrency/group", "${{ github.ref }}"),
@@ -1404,10 +1406,10 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "a8967c0337c2ad28"),
+    ("bench.yml", "jobs/benchmarks", "d4e75f855b220ec5"),
     ("ci.yml", "jobs/dependent-check", "b754c9adce2b769c"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
-    ("nightly.yml", "jobs/bench", "d7b07bb07abe84d0"),
+    ("nightly.yml", "jobs/bench", "294a3f69a5f92366"),
     ("nightly.yml", "jobs/ci-full-beta", "295dc4bca9c2b5a9"),
     ("nightly.yml", "jobs/ci-full-main", "fb6c37d417a532b0"),
     ("nightly.yml", "jobs/fuzz", "920b711f0cc7a5ca"),
@@ -1415,7 +1417,7 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "3d811e33fafd9fd7"),
     ("sync-main-into-beta.yml", "jobs/sync", "a6d5ff73ab9880a0"),
-    ("weekly.yml", "jobs/bench", "e3300d68b9a6dfc8"),
+    ("weekly.yml", "jobs/bench", "cbfb7f4c93cf5c83"),
     ("weekly.yml", "jobs/ci", "f9e13251e9cdc5b8"),
     ("weekly.yml", "jobs/docs", "1ca8d858fa5709b4"),
     ("weekly.yml", "jobs/features", "9cd99735d8f866b6"),

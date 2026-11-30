@@ -76,12 +76,14 @@ jobs:
     # The gate is an A/B on this one runner (#1107): the base (the bench_base input, a pull
     # request's merge base, else the newest v* tag before the head) and the head measured back
     # to back, medians compared, so the CPU model and the runner's load cancel. A row over +5%
-    # in attempt 1 is measured again, the head before the base; it fails only over +5% in both.
+    # in attempt 1 is measured again, the head before the base; it fails only over +5% and over 50 ns
+    # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named).
     # benches/baseline.json is the scoreboard's record, compared by the baseline job below.
     # A branch dispatch may explicitly propose a baseline with bench_baseline_record.
     outputs:
       machine: ${{ steps.entry.outputs.machine }}
       entry: ${{ steps.entry.outputs.entry }}
+      unresolved: ${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -204,6 +206,9 @@ jobs:
             echo "::notice::A/B attempt 1 put rows over +5%; attempt 2 measures the head then the base"
             exit 0
           fi
+          if [ "$status" -eq 0 ]; then
+            echo "unresolved=0" >> "$GITHUB_OUTPUT"
+          fi
           exit "$status"
 
       # Not a pass: nothing is compared against benches/baseline.json for a runner whose
@@ -233,7 +238,11 @@ jobs:
               print(f"::notice::no baseline entry for {key}: the baseline comparison is skipped, nothing is compared with the record (record one with gh workflow run bench.yml -f bench_baseline_record=true)")
           PY
 
+      # Exit 5 is no regression and rows over +5% in both attempts but not over 50 ns in both, which
+      # two builds of one source reach on a hosted runner: each is named with its numbers in the
+      # log, the summary and a warning, and the resolution job below is skipped, never green.
       - name: A/B attempt 2, the head then the base
+        id: ab2
         if: steps.ab1.outputs.again == 'true'
         run: |
           skip=()
@@ -244,8 +253,22 @@ jobs:
           "${tool[@]}" --measure "${skip[@]}" --output "$RESULTS/head2"
           # The base is measured, not gated: built without -Dwarnings, so a lint a newer stable adds since the base's commit does not stop the A/B.
           CARGO_TARGET_DIR="$BASE_TARGET_DIR" RUSTFLAGS='' "${tool[@]}" --measure --repo "$RUNNER_TEMP/bench-base" "${skip[@]}" --output "$RESULTS/base2"
+          set +e
           "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" \
-            --ab "$RESULTS/base2/run.json" "$RESULTS/head2/run.json"
+            --ab "$RESULTS/base2/run.json" "$RESULTS/head2/run.json" | tee "$RESULTS/ab2.out"
+          status=${PIPESTATUS[0]}
+          set -e
+          awk '/^(REGRESSION|UNRESOLVED) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 5 ]; then
+            count=$(awk '/^UNRESOLVED [^(]/ { n++ } END { print n + 0 }' "$RESULTS/ab2.out")
+            echo "unresolved=$count" >> "$GITHUB_OUTPUT"
+            echo "::warning::$count A/B rows over +5% in both attempts but not over 50 ns in both: unresolved on this runner, named in the log and the summary; the resolution job is skipped"
+            exit 0
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "unresolved=0" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
 
       - name: Retain measurements and any proposed baseline
         if: always()
@@ -294,6 +317,20 @@ jobs:
             exit 0
           fi
           exit "$status"
+
+  # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
+  # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two
+  # builds' layout, it is skipped, never green, and the rows are named in the gate's log and
+  # summary. Skipped too where the A/B did not run (a tag's call, a baseline record) or the gate failed: a
+  # skip says the A/B left no green verdict, read the gate's log for which. Not a required context.
+  resolution:
+    name: A/B every row resolved
+    needs: benchmarks
+    if: ${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every row the A/B compared is resolved
+        run: echo "the A/B left no row unresolved"
 
   # Add each new producer job to needs when it lands (#77, #78, #80).
   # Missing producers are reported by name; this job never invents measurements. It reads
