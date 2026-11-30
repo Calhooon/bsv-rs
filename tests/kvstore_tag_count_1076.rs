@@ -153,16 +153,16 @@ fn store(
     host: &str,
 ) -> GlobalKVStore<identity_reveal_wallet::Counting> {
     let config = KVStoreConfig::default();
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        host_overrides: Some(std::collections::HashMap::from([(
-            config.service_name.clone(),
-            vec![host.to_owned()],
-        )])),
-        slap_trackers: Some(Vec::new()),
-        facilitator: Some(Arc::new(NoAnswer)),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Local)
+            .with_host_overrides(Some(std::collections::HashMap::from([(
+                config.service_name.clone(),
+                vec![host.to_owned()],
+            )])))
+            .with_slap_trackers(Some(Vec::new()))
+            .with_facilitator(Some(Arc::new(NoAnswer))),
+    );
     GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver)
 }
 

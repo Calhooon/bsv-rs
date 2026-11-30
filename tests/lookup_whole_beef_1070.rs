@@ -199,15 +199,15 @@ async fn a_whole_beef_query_leaves_a_binary_host_out_with_no_penalty_1070() {
     let binary = host(binary_answer(&txid, &beef), "application/octet-stream").await;
     let json = host(json_answer(&beef, &txid), "application/json").await;
     let service = "ls_whole_beef_query_1070";
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(HashMap::from([(
-            service.to_string(),
-            vec![binary.uri(), json.uri()],
-        )])),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(HashMap::from([(
+                service.to_string(),
+                vec![binary.uri(), json.uri()],
+            )]))),
+    );
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     for n in 1..=4 {
         let read = outputs(
@@ -234,12 +234,15 @@ async fn a_whole_beef_query_leaves_a_binary_host_out_with_no_penalty_1070() {
 
     // Every host rejecting: the empty list, no error
     let alone = "ls_whole_beef_alone_1070";
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(HashMap::from([(alone.to_string(), vec![binary.uri()])])),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(HashMap::from([(
+                alone.to_string(),
+                vec![binary.uri()],
+            )]))),
+    );
     let read = outputs(
         resolver
             .query_with_options(&question(alone), None, &whole)
@@ -297,12 +300,15 @@ async fn a_custom_facilitator_receives_the_whole_beef_flag_1070() {
     });
     let service = "ls_whole_beef_custom_1070";
     let host = "https://whole-beef-custom-1070.invalid";
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(recording.clone()),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(HashMap::from([(service.to_string(), vec![host.into()])])),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(recording.clone()))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(HashMap::from([(
+                service.to_string(),
+                vec![host.into()],
+            )]))),
+    );
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     for _ in 0..4 {
         let read = outputs(
@@ -445,11 +451,11 @@ async fn a_whole_beef_query_asks_its_slap_tracker_with_aggregation_1070() {
         "application/json",
     )
     .await;
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))),
-        slap_trackers: Some(vec![tracker.uri()]),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+            .with_slap_trackers(Some(vec![tracker.uri()])),
+    );
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     let _ = resolver
         .query_with_options(&question("ls_whole_beef_slap_1070"), None, &whole)
@@ -505,11 +511,11 @@ async fn a_trackers_rejection_is_neutral_too_1070() {
         }
     }
     let tracker = "https://whole-beef-tracker-1070.invalid";
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(Rejecting)),
-        slap_trackers: Some(vec![tracker.into()]),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(Rejecting)))
+            .with_slap_trackers(Some(vec![tracker.into()])),
+    );
     for _ in 0..4 {
         assert_eq!(
             resolver

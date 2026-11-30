@@ -128,11 +128,9 @@ fn an_advertisement_name_of_257_bytes_or_upper_case_hex_is_refused_1077() {
 /// `TopicBroadcaster::new` over `topics` with both requirement lists naming
 /// `listed`.
 fn requiring(topics: Vec<String>, listed: &str) -> Result<(), String> {
-    let config = TopicBroadcasterConfig {
-        require_ack_from_all_hosts: RequireAck::Some(vec![listed.to_string()]),
-        require_ack_from_any_host: RequireAck::Some(vec![listed.to_string()]),
-        ..TopicBroadcasterConfig::default()
-    };
+    let config = TopicBroadcasterConfig::default()
+        .with_require_ack_from_all_hosts(RequireAck::Some(vec![listed.to_string()]))
+        .with_require_ack_from_any_host(RequireAck::Some(vec![listed.to_string()]));
     TopicBroadcaster::new(topics, config)
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -195,21 +193,18 @@ async fn a_ship_discovery_admits_a_per_asset_advertisement_1077() {
     let answer = LookupAnswer::OutputList {
         outputs: vec![ship_advertisement(domain, &topic)],
     };
-    let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(Scripted(answer))),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(HashMap::from([(
-            "ls_ship".to_string(),
-            vec!["https://ls-ship.topic-names-1077.invalid".to_string()],
-        )])),
-        ..Default::default()
-    }));
+    let resolver = Arc::new(LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(Scripted(answer))))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(HashMap::from([(
+                "ls_ship".to_string(),
+                vec!["https://ls-ship.topic-names-1077.invalid".to_string()],
+            )]))),
+    ));
     let broadcaster = TopicBroadcaster::new(
         vec![topic.clone()],
-        TopicBroadcasterConfig {
-            resolver: Some(resolver),
-            ..TopicBroadcasterConfig::default()
-        },
+        TopicBroadcasterConfig::default().with_resolver(Some(resolver)),
     )
     .unwrap();
     let hosts = broadcaster.find_interested_hosts().await.unwrap();

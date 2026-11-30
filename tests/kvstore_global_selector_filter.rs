@@ -123,13 +123,13 @@ fn store_with(outputs: Vec<OutputListItem>) -> GlobalKVStore<ProtoWallet> {
         config.service_name.clone(),
         vec!["http://host.invalid".to_string()],
     );
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(CannedHost { outputs })),
-        slap_trackers: Some(Vec::new()),
-        host_overrides: Some(host_overrides),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Local)
+            .with_facilitator(Some(Arc::new(CannedHost { outputs })))
+            .with_slap_trackers(Some(Vec::new()))
+            .with_host_overrides(Some(host_overrides)),
+    );
     // The store's own wallet is the caller (alice); it is unused on the read path.
     let alice = ProtoWallet::new(Some(PrivateKey::from_bytes(&[1u8; 32]).unwrap()));
     GlobalKVStore::with_resolver(alice, config, NetworkPreset::Local, resolver)
