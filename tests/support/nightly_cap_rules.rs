@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
-pub const STATED: [(&str, &str, &str, &str); 3] = [
+pub const STATED: [(&str, &str, &str, &str); 9] = [
     (
         "sync-main-into-beta.yml",
         "sync",
@@ -35,6 +35,54 @@ pub const STATED: [(&str, &str, &str, &str); 3] = [
         "sibling-judge.yml",
         "the sync's stage R run completed; its judge on main (#97, fix-97c: a run the \
          GITHUB_TOKEN starts raises no workflow_run), two short jobs, no heavy work",
+    ),
+    (
+        "weekly.yml",
+        "docs",
+        "docs.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "machete",
+        "machete.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "msrv",
+        "msrv.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "features",
+        "features.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "ci",
+        "ci.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "bench",
+        "bench.yml",
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+         sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
+         nightly, which starts by hand alone",
     ),
 ];
 

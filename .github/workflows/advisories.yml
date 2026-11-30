@@ -23,9 +23,9 @@ name: advisories
 # Triage of an issue: a dependency change by its own pull request. deny.toml's ignore list
 # stays empty (RELEASING.md step 2; tests/arch_advisories_1034.rs pins this file's shape).
 #
-# This is the one workflow of the repository on a schedule (the nightly and the front pages
-# are dispatched by hand, the owner's words of 2026-10-27 and 2026-11-10), by the ruling
-# above. Its load: one run a day, two jobs of about a minute, each one checkout, one prebuilt
+# This is one of the two workflows of the repository on a schedule, weekly.yml the other
+# (#1025; the nightly and the front pages are dispatched by hand, as decided on 2026-10-27
+# and 2026-11-10), by the decision above. Its load: one run a day, two jobs of about a minute, each one checkout, one prebuilt
 # cargo-deny, one fetch of the advisory database and at most three calls to this repository's
 # own issues. Its token reads the contents and writes issues; it holds no secret.
 on:

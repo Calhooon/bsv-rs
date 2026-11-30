@@ -516,7 +516,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 24] = [
+const GROUPS: [(&str, &str, &str); 26] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -541,6 +541,8 @@ const GROUPS: [(&str, &str, &str); 24] = [
     ("sibling-run.yml", "concurrency/group", "sibling-run-${{ github.event_name }}-${{ github.ref }}"),
     ("sync-main-into-beta.yml", "concurrency/cancel-in-progress", "false"),
     ("sync-main-into-beta.yml", "concurrency/group", "sync-main-into-beta"),
+    ("weekly.yml", "concurrency/cancel-in-progress", "false"),
+    ("weekly.yml", "concurrency/group", "weekly"),
 ];
 /// Every job's call of a reusable workflow, what it passes, and every `cache-mode`.
 const CALLS: [(&str, &str, &str); 8] = [
@@ -583,7 +585,7 @@ const CALLS: [(&str, &str, &str); 8] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 47] = [
+const TRIGGERS: [(&str, &str, &str); 49] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -719,9 +721,11 @@ const TRIGGERS: [(&str, &str, &str); 47] = [
     ("sibling-run.yml", "on", "workflow_dispatch"),
     ("sync-main-into-beta.yml", "on", "push"),
     ("sync-main-into-beta.yml", "on", "workflow_dispatch"),
+    ("weekly.yml", "on", "schedule"),
+    ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 54] = [
+const PERMISSIONS: [(&str, &str, &str); 62] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -840,12 +844,20 @@ const PERMISSIONS: [(&str, &str, &str); 54] = [
         "write",
     ),
     ("sync-main-into-beta.yml", "permissions/contents", "read"),
+    ("weekly.yml", "jobs/bench/permissions/actions", "write"),
+    ("weekly.yml", "jobs/ci/permissions/actions", "write"),
+    ("weekly.yml", "jobs/docs/permissions/actions", "write"),
+    ("weekly.yml", "jobs/features/permissions/actions", "write"),
+    ("weekly.yml", "jobs/machete/permissions/actions", "write"),
+    ("weekly.yml", "jobs/msrv/permissions/actions", "write"),
+    ("weekly.yml", "jobs/report/permissions/issues", "write"),
+    ("weekly.yml", "permissions", "{}"),
 ];
 /// Every expression of every workflow: `(file, path, text as written)`, the whole value of each
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 357] = [
+static EXPRESSIONS: [(&str, &str, &str); 384] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1206,6 +1218,33 @@ static EXPRESSIONS: [(&str, &str, &str); 357] = [
     ("sync-main-into-beta.yml", "jobs/sync/steps/[4]/if", "steps.pick.outputs.push == 'true'"),
     ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
     ("sync-main-into-beta.yml", "jobs/sync/steps/[5]/if", "steps.pick.outputs.push == 'true'"),
+    ("weekly.yml", "jobs/bench/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/bench/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/bench/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/bench/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/ci/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/ci/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/ci/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/ci/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/docs/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/docs/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/docs/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/docs/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/features/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/features/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/features/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/features/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/machete/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/machete/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/machete/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/machete/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/msrv/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/msrv/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/msrv/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/msrv/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/report/if", "${{ !cancelled() }}"),
+    ("weekly.yml", "jobs/report/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/report/steps/[0]/env/NEEDS", "${{ toJSON(needs) }}"),
 ];
 /// The rows of [`EXPRESSIONS`] that hand a job a repository secret, chosen by hand by the
 /// reader of this file (no matcher reads an expression's meaning): each is held in
@@ -1250,7 +1289,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
     ),
 ];
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
-const HOLDERS: [(&str, &str, &str); 12] = [
+const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
     ("bench.yml", "jobs/benchmarks", "a8967c0337c2ad28"),
     ("ci.yml", "jobs/dependent-check", "b754c9adce2b769c"),
@@ -1263,6 +1302,13 @@ const HOLDERS: [(&str, &str, &str); 12] = [
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "3d811e33fafd9fd7"),
     ("sync-main-into-beta.yml", "jobs/sync", "a6d5ff73ab9880a0"),
+    ("weekly.yml", "jobs/bench", "e3300d68b9a6dfc8"),
+    ("weekly.yml", "jobs/ci", "f9e13251e9cdc5b8"),
+    ("weekly.yml", "jobs/docs", "1ca8d858fa5709b4"),
+    ("weekly.yml", "jobs/features", "9cd99735d8f866b6"),
+    ("weekly.yml", "jobs/machete", "37dc83eab5cb93e6"),
+    ("weekly.yml", "jobs/msrv", "51a5efe39c5174d6"),
+    ("weekly.yml", "jobs/report", "c98214c76a7857e8"),
 ];
 
 /// The literal text a group's name opens with, up to its earliest expression.

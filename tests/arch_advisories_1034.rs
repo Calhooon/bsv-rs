@@ -1540,7 +1540,7 @@ fn every_key_that_can_silence_the_alarm_or_the_tags_gate_is_refused_by_its_pin_1
     // the re-read's two plants, as it wrote them: a comment line of the header replaced, and the
     // job's `defaults:` after `runs-on:` and the step's `shell:`
     let header = daily.replacen(
-        "# This is the one workflow of the repository on a schedule",
+        "# This is one of the two workflows of the repository on a schedule, weekly.yml the other",
         "defaults: {run: {shell: \"true {0}\"}}",
         1,
     );
