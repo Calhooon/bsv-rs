@@ -190,8 +190,12 @@ impl BeefLinkLimits {
     /// budget — this HEAP bound is reached BEFORE the
     /// [`max_link_bytes`](Self::max_link_bytes) wire bound, so it, not the wire
     /// bound, sets the default onset of an honest single-parent P2PKH sweep:
-    /// **586** outputs, where the 16 MiB wire bound alone admitted **702** (the
-    /// figure the GHSA-gvmh-f5gf-5vjj / 0.8.11 record states for the default).
+    /// **616** outputs, where the 16 MiB wire bound alone admitted **702** (the
+    /// figure the GHSA-gvmh-f5gf-5vjj / 0.8.11 record states for the default);
+    /// **586** until #843d1, while an input and an output each held 16 bytes
+    /// more (a script of four `RefCell`s where it is three `OnceLock`s): the
+    /// charge is each struct's own size, so the count the same 56 MiB admits
+    /// follows it.
     /// The data-carrying onsets stay wire-bound and unchanged (251 outputs of
     /// 256 B, 127 of 1 KiB), because their heavier outputs hit the wire bound
     /// first. This is the one default onset that moves (bsv-rs #749 fold-c): it
@@ -201,7 +205,8 @@ impl BeefLinkLimits {
     ///
     /// The peak LIVE heap a single link holds under this bound, measured with
     /// `dhat::Alloc` on a native host: ~65 MiB accepting the 586-output P2PKH
-    /// sweep at the onset, ~58 MiB declining a 4,000-output one-byte fan-in spent
+    /// sweep at the onset (measured before #843d1, not since; the onset is 616
+    /// since, the charged heap at it the same), ~58 MiB declining a 4,000-output one-byte fan-in spent
     /// 420 ways (where the wire-only meter held ~248 MB), ~95 MiB declining a
     /// 16,384-parent shared-BUMP answer (the worst shape, refused by this bound).
     /// The `size_of` charge below is native-sized — an upper bound, since

@@ -159,27 +159,21 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
     /// mode of the interpreter accepts.
     ///
     /// The context is taken by value and read before the future starts, so
-    /// the future holds none of it (a [`SigningContext`] borrows a `Script`,
-    /// which is not `Sync`) and is `Send`, on every target, as the wallet
-    /// trait's own futures are: it borrows the template and awaits owned
-    /// data alone. A refusal made before the wallet is asked is still
+    /// the future holds none of it and is `Send`, on every target, as the
+    /// wallet trait's own futures are: it borrows the template and awaits
+    /// owned data alone. A refusal made before the wallet is asked is still
     /// answered by the future, when it is awaited.
     ///
     /// # What the caller owns across the await
     ///
-    /// The future is `Send`; whether the caller's own future is depends on
-    /// what the caller holds while it awaits. Where that future must be
-    /// `Send` (a method under `#[async_trait]`, a handler a multi-threaded
-    /// runtime spawns), hold each locking script OWNED across the await
-    /// (parsed or cloned inside the loop, or moved out of an owned list) and
-    /// build the context in the call. A `&LockingScript` or `&Script` held
-    /// across the await (a loop over a borrowed `&[(usize, LockingScript)]`),
-    /// or a `SigningContext` kept alive past it (a clone given to `sign`, the
-    /// original used after), makes the caller's future not `Send`, and the
-    /// compiler says so at the caller (`future cannot be sent between threads
-    /// safely`, naming `Script`'s `RefCell`s): a `Script` is `Send` and not
-    /// `Sync`, so a reference to one does not cross threads. The form that
-    /// compiles:
+    /// The future is `Send`. Since #843d1 a `Script` is `Send` and `Sync`, so
+    /// a `&LockingScript`, a `&Script` or a `SigningContext` held across the
+    /// await leaves the caller's own future `Send` (until then a script's
+    /// caches were `RefCell`s, a reference to one did not cross threads, and a
+    /// caller whose future had to be `Send`, a method under `#[async_trait]`
+    /// or a handler a multi-threaded runtime spawns, held each locking script
+    /// OWNED across the await). The owned form, which compiles on either side
+    /// of that change:
     ///
     /// ```rust,no_run
     /// use bsv_rs::script::template::{SignOutputs, SigningContext};
@@ -204,8 +198,8 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
     ///     );
     ///     let mut scripts = Vec::new();
     ///     for (input_index, lock_hex) in tokens {
-    ///         // Owned inside the loop: an owned script may be held across
-    ///         // the await, a borrowed one may not.
+    ///         // Owned inside the loop: held across the await, it leaves
+    ///         // the future `Send` before #843d1 and since.
     ///         let lock = LockingScript::from_hex(lock_hex)?;
     ///         let context = SigningContext::new(raw_tx, *input_index, 1, lock.as_script());
     ///         scripts.push(template.sign(context).await?);

@@ -42,12 +42,13 @@ Compatible with the TypeScript and Go SDKs through shared opcode values, seriali
 | `mod.rs` | Module root; submodule declarations and public re-exports |
 | `op.rs` | Opcode constants (u8) and name/value lookup functions via `LazyLock` HashMaps |
 | `chunk.rs` | `ScriptChunk` type representing individual script elements |
-| `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection. Its two chunk walkers (`parse_chunks`, `truncated_push_index`) bound a push's declared length against the bytes remaining through `push_bounds` |
+| `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection. Its two chunk walkers (`parse_chunks`, `truncated_push_index`) bound a push's declared length against the bytes remaining through `push_bounds`; every editing method goes through the cache's write door (#843d1) |
 | `push_bounds.rs` | The two chunk walkers' shared index arithmetic: `push_end`/`push_overflows` (`pub(crate)`, generic over the index width) clamp a push's length against the bytes remaining and never form `pos + declared`, which wraps a 32-bit `usize` for an `OP_PUSHDATA4` length near `u32::MAX` (a reversed slice that aborts the process on the wasm32 production target). Its unit tests drive the helpers at `u32` on a 64-bit host (a near-`u32::MAX` length clamps and reads as truncated, equals the plain clamp for every in-range push) and pin the public door (a crafted five-byte `OP_PUSHDATA4` parses to one empty-data chunk with `truncated_push() == Some(0)`, as 64-bit native does) |
 | `chunk_budget.rs` | The chunk walk under a chunk-header budget (`parse_chunks_within`, `pub(crate)`): one `ScriptChunk` header charged per chunk and refused before the push that would cross the budget, the push data copied through `try_reserve_exact` and not charged; `DEFAULT_CHUNK_HEADER_LIMIT` (32,000,000 bytes), the decoders' default ceiling and the floor of a `Spend`'s chunk budget. `Script::parse_chunks` calls it with no ceiling, the bounded doors (`chunks_within`, `chunks_checked`, `chunks_bounded`) with one |
-| `script_length_603_tests.rs` | #603, shard C: the crate-visible `compute_serialized_length` (`pub(crate)` for this module, declared in `mod.rs`) by the two-path rule (the sum of the chunks = the length `to_binary` writes = the reference's `toBinary` length) on `tests/vectors/script_writers_603_c.json`'s eleven corpus scripts and twelve pushes; no allocator assumption. Of the writers' 28 survivors: killed 21, declared equivalent 6 in `.cargo/mutants.toml` on three reads (`442:23`, `486:29`, `488:27` ×3, `507:28`), remaining 1 (`451:32`, the 4 GiB bound) |
-| `locking_script.rs` | `LockingScript` newtype wrapper for output scripts (scriptPubKey) with `to_address()` |
-| `unlocking_script.rs` | `UnlockingScript` newtype wrapper for input scripts (scriptSig) |
+| `script_cache.rs` | #843d1: `Cache`, a child module of `script.rs` declared by `#[path]`, the owner of a script's chunks, bytes and hex as three `OnceLock`s whose fields only it can name: built from chunks or from bytes (with their hex), so one of chunks and bytes is always set; `chunks()`, `bytes()` and `hex()` fill through `&self`, and so does `chunks_within(budget)`, the budgeted fill under `chunk_budget.rs`'s walk that `Script::chunks_within` reads through (held chunks as held, a declined walk filling nothing, a whole walk filling what `chunks()` would have parsed); `write`, the one exclusive door, parses, then empties both serializations, then lends the chunks to its closure; `Clone` and `Debug` hand-written (nothing expands inside). The compiler holds that nothing reaches the chunks mutably without the serializations emptied; that a cache is filled with the right value is `tests/script_cache_agreement_843d1.rs`' and `fuzz_script_parser`'s claim; `tests/script_sync_843d1.rs` holds the ten types it makes `Send` and `Sync` and the eight more that gained `Sync` with them (`Spend`, `SpendParams`, `TxSpendParams`, `SigningContext`, `SimpleUtxo`, proven in `mod.rs`; `TransactionParts`, `TransactionPartsMut`, `Utxo` in `src/transaction/mod.rs`) |
+| `script_length_603_tests.rs` | #603, shard C: the crate-visible `compute_serialized_length` (`pub(crate)` for this module, declared in `mod.rs`) by the two-path rule (the sum of the chunks = the length `to_binary` writes = the reference's `toBinary` length) on `tests/vectors/script_writers_603_c.json`'s eleven corpus scripts and twelve pushes; no allocator assumption. Of the writers' 28 survivors: killed 21, declared equivalent 6 in `.cargo/mutants.toml` on three reads (`255:23`, `286:29`, `288:27` ×3, `306:28`), remaining 1 (`261:32`, the 4 GiB bound) |
+| `locking_script.rs` | `LockingScript` newtype wrapper for output scripts (scriptPubKey) with `to_address()`; `chunks()` lends the script's slice (#843d1) |
+| `unlocking_script.rs` | `UnlockingScript` newtype wrapper for input scripts (scriptSig); `chunks()` lends the script's slice (#843d1) |
 | `address.rs` | `Address` type for P2PKH address parsing, creation, and Base58Check encoding |
 | `bip276.rs` | BIP-276 typed script encoding (`encode_bip276` / `decode_bip276`); every cut taken with `str::get`, a string not ASCII at a cut refused (`tests/text_doors_any_string.rs`) |
 | `script_num.rs` | `ScriptNum` utilities for Bitcoin script number encoding (one buffer per encoding, exactly one byte reserved for the sign; fixed chunks written without per-limb Vec growth checks, #378; the decode reads the sign with the magnitude, no negated copy: #348) |
@@ -68,7 +69,7 @@ Compatible with the TypeScript and Go SDKs through shared opcode values, seriali
 | `templates/pushdrop.rs` | PushDrop template for data envelope scripts with P2PK lock |
 | `templates/pushdrop_key_bytes.rs` | the crate-visible `PushDrop::lock_with_key_bytes` (the key pushed as given; a port helper, not public: the reference has one `lock`; its vector tests in `pushdrop_key_bytes_545_tests.rs`) and `wallet_key_lock`, a wallet's key pushed as returned, as the reference's `lock` pushes it (#545), one caller left since #816 (the global key-value store, `src/kvstore/global_actions.rs`, whose signature-before-key order is #343's stated residue; the other four wallet sites lock through `PushDrop::lock_with_wallet`, which reads the key text before any signature is asked; `tests/arch_pushdrop_wallet_key_order_816.rs` refuses another caller); `read_wallet_key` and `WalletKey::lock`, under `wallet` since #782 (the key text read, then locked at a position; `wallet_key_lock`, under `kvstore` alone since #816, is the two at lock-before) |
 | `templates/pushdrop_wallet.rs` | Under `wallet`: the public `PushDrop::lock_with_wallet` (#782), the reference's wallet-aware `new PushDrop(wallet, originator).lock(fields, protocolID, keyID, counterparty, forSelf, includeSignature, lockPosition)` (`PushDrop.ts:130-202`): the wallet's key asked, then (when `include_signature`) its signature over the fields concatenated pushed last as returned, the key text read through `read_wallet_key` before the signature is asked (#782's fold, as the reference decodes it first) and pushed as returned; the raw `lock` unchanged. Witness `tests/script_pushdrop_wallet_lock_782.rs`, vector `tests/vectors/pushdrop_wallet_lock_782.json` |
-| `templates/pushdrop_wallet_unlock.rs` | Under `wallet`: the public `PushDrop::unlock_with_wallet` (#803), the reference's wallet-aware `new PushDrop(wallet, originator).unlock(protocolID, keyID, counterparty, signOutputs, anyoneCanPay)` (`PushDrop.ts:205-262`), returning `PushDropWalletUnlock`: a `sign(SigningContext)` (the context by value, its future `Send`; a caller that needs its own future `Send` holds the locking script owned across the await, `sign`'s rustdoc) that asks the wallet one signature over SHA-256 of the BIP143 preimage under the reference's scope and pushes it with the scope byte, and `estimate_length` 73; not a `ScriptTemplateUnlock` (its closure is synchronous) |
+| `templates/pushdrop_wallet_unlock.rs` | Under `wallet`: the public `PushDrop::unlock_with_wallet` (#803), the reference's wallet-aware `new PushDrop(wallet, originator).unlock(protocolID, keyID, counterparty, signOutputs, anyoneCanPay)` (`PushDrop.ts:205-262`), returning `PushDropWalletUnlock`: a `sign(SigningContext)` (the context by value, its future `Send`; since #843d1 a `Script` is `Sync`, so a caller's own future stays `Send` with a borrowed locking script held across the await, `sign`'s rustdoc keeping the owned form) that asks the wallet one signature over SHA-256 of the BIP143 preimage under the reference's scope and pushes it with the scope byte, and `estimate_length` 73; not a `ScriptTemplateUnlock` (its closure is synchronous) |
 | `templates/pushdrop_position.rs` | Crate-visible, compiled under `overlay` (every caller's feature; a slice without it would carry dead code): `PushDrop::decode_before`, the reference's default lock position alone (`PushDrop.ts:63-78`), called by five of the six #537 sites (the contacts manager reads with the reference's decode since #718) and its words helpers (`point_message`, `canonical_refusal`, which since #616 checks the site's field and payload bounds before the envelope, `PushDropValidation.ts:63-73`; `lock_after_refusal` removed by #544, its one caller gone), shared by the local kvstore, the registry, the kvstore interpreter, the overlay admin token and the storage downloader; `PushDrop::decode` reads both positions, and since #618 a key alone and a key without `OP_CHECKSIG` second as the reference does (`templates/pushdrop_reference_read.rs`), which `decode_before` refuses |
 
 ## Key Exports
@@ -148,7 +149,7 @@ What the public constructors accept and what they write (#661): `ScriptChunk::ne
 
 ### Script
 
-Core script type with lazy parsing and serialization caching using `RefCell`:
+Core script type with lazy parsing and serialization caching in three `OnceLock`s owned by `script_cache.rs` (#843d1; `RefCell`s until then, so `Script` and every type holding one was not `Sync`). `Send` and `Sync`:
 
 ```rust
 impl Script {
@@ -176,7 +177,7 @@ impl Script {
     pub fn set_chunk_opcode(&mut self, index: usize, op: u8) -> &mut Self
 
     // Inspection
-    pub fn chunks(&self) -> Vec<ScriptChunk>
+    pub fn chunks(&self) -> &[ScriptChunk]       // lent, as the reference's getter (#843d1); .to_vec() for an owned list
     pub fn truncated_push(&self) -> Option<usize>   // the first push cut short of its declared bytes (BAD_OPCODE when reached)
     pub fn len(&self) -> usize
     pub fn is_empty(&self) -> bool
@@ -200,7 +201,7 @@ impl Script {
     pub fn get_public_key(&self) -> Option<Vec<u8>>        // From P2PK scripts (matches Go PubKey())
     pub fn get_public_key_hex(&self) -> Option<String>     // Hex-encoded (matches Go PubKeyHex())
 }
-// Implements Default, Debug, Clone, PartialEq (by binary), Eq
+// Implements Default, Debug, Clone, PartialEq (by binary), Eq; Send + Sync
 ```
 
 ### LockingScript / UnlockingScript
@@ -213,8 +214,8 @@ pub struct UnlockingScript(Script); // is_unlocking_script() -> true
 
 // Both provide: new(), from_chunks(), from_asm(), from_hex(), from_binary(),
 // from_script(), as_script(), into_script(), to_asm(), to_hex(), to_binary(),
-// chunks(), len(), is_empty(), is_push_only()
-// Both implement: Default, Debug, Clone, PartialEq, Eq, From<Script>
+// chunks() (-> &[ScriptChunk]), len(), is_empty(), is_push_only()
+// Both implement: Default, Debug, Clone, PartialEq, Eq, From<Script>; Send + Sync
 
 // LockingScript-specific:
 impl LockingScript {
@@ -539,8 +540,8 @@ pub struct SimpleUtxo               // Test implementation of TransactionOutputC
 
 ## Implementation Notes
 
-- **Lazy Parsing**: Scripts cache raw bytes; chunks parsed on demand via `ensure_parsed()`
-- **Caching**: Raw bytes and hex strings are cached and invalidated on mutation
+- **Lazy Parsing**: Scripts keep the bytes given; chunks are parsed once on demand (`Cache::chunks`, a `OnceLock`), and an unedited script read from bytes or hex answers the bytes given (`Script.ts:529`)
+- **Caching**: The bytes and hex are `OnceLock`s filled through `&self` and emptied only by `Cache::write`, the one door every editing method goes through: it parses, then empties both, then lends the chunks (#843d1; the order `tests/script_mutators_keep_parsed_chunks.rs` pins). `chunks()` lends the held slice, no clone per call
 - **PUSHDATA**: Uses smallest encoding (direct push 0x01-0x4b, PUSHDATA1/2/4)
 - **BSV Opcodes**: All BSV re-enabled opcodes supported (CAT, SPLIT, MUL, DIV, MOD, etc.)
 - **Default-mode gates (#397, #429)**: without a word all ten opcodes (`OP_2MUL`, `OP_2DIV`, `OP_VER`, `OP_VERIF`, `OP_VERNOTIF`, `0xb3`–`0xb7`) run at every version (`chronicle_opcodes`, `Spend.ts:792-803`, `:827-858`); there is no number-length bound (`:393-401`, the V8 read bound above still applies), while `SIGHASH_CHRONICLE` requires version > 1 (`:586-591`; every default-mode version gate reads the four bytes unsigned, as the reference's `readUInt32LE` number, so 0x80000000 and 0xFFFFFFFF are relaxed: `relaxed_by_default` in `hash_type.rs`, #418; a word keeps the node's `int32_t`, strict there), refused at version 1 in the reference's visible words, `The signature format is invalid.` (the DER wrapper's catch, `:622-625`). The fourth switch is the fork-ID gate: absent without a word, so `0x01` signatures at versions 1 and 2 verify over the original digest; under a word SIGHASH_FORKID is mandatory and implies STRICTENC. Under a word, `UTXO_AFTER_CHRONICLE` gates the opcodes and number length; `CHRONICLE` independently gates the hash type, with the existing refusals. `set_utxo_after_chronicle` overrides only the opcode and number-length gates. Undefined opcodes `0xba`–`0xff` executed, a truncated push reached, a second `OP_ELSE`: failures in every mode.

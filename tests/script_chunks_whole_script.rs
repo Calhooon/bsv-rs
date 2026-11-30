@@ -14,7 +14,7 @@
 
 use bsv_rs::script::op::{OP_0, OP_1, OP_CODESEPARATOR, OP_FALSE, OP_NOP, OP_RETURN};
 use bsv_rs::script::templates::PushDrop;
-use bsv_rs::script::{LockingScript, Script, ScriptResource};
+use bsv_rs::script::{LockingScript, Script, ScriptChunk, ScriptResource};
 use bsv_rs::Error;
 
 /// More chunks than any default ceiling of the chunk budget, native or wasm32.
@@ -37,7 +37,10 @@ fn the_accessors_answer_every_chunk_of_a_script_past_every_ceiling() {
     assert_eq!(script.to_asm().split(' ').count(), PAST_EVERY_CEILING);
     assert_eq!(script.to_binary(), bytes);
     // A copy built from the chunks the accessor answers writes the same bytes.
-    assert_eq!(Script::from_chunks(script.chunks()).to_binary(), bytes);
+    assert_eq!(
+        Script::from_chunks(script.chunks().to_vec()).to_binary(),
+        bytes
+    );
 }
 
 /// The ASM of an `OP_RETURN` whose rest is more one-byte opcodes than any
@@ -134,7 +137,7 @@ fn a_bounded_read_keeps_a_hand_built_scripts_chunks() {
     s.write_opcode(OP_FALSE)
         .write_opcode(OP_RETURN)
         .write_bin(b"hi");
-    let built = s.chunks();
+    let built = s.chunks().to_vec();
     let _ = s.to_binary();
     assert_eq!(s.len(), 3);
     assert_eq!(s.chunks_bounded(None).unwrap(), built);
@@ -176,4 +179,35 @@ fn a_bounded_decline_leaves_no_partial_cache() {
         s.chunks_bounded(Some(1_000)),
         Err(Error::ScriptResourceLimit(_))
     ));
+}
+
+/// A bounded read that is a script's first read fills the cache with the
+/// chunks the accessor parses (the fold of a top-level `OP_RETURN`, a stray
+/// `OP_ENDIF`, a cut push), and an edit after it starts from them.
+#[test]
+fn a_bounded_first_read_fills_what_the_accessor_parses_843d1() {
+    let unit = core::mem::size_of::<ScriptChunk>();
+    for bytes in [
+        vec![0x00, 0x6a, 0x02, 0x68, 0x69],
+        vec![0x68, 0x6a, 0x51],
+        vec![0x63, 0x6a, 0x51, 0x68],
+        vec![0x4c],
+        vec![0x4e, 0xff, 0xff, 0xff, 0xff],
+    ] {
+        let want = Script::from_binary(&bytes).unwrap().chunks().to_vec();
+        for limit in [None, Some(usize::MAX), Some(want.len() * unit)] {
+            let s = Script::from_binary(&bytes).unwrap();
+            assert_eq!(
+                s.chunks_bounded(limit).unwrap(),
+                want,
+                "{bytes:02x?} {limit:?}"
+            );
+            assert_eq!(s.chunks(), &want[..], "the cache it filled");
+            assert_eq!(s.to_binary(), bytes, "the bytes given");
+            let (mut edited, mut twin) = (s.clone(), Script::from_binary(&bytes).unwrap());
+            edited.write_opcode(OP_1);
+            twin.write_opcode(OP_1);
+            assert_eq!(edited.to_binary(), twin.to_binary(), "an edit after it");
+        }
+    }
 }
