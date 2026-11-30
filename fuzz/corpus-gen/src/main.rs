@@ -858,6 +858,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     signature_corpus(base);
     door_corpus(base);
     broadcast_corpus(base);
+    registry_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
@@ -1331,4 +1332,79 @@ fn broadcast_corpus(base: &Path) {
         answers.add(name, &seed);
     }
     answers.report("fuzz_broadcast_answers");
+}
+
+/// One input of `fuzz_registry_record` (#1075): the shape byte, the txid
+/// bytes, the output index, the locking script's length, the script, the
+/// BEEF.
+fn registry_input(shape: u8, txid: &[u8; 32], index: u32, script: &[u8], beef: &[u8]) -> Vec<u8> {
+    let mut input = vec![shape];
+    input.extend_from_slice(txid);
+    input.extend_from_slice(&index.to_le_bytes());
+    input.extend_from_slice(&u16::try_from(script.len()).unwrap().to_le_bytes());
+    input.extend_from_slice(script);
+    input.extend_from_slice(beef);
+    input
+}
+
+/// The record door's seeds (#1075): each recorded token of
+/// `registry_unlocking_548.json` (three types, revoke and update) as an
+/// honest record over this crate's BEEF of its source, and the same record
+/// in upper case, at an output it lacks, under a txid of zeros, with another
+/// token's script and with no BEEF.
+fn registry_corpus(base: &Path) {
+    let mut corpus = Corpus::new(base, "fuzz_registry_record");
+    let vector: Value =
+        serde_json::from_str(&read("tests/vectors/registry_unlocking_548.json")).unwrap();
+    let cases = vector["cases"].as_array().unwrap();
+    for (i, case) in cases.iter().enumerate() {
+        let kind = match case["definition_type"].as_str().unwrap() {
+            "basket" => 0u8,
+            "protocol" => 1,
+            _ => 2,
+        };
+        let update = u8::from(case["operation"].as_str().unwrap() != "revoke");
+        let shape = update | (kind << 1);
+        let source = Transaction::from_hex(case["source_tx"].as_str().unwrap()).unwrap();
+        let mut beef = Beef::new();
+        beef.merge_transaction(source);
+        let beef = beef.to_binary().unwrap();
+        let other = from_hex(
+            cases[(i + 2) % cases.len()]["locking_script"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let name = format!(
+            "{}-{}",
+            case["definition_type"].as_str().unwrap(),
+            case["operation"].as_str().unwrap()
+        );
+        let zeros = [0u8; 32];
+        corpus.add(
+            &format!("{name}-honest"),
+            &registry_input(shape, &zeros, 0, &[], &beef),
+        );
+        corpus.add(
+            &format!("{name}-upper-case"),
+            &registry_input(shape | 0x10, &zeros, 0, &[], &beef),
+        );
+        corpus.add(
+            &format!("{name}-output-7"),
+            &registry_input(shape, &zeros, 7, &[], &beef),
+        );
+        corpus.add(
+            &format!("{name}-txid-zeros"),
+            &registry_input(shape | 0x08, &zeros, 0, &[], &beef),
+        );
+        corpus.add(
+            &format!("{name}-another-script"),
+            &registry_input(shape | 0x20, &zeros, 0, &other, &beef),
+        );
+        corpus.add(
+            &format!("{name}-no-beef"),
+            &registry_input(shape | 0x20, &zeros, 0, &other, &[]),
+        );
+    }
+    corpus.report("fuzz_registry_record");
 }

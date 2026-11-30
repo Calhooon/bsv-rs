@@ -20,10 +20,9 @@ use crate::registry::types::{
     BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
     CertificateDefinitionData, CertificateQuery, DefinitionData, DefinitionType,
     ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult, RegistryRecord,
-    RevokeDefinitionResult, TokenData, UpdateDefinitionResult,
+    RevokeDefinitionResult, UpdateDefinitionResult,
 };
-use crate::registry::{definition_checks, token, unlock, REGISTRANT_TOKEN_AMOUNT};
-use crate::script::LockingScript;
+use crate::registry::{authenticate, definition_checks, token, unlock, REGISTRANT_TOKEN_AMOUNT};
 use crate::transaction::Transaction;
 use crate::wallet::interface::WalletInterface;
 use crate::wallet::{
@@ -398,6 +397,14 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// This matches the Go SDK's `ListOwnRegistryEntries` method which takes
     /// a definition type parameter.
     ///
+    /// Each listed output is re-derived from the listing's BEEF, as the
+    /// reference's `listOwnRegistryEntries` re-derives it: an output is
+    /// listed only when the BEEF carries its transaction with an output of 1
+    /// satoshi at its index, the wallet's satoshis, and its locking script
+    /// and definition are read from that output; any other output, and every
+    /// output of a listing without a BEEF, is skipped. The listing's first
+    /// 1000 outputs alone are read, as the reference reads them.
+    ///
     /// # Arguments
     ///
     /// * `definition_type` - The type of definitions to list (Basket, Protocol, or Certificate)
@@ -430,54 +437,26 @@ impl<W: WalletInterface> RegistryClient<W> {
             )
             .await?;
 
-        let mut records = Vec::new();
-
-        for output in list_result.outputs {
-            // Skip non-spendable outputs
-            if !output.spendable {
-                continue;
-            }
-
-            // Parse the locking script
-            if let Some(ref script_bytes) = output.locking_script {
-                if let Ok(script) = LockingScript::from_binary(script_bytes) {
-                    // registryTokenValidation.ts:57-64: lock-before (#537), signed (#543)
-                    if let Ok(fields) = token::data_fields(definition_type, &script) {
-                        // Create token data
-                        let token = TokenData::with_beef(
-                            to_hex(&output.outpoint.txid),
-                            output.outpoint.vout,
-                            output.satoshis,
-                            script.to_hex(),
-                            list_result.beef.clone().unwrap_or_default(),
-                        );
-
-                        // Parse definition based on type
-                        let record = match definition_type {
-                            DefinitionType::Basket => {
-                                BasketDefinitionData::from_pushdrop_fields(&fields)
-                                    .ok()
-                                    .map(|def| RegistryRecord::basket(def, token))
-                            }
-                            DefinitionType::Protocol => {
-                                ProtocolDefinitionData::from_pushdrop_fields(&fields)
-                                    .ok()
-                                    .map(|def| RegistryRecord::protocol(def, token))
-                            }
-                            DefinitionType::Certificate => {
-                                CertificateDefinitionData::from_pushdrop_fields(&fields)
-                                    .ok()
-                                    .map(|def| RegistryRecord::certificate(def, token))
-                            }
-                        };
-
-                        if let Some(r) = record {
-                            records.push(r);
-                        }
-                    }
-                }
-            }
-        }
+        // listOwnRegistryEntries (`RegistryClient.ts:407-450`): each listed
+        // output re-derived from the listing's BEEF, read once, its locking
+        // script and definition the BEEF's, an output that fails skipped (#1075)
+        let Some(listed) = authenticate::ListedBeef::read(list_result.beef.as_deref()) else {
+            return Ok(Vec::new());
+        };
+        let records = list_result
+            .outputs
+            .iter()
+            .take(authenticate::MAX_REGISTRY_RESULTS)
+            .filter(|output| output.spendable)
+            .filter_map(|output| {
+                listed.record(
+                    definition_type,
+                    to_hex(&output.outpoint.txid),
+                    output.outpoint.vout,
+                    output.satoshis,
+                )
+            })
+            .collect();
 
         Ok(records)
     }
@@ -485,7 +464,17 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// Revokes an existing registry entry.
     ///
     /// Spends the token to remove the definition from the registry.
-    /// This matches the Go SDK's `RevokeOwnRegistryEntry` method.
+    /// The reference's `removeDefinition` (`RegistryClient.ts:521-580`).
+    ///
+    /// The record is re-derived from its own BEEF (`TokenData::beef`), as
+    /// `list_own_registry_entries` returns it: a record without one, or whose
+    /// txid, output index, satoshis or locking script its BEEF's output does
+    /// not carry, or whose token's operator is not this wallet's identity
+    /// key, is refused as `Error::RegistryError` before any action is
+    /// created, and the spend reads the definition from that output, not
+    /// from the record. The check is the record's consistency with its own
+    /// BEEF: no merkle proof or script of the BEEF is judged, and the output
+    /// is not shown unspent.
     ///
     /// # Arguments
     ///
@@ -505,13 +494,13 @@ impl<W: WalletInterface> RegistryClient<W> {
             ));
         }
 
-        // Verify ownership
+        // The record re-derived from its own BEEF, then the operator judged by
+        // the definition its output carries (`authenticateRegistryRecord`,
+        // `RegistryClient.ts:453-513`, called at `:524`; #1075)
+        let authenticated = authenticate::authenticate_record(record)?;
         let identity_key = self.get_identity_key_hex().await?;
-        if record.get_registry_operator() != identity_key {
-            return Err(Error::RegistryError(
-                "This registry token does not belong to the current wallet".to_string(),
-            ));
-        }
+        authenticate::owned_by(&authenticated, &identity_key)?;
+        let record = &authenticated;
 
         let def_type = record.get_definition_type();
 
@@ -662,6 +651,16 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// This matches the TypeScript SDK's `updateDefinition` method.
     ///
+    /// The record is re-derived from its own BEEF (`TokenData::beef`), as
+    /// `list_own_registry_entries` returns it: a record without one, or whose
+    /// txid, output index, satoshis or locking script its BEEF's output does
+    /// not carry, or whose token's operator is not this wallet's identity
+    /// key, is refused as `Error::RegistryError` before any action is
+    /// created, and the spend reads the definition from that output, not
+    /// from the record. The check is the record's consistency with its own
+    /// BEEF: no merkle proof or script of the BEEF is judged, and the output
+    /// is not shown unspent.
+    ///
     /// # Arguments
     ///
     /// * `record` - The existing registry record to update
@@ -697,6 +696,14 @@ impl<W: WalletInterface> RegistryClient<W> {
             ));
         }
 
+        // The record re-derived from its own BEEF, then the operator judged by
+        // the definition its output carries (`authenticateRegistryRecord`,
+        // `RegistryClient.ts:453-513`, called at `:594`; #1075)
+        let authenticated = authenticate::authenticate_record(record)?;
+        let identity_key = self.get_identity_key_hex().await?;
+        authenticate::owned_by(&authenticated, &identity_key)?;
+        let record = &authenticated;
+
         // Verify the updated data matches the record type
         if record.get_definition_type() != updated_data.get_definition_type() {
             return Err(Error::RegistryError(format!(
@@ -704,14 +711,6 @@ impl<W: WalletInterface> RegistryClient<W> {
                 record.get_definition_type(),
                 updated_data.get_definition_type()
             )));
-        }
-
-        // Verify ownership
-        let identity_key = self.get_identity_key_hex().await?;
-        if record.get_registry_operator() != identity_key {
-            return Err(Error::RegistryError(
-                "This registry token does not belong to the current wallet".to_string(),
-            ));
         }
 
         let def_type = record.get_definition_type();

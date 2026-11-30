@@ -20,6 +20,7 @@ use bsv_rs::registry::{
     RegistryClient, RegistryClientConfig,
 };
 use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::Beef;
 use bsv_rs::wallet::{ListOutputsResult, Outpoint, WalletOutput};
 use identity_reveal_wallet::Counting;
 use serde_json::Value;
@@ -36,11 +37,16 @@ fn definition_type(case: &Value) -> DefinitionType {
 /// for `script`.
 async fn read(kind: DefinitionType, script: LockingScript) -> (usize, usize) {
     let wallet = Counting::of_scalar(9);
+    // The listing carries the source's BEEF, from which each output is
+    // re-derived since #1075.
+    let source = lock_position::source_of(script.clone());
+    let mut beef = Beef::new();
+    beef.merge_transaction(source.clone());
     *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
         total_outputs: 1,
-        beef: None,
+        beef: Some(beef.to_binary().expect("the BEEF is writable")),
         outputs: vec![WalletOutput {
-            outpoint: Outpoint::from_string(&format!("{}.0", "22".repeat(32))).unwrap(),
+            outpoint: Outpoint::from_string(&format!("{}.0", source.id())).unwrap(),
             satoshis: 1,
             locking_script: Some(script.to_binary()),
             spendable: true,
