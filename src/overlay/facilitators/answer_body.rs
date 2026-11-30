@@ -29,7 +29,9 @@
 //! Header bytes are read as `fetch` reads them, one character per byte.
 
 use super::parse_json_lookup_answer;
-use crate::overlay::lookup_limits::{normalized_output_count, resource_limit};
+use crate::overlay::lookup_limits::{
+    normalized_output_count, resource_limit, LookupRequestOptions,
+};
 use crate::overlay::LookupAnswer;
 use crate::wallet::validation::trim_js;
 use crate::{Error, Result};
@@ -76,6 +78,36 @@ pub(super) fn is_octet_stream(content_type: Option<&str>) -> bool {
     };
     let base = content_type.split(';').next().unwrap_or("");
     trim_js(base).to_lowercase() == "application/octet-stream"
+}
+
+/// The headers a lookup request carries (`performLookupRequest`,
+/// `ts-stack@57c5f130` `LookupResolver.ts:835-842`): the JSON content type
+/// and `X-Aggregation: yes`, or the content type alone for a whole-BEEF
+/// lookup, whose host then answers with its per-output JSON form (#1070).
+pub(super) fn request_headers(options: &LookupRequestOptions) -> Vec<(&'static str, &'static str)> {
+    let mut headers = vec![("Content-Type", "application/json")];
+    if !options.whole_beef {
+        headers.push(("X-Aggregation", "yes"));
+    }
+    headers
+}
+
+/// A whole-BEEF lookup answered with the aggregated binary form, refused
+/// before its body is read as a rejection of this request's form, not an
+/// unavailable host (`:875-893`; the reference's `LookupHTTPError` of kind
+/// `semantic`, its words at `:296-308`): [`Error::OverlayLookupRejected`],
+/// neutral for the host's reputation (#1070).
+pub(super) fn refuse_binary_for_whole_beef(
+    binary: bool,
+    status: u16,
+    options: &LookupRequestOptions,
+) -> Result<()> {
+    if options.whole_beef && binary {
+        return Err(Error::OverlayLookupRejected(format!(
+            "Failed to facilitate lookup (HTTP {status} aggregated binary answer to a whole-BEEF lookup)"
+        )));
+    }
+    Ok(())
 }
 
 /// `Number.MAX_SAFE_INTEGER`.

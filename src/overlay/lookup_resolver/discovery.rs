@@ -128,6 +128,9 @@ impl LookupResolver {
                     .record_failure(&tracker, Some("Invalid lookup response")),
                 // A resource limit is neutral: nothing recorded (`:2415`, #775)
                 Err(Error::OverlayResourceLimit(_)) => {}
+                // A rejection of the request's form is neutral for a tracker
+                // too (`ts-stack@57c5f130` `LookupResolver.ts:2052`, `:2494`, #1070)
+                Err(Error::OverlayLookupRejected(_)) => {}
                 Err(e) => {
                     self.reputation_tracker
                         .record_failure(&tracker, Some(&e.to_string()));

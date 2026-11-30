@@ -77,8 +77,8 @@ pub(super) fn judge(steak: Steak, sent: &HashSet<String>) -> Result<TakenSteak, 
 /// host, else `SHIP response acknowledged an unexpected topic.`; then its
 /// `outputsToAdmit`, `coinsToRetain` and, when present, `coinsRemoved`.
 /// [`judge`] has refused the empty STEAK (`Steak has no topics.`,
-/// `:486-488`).
-fn validate_steak(steak: &Steak, sent: &HashSet<String>) -> Result<(), String> {
+/// `:486-488`). Public through `overlay::validate_steak` (#1070).
+pub(super) fn validate_steak(steak: &Steak, sent: &HashSet<String>) -> Result<(), String> {
     if steak.len() > MAX_SHIP_TOPICS {
         return Err("SHIP response contains too many topics.".into());
     }

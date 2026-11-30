@@ -90,8 +90,8 @@ pub use lookup_resolver::{LookupResolver, LookupResolverConfig};
 
 // Re-exports from lookup_limits (#775)
 pub use lookup_limits::{
-    LookupByteBudget, LookupLimits, LookupRequestOptions, DEFAULT_LOOKUP_MAX_HOSTS,
-    DEFAULT_LOOKUP_MAX_HOSTS_PER_TRACKER, DEFAULT_LOOKUP_MAX_OUTPUTS,
+    LookupByteBudget, LookupLimits, LookupQueryOptions, LookupRequestOptions,
+    DEFAULT_LOOKUP_MAX_HOSTS, DEFAULT_LOOKUP_MAX_HOSTS_PER_TRACKER, DEFAULT_LOOKUP_MAX_OUTPUTS,
     DEFAULT_LOOKUP_MAX_RESPONSE_BYTES, DEFAULT_LOOKUP_MAX_TOTAL_BYTES,
 };
 
@@ -106,7 +106,7 @@ pub use overlay_admin_token_template::{
 
 // Re-exports from topic_broadcaster
 pub use topic_broadcaster::{
-    RequireAck, SHIPBroadcaster, SHIPCast, TopicBroadcaster, TopicBroadcasterConfig,
+    validate_steak, RequireAck, SHIPBroadcaster, SHIPCast, TopicBroadcaster, TopicBroadcasterConfig,
 };
 
 // Re-exports from retry

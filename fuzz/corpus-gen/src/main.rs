@@ -859,6 +859,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     door_corpus(base);
     broadcast_corpus(base);
     registry_corpus(base);
+    lookup_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
@@ -1407,4 +1408,63 @@ fn registry_corpus(base: &Path) {
         );
     }
     corpus.report("fuzz_registry_record");
+}
+
+/// `fuzz_lookup_answer`'s seeds (#1070): the per-output JSON answer and the
+/// aggregated binary answer of `tests/lookup_whole_beef_1070.rs`'s plain BEEF
+/// (a proven parent and an unproven child, this crate's writer), each under
+/// every flag pair and every content type of the target's list, the last
+/// written as the input's own header text before a newline.
+fn lookup_corpus(base: &Path) {
+    let mut lookup = Corpus::new(base, "fuzz_lookup_answer");
+    let spend = |txid: &str, satoshis: u64| {
+        let mut input = TransactionInput::new(txid.to_string(), 0);
+        input.set_unlocking_script(UnlockingScript::from_hex("").unwrap());
+        let mut tx = Transaction::new();
+        tx.add_input(input).unwrap();
+        tx.add_output(TransactionOutput::new(
+            satoshis,
+            LockingScript::from_hex("51").unwrap(),
+        ))
+        .unwrap();
+        tx
+    };
+    let parent = spend(&"11".repeat(32), 2);
+    let child = spend(&parent.id(), 1);
+    let mut beef = Beef::new();
+    let index = beef.merge_bump(
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, parent.id())]]).unwrap(),
+    );
+    beef.merge_raw_tx(parent.to_binary(), Some(index)).unwrap();
+    beef.merge_raw_tx(child.to_binary(), None).unwrap();
+    let beef = beef.to_binary().unwrap();
+    let txid = child.id();
+    let json_body = serde_json::to_vec(&json!({
+        "type": "output-list",
+        "outputs": [{ "beef": beef, "outputIndex": 0, "txid": txid }],
+    }))
+    .unwrap();
+    let mut binary_body = vec![1];
+    binary_body.extend(from_hex(&txid).unwrap());
+    binary_body.extend([0, 0]);
+    binary_body.extend_from_slice(&beef);
+    let answers = [
+        ("json", "application/json", json_body),
+        ("binary", "application/octet-stream", binary_body),
+    ];
+    for flags in 0..4u8 {
+        for (kind, content_type, body) in &answers {
+            for pick in 0..3u8 {
+                let mut seed = vec![flags, pick];
+                seed.extend_from_slice(body);
+                lookup.add(&format!("{kind}-{flags}-{pick}"), &seed);
+            }
+            let mut seed = vec![flags, 3];
+            seed.extend_from_slice(content_type.as_bytes());
+            seed.push(b'\n');
+            seed.extend_from_slice(body);
+            lookup.add(&format!("{kind}-{flags}-own-type"), &seed);
+        }
+    }
+    lookup.report("fuzz_lookup_answer");
 }

@@ -214,13 +214,11 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
                 service: &question.service,
             };
 
-            let request = self
-                .client
-                .post(&lookup_url)
-                .header("Content-Type", "application/json")
-                .header("X-Aggregation", "yes")
-                .json(&body)
-                .timeout(timeout);
+            let mut request = self.client.post(&lookup_url);
+            for (name, value) in answer_body::request_headers(options) {
+                request = request.header(name, value); // no aggregation for a whole BEEF (#1070)
+            }
+            let request = request.json(&body).timeout(timeout);
 
             let mut response = request
                 .send()
@@ -244,7 +242,8 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
                     .map(|v| answer_body::header_text(v.as_bytes()))
                     .as_deref(),
             );
-
+            let status = response.status().as_u16();
+            answer_body::refuse_binary_for_whole_beef(binary, status, options)?;
             let payload = read_bounded_body(&mut response, options).await?;
 
             if binary {

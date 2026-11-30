@@ -477,6 +477,18 @@ pub enum Error {
     #[error("Lookup resource limit reached: {0}")]
     OverlayResourceLimit(String),
 
+    /// A host refused the form of this lookup request without showing it is
+    /// unavailable, the reference's `LookupHTTPError` of kind `semantic` in
+    /// its words (`ts-stack@57c5f130`
+    /// `packages/sdk/src/overlay-tools/LookupResolver.ts:296-308`): the
+    /// HTTPS facilitator's answer when a whole-BEEF lookup is answered with
+    /// the aggregated binary form (`:875-893`). Neutral for host reputation,
+    /// as [`Error::OverlayResourceLimit`] is: the resolver records no
+    /// failure for the host (#1070).
+    #[cfg(feature = "overlay")]
+    #[error("{0}")]
+    OverlayLookupRejected(String),
+
     /// No hosts found for service.
     #[cfg(feature = "overlay")]
     #[error("no hosts found for service: {0}")]

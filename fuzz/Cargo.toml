@@ -58,6 +58,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_lookup_answer"
+path = "fuzz_targets/fuzz_lookup_answer.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_merkle_path"
 path = "fuzz_targets/fuzz_merkle_path.rs"
 test = false
