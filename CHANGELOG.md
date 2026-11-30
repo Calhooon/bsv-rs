@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### CI: the readings of a pull request share its head's build, a target dir per head read in place (speed loop three, #673)
+
+- What was wrong. Every reading of a pull request that ran cargo built the gate again in a scratch copy and a target dir of its own, though the build that wrote the head had built the same commit; a cold read was 10 to 16 minutes, most of it cargo.
+- What changed. A process rule, recorded in `docs/lanes/ci-lp3-73.md`: the head's author runs its last gate in `/Volumes/Lanes/targets/bsv-rs/<head sha>`; every reading of that head runs its cargo in the head's worktree, in place, against that dir, after checking that `HEAD` names the dir and the tree is clean; a dir is never read at another head; a planted test or a RED scratch copy keeps a dir of its own; the head's dir is removed with the worktree at the landing. Measured on one gate (clippy, `check`, the lib's `transaction::` tests, `arch_*`, `fixtures_replay`, `readme_examples`, the docs) at `5d26f6c6`: 204 s cold, 48 s in place (the tests' running time alone), 152 s from a copy of the same commit at another path (cargo rebuilds a path package by its source path), the copy evicting none of the head's artifacts but the docs, which `target/doc` holds once for every path (4 s again in place); two readings at once of one warm dir each ran in 1 s.
+- Pinned by: none (a process record; no workflow, script, test or source file moves). On `beta` alone: the stable line takes emergency fixes only.
+
+Migration: none: a document.
+
 ### CI: a weekly scheduled run of the full matrix and the five called workflows on beta (#1025)
 
 - What was wrong. A tag's run calls `ci.yml` with its whole test matrix (Linux, macOS and Windows by stable and beta) and five workflows of its own (`docs.yml`, `msrv.yml`, `features.yml`, `machete.yml`, `bench.yml`), and a push runs none of them: `ci.yml` runs the Linux stable cell alone and the five run on a dispatch or a tag's call. Only `advisories.yml` ran on a schedule. Between `v0.9.0-beta.7` and the cut of `v0.9.0-beta.8` beta's line went 198 commits without them, and the cut found five faults only they could show (both Windows cells red on document tests and on the doc log's reader, the macOS Intel cell on a wall clock and a timing ratio); a red one at the tag would have burned the tag.
