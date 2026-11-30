@@ -313,6 +313,14 @@ mod http {
     /// The header alone: no body of that size is served. The server holds
     /// the connection open after one byte, so a client that reads the body
     /// waits for its timeout; the refusal comes before the read.
+    ///
+    /// The bound, 1200 ms, sits under the 1500 ms timeout the lookup is
+    /// given, so a refusal reached only after the read's timeout cannot pass
+    /// it. Its margin was read on a full-matrix run (#1027, run 46243317204):
+    /// the whole test, the server's start included, took 30 ms and 40 ms on
+    /// the two macos-15-intel legs and 27 to 59 ms on every other leg, so the
+    /// bound sits twenty times above the slowest leg. The
+    /// time is printed under `--nocapture` and in the failure.
     async fn a_declared_length_is_refused_before_the_read(content_type: &str) {
         let declared = 32 * 1024 * 1024 + 1;
         let head = format!(
@@ -325,14 +333,15 @@ mod http {
             .await
             .map(|_| ())
             .map_err(|e| e.to_string());
+        let elapsed = started.elapsed();
+        println!("{content_type}: a declared length past 32 MiB refused in {elapsed:?}");
         assert_eq!(
             refusal,
             Err("Lookup resource limit reached: maxResponseBytes".to_string())
         );
         assert!(
-            started.elapsed() < Duration::from_millis(1200),
-            "refused at the head, not at the read's timeout: {:?}",
-            started.elapsed()
+            elapsed < Duration::from_millis(1200),
+            "refused at the head, not at the read's timeout: {elapsed:?}"
         );
         assert_eq!(record(&host), None);
     }
