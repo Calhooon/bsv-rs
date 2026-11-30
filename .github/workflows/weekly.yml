@@ -1,0 +1,529 @@
+name: weekly
+
+# The weekly run of beta (#1025). A tag's run calls ci.yml with the whole test matrix (Linux,
+# macOS, Windows by stable and beta) and five workflows of its own (docs.yml, msrv.yml,
+# features.yml, machete.yml, bench.yml), and none of them runs on a push: between two
+# prerelease tags beta's line had gone 198 commits without them, and the next tag's run was the
+# one that found what they find. Once a week this workflow dispatches each of the six on beta,
+# one after another (each job waits for its run before the next starts, so no two of its runs
+# overlap), and a last job opens one issue, `weekly: beta`, when any of them is red, rewrites
+# it while one stays red, and closes it after a week that is green.
+#
+# A scheduled or dispatched workflow runs from the default branch's file alone (GitHub's
+# events page: "This event will only trigger a workflow run if the workflow file exists on
+# the default branch.", under both `schedule` and `workflow_dispatch`): this file is inert
+# until it is on `main`, where it arrives with the release; no run of it happens before that.
+# Each dispatch names `--ref beta`, so the file on `main` judges beta.
+# Its load: one run a week, at the cost of one tag's six calls. Its token dispatches and reads
+# runs (`actions: write` on the six waiting jobs) and writes issues (the last job); it holds no
+# secret, and ci.yml and bench.yml read their own on their dispatched runs.
+# tests/arch_ci_weekly_1025.rs pins its shape.
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+# one run at a time, never cancelled: two runs close together would each dispatch the six
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    name: docs.yml on beta
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch docs.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow docs.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new docs.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's docs.yml run: $run"
+          budget="$((25 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's docs.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's docs.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's docs.yml run $run was still in progress at 25 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's docs.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  machete:
+    name: machete.yml on beta
+    needs: [docs]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 25 minutes, inside the job's 30, and the next job follows anyway
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch machete.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow machete.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run machete.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new machete.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's machete.yml run: $run"
+          budget="$((25 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's machete.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's machete.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's machete.yml run $run was still in progress at 25 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's machete.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  msrv:
+    name: msrv.yml on beta
+    needs: [machete]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 40 minutes, inside the job's 45, and the next job follows anyway
+    timeout-minutes: 45
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch msrv.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow msrv.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run msrv.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new msrv.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's msrv.yml run: $run"
+          budget="$((40 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's msrv.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's msrv.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's msrv.yml run $run was still in progress at 40 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's msrv.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  features:
+    name: features.yml on beta
+    needs: [msrv]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
+    timeout-minutes: 60
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch features.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow features.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run features.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new features.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's features.yml run: $run"
+          budget="$((55 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's features.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's features.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's features.yml run $run was still in progress at 55 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's features.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  ci:
+    name: ci.yml on beta
+    needs: [features]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 85 minutes, inside the job's 90, and the next job follows anyway
+    timeout-minutes: 90
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch ci.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new ci.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's ci.yml run: $run"
+          budget="$((85 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's ci.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's ci.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's ci.yml run $run was still in progress at 85 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's ci.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  bench:
+    name: bench.yml on beta
+    needs: [ci]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 55 minutes, inside the job's 60, and the next job follows anyway
+    timeout-minutes: 60
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch bench.yml on beta, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow bench.yml --branch beta \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref beta
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new bench.yml dispatch run on beta by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "beta's bench.yml run: $run"
+          budget="$((55 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching beta's bench.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "beta's bench.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              echo "::error::beta's bench.yml run $run was still in progress at 55 minutes"
+              exit 1 ;;
+            *)
+              echo "::error::beta's bench.yml run $run concluded $conclusion"
+              exit 1 ;;
+          esac
+
+  report:
+    name: Open, rewrite or close the weekly issue
+    needs: [docs, machete, msrv, features, ci, bench]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Open, rewrite or close the issue of beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          title="weekly: beta"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs"
+          # one line per workflow, in the order the jobs ran; a job that did not reach its
+          # conclusion is named by its result
+          lines=""
+          red=0
+          for job in docs machete msrv features ci bench; do
+            result="$(jq -r --arg j "$job" '.[$j].result' <<<"$NEEDS")"
+            run="$(jq -r --arg j "$job" '.[$j].outputs.run // ""' <<<"$NEEDS")"
+            conclusion="$(jq -r --arg j "$job" '.[$j].outputs.conclusion // ""' <<<"$NEEDS")"
+            [ "$result" = "success" ] || red=1
+            where="${run:+$runs/$run}"
+            lines="${lines}- \`$job.yml\`: ${conclusion:-$result}${where:+ ($where)}"$'\n'
+          done
+          printf '%s' "$lines"
+
+          # Every page of the open issues, so an old issue is found again and never opened
+          # twice; pull requests share the listing and are skipped.
+          nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
+          num=$(printf '%s\n' "$nums" | head -n 1)
+
+          if [ "$red" = "0" ]; then
+            for n in $nums; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$n/comments" --silent \
+                -f body="The weekly run of beta is green: the six workflows a tag's run calls passed ($run_url). Closing."
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$n" --silent -f state=closed
+              echo "green: closed issue $n"
+            done
+            [ -n "$num" ] || echo "green: no issue open"
+            exit 0
+          fi
+
+          body=$(printf '%s\n' \
+            "The weekly run of beta found a workflow a tag's run calls red. Each was dispatched on \`beta\`, one after another:" \
+            "" \
+            "${lines%$'\n'}" \
+            "" \
+            "The weekly run: $run_url" \
+            "" \
+            "A prerelease tag's run calls the same six (\`RELEASING.md\` step 14), so this issue is closed before the next tag of beta, by a fix in a pull request of its own. It is rewritten by each weekly run while one stays red and closed by the next green one.")
+
+          if [ -n "$num" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$num" --silent -f body="$body"
+            echo "red: rewrote issue $num"
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" --silent -f title="$title" -f body="$body"
+            echo "red: opened an issue"
+          fi
