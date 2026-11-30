@@ -59,6 +59,7 @@
 pub mod address;
 pub mod bip276;
 pub mod chunk;
+mod chunk_budget;
 pub mod evaluation_error;
 pub mod flags;
 #[cfg(feature = "block")]

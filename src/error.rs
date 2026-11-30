@@ -119,6 +119,21 @@ pub enum Error {
     #[error("script parse error: {0}")]
     ScriptParseError(String),
 
+    /// A `Script` chunk walker or a template/token decoder refused to
+    /// materialise more chunk-header memory than the budget in force allows,
+    /// BEFORE the allocation it would need. One `ScriptChunk` per opcode is
+    /// several times an opcode's own byte, so a many-opcode script's chunk
+    /// headers are larger than its bytes; the budget bounds that header memory.
+    /// This is a RESOURCE decline of its own class (the interpreter's `ScriptResource`):
+    /// the script was NOT judged, and a caller that judges validity must never
+    /// read it as an invalid or malformed script.
+    #[cfg(feature = "script")]
+    #[error(
+        "script chunk materialisation declined: {} budget {} bytes, attempted {} bytes",
+        .0.resource, .0.limit, .0.attempted
+    )]
+    ScriptResourceLimit(crate::script::ScriptResourceLimit),
+
     /// Script execution error.
     #[cfg(feature = "script")]
     #[error("script execution error: {0}")]

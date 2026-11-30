@@ -176,6 +176,11 @@ pub struct SpendParams {
     /// `-maxstackmemoryusageconsensus=X` as a decline, not its verdict
     /// ([`Spend::set_stack_memory_consensus`] is the verdict); `Some(usize::MAX)`
     /// models a node run with 0.
+    ///
+    /// It also bounds the chunk headers both scripts materialise (one
+    /// `ScriptChunk` per opcode): `Some(n)` charges them together against the
+    /// larger of `n` and 32,000,000 bytes, declined before the allocation and
+    /// reported by `validate` and `step` as a resource limit; `None` is uncapped.
     pub memory_limit: Option<usize>,
     /// LOCAL work budget: one unit per opcode plus bytes hashed (both rounds
     /// of double hashes and uncached sighash midstates). `None` is unbounded.
@@ -199,7 +204,7 @@ pub struct TxSpendParams {
     pub locking_script: LockingScript,
     /// The unlocking script for this spend.
     pub unlocking_script: UnlockingScript,
-    /// As [`SpendParams::memory_limit`].
+    /// As [`SpendParams::memory_limit`], the chunk-header charge included.
     pub memory_limit: Option<usize>,
     /// As [`SpendParams::work_limit`].
     pub work_limit: Option<u64>,
@@ -302,6 +307,8 @@ pub struct Spend {
     // would take hours). Cached once, shared: a step copies no chunk (#331).
     unlocking_chunks: Arc<[ScriptChunk]>,
     locking_chunks: Arc<[ScriptChunk]>,
+    // A chunk decline at construction (`materialise_chunks`), reported first.
+    resource_declined: Option<super::evaluation_error::ScriptResourceLimit>,
 }
 
 impl Spend {
@@ -430,11 +437,10 @@ impl Spend {
             returning: false,
             unlocking_truncated: None,
             locking_truncated: None,
+            resource_declined: None,
         };
-        spend.unlocking_chunks = spend.unlocking_script.chunks().into();
-        spend.locking_chunks = spend.locking_script.chunks().into();
-        spend.unlocking_truncated = spend.unlocking_script.as_script().truncated_push();
-        spend.locking_truncated = spend.locking_script.as_script().truncated_push();
+        // Both scripts' chunks, under the budget in force (`limits.rs`).
+        spend.materialise_chunks(memory_limit);
         spend.reset();
         spend
     }
@@ -462,6 +468,10 @@ impl Spend {
     ///
     /// `Ok(true)` if the spend is valid, or an error describing why validation failed.
     pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError> {
+        // A chunk decline at construction: a resource limit, never a verdict.
+        if let Some(limit) = self.resource_declined {
+            return Err(self.resource_declined_error(limit));
+        }
         // A word this interpreter cannot honor, or one the reference refuses
         // (`SCRIPT_ERR_INVALID_FLAGS`, interpreter.cpp:2312-2313, 2436-2437).
         if let Some(flags) = self.flags {
@@ -470,8 +480,9 @@ impl Spend {
             }
         }
 
-        // Check that unlocking script is push-only
-        if self.require_push_only && !self.unlocking_script.is_push_only() {
+        // Push-only, judged by the chunks already materialised under the
+        // budget in force: the same answer as `Script::is_push_only`, no copy.
+        if self.require_push_only && !self.unlocking_chunks.iter().all(|chunk| chunk.op <= OP_16) {
             return Err(self.error(
                 "Unlocking scripts can only contain push operations, and no other opcodes.",
             ));
@@ -522,6 +533,9 @@ impl Spend {
     ///
     /// `Ok(true)` if execution should continue, `Ok(false)` if the script is complete.
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError> {
+        if let Some(limit) = self.resource_declined {
+            return Err(self.resource_declined_error(limit));
+        }
         if let Some(attempted) = self.work_declined {
             return Err(self.work_error(attempted));
         }

@@ -55,3 +55,33 @@ fn a_tag_05_key_is_refused_in_the_reference_words_550() {
         );
     }
 }
+
+/// The door returns the decoder's resource decline in its own class, and
+/// reads the declined script under the same ceiling to build no refusal;
+/// a caller's larger limit (here none) reads every chunk, and under the
+/// ceiling the door answers the refusal it answered before. RED while the
+/// refusal's words were built from a whole, unbounded read of the script.
+#[test]
+fn a_many_opcode_script_is_declined_in_the_resource_class() {
+    let script = crate::script::templates::pushdrop_position::many_opcode_script();
+    assert!(matches!(
+        decode_and_verify(&script),
+        Err(Error::ScriptResourceLimit(_))
+    ));
+    // Not read whole: the script holds no chunks, so a bounded read walks the
+    // bytes again and declines at the crossing chunk.
+    let unit = core::mem::size_of::<crate::script::ScriptChunk>() as u64;
+    match script.as_script().chunks_bounded(Some(32_000_000)) {
+        Err(Error::ScriptResourceLimit(limit)) => assert!(limit.attempted <= 32_000_000 + unit),
+        other => panic!("expected a decline, got {other:?}"),
+    }
+    assert_eq!(
+        script.as_script().chunks_bounded(None).unwrap().len(),
+        2_100_000
+    );
+    let few = LockingScript::from_binary(&[crate::script::op::OP_NOP; 3]).unwrap();
+    assert_eq!(
+        decode_and_verify(&few).unwrap_err(),
+        refused("script.chunks[0].data must have value")
+    );
+}

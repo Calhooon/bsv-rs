@@ -166,6 +166,76 @@ impl Spend {
         self.error(&limit.to_string()).with_resource_limit(limit)
     }
 
+    /// The decline carried from construction when a script's chunk-header
+    /// memory exceeded the budget: the stored [`ScriptResourceLimit`] (whose
+    /// `limit` is the chunk budget, not `memory_limit()`), as a
+    /// [`ScriptEvaluationError`] a caller branches on and never reads as
+    /// invalid. Its message names the chunk headers charged when the budget
+    /// was crossed and the budget.
+    pub(super) fn resource_declined_error(
+        &self,
+        limit: ScriptResourceLimit,
+    ) -> ScriptEvaluationError {
+        let message = format!(
+            "Script chunk headers reach {} bytes, past the budget of {} bytes",
+            limit.attempted, limit.limit
+        );
+        self.error(&message).with_resource_limit(limit)
+    }
+
+    /// Materialise both scripts' chunks under the chunk-HEADER budget in force
+    /// and record each script's truncated-push index. The budget is the
+    /// caller's `memory_limit` where set (floored at the default ceiling, so a
+    /// tight stack budget never lowers it below the default and a moderate
+    /// script is not refused at construction), and UNCAPPED when `memory_limit`
+    /// is `None`: a caller that sets nothing materialises every script the
+    /// default mode's `Spend` materialises (as `memory_limit: None` is uncapped
+    /// for the stack budget too), its chunk copies made through `try_reserve`
+    /// so a genuine allocator refusal is a decline, not a panic. A script whose
+    /// headers would exceed a set budget is refused BEFORE the allocation and
+    /// `resource_declined` carries the limit, so `validate`/`step` decline
+    /// without judging it.
+    pub(super) fn materialise_chunks(&mut self, memory_limit: Option<usize>) {
+        let default = crate::script::script::DEFAULT_CHUNK_HEADER_LIMIT;
+        let budget = memory_limit.map_or(usize::MAX, |limit| limit.max(default));
+        // ONE shared budget across BOTH scripts, not `budget` per script: the
+        // chunk headers each script materialises are charged once against
+        // `budget` together; the script's own cache and the `Arc` copy each
+        // hold that much, so the retained total is at most twice the budget
+        // (and the vector's doubling growth may add as much again). The second
+        // script is charged against what the first left, so a script that
+        // fills a set budget declines its partner before it allocates; with no
+        // budget (`usize::MAX`) both are uncapped, as the default mode reads
+        // them.
+        let unit = core::mem::size_of::<crate::script::chunk::ScriptChunk>();
+        let unlocking = match self.unlocking_script.as_script().chunks_within(budget) {
+            Ok(chunks) => chunks,
+            Err(limit) => {
+                self.resource_declined = Some(limit);
+                return;
+            }
+        };
+        let remaining = budget.saturating_sub(unlocking.len().saturating_mul(unit));
+        let locking = match self.locking_script.as_script().chunks_within(remaining) {
+            Ok(chunks) => chunks,
+            Err(mut limit) => {
+                // Reported against the one budget both scripts share: the
+                // budget itself and the headers both had charged at the chunk
+                // that crossed it.
+                limit.limit = budget as u64;
+                limit.attempted = limit
+                    .attempted
+                    .saturating_add(unlocking.len().saturating_mul(unit) as u64);
+                self.resource_declined = Some(limit);
+                return;
+            }
+        };
+        self.unlocking_chunks = unlocking.into();
+        self.locking_chunks = locking.into();
+        self.unlocking_truncated = self.unlocking_script.as_script().truncated_push();
+        self.locking_truncated = self.locking_script.as_script().truncated_push();
+    }
+
     /// The decline of an allocation the allocator refused (bsv-rs#331): with
     /// no local budget (the default mode's `memory_limit: None`, or
     /// `Some(usize::MAX)`) the allocator's ceiling is the budget, and reaching it stops the

@@ -147,7 +147,16 @@ reference's `memoryLimit`: `None` runs uncapped, as the reference does, and
 `Some(n)` is `n` bytes per stack, the figure a door judging untrusted
 transactions passes. `SpendParams::memory_limit: None` is uncapped in the
 default mode too (the reference's `Spend`); a memory budget bounds memory,
-while the budgeted transaction methods, `SpendParams::work_limit` and the
+including the chunk headers both scripts materialise at `Spend` construction
+(one `ScriptChunk` per opcode): with `Some(n)` they are charged together against
+the larger of `n` and 32,000,000 bytes and refused before the allocation with a
+`ScriptResource` decline; `None` leaves that materialisation uncapped, so a
+caller that sets nothing reads what the reference's `Spend` reads. The `Script`
+accessors and mutating doors take no ceiling and read the whole script. The template and token decoders (`PushDrop::decode`
+and the overlay, kvstore, registry and storage answer-token doors) carry a 32 MB
+default chunk ceiling, removable per call (`PushDrop::decode_within`,
+`Script::chunks_bounded`), and decline past it with an
+`Error::ScriptResourceLimit`. The budgeted transaction methods, `SpendParams::work_limit` and the
 stream's `set_work_limit` share one counter for charged work. Neither can interrupt an arithmetic opcode or bound its elapsed time. On the block path
 `Spend::set_stack_memory_consensus` is a node's
 `-maxstackmemoryusageconsensus`, a verdict; `memory_limit` only declines. The flag and resource witnesses live in [tests](./tests).

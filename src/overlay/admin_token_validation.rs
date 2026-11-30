@@ -43,7 +43,11 @@ fn strict_utf8(field: &[u8]) -> Result<String> {
 
 /// `decodeCanonicalPushDrop(script, { fieldCount: 5, ... })` (`:163-167`).
 fn canonical(script: &LockingScript) -> Result<PushDrop> {
-    let token = PushDrop::decode_before(script).map_err(|_| {
+    let token = PushDrop::decode_before(script).map_err(|error| {
+        // A resource decline keeps its own class, never an invalid token.
+        if matches!(error, Error::ScriptResourceLimit(_)) {
+            return error;
+        }
         refused(
             canonical_refusal(script, &[5], MAX_FIELD_BYTES, MAX_PAYLOAD_BYTES)
                 .unwrap_or("Script is not a valid PushDrop format"),
