@@ -220,8 +220,8 @@ These are worst-case estimates; actual DER signatures may be 1-2 bytes shorter.
 ### R-Puzzle Internals
 
 - **K value security:** Must be non-zero, less than curve order, and kept secret until spending
-- **`compute_r_from_k`:** Computes `R = k * G` using secp256k1, returns x-coordinate as 32 bytes
-- **`sign_with_k` (private):** Raw ECDSA signing with predetermined nonce `k`, computing `s = k^-1 * (z + r * d) mod n`. Bypasses RFC 6979 deterministic nonces. Enforces low-S (BIP 62).
+- **`compute_r_from_k`:** Computes `R = k * G` using secp256k1, returns x-coordinate as 32 bytes; K's 32 bytes are held in `Zeroizing` (#912)
+- **`sign_with_k` (private):** Raw ECDSA signing with predetermined nonce `k`, computing `s = k^-1 * (z + r * d) mod n`; the key read through `PrivateKey::secret_scalar`, K's bytes in `Zeroizing` (#912). Bypasses RFC 6979 deterministic nonces. Enforces low-S (BIP 62).
 - **R-extraction prefix:** The 9-opcode prefix parses a DER signature on the stack to extract the R value for comparison
 
 ### PushDrop Decoding

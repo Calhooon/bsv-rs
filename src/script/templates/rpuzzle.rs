@@ -71,6 +71,7 @@ use crate::Result;
 use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::point::AffineCoordinates;
 use k256::elliptic_curve::subtle::CtOption;
+use k256::elliptic_curve::zeroize::Zeroizing;
 use k256::{FieldBytes, NonZeroScalar, ProjectivePoint, Scalar, U256};
 
 /// The type of R-Puzzle to create.
@@ -172,8 +173,8 @@ impl RPuzzle {
     ///
     /// The R value as 32 bytes (big-endian)
     pub fn compute_r_from_k(k: &BigNumber) -> Result<[u8; 32]> {
-        // Get k as bytes and convert to scalar
-        let k_bytes = k.to_bytes_be(32);
+        // k's bytes are the nonce, wiped when dropped (#912).
+        let k_bytes = Zeroizing::new(k.to_bytes_be(32));
         let k_uint = U256::from_be_slice(&k_bytes);
         let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
 
@@ -375,13 +376,13 @@ fn sign_with_k(
 ) -> Result<crate::primitives::ec::Signature> {
     use k256::ecdsa::Signature as K256Signature;
 
-    // Get the private key as a scalar
-    let secret_key = k256::SecretKey::from_slice(&private_key.to_bytes())
-        .map_err(|e| Error::CryptoError(format!("Invalid private key: {}", e)))?;
-    let d = secret_key.to_nonzero_scalar();
+    // The private key's scalar, read through `secret_scalar` in a wrapper
+    // that wipes it when dropped (#912): no byte copy of it is exported.
+    let d = private_key.secret_scalar();
 
-    // Get k as a scalar
-    let k_bytes = k.to_bytes_be(32);
+    // Get k as a scalar; its bytes are the nonce, from which a signature
+    // gives the key, so they are wiped when dropped too.
+    let k_bytes = Zeroizing::new(k.to_bytes_be(32));
     let k_uint = U256::from_be_slice(&k_bytes);
     let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
     let k_nonzero = k_scalar
