@@ -57,6 +57,7 @@ pub mod historian;
 pub mod host_reputation_tracker;
 pub mod lookup_limits;
 pub mod lookup_resolver;
+mod names;
 pub mod overlay_admin_token_template;
 mod rank_change_receiver;
 pub mod retry;

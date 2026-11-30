@@ -310,9 +310,16 @@ fn test_topic_broadcaster_valid_topics() {
         TopicBroadcasterConfig::default(),
     );
     assert!(result.is_ok());
-    // A digit is no canonical topic name since #815 (`SHIPBroadcaster.ts:171`)
+    // A digit is a canonical topic name since #1077 (the head's
+    // `OverlayNames.ts:16`); refused from #815 until then (the pin's `:171`).
     let result = TopicBroadcaster::new(
         vec!["tm_topic1".to_string()],
+        TopicBroadcasterConfig::default(),
+    );
+    assert!(result.is_ok());
+    // An upper-case letter is still none.
+    let result = TopicBroadcaster::new(
+        vec!["tm_Topic1".to_string()],
         TopicBroadcasterConfig::default(),
     );
     assert!(result.is_err());

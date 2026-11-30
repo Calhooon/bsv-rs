@@ -14,15 +14,12 @@ use std::collections::{HashMap, HashSet};
 /// STEAK may name.
 pub(super) const MAX_SHIP_TOPICS: usize = 64;
 
-/// The reference's `/^(?=.{1,50}$)tm_[a-z]+(?:_[a-z]+)*$/` (`:171`).
+/// `isOverlayTopicName` (`ts-stack@57c5f13` `SHIPBroadcaster.ts:172`,
+/// `OverlayNames.ts:16`): `^(?=.{1,256}$)tm_[a-z0-9]+(?:_[a-z0-9]+)*$`
+/// since #1077, the pin's `^(?=.{1,50}$)tm_[a-z]+(?:_[a-z]+)*$`
+/// (`ts-stack@edf6e03` `:171`) until then.
 fn canonical_topic(topic: &str) -> bool {
-    let Some(rest) = topic.strip_prefix("tm_") else {
-        return false;
-    };
-    topic.len() <= 50
-        && rest
-            .split('_')
-            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase()))
+    crate::overlay::names::is_overlay_topic_name(topic)
 }
 
 /// `canonicalTopics(value, label, allowEmpty)` (`:156-180`): at most 64
@@ -219,10 +216,14 @@ mod tests {
 
     #[test]
     fn the_canonical_topic_is_the_references_pattern_tb_acks() {
+        // The head's grammar since #1077 (`OverlayNames.ts:16` at
+        // `ts-stack@57c5f13`): digits and names to 256 bytes admitted.
         for t in [
             "tm_a",
             "tm_ship_discovery",
-            &format!("tm_{}", "a".repeat(47)),
+            "tm_a1",
+            &format!("tm_{}", "a".repeat(48)),
+            &format!("tm_{}", "a".repeat(253)),
         ] {
             assert!(canonical_topic(t), "{t}");
         }
@@ -231,9 +232,8 @@ mod tests {
             "tm_A",
             "tm__a",
             "tm_a_",
-            "tm_a1",
             "ls_a",
-            &format!("tm_{}", "a".repeat(48)),
+            &format!("tm_{}", "a".repeat(254)),
         ] {
             assert!(!canonical_topic(t), "{t}");
         }

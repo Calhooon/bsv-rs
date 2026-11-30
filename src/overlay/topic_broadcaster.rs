@@ -113,8 +113,10 @@ impl TopicBroadcaster {
     ///
     /// * `topics` - List of topics to broadcast to: one to 64 unique
     ///   canonical names, each matching the reference's
-    ///   `^(?=.{1,50}$)tm_[a-z]+(?:_[a-z]+)*$` (`SHIPBroadcaster.ts:156-179`,
-    ///   `:420`, #815), else refused in the reference's words.
+    ///   `^(?=.{1,256}$)tm_[a-z0-9]+(?:_[a-z0-9]+)*$` (`SHIPBroadcaster.ts:156-179`,
+    ///   `:420`, #815; the head's `OverlayNames.ts:16` since #1077, so a
+    ///   BRC-207 per-asset name such as `tm_color_<txid>_<vout>` is taken),
+    ///   else refused in the reference's words.
     /// * `config` - Configuration options
     ///
     /// # Returns

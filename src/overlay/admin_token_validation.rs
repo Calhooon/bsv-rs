@@ -186,17 +186,15 @@ fn advertisement_uri(value: &str) -> Result<String> {
     Ok(value.to_string())
 }
 
-/// `canonicalNamePattern` (`:31-34`).
+/// `canonicalNamePattern` (`ts-stack@57c5f13` `:32-34`: the head's
+/// `OVERLAY_TOPIC_NAME_PATTERN` and `OVERLAY_LOOKUP_SERVICE_NAME_PATTERN`,
+/// `OverlayNames.ts:16-19`, since #1077; the pin's 50-byte `[a-z]` pattern,
+/// `ts-stack@edf6e03` `:31-34`, until then).
 fn canonical_name(protocol: Protocol, name: &str) -> bool {
-    let prefix = match protocol {
-        Protocol::Ship => "tm_",
-        Protocol::Slap => "ls_",
-    };
-    (1..=50).contains(&name.len())
-        && name.strip_prefix(prefix).is_some_and(|rest| {
-            rest.split('_')
-                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase()))
-        })
+    match protocol {
+        Protocol::Ship => crate::overlay::names::is_overlay_topic_name(name),
+        Protocol::Slap => crate::overlay::names::is_overlay_lookup_service_name(name),
+    }
 }
 
 /// `decodeAdvertisement` (`:159-197`): the advertisement and its fields.
