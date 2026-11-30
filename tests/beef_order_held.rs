@@ -475,8 +475,11 @@ fn a_released_child_is_folded_one_per_step_under_the_callers_budget() {
     assert_eq!(pauses, n - 1);
 }
 
-/// A cursor taken while children are held carries them (BSC4) and resumes
-/// to the verdict of the whole; a BEEF in BRC-62's order keeps BSC3.
+/// A cursor taken while children are held carries them and resumes to the
+/// verdict of the whole. This version writes one magic, BSC6, whether or not a
+/// child is held (the held set rides an explicit presence byte); the BSC3 and
+/// BSC4 an earlier version wrote are kept as read pins in
+/// tests/beef_stream_cursor_tip.rs.
 #[test]
 fn a_cursor_carries_the_held_children_and_resumes() {
     let n = 20;
@@ -489,8 +492,7 @@ fn a_cursor_carries_the_held_children_and_resumes() {
         let cursor = reader.cursor();
         let held = cursor.index().deferred().0;
         let encoded = cursor.to_binary();
-        let magic: &[u8] = if k == 1 { b"BSC3" } else { b"BSC4" };
-        assert_eq!(&encoded[..4], magic, "k = {k}");
+        assert_eq!(&encoded[..4], b"BSC6", "k = {k}");
         let decoded = Cursor::from_binary(&encoded).expect("the cursor reads back");
         assert_eq!(decoded, cursor, "k = {k}");
         assert_eq!(held, k - 1, "the BUMP, then k - 1 links held");
@@ -515,7 +517,7 @@ fn a_cursor_carries_the_held_children_and_resumes() {
     for _ in 0..10 {
         reader.step().unwrap();
     }
-    assert_eq!(&reader.cursor().to_binary()[..4], b"BSC3");
+    assert_eq!(&reader.cursor().to_binary()[..4], b"BSC6");
 }
 
 // ---------------------------------------------------------------------------
@@ -724,7 +726,9 @@ fn a_held_child_is_held_by_its_index_entry_and_its_signatures_verify_on_release(
         }
         assert_eq!(reader.index().deferred().0, 2, "G and C held");
         let encoded = reader.cursor().to_binary();
-        assert_eq!(&encoded[..4], b"BSC4");
+        // This version writes BSC6 whether or not a child is held; the held set
+        // rides a presence byte, not the magic.
+        assert_eq!(&encoded[..4], b"BSC6");
         for raw in [&g, &c] {
             assert!(
                 !encoded.windows(raw.len()).any(|w| w == raw.as_slice()),
@@ -799,12 +803,13 @@ fn a_chronicle_bit_signature_in_a_version_1_family_is_refused_at_its_input_in_th
     assert_eq!(verify(2), Ok(true));
 }
 
-/// Rule 5 on the held entries a cursor carries: every proper prefix of a
-/// BSC4 cursor holding the signed child and grandchild is refused, and every
-/// single-byte change is refused or read, never a panic, and a cursor so
-/// read resumes to a verdict, never a panic.
+/// Rule 5 on the held entries a cursor carries: every proper prefix of a BSC6
+/// cursor holding the signed child and grandchild is refused, and every
+/// single-byte change is refused or read, never a panic, and a cursor so read
+/// resumes to a verdict, never a panic. This version writes BSC6; the held set
+/// rides a presence byte, not the magic.
 #[test]
-fn a_cut_or_changed_bsc4_cursor_is_refused_or_read_never_a_panic() {
+fn a_cut_or_changed_bsc6_cursor_is_refused_or_read_never_a_panic() {
     let [f, c, g] = signed_family(false, 2);
     let (reversed, headers) = family_beef(&[&g, &c, &f]);
     let mut reader = StreamVerifier::new(reversed.as_slice(), &headers, None);
@@ -812,7 +817,7 @@ fn a_cut_or_changed_bsc4_cursor_is_refused_or_read_never_a_panic() {
         reader.step().unwrap();
     }
     let encoded = reader.cursor().to_binary();
-    assert_eq!(&encoded[..4], b"BSC4");
+    assert_eq!(&encoded[..4], b"BSC6");
     for cut in 0..encoded.len() {
         assert!(
             Cursor::from_binary(&encoded[..cut]).is_err(),
