@@ -9,7 +9,10 @@
 //! - the gate is an A/B on one runner: the base's tree and the head's measured back to back
 //!   (`--measure`, the base by `--repo`), their medians compared (`--ab`); attempt 1 measures the
 //!   base then the head, and only when it exits 4 (rows over the threshold) attempt 2 measures
-//!   the head then the base and judges both attempts, a row failing only when over in both;
+//!   the head then the base and judges both attempts, a row failing only when over +5% and
+//!   over 50 ns in both; the tool's exit 5 (rows over +5% in both and not over 50 ns in both,
+//!   which a hosted runner cannot resolve) alone becomes the output `unresolved`, and the
+//!   `resolution` job runs, green, only where the gate succeeded and no row is unresolved;
 //! - the record comparison is the `baseline` job's, run only where the runner has an entry; on
 //!   any other runner it is skipped, its name carrying the runner's key, and no line of the
 //!   workflow turns the tool's exit 3 into a success.
@@ -98,6 +101,12 @@ fn refusals(text: &str) -> Vec<String> {
             {
                 errors.push("attempt 1 must turn exit 4 alone into the output again=true".into());
             }
+            if s.matches("echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n")
+                .count()
+                != 1
+            {
+                errors.push("attempt 1 must write unresolved=0 on exit 0".into());
+            }
         }
     }
     match step(gate, ATTEMPT_2) {
@@ -118,8 +127,35 @@ fn refusals(text: &str) -> Vec<String> {
             if !s.contains("--ab \"$RESULTS/base1/run.json\" \"$RESULTS/head1/run.json\" \\\n            --ab \"$RESULTS/base2/run.json\" \"$RESULTS/head2/run.json\"") {
                 errors.push("attempt 2 must judge attempt 1's pair then its own, base before head".into());
             }
-            if s.contains("set +e") || s.contains("|| true") || s.contains("exit 0") {
-                errors.push("attempt 2's verdict must be the step's exit".into());
+            // The tool's exit is the step's, save exit 5 alone (unresolved rows, named), which
+            // becomes the output `unresolved` and a warning; the resolution job then never shows
+            // green.
+            if !s.contains("id: ab2\n") {
+                errors.push("attempt 2 must carry the id ab2".into());
+            }
+            if s.matches("echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n")
+                .count()
+                != 1
+            {
+                errors.push("attempt 2 must write unresolved=0 on exit 0".into());
+            }
+            let five = "          if [ \"$status\" -eq 5 ]; then\n";
+            let ends = s.trim_end().ends_with("exit \"$status\"");
+            let only_five = s.matches("exit 0").count() == 1
+                && s.find(five)
+                    .zip(s.find("exit 0"))
+                    .is_some_and(|(f, z)| f < z)
+                && s[s.find(five).unwrap_or(0)..]
+                    .contains("echo \"unresolved=$count\" >> \"$GITHUB_OUTPUT\"\n");
+            let swallow = s.contains("|| true")
+                || s.contains("|| :")
+                || ["-eq 1", "-eq 2", "-eq 3", "-eq 4", "-ne "]
+                    .iter()
+                    .any(|n| s.contains(n));
+            if !s.contains("status=${PIPESTATUS[0]}\n") || !ends || !only_five || swallow {
+                errors.push(
+                    "attempt 2's verdict must be the step's exit, exit 5 alone an output".into(),
+                );
             }
         }
     }
@@ -138,6 +174,10 @@ fn refusals(text: &str) -> Vec<String> {
     for (key, value) in [
         ("machine", "${{ steps.entry.outputs.machine }}"),
         ("entry", "${{ steps.entry.outputs.entry }}"),
+        (
+            "unresolved",
+            "${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}",
+        ),
     ] {
         if !gate.contains(&format!("\n      {key}: {value}\n")) {
             errors.push(format!("the gate's output `{key}` must be `{value}`"));
@@ -161,6 +201,19 @@ fn refusals(text: &str) -> Vec<String> {
             }
             if !b.contains("    needs: benchmarks\n") {
                 errors.push("the baseline job must need the gate".into());
+            }
+        }
+    }
+    match job(text, "resolution") {
+        None => errors.push("no `resolution` job".into()),
+        Some(r) => {
+            if !r.contains(
+                "    if: ${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}\n",
+            ) || !r.contains("    needs: benchmarks\n")
+            {
+                errors.push(
+                    "the resolution job must run only where the A/B left no row unresolved".into(),
+                );
             }
         }
     }
@@ -237,6 +290,49 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
         ),
         (
             planted(
+                "          if [ \"$status\" -eq 5 ]; then\n            count=",
+                "          if [ \"$status\" -eq 1 ]; then exit 0; fi\n          if [ \"$status\" -eq 5 ]; then\n            count=",
+            ),
+            "exit 5 alone an output",
+        ),
+        (
+            planted("if: ${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}", "if: ${{ !cancelled() }}"),
+            "no row unresolved",
+        ),
+        (
+            planted(
+                "needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0'",
+                "needs.benchmarks.outputs.unresolved == '0'",
+            ),
+            "no row unresolved",
+        ),
+        (
+            planted(
+                "          fi\n          if [ \"$status\" -eq 0 ]; then\n            echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n          fi\n          exit \"$status\"\n\n      # Not a pass",
+                "          fi\n          exit \"$status\"\n\n      # Not a pass",
+            ),
+            "attempt 1 must write unresolved=0",
+        ),
+        (
+            planted(
+                "          fi\n          if [ \"$status\" -eq 0 ]; then\n            echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n          fi\n          exit \"$status\"\n\n      - name: Retain",
+                "          fi\n          exit \"$status\"\n\n      - name: Retain",
+            ),
+            "attempt 2 must write unresolved=0",
+        ),
+        (
+            planted(
+                "      unresolved: ${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}\n",
+                "      unresolved: '0'\n",
+            ),
+            "output `unresolved`",
+        ),
+        (
+            planted("  resolution:\n    name:", "  resolved:\n    name:"),
+            "no `resolution` job",
+        ),
+        (
+            planted(
                 "  baseline:\n    name:",
                 "  record-check:\n    name:",
             ),
@@ -262,6 +358,62 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
         assert!(
             errors.iter().any(|e| e.contains(needle)),
             "{needle}: {errors:?}"
+        );
+    }
+}
+
+/// What the two dispatchers of `bench.yml` (`weekly.yml`, `nightly.yml`) read of a run that
+/// concluded success: the conclusion of the job named as `bench.yml`'s `resolution` job is named,
+/// so a run whose A/B left rows unresolved is a warning there, never a silent pass.
+fn dispatcher_refusals(bench: &str, dispatchers: &[(&str, String)]) -> Vec<String> {
+    let mut errors = Vec::new();
+    let name = "A/B every row resolved";
+    match job(bench, "resolution") {
+        Some(r) if r.contains(&format!("    name: {name}\n")) => {}
+        _ => errors.push(format!("bench.yml's resolution job must be named `{name}`")),
+    }
+    let read = format!("select(.name == \"{name}\") | .conclusion");
+    for (file, text) in dispatchers {
+        if !text.contains(&read) {
+            errors.push(format!(
+                "{file} must read the job `{name}` of a bench run that succeeded"
+            ));
+        }
+        if !text.contains("if [ -n \"$resolved\" ] && [ \"$resolved\" != \"success\" ]; then\n") {
+            errors.push(format!(
+                "{file} must warn when that job is skipped or failed"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn the_dispatchers_read_an_unresolved_bench_run_as_a_warning_1107() {
+    let bench = read(".github/workflows/bench.yml");
+    let dispatchers = vec![
+        ("weekly.yml", read(".github/workflows/weekly.yml")),
+        ("nightly.yml", read(".github/workflows/nightly.yml")),
+    ];
+    let errors = dispatcher_refusals(&bench, &dispatchers);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // Planted: the job renamed in bench.yml, and each dispatcher's read removed.
+    let renamed = bench.replacen("name: A/B every row resolved\n", "name: A/B resolved\n", 1);
+    assert!(dispatcher_refusals(&renamed, &dispatchers)
+        .iter()
+        .any(|e| e.contains("must be named")));
+    for at in 0..dispatchers.len() {
+        let mut copy = dispatchers.clone();
+        copy[at].1 = copy[at].1.replace(
+            "select(.name == \"A/B every row resolved\")",
+            "select(.name == \"x\")",
+        );
+        let errors = dispatcher_refusals(&bench, &copy);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with(copy[at].0) && e.contains("must read")),
+            "{errors:?}"
         );
     }
 }

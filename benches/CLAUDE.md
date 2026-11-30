@@ -181,7 +181,17 @@ and reads Criterion samples. The gate (#1107) is an A/B on one runner: the
 base's tree (`--measure --repo`) and the head's (`--measure`) measured back to
 back and their medians compared (`--ab`); a median increase greater than 5%
 in attempt 1 exits 4, the job measures again, the head before the base, and a row
-fails only when it is over in both attempts. Without `--ab` the tool compares
+fails only when its median is over +5% and over 50 ns in both attempts. A row
+over +5% in both and not over 50 ns in both is `UNRESOLVED` (exit 5, never a
+pass): on the check's run 46375297132 two builds of one source moved
+a 550 ns row by +29.2 then +35.4 ns while each build repeated itself to 1%, and
+counted as independent the rows expect 0.69 such false reds a run at +5% alone,
+0 at the floor (the largest unchanged change under a microsecond was 42.3 ns in
+one attempt, 29.2 ns in both). An unresolved row is printed with its two
+changes in percent and nanoseconds, the job warns with the count and lists the
+rows in the run's summary, and the `A/B every row resolved` job is skipped,
+never green (it runs only where the gate succeeded), and the two dispatchers
+(`weekly.yml`, `nightly.yml`) warn on such a run; measure that row's two commits on the quiet host to read it. Without `--ab` the tool compares
 a run's p99 with `benches/baseline.json` on matching hardware, the record the
 scoreboard reads (the workflow's `baseline` job, informational). It refuses
 missing samples, missing corpus input, changed workload inventory and

@@ -35,6 +35,12 @@ const SKIPPABLE: [&str; 5] = [
     "script_spend",
 ];
 const MARGIN: f64 = 0.05;
+/// The A/B's floor of absolute change (#1107): a row fails only when its median is over
+/// `+MARGIN` and over this many nanoseconds in both attempts. Two builds of one source moved a
+/// row under a microsecond by up to 42 ns in one attempt and 29 ns in both on a hosted runner
+/// (run 46375297132), more than 5% of it; a row over `+MARGIN` in both and not over the floor
+/// in both is [`Outcome::Unresolved`], named with its numbers, never a pass.
+const FLOOR_NS: f64 = 50.0;
 const SAMPLES: usize = 100;
 const CALLS: [&str; 28] = [
     "createAction",
@@ -258,12 +264,14 @@ fn options(repo: &Path) -> Result<Options> {
                     Default: run all nine benches and fail any p99 increase over 5% against the baseline entry.\n\
                     --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\
                     --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
-                    one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% in both.\n\
+                    one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% and\n\
+                    over +50 ns in both; over +5% in both and not over 50 ns in both, it is unresolved (exit 5).\n\
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
                     --from-run compares saved evidence without rerunning; cannot be used with --record.\n\
                     --skip BENCH (repeatable) does not run BENCH; it is reported as skipped, never as a pass or a regression.\n\
                     Exit 0 pass, 1 regression, 2 setup error, 3 no baseline entry for this platform/CPU/cores,\n\
-                    4 an A/B attempt over the threshold that a second attempt must confirm.\n\
+                    4 an A/B attempt over the threshold that a second attempt must confirm,\n\
+                    5 an A/B with no regression and rows over +5% in both attempts but not over 50 ns in both, which a hosted runner cannot resolve.\n\
                     Set CARGO_TARGET_DIR outside the checkout and BSV_SCRIPT_CORPUS to corpus/seed.");
                 std::process::exit(0);
             }
@@ -720,6 +728,10 @@ enum Outcome {
     /// An A/B attempt with a row over the threshold and no second attempt yet: exit 4,
     /// measure again; a row fails only when two attempts both put it over (#1107).
     Again,
+    /// Two A/B attempts with no regression and a row over `+MARGIN` in both whose change is
+    /// not over [`FLOOR_NS`] in both: exit 5. The runner cannot tell such a row's change from
+    /// two builds' layout, so it is named with its numbers and never shown as a pass (#1107).
+    Unresolved,
 }
 
 impl Outcome {
@@ -729,14 +741,17 @@ impl Outcome {
             Outcome::Regression => 1,
             Outcome::NoBaseline => 3,
             Outcome::Again => 4,
+            Outcome::Unresolved => 5,
         }
     }
 }
 
 /// One A/B attempt: the head's median (`p50_ns`) of every row both runs measured against the
-/// base's, on one machine. Returns the rows over `+MARGIN`. A row in one run alone is named
-/// and not compared (a bench added or removed by the change is neither a pass nor a regression).
-fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String, f64>> {
+/// base's, on one machine. Returns the rows over `+MARGIN`, each with its relative change and
+/// its change in nanoseconds; the status `OVER` is a row over [`FLOOR_NS`] too, `OVER <50 ns`
+/// one that is not. A row in one run alone is named and not compared (a bench added or removed
+/// by the change is neither a pass nor a regression).
+fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String, Change>> {
     validate_measured(base)?;
     validate_run(head)?;
     if base.platform != head.platform || base.machine != head.machine {
@@ -758,17 +773,26 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
             println!("| {id} | | {:.2} | | NEW (not compared) |", actual.p50_ns);
             continue;
         };
-        let delta = actual.p50_ns / expected.p50_ns - 1.0;
+        let change = Change {
+            relative: actual.p50_ns / expected.p50_ns - 1.0,
+            ns: actual.p50_ns - expected.p50_ns,
+        };
         let ok = actual.p50_ns <= expected.p50_ns * (1.0 + MARGIN);
+        let status = if ok {
+            "PASS".to_string()
+        } else if change.over_floor() {
+            "OVER".to_string()
+        } else {
+            format!("OVER <{FLOOR_NS:.0} ns")
+        };
         if !ok {
-            over.insert(id.clone(), delta);
+            over.insert(id.clone(), change);
         }
         println!(
-            "| {id} | {:.2} | {:.2} | {:+.2}% | {} |",
+            "| {id} | {:.2} | {:.2} | {:+.2}% | {status} |",
             expected.p50_ns,
             actual.p50_ns,
-            delta * 100.0,
-            if ok { "PASS" } else { "OVER" }
+            change.relative * 100.0,
         );
     }
     for id in base
@@ -786,6 +810,20 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
     Ok(over)
 }
 
+/// One row's change in an A/B attempt: the head's median over the base's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Change {
+    relative: f64,
+    ns: f64,
+}
+
+impl Change {
+    /// Over the floor of absolute change; at exactly [`FLOOR_NS`] it is not.
+    fn over_floor(&self) -> bool {
+        self.ns > FLOOR_NS
+    }
+}
+
 /// Each bench the head's run skipped, named after the verdict as the record summary names it.
 fn skipped_lines(head: &Run) {
     for bench in &head.skipped {
@@ -795,7 +833,9 @@ fn skipped_lines(head: &Run) {
 
 /// The A/B verdict over one or two attempts: no row over in attempt 1 is a pass; attempt 1
 /// alone with rows over asks for a second ([`Outcome::Again`]); with two, a row fails
-/// only when it is over in both, and a row over in one alone is named as noise.
+/// only when it is over `+MARGIN` and over [`FLOOR_NS`] in both, a row over `+MARGIN` in both
+/// and not over the floor in both is [`Outcome::Unresolved`], and a row over in one alone is
+/// named as noise.
 fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
     let (Some(one), two) = (attempts.first(), attempts.get(1)) else {
         return Err("--ab needs an attempt".into());
@@ -829,25 +869,51 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
             println!("NOISE {id}: over the threshold in one attempt alone");
         }
     }
-    for id in &both {
+    let (failed, unresolved): (Vec<&String>, Vec<&String>) = both
+        .iter()
+        .partition(|id| over_one[**id].over_floor() && over_two[**id].over_floor());
+    let line = |id: &String| {
+        let (one, two) = (over_one[id], over_two[id]);
+        format!(
+            "{:+.2}% ({:+.1} ns) then {:+.2}% ({:+.1} ns)",
+            one.relative * 100.0,
+            one.ns,
+            two.relative * 100.0,
+            two.ns
+        )
+    };
+    for id in &failed {
+        println!("REGRESSION {id}: {}", line(id));
+    }
+    for id in &unresolved {
         println!(
-            "REGRESSION {id}: {:+.2}% then {:+.2}%",
-            over_one[*id] * 100.0,
-            over_two[*id] * 100.0
+            "UNRESOLVED {id}: {}; over +{:.0}% in both attempts, not over {FLOOR_NS:.0} ns in both: \
+             two builds of one source move a row this small by that much on a hosted runner, \
+             so this runner cannot tell a change from noise here; measure it on a quiet host",
+            line(id),
+            MARGIN * 100.0
         );
     }
+    let verdict = if !failed.is_empty() {
+        Outcome::Regression
+    } else if !unresolved.is_empty() {
+        Outcome::Unresolved
+    } else {
+        Outcome::Pass
+    };
     println!(
-        "{} (A/B, two attempts): median threshold is +{:.0}%; {} rows over in both",
-        if both.is_empty() { "PASS" } else { "FAIL" },
+        "{} (A/B, two attempts): median threshold is +{:.0}% and +{FLOOR_NS:.0} ns; {} rows over in both; {} rows unresolved",
+        match verdict {
+            Outcome::Regression => "FAIL",
+            Outcome::Unresolved => "UNRESOLVED",
+            _ => "PASS",
+        },
         MARGIN * 100.0,
-        both.len()
+        failed.len(),
+        unresolved.len()
     );
     skipped_lines(&one.1);
-    Ok(if both.is_empty() {
-        Outcome::Pass
-    } else {
-        Outcome::Regression
-    })
+    Ok(verdict)
 }
 
 /// Compare a validated run with its machine's entry in the baseline.
