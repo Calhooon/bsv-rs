@@ -12,7 +12,7 @@
 //!
 //! #[tokio::main]
 //! async fn main() {
-//!     let broadcaster = TeranodeBroadcaster::new("https://teranode.example.com", None);
+//!     let broadcaster = TeranodeBroadcaster::new("https://teranode.example.com", None).unwrap();
 //!     let tx = Transaction::from_hex("...").unwrap();
 //!
 //!     match broadcaster.broadcast(&tx).await {
@@ -28,11 +28,19 @@ use async_trait::async_trait;
 use crate::transaction::broadcasters::status_word;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::endpoint_text::bounded_endpoint_text;
 #[cfg(feature = "http")]
 use crate::transaction::BroadcastResponse;
 use crate::transaction::{
     BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
 };
+
+/// The refusal of a Teranode URL that is empty, longer than 2048 UTF-8 bytes
+/// or holds a control character, the reference constructor's words
+/// (`ts-stack@57c5f13` `Teranode.ts:34-35`, `normalizeBroadcasterUrl` at
+/// `BroadcasterValidation.ts:104-114`; #1066).
+const BAD_TERANODE_URL: &str =
+    "Teranode URL must be nonempty bounded text without control characters.";
 
 /// Teranode broadcaster configuration.
 #[derive(Clone)] // Debug redacts the key (credential_debug.rs)
@@ -58,7 +66,7 @@ pub struct TeranodeConfig {
 /// let broadcaster = TeranodeBroadcaster::new(
 ///     "https://teranode.example.com",
 ///     None
-/// );
+/// )?;
 /// ```
 pub struct TeranodeBroadcaster {
     config: TeranodeConfig,
@@ -73,25 +81,36 @@ impl TeranodeBroadcaster {
     ///
     /// * `url` - The Teranode API URL (required, no default)
     /// * `api_key` - Optional API key for authentication
-    pub fn new(url: &str, api_key: Option<String>) -> Self {
-        Self {
-            config: TeranodeConfig {
-                url: url.to_string(),
-                api_key,
-                timeout_ms: 30_000,
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+    ///
+    /// # Errors
+    ///
+    /// A URL that is empty, longer than 2048 UTF-8 bytes or holds a control
+    /// character (U+0000 to U+001F, U+007F to U+009F) is refused as
+    /// `Error::TransactionError`, in the reference constructor's words (#1066).
+    /// Every other text is held as given, a text that is no URL among them,
+    /// as the reference holds it; the API key is held as given (the
+    /// reference's constructor takes none).
+    pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self> {
+        Self::with_config(TeranodeConfig {
+            url: url.to_string(),
+            api_key,
+            timeout_ms: 30_000,
+        })
     }
 
     /// Create with full configuration.
-    pub fn with_config(config: TeranodeConfig) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// The configuration's `url` is judged as [`TeranodeBroadcaster::new`]
+    /// judges it (#1066).
+    pub fn with_config(config: TeranodeConfig) -> crate::Result<Self> {
+        bounded_endpoint_text(&config.url, BAD_TERANODE_URL)?;
+        Ok(Self {
             config,
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
-        }
+        })
     }
 
     /// Get the configured URL.
@@ -197,7 +216,8 @@ mod tests {
     #[test]
     fn test_teranode_broadcaster_new() {
         let broadcaster =
-            TeranodeBroadcaster::new("https://teranode.example.com", Some("api_key".to_string()));
+            TeranodeBroadcaster::new("https://teranode.example.com", Some("api_key".to_string()))
+                .unwrap();
         assert_eq!(broadcaster.url(), "https://teranode.example.com");
         assert_eq!(broadcaster.api_key(), Some("api_key"));
     }
@@ -209,7 +229,7 @@ mod tests {
             api_key: Some("test-key".to_string()),
             timeout_ms: 60_000,
         };
-        let broadcaster = TeranodeBroadcaster::with_config(config);
+        let broadcaster = TeranodeBroadcaster::with_config(config).unwrap();
         assert_eq!(broadcaster.url(), "https://test.teranode.com");
         assert_eq!(broadcaster.api_key(), Some("test-key"));
     }
@@ -217,7 +237,7 @@ mod tests {
     #[test]
     fn test_teranode_no_default() {
         // Teranode has no default URL - this test just verifies construction
-        let broadcaster = TeranodeBroadcaster::new("https://custom.teranode.io", None);
+        let broadcaster = TeranodeBroadcaster::new("https://custom.teranode.io", None).unwrap();
         assert_eq!(broadcaster.url(), "https://custom.teranode.io");
         assert!(broadcaster.api_key().is_none());
     }

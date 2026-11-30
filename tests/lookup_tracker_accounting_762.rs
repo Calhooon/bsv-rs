@@ -66,7 +66,8 @@ fn tracker_resolver(
                 script: Mutex::new(script.into()),
             })))
             .with_slap_trackers(Some(vec![tracker.to_string()])),
-    );
+    )
+    .expect("a resolver");
     (resolver, asked)
 }
 
@@ -153,8 +154,11 @@ mod http_answers {
                 .with_host_overrides(Some(HashMap::from([(
                     SERVICE.to_string(),
                     vec![host.to_string()],
-                )]))),
+                )])))
+                // `http:` hosts are admitted under the local preset alone (#1066)
+                .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
         )
+        .expect("a resolver")
     }
 
     fn question() -> LookupQuestion {

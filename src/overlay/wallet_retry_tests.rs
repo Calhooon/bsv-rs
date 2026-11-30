@@ -93,7 +93,7 @@ async fn malformed_competing_beef_keeps_the_callers_error_category() {
                 host_overrides: Some([("ls_ship".into(), vec![])].into()),
                 slap_trackers: Some(vec![]),
                 ..Default::default()
-            });
+            })?;
             TopicBroadcaster::new(
                 vec!["tm_test".into()],
                 crate::overlay::TopicBroadcasterConfig {
@@ -178,7 +178,7 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
                 host_overrides: Some([("ls_ship".into(), vec![])].into()),
                 slap_trackers: Some(vec![]),
                 ..Default::default()
-            });
+            })?;
             TopicBroadcaster::new(
                 vec!["tm_test".into()],
                 crate::overlay::TopicBroadcasterConfig {

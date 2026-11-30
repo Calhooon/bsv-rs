@@ -299,7 +299,7 @@ fn mock_resolver(
     let mut host_overrides = HashMap::new();
     host_overrides.insert(
         service.to_string(),
-        vec!["http://mock-749-host:8080".to_string()],
+        vec!["https://mock-749-host:8080".to_string()],
     );
     LookupResolver::new(
         LookupResolverConfig::default()
@@ -308,6 +308,7 @@ fn mock_resolver(
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(host_overrides)),
     )
+    .expect("a resolver")
 }
 
 fn output_list_of(beef: Vec<u8>) -> LookupAnswer {
@@ -335,14 +336,15 @@ async fn the_resolver_slap_door_links_nothing_behaviourally() {
     assert_fixture_discriminates(&beef);
 
     let mock = Arc::new(MockLookupFacilitator::new());
-    mock.add_response("http://slap-749-tracker:8080", output_list_of(beef))
+    mock.add_response("https://slap-749-tracker:8080", output_list_of(beef))
         .await;
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_network_preset(NetworkPreset::Mainnet)
             .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
-            .with_slap_trackers(Some(vec!["http://slap-749-tracker:8080".to_string()])),
-    );
+            .with_slap_trackers(Some(vec!["https://slap-749-tracker:8080".to_string()])),
+    )
+    .expect("a resolver");
 
     let hosts = resolver.find_competent_hosts(service).await.unwrap();
     assert!(
@@ -361,7 +363,7 @@ async fn the_topic_discovery_door_links_nothing_behaviourally() {
     assert_fixture_discriminates(&beef);
 
     let mock = Arc::new(MockLookupFacilitator::new());
-    mock.add_response("http://mock-749-host:8080", output_list_of(beef))
+    mock.add_response("https://mock-749-host:8080", output_list_of(beef))
         .await;
     let resolver = Arc::new(mock_resolver(NetworkPreset::Mainnet, "ls_ship", mock));
     let broadcaster = TopicBroadcaster::new(
@@ -453,7 +455,7 @@ async fn the_kvstore_query_door_links_nothing_behaviourally() {
 
     let service = "ls_kvstore749";
     let mock = Arc::new(MockLookupFacilitator::new());
-    mock.add_response("http://mock-749-host:8080", output_list_of(beef))
+    mock.add_response("https://mock-749-host:8080", output_list_of(beef))
         .await;
     let resolver = mock_resolver(NetworkPreset::Local, service, mock);
     let config = bsv_rs::kvstore::KVStoreConfig {
@@ -489,7 +491,7 @@ async fn the_registry_door_links_nothing_behaviourally() {
     assert_fixture_discriminates(&beef);
 
     let mock = Arc::new(MockLookupFacilitator::new());
-    mock.add_response("http://mock-749-host:8080", output_list_of(beef))
+    mock.add_response("https://mock-749-host:8080", output_list_of(beef))
         .await;
     let resolver = Arc::new(mock_resolver(NetworkPreset::Local, "ls_basketmap", mock));
     let client = bsv_rs::registry::RegistryClient::new(
@@ -522,7 +524,7 @@ async fn the_storage_downloader_door_links_nothing_behaviourally() {
     assert_fixture_discriminates(&beef);
 
     let mock = Arc::new(MockLookupFacilitator::new());
-    mock.add_response("http://mock-749-host:8080", output_list_of(beef))
+    mock.add_response("https://mock-749-host:8080", output_list_of(beef))
         .await;
     let resolver = Arc::new(mock_resolver(NetworkPreset::Local, "ls_uhrp", mock));
     let downloader =

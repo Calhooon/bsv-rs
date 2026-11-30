@@ -76,7 +76,7 @@ async fn test_arc_broadcast_success() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -106,7 +106,8 @@ async fn test_arc_broadcast_success_with_api_key() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), Some("test-api-key".to_string()));
+    let broadcaster =
+        ArcBroadcaster::new(&mock_server.uri(), Some("test-api-key".to_string())).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -130,7 +131,7 @@ async fn test_arc_broadcast_error_response() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -157,7 +158,7 @@ async fn test_arc_broadcast_server_error() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -186,7 +187,7 @@ async fn test_arc_broadcast_server_error_empty_detail() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -209,7 +210,7 @@ async fn test_arc_broadcast_malformed_json() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -245,7 +246,7 @@ async fn test_arc_broadcast_sends_raw_tx_in_body() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let result = broadcaster.broadcast(&tx).await;
 
     assert!(result.is_ok(), "Expected success, got: {:?}", result);
@@ -272,7 +273,7 @@ async fn test_arc_broadcast_with_config_timeout() {
         api_key: None,
         timeout_ms: 100, // Very short timeout
     };
-    let broadcaster = ArcBroadcaster::with_config(config);
+    let broadcaster = ArcBroadcaster::with_config(config).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -301,7 +302,7 @@ async fn test_arc_broadcast_many() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let txs = vec![test_transaction(), test_transaction(), test_transaction()];
     let results = broadcaster.broadcast_many(txs).await;
 
@@ -551,7 +552,7 @@ async fn test_teranode_broadcast_success() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -574,7 +575,7 @@ async fn test_teranode_broadcast_with_api_key() {
         .await;
 
     let broadcaster =
-        TeranodeBroadcaster::new(&mock_server.uri(), Some("teranode-key".to_string()));
+        TeranodeBroadcaster::new(&mock_server.uri(), Some("teranode-key".to_string())).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -592,7 +593,7 @@ async fn test_teranode_broadcast_error_response() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -614,7 +615,7 @@ async fn test_teranode_broadcast_server_error() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -635,7 +636,7 @@ async fn test_teranode_broadcast_empty_success_body() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -664,7 +665,7 @@ async fn test_teranode_broadcast_timeout() {
         api_key: None,
         timeout_ms: 100, // Very short timeout
     };
-    let broadcaster = TeranodeBroadcaster::with_config(config);
+    let broadcaster = TeranodeBroadcaster::with_config(config).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -685,7 +686,7 @@ async fn test_teranode_broadcast_ef_serialization_error() {
     // before any HTTP call is made.
     let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
 
-    let broadcaster = TeranodeBroadcaster::new("http://localhost:1", None);
+    let broadcaster = TeranodeBroadcaster::new("http://localhost:1", None).unwrap();
     let result = broadcaster.broadcast(&tx).await;
 
     assert!(
@@ -715,7 +716,7 @@ async fn test_teranode_broadcast_many() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let txs = vec![ef_capable_transaction(), ef_capable_transaction()];
     let results = broadcaster.broadcast_many(txs).await;
 
@@ -865,7 +866,7 @@ async fn an_arc_2xx_answer_is_judged_by_its_tx_status_not_by_the_http_code() {
             .mount(&mock_server)
             .await;
 
-        let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+        let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
         let result = broadcaster.broadcast(&tx).await;
         if let Some(why) = arc_verdict_mismatch(&vectors.txid, &case.expect, &result) {
             mismatches.push(format!("  {}: {}", case.name, why));

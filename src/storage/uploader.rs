@@ -60,7 +60,7 @@ impl StorageUploaderConfig {
 /// use bsv_rs::storage::{StorageUploader, StorageUploaderConfig, UploadableFile};
 ///
 /// let config = StorageUploaderConfig::new("https://storage.example.com");
-/// let uploader = StorageUploader::new(config);
+/// let uploader = StorageUploader::new(config)?;
 ///
 /// let file = UploadableFile::new(b"Hello, World!".to_vec(), "text/plain");
 /// let result = uploader.publish_file(&file, None).await?;
@@ -76,7 +76,30 @@ pub struct StorageUploader {
 
 impl StorageUploader {
     /// Create a new StorageUploader.
-    pub fn new(config: StorageUploaderConfig) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The storage URL is judged as the reference's constructor judges it
+    /// (`ts-stack@57c5f13` `StorageUploader.ts:136-161`; #1066), refused as
+    /// `Error::OverlayError` in its words: a text with white space around it
+    /// (`Storage provider must be an exact HTTPS origin.`), no absolute URL
+    /// (`Storage provider must be an absolute HTTPS origin.`), not `https:` or
+    /// carrying a user name, a password, a query, a fragment or a path other
+    /// than `/` (`Storage provider must be a credential-free HTTPS origin.`),
+    /// or a literal IPv4 or IPv6 address that is not public (`Storage provider
+    /// must not target a private or special address.`). The URL is held as
+    /// its origin (the host lower-cased, a default port and a trailing `/`
+    /// dropped), which [`StorageUploader::base_url`] answers.
+    pub fn new(config: StorageUploaderConfig) -> Result<Self> {
+        let origin = super::storage_host::storage_origin(&config.storage_url)?;
+        Ok(Self::holding(StorageUploaderConfig {
+            storage_url: origin,
+            ..config
+        }))
+    }
+
+    /// The configuration held as given, its URL already read.
+    fn holding(config: StorageUploaderConfig) -> Self {
         Self {
             base_url: config.storage_url,
             default_retention_minutes: config.default_retention_minutes,
@@ -438,6 +461,19 @@ impl StorageUploader {
     }
 }
 
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_content_type_1068_tests.rs"]
+mod content_type_1068_tests;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_http_tests.rs"]
+mod http_tests;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_http_tests_b.rs"]
+mod http_tests_b;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_required_headers_tests.rs"]
+mod required_headers_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,7 +495,7 @@ mod tests {
     #[test]
     fn test_uploader_creation() {
         let config = StorageUploaderConfig::new("https://storage.example.com");
-        let uploader = StorageUploader::new(config);
+        let uploader = StorageUploader::new(config).expect("an https origin");
         assert_eq!(uploader.base_url(), "https://storage.example.com");
     }
 }

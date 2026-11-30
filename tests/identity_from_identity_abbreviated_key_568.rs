@@ -73,15 +73,18 @@ impl OverlayLookupFacilitator for Refusing {
 }
 
 fn client(wallet: Counting) -> IdentityClient<Counting> {
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Refusing)))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec!["https://ls_identity.invalid".to_string()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Refusing)))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec!["https://ls_identity.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     IdentityClient::with_resolver(wallet, Default::default(), resolver)
 }
 

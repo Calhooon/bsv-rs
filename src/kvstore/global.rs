@@ -4,8 +4,8 @@
 //! by other users via lookup services.
 
 use crate::overlay::{
-    with_wallet_double_spend_retry, LookupAnswer, LookupResolver, LookupResolverConfig,
-    NetworkPreset, TopicBroadcaster, TopicBroadcasterConfig,
+    with_wallet_double_spend_retry, LookupAnswer, LookupResolver, NetworkPreset, TopicBroadcaster,
+    TopicBroadcasterConfig,
 };
 use crate::transaction::Broadcaster;
 use crate::transaction::Transaction;
@@ -67,10 +67,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
 
     /// Create with custom network preset.
     pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self {
-        let resolver = LookupResolver::new(LookupResolverConfig {
-            network_preset: network,
-            ..Default::default()
-        });
+        let resolver = LookupResolver::for_preset(network);
         Self::with_resolver(wallet, config, network, resolver)
     }
 

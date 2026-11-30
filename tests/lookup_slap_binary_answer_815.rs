@@ -85,8 +85,11 @@ async fn a_binary_slap_answer_admits_its_one_satoshi_host_815() {
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()
             .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
-            .with_slap_trackers(Some(vec![tracker.uri()])),
-    );
+            .with_slap_trackers(Some(vec![tracker.uri()]))
+            // `http:` hosts are admitted under the local preset alone (#1066)
+            .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
+    )
+    .expect("a resolver");
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [admitted]);
 }

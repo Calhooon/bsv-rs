@@ -24,6 +24,7 @@ These implementations require the `http` feature flag to enable actual network r
 | `teranode.rs` | Teranode broadcaster using Extended Format binary data |
 | `whatsonchain.rs` | WhatsOnChain API broadcaster implementation |
 | `status_word.rs` | The status word of an ARC-style success body (#1065): the reference's `boundedText` and bound, shared by ARC's verdict, `snapshot_competing_txs`, shared too, and `teranode_status_fields`, the Teranode success's `tx_status`, `arc_status` and `competing_txs` |
+| `../endpoint_text.rs` | (in `transaction`) The constructors' one reading of an endpoint's text (#1066): `bounded_endpoint_text` (empty, past 2048 UTF-8 bytes or a control character refused in the asking door's words: `Teranode URL must be nonempty bounded text without control characters.`, `ARC URL must be ...`, the reference's `normalizeBroadcasterUrl` and `normalizeArcUrl` at `ts-stack@57c5f13`), `is_http_url` (`LivePolicy`'s); pinned by `tests/endpoint_url_refusals_1066.rs` |
 | `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict) |
 
 ## Feature Requirements
@@ -78,8 +79,8 @@ pub struct ArcBroadcaster {
 }
 
 impl ArcBroadcaster {
-    pub fn new(url: &str, api_key: Option<String>) -> Self
-    pub fn with_config(config: ArcConfig) -> Self
+    pub fn new(url: &str, api_key: Option<String>) -> Result<Self>   // URL text bounded as the reference's (#1066)
+    pub fn with_config(config: ArcConfig) -> Result<Self>   // then an api_key past 16 KiB or with a control character refused (#1066)
     // impl Default: https://arc.taal.com, deprecated with the type
     pub fn url(&self) -> &str
     pub fn api_key(&self) -> Option<&str>
@@ -116,8 +117,8 @@ pub struct TeranodeBroadcaster {
 }
 
 impl TeranodeBroadcaster {
-    pub fn new(url: &str, api_key: Option<String>) -> Self
-    pub fn with_config(config: TeranodeConfig) -> Self
+    pub fn new(url: &str, api_key: Option<String>) -> Result<Self>   // URL text bounded as the reference's (#1066)
+    pub fn with_config(config: TeranodeConfig) -> Result<Self>
     pub fn url(&self) -> &str
     pub fn api_key(&self) -> Option<&str>
     // Note: no Default impl — URL is required
@@ -314,7 +315,7 @@ use bsv_rs::transaction::{TeranodeBroadcaster, Broadcaster, Transaction};
 let broadcaster = TeranodeBroadcaster::new(
     "https://teranode.example.com",
     Some("your-api-key".to_string())
-);
+)?;
 
 match broadcaster.broadcast(&tx).await {
     Ok(response) => println!("Success: {}", response.txid),
@@ -333,7 +334,7 @@ let config = TeranodeConfig {
     timeout_ms: 60_000,  // 60 second timeout
 };
 
-let broadcaster = TeranodeBroadcaster::with_config(config);
+let broadcaster = TeranodeBroadcaster::with_config(config)?;
 ```
 
 ### WhatsOnChain Broadcasting

@@ -214,7 +214,8 @@ fn resolver_of(shape: &Value, test: &str) -> (Vec<(String, String)>, LookupResol
                 SERVICE.to_string(),
                 hosts.iter().map(|(_, url)| url.clone()).collect(),
             )]))),
-    );
+    )
+    .expect("a resolver");
     (hosts, resolver)
 }
 

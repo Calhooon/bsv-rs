@@ -1001,6 +1001,7 @@ jobs:
           - fuzz_chain_primitives
           - fuzz_cursor_resume
           - fuzz_ecies
+          - fuzz_endpoint_constructors
           - fuzz_http_json_responses
           - fuzz_lookup_answer
           - fuzz_merkle_path

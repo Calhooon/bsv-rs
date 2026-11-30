@@ -77,15 +77,18 @@ impl OverlayLookupFacilitator for Recording {
 
 fn client() -> (IdentityClient<ProtoWallet>, Arc<Mutex<Vec<Value>>>) {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Recording(asked.clone()))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec!["https://ls_identity.invalid".to_string()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Recording(asked.clone()))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec!["https://ls_identity.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     (
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver),
         asked,

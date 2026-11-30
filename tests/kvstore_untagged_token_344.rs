@@ -64,7 +64,8 @@ fn store(case: &Value) -> GlobalKVStore<Counting> {
             )])))
             .with_slap_trackers(Some(Vec::new()))
             .with_facilitator(Some(Arc::new(TokenLookup(source.to_beef(true).unwrap())))),
-    );
+    )
+    .expect("a resolver");
     GlobalKVStore::with_resolver(
         Counting::of_scalar(9),
         config,
@@ -216,7 +217,8 @@ async fn a_freeform_host_beside_a_list_answers_the_list_at_the_kvstore_door_815(
             )])))
             .with_slap_trackers(Some(Vec::new()))
             .with_facilitator(Some(Arc::new(ByHost(source.to_beef(true).unwrap())))),
-    );
+    )
+    .expect("a resolver");
     let store = GlobalKVStore::with_resolver(
         Counting::of_scalar(9),
         config,

@@ -51,15 +51,20 @@ async fn bodies(server: &MockServer) -> Vec<String> {
 
 /// `resolve_by_attributes` against `server` as the one `ls_identity` host.
 async fn resolve(server: &MockServer, attributes: IndexMap<String, String>) {
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec![server.uri()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec![server.uri()],
+                )])))
+                // `http:` hosts are admitted under the local preset alone (#1066)
+                .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
+        )
+        .expect("a resolver"),
+    );
     let client =
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
     let found = client
@@ -94,15 +99,20 @@ async fn resolve_by_attributes_sends_its_attributes_in_insertion_order() {
 #[tokio::test]
 async fn query_sends_its_attributes_in_insertion_order_751() {
     let server = lookup_host().await;
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec![server.uri()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec![server.uri()],
+                )])))
+                // `http:` hosts are admitted under the local preset alone (#1066)
+                .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
+        )
+        .expect("a resolver"),
+    );
     let client =
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
     let attributes = IndexMap::from([
@@ -181,15 +191,18 @@ impl OverlayLookupFacilitator for Recording {
 #[tokio::test]
 async fn a_facilitator_with_the_default_is_asked_through_lookup() {
     let recording = Arc::new(Recording::default());
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(recording.clone()))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec!["https://identity-lookup.invalid".to_string()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(recording.clone()))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec!["https://identity-lookup.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     let client =
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
     let attributes = IndexMap::from([

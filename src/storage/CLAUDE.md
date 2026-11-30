@@ -17,7 +17,7 @@ This module provides decentralized file storage using content-addressed UHRP URL
 | `downloader.rs` | 291 | Download files from UHRP URLs via overlay lookup; an advertisement decoded lock-before alone, as `UHRPAdvertisementValidation.ts:40` does, a lock-after one naming no host (#537, `tests/storage_lock_position_537.rs`); since #544 each output read through `advertisement.rs`, then bound to the file the URL names, unexpired, one host per location (`StorageDownloader.ts:116-121`; `tests/storage_advertisement_envelope_544.rs`) |
 | `advertisement.rs` | 189 | #544: `decodeAndVerifyUHRPAdvertisement` (`ts-stack@edf6e03` `UHRPAdvertisementValidation.ts:37-115`): the canonical six-field envelope and bounds, the host's canonical key, the 32-byte hash, a credential-free HTTPS location, positive canonical CompactSize expiry and size, a canonical DER signature of 8 to 80 bytes, the host-linked locking key, the host's signature over the five data fields, each refusal in the reference's words (crate-internal; its unit test replays the recorded words) |
 | `uploader.rs` | 465 | Upload files to storage services with retention management |
-| `upload_headers.rs` | 371 | The upload route's `requiredHeaders`, held as written (absent, not an object, its members in a JavaScript object's walk order, or past 1 MiB of JSON text, the reference's bound on the answer, then refused ahead of the answer's other checks and none kept), a name written twice kept once in one pass through a hash map (linear work, pinned by a count of hashes and comparisons) and validated as the reference's uploader validates them (`StorageUploader.ts:245-300` at `57c5f13`) before any is sent; crate-private, under `http`; its readings pinned by `upload_headers_tests.rs` and the door by `tests/storage_upload_required_headers.rs` |
+| `upload_headers.rs` | 371 | The upload route's `requiredHeaders`, held as written (absent, not an object, its members in a JavaScript object's walk order, or past 1 MiB of JSON text, the reference's bound on the answer, then refused ahead of the answer's other checks and none kept), a name written twice kept once in one pass through a hash map (linear work, pinned by a count of hashes and comparisons) and validated as the reference's uploader validates them (`StorageUploader.ts:245-300` at `57c5f13`) before any is sent; crate-private, under `http`; its readings pinned by `upload_headers_tests.rs` and the door by `uploader_required_headers_tests.rs` (moved from `tests/` by #1066) |
 
 ## Key Exports
 
@@ -279,7 +279,7 @@ impl StorageUploaderConfig {
 
 ```rust
 impl StorageUploader {
-    pub fn new(config: StorageUploaderConfig) -> Self
+    pub fn new(config: StorageUploaderConfig) -> Result<Self>   // a public https: origin, held as its origin (#1066)
     pub fn base_url(&self) -> &str
 
     // All async methods require 'http' feature
@@ -298,7 +298,7 @@ use bsv_rs::storage::{StorageUploader, StorageUploaderConfig, UploadableFile};
 let config = StorageUploaderConfig::new("https://storage.example.com")
     .with_retention_minutes(24 * 60); // 1 day
 
-let uploader = StorageUploader::new(config);
+let uploader = StorageUploader::new(config)?;
 
 // Upload a file
 let file = UploadableFile::new(b"Hello".to_vec(), "text/plain");

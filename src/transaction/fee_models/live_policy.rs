@@ -23,7 +23,7 @@
 //! #[tokio::main]
 //! async fn main() {
 //!     // The policy endpoint is the caller's (ARCade serves ARC's schema)
-//!     let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy");
+//!     let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy")?;
 //!
 //!     // Refresh the cached fee rate (fetches from API)
 //!     fee_model.refresh().await?;
@@ -41,6 +41,7 @@
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
+use crate::transaction::endpoint_text::is_http_url;
 use crate::transaction::fee_model::FeeModel;
 use crate::transaction::fee_models::SatoshisPerKilobyte;
 use crate::transaction::transaction::Transaction;
@@ -58,6 +59,12 @@ pub const DEFAULT_POLICY_URL: &str = "https://arc.gorillapool.io/v1/policy";
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
 const NO_POLICY_URL: &str =
     "No policy URL: build the LivePolicy with with_url (ARC is deprecated and no default, bsv-rs#350)";
+
+/// The refusal of [`LivePolicy::with_url`] and [`LivePolicy::with_config`]
+/// for a policy URL that is not an absolute `http:` or `https:` URL with a
+/// host, the reference constructor's words (`ts-stack@57c5f13`
+/// `LivePolicy.ts:56-57`, `isHttpUrl` at `:159-166`; #1066).
+const NOT_AN_HTTP_URL: &str = "policyUrl must be an http(s) URL";
 
 /// Default cache TTL (5 minutes).
 pub const DEFAULT_CACHE_TTL_SECS: u64 = 300;
@@ -110,7 +117,7 @@ struct CachedRate {
 /// ```rust,ignore
 /// use bsv_rs::transaction::{LivePolicy, FeeModel};
 ///
-/// let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy");
+/// let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy")?;
 ///
 /// // Refresh the cached rate
 /// fee_model.refresh().await?;
@@ -130,7 +137,7 @@ pub struct LivePolicy {
 /// read ARC's GorillaPool policy (bsv-rs#350).
 impl Default for LivePolicy {
     fn default() -> Self {
-        Self::with_config(LivePolicyConfig::default())
+        Self::holding(LivePolicyConfig::default())
     }
 }
 
@@ -143,16 +150,26 @@ impl LivePolicy {
     )]
     pub fn new() -> Self {
         #[allow(deprecated)] // the deprecated constructor reads the deprecated URL
-        Self::with_url(DEFAULT_POLICY_URL)
+        Self::holding(LivePolicyConfig {
+            policy_url: DEFAULT_POLICY_URL.to_string(),
+            ..Default::default()
+        })
     }
 
     /// Create a live policy fee model with a custom policy URL.
+    ///
+    /// # Errors
+    ///
+    /// A text that is not an absolute `http:` or `https:` URL with a host,
+    /// the empty text included, is refused as
+    /// `Error::FeeModelError("policyUrl must be an http(s) URL")`, as the
+    /// reference's constructor refuses it (#1066).
     ///
     /// # Arguments
     ///
     /// * `policy_url` - The URL of the policy endpoint (ARC's schema, as
     ///   ARCade's `/v1/policy` serves it)
-    pub fn with_url(policy_url: &str) -> Self {
+    pub fn with_url(policy_url: &str) -> Result<Self> {
         Self::with_config(LivePolicyConfig {
             policy_url: policy_url.to_string(),
             ..Default::default()
@@ -160,7 +177,21 @@ impl LivePolicy {
     }
 
     /// Create a live policy fee model with full configuration.
-    pub fn with_config(config: LivePolicyConfig) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The configuration's `policy_url` is judged as [`LivePolicy::with_url`]
+    /// judges it (#1066).
+    pub fn with_config(config: LivePolicyConfig) -> Result<Self> {
+        if !is_http_url(&config.policy_url) {
+            return Err(crate::Error::FeeModelError(NOT_AN_HTTP_URL.to_string()));
+        }
+        Ok(Self::holding(config))
+    }
+
+    /// The configuration held as given: the `Default` (no URL, which
+    /// `refresh` refuses) and the deprecated `new` (its constant URL).
+    fn holding(config: LivePolicyConfig) -> Self {
         Self {
             config,
             cached_rate: RwLock::new(None),
@@ -209,7 +240,8 @@ impl LivePolicy {
     ///
     /// This method fetches the current fee rate from the configured policy
     /// endpoint and updates the cache. A `LivePolicy` with no policy URL (the
-    /// `Default`) is refused before any request.
+    /// `Default`) is refused before any request; every other URL a
+    /// `LivePolicy` holds was judged at its construction (#1066).
     ///
     /// # Returns
     ///
@@ -382,7 +414,7 @@ mod tests {
 
     #[test]
     fn test_with_url() {
-        let fee_model = LivePolicy::with_url("https://custom.arc.com/v1/policy");
+        let fee_model = LivePolicy::with_url("https://custom.arc.com/v1/policy").unwrap();
         assert_eq!(fee_model.policy_url(), "https://custom.arc.com/v1/policy");
     }
 
@@ -439,7 +471,7 @@ mod tests {
             fallback_rate: 50,
             timeout_ms: 5_000,
         };
-        let fee_model = LivePolicy::with_config(config);
+        let fee_model = LivePolicy::with_config(config).unwrap();
         assert_eq!(fee_model.policy_url(), "https://test.arc.com/policy");
         assert_eq!(fee_model.cache_ttl(), Duration::from_secs(60));
         assert_eq!(fee_model.effective_rate(), 50); // Using fallback since no cache

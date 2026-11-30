@@ -94,7 +94,7 @@ unicode-normalization = { version = "0.1", optional = true }
 regex = { version = "1", default-features = false, features = ["std", "unicode-bool", "unicode-gencat"], optional = true }
 # The HTTP(S) URL predicate shared by native and wasm wallet results (#495).
 # Already transitive through reqwest; direct so wallet does not need native HTTP.
-url = { version = "2", optional = true }
+url = { version = "2.5", optional = true }
 
 # Insertion-ordered map (optional, for wallet): a requested certificate set's `types`, the
 # reference's `Record` order on the wire and in the signed text (bsv-rs#288), and the wallet
@@ -174,7 +174,7 @@ default = ["primitives", "script"]
 primitives = []
 script = ["primitives"]
 block = ["primitives"]
-transaction = ["script", "block"]
+transaction = ["script", "block", "dep:url"]
 wallet = ["transaction", "dep:indexmap", "dep:regex", "dep:unicode-normalization", "dep:url"]
 messages = ["wallet"]
 compat = ["primitives", "dep:unicode-normalization"]

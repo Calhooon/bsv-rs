@@ -50,16 +50,22 @@ impl Service {
     fn broadcaster(self, url: &str, timeout_ms: u64) -> Box<dyn Broadcaster> {
         let url = url.to_string();
         match self {
-            Service::Arc => Box::new(ArcBroadcaster::with_config(ArcConfig {
-                url,
-                api_key: None,
-                timeout_ms,
-            })),
-            Service::Teranode => Box::new(TeranodeBroadcaster::with_config(TeranodeConfig {
-                url,
-                api_key: None,
-                timeout_ms,
-            })),
+            Service::Arc => Box::new(
+                ArcBroadcaster::with_config(ArcConfig {
+                    url,
+                    api_key: None,
+                    timeout_ms,
+                })
+                .unwrap(),
+            ),
+            Service::Teranode => Box::new(
+                TeranodeBroadcaster::with_config(TeranodeConfig {
+                    url,
+                    api_key: None,
+                    timeout_ms,
+                })
+                .unwrap(),
+            ),
             Service::WhatsOnChain => {
                 Box::new(WhatsOnChainBroadcaster::with_config(WocBroadcastConfig {
                     network: WocBroadcastNetwork::Mainnet,

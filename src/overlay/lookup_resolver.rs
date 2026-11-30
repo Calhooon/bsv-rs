@@ -20,8 +20,11 @@ use std::sync::Arc;
 use tokio::sync::{watch, RwLock};
 
 mod backoff; // the trackers' backoff and the cache's reuse rule (#769)
+mod configured_hosts; // the constructor's reading of the configured hosts (#1066)
 mod discovery; // `find_competent_hosts`, in the trackers' order within the limits (#785)
 mod query; // `query` and the ordered lookup (#394)
+#[cfg(all(test, feature = "http"))]
+mod whole_beef_slap_1070_tests; // moved from `tests/` at #1066's landing
 
 /// Configuration for the lookup resolver.
 ///
@@ -229,46 +232,98 @@ pub struct LookupResolver {
     hint_contradictions: std::sync::atomic::AtomicU64,
 }
 
+/// A preset's own SLAP trackers, as text.
+fn preset_trackers(preset: NetworkPreset) -> Vec<String> {
+    preset
+        .slap_trackers()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
 impl LookupResolver {
     /// Create a new resolver with configuration.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if a host override's service name does not start with `ls_`.
-    #[allow(clippy::panic)] // #134: a bad override name is the caller's bug, as the TypeScript throws; a Result here is a breaking change
-    pub fn new(config: LookupResolverConfig) -> Self {
+    /// Refuses, as `Error::OverlayError` in the reference constructor's words
+    /// (`ts-stack@57c5f13` `LookupResolver.ts:550-618,1352-1362`; #1066):
+    /// SLAP trackers, then host overrides, then additional hosts, each list
+    /// holding more than 32 hosts (`<label> must be an array of at most 32
+    /// hosts.`), a host whose text is empty or past 2048 UTF-16 code units
+    /// (`Overlay host must be a bounded absolute URL.`), no absolute URL
+    /// (`Overlay host must be a valid absolute URL.`), not an `https:` origin
+    /// (`http:` too under the local preset) without credentials, query,
+    /// fragment or path (`HTTPS facilitator can only use URLs that start with
+    /// "https:" and contain a credential-free origin.`, under the local preset
+    /// `Overlay host must be a credential-free HTTP(S) origin.`), or two of
+    /// one origin (`<label> contains a duplicate host.`); a map naming more
+    /// than 256 services (`<label> contains too many services.`) or a service
+    /// that is not `ls_` and 1 to 124 of `A-Za-z0-9_-` (`<label> service
+    /// names must be bounded ls_ identifiers: <name>`). The labels are `SLAP
+    /// trackers`, `Host overrides` and `Additional hosts`, a map's list
+    /// `<label> for <service>`; of several refused services the first in byte
+    /// order is named. Each host is held as its origin (the host lower-cased,
+    /// a default port and a trailing `/` dropped).
+    pub fn new(config: LookupResolverConfig) -> Result<Self> {
+        let allow_http = config.network_preset.allow_http();
+        let slap_trackers = match &config.slap_trackers {
+            Some(trackers) => trackers.clone(),
+            None => preset_trackers(config.network_preset),
+        };
+        let slap_trackers =
+            configured_hosts::configured_hosts(&slap_trackers, "SLAP trackers", allow_http)?;
+        let host_overrides = configured_hosts::configured_host_map(
+            &config.host_overrides.clone().unwrap_or_default(),
+            "Host overrides",
+            allow_http,
+        )?;
+        let additional_hosts = configured_hosts::configured_host_map(
+            &config.additional_hosts.clone().unwrap_or_default(),
+            "Additional hosts",
+            allow_http,
+        )?;
+        Ok(Self::holding(
+            config,
+            slap_trackers,
+            host_overrides,
+            additional_hosts,
+        ))
+    }
+
+    /// The resolver of a preset's own trackers and no host of the caller's:
+    /// what `new` builds from `LookupResolverConfig { network_preset, ..
+    /// Default::default() }`, whose constant trackers pass its check
+    /// (`configured_hosts`' `every_presets_trackers_pass_and_are_held_as_written`).
+    pub(crate) fn for_preset(network_preset: NetworkPreset) -> Self {
+        Self::holding(
+            LookupResolverConfig {
+                network_preset,
+                ..Default::default()
+            },
+            preset_trackers(network_preset),
+            HashMap::new(),
+            HashMap::new(),
+        )
+    }
+
+    /// The configuration held with its hosts as read.
+    fn holding(
+        config: LookupResolverConfig,
+        slap_trackers: Vec<String>,
+        host_overrides: HashMap<String, Vec<String>>,
+        additional_hosts: HashMap<String, Vec<String>>,
+    ) -> Self {
         let facilitator = config.facilitator.unwrap_or_else(|| {
             Arc::new(HttpsOverlayLookupFacilitator::new(
                 config.network_preset.allow_http(),
             ))
         });
-
-        let slap_trackers = config.slap_trackers.unwrap_or_else(|| {
-            config
-                .network_preset
-                .slap_trackers()
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        });
-
-        // Validate host override service names
-        if let Some(ref overrides) = config.host_overrides {
-            for service in overrides.keys() {
-                if !service.starts_with("ls_") {
-                    panic!(
-                        "Host override service names must start with \"ls_\": {}",
-                        service
-                    );
-                }
-            }
-        }
-
         Self {
             facilitator,
             slap_trackers,
-            host_overrides: config.host_overrides.unwrap_or_default(),
-            additional_hosts: config.additional_hosts.unwrap_or_default(),
+            host_overrides,
+            additional_hosts,
             reputation_tracker: get_overlay_host_reputation_tracker(),
             network_preset: config.network_preset,
             hosts_cache: RwLock::new(HashMap::new()),
@@ -570,7 +625,7 @@ impl LookupResolver {
 
 impl Default for LookupResolver {
     fn default() -> Self {
-        Self::new(LookupResolverConfig::default())
+        Self::for_preset(NetworkPreset::Mainnet)
     }
 }
 
@@ -592,6 +647,20 @@ mod tests {
     }
 
     #[test]
+    fn for_preset_keeps_its_preset() {
+        // The internal resolvers of the identity, registry, kvstore, storage
+        // and topic doors: a local preset's resolver allows its `http:`
+        // trackers at the query only while it keeps that preset.
+        for preset in [
+            NetworkPreset::Mainnet,
+            NetworkPreset::Testnet,
+            NetworkPreset::Local,
+        ] {
+            assert_eq!(LookupResolver::for_preset(preset).network_preset, preset);
+        }
+    }
+
+    #[test]
     fn test_resolver_creation() {
         let resolver = LookupResolver::default();
         assert!(!resolver.slap_trackers.is_empty());
@@ -603,7 +672,7 @@ mod tests {
             slap_trackers: Some(vec!["https://custom.tracker".to_string()]),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.slap_trackers, vec!["https://custom.tracker"]);
     }
 
@@ -619,12 +688,11 @@ mod tests {
             host_overrides: Some(overrides),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert!(resolver.host_overrides.contains_key("ls_test"));
     }
 
     #[test]
-    #[should_panic(expected = "Host override service names must start with")]
     fn test_resolver_rejects_invalid_override_service() {
         let mut overrides = HashMap::new();
         overrides.insert(
@@ -636,7 +704,13 @@ mod tests {
             host_overrides: Some(overrides),
             ..Default::default()
         };
-        let _ = LookupResolver::new(config);
+        assert_eq!(
+            LookupResolver::new(config).err(),
+            Some(Error::OverlayError(
+                "Host overrides service names must be bounded ls_ identifiers: invalid_service"
+                    .into()
+            ))
+        );
     }
 
     #[test]
@@ -645,7 +719,7 @@ mod tests {
             network_preset: NetworkPreset::Local,
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.network_preset, NetworkPreset::Local);
     }
 
@@ -682,7 +756,7 @@ mod tests {
             tx_memo_max_entries: 100,
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.tx_memo_ttl_ms, 5000);
         assert_eq!(resolver.tx_memo_max_entries, 100);
     }
@@ -717,7 +791,7 @@ mod tests {
             additional_hosts: Some(additional),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
 
         // Should add hosts that aren't already present
         let hosts = vec!["https://original.com".to_string()];

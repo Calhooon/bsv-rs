@@ -259,6 +259,7 @@ pub fn setup(name: &str) -> Harness {
                     },
                 }))),
         )
+        .expect("a resolver")
     };
     let sent = Arc::new(Mutex::new(vec![]));
     let fail = Arc::new(AtomicBool::new(false));

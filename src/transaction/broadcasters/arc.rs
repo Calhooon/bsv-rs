@@ -56,7 +56,7 @@
 //!
 //! #[tokio::main]
 //! async fn main() {
-//!     let broadcaster = ArcBroadcaster::new("https://arc.taal.com", None);
+//!     let broadcaster = ArcBroadcaster::new("https://arc.taal.com", None).unwrap();
 //!     let tx = Transaction::from_hex("...").unwrap();
 //!
 //!     match broadcaster.broadcast(&tx).await {
@@ -77,9 +77,18 @@ use async_trait::async_trait;
 
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
 use crate::transaction::{
     BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
 };
+
+/// The refusal of an ARC URL that is empty, longer than 2048 UTF-8 bytes or
+/// holds a control character, the reference constructor's words
+/// (`ts-stack@57c5f13` `ARC.ts:206`, `normalizeArcUrl` at
+/// `ArcConfigValidation.ts:130-140`; #1066).
+const BAD_ARC_URL: &str = "ARC URL must be nonempty bounded text without control characters.";
+/// The reference's words for an API key it refuses (`ArcConfigValidation.ts:54-68,106,119`).
+const BAD_ARC_API_KEY: &str = "ARC API key must be bounded text without control characters.";
 
 /// The verdict on a 2xx answer and its pieces. Only the `http` broadcast path
 /// and the tests use them, so a build without `http` is allowed the dead code.
@@ -323,7 +332,7 @@ impl Default for ArcConfig {
 /// let broadcaster = ArcBroadcaster::new(
 ///     "https://arc.taal.com",
 ///     Some("your-api-key".to_string())
-/// );
+/// ).unwrap();
 /// ```
 #[deprecated(
     since = "0.9.0",
@@ -337,7 +346,7 @@ pub struct ArcBroadcaster {
 
 impl Default for ArcBroadcaster {
     fn default() -> Self {
-        Self::new("https://arc.taal.com", None)
+        Self::holding(ArcConfig::default())
     }
 }
 
@@ -348,28 +357,48 @@ impl ArcBroadcaster {
     ///
     /// * `url` - The ARC API URL
     /// * `api_key` - Optional API key for authentication
+    ///
+    /// # Errors
+    ///
+    /// A URL that is empty, longer than 2048 UTF-8 bytes or holds a control
+    /// character (U+0000 to U+001F, U+007F to U+009F) is refused as
+    /// `Error::TransactionError`, in the reference constructor's words (#1066);
+    /// then an API key longer than 16 KiB of UTF-8 or holding a control
+    /// character, `ARC API key must be bounded text without control
+    /// characters.` (the empty key passes). Every other URL text is held as
+    /// given, a text that is no URL among them, as the reference holds it.
     #[deprecated(
         since = "0.9.0",
         note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
     )]
-    pub fn new(url: &str, api_key: Option<String>) -> Self {
-        Self {
-            config: ArcConfig {
-                url: url.to_string(),
-                api_key,
-                ..Default::default()
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+    pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self> {
+        Self::with_config(ArcConfig {
+            url: url.to_string(),
+            api_key,
+            ..Default::default()
+        })
     }
 
     /// Create with full configuration.
+    ///
+    /// # Errors
+    ///
+    /// The configuration's `url` is judged as [`ArcBroadcaster::new`] judges
+    /// it, and then its `api_key` as `new` judges its key (#1066).
     #[deprecated(
         since = "0.9.0",
         note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27)"
     )]
-    pub fn with_config(config: ArcConfig) -> Self {
+    pub fn with_config(config: ArcConfig) -> crate::Result<Self> {
+        bounded_endpoint_text(&config.url, BAD_ARC_URL)?;
+        if let Some(key) = &config.api_key {
+            bounded_key_text(key, BAD_ARC_API_KEY)?;
+        }
+        Ok(Self::holding(config))
+    }
+
+    /// The configuration held as given: the `Default`'s, whose URL passes.
+    fn holding(config: ArcConfig) -> Self {
         Self {
             config,
             #[cfg(feature = "http")]
@@ -479,7 +508,7 @@ mod tests {
     #[test]
     fn test_arc_broadcaster_new() {
         let broadcaster =
-            ArcBroadcaster::new("https://custom.arc.com", Some("api_key".to_string()));
+            ArcBroadcaster::new("https://custom.arc.com", Some("api_key".to_string())).unwrap();
         assert_eq!(broadcaster.url(), "https://custom.arc.com");
         assert_eq!(broadcaster.api_key(), Some("api_key"));
     }
@@ -498,7 +527,7 @@ mod tests {
             api_key: Some("test-key".to_string()),
             timeout_ms: 60_000,
         };
-        let broadcaster = ArcBroadcaster::with_config(config);
+        let broadcaster = ArcBroadcaster::with_config(config).unwrap();
         assert_eq!(broadcaster.url(), "https://test.arc.com");
         assert_eq!(broadcaster.api_key(), Some("test-key"));
     }

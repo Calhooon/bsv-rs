@@ -358,7 +358,8 @@ mod kvstore {
                 .with_facilitator(Some(Arc::new(Failing)))
                 .with_slap_trackers(Some(Vec::new()))
                 .with_host_overrides(Some(host_overrides)),
-        );
+        )
+        .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
         let _ = store.set("key", "value", None).await;

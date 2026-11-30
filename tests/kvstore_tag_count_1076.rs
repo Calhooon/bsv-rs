@@ -162,7 +162,8 @@ fn store(
             )])))
             .with_slap_trackers(Some(Vec::new()))
             .with_facilitator(Some(Arc::new(NoAnswer))),
-    );
+    )
+    .expect("a resolver");
     GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver)
 }
 

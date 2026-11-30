@@ -193,15 +193,18 @@ async fn a_ship_discovery_admits_a_per_asset_advertisement_1077() {
     let answer = LookupAnswer::OutputList {
         outputs: vec![ship_advertisement(domain, &topic)],
     };
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Scripted(answer))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_ship".to_string(),
-                vec!["https://ls-ship.topic-names-1077.invalid".to_string()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Scripted(answer))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_ship".to_string(),
+                    vec!["https://ls-ship.topic-names-1077.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     let broadcaster = TopicBroadcaster::new(
         vec![topic.clone()],
         TopicBroadcasterConfig::default().with_resolver(Some(resolver)),

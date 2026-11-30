@@ -129,7 +129,8 @@ fn store_with(outputs: Vec<OutputListItem>) -> GlobalKVStore<ProtoWallet> {
             .with_facilitator(Some(Arc::new(CannedHost { outputs })))
             .with_slap_trackers(Some(Vec::new()))
             .with_host_overrides(Some(host_overrides)),
-    );
+    )
+    .expect("a resolver");
     // The store's own wallet is the caller (alice); it is unused on the read path.
     let alice = ProtoWallet::new(Some(PrivateKey::from_bytes(&[1u8; 32]).unwrap()));
     GlobalKVStore::with_resolver(alice, config, NetworkPreset::Local, resolver)

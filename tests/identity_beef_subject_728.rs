@@ -188,15 +188,18 @@ async fn read(beef: Vec<u8>, output_index: u32, subject: &str) -> (usize, usize)
         context: None,
         txid: None,
     };
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Answering(output))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_identity".to_string(),
-                vec!["https://ls_identity.invalid".to_string()],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Answering(output))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec!["https://ls_identity.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     let client =
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
     let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);

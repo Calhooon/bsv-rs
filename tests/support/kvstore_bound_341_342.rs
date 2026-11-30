@@ -114,7 +114,8 @@ pub async fn setup_with_options(
                 ))
                 .with_slap_trackers(Some(vec![]))
                 .with_facilitator(Some(Arc::new(Lookup(token.clone())))),
-        );
+        )
+        .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
         Store::Global(match options {

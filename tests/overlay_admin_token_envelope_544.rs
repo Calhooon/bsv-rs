@@ -124,7 +124,8 @@ async fn the_slap_discovery_reads_only_an_authenticated_advertisement_544() {
                     script(case(&v, name)).to_binary(),
                 ))))
                 .with_slap_trackers(Some(vec![format!("https://{name}.tracker.invalid")])),
-        );
+        )
+        .expect("a resolver");
         assert_eq!(
             resolver.find_competent_hosts("ls_test").await.unwrap(),
             hosts,

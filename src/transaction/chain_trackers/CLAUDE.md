@@ -157,8 +157,8 @@ pub struct BlockHeadersServiceTracker {
 
 impl BlockHeadersServiceTracker {
     pub fn new() -> Self                                      // Create with default URL
-    pub fn with_url(base_url: &str) -> Self                   // Create with custom URL
-    pub fn with_config(config: BlockHeadersServiceConfig) -> Self  // Create with full config
+    pub fn with_url(base_url: &str) -> Result<Self>           // Refuses an empty text, past 2048 UTF-8 bytes or with a control character (#1066)
+    pub fn with_config(config: BlockHeadersServiceConfig) -> Result<Self>  // The same check on config.base_url, then auth_token past 16 KiB or with a control character refused (#1066)
     pub fn base_url(&self) -> &str                            // Get configured base URL
     pub fn auth_token(&self) -> Option<&str>                  // Get configured auth token
 }
@@ -191,7 +191,7 @@ use bsv_rs::transaction::{
 let tracker = BlockHeadersServiceTracker::default();
 
 // Or with custom URL
-let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com");
+let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com")?;
 
 // Or with full configuration (including auth token)
 let config = BlockHeadersServiceConfig {
@@ -199,7 +199,7 @@ let config = BlockHeadersServiceConfig {
     auth_token: Some("my-api-token".to_string()),
     timeout_ms: 60_000,  // 60 second timeout
 };
-let tracker = BlockHeadersServiceTracker::with_config(config);
+let tracker = BlockHeadersServiceTracker::with_config(config)?;
 
 // Verify a merkle root
 let is_valid = tracker

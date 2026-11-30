@@ -188,7 +188,7 @@ pub fn record(suite: &mut Suite) {
         ),
         (
             "examples/overlay.rs",
-            "e6649e58bc2a8309d0ca6a0e4ff25cb831a5eda731ab5b462c3b0015184d2316",
+            "92b8a27d659563366ab8b09989d5f698929b37d0087bce605b48297c22b655af",
         ),
     ] {
         // Git may check Rust sources out with CRLF on Windows. This guard is

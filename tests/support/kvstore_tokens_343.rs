@@ -191,7 +191,8 @@ fn make_store(
                 outputs: lookup,
                 questions,
             }))),
-    );
+    )
+    .expect("a resolver");
     Store::Global(GlobalKVStore::with_resolver(
         wallet.clone(),
         config,

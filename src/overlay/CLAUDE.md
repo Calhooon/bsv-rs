@@ -161,7 +161,7 @@ impl LookupResolverConfig {
 }
 
 impl LookupResolver {
-    pub fn new(config: LookupResolverConfig) -> Self
+    pub fn new(config: LookupResolverConfig) -> Result<Self>   // the configured hosts read as the reference reads them (#1066)
     pub async fn query(&self, question: &LookupQuestion, timeout_ms: Option<u64>) -> Result<LookupAnswer>
     pub async fn query_with_options(&self, question: &LookupQuestion, timeout_ms: Option<u64>, options: &LookupQueryOptions) -> Result<LookupAnswer> // #1070
     pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>>
@@ -185,7 +185,7 @@ impl LookupResolver {
 - **`find_competent_hosts(service)`**: Public low-level SLAP discovery method. Queries all SLAP trackers in parallel to find hosts advertising a service, returned in the trackers' answer order, each at its earliest occurrence, within `limits` (#785). Does **not** use the hosts cache or request coalescing (those are in the internal `get_competent_hosts` called by `query`). Each tracker is accounted as a host (#762): a formula answer or an error a failure, a freeform answer nothing, a tracker in backoff skipped; every tracker in backoff an `Err` in the reference's words (#769); its tests are `tests/lookup_discovery_779.rs` on a scripted facilitator (#779; the four unit tests that asked the live trackers removed); an output is admitted only at exactly 1 satoshi under an agreeing or absent `txid` hint, any other skipped (#786, `tests/lookup_slap_admission_786.rs`); the default config's four Mainnet trackers and the 5000 ms wait pinned by #787
 - **TX Memoization**: Caches parsed transaction IDs from BEEF, deduplicating outputs using `txId.outputIndex` as the unique key (matches TS SDK behavior). Cache key is comma-separated byte values
 - **Request Coalescing**: Concurrent requests for the same service share a single SLAP tracker query via `tokio::sync::watch` channels
-- **Validation**: Host override service names must start with `ls_` or the constructor will panic
+- **Validation** (#1066): `new` returns `Result` and reads the SLAP trackers, the host overrides and the additional hosts as the reference's constructor does (`configured_hosts.rs`): at most 32 hosts a list, each an `https:` origin (`http:` under the local preset) without credentials, query, fragment or path, held as its origin, no two of one origin, at most 256 services named `ls_` and 1 to 124 of `A-Za-z0-9_-`, each refusal `Error::OverlayError` in the reference's words; until then a service name not starting with `ls_` panicked and every host was held as given
 - **Local Preset**: Returns `http://localhost:8080` directly without SLAP discovery
 - **`ls_slap` Service**: Returns the configured SLAP trackers directly without discovery
 

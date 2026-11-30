@@ -132,15 +132,18 @@ fn broadcaster(
         answers,
         calls: AtomicUsize::new(0),
     });
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(lookup.clone()))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_ship".to_string(),
-                vec![format!("https://ls-ship-{n}.ship-cache-815-rs.invalid")],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(lookup.clone()))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_ship".to_string(),
+                    vec![format!("https://ls-ship-{n}.ship-cache-815-rs.invalid")],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     let sender = Arc::new(Acknowledging(Mutex::new(0)));
     let b = TopicBroadcaster::new(
         vec![TOPIC.to_string()],

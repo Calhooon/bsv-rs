@@ -6,7 +6,7 @@
 use crate::overlay::{
     facilitators::{HttpsOverlayBroadcastFacilitator, OverlayBroadcastFacilitator},
     host_reputation_tracker::get_overlay_host_reputation_tracker,
-    lookup_resolver::{LookupResolver, LookupResolverConfig},
+    lookup_resolver::LookupResolver,
     types::{
         HostResponse, LookupQuestion, NetworkPreset, Steak, TaggedBEEF, MAX_SHIP_QUERY_TIMEOUT_MS,
     },
@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod cache; // the interested hosts cached five minutes, one discovery in flight (#815)
-mod discovery; // the discovery's admission and the endpoint's origin (#804)
+pub(crate) mod discovery; // the discovery's admission and the endpoint's origin (#804)
 mod requirements; // the acknowledgment requirements as the reference has them
 mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
 
@@ -300,12 +300,9 @@ impl TopicBroadcaster {
             ))
         });
 
-        let resolver = config.resolver.unwrap_or_else(|| {
-            Arc::new(LookupResolver::new(LookupResolverConfig {
-                network_preset: config.network_preset,
-                ..Default::default()
-            }))
-        });
+        let resolver = config
+            .resolver
+            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
 
         Ok(Self {
             topics,

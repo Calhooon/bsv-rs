@@ -57,7 +57,8 @@ fn store(wallet: &Counting) -> GlobalKVStore<Counting> {
             .with_host_overrides(Some([(config.service_name.clone(), vec![host])].into()))
             .with_slap_trackers(Some(vec![]))
             .with_facilitator(Some(Arc::new(NoOutputs))),
-    );
+    )
+    .expect("a resolver");
     GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver)
 }
 

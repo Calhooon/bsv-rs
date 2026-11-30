@@ -42,6 +42,7 @@ async fn arc_success(body: serde_json::Value) -> BroadcastResponse {
         .mount(&server)
         .await;
     ArcBroadcaster::new(&server.uri(), None)
+        .expect("a bounded URL")
         .broadcast(&tx())
         .await
         .expect("an accepted txStatus is a success")
@@ -139,6 +140,7 @@ async fn teranode_success(body: &str) -> BroadcastResponse {
         .mount(&server)
         .await;
     TeranodeBroadcaster::new(&server.uri(), None)
+        .expect("a bounded URL")
         .broadcast(&ef_capable_transaction())
         .await
         .expect("a 2xx is a Teranode success")
@@ -269,6 +271,7 @@ async fn an_arc_success_reads_its_status_as_a_safe_integer_1065() {
         .await;
     #[allow(deprecated)] // ARC's wire (#350)
     let response = ArcBroadcaster::new(&server.uri(), None)
+        .expect("a bounded URL")
         .broadcast(&tx)
         .await
         .expect("an accepted txStatus is a success");
@@ -300,6 +303,7 @@ async fn an_arc_failure_names_its_status_as_the_reference_reads_it_1065() {
             .await;
         #[allow(deprecated)] // ARC's wire (#350)
         let failure = ArcBroadcaster::new(&server.uri(), None)
+            .expect("a bounded URL")
             .broadcast(&tx())
             .await
             .expect_err("a 400 is a failure");

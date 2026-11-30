@@ -14,7 +14,8 @@ async fn main() {
     // Lookup: the resolver discovers competent hosts for the service through
     // the SLAP trackers (cached, coalesced across concurrent askers, backed
     // off per host by its reputation) and fans the question out.
-    let resolver = LookupResolver::new(LookupResolverConfig::default());
+    let resolver =
+        LookupResolver::new(LookupResolverConfig::default()).expect("the default trackers");
     let question = LookupQuestion::new("ls_kvstore", serde_json::json!({ "key": "hello" }));
     match resolver.query(&question, Some(5_000)).await {
         Ok(LookupAnswer::OutputList { outputs }) => {

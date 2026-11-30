@@ -122,7 +122,8 @@ async fn the_global_store_pushes_the_wallet_key_as_returned_545() {
                 .with_facilitator(Some(Arc::new(NothingFound)))
                 .with_slap_trackers(Some(Vec::new()))
                 .with_host_overrides(Some(host_overrides)),
-        );
+        )
+        .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
         let _ = store.set("alpha", "one", None).await;

@@ -11,13 +11,16 @@
 //! Each answer is written as raw JSON text, so its member order is the
 //! test's own.
 //!
-//! Run with: `cargo test --features "full,http" --test storage_upload_required_headers`
+//! Moved from `tests/storage_upload_required_headers.rs` when #1066 landed on
+//! `beta`: `StorageUploader::new` refuses a storage URL that is not a public `https:` origin, as the
+//! reference's constructor does, so these tests build the uploader through
+//! its crate-private `holding`, which takes the server's `http:` loopback URL.
 
-#![cfg(all(feature = "storage", feature = "http"))]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![cfg(test)]
 
-use bsv_rs::storage::{StorageUploader, StorageUploaderConfig, UploadableFile};
-use bsv_rs::Error;
+use super::{StorageUploader, StorageUploaderConfig};
+use crate::storage::UploadableFile;
+use crate::Error;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -29,7 +32,7 @@ const FILE: &[u8] = b"data";
 /// PUT's headers when one was sent.
 async fn upload(
     required_headers: Option<&str>,
-) -> (bsv_rs::Result<()>, Option<Vec<(String, String)>>) {
+) -> (crate::Result<()>, Option<Vec<(String, String)>>) {
     let server = MockServer::start().await;
     let put_url = format!("{}/put-file", server.uri());
     let member = required_headers
@@ -47,7 +50,7 @@ async fn upload(
         .mount(&server)
         .await;
 
-    let uploader = StorageUploader::new(StorageUploaderConfig::new(server.uri()));
+    let uploader = StorageUploader::holding(StorageUploaderConfig::new(server.uri()));
     let file = UploadableFile::new(FILE.to_vec(), "text/plain");
     let outcome = uploader.publish_file(&file, None).await.map(|_| ());
 

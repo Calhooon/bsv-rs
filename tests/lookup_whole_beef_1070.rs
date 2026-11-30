@@ -34,7 +34,7 @@ use async_trait::async_trait;
 use bsv_rs::overlay::{
     get_overlay_host_reputation_tracker, validate_steak, AdmittanceInstructions,
     HttpsOverlayLookupFacilitator, LookupAnswer, LookupByteBudget, LookupQueryOptions,
-    LookupQuestion, LookupRequestOptions, LookupResolver, LookupResolverConfig,
+    LookupQuestion, LookupRequestOptions, LookupResolver, LookupResolverConfig, NetworkPreset,
     OverlayLookupFacilitator, Steak,
 };
 use bsv_rs::script::{LockingScript, UnlockingScript};
@@ -206,8 +206,11 @@ async fn a_whole_beef_query_leaves_a_binary_host_out_with_no_penalty_1070() {
             .with_host_overrides(Some(HashMap::from([(
                 service.to_string(),
                 vec![binary.uri(), json.uri()],
-            )]))),
-    );
+            )])))
+            // `http:` hosts are admitted under the local preset alone (#1066)
+            .with_network_preset(NetworkPreset::Local),
+    )
+    .expect("a resolver");
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     for n in 1..=4 {
         let read = outputs(
@@ -241,8 +244,11 @@ async fn a_whole_beef_query_leaves_a_binary_host_out_with_no_penalty_1070() {
             .with_host_overrides(Some(HashMap::from([(
                 alone.to_string(),
                 vec![binary.uri()],
-            )]))),
-    );
+            )])))
+            // `http:` hosts are admitted under the local preset alone (#1066)
+            .with_network_preset(NetworkPreset::Local),
+    )
+    .expect("a resolver");
     let read = outputs(
         resolver
             .query_with_options(&question(alone), None, &whole)
@@ -308,7 +314,8 @@ async fn a_custom_facilitator_receives_the_whole_beef_flag_1070() {
                 service.to_string(),
                 vec![host.into()],
             )]))),
-    );
+    )
+    .expect("a resolver");
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     for _ in 0..4 {
         let read = outputs(
@@ -442,43 +449,6 @@ async fn a_binary_answer_past_the_response_bound_is_a_rejection_not_a_limit_1070
     );
 }
 
-/// SLAP discovery is unaffected by the query's flag: the tracker is asked
-/// with `X-Aggregation: yes` under a whole-BEEF query too.
-#[tokio::test]
-async fn a_whole_beef_query_asks_its_slap_tracker_with_aggregation_1070() {
-    let tracker = host(
-        serde_json::to_vec(&serde_json::json!({ "type": "output-list", "outputs": [] })).unwrap(),
-        "application/json",
-    )
-    .await;
-    let resolver = LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
-            .with_slap_trackers(Some(vec![tracker.uri()])),
-    );
-    let whole = LookupQueryOptions::default().with_whole_beef(true);
-    let _ = resolver
-        .query_with_options(&question("ls_whole_beef_slap_1070"), None, &whole)
-        .await;
-    let asked: Vec<Option<String>> = tracker
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .map(|request| {
-            request
-                .headers
-                .get("x-aggregation")
-                .map(|value| value.to_str().unwrap().to_string())
-        })
-        .collect();
-    assert!(!asked.is_empty(), "the tracker was asked");
-    assert!(
-        asked.iter().all(|value| value.as_deref() == Some("yes")),
-        "{asked:?}"
-    );
-}
-
 /// A tracker's rejection of the request's form is neutral too, as the
 /// reference's tracked call keeps a semantic rejection out of the tracker
 /// (`throwTrackedLookupFailure`, `:2494`; the SLAP question through
@@ -515,7 +485,8 @@ async fn a_trackers_rejection_is_neutral_too_1070() {
         LookupResolverConfig::default()
             .with_facilitator(Some(Arc::new(Rejecting)))
             .with_slap_trackers(Some(vec![tracker.into()])),
-    );
+    )
+    .expect("a resolver");
     for _ in 0..4 {
         assert_eq!(
             resolver

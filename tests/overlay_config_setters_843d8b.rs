@@ -111,9 +111,12 @@ fn each_setter_of_the_two_overlay_configs_sets_its_field_alone_843d8b() {
     let base = broadcaster_fields(&TopicBroadcasterConfig::default());
     let facilitator: Arc<dyn OverlayBroadcastFacilitator> =
         Arc::new(HttpsOverlayBroadcastFacilitator::new(false));
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default().with_network_preset(NetworkPreset::Local),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default().with_network_preset(NetworkPreset::Local),
+        )
+        .expect("a resolver"),
+    );
     let default = TopicBroadcasterConfig::default;
     let cases: [(TopicBroadcasterConfig, String); 6] = [
         (
@@ -182,7 +185,7 @@ fn the_migration_lines_build_what_assignment_builds_843d8b() {
     let network_preset = NetworkPreset::Local;
     let facilitator: Option<Arc<dyn OverlayBroadcastFacilitator>> =
         Some(Arc::new(HttpsOverlayBroadcastFacilitator::new(true)));
-    let resolver = Some(Arc::new(LookupResolver::new(built)));
+    let resolver = Some(Arc::new(LookupResolver::new(built).expect("a resolver")));
     let specific = HashMap::from([("http://localhost:8080".to_string(), RequireAck::Any)]);
     let built = TopicBroadcasterConfig::default()
         .with_network_preset(network_preset)

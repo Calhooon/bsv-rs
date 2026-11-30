@@ -68,7 +68,7 @@ async fn doors() -> Doors {
         .mount(&server)
         .await;
     #[allow(deprecated)]
-    let arc = ArcBroadcaster::new(&server.uri(), None);
+    let arc = ArcBroadcaster::new(&server.uri(), None).unwrap();
     Doors {
         woc: WhatsOnChainBroadcaster::with_base_url(
             &server.uri(),
@@ -76,7 +76,7 @@ async fn doors() -> Doors {
             None,
         ),
         arc,
-        teranode: TeranodeBroadcaster::new(&server.uri(), None),
+        teranode: TeranodeBroadcaster::new(&server.uri(), None).unwrap(),
         service,
         _server: server,
     }

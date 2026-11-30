@@ -118,16 +118,19 @@ fn resolver(answer: LookupAnswer) -> Arc<LookupResolver> {
 fn resolver_under(answer: LookupAnswer, limits: LookupLimits) -> Arc<LookupResolver> {
     static N: AtomicUsize = AtomicUsize::new(0);
     let n = N.fetch_add(1, Ordering::Relaxed);
-    Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Scripted(answer))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_ship".to_string(),
-                vec![format!("https://ls-ship-{n}.ship-discovery-804-rs.invalid")],
-            )])))
-            .with_limits(limits),
-    ))
+    Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Scripted(answer))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_ship".to_string(),
+                    vec![format!("https://ls-ship-{n}.ship-discovery-804-rs.invalid")],
+                )])))
+                .with_limits(limits),
+        )
+        .expect("a resolver"),
+    )
 }
 
 fn broadcaster(
@@ -379,13 +382,16 @@ async fn a_freeform_ls_ship_host_beside_an_advertising_one_admits_the_advertised
         } else {
             vec![list, free]
         };
-        let resolver = Arc::new(LookupResolver::new(
-            LookupResolverConfig::default()
-                .with_facilitator(Some(Arc::new(ByHost(answers))))
-                .with_slap_trackers(Some(vec![]))
-                .with_host_overrides(Some(HashMap::from([("ls_ship".to_string(), hosts)])))
-                .with_limits(raised_limits()),
-        ));
+        let resolver = Arc::new(
+            LookupResolver::new(
+                LookupResolverConfig::default()
+                    .with_facilitator(Some(Arc::new(ByHost(answers))))
+                    .with_slap_trackers(Some(vec![]))
+                    .with_host_overrides(Some(HashMap::from([("ls_ship".to_string(), hosts)])))
+                    .with_limits(raised_limits()),
+            )
+            .expect("a resolver"),
+        );
         let b = TopicBroadcaster::new(
             vec![TOPIC.to_string()],
             TopicBroadcasterConfig::default()

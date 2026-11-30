@@ -602,29 +602,29 @@ fn test_storage_uploader_config_with_large_retention() {
 #[test]
 fn test_storage_uploader_creation() {
     let config = StorageUploaderConfig::new("https://storage.example.com");
-    let uploader = StorageUploader::new(config);
+    let uploader = StorageUploader::new(config).expect("an https origin");
     assert_eq!(uploader.base_url(), "https://storage.example.com");
 }
 
 #[test]
 fn test_storage_uploader_base_url() {
     let config = StorageUploaderConfig::new("https://my-storage.test");
-    let uploader = StorageUploader::new(config);
+    let uploader = StorageUploader::new(config).expect("an https origin");
     assert_eq!(uploader.base_url(), "https://my-storage.test");
 }
 
 #[test]
 fn test_storage_uploader_different_urls() {
+    // An `http:` URL and one with a path are refused since #1066
+    // (`tests/endpoint_constructor_class_1066.rs`).
     let urls = [
         "https://storage1.example.com",
         "https://storage2.example.com:8080",
-        "http://localhost:3000",
-        "https://storage.test/api/v1",
     ];
 
     for url in urls {
         let config = StorageUploaderConfig::new(url);
-        let uploader = StorageUploader::new(config);
+        let uploader = StorageUploader::new(config).expect("an https origin");
         assert_eq!(uploader.base_url(), url);
     }
 }

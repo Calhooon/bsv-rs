@@ -63,7 +63,7 @@
 //! use bsv_rs::storage::{StorageUploader, StorageUploaderConfig, UploadableFile};
 //!
 //! let config = StorageUploaderConfig::new("https://storage.example.com");
-//! let uploader = StorageUploader::new(config);
+//! let uploader = StorageUploader::new(config)?;
 //!
 //! let file = UploadableFile::new(b"Hello".to_vec(), "text/plain");
 //! let result = uploader.publish_file(&file, None).await?;
@@ -77,6 +77,7 @@
 
 mod advertisement;
 pub mod downloader;
+mod storage_host; // the uploader's reading of its storage URL (#1066)
 pub mod types;
 #[cfg(feature = "http")]
 mod upload_headers;

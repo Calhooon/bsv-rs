@@ -74,7 +74,8 @@ fn resolver(
                 SERVICE.to_string(),
                 vec![host.to_string()],
             )]))),
-    );
+    )
+    .expect("a resolver");
     (resolver, asked)
 }
 

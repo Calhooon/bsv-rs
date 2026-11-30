@@ -68,7 +68,8 @@ async fn admitted(tracker: &str, outputs: Vec<OutputListItem>) -> Vec<String> {
                 tracker.to_string(),
                 outputs,
             )]))))),
-    );
+    )
+    .expect("a resolver");
     let mut hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     hosts.sort();
     hosts

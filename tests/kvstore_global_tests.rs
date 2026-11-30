@@ -87,7 +87,8 @@ fn hermetic_store_with_wallet(wallet: MockWallet) -> GlobalKVStore<MockWallet> {
             .with_facilitator(Some(Arc::new(FailingLookupFacilitator)))
             .with_slap_trackers(Some(Vec::new()))
             .with_host_overrides(Some(host_overrides)),
-    );
+    )
+    .expect("a resolver");
     GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver)
 }
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

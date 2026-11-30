@@ -100,7 +100,8 @@ async fn a_scripted_answer_of_4097_outputs_is_malformed_and_its_hosts_failure_77
         (AT, Ok(output_list(4096, 1))),
     ]);
     let resolver =
-        LookupResolver::new(overriding(SERVICE, &[OVER, AT]).with_facilitator(Some(facilitator)));
+        LookupResolver::new(overriding(SERVICE, &[OVER, AT]).with_facilitator(Some(facilitator)))
+            .expect("a resolver");
 
     let answer = resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
@@ -147,7 +148,8 @@ async fn a_tracker_answer_of_4097_outputs_is_malformed_and_names_no_host_775() {
         LookupResolverConfig::default()
             .with_facilitator(Some(facilitator))
             .with_slap_trackers(Some(vec![OVER.to_string(), NAMING.to_string()])),
-    );
+    )
+    .expect("a resolver");
 
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [HOST], "the flooding tracker names no host");
@@ -180,7 +182,8 @@ async fn the_discovered_hosts_keep_the_trackers_answer_order_785() {
         LookupResolverConfig::default()
             .with_facilitator(Some(facilitator))
             .with_slap_trackers(Some(vec![A.to_string(), B.to_string()])),
-    );
+    )
+    .expect("a resolver");
 
     // A fresh hasher per call on the base: ten discoveries, one order.
     for _ in 0..10 {
@@ -208,7 +211,8 @@ async fn a_longer_answer_keeps_its_own_order_and_its_earliest_occurrences_785() 
         LookupResolverConfig::default()
             .with_facilitator(Some(facilitator))
             .with_slap_trackers(Some(vec![A.to_string(), B.to_string()])),
-    );
+    )
+    .expect("a resolver");
 
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [9, 3, 7, 1, 8, 6, 2, 4].map(name));
@@ -237,8 +241,11 @@ mod http {
     fn http_resolver(host: &str) -> LookupResolver {
         LookupResolver::new(
             overriding(SERVICE, &[host])
-                .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true)))),
+                .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true))))
+                // `http:` hosts are admitted under the local preset alone (#1066)
+                .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
         )
+        .expect("a resolver")
     }
 
     /// The facilitator refuses the host's answer as the limit named, in the
