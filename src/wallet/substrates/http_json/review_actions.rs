@@ -8,13 +8,23 @@
 //!
 //! #432 applies the shared result validator to these four members before the
 //! error envelope is decoded, including transaction evidence and request binding.
+//!
+//! #1058: the same body answered to `internalizeAction`, which the
+//! reference's wallet raises when its internalizeAction is held
+//! (`wallet-toolbox/src/Wallet.ts:1543-1550`, `new WERR_REVIEW_ACTIONS(ndrs,
+//! swrs, r.txid)`) and its client refuses (`HTTPWalletJSON.ts:209-212`), is
+//! read here bound to the request: the txid the subject of the request's
+//! `tx`, the send and review results for it alone, no `tx`, `noSendChange`
+//! or `signableTransaction`. The request's `tx` is parsed only when such a
+//! body arrives.
 
 use super::byte_fields::byte_array;
 use crate::primitives::{from_hex, to_hex};
 use crate::transaction::Beef;
 use crate::wallet::{
-    CreateActionArgs, Outpoint, ReviewActionResult, ReviewActionResultStatus, ReviewActionsRefusal,
-    SendWithResult, SendWithResultStatus, SignActionArgs, TxId,
+    CreateActionArgs, InternalizeActionArgs, Outpoint, ReviewActionResult,
+    ReviewActionResultStatus, ReviewActionsRefusal, SendWithResult, SendWithResultStatus,
+    SignActionArgs, TxId,
 };
 use crate::Error;
 use serde_json::{Map, Value};
@@ -25,33 +35,54 @@ const MAXIMUM_SEND_WITH_TRANSACTIONS: usize = 1000;
 /// `requireErrorString`'s default bound (`HTTPWalletJSON.ts:117`).
 const MAX_ERROR_STRING_BYTES: usize = 4096;
 
-/// The call and submitted txids used to bind review outcomes. Transaction
-/// validation uses the complete request captured by the common result path.
-pub(super) struct ReviewRequest {
+/// The call and what binds its review outcomes. Transaction validation of
+/// createAction and signAction uses the complete request captured by the
+/// common result path.
+pub(super) struct ReviewRequest<'a> {
     call: &'static str,
-    send_with: Vec<TxId>,
+    binding: Binding<'a>,
 }
 
-impl ReviewRequest {
+enum Binding<'a> {
+    /// createAction, signAction: the reference client's rule, the submitted txids.
+    Action { send_with: Vec<TxId> },
+    /// internalizeAction (#1058): the request's `tx`, parsed only when a
+    /// code-5 body arrives.
+    Internalize { tx: &'a [u8] },
+}
+
+impl<'a> ReviewRequest<'a> {
     pub(super) fn create_action(args: &CreateActionArgs) -> Self {
         Self {
             call: "createAction",
-            send_with: args
-                .options
-                .as_ref()
-                .and_then(|o| o.send_with.clone())
-                .unwrap_or_default(),
+            binding: Binding::Action {
+                send_with: args
+                    .options
+                    .as_ref()
+                    .and_then(|o| o.send_with.clone())
+                    .unwrap_or_default(),
+            },
         }
     }
 
     pub(super) fn sign_action(args: &SignActionArgs) -> Self {
         Self {
             call: "signAction",
-            send_with: args
-                .options
-                .as_ref()
-                .and_then(|o| o.send_with.clone())
-                .unwrap_or_default(),
+            binding: Binding::Action {
+                send_with: args
+                    .options
+                    .as_ref()
+                    .and_then(|o| o.send_with.clone())
+                    .unwrap_or_default(),
+            },
+        }
+    }
+
+    /// internalizeAction (#1058): bound to the subject of the request's `tx`.
+    pub(super) fn internalize_action(args: &'a InternalizeActionArgs) -> Self {
+        Self {
+            call: "internalizeAction",
+            binding: Binding::Internalize { tx: &args.tx },
         }
     }
 }
@@ -83,11 +114,11 @@ pub(super) fn is_review_body(status: u16, body: &Value) -> bool {
 
 /// `deserializeWalletError` (`HTTPWalletJSON.ts:199-241`) for code 5:
 /// `call` the method answered, `request` its binding when it is
-/// createAction or signAction.
+/// createAction, signAction or (#1058) internalizeAction.
 pub(super) fn read(
     body: &Value,
     call: &str,
-    request: Option<&ReviewRequest>,
+    request: Option<&ReviewRequest<'_>>,
     binding: &Value,
 ) -> Error {
     match read_members(body, call, request, binding) {
@@ -99,7 +130,7 @@ pub(super) fn read(
 fn read_members(
     body: &Value,
     call: &str,
-    request: Option<&ReviewRequest>,
+    request: Option<&ReviewRequest<'_>>,
     binding: &Value,
 ) -> Result<ReviewActionsRefusal, Error> {
     let data = (body.as_object()).ok_or_else(|| refused("Invalid wallet error envelope"))?;
@@ -115,12 +146,16 @@ fn read_members(
     let Some(request) = request else {
         return Err(refused(format!("Invalid {call} wallet error code")));
     };
+    let send_with = match &request.binding {
+        Binding::Action { send_with } => send_with,
+        Binding::Internalize { tx } => return internalize_members(data, tx),
+    };
     if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
         return Err(refused("Invalid wallet error sendWithResults"));
     }
     super::result_values::review(data, call, binding)?;
     let action = action_result(data, request)?;
-    let mut allowed: HashSet<String> = request.send_with.iter().map(|t| to_hex(t)).collect();
+    let mut allowed: HashSet<String> = send_with.iter().map(|t| to_hex(t)).collect();
     allowed.extend(action.txid.map(|t| to_hex(&t)));
     let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
     Ok(ReviewActionsRefusal::with_members(
@@ -129,6 +164,51 @@ fn read_members(
         action.txid,
         action.tx,
         action.no_send_change,
+    ))
+}
+
+/// internalizeAction's held answer (#1058): the reference wallet's
+/// `WERR_REVIEW_ACTIONS(ndrs, swrs, r.txid)` (`Wallet.ts:1543-1550`), no
+/// transaction and no change, the txid the subject of the request's `tx`
+/// (its Atomic BEEF's), the send and review results for that txid alone.
+fn internalize_members(
+    data: &Map<String, Value>,
+    tx: &[u8],
+) -> Result<ReviewActionsRefusal, Error> {
+    const CALL: &str = "internalizeAction";
+    for member in ["tx", "noSendChange", "signableTransaction"] {
+        if data.contains_key(member) {
+            return Err(refused(format!("Invalid wallet error {member}")));
+        }
+    }
+    if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
+        return Err(refused("Invalid wallet error sendWithResults"));
+    }
+    let wrong_txid = || refused("Invalid wallet error txid");
+    let subject = (Beef::from_binary(tx).ok())
+        .and_then(|beef| beef.atomic_txid)
+        .and_then(|text| txid_of(&text))
+        .ok_or_else(wrong_txid)?;
+    let txid = hex32(data.get("txid").ok_or_else(wrong_txid)?, CALL, "txid")?;
+    if txid != subject {
+        return Err(wrong_txid());
+    }
+    let sends = send_with_results(data.get("sendWithResults"), CALL)?;
+    let mut sent = HashSet::new();
+    if sends
+        .iter()
+        .any(|s| s.txid != subject || !sent.insert(s.txid))
+    {
+        return Err(refused("Invalid wallet error sendWithResults"));
+    }
+    let allowed = HashSet::from([to_hex(&subject)]);
+    let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
+    Ok(ReviewActionsRefusal::with_members(
+        results,
+        sends,
+        Some(txid),
+        None,
+        None,
     ))
 }
 
@@ -210,7 +290,7 @@ fn outpoint(value: &Value, call: &str, field: &str) -> Result<Outpoint, Error> {
 /// their structure, transaction framing, source values and request binding.
 fn action_result(
     data: &Map<String, Value>,
-    request: &ReviewRequest,
+    request: &ReviewRequest<'_>,
 ) -> Result<ActionMembers, Error> {
     let call = request.call;
     let txid = data
