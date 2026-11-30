@@ -13,7 +13,9 @@ use crate::primitives::{to_hex, PublicKey};
 use crate::script::templates::pushdrop_position::{canonical_refusal, point_message};
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
-use crate::wallet::{Counterparty, KeyDeriver, ProtoWallet, Protocol, VerifySignatureArgs};
+use crate::wallet::{
+    Counterparty, KeyDeriver, ProtoWallet, Protocol, SecurityLevel, VerifySignatureArgs,
+};
 use crate::{Error, Result};
 
 /// `MAX_VALUE_BYTES` (`kvStoreTokenValidation.ts:11`) and the payload bound
@@ -91,19 +93,60 @@ fn protocol(text: &str) -> Result<Protocol> {
         .ok_or_else(|| refused("KVStore protocol ID is invalid"))
 }
 
+/// The longest DER signature over secp256k1 (two 33-byte integers), the
+/// most the token's last field can hold.
+const MAX_SIGNATURE_BYTES: usize = 72;
+
+/// The 33-byte controller field.
+const CONTROLLER_BYTES: usize = 33;
+
 /// What `GlobalKVStore::set` may write: a key, value and tags this reader
-/// reads back, refused in its words otherwise, before any wallet call.
-pub(crate) fn writable(key: &str, value: &str, tags: Option<&[String]>) -> Result<()> {
+/// reads back, refused in its words otherwise, before any wallet call. With
+/// no count cap on the tags (#1076) their field can pass the reader's field
+/// bound, or the payload bound beside a long value, so both are judged here
+/// over the fields `set` writes: the protocol text `[1,"<protocol_id>"]`
+/// (`global_actions.rs`' `token_lock`),
+/// the key, the value, the controller, the tags as `serde_json::to_vec`
+/// writes them, and the longest signature (a payload within 72 bytes of the
+/// bound may be refused here for a shorter signature the wallet would give).
+pub(crate) fn writable(
+    protocol_id: &str,
+    key: &str,
+    value: &str,
+    tags: Option<&[String]>,
+) -> Result<()> {
     if !(1..=800).contains(&key.len()) {
         return Err(refused("KVStore key has an invalid length"));
     }
     if !(1..=MAX_VALUE_BYTES).contains(&value.len()) {
         return Err(refused("KVStore value has an invalid length"));
     }
-    match tags.filter(|tags| !tags.is_empty()) {
-        Some(tags) => validate_tags(&serde_json::json!(tags)).map(drop),
-        None => Ok(()),
+    let tags_field = match tags.filter(|tags| !tags.is_empty()) {
+        Some(tags) => {
+            validate_tags(&serde_json::json!(tags))?;
+            let field = serde_json::to_vec(tags)
+                .map_err(|e| refused(e.to_string()))?
+                .len();
+            if field > MAX_VALUE_BYTES {
+                return Err(refused("PushDrop token contains an oversized field"));
+            }
+            field
+        }
+        None => 0,
+    };
+    let protocol_field = serde_json::to_vec(&(SecurityLevel::App.as_u8(), protocol_id))
+        .map_err(|e| refused(e.to_string()))?
+        .len();
+    let payload = protocol_field
+        + key.len()
+        + value.len()
+        + CONTROLLER_BYTES
+        + tags_field
+        + MAX_SIGNATURE_BYTES;
+    if payload > MAX_PAYLOAD_BYTES {
+        return Err(refused("PushDrop token payload is too large"));
     }
+    Ok(())
 }
 
 /// `decodeAndVerifyKVStoreToken` (`kvStoreTokenValidation.ts:85-119`).

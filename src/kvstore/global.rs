@@ -184,8 +184,8 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// token's signature (the reference refuses it at write too,
     /// `validateKVStoreValue`). `Error::KvStoreError`, also before the
     /// wallet is asked, for a key, value or tags the store's reader would
-    /// refuse (its bounds; tags unique), so `set` writes no token it does not
-    /// read back.
+    /// refuse (its bounds, the tags field's and the whole payload's among
+    /// them; tags unique), so `set` writes no token it does not read back.
     pub async fn set(
         &self,
         key: &str,
@@ -200,12 +200,12 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         }
 
         let options = options.unwrap_or_default();
-        super::token_validation::writable(key, value, options.tags.as_deref())?;
-        let controller = self.get_identity_key().await?;
         let protocol_id = options
             .protocol_id
             .clone()
             .unwrap_or_else(|| self.config.protocol_id.clone());
+        super::token_validation::writable(&protocol_id, key, value, options.tags.as_deref())?;
+        let controller = self.get_identity_key().await?;
 
         // Acquire lock for this key
         self.acquire_key_lock(key).await;
