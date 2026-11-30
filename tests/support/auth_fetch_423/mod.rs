@@ -112,6 +112,7 @@ pub struct Environment {
     pub sent: Arc<Mutex<Vec<AuthMessage>>>,
     pub actions: Arc<Mutex<Vec<Value>>>,
     pub payment_keys: Arc<Mutex<Vec<String>>>,
+    pub nonces: Arc<Mutex<usize>>,
 }
 
 impl Environment {
@@ -124,7 +125,19 @@ impl Environment {
     pub async fn with_response_status(name: &str, status: u16) -> Self {
         Self::with_response(name, None, Some(status)).await
     }
+    /// The row's server, its 402 answers carrying one more signed header (#1084).
+    pub async fn with_payment_header(name: &str, header: (&str, &str)) -> Self {
+        Self::with_options(name, None, None, Some((header.0.into(), header.1.into()))).await
+    }
     async fn with_response(name: &str, body: Option<Vec<u8>>, status: Option<u16>) -> Self {
+        Self::with_options(name, body, status, None).await
+    }
+    async fn with_options(
+        name: &str,
+        body: Option<Vec<u8>>,
+        status: Option<u16>,
+        payment_header: Option<(String, String)>,
+    ) -> Self {
         let row = row(name);
         let mock = MockServer::start().await;
         let state = Arc::new(ServerState {
@@ -133,6 +146,7 @@ impl Environment {
             general: AtomicUsize::new(0),
             body,
             status,
+            payment_header,
         });
         Mock::given(wiremock::matchers::any())
             .respond_with(move |request: &Request| state.respond(request))
@@ -143,6 +157,7 @@ impl Environment {
         let wallet = TestWallet::new(row.clone());
         let actions = Arc::clone(&wallet.actions);
         let payment_keys = Arc::clone(&wallet.payment_keys);
+        let nonces = Arc::clone(&wallet.nonces);
         let policy = (name == "receive_certificates")
             .then(|| serde_json::from_value(vector()["policy"].clone()).unwrap());
         let handler = name == "certificate_handler";
@@ -161,6 +176,7 @@ impl Environment {
             sent,
             actions,
             payment_keys,
+            nonces,
         }
     }
     pub fn url(&self) -> String {
@@ -230,6 +246,7 @@ struct ServerState {
     general: AtomicUsize,
     body: Option<Vec<u8>>,
     status: Option<u16>,
+    payment_header: Option<(String, String)>,
 }
 impl ServerState {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -285,6 +302,20 @@ impl ServerState {
             response.body = body.clone();
             response.status = self.status.unwrap_or(response.status);
             payload = response.to_payload();
+        }
+        if let Some(header) = self
+            .payment_header
+            .as_ref()
+            .filter(|_| frame["status"] == 402)
+        {
+            let mut response =
+                bsv_rs::auth::transports::HttpResponse::from_payload(&payload).unwrap();
+            response.headers.push(header.clone());
+            // The client signs the names in their sorted order (byte order
+            // and the reference's collation agree on these names, #369).
+            response.headers.sort_by(|a, b| a.0.cmp(&b.0));
+            payload = response.to_payload();
+            headers.insert(header.0.clone(), header.1.clone().into());
         }
         if headers.contains_key("x-bsv-auth-requested-certificates") {
             payload = headers["x-bsv-auth-requested-certificates"]

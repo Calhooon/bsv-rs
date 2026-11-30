@@ -10,10 +10,13 @@
 //! certificate from bytes and from JSON; a requested certificate set (its
 //! JSON a fixed point, `types` in insertion order, #288; both validators,
 //! `Peer`'s the reference's, #294); the
-//! auth headers; a nonce's format. The assertion is that each returns; the
-//! target also checks round trips: a payload, a certificate and a frame that
+//! auth headers; a 402's payment-transport header (#1084); a nonce's
+//! format. The assertion is that each returns; the target also checks round
+//! trips: a payload, a certificate and a frame that
 //! parse encode to bytes that parse back to the same encoding.
-use bsv_rs::auth::clients::{parse_known_txids_header, AuthFetchOptions, Response};
+use bsv_rs::auth::clients::{
+    parse_known_txids_header, payment_transports_header, AuthFetchOptions, Response,
+};
 use bsv_rs::auth::transports::socketio::codec::{
     decode_event_args_text, decode_polling_batch, EngineIoPacket, SocketIoPacket,
 };
@@ -134,6 +137,13 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let _ = parse_known_txids_header(Some(text));
+    // A 402's transport header (#1084): an answer names at least one known
+    // transport, and nothing past 256 UTF-16 units is read.
+    if let Ok((header, multipart)) = payment_transports_header(Some(text)) {
+        assert!(header || multipart);
+        assert!(text.encode_utf16().count() <= 256);
+    }
+    assert_eq!(payment_transports_header(None), Ok((true, false)));
     let _ = AuthFetchOptions::default().payment_labels(text, text);
     // Text: the frames, the headers and a nonce.
     if let Ok(packet) = EngineIoPacket::decode(text) {

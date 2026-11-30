@@ -40,6 +40,28 @@ pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<String>> {
     }
 }
 
+/// The transports a 402's `x-bsv-payment-transports` header names, as
+/// `(header, multipart)`, read as the reference's head reads it
+/// (`paymentTransports`, `ts-stack@57c5f13`
+/// `packages/sdk/src/auth/utils/paymentTransport.ts:68-81`, exported from its
+/// `auth/utils`): `None` (the header absent) is the header transport alone;
+/// each comma-separated part is trimmed as ECMAScript trims and kept only when
+/// it is exactly `header` or `multipart`. Where no part is kept the
+/// reference's `paymentTransports` answers an empty set and its caller
+/// refuses it (`AuthFetch.ts:1640-1645`); this door answers that refusal
+/// itself. The answer names the two transports the reference knows; a third
+/// would be a new door, not a wider tuple.
+///
+/// # Errors
+///
+/// `Error::AuthError`, in the reference's words, for a value past 256 UTF-16
+/// units (`Payment transport advertisement is too large.`) and for one naming
+/// neither transport (`The server advertised no supported payment
+/// transport.`, `AuthFetch.ts:1640-1645`).
+pub fn payment_transports_header(advertisement: Option<&str>) -> Result<(bool, bool)> {
+    PaymentTransports::read(advertisement).map(|t| (t.header, t.multipart))
+}
+
 #[derive(Clone)]
 pub(super) struct PaymentContext(Arc<Mutex<PaymentData>>);
 
@@ -78,7 +100,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         context: Option<PaymentContext>,
         retry: RetryBudget,
     ) -> Result<Response> {
-        let (satoshis, server, prefix) = requirements(&response)?;
+        let (satoshis, server, prefix) = requirements(&response, options.method.as_deref())?;
         let compatible = context.as_ref().is_some_and(|c| {
             let c = c.snapshot();
             c.satoshis == satoshis && c.server == server && c.prefix == prefix
@@ -255,7 +277,10 @@ fn payment_action_args(
     })
 }
 
-fn requirements(response: &Response) -> Result<(u64, &str, &str)> {
+fn requirements<'a>(
+    response: &'a Response,
+    method: Option<&str>,
+) -> Result<(u64, &'a str, &'a str)> {
     let version = response.header("x-bsv-payment-version");
     if version != Some("1.0") {
         return Err(words(&format!("Unsupported x-bsv-payment-version response header. Client version: 1.0, Server version: {}", version.unwrap_or("null"))));
@@ -277,7 +302,74 @@ fn requirements(response: &Response) -> Result<(u64, &str, &str)> {
         .header("x-bsv-payment-derivation-prefix")
         .filter(|s| !s.is_empty())
         .ok_or_else(|| words("Missing x-bsv-payment-derivation-prefix response header."))?;
+    // At a 402 answering the paid retry this refusal, as every error of that
+    // retry, is retried by `pay_and_retry`'s loop with the same payment: a
+    // stated difference (#1084).
+    let transports = PaymentTransports::read(response.header("x-bsv-payment-transports"))?;
+    transports.require_header(method)?;
     Ok((satoshis, server, prefix))
+}
+
+/// The transports a 402 advertises in `x-bsv-payment-transports`, as the
+/// reference reads them (`paymentTransports`, `paymentTransport.ts:68-81`, and
+/// the refusal of an empty set, `AuthFetch.ts:1640-1645`, at `ts-stack@57c5f13`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PaymentTransports {
+    header: bool,
+    multipart: bool,
+}
+
+impl PaymentTransports {
+    /// An absent header is the header transport alone; a value past 256
+    /// UTF-16 units is refused; each comma-separated part is trimmed as
+    /// ECMAScript trims and kept only when it is exactly `header` or
+    /// `multipart`; a value naming neither is refused.
+    fn read(advertisement: Option<&str>) -> Result<Self> {
+        let Some(advertisement) = advertisement else {
+            return Ok(Self {
+                header: true,
+                multipart: false,
+            });
+        };
+        if advertisement.encode_utf16().count() > 256 {
+            return Err(words("Payment transport advertisement is too large."));
+        }
+        let mut transports = Self {
+            header: false,
+            multipart: false,
+        };
+        for part in advertisement.split(',') {
+            match super::labels::trim(part) {
+                "header" => transports.header = true,
+                "multipart" => transports.multipart = true,
+                _ => {}
+            }
+        }
+        if !transports.header && !transports.multipart {
+            return Err(words(
+                "The server advertised no supported payment transport.",
+            ));
+        }
+        Ok(transports)
+    }
+
+    /// This client sends a payment in the `x-bsv-payment` header alone, so a
+    /// 402 that does not offer the header transport is refused before any
+    /// wallet call: for GET and HEAD in the reference's words
+    /// (`AuthFetch.ts:1107-1115`), for another method in this crate's, where the
+    /// reference would send a multipart body.
+    fn require_header(self, method: Option<&str>) -> Result<()> {
+        if self.header {
+            return Ok(());
+        }
+        let method = method.unwrap_or("GET").to_uppercase();
+        if method == "GET" || method == "HEAD" {
+            return Err(words("GET and HEAD require header payment support."));
+        }
+        Err(words(
+            "The server offers only the multipart payment transport, which this client does not send.",
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -313,6 +405,10 @@ fn failed(url: &str, payment: &PaymentData) -> crate::Error {
         payment.server
     ))
 }
+
+#[cfg(test)]
+#[path = "payment_transports_1084_tests.rs"]
+mod transports_1084_tests;
 
 #[cfg(test)]
 #[path = "payment_key_strictness_498_tests.rs"]
