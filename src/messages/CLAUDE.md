@@ -9,8 +9,9 @@ This module implements BRC-77 (signed messages) and BRC-78 (encrypted messages) 
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `mod.rs` | 131 | Module root with version constants, public re-exports, and integration tests |
+| `mod.rs` | 133 | Module root with version constants, public re-exports, and integration tests |
 | `signed.rs` | 472 | BRC-77 message signing and verification with comprehensive test suite |
+| `signed_wallet.rs` | 135 | `sign_with_wallet`: BRC-77 signing through a `WalletInterface` (#1069), the reference head's `signWithWallet`; its unit pins in `signed_wallet_1069_tests.rs` against `tests/vectors/signed_message_wallet_1069.json` |
 | `encrypted.rs` | 442 | BRC-78 message encryption and decryption with cross-SDK test vectors |
 
 ## Key Exports
@@ -21,6 +22,7 @@ This module implements BRC-77 (signed messages) and BRC-78 (encrypted messages) 
 |----------|-----------|-------------|
 | `sign` | `(message: &[u8], signer: &PrivateKey, verifier: Option<&PublicKey>) -> Result<Vec<u8>>` | Sign a message using BRC-77 protocol |
 | `verify` | `(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Result<bool>` | Verify a BRC-77 signed message |
+| `sign_with_wallet` | `async (message: &[u8], wallet: &W, verifier: Option<&PublicKey>, originator: Option<&str>) -> Result<Vec<u8>>`, `W: WalletInterface + ?Sized` | Sign through a wallet (#1069; `ts-stack@57c5f13` `SignedMessage.ts:74-121`): its identity key the signer, asked ahead of `createSignature`, which runs under `[2, "message signing"]` with the key ID's base64 and the verifier or `anyone`, each call with the originator; a message past 16 MiB refused before the wallet is asked; an anyone result verified before it is returned (`The wallet's signature does not verify against its identity key <hex>` as `MessageError`), a named-verifier result returned as signed |
 | `encrypt` | `(message: &[u8], sender: &PrivateKey, recipient: &PublicKey) -> Result<Vec<u8>>` | Encrypt a message using BRC-78 protocol |
 | `sign_with` | `(message: &[u8], signer: &PrivateKey, verifier: Option<&PublicKey>, key_id: [u8; 32]) -> Result<Vec<u8>>` | `sign` with the key ID given, not drawn (`sign` draws it and calls this; bsv-rs#180): reproducible bytes for a seed corpus or a vector |
 | `encrypt_with` | `(message: &[u8], sender: &PrivateKey, recipient: &PublicKey, key_id: [u8; 32], iv: [u8; 32]) -> Result<Vec<u8>>` | `encrypt` with the key ID and the AES-GCM IV given (`encrypt` draws both and calls this; bsv-rs#180); never reuse a `(key_id, iv)` pair |
@@ -178,7 +180,7 @@ assert_eq!(plaintext.to_vec(), decrypted);
 | Error | Description |
 |-------|-------------|
 | `MessageVersionMismatch { expected, actual }` | Version bytes don't match expected protocol version (includes hex of both) |
-| `MessageError(String)` | General message format error (too short, missing recipient key); `verify` asks for 78 bytes, then, once the recipient field is read, 110 for a named recipient (the key ID and 8 bytes of DER behind it; a shorter one panicked until #173) |
+| `MessageError(String)` | General message format error (too short, missing recipient key); `verify` asks for 78 bytes, then, once the recipient field is read, 110 for a named recipient (the key ID and 8 bytes of DER behind it; a shorter one panicked until #173); `sign_with_wallet` refuses a message past 16 MiB (`Message length is outside the permitted range.`) and an anyone result that does not verify (`The wallet's signature does not verify against its identity key <hex>`) |
 | `MessageRecipientMismatch { expected, actual }` | Provided recipient key doesn't match encrypted/signed recipient (hex public keys) |
 
 ### Error Examples

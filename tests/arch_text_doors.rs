@@ -87,6 +87,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("kvstore/interpreter.rs", "verify_signature", DERIVES),
     ("kvstore/local.rs", "get get_entry set remove has batch_get batch_set batch_remove", SENDS),
+    ("messages/signed_wallet.rs", "sign_with_wallet", SENDS),
     (
         "overlay/historian.rs",
         "build_history_from_beef build_history_from_beef",
