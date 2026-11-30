@@ -128,3 +128,38 @@ async fn paid_backoff_shares_the_decremented_fetch_counter_423() {
     assert_eq!(env.actions.lock().unwrap().len(), 1);
     env.assert_frames();
 }
+
+#[tokio::test]
+async fn a_request_authorizes_one_payment_while_its_requirements_hold_423() {
+    // The initial answer prepares one payment; the retried answer carries a
+    // different derivation prefix, so the request stops and asks the caller to
+    // reconcile rather than authorizing a second payment for the same request.
+    let env = Environment::new("payment_requirements_changed").await;
+    let result = env.fetch().await;
+    assert_eq!(env.actions.lock().unwrap().len(), 1);
+    assert_eq!(
+        words(result),
+        "The server changed payment requirements after a payment was prepared. \
+         Reconcile the existing payment before authorizing another."
+    );
+}
+
+#[tokio::test]
+async fn a_changed_required_amount_stops_the_request_423() {
+    // The initial answer prepares one payment; the retried answer requires a
+    // different amount, so the request stops and asks the caller to reconcile
+    // rather than authorizing a second payment for the same request.
+    let env = Environment::with_requirement_flip(
+        "payment_requirements_changed",
+        "x-bsv-payment-satoshis-required",
+        "9",
+    )
+    .await;
+    let result = env.fetch().await;
+    assert_eq!(env.actions.lock().unwrap().len(), 1);
+    assert_eq!(
+        words(result),
+        "The server changed payment requirements after a payment was prepared. \
+         Reconcile the existing payment before authorizing another."
+    );
+}

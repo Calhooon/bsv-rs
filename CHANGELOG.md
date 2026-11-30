@@ -44,6 +44,14 @@ Migration: `req.is_certifier_trusted(hex)` becomes `req.certifiers.contains(&hex
 
 - On `beta` alone; the stable line takes emergency fixes only.
 
+### Fixed: AuthFetch authorizes one payment for a request (#1244) (GHSA-r7fr-3j3h-6m33)
+
+`AuthFetch`'s paid retry authorizes one BRC-105 payment for a request whose answer requires payment and reuses that payment while the answer's payment requirements (the amount, the paying server's identity and the derivation prefix) are unchanged. When a later answer carries a changed requirement, the request stops and returns a message asking the caller to reconcile the existing payment, rather than authorizing another, as `ts-stack@57c5f130` `AuthFetch.ts:874-894` (the comparison at `AuthFetch.ts:1062-1073`) does. The change lives in `src/auth/clients/payment.rs`. A changed amount and a changed derivation prefix are pinned end to end by `tests/auth_fetch_423_payment.rs`; the paying-server identity, which is the session-verified sender of the answer, is pinned by the comparison's unit test in `src/auth/clients/payment_requirements_match_1244_tests.rs`.
+
+### Notes: cross-SDK parity
+
+`AuthFetch` authorizes one payment for a request and reuses it while the answer's requirements hold, as `ts-stack@57c5f130` `AuthFetch.ts:874-894` does. The reference head also prepares a payment without broadcasting it and submits it in a second wallet call, and reads a payment-transport header on the answer (`AuthFetch.ts:1075-1236,1247-1275,1640-1645`, `paymentTransport.ts`); those are not ported here.
+
 ### Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
 
 - **What was wrong.** `RELEASING.md` step 16 still stated the gate of 2026-10-27 (every scoreboard row at target, every phase exited, every divergence row filed on the other SDK's repository), which the comment of 2026-11-15 on issue #101 replaced with five conditions; step 25 still said the node oracle's judge waited for a change of `beta`'s protection, where the comment of 2026-12-01 on issue #97 makes it a required check on `main` from the minor's merge and not on `beta`, and still said its two stages run for a pull request into `beta` with `beta`'s files, where the tree's judge follows the line since the three changes that made it so. Neither step said in what order the day of the minor's merge runs, so a protection requiring `sibling-judge` could be set before any check of that name exists for the merge. `tests/sibling/CLAUDE.md` still named a soak before the context is required. And the divergence row on the ASM text (`Script.fromASM`) named no filing, though `bsv-blockchain/ts-stack#1479` (open, read on 2026-12-02) is about that row's empty-text reading.
@@ -162,7 +170,7 @@ Migration: none.
 - On `beta` alone: the stable line takes emergency fixes only.
 <!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
 
-### Summary: the 0.9.0 line's 84 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
+### Summary: the 0.9.0 line's 85 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
 
 ### Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)
 
@@ -499,6 +507,10 @@ Migration: the answer changes with no compile error; to keep the old answer: non
 ### Changed (breaking): `auth::validate_certificate` and `validate_certificates` run the reference's per-certificate check and refuse a batch of more than 100 certificates (#1244)
 
 Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 35.)
+
+### Changed (breaking): `AuthFetch` authorizes one payment for a request and reuses it while the answer's amount, paying-server identity and derivation prefix hold, and stops a request whose answer carries a changed requirement (#1244)
+
+Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 36.)
 
 ### Security: the line carries the fix for GHSA-3h6g-mj4h-rw57 (`[0.9.0-beta.13]`, its entry: Fixed: the BEEF writers and the transaction's own writers keep a carrying 64-byte entry's source by the rule, not by the as-written claim (GHSA-3h6g-mj4h-rw57 follow-up))
 

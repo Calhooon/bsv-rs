@@ -21,6 +21,13 @@ use crate::{
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
+/// Returned when a later answer carries payment requirements that no longer
+/// match the payment already prepared for the request. The request stops and
+/// the caller reconciles the existing payment, rather than authorizing another
+/// (`ts-stack@57c5f130` `AuthFetch.ts:874-894`).
+const REQUIREMENTS_CHANGED: &str = "The server changed payment requirements after a payment was \
+     prepared. Reconcile the existing payment before authorizing another.";
+
 /// Parses the optional `x-bsv-payment-known-txids` SDK extension.
 /// Malformed IDs are dropped; valid IDs (either case names the same id) are
 /// deduplicated in first appearance order and capped at 256. An empty result
@@ -93,6 +100,15 @@ impl PaymentContext {
     }
 }
 
+/// Whether a later answer's payment requirements still match the payment
+/// already prepared for the request: the amount, the paying server's identity
+/// and the derivation prefix. When any one differs the request stops rather
+/// than authorizing another payment, as `ts-stack@57c5f130`
+/// `AuthFetch.ts:1062-1073` (`isPaymentContextCompatible`) does.
+fn requirements_match(held: &PaymentData, satoshis: u64, server: &str, prefix: &str) -> bool {
+    held.satoshis == satoshis && held.server == server && held.prefix == prefix
+}
+
 impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     pub(super) async fn pay_and_retry(
         &self,
@@ -103,19 +119,24 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         retry: RetryBudget,
     ) -> Result<Response> {
         let (satoshis, server, prefix) = requirements(&response, options.method.as_deref())?;
-        let compatible = context.as_ref().is_some_and(|c| {
-            let c = c.snapshot();
-            c.satoshis == satoshis && c.server == server && c.prefix == prefix
-        });
-        let context = if compatible {
-            context
-        } else {
-            Some(
+        // A request authorizes one payment and reuses it while the answer's
+        // requirements are unchanged. When a later answer carries different
+        // requirements, the request stops and returns the reconcile message
+        // rather than authorizing another payment for the same request, as
+        // `ts-stack@57c5f130` `AuthFetch.ts:874-894` does.
+        let context = match context {
+            None => {
                 self.create_payment(url, &options, &response, satoshis, server, prefix)
-                    .await?,
-            )
-        }
-        .ok_or_else(|| words("Maximum payment attempts exceeded before retrying"))?;
+                    .await?
+            }
+            Some(context) => {
+                let held = context.snapshot();
+                if !requirements_match(&held, satoshis, server, prefix) {
+                    return Err(words(REQUIREMENTS_CHANGED));
+                }
+                context
+            }
+        };
         loop {
             let payment = context.snapshot();
             if payment.attempts >= payment.maximum {
@@ -131,7 +152,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             options.headers.insert("x-bsv-payment".into(), header);
             retry.initialize();
             context.increment();
-            if let Ok(response) = Box::pin(self.fetch_inner(
+            match Box::pin(self.fetch_inner(
                 url,
                 options.clone(),
                 Some(context.clone()),
@@ -139,13 +160,18 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             ))
             .await
             {
-                return Ok(response);
-            } else {
-                let current = context.snapshot();
-                if current.attempts >= current.maximum {
-                    return Err(failed(url, &current));
+                Ok(response) => return Ok(response),
+                // A later answer whose requirements no longer match the payment
+                // already prepared stops the request; the held payment is not
+                // re-sent against requirements it cannot satisfy.
+                Err(error) if error == words(REQUIREMENTS_CHANGED) => return Err(error),
+                Err(_) => {
+                    let current = context.snapshot();
+                    if current.attempts >= current.maximum {
+                        return Err(failed(url, &current));
+                    }
+                    wait(250 * u64::from(current.attempts.min(5))).await;
                 }
-                wait(250 * u64::from(current.attempts.min(5))).await;
             }
         }
     }
@@ -404,3 +430,7 @@ mod transports_1084_tests;
 #[cfg(test)]
 #[path = "payment_key_strictness_498_tests.rs"]
 mod key_strictness_498_tests;
+
+#[cfg(test)]
+#[path = "payment_requirements_match_1244_tests.rs"]
+mod requirements_match_1244_tests;
