@@ -13,7 +13,7 @@ This module provides transport layer implementations for sending and receiving a
 | `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering | 91 |
 | `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | 1061 |
 | `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` | 85 |
-| `http/handshake.rs` | Handshake send/status/JSON words (#410), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) | 86 |
+| `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) | 92 |
 | `http/body.rs` | #416: streaming caps, Content-Length check, 1 MiB handshake / 16 MiB application defaults, configurable through positive-safe-integer builders | 99 |
 | `http/response_bounds.rs` | #416: bounded hex signature; optional canonical 32-byte request ID; signed headers: 512, name 1–1,024 bytes, value ≤32,768 bytes, total ≤262,144 bytes; fetch's joined UTF-8 text | 130 |
 | `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) | 138 |
@@ -82,6 +82,7 @@ impl SimplifiedFetchTransport {
 
 Features:
 - Sends handshake messages (InitialRequest, InitialResponse, CertificateRequest, CertificateResponse) as JSON POST to `/.well-known/auth`
+- An empty 2xx answer to any handshake message but an InitialRequest completes the send with nothing handed to the callback, as both references complete it; a non-empty body is parsed, a non-2xx answer refused, and an empty answer to an InitialRequest stays `Unexpected end of JSON input` (#1071, `tests/auth_http_empty_reply_1071.rs`)
 - Sends General messages via BRC-104: deserializes payload as `HttpRequest`, makes actual HTTP request with auth headers, writes the response payload (the request ID omitted when its header is absent)
 - Automatically strips trailing slashes from base URL
 - Uses `reqwest` client (requires `http` feature): `new` builds one with a 30 s request timeout (`REQUEST_TIMEOUT` in `http/client.rs`, pinned by its unit tests through `default_client_with`, #676) and a 10 s connect timeout, `pool_max_idle_per_host(0)` and `redirect(Policy::none())`; `with_client` takes the caller's, used as given (its timeouts, proxy, resolution and redirect policy the caller's), the reference's `fetchClient` (`ts-stack@edf6e03` `SimplifiedFetchTransport.ts:64-67`; #320)
