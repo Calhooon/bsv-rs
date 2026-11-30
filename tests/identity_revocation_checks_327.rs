@@ -557,6 +557,67 @@ async fn a_double_spend_on_every_attempt_ends_after_five() {
     assert_eq!(sent, vec![v.competing.txid.clone(); 4]);
 }
 
+/// The revocation reads a lookup answer through the subject door (bsv-rs #749):
+/// a valid revelation token whose transaction has a pathological shared-parent
+/// input ancestry is read and authenticated from the subject's own output
+/// alone. With the former whole-BEEF link door, linking that fan-in ancestry is
+/// refused by the #749 heap bound, so the valid revelation was skipped and never
+/// reached the wallet's signature check.
+#[tokio::test]
+async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_door_749() {
+    let v = vector();
+    // The reference's valid revelation token lives at output 0 of the single
+    // lookup's subject; read it through the subject door (links nothing).
+    let token_tx = Transaction::from_beef_subject(&v.lookups.single, None).unwrap();
+    let token_output = token_tx.outputs()[0].clone();
+
+    // A new subject carrying that exact token output but spending a shared parent
+    // of 700 one-byte outputs 700 ways: linking its ancestry re-materialises ~699
+    // stubs of the parent, over the default #749 heap bound (the fan-in
+    // `tests/beef_link_heap_749c.rs` pins as refused), which the subject door
+    // never pays. The token's validity is in the output and its signature, not
+    // the spending transaction's inputs, so it authenticates unchanged.
+    fn op_true() -> LockingScript {
+        LockingScript::from_binary(&[0x51]).unwrap()
+    }
+    let mut parent = Transaction::new();
+    parent
+        .add_input(TransactionInput::new("13".repeat(32), 0))
+        .unwrap();
+    for _ in 0..700 {
+        parent
+            .add_output(TransactionOutput::new(1, op_true()))
+            .unwrap();
+    }
+    let pid = parent.id();
+    let mut subject = Transaction::new();
+    for k in 0..700 {
+        subject
+            .add_input(TransactionInput::new(pid.clone(), k))
+            .unwrap();
+    }
+    subject.outputs_mut().push(token_output);
+    let mut beef = bsv_rs::transaction::Beef::new();
+    beef.merge_raw_tx(parent.to_binary(), None).unwrap();
+    beef.merge_raw_tx(subject.to_binary(), None).unwrap();
+    let beef = beef.to_binary().unwrap();
+
+    let answer = outputs(&beef, &[0]);
+    let (wallet, _verdict, _sent) = revoke(&v.serial_number, answer, None, vec![]).await;
+
+    // The subject door read the token and reached the wallet's signature check.
+    // Pre-fold, from_beef refuses the fan-in ancestry, the output is skipped and
+    // verify_signature is never called.
+    assert!(
+        wallet
+            .calls()
+            .iter()
+            .any(|c| *c == wallet_call!(verify_signature)),
+        "the subject door authenticated the token past the link: calls {:?}",
+        wallet.calls()
+    );
+}
+
 /// The reference's method name as this crate's.
 fn snake(name: &str) -> &'static str {
     match name {

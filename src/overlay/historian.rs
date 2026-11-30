@@ -7,7 +7,7 @@
 //! This is useful for protocols that track state changes over time, such as
 //! token transfers or key-value stores.
 
-use crate::transaction::Transaction;
+use crate::transaction::{BeefLinkLimits, Transaction};
 use crate::Result;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -75,6 +75,7 @@ pub struct Historian<T, C> {
     history_cache: Option<tokio::sync::RwLock<HashMap<String, Vec<T>>>>,
     interpreter_version: String,
     ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
+    link_limits: BeefLinkLimits,
 }
 
 impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C> {
@@ -93,7 +94,23 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
                 .interpreter_version
                 .unwrap_or_else(|| "v1".to_string()),
             ctx_key_fn: config.ctx_key_fn,
+            link_limits: BeefLinkLimits::default(),
         }
+    }
+
+    /// Sets the [`BeefLinkLimits`] this Historian links a BEEF under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef). The default is
+    /// [`BeefLinkLimits::default`], so without this the link behaves exactly as
+    /// [`Transaction::from_beef`]; a caller that must bound the memory an
+    /// untrusted BEEF's ancestry can hold before this Historian walks it sets a
+    /// whole-form ceiling with
+    /// [`BeefLinkLimits::with_max_linked_form_heap_bytes`](crate::transaction::BeefLinkLimits::with_max_linked_form_heap_bytes).
+    /// The existing [`build_history`](Self::build_history), which takes an
+    /// already-linked transaction, is unaffected.
+    #[must_use]
+    pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self {
+        self.link_limits = link_limits;
+        self
     }
 
     /// Build history starting from a transaction.
@@ -145,6 +162,35 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
         }
 
         Ok(results)
+    }
+
+    /// Links `beef` under this Historian's [`BeefLinkLimits`] (see
+    /// [`with_link_limits`](Self::with_link_limits)), then builds the history of
+    /// the linked transaction exactly as [`build_history`](Self::build_history)
+    /// does for one already linked.
+    ///
+    /// The Historian walks a transaction's whole input ancestry, so a caller that
+    /// feeds it an untrusted BEEF should bound how much memory linking that
+    /// ancestry may hold: set a whole-form ceiling on the limits with
+    /// [`with_link_limits`](Self::with_link_limits), and a BEEF whose linked form
+    /// would hold past the ceiling is refused before it allocates, the decline
+    /// surfacing here. Without a ceiling the link uses the default limits, exactly
+    /// as [`Transaction::from_beef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// or lookup failure, or a
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// would hold past a bound.
+    pub async fn build_history_from_beef(
+        &self,
+        beef: &[u8],
+        txid: Option<&str>,
+        context: Option<&C>,
+    ) -> Result<Vec<T>> {
+        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        self.build_history(&tx, context).await
     }
 
     /// The traversal: depth first, a transaction's outputs interpreted on
@@ -224,6 +270,7 @@ pub struct SyncHistorian<T, C> {
     debug: bool,
     #[allow(dead_code)]
     interpreter_version: String,
+    link_limits: BeefLinkLimits,
 }
 
 impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
@@ -236,12 +283,27 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
             interpreter: Box::new(interpreter),
             debug: false,
             interpreter_version: "v1".to_string(),
+            link_limits: BeefLinkLimits::default(),
         }
     }
 
     /// Enable debug logging.
     pub fn with_debug(mut self, debug: bool) -> Self {
         self.debug = debug;
+        self
+    }
+
+    /// Sets the [`BeefLinkLimits`] this Historian links a BEEF under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef). The default is
+    /// [`BeefLinkLimits::default`], so without this the link behaves exactly as
+    /// [`Transaction::from_beef`]; set a whole-form ceiling with
+    /// [`BeefLinkLimits::with_max_linked_form_heap_bytes`](crate::transaction::BeefLinkLimits::with_max_linked_form_heap_bytes)
+    /// to bound the memory an untrusted BEEF's ancestry can hold. The existing
+    /// [`build_history`](Self::build_history), which takes an already-linked
+    /// transaction, is unaffected.
+    #[must_use]
+    pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self {
+        self.link_limits = link_limits;
         self
     }
 
@@ -263,6 +325,31 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
         // Reverse for chronological order (oldest first)
         results.reverse();
         results
+    }
+
+    /// Links `beef` under this Historian's [`BeefLinkLimits`] (see
+    /// [`with_link_limits`](Self::with_link_limits)), then builds the history of
+    /// the linked transaction exactly as [`build_history`](Self::build_history)
+    /// does for one already linked. A caller feeding an untrusted BEEF sets a
+    /// whole-form ceiling on the limits to bound the memory linking its ancestry
+    /// may hold; the link is refused before it allocates past the ceiling, the
+    /// decline surfacing here. Without a ceiling the link uses the default limits,
+    /// exactly as [`Transaction::from_beef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// or lookup failure, or a
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// would hold past a bound.
+    pub fn build_history_from_beef(
+        &self,
+        beef: &[u8],
+        txid: Option<&str>,
+        context: Option<&C>,
+    ) -> Result<Vec<T>> {
+        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        Ok(self.build_history(&tx, context))
     }
 
     /// The traversal, in the order of [`Historian`]'s: depth first, outputs

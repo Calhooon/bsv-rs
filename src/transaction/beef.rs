@@ -47,7 +47,9 @@ mod collect;
 mod in_memory;
 mod index;
 mod link;
+mod link_budget;
 mod link_limits;
+mod link_weight;
 mod merge_entry;
 mod merge_graph;
 #[path = "beef_writable.rs"]
@@ -213,7 +215,7 @@ impl Beef {
             if input.source_transaction.is_none() {
                 let held = input.source_txid.as_deref().and_then(|t| self.find_txid(t));
                 if let Some(found) = held.and_then(BeefTx::tx) {
-                    let (wire, heap) = link::clone_weight(found);
+                    let (wire, heap) = link_weight::clone_weight(found);
                     wire_used = wire_used.saturating_add(wire);
                     heap_used = heap_used.saturating_add(heap);
                     if wire_used > BeefLinkLimits::DEFAULT_MAX_LINK_BYTES

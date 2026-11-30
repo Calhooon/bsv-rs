@@ -322,3 +322,7 @@ impl<W: WalletInterface> ContactsManager<W> {
 #[cfg(test)]
 #[path = "contacts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "contacts_link_fold_tests.rs"]
+mod link_fold_tests;

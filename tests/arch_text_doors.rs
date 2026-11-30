@@ -87,6 +87,11 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("kvstore/interpreter.rs", "verify_signature", DERIVES),
     ("kvstore/local.rs", "get get_entry set remove has batch_get batch_set batch_remove", SENDS),
+    (
+        "overlay/historian.rs",
+        "build_history_from_beef build_history_from_beef",
+        KEYS,
+    ),
     ("overlay/host_reputation_tracker.rs", "record_success record_failure snapshot", KEYS),
     ("overlay/lookup_resolver/discovery.rs", "find_competent_hosts", SENDS),
     (

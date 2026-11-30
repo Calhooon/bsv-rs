@@ -13,7 +13,7 @@
 
 use crate::overlay::TopicBroadcaster;
 use crate::primitives::to_hex;
-use crate::transaction::Transaction;
+use crate::transaction::{BeefLinkLimits, Transaction};
 use crate::wallet::ReviewActionResultStatus;
 use crate::{Error, Result};
 use std::collections::HashSet;
@@ -77,10 +77,19 @@ fn evidence(error: &Error) -> Option<Vec<Evidence<'_>>> {
 /// `synchronizeCompetingTransactions` (`:101-128`): each competing txid
 /// once, its transaction read from the BEEF by txid, broadcast, and the
 /// broadcaster's success for that txid required.
+///
+/// A competing transaction's BEEF is outside bytes the wallet relayed, and
+/// broadcasting it needs its linked input ancestry, so the link runs under the
+/// `limits` argument; its two callers (the identity revocation and the global
+/// key-value store) pass the default limits, so its link is today's
+/// `from_beef`, and no public door sets a form ceiling here yet (bsv-rs #749).
+/// A resource refusal is read as malformed evidence, as the default wire and
+/// heap bounds already were.
 async fn synchronize(
     evidence: &[Evidence<'_>],
     broadcaster: &TopicBroadcaster,
     refused: fn(String) -> Error,
+    limits: &BeefLinkLimits,
 ) -> Result<()> {
     let mut synchronized = HashSet::new();
     for item in evidence {
@@ -88,9 +97,10 @@ async fn synchronize(
             if synchronized.contains(txid) {
                 continue;
             }
-            let competing = Transaction::from_beef(item.beef, Some(txid)).map_err(|_| {
-                refused("Wallet returned malformed competing transaction evidence.".into())
-            })?;
+            let competing = Transaction::from_beef_with_limits(item.beef, Some(txid), limits)
+                .map_err(|_| {
+                    refused("Wallet returned malformed competing transaction evidence.".into())
+                })?;
             if competing.id() != *txid {
                 return Err(refused(
                     "Wallet competing transaction evidence does not match its transaction ID."
@@ -123,10 +133,16 @@ async fn synchronize(
 /// is obtained only when synchronization is needed. `refused` retains the
 /// caller's error category for synchronization failures; it never changes a
 /// wallet error. The operation owns any abort and must repeat its lookup.
+///
+/// `limits` bound the link of each competing transaction's BEEF (outside bytes
+/// the wallet relayed). Its two callers pass [`BeefLinkLimits::default`], which
+/// reproduces today's link exactly; no public door sets a form ceiling here yet
+/// (bsv-rs #749).
 pub(crate) async fn with_wallet_double_spend_retry<T, F, Fut, B>(
     mut operation: F,
     broadcaster: B,
     refused: fn(String) -> Error,
+    limits: BeefLinkLimits,
 ) -> Result<T>
 where
     B: Fn() -> Result<Arc<TopicBroadcaster>>,
@@ -146,7 +162,7 @@ where
             return Err(error);
         };
         let broadcaster = broadcaster()?;
-        synchronize(&evidence, &broadcaster, refused).await?;
+        synchronize(&evidence, &broadcaster, refused, &limits).await?;
         attempt += 1;
     }
 }

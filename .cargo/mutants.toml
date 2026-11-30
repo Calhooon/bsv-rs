@@ -37,7 +37,8 @@ exclude_re = [
   # links; 1152 since its fourth fold descended an input that names no txid, where 0.8.8's
   # `hold_order` landed above it; 1166 since the fix was carried onto `beta`'s line of
   # 2026-11-12; 1029 since its atomic fold moved the doors' helpers out of the file; 857 since #749 moved the shared-parent link code to beef/link.rs; 918 since the
-  # 64-byte writer-class close gave `trim_known_proven`'s rustdoc the ambiguous-length clause above it). The indices
+  # 64-byte writer-class close gave `trim_known_proven`'s rustdoc the ambiguous-length clause above it; 920 since the linked-form ceiling
+  # (#749, PR #1148) added two lines of its doors above it). The indices
   # never equal at that comparison by the sort's invariant: a transaction never waits on its own
   # txid once accepted (the repeat-txid skip precedes the waking of waiters), so `<` and `<=`
   # choose the same branch (bsv-script-lean lean/BsvChain/Views/Wire/BEEF.lean:338-342,370-373,
@@ -45,7 +46,7 @@ exclude_re = [
   # reads: the cold read (MERGE, 0.9), the adversarial read with self-referencing, merged
   # raw/txid-only, self-caching and ring shapes probed byte-identical (EQUIVALENT, 0.95), the
   # rule read (EQUIVALENT, 0.96).
-  '^src/transaction/beef\.rs:918:29: replace < with <= in dependency_order$',
+  '^src/transaction/beef\.rs:920:29: replace < with <= in dependency_order$',
   # src/transaction/merkle_path_walk.rs:142:27 replaced by true, 142:27 replaced by false and
   # 142:33 `!=` to `==`, with 73:13 (the `shared` field deleted from `RootWalker::shared`) (#603,
   # PR #628; merkle_path.rs:652:27, 652:33 and 584:13 until the walker moved, #93 P0; 141 until
