@@ -1013,6 +1013,34 @@ fn reader_corpora(base: &Path) {
     }
     signed.report("fuzz_messages_signed");
 
+    // `fuzz_messages_sign_with_wallet`: a mode byte, a split byte, then the
+    // identity key's text and the signature (the target's header). The
+    // wallet's root is the sender (bytes 6), the verifier the recipient.
+    let mut wallet = Corpus::new(base, "fuzz_messages_sign_with_wallet");
+    let message = b"fuzz_messages_sign_with_wallet";
+    let der = messages::sign_with(message, &sender, None, [1; 32]).unwrap()[70..].to_vec();
+    let compressed = sender.public_key().to_hex();
+    let uncompressed = sender.public_key().to_hex_uncompressed();
+    let seed = |mode: u8, text: &str, signature: &[u8]| {
+        let mut seed = vec![mode, text.len() as u8];
+        seed.extend_from_slice(text.as_bytes());
+        seed.extend_from_slice(signature);
+        seed
+    };
+    wallet.add("honest-anyone", &[0b0011, 0]);
+    wallet.add("honest-verifier", &[0b0111, 0]);
+    wallet.add("honest-signature-flipped", &[0b1011, 0, 0x01]);
+    wallet.add("key-text-compressed", &seed(0b0010, &compressed, &[]));
+    wallet.add("key-text-uncompressed", &seed(0b0010, &uncompressed, &[]));
+    wallet.add("key-text-and-der", &seed(0b0000, &compressed, &der));
+    wallet.add(
+        "key-text-and-der-verifier",
+        &seed(0b0100, &compressed, &der),
+    );
+    wallet.add("key-text-not-a-key", &seed(0b0010, "zz", &[]));
+    wallet.add("own-key-der", &seed(0b0001, "", &der));
+    wallet.report("fuzz_messages_sign_with_wallet");
+
     let mut encrypted = Corpus::new(base, "fuzz_messages_encrypted");
     for plaintext in [&b""[..], b"Secret", &[0x42; 64]] {
         let n = plaintext.len();

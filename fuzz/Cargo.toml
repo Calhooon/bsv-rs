@@ -106,6 +106,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_messages_sign_with_wallet"
+path = "fuzz_targets/fuzz_messages_sign_with_wallet.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_messages_encrypted"
 path = "fuzz_targets/fuzz_messages_encrypted.rs"
 test = false

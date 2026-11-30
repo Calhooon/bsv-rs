@@ -1,0 +1,418 @@
+{
+  "description": "The reference's signWithWallet (#1069): the bytes over a ProtoWallet of scalar 15 with the key ID fixed, the wallet calls in order, and the refusals; recorded by tests/support/signed_message_wallet_1069.mjs",
+  "reference": "ts-stack@57c5f13 packages/sdk",
+  "node": "v22.18.0",
+  "sender_scalar": 15,
+  "recipient_scalar": 21,
+  "reported_identity": "03e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a",
+  "signed": [
+    {
+      "message": "",
+      "verifier": null,
+      "originator": null,
+      "key_id": "25303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e0025303b46515c67727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a30450221008ae73b710f2602dd307a53e37da517d89725a2ac53114abfa2c8cebecb5a7e360220277c913f0c27398c34396678e766fd82ac5bc94604f6abac4036a365ca215766",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "JTA7RlFcZ3J9iJOeqbS/ytXg6/YBDBciLThDTllkb3o=",
+            "counterparty": "anyone"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "",
+      "verifier": null,
+      "originator": "app.example",
+      "key_id": "4a55606b76818c97a2adb8c3ced9e4effa05101b26313c47525d68737e89949f",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e004a55606b76818c97a2adb8c3ced9e4effa05101b26313c47525d68737e89949f304402202763d34a9aea29b4331e97050d8a87bd076189a7e290f140d30151c99a2fb0240220638b6ccf554efebd3a8ffe661d99b3ebbd97e90ebc07dfdb0915335b9439723d",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ8=",
+            "counterparty": "anyone"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": null,
+      "key_id": "6f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d56f7a85909ba6b1bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4304402205592b30e661356c3e30da52eb52ee1cc529593539966022ca057350932e5e4a402206520aa7e27f7d670e32267f8184ce6c3f305d3d24d442116139bf34d69c0cc61",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "b3qFkJumsbzH0t3o8/4JFB8qNUBLVmFsd4KNmKOuucQ=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": "app.example",
+      "key_id": "949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5949faab5c0cbd6e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee93045022100ab3f298ebcc197392258786ff7f514995d0e6d3b003db6bd8fd56ab3e3de3df2022041a1b37a906940a5b3c26f6a093c6011479e021939a52aaababbbdd8fe69c0de",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "lJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3uk=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "010204081020",
+      "verifier": null,
+      "originator": null,
+      "key_id": "b9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e00b9c4cfdae5f0fb06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e3045022100d573d52635621d79b9ec876cfe96ea562326336028bfe0b29ee1dd9893dd48bb02200e8ad6ee0db005b0817a00e585333ceee7d02fe65a2baca5dc14345b3393a131",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "010204081020",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "ucTP2uXw+wYRHCcyPUhTXml0f4qVoKu2wczX4u34Aw4=",
+            "counterparty": "anyone"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "010204081020",
+      "verifier": null,
+      "originator": "app.example",
+      "key_id": "dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d2833",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e00dee9f4ff0a15202b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d2833304402204f537d1dddd97690cf5d1a3d7025825df3eaef9b1f8333ada0c0e2b7aac1886d022068506b5c3a4478112b02aba7e0530ab7e54265049fc5d9cef3688f29d3cc77c5",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "010204081020",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "3un0/woVICs2QUxXYm14g46ZpK+6xdDb5vH8BxIdKDM=",
+            "counterparty": "anyone"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "010204081020",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": null,
+      "key_id": "030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5030e19242f3a45505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58304402206fe24e7e511bff2e87d8e08a61b2d690583ed8dac509ed835b82cbab8681e8cd02200e85d7fa9431643f5ebbf6fb6bb2312cc450252477310a638f93ab3183ec016b",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "010204081020",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "Aw4ZJC86RVBbZnF8h5KdqLO+ydTf6vUACxYhLDdCTVg=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "010204081020",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": "app.example",
+      "key_id": "28333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d528333e49545f6a75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d3045022100923e28822a1cb096ccd7d6fc0ad1ba67d7dc2e002e7db501bdd22795dc1a820102201ce3b675bfbea9cc97acb72f3bf0fc3fc00669ceab8006353022a03471e6faef",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "010204081020",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "KDM+SVRfanWAi5ahrLfCzdjj7vkEDxolMDtGUVxncn0=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "4252432d3737207468726f75676820612077616c6c6574",
+      "verifier": null,
+      "originator": null,
+      "key_id": "4d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76818c97a2",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e004d58636e79848f9aa5b0bbc6d1dce7f2fd08131e29343f4a55606b76818c97a230450221009fc732410b4f5b1dfc02735bff2dcf2644d7acbd88377da94d4ffa7ccf4acdf4022042ca739b5f325ccd9ddd6af5115ea4feab0f5dfddca0d9b0d00f858dcd890ac0",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "4252432d3737207468726f75676820612077616c6c6574",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "TVhjbnmEj5qlsLvG0dzn8v0IEx4pND9KVWBrdoGMl6I=",
+            "counterparty": "anyone"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "4252432d3737207468726f75676820612077616c6c6574",
+      "verifier": null,
+      "originator": "app.example",
+      "key_id": "727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc7",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e00727d88939ea9b4bfcad5e0ebf6010c17222d38434e59646f7a85909ba6b1bcc730440220279c21888334d24b3b00d350f6ae55cbce7429f104d0a80aeff160920c8bbaa70220456bca302fcda9071723d7a5acc13fcae83ce678b2762502b9728c9d61c29085",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "4252432d3737207468726f75676820612077616c6c6574",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "cn2Ik56ptL/K1eDr9gEMFyItOENOWWRveoWQm6axvMc=",
+            "counterparty": "anyone"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "4252432d3737207468726f75676820612077616c6c6574",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": null,
+      "key_id": "97a2adb8c3ced9e4effa05101b26313c47525d68737e89949faab5c0cbd6e1ec",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d597a2adb8c3ced9e4effa05101b26313c47525d68737e89949faab5c0cbd6e1ec3045022100d4dbd56633877433c3bb9a3980c2e58cd0f42002a9a9400f442697536105a2ee0220401e8cad913f0630bb4bf3db6587ba37d16330b63d41b46a6c7af416326e56c3",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": null
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "4252432d3737207468726f75676820612077616c6c6574",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "l6KtuMPO2eTv+gUQGyYxPEdSXWhzfomUn6q1wMvW4ew=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": null
+        }
+      ],
+      "verifies": true
+    },
+    {
+      "message": "4252432d3737207468726f75676820612077616c6c6574",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "originator": "app.example",
+      "key_id": "bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb0611",
+      "signed": "4242330102d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5bcc7d2dde8f3fe09141f2a35404b56616c77828d98a3aeb9c4cfdae5f0fb06113045022100fb08a75cffd43278a11ab02be33246f247c2293617ea51ee38e36d7f8bcab78002205203a21df94af653a25e713eb943ada882d943786524cd95e1372d15a5fc0e93",
+      "calls": [
+        {
+          "call": "getPublicKey",
+          "args": {
+            "identityKey": true
+          },
+          "originator": "app.example"
+        },
+        {
+          "call": "createSignature",
+          "args": {
+            "data": "4252432d3737207468726f75676820612077616c6c6574",
+            "protocolID": [
+              2,
+              "message signing"
+            ],
+            "keyID": "vMfS3ejz/gkUHyo1QEtWYWx3go2Yo665xM/a5fD7BhE=",
+            "counterparty": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5"
+          },
+          "originator": "app.example"
+        }
+      ],
+      "verifies": true
+    }
+  ],
+  "refusals": [
+    {
+      "name": "identity_key_refused",
+      "key_id": "e1ecf7020d18232e39444f5a65707b86919ca7b2bdc8d3dee9f4ff0a15202b36",
+      "verifier": null,
+      "calls": [
+        "getPublicKey"
+      ],
+      "error": "Permission denied"
+    },
+    {
+      "name": "anyone_signature_under_another_identity_key",
+      "key_id": "06111c27323d48535e69747f8a95a0abb6c1ccd7e2edf8030e19242f3a45505b",
+      "verifier": null,
+      "calls": [
+        "getPublicKey",
+        "createSignature"
+      ],
+      "error": "The wallet's signature does not verify against its identity key 03e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a"
+    },
+    {
+      "name": "anyone_signature_malformed",
+      "key_id": "2b36414c57626d78838e99a4afbac5d0dbe6f1fc07121d28333e49545f6a7580",
+      "verifier": null,
+      "calls": [
+        "getPublicKey",
+        "createSignature"
+      ],
+      "error": "The wallet's signature does not verify against its identity key 02d7924d4f7d43ea965a465ae3095ff41131e5946f3c85f79e44adbcf8e27e080e"
+    },
+    {
+      "name": "designated_signature_under_another_identity_key",
+      "key_id": "505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa5",
+      "verifier": "02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5",
+      "calls": [
+        "getPublicKey",
+        "createSignature"
+      ],
+      "signed": "4242330103e60fce93b59e9ec53011aabc21c23e97b2a31369b87a5ae9c44ee89e2a6dec0a02352bbf4a4cdd12564f93fa332ce333301d9ad40271f8107181340aef25be59d5505b66717c87929da8b3bec9d4dfeaf5000b16212c37424d58636e79848f9aa53045022100fcd36a1a3e51a315dbca43823e196e0b9a1c9cf7750ef5f571b37dbcdafe871202203330c2e8940c24578ec85ceb62ff61f0cbd38d33ddd41714161695e7c6e2b406"
+    },
+    {
+      "name": "message_past_sixteen_mebibytes",
+      "key_id": "75808b96a1acb7c2cdd8e3eef9040f1a25303b46515c67727d88939ea9b4bfca",
+      "verifier": null,
+      "calls": [],
+      "error": "Message length is outside the permitted range."
+    }
+  ]
+}
