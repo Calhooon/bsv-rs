@@ -22,19 +22,26 @@ use bsv_rs::registry::{
     RegistryClientConfig,
 };
 use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::Beef;
 use bsv_rs::wallet::{
     Counterparty, ListOutputsResult, Outpoint, Protocol, SecurityLevel, WalletOutput,
 };
 use identity_reveal_wallet::Counting;
 
 /// The wallet of the reference's recording, listing `script` as its one
-/// output when given one.
+/// output when given one, with the entire transaction's BEEF the reference's
+/// `listOutputs` include asks for (an update re-derives the record from it
+/// since #1075).
 fn wallet_listing(script: Option<&LockingScript>) -> Counting {
     let wallet = Counting::of_scalar(9);
     let source = script.map(|script| lock_position::source_of(script.clone()));
     *wallet.listed.lock().unwrap() = Some(ListOutputsResult {
         total_outputs: u32::from(source.is_some()),
-        beef: None,
+        beef: source.as_ref().map(|tx| {
+            let mut beef = Beef::new();
+            beef.merge_transaction(tx.clone());
+            beef.to_binary().expect("the BEEF is writable")
+        }),
         outputs: source
             .iter()
             .map(|tx| WalletOutput {

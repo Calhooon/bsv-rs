@@ -170,3 +170,9 @@ name = "fuzz_uhrp_url"
 path = "fuzz_targets/fuzz_uhrp_url.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_registry_record"
+path = "fuzz_targets/fuzz_registry_record.rs"
+test = false
+doc = false

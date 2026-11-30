@@ -60,6 +60,7 @@
 //! bsv-rs = { version = "0.3", features = ["registry"] }
 //! ```
 
+mod authenticate;
 pub mod client;
 mod definition_checks;
 mod token;
