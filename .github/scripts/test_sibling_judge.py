@@ -608,12 +608,49 @@ class Classes(Base):
 
     def test_a_judge_change_is_titled_so_green_and_red(self):
         w = self.world
-        head = w.head_on({".github/workflows/sibling-run.yml": "changed\n"})
+        for path in (".github/workflows/sibling-judge.yml", ".github/scripts/sibling_harness.py", "tests/sibling/x"):
+            with self.subTest(path):
+                head = w.head_on({path: "changed\n"})
+                check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+                self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", f"JUDGE CHANGE: {path}"),
+                                 check.text)
+                files = w.raw_files(head=head, words=w.words(1, {("seed", "seed-1"): ["invalid", "x"]}))
+                check, _, _ = self.judged(head=head, files=files)
+                self.assertCheck(check, f"RED (JUDGE CHANGE: {path})")
+
+    def test_a_head_whose_own_stage_r_file_differs_from_betas_is_a_failure_titled_judge_change_97(self):
+        """GitHub runs the pull request's own `sibling-run.yml`, so the artifact of a head that edits
+        it is what that file wrote: no success is posted on it, even when every entry agrees
+        (RED on the script before this: `success`, `JUDGE CHANGE: .github/workflows/sibling-run.yml`)."""
+        w = self.world
+        title = "JUDGE CHANGE (stage R ran this head's own file): "
+        for changed in ({".github/workflows/sibling-run.yml": "changed\n"},
+                        {".github/workflows/sibling-run.yml": "changed\n", ".github/scripts/sibling_harness.py": "y\n",
+                         "docs/x.md": "n\n"}):
+            with self.subTest(sorted(changed)):
+                head = w.head_on(changed)
+                check, gh, _ = self.judged(head=head, files=w.raw_files(head=head))
+                self.assertCheck(check, title + ".github/")
+                self.assertIn(".github/workflows/sibling-run.yml", check.title)
+                self.assertIn("a repository administrator", check.text)
+                self.assertEqual(gh.writes, [])
+                files = w.raw_files(head=head, words=w.words(1, {("seed", "seed-1"): ["invalid", "x"]}))
+                check, _, _ = self.judged(head=head, files=files)
+                self.assertCheck(check, "RED (JUDGE CHANGE: ")
+
+    def test_a_title_cut_at_240_bytes_keeps_the_own_stage_r_failure_97(self):
+        w = self.world
+        changed = {f".github/scripts/sibling_{'x' * 30}_{i}.py": "y\n" for i in range(8)}
+        changed[".github/workflows/sibling-run.yml"] = "changed\n"
+        head = w.head_on(changed)
         check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
-        self.assertEqual((check.conclusion, check.title), ("success", "JUDGE CHANGE: .github/workflows/sibling-run.yml"))
-        files = w.raw_files(head=head, words=w.words(1, {("seed", "seed-1"): ["invalid", "x"]}))
-        check, _, _ = self.judged(head=head, files=files)
-        self.assertCheck(check, "RED (JUDGE CHANGE: .github/workflows/sibling-run.yml)")
+        self.assertCheck(check, "JUDGE CHANGE (stage R ran this head's own file): ")
+        self.assertEqual(len(check.title.encode()), 240)
+        # the cut title, handed to `report` with the run and the attempt judged, is posted a failure
+        code, gh, _ = Report.report(self, {**outputs(check), "CONCLUSION": "success", "JUDGED_RUN": str(check.run),
+                                           "JUDGED_ATTEMPT": str(check.attempt)}, w.answers(head=head))
+        self.assertEqual(code, 0)
+        self.assertEqual([(b["conclusion"], b["output"]["title"]) for _, b in gh.writes], [("failure", check.title)])
 
     def test_a_head_behind_beta_is_refused_with_its_count(self):
         w = self.world
@@ -1225,6 +1262,21 @@ class Report(Base):
                 self.assertTrue(body["output"]["title"].startswith("NOT JUDGED"), body["output"]["title"])
                 self.assertIn("gh workflow run sibling-judge.yml", body["output"]["text"])
 
+    def test_a_judge_change_of_stage_rs_own_file_is_posted_failure_and_stands_97(self):
+        w = self.world
+        head = w.head_on({".github/workflows/sibling-run.yml": "changed\n"})
+        check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+        code, gh, _ = self.report(outputs(check), w.answers(head=head))
+        self.assertEqual(code, 0)
+        self.assertEqual([(b["conclusion"], b["output"]["title"]) for _, b in gh.writes],
+                         [("failure", "JUDGE CHANGE (stage R ran this head's own file): .github/workflows/sibling-run.yml")])
+        # a success a judge wrote under that title is not posted as one, handed on with the run and
+        # the attempt judged, as the trampoline hands them
+        _, gh, _ = self.report({**outputs(check), "CONCLUSION": "success", "JUDGED_RUN": str(check.run),
+                                "JUDGED_ATTEMPT": str(check.attempt)}, w.answers(head=head))
+        self.assertEqual((gh.writes[0][1]["conclusion"], gh.writes[0][1]["output"]["title"]),
+                         ("failure", "JUDGE CHANGE (stage R ran this head's own file): .github/workflows/sibling-run.yml"))
+
     def test_a_success_under_a_failed_title_is_posted_failure(self):
         env = {**self.green(), "TITLE": "RED: planted"}
         _, gh, _ = self.report(env)
@@ -1741,7 +1793,8 @@ class StandingNotJudged(Base):
 
     VERDICTS = (("GREEN", "success"), ("JUDGE CHANGE: tests/sibling/x", "success"), ("RED: the run differs", "failure"),
                 ("REFUSED: behind beta by 2 commits", "failure"),
-                ("RED (JUDGE CHANGE: tests/sibling/x): the run differs", "failure"))
+                ("RED (JUDGE CHANGE: tests/sibling/x): the run differs", "failure"),
+                ("JUDGE CHANGE (stage R ran this head's own file): .github/workflows/sibling-run.yml", "failure"))
 
     def sweep(self, checks, judging=()):
         return Sweep.sweep(self, [{"runs": [{"run_id": 800}, {"run_id": 801, "event": "workflow_dispatch"}],
