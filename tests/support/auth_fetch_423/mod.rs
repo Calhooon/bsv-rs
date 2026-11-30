@@ -129,19 +129,44 @@ impl Environment {
     }
     /// The row's server, its 402 answers carrying one more signed header (#1084).
     pub async fn with_payment_header(name: &str, header: (&str, &str)) -> Self {
-        Self::with_options(name, None, None, Some((header.0.into(), header.1.into()))).await
+        Self::with_options(
+            name,
+            None,
+            None,
+            Some((header.0.into(), header.1.into())),
+            None,
+        )
+        .await
+    }
+    /// The row's server, its retried 402 carrying a changed payment requirement
+    /// (the named header set to `value` on the retried answer). Used to show
+    /// that a request authorizes one payment and stops when a later answer's
+    /// requirements no longer match the prepared payment.
+    pub async fn with_requirement_flip(name: &str, header: &str, value: &str) -> Self {
+        Self::with_options(name, None, None, None, Some((header.into(), value.into()))).await
     }
     async fn with_response(name: &str, body: Option<Vec<u8>>, status: Option<u16>) -> Self {
-        Self::with_options(name, body, status, None).await
+        Self::with_options(name, body, status, None, None).await
     }
     async fn with_options(
         name: &str,
         body: Option<Vec<u8>>,
         status: Option<u16>,
         payment_header: Option<(String, String)>,
+        flip: Option<(String, String)>,
     ) -> Self {
         let row = row(name);
         let mock = MockServer::start().await;
+        // The prefix flip is the default requirement change for this row, kept
+        // for the amount and prefix cases that reuse the same recorded answers.
+        let flip = flip.or_else(|| {
+            (name == "payment_requirements_changed").then(|| {
+                (
+                    "x-bsv-payment-derivation-prefix".to_string(),
+                    "BQYH".to_string(),
+                )
+            })
+        });
         let state = Arc::new(ServerState {
             row: row.clone(),
             nonce: Mutex::new(String::new()),
@@ -149,6 +174,7 @@ impl Environment {
             body,
             status,
             payment_header,
+            flip,
         });
         Mock::given(wiremock::matchers::any())
             .respond_with(move |request: &Request| state.respond(request))
@@ -249,6 +275,7 @@ struct ServerState {
     body: Option<Vec<u8>>,
     status: Option<u16>,
     payment_header: Option<(String, String)>,
+    flip: Option<(String, String)>,
 }
 impl ServerState {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -304,6 +331,19 @@ impl ServerState {
             response.body = body.clone();
             response.status = self.status.unwrap_or(response.status);
             payload = response.to_payload();
+        }
+        // The retried answer of this row carries a changed payment requirement,
+        // so its requirements no longer match the payment already prepared.
+        if let Some((name_h, value_h)) = self.flip.as_ref().filter(|_| index >= 1) {
+            let mut response =
+                bsv_rs::auth::transports::HttpResponse::from_payload(&payload).unwrap();
+            for header in &mut response.headers {
+                if &header.0 == name_h {
+                    header.1 = value_h.clone();
+                }
+            }
+            payload = response.to_payload();
+            headers.insert(name_h.clone(), value_h.clone().into());
         }
         if let Some(header) = self
             .payment_header

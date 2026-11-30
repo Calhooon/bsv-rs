@@ -127,6 +127,7 @@ New in 0.9.0, a warning each: `ArcConfig`, `ArcBroadcaster`, `ArcBroadcaster::ne
 | `overlay::decode_overlay_admin_token` is the TypeScript SDK's `decodeAdvertisement`: a token of 0.8's unsigned four-field form, one without its signature field, or a name or domain off the overlay grammar is refused, where 0.8.17 read any PushDrop of four or more fields | such a token, refused at the decode where a caller classified it after | none: decode with `decode_overlay_admin_token`, or `decode_and_verify_overlay_admin_token` for the whole check; a token they refuse is no advertisement | #544 |
 | A record that names a transaction by a `Txid` holds no text that is not 64 hex digits: `AbortAcceptance::txid` (text on a 0.9.0 prerelease) built from such a text is `None` | a fixture's short id (`"aa"`) | name a real transaction's id | #843 (`9399c64c`) |
 | `auth::validate_certificate` and `validate_certificates` run the reference's per-certificate check and refuse a batch of more than 100 certificates | a certificate whose certifier or type a requested set does not name, a certificate that discloses no requested field, or a batch over 100 | none | #1244 |
+| `AuthFetch` authorizes one payment for a request and reuses it while the answer's amount, paying-server identity and derivation prefix hold, and stops a request whose answer carries a changed requirement | a paid request whose answer changes its payment requirement | none | #1244 |
 
 ## How this page was made
 
