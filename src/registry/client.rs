@@ -12,8 +12,8 @@
 //! - `revoke_own_registry_entry(record)` - takes RegistryRecord
 
 use crate::overlay::{
-    LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, NetworkPreset,
-    OutputListItem, TopicBroadcaster, TopicBroadcasterConfig,
+    LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset, OutputListItem, TopicBroadcaster,
+    TopicBroadcasterConfig,
 };
 use crate::primitives::{from_hex, to_base64, to_hex};
 use crate::registry::types::{
@@ -132,12 +132,10 @@ pub struct RegistryClient<W: WalletInterface> {
 impl<W: WalletInterface> RegistryClient<W> {
     /// Creates a new RegistryClient.
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self {
-        let resolver = config.resolver.clone().unwrap_or_else(|| {
-            Arc::new(LookupResolver::new(LookupResolverConfig {
-                network_preset: config.network_preset,
-                ..Default::default()
-            }))
-        });
+        let resolver = config
+            .resolver
+            .clone()
+            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
 
         Self {
             wallet,

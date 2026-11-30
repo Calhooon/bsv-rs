@@ -33,7 +33,17 @@ use async_trait::async_trait;
 
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::endpoint_text::{bounded_endpoint_text, bounded_key_text};
 use crate::transaction::{ChainTracker, ChainTrackerError};
+
+/// The refusal of a base URL that is empty, longer than 2048 UTF-8 bytes or
+/// holds a control character, the reference constructor's words
+/// (`ts-stack@57c5f13` `BlockHeadersService.ts:37-52,210`; #1066).
+const BAD_HEADERS_URL: &str =
+    "Block Headers Service base URL must be bounded text without control characters.";
+/// The reference's words for an API key it refuses (`BlockHeadersService.ts:87-96`).
+const BAD_HEADERS_API_KEY: &str =
+    "Block Headers Service API key must be bounded text without control characters.";
 
 /// Default URL for the Block Headers Service.
 pub const DEFAULT_HEADERS_URL: &str = "https://headers.spv.money";
@@ -80,7 +90,7 @@ pub struct BlockHeadersServiceTracker {
 impl BlockHeadersServiceTracker {
     /// Create a tracker with the default URL (<https://headers.spv.money>).
     pub fn new() -> Self {
-        Self::with_url(DEFAULT_HEADERS_URL)
+        Self::holding(BlockHeadersServiceConfig::default())
     }
 
     /// Create a tracker with a custom base URL.
@@ -88,19 +98,42 @@ impl BlockHeadersServiceTracker {
     /// # Arguments
     ///
     /// * `base_url` - The base URL for the headers service
-    pub fn with_url(base_url: &str) -> Self {
-        Self {
-            config: BlockHeadersServiceConfig {
-                base_url: base_url.to_string(),
-                ..Default::default()
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+    ///
+    /// # Errors
+    ///
+    /// A base URL that is empty, longer than 2048 UTF-8 bytes or holds a
+    /// control character (U+0000 to U+001F, U+007F to U+009F) is refused as
+    /// `Error::TransactionError`, in the reference constructor's words (#1066).
+    /// Every other text is held as given, a text that is no URL among them,
+    /// as the reference holds it.
+    pub fn with_url(base_url: &str) -> crate::Result<Self> {
+        Self::with_config(BlockHeadersServiceConfig {
+            base_url: base_url.to_string(),
+            ..Default::default()
+        })
     }
 
     /// Create a tracker with full configuration.
-    pub fn with_config(config: BlockHeadersServiceConfig) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The configuration's `base_url` is judged as
+    /// [`BlockHeadersServiceTracker::with_url`] judges it; then its
+    /// `auth_token`, longer than 16 KiB of UTF-8 or holding a control
+    /// character, is refused in the reference constructor's words, `Block
+    /// Headers Service API key must be bounded text without control
+    /// characters.` (the empty token passes; `BlockHeadersService.ts:87-96`)
+    /// (#1066).
+    pub fn with_config(config: BlockHeadersServiceConfig) -> crate::Result<Self> {
+        bounded_endpoint_text(&config.base_url, BAD_HEADERS_URL)?;
+        if let Some(token) = &config.auth_token {
+            bounded_key_text(token, BAD_HEADERS_API_KEY)?;
+        }
+        Ok(Self::holding(config))
+    }
+
+    /// The configuration held as given: `new`'s, whose constant passes.
+    fn holding(config: BlockHeadersServiceConfig) -> Self {
         Self {
             config,
             #[cfg(feature = "http")]
@@ -256,7 +289,7 @@ mod tests {
 
     #[test]
     fn test_custom_url() {
-        let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com");
+        let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com").unwrap();
         assert_eq!(tracker.base_url(), "https://custom.headers.com");
     }
 
@@ -275,7 +308,7 @@ mod tests {
             auth_token: Some("test-token".to_string()),
             timeout_ms: 60_000,
         };
-        let tracker = BlockHeadersServiceTracker::with_config(config);
+        let tracker = BlockHeadersServiceTracker::with_config(config).unwrap();
         assert_eq!(tracker.base_url(), "https://test.headers.com");
         assert_eq!(tracker.auth_token(), Some("test-token"));
     }

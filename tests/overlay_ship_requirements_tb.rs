@@ -146,17 +146,20 @@ fn resolver_counting(outputs: Vec<OutputListItem>) -> (Arc<LookupResolver>, Arc<
         LookupAnswer::OutputList { outputs },
         AtomicUsize::new(0),
     ));
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(lookup.clone()))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_ship".to_string(),
-                vec![format!(
-                    "https://ls-ship-{n}.ship-requirements-tb-acks-rs.invalid"
-                )],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(lookup.clone()))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_ship".to_string(),
+                    vec![format!(
+                        "https://ls-ship-{n}.ship-requirements-tb-acks-rs.invalid"
+                    )],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     (resolver, lookup)
 }
 

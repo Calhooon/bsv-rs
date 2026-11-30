@@ -93,6 +93,7 @@ Compatible with the TypeScript and Go SDKs through shared binary formats.
 | `beef_tx.rs` | `BeefTx` wrapper, `TxDataFormat`, format constants; `BeefTx::from_reader` reads each raw entry through `Transaction::from_reader` and keeps the bytes it consumed; `from_raw_tx` handed bytes with a byte after the transaction holds them unparsed, its txid their hash (#840; the reference's `BeefTx` keeps them too, only its lazy `tx` getter refuses them, `BeefTx.ts:118-121`); `strict_read` (crate-private, #852; the one predicate `sort_txs` and `structure_kind` both read): raw bytes not exactly one transaction by the strict parse, in the streaming reader's kind (`TrailingBytes`, `Truncated`, `BadVarint`), refused by every verdict door |
 | `beef_stream.rs` | The streaming reader: `BeefDecoder`, `BeefStream`, `BeefIndex`, `verify_stream`, `Verdict`, `Cursor`; the specification is the Lean definition `BeefOfAnySize` of bsv-stack-lean |
 | `fee_model.rs` | `FeeModel` trait, `FixedFee` |
+| `endpoint_text.rs` | The constructors' one reading of an endpoint's text (#1066): `is_http_url` (`LivePolicy::with_url`/`with_config`, the reference's `isHttpUrl`) and `bounded_endpoint_text` (`TeranodeBroadcaster`, `BlockHeadersServiceTracker`, the deprecated `ArcBroadcaster`: empty, past 2048 UTF-8 bytes or a control character refused in each door's reference words, `Error::TransactionError`); pinned by `tests/live_policy_url_1066.rs` and `tests/endpoint_url_refusals_1066.rs` |
 | `credential_debug.rs` | The secret Debug fold (2026-11-10): the redacting `Debug` of `ArcConfig`, `TeranodeConfig`, `WocBroadcastConfig`, `LivePolicyConfig` (`api_key`) and `BlockHeadersServiceConfig` (`auth_token`), every other field as the derive printed it, the credential `Some(<redacted>)` or `None`, never its value or length, the URL through `crate::util::debug_redact::Url` (user info, query, fragment `<redacted>`; the second fold); the broadcasters, tracker and fee model holding one implement no `Debug`; pinned by `tests/secret_debug.rs` |
 | `fee_models/` | `SatoshisPerKilobyte`, `LivePolicy`, `LivePolicyConfig`, default constants |
 | `broadcaster.rs` | `Broadcaster` trait, response/failure types, helper functions |
@@ -359,7 +360,7 @@ pub const DEFAULT_FALLBACK_RATE: u64;   // Fallback sat/KB rate
 pub const DEFAULT_CACHE_TTL_SECS: u64;  // Cache TTL for live policy
 ```
 
-`LivePolicy` has `with_url()`, `with_config(LivePolicyConfig)`, `refresh()` (async fetch), `cached_rate()`, `effective_rate()`, `set_rate()`. Config: `LivePolicyConfig { policy_url, api_key, cache_ttl, fallback_rate, timeout_ms }`. No default policy URL since 0.9.0 (#350, the owner's word of 2026-10-27: ARC is deprecated, ARCade is the standard): `new()` (ARC's GorillaPool policy, the reference's) and `DEFAULT_POLICY_URL` are deprecated; `LivePolicy::default()` and `LivePolicyConfig::default()` carry an empty URL, which `refresh()` refuses before any request (`No policy URL: ..`), as a trait impl cannot carry `#[deprecated]`. ARCade serves ARC's schema at `/v1/policy`.
+`LivePolicy` has `with_url()` and `with_config(LivePolicyConfig)`, each `-> Result<Self>` refusing a policy URL that is not an http(s) URL with a host in the reference's words (#1066), `refresh()` (async fetch), `cached_rate()`, `effective_rate()`, `set_rate()`. Config: `LivePolicyConfig { policy_url, api_key, cache_ttl, fallback_rate, timeout_ms }`. No default policy URL since 0.9.0 (#350: ARC is deprecated, ARCade is the standard): `new()` (ARC's GorillaPool policy, the reference's) and `DEFAULT_POLICY_URL` are deprecated; `LivePolicy::default()` and `LivePolicyConfig::default()` carry an empty URL, which `refresh()` refuses before any request (`No policy URL: ..`), as a trait impl cannot carry `#[deprecated]`. ARCade serves ARC's schema at `/v1/policy`.
 
 ## Broadcasting
 
@@ -518,7 +519,7 @@ assert_eq!(tx.to_hex(), tx2.to_hex());
 
 // Broadcasting (requires `http` feature)
 let result = WhatsOnChainBroadcaster::mainnet().broadcast(&tx).await;    // Raw hex
-let result = TeranodeBroadcaster::new(url, None).broadcast(&tx).await;   // EF binary
+let result = TeranodeBroadcaster::new(url, None)?.broadcast(&tx).await;  // EF binary; the URL text bounded at construction (#1066)
 
 // Serializing to BEEF (collects ancestors with an explicit stack)
 let beef_v1 = tx.to_beef_v1(false)?;  // V1 format (BRC-62)
@@ -538,7 +539,7 @@ for (height, root) in validation.roots {
 
 // Fee Models
 let fee = SatoshisPerKilobyte::new(100).compute_fee(&tx)?;  // Fixed rate
-let live = LivePolicy::with_url("https://<host>/v1/policy"); live.refresh().await?;  // Live rate (ARC is deprecated and no default, #350)
+let live = LivePolicy::with_url("https://<host>/v1/policy")?; live.refresh().await?;  // Live rate (ARC is deprecated and no default, #350)
 ```
 
 ## Implementation Notes

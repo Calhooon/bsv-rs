@@ -144,7 +144,7 @@ fuzz_target!(|data: &[u8]| {
     harness.runtime.block_on(async {
         if door & 1 == 0 {
             #[allow(deprecated)] // ARC's wire (#350)
-            let arc = ArcBroadcaster::new(&harness.url, None);
+            let arc = ArcBroadcaster::new(&harness.url, None).expect("a bounded URL");
             if let Ok(response) = arc.broadcast(&tx).await {
                 check_fields(&response);
                 assert_eq!(
@@ -153,7 +153,7 @@ fuzz_target!(|data: &[u8]| {
                 );
             }
         } else {
-            let teranode = TeranodeBroadcaster::new(&harness.url, None);
+            let teranode = TeranodeBroadcaster::new(&harness.url, None).expect("a bounded URL");
             if let Ok(response) = teranode.broadcast(&tx).await {
                 check_fields(&response);
                 if let Some(list) = &response.competing_txs {

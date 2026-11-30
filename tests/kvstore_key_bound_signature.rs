@@ -228,7 +228,8 @@ async fn read_by_the_store(token: &PushDrop, key_text: &str, host: &str) -> Opti
             )])))
             .with_slap_trackers(Some(Vec::new()))
             .with_facilitator(Some(Arc::new(TokenLookup(source.to_beef(true).unwrap())))),
-    );
+    )
+    .expect("a resolver");
     let store = GlobalKVStore::with_resolver(
         identity_reveal_wallet::Counting::of_scalar(9),
         config,
@@ -287,7 +288,8 @@ async fn set_refuses_tags_its_reader_refuses_before_the_wallet_is_asked() {
                 )])))
                 .with_slap_trackers(Some(Vec::new()))
                 .with_facilitator(Some(Arc::new(TokenLookup(Vec::new())))),
-        );
+        )
+        .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
         let options = bsv_rs::kvstore::KVStoreSetOptions {
@@ -405,7 +407,8 @@ async fn set_refuses_one_byte_past_the_readers_key_and_value_bounds() {
                 )])))
                 .with_slap_trackers(Some(Vec::new()))
                 .with_facilitator(Some(Arc::new(TokenLookup(Vec::new())))),
-        );
+        )
+        .expect("a resolver");
         let store =
             GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver);
         let result = store

@@ -35,7 +35,10 @@ async fn serving(body: Value) -> MockServer {
 /// the answer, and the rate the model holds after it.
 async fn refresh_after_500(body: Value) -> (bsv_rs::Result<u64>, u64) {
     let server = serving(body).await;
-    let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()));
+    let model = match LivePolicy::with_url(&format!("{}/v1/policy", server.uri())) {
+        Ok(model) => model,
+        Err(refusal) => return (Err(refusal), 0),
+    };
     model.set_rate(500);
     let answer = model.refresh().await;
     (answer, model.effective_rate())
@@ -123,7 +126,8 @@ async fn a_policy_naming_every_satoshi_there_is_is_judged_by_its_rate() {
 async fn a_policy_rate_above_the_ceiling_is_refused_and_a_later_fee_uses_the_cache() {
     let server =
         serving(json!({"miningFee": {"satoshis": 2_000_000_000_000_000u64, "bytes": 1}})).await;
-    let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()));
+    let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()))
+        .expect("a policy URL with a host");
     model.set_rate(500);
     assert_eq!(model.refresh().await, refused(RATE));
     assert_eq!(model.effective_rate(), 500);
@@ -240,7 +244,8 @@ async fn twenty_thousand_honest_policies_and_fees_answer_as_before() {
         .respond_with(HonestPolicies(AtomicU64::new(0)))
         .mount(&server)
         .await;
-    let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()));
+    let model = LivePolicy::with_url(&format!("{}/v1/policy", server.uri()))
+        .expect("a policy URL with a host");
     let mut transcript = String::new();
     for i in 0..N {
         let answer = model.refresh().await;

@@ -13,7 +13,7 @@
 //! parsers read it so, and a certificate signed over `<txid>.0` verifies.
 
 use super::*;
-use crate::overlay::OutputListItem;
+use crate::overlay::{LookupResolverConfig, OutputListItem};
 use crate::primitives::{from_hex, to_hex, PublicKey};
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
@@ -180,14 +180,17 @@ async fn a_malformed_signature_skips_its_output_and_the_resolution_goes_on() {
     let mut host_overrides = std::collections::HashMap::new();
     host_overrides.insert(
         "ls_identity".to_string(),
-        vec!["http://identity-lookup.invalid".to_string()],
+        vec!["https://identity-lookup.invalid".to_string()],
     );
-    let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(Outputs(vec![publish(&malformed), published(&r)]))),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        ..Default::default()
-    }));
+    let resolver = Arc::new(
+        LookupResolver::new(LookupResolverConfig {
+            facilitator: Some(Arc::new(Outputs(vec![publish(&malformed), published(&r)]))),
+            slap_trackers: Some(vec![]),
+            host_overrides: Some(host_overrides),
+            ..Default::default()
+        })
+        .expect("a resolver"),
+    );
     let client =
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
 

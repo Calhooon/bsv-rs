@@ -9,8 +9,8 @@
 use crate::auth::certificates::Certificate;
 use crate::auth::VerifiableCertificate;
 use crate::overlay::{
-    LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, OutputListItem,
-    OverlayBroadcastFacilitator, TopicBroadcaster, TopicBroadcasterConfig,
+    LookupAnswer, LookupQuestion, LookupResolver, OutputListItem, OverlayBroadcastFacilitator,
+    TopicBroadcaster, TopicBroadcasterConfig,
 };
 use crate::primitives::PrivateKey;
 use crate::script::templates::PushDrop;
@@ -322,10 +322,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// the resolver itself and hands it to [`Self::with_resolver`], keeping
     /// its `Arc` (#907).
     pub fn new(wallet: W, config: IdentityClientConfig) -> Self {
-        let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
-            network_preset: config.network_preset,
-            ..Default::default()
-        }));
+        let resolver = Arc::new(LookupResolver::for_preset(config.network_preset));
         Self::with_resolver(wallet, config, resolver)
     }
 

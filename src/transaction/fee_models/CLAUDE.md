@@ -14,7 +14,7 @@ This module provides concrete implementations of the `FeeModel` trait for comput
 |------|---------|
 | `mod.rs` | Module root; exports all fee models |
 | `sats_per_kb.rs` | Size-based fee model computing satoshis per kilobyte; a fee past `u64::MAX` is an `Err` (`tests/live_policy_implausible_policy.rs`) |
-| `live_policy.rs` | Live fee rate fetched from a policy endpoint (ARC's schema; ARCade serves it); `policy_rate` refuses a policy outside the bounds a service can hold, the rate judged before its floor, the cache kept (`tests/live_policy_implausible_policy.rs`) |
+| `live_policy.rs` | Live fee rate fetched from a policy endpoint (ARC's schema; ARCade serves it); `policy_rate` refuses a policy outside the bounds a service can hold, the rate judged before its floor, the cache kept (`tests/live_policy_implausible_policy.rs`); `with_url` and `with_config` return `Result` and refuse a policy URL that is not an absolute `http:` or `https:` URL with a host, `policyUrl must be an http(s) URL`, as the reference's constructor does (`endpoint_text::is_http_url`; `tests/live_policy_url_1066.rs`, #1066) |
 
 ## Key Exports
 
@@ -153,7 +153,7 @@ The module includes unit tests in `sats_per_kb.rs`:
 
 The `LivePolicy` fee model fetches the current fee rate from a policy endpoint in ARC's schema (`GET /v1/policy`, its `miningFee`; ARCade serves it, `arcade@1dbd889` `services/api_server/routes.go:296-297`) and caches it for a configurable duration.
 
-The endpoint is the caller's since 0.9.0 (#350, the owner's word of 2026-10-27: ARC is deprecated, ARCade is the standard). The reference takes no URL and reads ARC's GorillaPool policy (`ts-stack@edf6e03` `LivePolicy.ts:10`); this crate's shape is the reference's plus `with_url`, minus the ARC default: `new()` and `DEFAULT_POLICY_URL` are deprecated (they still read ARC), and the two `Default`s, which cannot carry `#[deprecated]` (a trait impl), carry an empty URL that `refresh()` refuses before any request.
+The endpoint is the caller's since 0.9.0 (#350: ARC is deprecated, ARCade is the standard). The reference takes no URL and reads ARC's GorillaPool policy (`ts-stack@edf6e03` `LivePolicy.ts:10`); this crate's shape is the reference's plus `with_url`, minus the ARC default: `new()` and `DEFAULT_POLICY_URL` are deprecated (they still read ARC), and the two `Default`s, which cannot carry `#[deprecated]` (a trait impl), carry an empty URL that `refresh()` refuses before any request (`with_url` and `with_config` refuse the empty URL at construction, #1066).
 
 ### LivePolicyConfig
 
@@ -186,8 +186,8 @@ pub struct LivePolicy {
 
 impl LivePolicy {
     pub fn new() -> Self                         // Deprecated (#350): ARC's GorillaPool policy
-    pub fn with_url(policy_url: &str) -> Self    // Create with custom URL
-    pub fn with_config(config: LivePolicyConfig) -> Self
+    pub fn with_url(policy_url: &str) -> Result<Self>    // Refuses a text that is not an http(s) URL with a host (#1066)
+    pub fn with_config(config: LivePolicyConfig) -> Result<Self>  // The same check on config.policy_url
     pub fn policy_url(&self) -> &str
     pub fn cache_ttl(&self) -> Duration
     pub fn cached_rate(&self) -> Option<u64>     // Get cached rate if valid
@@ -207,7 +207,7 @@ impl FeeModel for LivePolicy {
 use bsv_rs::transaction::{LivePolicy, FeeModel, Transaction};
 
 // The policy endpoint is the caller's (ARCade serves ARC's schema)
-let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy");
+let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy")?;
 
 // Refresh the cached rate (async)
 fee_model.refresh().await?;

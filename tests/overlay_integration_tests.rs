@@ -1187,7 +1187,8 @@ async fn test_find_competent_hosts_public_api() {
         LookupResolverConfig::default()
             .with_facilitator(Some(facilitator.clone()))
             .with_slap_trackers(Some(vec![TRACKER.to_string()])),
-    );
+    )
+    .expect("a resolver");
     let hosts: Vec<String> = resolver
         .find_competent_hosts("ls_test_service")
         .await
@@ -1211,7 +1212,7 @@ async fn test_find_competent_hosts_with_custom_config() {
         .with_slap_trackers(Some(
             vec!["https://nonexistent-tracker.invalid".to_string()],
         ));
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
     let result = resolver.find_competent_hosts("ls_custom_service").await;
 
     // With a non-existent tracker, the query will fail or return empty

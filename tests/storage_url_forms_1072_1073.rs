@@ -159,15 +159,18 @@ async fn resolve_sends_the_normalized_url_1072() {
     .enumerate()
     {
         let recording = Arc::new(Recording(std::sync::Mutex::new(Vec::new())));
-        let resolver = Arc::new(LookupResolver::new(
-            LookupResolverConfig::default()
-                .with_facilitator(Some(recording.clone()))
-                .with_slap_trackers(Some(vec![]))
-                .with_host_overrides(Some(HashMap::from([(
-                    "ls_uhrp".to_string(),
-                    vec![format!("https://uhrp-forms-{n}.invalid")],
-                )]))),
-        ));
+        let resolver = Arc::new(
+            LookupResolver::new(
+                LookupResolverConfig::default()
+                    .with_facilitator(Some(recording.clone()))
+                    .with_slap_trackers(Some(vec![]))
+                    .with_host_overrides(Some(HashMap::from([(
+                        "ls_uhrp".to_string(),
+                        vec![format!("https://uhrp-forms-{n}.invalid")],
+                    )]))),
+            )
+            .expect("a resolver"),
+        );
         let downloader = StorageDownloader::new(StorageDownloaderConfig {
             resolver: Some(resolver),
             ..Default::default()
@@ -200,15 +203,18 @@ async fn resolve_refuses_an_over_long_url_before_any_lookup_1073() {
         .enumerate()
     {
         let recording = Arc::new(Recording(std::sync::Mutex::new(Vec::new())));
-        let resolver = Arc::new(LookupResolver::new(
-            LookupResolverConfig::default()
-                .with_facilitator(Some(recording.clone()))
-                .with_slap_trackers(Some(vec![]))
-                .with_host_overrides(Some(HashMap::from([(
-                    "ls_uhrp".to_string(),
-                    vec![format!("https://uhrp-over-long-{n}.invalid")],
-                )]))),
-        ));
+        let resolver = Arc::new(
+            LookupResolver::new(
+                LookupResolverConfig::default()
+                    .with_facilitator(Some(recording.clone()))
+                    .with_slap_trackers(Some(vec![]))
+                    .with_host_overrides(Some(HashMap::from([(
+                        "ls_uhrp".to_string(),
+                        vec![format!("https://uhrp-over-long-{n}.invalid")],
+                    )]))),
+            )
+            .expect("a resolver"),
+        );
         let downloader = StorageDownloader::new(StorageDownloaderConfig {
             resolver: Some(resolver),
             ..Default::default()

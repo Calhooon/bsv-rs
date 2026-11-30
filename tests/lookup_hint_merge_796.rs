@@ -228,7 +228,8 @@ async fn run(name: &str, tag: &str) -> (Vec<OutputListItem>, u64, Vec<String>) {
             .with_facilitator(Some(Arc::new(ByHost(answers))))
             .with_slap_trackers(Some(vec![]))
             .with_host_overrides(Some(HashMap::from([(SERVICE.to_string(), hosts.clone())]))),
-    );
+    )
+    .expect("a resolver");
     let answer = resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await

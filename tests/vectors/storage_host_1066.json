@@ -1,0 +1,734 @@
+{
+ "reference": "ts-stack@57c5f13 packages/sdk/src/storage/StorageUploader.ts:136-161, PublicHTTPSFetch.ts:60-146",
+ "runtime": "bun 1.4.2",
+ "cells": [
+  {
+   "url": "https://0.1.2.3",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://9.1.2.3",
+   "origin": "https://9.1.2.3"
+  },
+  {
+   "url": "https://10.1.2.3",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://11.1.2.3",
+   "origin": "https://11.1.2.3"
+  },
+  {
+   "url": "https://99.1.2.3",
+   "origin": "https://99.1.2.3"
+  },
+  {
+   "url": "https://126.1.2.3",
+   "origin": "https://126.1.2.3"
+  },
+  {
+   "url": "https://127.1.2.3",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://128.1.2.3",
+   "origin": "https://128.1.2.3"
+  },
+  {
+   "url": "https://223.1.2.3",
+   "origin": "https://223.1.2.3"
+  },
+  {
+   "url": "https://224.1.2.3",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://255.1.2.3",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://100.63.1.2",
+   "origin": "https://100.63.1.2"
+  },
+  {
+   "url": "https://100.64.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://100.127.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://100.128.1.2",
+   "origin": "https://100.128.1.2"
+  },
+  {
+   "url": "https://101.64.1.2",
+   "origin": "https://101.64.1.2"
+  },
+  {
+   "url": "https://169.253.1.2",
+   "origin": "https://169.253.1.2"
+  },
+  {
+   "url": "https://169.254.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://169.255.1.2",
+   "origin": "https://169.255.1.2"
+  },
+  {
+   "url": "https://168.254.1.2",
+   "origin": "https://168.254.1.2"
+  },
+  {
+   "url": "https://170.254.1.2",
+   "origin": "https://170.254.1.2"
+  },
+  {
+   "url": "https://171.15.1.2",
+   "origin": "https://171.15.1.2"
+  },
+  {
+   "url": "https://171.16.1.2",
+   "origin": "https://171.16.1.2"
+  },
+  {
+   "url": "https://171.31.1.2",
+   "origin": "https://171.31.1.2"
+  },
+  {
+   "url": "https://171.32.1.2",
+   "origin": "https://171.32.1.2"
+  },
+  {
+   "url": "https://172.15.1.2",
+   "origin": "https://172.15.1.2"
+  },
+  {
+   "url": "https://172.16.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://172.31.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://172.32.1.2",
+   "origin": "https://172.32.1.2"
+  },
+  {
+   "url": "https://173.15.1.2",
+   "origin": "https://173.15.1.2"
+  },
+  {
+   "url": "https://173.16.1.2",
+   "origin": "https://173.16.1.2"
+  },
+  {
+   "url": "https://173.31.1.2",
+   "origin": "https://173.31.1.2"
+  },
+  {
+   "url": "https://173.32.1.2",
+   "origin": "https://173.32.1.2"
+  },
+  {
+   "url": "https://191.0.1.2",
+   "origin": "https://191.0.1.2"
+  },
+  {
+   "url": "https://191.1.1.2",
+   "origin": "https://191.1.1.2"
+  },
+  {
+   "url": "https://191.167.1.2",
+   "origin": "https://191.167.1.2"
+  },
+  {
+   "url": "https://191.168.1.2",
+   "origin": "https://191.168.1.2"
+  },
+  {
+   "url": "https://191.169.1.2",
+   "origin": "https://191.169.1.2"
+  },
+  {
+   "url": "https://192.0.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://192.1.1.2",
+   "origin": "https://192.1.1.2"
+  },
+  {
+   "url": "https://192.167.1.2",
+   "origin": "https://192.167.1.2"
+  },
+  {
+   "url": "https://192.168.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://192.169.1.2",
+   "origin": "https://192.169.1.2"
+  },
+  {
+   "url": "https://193.0.1.2",
+   "origin": "https://193.0.1.2"
+  },
+  {
+   "url": "https://193.1.1.2",
+   "origin": "https://193.1.1.2"
+  },
+  {
+   "url": "https://193.167.1.2",
+   "origin": "https://193.167.1.2"
+  },
+  {
+   "url": "https://193.168.1.2",
+   "origin": "https://193.168.1.2"
+  },
+  {
+   "url": "https://193.169.1.2",
+   "origin": "https://193.169.1.2"
+  },
+  {
+   "url": "https://197.17.1.2",
+   "origin": "https://197.17.1.2"
+  },
+  {
+   "url": "https://197.18.1.2",
+   "origin": "https://197.18.1.2"
+  },
+  {
+   "url": "https://197.19.1.2",
+   "origin": "https://197.19.1.2"
+  },
+  {
+   "url": "https://197.20.1.2",
+   "origin": "https://197.20.1.2"
+  },
+  {
+   "url": "https://197.50.1.2",
+   "origin": "https://197.50.1.2"
+  },
+  {
+   "url": "https://197.51.1.2",
+   "origin": "https://197.51.1.2"
+  },
+  {
+   "url": "https://197.52.1.2",
+   "origin": "https://197.52.1.2"
+  },
+  {
+   "url": "https://198.17.1.2",
+   "origin": "https://198.17.1.2"
+  },
+  {
+   "url": "https://198.18.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://198.19.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://198.20.1.2",
+   "origin": "https://198.20.1.2"
+  },
+  {
+   "url": "https://198.50.1.2",
+   "origin": "https://198.50.1.2"
+  },
+  {
+   "url": "https://198.51.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://198.52.1.2",
+   "origin": "https://198.52.1.2"
+  },
+  {
+   "url": "https://199.17.1.2",
+   "origin": "https://199.17.1.2"
+  },
+  {
+   "url": "https://199.18.1.2",
+   "origin": "https://199.18.1.2"
+  },
+  {
+   "url": "https://199.19.1.2",
+   "origin": "https://199.19.1.2"
+  },
+  {
+   "url": "https://199.20.1.2",
+   "origin": "https://199.20.1.2"
+  },
+  {
+   "url": "https://199.50.1.2",
+   "origin": "https://199.50.1.2"
+  },
+  {
+   "url": "https://199.51.1.2",
+   "origin": "https://199.51.1.2"
+  },
+  {
+   "url": "https://199.52.1.2",
+   "origin": "https://199.52.1.2"
+  },
+  {
+   "url": "https://202.0.1.2",
+   "origin": "https://202.0.1.2"
+  },
+  {
+   "url": "https://202.1.1.2",
+   "origin": "https://202.1.1.2"
+  },
+  {
+   "url": "https://203.0.1.2",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://203.1.1.2",
+   "origin": "https://203.1.1.2"
+  },
+  {
+   "url": "https://204.0.1.2",
+   "origin": "https://204.0.1.2"
+  },
+  {
+   "url": "https://204.1.1.2",
+   "origin": "https://204.1.1.2"
+  },
+  {
+   "url": "https://0x7f.1",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://017.0.0.1",
+   "origin": "https://15.0.0.1"
+  },
+  {
+   "url": "https://2130706433",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://134744072",
+   "origin": "https://8.8.8.8"
+  },
+  {
+   "url": "https://8.8.8.8.",
+   "origin": "https://8.8.8.8"
+  },
+  {
+   "url": "https://.",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://..",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://1.2.3.4..",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://storage.example.com",
+   "origin": "https://storage.example.com"
+  },
+  {
+   "url": "https://a1.example",
+   "origin": "https://a1.example"
+  },
+  {
+   "url": "https://1.example",
+   "origin": "https://1.example"
+  },
+  {
+   "url": "https://[::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::2]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[1fff::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2000::]",
+   "origin": "https://[2000::]"
+  },
+  {
+   "url": "https://[3fff::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[4000::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2001:1ff::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2001:200::1]",
+   "origin": "https://[2001:200::1]"
+  },
+  {
+   "url": "https://[2001:db7::1]",
+   "origin": "https://[2001:db7::1]"
+  },
+  {
+   "url": "https://[2001:db8::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2001:db9::1]",
+   "origin": "https://[2001:db9::1]"
+  },
+  {
+   "url": "https://[3fef::1]",
+   "origin": "https://[3fef::1]"
+  },
+  {
+   "url": "https://[3ff0::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fbff::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fc00::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fd00::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fe00::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fe7f::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fe80::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[febf::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[fec0::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[feff::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[ff00::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[ff02::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2606:4700::1111]",
+   "origin": "https://[2606:4700::1111]"
+  },
+  {
+   "url": "https://[2a00:1450::1]",
+   "origin": "https://[2a00:1450::1]"
+  },
+  {
+   "url": "https://[::ffff:127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:7f00:1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:7f00:1::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:10.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::10.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::10.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:a00:1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:a00:1::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:192.168.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::192.168.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::192.168.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:c0a8:101::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:c0a8:101::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:172.16.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::172.16.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::172.16.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:ac10:1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:ac10:1::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:100.64.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::100.64.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::100.64.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:6440:1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:6440:1::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:169.254.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::169.254.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::169.254.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:a9fe:101::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:a9fe:101::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:224.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::224.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::224.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:e000:1::]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:e000:1::1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::ffff:8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:808:808::]",
+   "origin": "https://[2002:808:808::]"
+  },
+  {
+   "url": "https://[2002:808:808::1]",
+   "origin": "https://[2002:808:808::1]"
+  },
+  {
+   "url": "https://[::ffff:1.1.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::1.1.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::1.1.1.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:101:101::]",
+   "origin": "https://[2002:101:101::]"
+  },
+  {
+   "url": "https://[2002:101:101::1]",
+   "origin": "https://[2002:101:101::1]"
+  },
+  {
+   "url": "https://[::ffff:93.184.216.34]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::93.184.216.34]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b::93.184.216.34]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2002:5db8:d822::]",
+   "origin": "https://[2002:5db8:d822::]"
+  },
+  {
+   "url": "https://[2002:5db8:d822::1]",
+   "origin": "https://[2002:5db8:d822::1]"
+  },
+  {
+   "url": "https://[64:ff9b:1::127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9a::127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[65:ff9b::127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::fffe:127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[0:0:0:0:1:ffff:127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[0:0:0:0:0:1:127.0.0.1]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9b:1::8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[64:ff9a::8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[65:ff9b::8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[::fffe:8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[0:0:0:0:1:ffff:8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[0:0:0:0:0:1:8.8.8.8]",
+   "error": "Storage provider must not target a private or special address."
+  },
+  {
+   "url": "https://[2606:1:1:1:1:0:7f00:1]",
+   "origin": "https://[2606:1:1:1:1:0:7f00:1]"
+  },
+  {
+   "url": "https://[2606:1:1:1:1:ffff:a00:1]",
+   "origin": "https://[2606:1:1:1:1:ffff:a00:1]"
+  },
+  {
+   "url": "https://[2606:ff9b::7f00:1]",
+   "origin": "https://[2606:ff9b::7f00:1]"
+  },
+  {
+   "url": "https://[2606:ff9b::a00:1]",
+   "origin": "https://[2606:ff9b::a00:1]"
+  },
+  {
+   "url": "https://[2606:1:2:3:4:5:6:7]",
+   "origin": "https://[2606:1:2:3:4:5:6:7]"
+  },
+  {
+   "url": "https://[2606:1:2:3:4:5:6:1]",
+   "origin": "https://[2606:1:2:3:4:5:6:1]"
+  }
+ ]
+}

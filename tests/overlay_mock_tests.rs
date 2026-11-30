@@ -293,7 +293,7 @@ async fn test_lookup_resolver_with_mock() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let question = LookupQuestion::new("ls_test_service", serde_json::json!({"query": "abc"}));
     let result = resolver.query(&question, None).await;
@@ -337,7 +337,7 @@ async fn test_lookup_resolver_empty_result() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let question = LookupQuestion::new("ls_empty_service", serde_json::json!({}));
     let result = resolver.query(&question, None).await;
@@ -380,7 +380,7 @@ async fn test_lookup_resolver_find_competent_hosts_cached() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     // Query twice
     let q = LookupQuestion::new("ls_cached_svc", serde_json::json!({}));
@@ -431,7 +431,7 @@ async fn test_topic_broadcaster_with_mock_local() {
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
-    let resolver = Arc::new(LookupResolver::new(resolver_config));
+    let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
     let config = TopicBroadcasterConfig::default()
         .with_network_preset(NetworkPreset::Local)
@@ -488,7 +488,7 @@ async fn test_topic_broadcaster_all_reject() {
         .with_tx_memo_ttl_ms(60_000)
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
-    let resolver = Arc::new(LookupResolver::new(resolver_config));
+    let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
     let config = TopicBroadcasterConfig::default()
         .with_network_preset(NetworkPreset::Local)
@@ -549,7 +549,7 @@ async fn test_request_coalescing() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     // Run 5 sequential queries for the same service
     let mut successes = 0;
@@ -614,7 +614,7 @@ async fn test_lookup_resolver_multiple_hosts() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
     let q = LookupQuestion::new("ls_multi_host", serde_json::json!({}));
     let result = resolver.query(&q, None).await;
 
@@ -664,7 +664,7 @@ async fn test_lookup_resolver_records_reputation() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let q = LookupQuestion::new("ls_rep_test", serde_json::json!({}));
     let _ = resolver.query(&q, None).await;
@@ -703,7 +703,7 @@ async fn test_lookup_resolver_all_hosts_fail() {
         .with_tx_memo_max_entries(100)
         .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let q = LookupQuestion::new("ls_failing_svc", serde_json::json!({}));
     let result = resolver.query(&q, None).await;

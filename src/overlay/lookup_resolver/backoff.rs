@@ -94,7 +94,7 @@ mod waiter_tests_769 {
     #[tokio::test]
     async fn a_waiter_on_a_refused_discovery_receives_the_leader_error_769() {
         let service = "ls_waiter_refusal";
-        let resolver = LookupResolver::new(LookupResolverConfig::default());
+        let resolver = LookupResolver::new(LookupResolverConfig::default()).expect("a resolver");
         let leader = Error::OverlayError(
             "All SLAP trackers hosts are backing off for approximately 7ms due to repeated failures."
                 .into(),

@@ -3,9 +3,7 @@
 //! Downloads files from UHRP URLs by resolving storage hosts via the overlay
 //! network lookup service and fetching content with hash verification.
 
-use crate::overlay::{
-    LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, NetworkPreset,
-};
+use crate::overlay::{LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset};
 use crate::transaction::Transaction;
 use crate::{Error, Result};
 use std::sync::Arc;
@@ -60,12 +58,9 @@ pub struct StorageDownloader {
 impl StorageDownloader {
     /// Create a new StorageDownloader with the given configuration.
     pub fn new(config: StorageDownloaderConfig) -> Self {
-        let resolver = config.resolver.unwrap_or_else(|| {
-            Arc::new(LookupResolver::new(LookupResolverConfig {
-                network_preset: config.network_preset,
-                ..Default::default()
-            }))
-        });
+        let resolver = config
+            .resolver
+            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
 
         Self {
             resolver,

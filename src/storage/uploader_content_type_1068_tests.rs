@@ -6,11 +6,15 @@
 //! without one the file's type is sent. Until #1068 the file's type was sent and
 //! the provider's appended, two `content-type` values on one request.
 //!
-//! Run with: `cargo test --features "full,http" --test storage_upload_content_type_1068`
+//! Moved from `tests/storage_upload_content_type_1068.rs` when #1066 landed on
+//! `beta`: `StorageUploader::new` refuses a storage URL that is not a public `https:` origin, as the
+//! reference's constructor does, so these tests build the uploader through
+//! its crate-private `holding`, which takes the server's `http:` loopback URL.
 
-#![cfg(all(feature = "storage", feature = "http"))]
+#![cfg(test)]
 
-use bsv_rs::storage::{StorageUploader, StorageUploaderConfig, UploadableFile};
+use super::{StorageUploader, StorageUploaderConfig};
+use crate::storage::UploadableFile;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -37,7 +41,7 @@ async fn put_content_types(required_headers: serde_json::Value) -> Vec<String> {
         .mount(&mock_server)
         .await;
 
-    let uploader = StorageUploader::new(StorageUploaderConfig::new(mock_server.uri()));
+    let uploader = StorageUploader::holding(StorageUploaderConfig::new(mock_server.uri()));
     let file = UploadableFile::new(b"data".to_vec(), "text/plain");
     uploader.publish_file(&file, None).await.unwrap();
 

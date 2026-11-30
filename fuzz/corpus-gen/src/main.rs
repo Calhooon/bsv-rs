@@ -34,6 +34,8 @@ mod bump_valid;
 mod overlay_admin_token;
 #[path = "../../../tests/transaction/vectors/tx_valid.rs"]
 mod tx_valid;
+// `fuzz_endpoint_constructors`' seeds (#1066).
+mod endpoint_constructors;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -863,6 +865,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     registry_corpus(base);
     lookup_corpus(base);
     cursor_corpus(base);
+    endpoint_constructors::endpoint_constructors_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the

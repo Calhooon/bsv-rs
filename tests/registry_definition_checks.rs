@@ -79,7 +79,8 @@ fn client(
                 definition_type.lookup_service().to_string(),
                 vec!["https://h.invalid".to_string()],
             )]))),
-    );
+    )
+    .expect("a resolver");
     RegistryClient::new(
         ProtoWallet::new(Some(PrivateKey::from_hex(&"77".repeat(32)).unwrap())),
         RegistryClientConfig::new().with_resolver(Arc::new(resolver)),

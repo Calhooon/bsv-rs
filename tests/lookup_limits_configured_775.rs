@@ -79,7 +79,8 @@ async fn a_configured_output_bound_is_the_limit_and_neutral_775() {
     let resolver = LookupResolver::new(
         overriding(SERVICE, &[OVER, AT], limits(|l| l.max_outputs = 2))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await
@@ -106,7 +107,8 @@ async fn a_raised_output_bound_admits_no_answer_past_the_normalizers_4096_775() 
     let resolver = LookupResolver::new(
         overriding(SERVICE, &[OVER, AT], limits(|l| l.max_outputs = 8192))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await
@@ -132,7 +134,8 @@ async fn a_scripted_answer_past_the_response_bytes_is_neutral_775() {
     let resolver = LookupResolver::new(
         overriding(SERVICE, &[OVER, AT], limits(|l| l.max_response_bytes = 8))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await
@@ -154,7 +157,8 @@ async fn a_query_charges_its_hosts_to_one_total_and_the_host_past_it_is_neutral_
     let resolver = LookupResolver::new(
         overriding(SERVICE, &[ONE, TWO], limits(|l| l.max_total_bytes = 10))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await
@@ -182,7 +186,8 @@ async fn a_discovery_charges_its_trackers_to_one_total_775() {
     let resolver = LookupResolver::new(
         tracking(&[A, B], limits(|l| l.max_total_bytes = bytes + bytes / 2))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [HA]);
     assert_eq!(record(A), Some((0, 1)));
@@ -207,6 +212,7 @@ async fn a_tracker_answer_is_cut_to_its_share_785() {
         let (facilitator, _asked) =
             Scripted::new(vec![(A, script(&[1, 1, 2, 3])), (B, script(&[2, 4, 5]))]);
         LookupResolver::new(tracking(&[A, B], limits).with_facilitator(Some(facilitator)))
+            .expect("a resolver")
     };
 
     // `maxHostsPerTracker` 2: each answer's leading two distinct hosts.
@@ -253,7 +259,8 @@ async fn the_discovered_hosts_are_cut_to_max_hosts_785() {
             limits(|l| l.max_hosts = 2),
         )
         .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     let found = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(found, hosts[..2]);
 }
@@ -269,10 +276,14 @@ async fn a_query_admits_the_leading_max_hosts_785() {
         (H2, Ok(output_list(0, 0))),
         (H3, Ok(output_list(0, 0))),
     ]);
+    // A configured host repeated is refused by `new` since #1066, as the
+    // reference's `configuredHosts` refuses it
+    // (`tests/endpoint_constructor_class_1066.rs`).
     let resolver = LookupResolver::new(
-        overriding(SERVICE, &[H1, H2, H1, H3], limits(|l| l.max_hosts = 2))
+        overriding(SERVICE, &[H1, H2, H3], limits(|l| l.max_hosts = 2))
             .with_facilitator(Some(facilitator)),
-    );
+    )
+    .expect("a resolver");
     resolver
         .query(&LookupQuestion::new(SERVICE, json!({})), None)
         .await
@@ -332,7 +343,8 @@ async fn the_discovered_hosts_follow_the_trackers_arrival_order_785() {
                 delay_ms: 300,
             },
         ))),
-    );
+    )
+    .expect("a resolver");
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [HB, HA]);
 }
@@ -525,10 +537,14 @@ mod http {
     ) -> bsv_rs::overlay::LookupResolver {
         let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
         bsv_rs::overlay::LookupResolver::new(
-            super::overriding(service, &hosts, limits).with_facilitator(Some(std::sync::Arc::new(
-                HttpsOverlayLookupFacilitator::new(true),
-            ))),
+            super::overriding(service, &hosts, limits)
+                .with_facilitator(Some(std::sync::Arc::new(
+                    HttpsOverlayLookupFacilitator::new(true),
+                )))
+                // `http:` hosts are admitted under the local preset alone (#1066)
+                .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
         )
+        .expect("a resolver")
     }
 
     async fn outputs_of(resolver: &bsv_rs::overlay::LookupResolver, service: &str) -> usize {

@@ -57,8 +57,11 @@ fn http_resolver(host: &str) -> LookupResolver {
             .with_host_overrides(Some(HashMap::from([(
                 SERVICE.to_string(),
                 vec![host.to_string()],
-            )]))),
+            )])))
+            // `http:` hosts are admitted under the local preset alone (#1066)
+            .with_network_preset(bsv_rs::overlay::NetworkPreset::Local),
     )
+    .expect("a resolver")
 }
 
 fn question() -> LookupQuestion {

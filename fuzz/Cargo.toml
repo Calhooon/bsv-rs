@@ -188,3 +188,9 @@ name = "fuzz_cursor_resume"
 path = "fuzz_targets/fuzz_cursor_resume.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_endpoint_constructors"
+path = "fuzz_targets/fuzz_endpoint_constructors.rs"
+test = false
+doc = false

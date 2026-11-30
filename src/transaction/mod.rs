@@ -91,6 +91,7 @@ pub mod broadcasters;
 pub mod chain_tracker;
 pub mod chain_trackers;
 mod credential_debug;
+mod endpoint_text;
 pub mod fee_model;
 pub mod fee_models;
 pub mod input;

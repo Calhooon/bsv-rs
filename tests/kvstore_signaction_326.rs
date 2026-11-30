@@ -126,7 +126,8 @@ fn global_store(wallet: &Counting, token: Arc<Mutex<Option<Vec<u8>>>>) -> Global
             .with_facilitator(Some(Arc::new(TokenLookup(token))))
             .with_slap_trackers(Some(Vec::new()))
             .with_host_overrides(Some(host_overrides)),
-    );
+    )
+    .expect("a resolver");
     GlobalKVStore::with_resolver(wallet.clone(), config, NetworkPreset::Local, resolver)
 }
 

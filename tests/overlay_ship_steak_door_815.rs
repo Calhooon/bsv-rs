@@ -285,19 +285,22 @@ async fn broadcast(n: usize, topic: &str, uri: &str) -> Option<String> {
         &format!("https://host-{n}.ship-steak-door-815-rs.invalid"),
         topic,
     );
-    let resolver = Arc::new(LookupResolver::new(
-        LookupResolverConfig::default()
-            .with_facilitator(Some(Arc::new(Scripted(LookupAnswer::OutputList {
-                outputs: vec![output],
-            }))))
-            .with_slap_trackers(Some(vec![]))
-            .with_host_overrides(Some(HashMap::from([(
-                "ls_ship".to_string(),
-                vec![format!(
-                    "https://ls-ship-{n}.ship-steak-door-815-rs.invalid"
-                )],
-            )]))),
-    ));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Scripted(LookupAnswer::OutputList {
+                    outputs: vec![output],
+                }))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_ship".to_string(),
+                    vec![format!(
+                        "https://ls-ship-{n}.ship-steak-door-815-rs.invalid"
+                    )],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
     let b = TopicBroadcaster::new(
         vec![topic.to_string()],
         TopicBroadcasterConfig::default()

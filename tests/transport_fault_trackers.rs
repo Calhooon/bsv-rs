@@ -31,13 +31,14 @@ fn trackers(url: &str, timeout_ms: u64) -> Vec<(&'static str, Box<dyn ChainTrack
         ),
         (
             "BlockHeadersService",
-            Box::new(BlockHeadersServiceTracker::with_config(
-                BlockHeadersServiceConfig {
+            Box::new(
+                BlockHeadersServiceTracker::with_config(BlockHeadersServiceConfig {
                     base_url: url.to_string(),
                     auth_token: None,
                     timeout_ms,
-                },
-            )),
+                })
+                .unwrap(),
+            ),
         ),
     ]
 }
@@ -134,7 +135,8 @@ async fn a_timeout_is_a_transport_fault_that_may_have_been_received() {
         base_url: server.uri(),
         auth_token: None,
         timeout_ms: 300,
-    });
+    })
+    .unwrap();
     for err in [
         tracker
             .is_valid_root_for_height(ROOT, 700_000)
@@ -374,6 +376,7 @@ async fn a_body_that_never_ends_is_bounded_by_the_timeout_and_may_have_been_rece
             auth_token: None,
             timeout_ms: body_stub::DOOR_TIMEOUT.as_millis() as u64,
         })
+        .unwrap()
     };
     let root = stub
         .stalled_once("root", || async {

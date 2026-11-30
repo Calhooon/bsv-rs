@@ -83,7 +83,8 @@ fn resolver_with_waits(
                 .map(|(url, answer)| (url.to_string(), answer))
                 .collect(),
         }))),
-    );
+    )
+    .expect("a resolver");
     (resolver, asked, waits)
 }
 

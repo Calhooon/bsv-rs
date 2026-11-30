@@ -20,11 +20,11 @@ const DEPRECATED: &[(&str, &str)] = &[
     ),
     (
         "src/transaction/broadcasters/arc.rs",
-        "pub fn new(url: &str, api_key: Option<String>) -> Self {",
+        "pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self> {",
     ),
     (
         "src/transaction/broadcasters/arc.rs",
-        "pub fn with_config(config: ArcConfig) -> Self {",
+        "pub fn with_config(config: ArcConfig) -> crate::Result<Self> {",
     ),
     (
         "src/transaction/fee_models/live_policy.rs",
