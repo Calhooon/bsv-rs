@@ -121,7 +121,7 @@ fn signed(name: &'static str, lock: Vec<u8>, version: u32, below: Vec<u8>) -> Ce
 
 fn parent(lock: &[u8], height: u32) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("ab".repeat(32), 0);
+    let mut input = TransactionInput::new("ab".repeat(32).parse().unwrap(), 0);
     // These fixtures need a PROVEN parent coin. The CVE-2017-12842 rule judges
     // a 64-byte proven entry as unproven (its path is not used), so keep the
     // parent off exactly 64 bytes: with an empty input script it serializes to

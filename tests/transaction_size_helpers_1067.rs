@@ -28,7 +28,7 @@ use bsv_rs::transaction::{
 fn built(inputs: &[usize], outputs: &[usize]) -> Transaction {
     let mut tx = Transaction::new();
     for &len in inputs {
-        let mut input = TransactionInput::new("00".repeat(32), 0);
+        let mut input = TransactionInput::new("00".repeat(32).parse().unwrap(), 0);
         input.set_unlocking_script(UnlockingScript::from_binary(&vec![0x51; len]).unwrap());
         tx.inputs_mut().push(input);
     }
@@ -97,7 +97,7 @@ fn the_size_is_the_serialized_length_of_a_built_transaction_1067() {
 fn an_input_with_no_script_or_template_is_sized_at_0_bytes_1067() {
     let mut tx = Transaction::new();
     tx.inputs_mut()
-        .push(TransactionInput::new("00".repeat(32), 0));
+        .push(TransactionInput::new("00".repeat(32).parse().unwrap(), 0));
     assert_eq!(tx.estimate_size(), transaction_size(&[0], &[]));
     assert_eq!(tx.estimate_size(), 51);
     assert!(matches!(

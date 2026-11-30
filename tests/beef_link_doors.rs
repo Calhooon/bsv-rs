@@ -48,7 +48,7 @@ const OUTPUT_BYTES: usize = 2 * 1024;
 fn hostile_answer_with_token(token: LockingScript) -> Vec<u8> {
     let filler = LockingScript::from_binary(&vec![0u8; OUTPUT_BYTES]).unwrap();
     let mut parent = Transaction::new();
-    let mut funding = TransactionInput::new("11".repeat(32), 0);
+    let mut funding = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     funding.unlocking_script = Some(UnlockingScript::new());
     parent.inputs_mut().push(funding);
     for _ in 0..FAN {
@@ -64,7 +64,7 @@ fn hostile_answer_with_token(token: LockingScript) -> Vec<u8> {
 
     let mut subject = Transaction::new();
     for vout in 0..FAN {
-        let mut spend = TransactionInput::new(parent_txid.clone(), vout as u32);
+        let mut spend = TransactionInput::new(parent_txid.parse().unwrap(), vout as u32);
         spend.unlocking_script = Some(UnlockingScript::new());
         subject.inputs_mut().push(spend);
     }

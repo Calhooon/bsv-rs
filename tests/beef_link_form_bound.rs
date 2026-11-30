@@ -33,7 +33,7 @@ fn op_true() -> LockingScript {
 fn chain_beef(n: u32) -> (Vec<u8>, String) {
     let mut source = Transaction::new();
     source
-        .add_input(TransactionInput::new("22".repeat(32), 0))
+        .add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 0))
         .unwrap();
     source
         .add_output(TransactionOutput::new(1000, op_true()))
@@ -49,7 +49,8 @@ fn chain_beef(n: u32) -> (Vec<u8>, String) {
     let mut top = prev.clone();
     for _ in 0..n {
         let mut t = Transaction::new();
-        t.add_input(TransactionInput::new(prev.clone(), 0)).unwrap();
+        t.add_input(TransactionInput::new(prev.parse().unwrap(), 0))
+            .unwrap();
         t.add_output(TransactionOutput::new(1, op_true())).unwrap();
         let id = t.id();
         beef.merge_raw_tx(t.to_binary(), None)
@@ -132,7 +133,7 @@ fn a_further_spend_on_top_of_a_deep_chain_is_refused_under_the_form_ceiling() {
     let mut beef = Beef::from_binary(&bytes).expect("parses");
     let mut spender = Transaction::new();
     spender
-        .add_input(TransactionInput::new(top.clone(), 0))
+        .add_input(TransactionInput::new(top.parse().unwrap(), 0))
         .unwrap();
     spender
         .add_output(TransactionOutput::new(1, op_true()))
@@ -349,7 +350,7 @@ fn a_repeat_input_adds_its_stub_heap_to_the_form_figure() {
     fn beef_with(inputs: usize) -> (Vec<u8>, String) {
         let mut source = Transaction::new();
         source
-            .add_input(TransactionInput::new("22".repeat(32), 0))
+            .add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 0))
             .unwrap();
         source
             .add_output(TransactionOutput::new(1000, op_true()))
@@ -360,13 +361,16 @@ fn a_repeat_input_adds_its_stub_heap_to_the_form_figure() {
         beef.merge_raw_tx(source.to_binary(), Some(bump)).unwrap();
         let big = LockingScript::from_binary(&vec![0x51u8; 200_000]).unwrap();
         let mut parent = Transaction::new();
-        parent.add_input(TransactionInput::new(src_id, 0)).unwrap();
+        parent
+            .add_input(TransactionInput::new(src_id.parse().unwrap(), 0))
+            .unwrap();
         parent.add_output(TransactionOutput::new(1, big)).unwrap();
         let pid = parent.id();
         beef.merge_raw_tx(parent.to_binary(), None).unwrap();
         let mut s = Transaction::new();
         for _ in 0..inputs {
-            s.add_input(TransactionInput::new(pid.clone(), 0)).unwrap();
+            s.add_input(TransactionInput::new(pid.parse().unwrap(), 0))
+                .unwrap();
         }
         s.add_output(TransactionOutput::new(1, op_true())).unwrap();
         let sid = s.id();
@@ -397,7 +401,7 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     // same door and so passes under both `>` and `>=`).
     let mut subject = Transaction::new();
     subject
-        .add_input(TransactionInput::new("aa".repeat(32), 0))
+        .add_input(TransactionInput::new("aa".repeat(32).parse().unwrap(), 0))
         .unwrap();
     subject
         .add_output(TransactionOutput::new(1, op_true()))
@@ -408,13 +412,15 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     let parsed = Beef::from_binary(&beef.to_binary().unwrap()).unwrap();
 
     // node_form_heap(subject, 0): the struct backings of the transaction and its
-    // one input and one output, twice the wire length, 64 for the txid hex
-    // cache, and 64 for the one 64-hex source txid the input carries; no proof.
+    // one input and one output (the input's source txid inline in its struct
+    // since #845, a `Txid`, where a 64-character `String` on the heap was
+    // charged 64 more until then), twice the wire length and 64 for the txid
+    // hex cache; no proof.
     let wire = subject.to_binary().len() as u64;
     let struct_heap = (size_of::<Transaction>()
         + size_of::<TransactionInput>()
         + size_of::<TransactionOutput>()) as u64;
-    let form_used = struct_heap + wire * 2 + 64 + 64;
+    let form_used = struct_heap + wire * 2 + 64;
 
     // At a ceiling exactly equal to the figure the form is admitted (the check is
     // `form_used > ceiling`, false at equality); a `>=` mutant would refuse here.
@@ -471,7 +477,7 @@ fn shared_parents_beef(parents: usize, proven: bool) -> (Vec<u8>, String) {
     let parents: Vec<Transaction> = (0..parents)
         .map(|i| {
             let mut p = Transaction::new();
-            let mut input = TransactionInput::new(format!("{:064x}", i + 1), 0);
+            let mut input = TransactionInput::new(format!("{:064x}", i + 1).parse().unwrap(), 0);
             input.unlocking_script = Some(UnlockingScript::new());
             p.inputs_mut().push(input);
             p.outputs_mut()
@@ -497,7 +503,9 @@ fn shared_parents_beef(parents: usize, proven: bool) -> (Vec<u8>, String) {
     }
     let mut subject = Transaction::new();
     for p in &parents {
-        subject.add_input(TransactionInput::new(p.id(), 0)).unwrap();
+        subject
+            .add_input(TransactionInput::new(p.txid(), 0))
+            .unwrap();
     }
     subject
         .add_output(TransactionOutput::new(1, op_true()))

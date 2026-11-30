@@ -293,7 +293,7 @@ async fn an_absent_lookup_result_is_refused_in_the_references_words() {
 /// `OP_FALSE OP_RETURN` data, this crate's writer's.
 fn beef_of(size: usize) -> Vec<u8> {
     let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::from_hex("51").unwrap());
     let mut script = vec![0x00, 0x6a, 0x4e];
@@ -582,7 +582,7 @@ async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_d
     }
     let mut parent = Transaction::new();
     parent
-        .add_input(TransactionInput::new("13".repeat(32), 0))
+        .add_input(TransactionInput::new("13".repeat(32).parse().unwrap(), 0))
         .unwrap();
     for _ in 0..700 {
         parent
@@ -593,7 +593,7 @@ async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_d
     let mut subject = Transaction::new();
     for k in 0..700 {
         subject
-            .add_input(TransactionInput::new(pid.clone(), k))
+            .add_input(TransactionInput::new(pid.parse().unwrap(), k))
             .unwrap();
     }
     subject.outputs_mut().push(token_output);

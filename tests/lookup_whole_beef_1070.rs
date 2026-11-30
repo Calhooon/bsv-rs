@@ -53,7 +53,7 @@ const REJECTED: &str =
 
 /// A transaction spending `txid:0` with one output of `satoshis`.
 fn spend(txid: &str, satoshis: u64) -> Transaction {
-    let mut input = TransactionInput::new(txid.to_string(), 0);
+    let mut input = TransactionInput::new(txid.parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::from_hex("").unwrap());
     let mut tx = Transaction::new();
     tx.add_input(input).unwrap();

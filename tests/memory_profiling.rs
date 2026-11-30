@@ -600,7 +600,8 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     for t in 0..TXS {
         let mut tx = Transaction::new();
         for i in 0..INPUTS {
-            let mut input = TransactionInput::new(format!("{:064x}", t * INPUTS + i + 1), 0);
+            let mut input =
+                TransactionInput::new((format!("{:064x}", t * INPUTS + i + 1)).parse().unwrap(), 0);
             input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
             tx.inputs_mut().push(input);
         }
@@ -1149,7 +1150,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
         let big = LockingScript::from_binary(&raw).unwrap();
         let mut parent = Transaction::new();
         {
-            let mut i = TransactionInput::new("aa".repeat(32), 0);
+            let mut i = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
             parent.inputs_mut().push(i);
         }
@@ -1162,7 +1163,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
         beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {
-            let mut i = TransactionInput::new(ptxid.clone(), 0);
+            let mut i = TransactionInput::new(ptxid.parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
             child.inputs_mut().push(i);
         }
@@ -1214,7 +1215,7 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         raw.extend(std::iter::repeat_n(0u8, STUB));
         let big = LockingScript::from_binary(&raw).unwrap();
         let mut parent = Transaction::new();
-        let mut i = TransactionInput::new("aa".repeat(32), 0);
+        let mut i = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
         i.unlocking_script = Some(UnlockingScript::new());
         parent.inputs_mut().push(i);
         parent
@@ -1226,7 +1227,7 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {
-            let mut i = TransactionInput::new(ptxid.clone(), 0);
+            let mut i = TransactionInput::new(ptxid.parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
             child.inputs_mut().push(i);
         }

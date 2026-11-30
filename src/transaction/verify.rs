@@ -337,8 +337,8 @@ fn sources<'a>(
                 tx.id()
             )));
         }
-        // The walk is by txid; a text in upper case names the same 32 bytes
-        // (the serializer's reading, the reference's `requireTXID`).
+        // The walk is by txid; `get_source_txid` answers lower-case text since
+        // #845 (the lowering kept for a source's own id, which is lower case too).
         let txid = input
             .get_source_txid()
             .map_err(|_| missing())?

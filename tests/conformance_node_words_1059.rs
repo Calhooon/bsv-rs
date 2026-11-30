@@ -493,7 +493,7 @@ fn script_vectors(dir: &Path, names: &HashMap<String, u8>) -> (Vec<ScriptVector>
 /// The spending transaction's bytes (`BuildCreditingTransaction`,
 /// `BuildSpendingTransaction`, `script_tests.cpp:236-271`).
 fn spending_bytes(v: &ScriptVector) -> Vec<u8> {
-    let mut credit_in = TransactionInput::new("00".repeat(32), 0xffff_ffff);
+    let mut credit_in = TransactionInput::new("00".repeat(32).parse().unwrap(), 0xffff_ffff);
     credit_in.unlocking_script = Some(UnlockingScript::from_chunks(vec![
         ScriptChunk::new_opcode(0x00),
         ScriptChunk::new_opcode(0x00),
@@ -509,7 +509,7 @@ fn spending_bytes(v: &ScriptVector) -> Vec<u8> {
         }],
         0,
     );
-    let mut spend_in = TransactionInput::new(credit.id(), 0);
+    let mut spend_in = TransactionInput::new(credit.txid(), 0);
     spend_in.unlocking_script = Some(UnlockingScript::from_binary(&v.script_sig).unwrap());
     spend_in.sequence = 0xffff_ffff;
     Transaction::with_params(

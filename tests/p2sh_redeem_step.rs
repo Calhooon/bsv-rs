@@ -63,7 +63,7 @@ fn push(data: &[u8]) -> Vec<u8> {
 /// The parent, proven at `COIN_HEIGHT`, its one output `lock`.
 fn parent(lock: &str) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("ab".repeat(32), 0);
+    let mut input = TransactionInput::new("ab".repeat(32).parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::new());
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(

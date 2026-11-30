@@ -68,7 +68,7 @@ fn source(rng: &mut Rng, outputs: usize) -> Transaction {
     let mut source = Transaction::new();
     source
         .add_input(TransactionInput::new(
-            to_hex(&rng.bytes(32)),
+            to_hex(&rng.bytes(32)).parse().unwrap(),
             rng.below(4) as u32,
         ))
         .unwrap();
@@ -279,7 +279,7 @@ fn the_bounded_doors_keep_from_efs_refusals() {
     trailing.push(0);
     let truncated = ef[..ef.len() - 1].to_vec();
     let mut far = Transaction::new();
-    let mut input = TransactionInput::new("11".repeat(32), 200_000);
+    let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), 200_000);
     input.unlocking_script = Some(UnlockingScript::new());
     let mut stand_in = Transaction::new();
     for _ in 0..=200_000 {

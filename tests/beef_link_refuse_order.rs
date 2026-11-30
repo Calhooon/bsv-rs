@@ -88,7 +88,7 @@ fn op_true() -> LockingScript {
 fn shared_parent_beef() -> Vec<u8> {
     let script = filler_script(OUTPUT_BYTES);
     let mut parent = Transaction::new();
-    let mut funding = TransactionInput::new("aa".repeat(32), 0);
+    let mut funding = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
     funding.unlocking_script = Some(UnlockingScript::new());
     parent.inputs_mut().push(funding);
     for _ in 0..2 {
@@ -102,7 +102,7 @@ fn shared_parent_beef() -> Vec<u8> {
     beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
     let mut child = Transaction::new();
     for vout in 0..2u32 {
-        let mut input = TransactionInput::new(parent_txid.clone(), vout);
+        let mut input = TransactionInput::new(parent_txid.parse().unwrap(), vout);
         input.unlocking_script = Some(UnlockingScript::new());
         child.inputs_mut().push(input);
     }

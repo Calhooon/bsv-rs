@@ -21,7 +21,10 @@ fn op_true() -> LockingScript {
 fn signing_beef(outs: u32, ins: u32) -> (Vec<u8>, String) {
     let mut parent = Transaction::new();
     parent
-        .add_input(TransactionInput::new(format!("{:064x}", 7u64), 0))
+        .add_input(TransactionInput::new(
+            format!("{:064x}", 7u64).parse().unwrap(),
+            0,
+        ))
         .unwrap();
     for _ in 0..outs {
         parent
@@ -33,7 +36,7 @@ fn signing_beef(outs: u32, ins: u32) -> (Vec<u8>, String) {
     let mut child = Transaction::new();
     for k in 0..ins {
         child
-            .add_input(TransactionInput::new(pid.clone(), k))
+            .add_input(TransactionInput::new(pid.parse().unwrap(), k))
             .unwrap();
     }
     child

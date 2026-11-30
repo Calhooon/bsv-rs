@@ -51,7 +51,7 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
     let parents: Vec<Transaction> = (0..parents)
         .map(|i| {
             let mut p = Transaction::new();
-            let mut input = TransactionInput::new(format!("{:064x}", i + 1), 0);
+            let mut input = TransactionInput::new(format!("{:064x}", i + 1).parse().unwrap(), 0);
             input.unlocking_script = Some(UnlockingScript::new());
             p.inputs_mut().push(input);
             p.outputs_mut()
@@ -85,7 +85,7 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
     // distinct, so every parent is linked exactly once (no repeat inputs).
     let mut subject = Transaction::new();
     for p in &parents {
-        let mut input = TransactionInput::new(p.id(), 0);
+        let mut input = TransactionInput::new(p.txid(), 0);
         input.unlocking_script = Some(UnlockingScript::new());
         subject.inputs_mut().push(input);
     }
@@ -168,7 +168,7 @@ fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
     // BUMP refuses none of it. One parent, one two-leaf-shaped BUMP, the subject
     // spends its single output.
     let mut parent = Transaction::new();
-    let mut pin = TransactionInput::new("11".repeat(32), 0);
+    let mut pin = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     pin.unlocking_script = Some(UnlockingScript::new());
     parent.inputs_mut().push(pin);
     parent
@@ -182,7 +182,7 @@ fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
         .expect("the parent is one transaction");
 
     let mut subject = Transaction::new();
-    let mut sin = TransactionInput::new(parent_txid.clone(), 0);
+    let mut sin = TransactionInput::new(parent_txid.parse().unwrap(), 0);
     sin.unlocking_script = Some(UnlockingScript::new());
     subject.inputs_mut().push(sin);
     subject
