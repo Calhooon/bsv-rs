@@ -23,6 +23,7 @@ These implementations require the `http` feature flag to enable actual network r
 | `arc.rs` | ARC broadcaster implementation for TAAL's service (deprecated, #350) |
 | `teranode.rs` | Teranode broadcaster using Extended Format binary data |
 | `whatsonchain.rs` | WhatsOnChain API broadcaster implementation |
+| `status_word.rs` | The status word of an ARC-style success body (#1065): the reference's `boundedText` and bound, shared by ARC's verdict, `snapshot_competing_txs`, shared too, and `teranode_status_fields`, the Teranode success's `tx_status`, `arc_status` and `competing_txs` |
 | `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict) |
 
 ## Feature Requirements
@@ -46,9 +47,11 @@ ARC answers `POST /v1/tx` with an HTTP 2xx whenever it processed the request and
 | the failure names another transaction's `txid` | `Err`, `ERR_TXID_MISMATCH` |
 | an accepted word whose `txid` is not the submitted transaction's id (another id, text that is no id) | `Err`, `ERR_TXID_MISMATCH`, the submitted id in `txid` (`acknowledged.rs`) |
 | no `txStatus`, or one outside the reference's accepted set, or a `competingTxs` that is not a list of distinct txids | `Err`, `ERR_INVALID_RESPONSE` |
-| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted id (as ARC wrote it, or the submitted id when ARC names none), `message` the status word, `competing_txs` ARC's, lower-cased |
+| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted id (as ARC wrote it, or the submitted id when ARC names none), `message` the status word, `competing_txs` ARC's, lower-cased, `tx_status` the status word as written, `arc_status` the body's numeric `status` when sent (#1065; the reference head's `txStatus`, `arcStatus`) |
 
 The HTTP code never decides a 2xx. The vector is `tests/vectors/arc_tx_status_verdicts.json`; the parity notes are in `CHANGELOG.md` (0.3.34). Before 0.3.34 every 2xx was a success (bsv-stack-lean #35, P0-2).
+
+Teranode's success carries `tx_status`, `arc_status` and `competing_txs` when its 2xx body is ARC-style JSON (`status_word.rs`, by the reference's rule at `Teranode.ts:100-122` at `ts-stack@57c5f13`): a JSON object of at most 32 members, within 8 MiB, whose `txStatus` is a string of 1 to 128 bytes with no control character gives that word as written, its `status` when that is a safe integer (`200.0` and `2e2` read as 200), and its `competingTxs` when that is a list of distinct txids (lower-cased; a malformed one ignored); any other body, a bare `OK` or nothing, gives none of them; `message` stays the body, where the reference's is `broadcast successful` or `<txStatus> <extraInfo>` (#1065). ARC's `arc_status` is the body's `status` when a safe integer (`ARC.ts:124-125`), and a non-2xx's `code` is its `status` when a bounded word or a safe integer, else `UNKNOWN` (`ARC.ts:135-139`).
 
 ## Key Exports
 
@@ -229,7 +232,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
 - `Content-Type: application/octet-stream`
 - `Authorization: Bearer {api_key}` (if configured)
 
-**Success Response** (HTTP 2xx): Body text (or "Success" if empty)
+**Success Response** (HTTP 2xx): Body text (or "Success" if empty) as `message`; an ARC-style JSON body's `txStatus`, `status` and `competingTxs` as `tx_status`, `arc_status` and `competing_txs` (#1065, `status_word.rs`)
 
 **Error Response** (HTTP 4xx/5xx): Body text with error description
 

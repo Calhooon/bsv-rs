@@ -89,6 +89,9 @@ mod verdict {
     use serde_json::Value;
 
     use crate::transaction::broadcasters::acknowledged::{acknowledged_txid, is_txid};
+    use crate::transaction::broadcasters::status_word::{
+        bounded_text, safe_integer, snapshot_competing_txs, MAX_ARC_STATUS_BYTES,
+    };
     use crate::transaction::{
         BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus,
     };
@@ -125,10 +128,9 @@ mod verdict {
         "IMMUTABLE",
     ];
 
-    /// The reference's bounds on the body's words (`ARC.ts:24-26`).
-    const MAX_ARC_STATUS_BYTES: usize = 128;
+    /// The reference's bounds on the body's words (`ARC.ts:24-26`; the status
+    /// word's, with `bounded_text`, shared with Teranode's reading, #1065).
     const MAX_ARC_INFO_BYTES: usize = 8192;
-    const MAX_COMPETING_TXS: usize = 256;
 
     /// The body of an ARC `POST /v1/tx` answer: the fields of the success envelope
     /// (`arc@e7efc5b internal/api/handler/default.go:489-500`) and of the error
@@ -142,45 +144,30 @@ mod verdict {
         pub(crate) extra_info: Option<String>,
         /// ARC sends `null` here on an ordinary answer (`pkg/api/arc.go:429` has no
         /// `omitempty`); `Option` reads a `null` as absent. Anything else is judged
-        /// by [`snapshot_competing_txs`].
+        /// by `snapshot_competing_txs` (`status_word.rs`).
         #[serde(rename = "competingTxs")]
         pub(crate) competing_txs: Option<Value>,
-        pub(crate) status: Option<u16>,
+        /// Any JSON value: the success keeps it when it is a safe integer
+        /// (`ARC.ts:124-125`), a failure names it as its code
+        /// (`failedArcResponse`, `ARC.ts:135-139`).
+        pub(crate) status: Option<Value>,
         pub(crate) title: Option<String>,
         pub(crate) detail: Option<String>,
     }
 
-    /// The reference's `boundedText` (`ARC.ts:40-47`, `primitives/UTF8.ts:11-17`):
-    /// within the byte bound, no control character, and non-empty unless allowed.
-    fn bounded_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
-        (allow_empty || !value.is_empty())
-            && value.len() <= max_bytes
-            && !value
-                .chars()
-                .any(|c| matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f))
-    }
-
-    /// The reference's `snapshotCompetingTxs` (`ARC.ts:64-93`): a list of at most
-    /// [`MAX_COMPETING_TXS`] distinct transaction ids, normalized to lower case;
-    /// `None` for anything else.
-    fn snapshot_competing_txs(value: &Value) -> Option<Vec<String>> {
-        let list = value.as_array()?;
-        if list.len() > MAX_COMPETING_TXS {
-            return None;
-        }
-        let mut result: Vec<String> = Vec::with_capacity(list.len());
-        for entry in list {
-            let candidate = entry.as_str()?;
-            if !is_txid(candidate) {
-                return None;
+    /// A non-2xx answer's code: its `status` when that is a bounded word or a
+    /// safe integer, as `failedArcResponse` reads it (`ARC.ts:135-139`, whose
+    /// `ERR_UNKNOWN` is `UNKNOWN` here, as before).
+    pub(crate) fn failure_code(status: Option<&Value>) -> String {
+        match status {
+            Some(Value::String(word)) if bounded_text(word, MAX_ARC_STATUS_BYTES, false) => {
+                word.clone()
             }
-            let normalized = candidate.to_ascii_lowercase();
-            if result.contains(&normalized) {
-                return None;
-            }
-            result.push(normalized);
+            Some(value) => safe_integer(value)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "UNKNOWN".to_string()),
+            None => "UNKNOWN".to_string(),
         }
-        Some(result)
     }
 
     fn failure(code: &str, txid: &str, description: &str) -> BroadcastFailure {
@@ -279,11 +266,15 @@ mod verdict {
             expected_txid,
             "ARC acknowledged a transaction other than the submitted transaction.",
         )?;
+        // ARC.ts:118-125 at ts-stack@57c5f13: the success carries the status
+        // word as ARC wrote it and the body's numeric `status` (#1065).
         Ok(BroadcastResponse {
             status: BroadcastStatus::Success,
             txid,
-            message: tx_status,
+            message: tx_status.clone(),
             competing_txs,
+            tx_status: Some(tx_status),
+            arc_status: body.status.as_ref().and_then(safe_integer),
         })
     }
 }
@@ -442,10 +433,7 @@ impl Broadcaster for ArcBroadcaster {
         } else {
             Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
-                code: body
-                    .status
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| "UNKNOWN".to_string()),
+                code: verdict::failure_code(body.status.as_ref()),
                 txid: Some(txid),
                 description: body
                     .detail

@@ -337,6 +337,8 @@ impl TopicBroadcaster {
                 if success_count == 1 { "host" } else { "hosts" }
             ),
             competing_txs: None,
+            tx_status: None,
+            arc_status: None,
         })
     }
 

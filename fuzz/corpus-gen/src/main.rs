@@ -857,6 +857,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     reader_corpora(base);
     signature_corpus(base);
     door_corpus(base);
+    broadcast_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
@@ -1233,4 +1234,51 @@ fn ef_two_sources() -> Vec<u8> {
     tx.add_output(TransactionOutput::new(500, LockingScript::new()))
         .unwrap();
     tx.to_ef().unwrap()
+}
+
+/// The broadcasters' answer seeds (#1065): every 2xx body of
+/// `arc_tx_status_verdicts.json` to the ARC door (byte 0 even) and to the
+/// Teranode door (byte 0 odd), at its status (byte 1 the target's index of
+/// it), and Teranode's bare answers and the status number's shapes.
+fn broadcast_corpus(base: &Path) {
+    let mut answers = Corpus::new(base, "fuzz_broadcast_answers");
+    let index = |status: u64| match status {
+        201 => 2u8,
+        202 => 3,
+        204 => 4,
+        _ => 0,
+    };
+    let vector: Value =
+        serde_json::from_str(&read("tests/vectors/arc_tx_status_verdicts.json")).unwrap();
+    for case in vector["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let body = case["body"].to_string();
+        let status = index(case["http_status"].as_u64().unwrap());
+        for (door, prefix) in [(0u8, "arc"), (1, "teranode")] {
+            let mut seed = vec![door, status];
+            seed.extend_from_slice(body.as_bytes());
+            answers.add(&format!("{prefix}-{name}"), &seed);
+        }
+    }
+    for (name, body) in [
+        ("teranode-empty", ""),
+        ("teranode-ok", "OK"),
+        (
+            "teranode-status-float",
+            r#"{"txStatus":"MINED","status":200.0}"#,
+        ),
+        (
+            "teranode-status-past-safe",
+            r#"{"txStatus":"MINED","status":9007199254740992}"#,
+        ),
+        (
+            "teranode-status-word-control",
+            "{\"txStatus\":\"MI\\nNED\",\"status\":200}",
+        ),
+    ] {
+        let mut seed = vec![1u8, 0];
+        seed.extend_from_slice(body.as_bytes());
+        answers.add(name, &seed);
+    }
+    answers.report("fuzz_broadcast_answers");
 }

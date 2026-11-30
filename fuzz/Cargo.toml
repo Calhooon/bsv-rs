@@ -152,3 +152,9 @@ name = "fuzz_overlay_admin_token"
 path = "fuzz_targets/fuzz_overlay_admin_token.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_broadcast_answers"
+path = "fuzz_targets/fuzz_broadcast_answers.rs"
+test = false
+doc = false
