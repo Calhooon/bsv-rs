@@ -153,7 +153,7 @@ pub struct KVStoreEntry {
     pub controller: String,
     /// Protocol ID used.
     pub protocol_id: String,
-    /// Tags for filtering.
+    /// Tags for filtering: unique, each 1 to 256 UTF-8 bytes; no count cap (#1076).
     #[serde(default)]
     pub tags: Vec<String>,
     /// Associated token (if available).
@@ -406,7 +406,7 @@ pub struct KVStoreSetOptions {
     pub description: Option<String>,
     /// Token amount override.
     pub token_amount: Option<u64>,
-    /// Tags to attach.
+    /// Tags to attach: unique, each 1 to 256 UTF-8 bytes; no count cap (#1076).
     pub tags: Option<Vec<String>>,
     /// Optional time-to-live duration. When set, the entry will be treated as
     /// expired after this duration elapses. Expiration is enforced client-side

@@ -6,6 +6,9 @@ fuzz_target!(|data: &[u8]| {
     // for a token of five or six fields whose controller field is the key
     // it is checked against (the token's own lock key, and its controller).
     if let Ok(locking) = bsv_rs::script::LockingScript::from_binary(data) {
+        // The tag rule (no count cap, #1076) never panics on a token's bytes.
+        let _ = bsv_rs::kvstore::KVStoreInterpreter::extract_fields(&locking);
+        let _ = bsv_rs::kvstore::KVStoreInterpreter::interpret_script(&locking, None);
         if let Ok(token) = bsv_rs::script::templates::PushDrop::decode(&locking) {
             let controller = token
                 .fields

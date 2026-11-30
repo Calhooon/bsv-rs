@@ -107,6 +107,8 @@ pub mod global;
 pub mod interpreter;
 mod legacy_signature;
 pub mod local;
+#[cfg(test)]
+mod tag_rule_1076_tests;
 mod token_derivation;
 mod token_spends;
 mod token_validation;

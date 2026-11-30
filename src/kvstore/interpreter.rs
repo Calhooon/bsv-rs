@@ -22,20 +22,21 @@ fn get_anyone_wallet() -> &'static ProtoWallet {
     ANYONE_WALLET.get_or_init(ProtoWallet::anyone)
 }
 
-/// The reference's tag checks, in its order (kvStoreTokenValidation.ts:58-74).
+/// The reference head's tag checks, in its order (`kvStoreTokenValidation.ts:57-72`
+/// at `57c5f13`): any count (#1076), each tag 1 to 256 bytes, then unique (an ordered set).
 /// Absence is handled by the field count, before parsing any tag JSON.
 pub(super) fn validate_tags(value: &serde_json::Value) -> Result<Vec<String>> {
     let tags = value
         .as_array()
-        .filter(|tags| tags.len() <= 32)
         .ok_or_else(|| Error::KvStoreError("KVStore tags must be a bounded array".into()))?;
-    let mut result = Vec::with_capacity(tags.len());
+    let mut result = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for tag in tags {
         let tag = tag
             .as_str()
             .filter(|tag| !tag.is_empty() && tag.len() <= 256)
             .ok_or_else(|| Error::KvStoreError("KVStore tag has an invalid length".into()))?;
-        if result.iter().any(|seen| seen == tag) {
+        if !seen.insert(tag) {
             return Err(Error::KvStoreError("KVStore tags must be unique".into()));
         }
         result.push(tag.to_owned());
@@ -413,11 +414,14 @@ mod tests {
             let script = LockingScript::from_hex(case["script"].as_str().unwrap()).unwrap();
             let token = PushDrop::decode_before(&script).unwrap();
             let tags = serde_json::from_slice(&token.fields[KvProtocolFields::TAGS]).unwrap();
+            // Recorded under the pin's 32-entry cap; the head refuses its `null` (#1076).
+            let words = match case["name"] == "33_tags_before_bad_element" {
+                true => "KVStore tag has an invalid length",
+                false => case["error"].as_str().unwrap(),
+            };
             assert_eq!(
                 validate_tags(&tags),
-                Err(Error::KvStoreError(
-                    case["error"].as_str().unwrap().to_owned()
-                )),
+                Err(Error::KvStoreError(words.to_owned())),
                 "{}",
                 case["name"]
             );

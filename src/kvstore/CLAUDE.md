@@ -24,14 +24,15 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `token_spends.rs` | #343: unique outpoint inputs and BEEF merge; source-specific wallet PushDrop signatures after binding | 141 |
 | `action_options.rs` | Private broadcast configuration, set by additive store builders; the reference's per-store createAction options (#342) | 20 |
 | `local_tests.rs` | Local store unit tests, separated from production code; writer-built wallet transactions | 730 |
-| `interpreter.rs` | PushDrop token interpreter, KVStoreFields; #344 separates the five/six-field forms, validates tags in reference order, and authenticates the reference writer's JSON protocol/key-ID form; since #544 `interpret`/`interpret_script` read through `token_validation.rs` alone, the raw-protocol form no value there (`tests/kvstore_interpreter_envelope_544.rs`); `verify_signature` reads only the key-bound form through `token_derivation.rs`, the protocol field naming the protocol asked (GHSA-4mcm-g5xq-jv3r) | 636 |
+| `interpreter.rs` | PushDrop token interpreter, KVStoreFields; #344 separates the five/six-field forms, validates tags in reference order (no count cap since #1076), and authenticates the reference writer's JSON protocol/key-ID form; since #544 `interpret`/`interpret_script` read through `token_validation.rs` alone, the raw-protocol form no value there (`tests/kvstore_interpreter_envelope_544.rs`); `verify_signature` reads only the key-bound form through `token_derivation.rs`, the protocol field naming the protocol asked (GHSA-4mcm-g5xq-jv3r) | 800 |
 | `legacy_signature.rs` | The verdict of the deprecated `verify_signature_legacy`: `true` only for a five- or six-field token whose controller field is the key given and whose last field is that key's signature over the others, under the one derivation every door judges a token under (`token_derivation.rs`: the `[level, name]` namespace, the key as key ID, a locking key derived from the controller); a token of the earlier plain-name form (key ID `kvstore-token`) `false` (GHSA-4mcm-g5xq-jv3r); a field read as `OP_0` taken as signed either way; a signature verdict alone: the tags' bounds and the push encoding not judged (`tests/kvstore_legacy_signature_verdict.rs`) | 75 |
 | `token_derivation.rs` | The one derivation a token's signature is judged under at every door (`verify_signature`, `verify_signature_legacy`; the store's reads and history walk through them): the protocol field canonical JSON `[level, name]`, the key as key ID, the lock the controller's key linked to `anyone`; with a protocol asked, the field must name it (trimmed, lowercase; a plain name is level 1); any other form, the earlier plain-name one among them, authenticates nowhere (GHSA-4mcm-g5xq-jv3r) | 57 |
-| `token_validation.rs` | #544: `decode_and_verify`, the reference's `decodeAndVerifyKVStoreToken` (`ts-stack@edf6e03` `kvStoreTokenValidation.ts:85-119`): the canonical five- or six-field envelope and bounds, the protocol canonical JSON `[level, name]`, key, value, a 33-byte controller, the tags, the controller-linked locking key, the controller's signature; crate-internal, read by `interpret_script`; its unit test replays the recorded words; `writable`, what `set` may write: the reader's key and value bounds and tag rule, in its words | 175 |
+| `token_validation.rs` | #544: `decode_and_verify`, the reference's `decodeAndVerifyKVStoreToken` (`ts-stack@edf6e03` `kvStoreTokenValidation.ts:85-119`): the canonical five- or six-field envelope and bounds, the protocol canonical JSON `[level, name]`, key, value, a 33-byte controller, the tags, the controller-linked locking key, the controller's signature; crate-internal, read by `interpret_script`; its unit test replays the recorded words; `writable`, what `set` may write: the reader's key and value bounds and tag rule, and (since #1076 dropped the tag count cap) its field bound on the tags field and its payload bound over the fields `set` writes, the longest signature counted, in its words | 175 |
 | `local_lookup.rs` | Local output checks and token authentication (#454); shared original-error extraction (#477); local parser catches (#489); the token decode lock-before alone, as the reference's (#499) | 308 |
 | `local_parser_words.rs` | Uses reference words only when the reference also refuses the input; accepted-reference keys keep native parser words (#489); the point and envelope words come from `script::templates::pushdrop_position` since #537, its point check `PublicKey::from_reference_der` (#498) | 58 |
 | `local_token.rs` | Signed local value envelopes, matching PushDrop.lock (#454); its `forSelf: false` request (#478); since #816 through `PushDrop::lock_with_wallet` (the same two requests, the key text judged before createSignature, as `PushDrop.ts:155-185` orders them; `tests/pushdrop_lock_key_order_816.rs`) | 29 |
 | `local_outpoint.rs` | Exactly one validated completed output with the requested amount and new script; reference refusal words; amount option is this crate's addition (#478) | 24 |
+| `tag_rule_1076_tests.rs` | The tag rule's refusal words past 32 tags: a repeat, an empty, a 257-byte (`é` written 128 times and one `a`) and a non-string tag after 33 good ones (#1076) | 36 |
 | `local_outpoint_tests.rs` | Recorded one-satoshi search: nonzero index, no match and two matches (#478) | 28 |
 | `local_list.rs` | Existing convenience listing, separated to keep functions below the size limit | 78 |
 
@@ -229,16 +230,26 @@ impl KvProtocolFields {
 
 Both formats are supported. With five fields, field 4 is only the signature;
 with six, field 4 is a JSON array of tags and field 5 the signature (#344).
-A present tag array has at most 32 strings, each 1 to 256 UTF-8 bytes and
-unique. Array/count is checked first, then each element's type/length before
-its uniqueness (`kvStoreTokenValidation.ts:58-74,88-118`, ts-stack@edf6e03).
-The refusal words are `KVStore tags must be a bounded array`,
-`KVStore tag has an invalid length`, and `KVStore tags must be unique`.
+A present tag array has any number of strings, each 1 to 256 UTF-8 bytes and
+unique (the 32-entry cap of the pin `ts-stack@edf6e03` dropped by #1076, as the
+reference's head `57c5f13` drops it, `kvStoreTokenValidation.ts:57-72`). The
+array is checked ahead of each element's type/length, and that ahead of its uniqueness
+(judged by an ordered set, as the reference's `seen` judges it; `:63,68-69` at `57c5f13`).
+`tests/kvstore_tag_count_1076.rs` pins 33 to 1024 tags read, `set` writing 60
+(the created token carrying all sixty in order), 120,000 tags judged at once,
+the per-tag refusals past the former count, and `set` refusing, before any
+wallet call, tags past the reader's field bound or its payload bound (the
+reader's words: with no count cap the tags field can reach either); the unit
+`tag_refusals_past_32_keep_the_reference_words_1076` pins their words.
+The refusal words are `KVStore tags must be a bounded array` (a value that is
+no array), `KVStore tag has an invalid length`, and `KVStore tags must be unique`.
 The store and interpreter skip refused tokens. No tags means an absent
 field, distinct from a present, signed `[]`; both read successfully.
 `tests/kvstore_untagged_token_344.rs` and the interpreter unit
 `malformed_reference_token_tags_use_the_reference_words_and_order` replay
-`kvstore_tags_344.json`, recorded by the extended #326 reference writer.
+`kvstore_tags_344.json`, recorded by the extended #326 reference writer (its
+`33_tags_before_bad_element`, recorded under the pin's cap, now refused at its
+leading `null` in `KVStore tag has an invalid length`, the head's reading).
 
 Since #454 the local store writes the reference's two-field layout: value
 and its signature, in a canonical PushDrop under `Protocol(Counterparty, name)`
