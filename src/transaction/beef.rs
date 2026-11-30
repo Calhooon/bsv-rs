@@ -362,11 +362,13 @@ impl Beef {
     /// Trims ancestor transactions that are no longer needed because their
     /// dependents now have merkle proofs (BUMPs).
     ///
-    /// In BEEF, a transaction with a BUMP is self-proving via its merkle path
-    /// and does not require its ancestor transactions to also be present.
-    /// This method walks the dependency graph from tip transactions (those not
-    /// spent by any other tx in the BEEF) and removes any transaction that is
-    /// only reachable through proven (bumped) transactions.
+    /// In BEEF, a transaction whose proof vouches (`BeefTx::proof_vouches`)
+    /// is self-proving via its merkle path and does not require its ancestor
+    /// transactions to also be present; a transaction of the length that
+    /// collides with a merkle inner node (CVE-2017-12842) is judged unproven
+    /// and keeps its sources. This method walks the dependency graph from tip
+    /// transactions (those not spent by any other tx in the BEEF) and removes
+    /// any transaction that is only reachable through vouching transactions.
     ///
     /// This is useful after upgrading previously-unproven transactions with
     /// newly-available merkle proofs, allowing their deep ancestor chains to
@@ -418,8 +420,12 @@ impl Beef {
             needed.insert(txid.clone());
 
             if let Some(tx) = self.find_txid(&txid) {
-                // Proven tx is self-sufficient — don't need its ancestors
-                if tx.bump_index_as_written().is_some() {
+                // A tx whose proof vouches is self-sufficient: its ancestors
+                // are not needed. A 64-byte entry's proof does not vouch
+                // (CVE-2017-12842, `proof_vouches`): it is judged as an
+                // unproven transaction, so its input txids stay needed, like
+                // any unproven tx's, and its source is not trimmed.
+                if tx.proof_vouches() {
                     continue;
                 }
                 // Unproven — need its input txids too

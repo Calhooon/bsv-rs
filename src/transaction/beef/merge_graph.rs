@@ -21,9 +21,11 @@ impl Beef {
     /// `:849-856`): a path whose BUMP this BEEF holds (the same height and
     /// root) is combined into it, no second BUMP. One without a path takes
     /// the last BUMP holding its txid as any level-0 leaf (flagged on the way, #765), as [`merge_raw_tx`](Self::merge_raw_tx)
-    /// does. A transaction whose entry ends with an index stops the walk; one
-    /// that ends with none has its sources merged and walked in turn
-    /// (`:897`). An entry of the same txid already held is replaced in its
+    /// does. An entry whose proof does not vouch
+    /// ([`BeefTx::proof_vouches`]: no index, or a 64-byte entry the
+    /// ambiguous-length rule sets aside, CVE-2017-12842) has its sources
+    /// merged and walked in turn; one whose proof vouches stops the walk.
+    /// An entry of the same txid already held is replaced in its
     /// place, as `merge_raw_tx` replaces it (`#replaceOrAppendTx`,
     /// `:531-540`), so an ancestor merged by hand before is one entry still
     /// and a graph merged again moves no entry.
@@ -47,7 +49,11 @@ impl Beef {
             }
             let bump = current.merkle_path.clone().map(|p| self.merge_bump(p));
             let idx = self.push_transaction(txid, current.clone_for_beef(), bump);
-            if self.txs[idx].bump_index_as_written().is_none() {
+            // An entry whose proof vouches stops the walk; one that does not
+            // (no index, or a 64-byte entry the ambiguous-length rule sets
+            // aside, CVE-2017-12842, `proof_vouches`) has its sources merged
+            // and walked in turn, so a set-aside entry's source is kept.
+            if !self.txs[idx].proof_vouches() {
                 let sources = current.inputs().iter().rev();
                 stack.extend(sources.filter_map(|i| i.source_transaction.as_deref()));
             }
