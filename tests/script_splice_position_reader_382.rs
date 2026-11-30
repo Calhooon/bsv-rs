@@ -2,13 +2,20 @@
 //! (bsv-rs#382; `ts-stack@edf6e03` `packages/sdk/src/script/Spend.ts`), each
 //! verdict below the one the reference gives under Node 22 for the same
 //! script (`@bsv/sdk` bundled at `edf6e03`; the outcomes quoted per test).
+//! Since bsv-rs#1079 the default mode takes the reference head's bounds
+//! (`ts-stack@57c5f130` `Spend.ts:552-570`, `:1915-1938`: an operand past
+//! nine bytes, or a nine-byte one outside `int64`, `script number overflow`;
+//! `OP_SPLIT`'s refusal naming `INT32_MAX`), so the cells it moves assert the
+//! head's outcome, recorded with the pin's in
+//! `vectors/script_splice_bounds_1079.json`; their names carry `_1079`.
 //!
-//! `OP_SUBSTR`, `OP_LEFT` and `OP_RIGHT` read their operands with
-//! `#readSpliceOperand` (`Spend.ts:540-561`): the minimal-encoding check when
+//! At the pin `OP_SUBSTR`, `OP_LEFT` and `OP_RIGHT` read their operands with
+//! `#readSpliceOperand` (`edf6e03` `Spend.ts:540-561`): the minimal-encoding check when
 //! MINIMALDATA holds, an operand of at most 8 bytes as a script number, a
 //! longer one as its first 8 bytes in two's complement (`BigInt.asIntN(64,
 //! ..)`, the bytes after the eighth unread), the value clamped to the `int`
-//! range. Until #382 this crate read every byte of a longer operand as a
+//! range; at the head (#1079, the paragraph above) an operand past nine bytes or
+//! outside `int64` is `script number overflow`. Until #382 this crate read every byte of a longer operand as a
 //! sign-magnitude number and clamped nothing. `OP_SPLIT`'s position and
 //! `OP_NUM2BIN`'s size are read whole (`#readScriptNumber`, `:1913`,
 //! `:1930`); the size's refusals are the reference's words in its order
@@ -94,46 +101,57 @@ const FIVE_2POW31: &str = "0000008000";
 /// -(2^31 + 1): past `INT_MIN`.
 const FIVE_BELOW_INT_MIN: &str = "0100008080";
 
+/// The default mode's `OP_SPLIT` refusal since #1079, the reference head's.
+const SPLIT_RANGE_HEAD: &str = "OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item.";
+/// The refusal under a word (and the pin's default mode).
 const SPLIT_RANGE: &str = "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item.";
 
 // ============================================================================
 // OP_LEFT
 // ============================================================================
 
-/// Reference: `ok true`. A 9-byte length is its first 8 bytes, 2: `aabb`.
-/// Before #382: `OP_LEFT length (-1) must be in range [0, 3]` (2^64 past an
-/// `i64`, read as -1).
+/// Head: `script number overflow` (2^64 + 2 is outside `int64`). The pin:
+/// `ok true`, its first 8 bytes 2 (#382). Before #382: `OP_LEFT length (-1)
+/// must be in range [0, 3]` (2^64 past an `i64`, read as -1).
 #[test]
-fn issue_382_a_9_byte_left_length_is_its_first_8_bytes() {
-    assert_eq!(default_v2(&[DATA, NINE_TWO], "b402aabb87"), Ok(true));
+fn a_9_byte_left_length_outside_int64_overflows_1079() {
+    assert_eq!(
+        default_v2(&[DATA, NINE_TWO], "b402aabb87"),
+        Err("script number overflow".to_string())
+    );
 }
 
-/// Reference: `The top stack element must be truthy after script
-/// evaluation.`: the first 8 bytes of 2^64 are 0, `OP_LEFT` leaves the empty
-/// element. Before #382: the range refusal at -1.
+/// Head: `script number overflow` (2^64). The pin: the empty element, its
+/// first 8 bytes 0, `The top stack element must be truthy after script
+/// evaluation.`
 #[test]
-fn issue_382_a_9_byte_left_length_whose_first_8_bytes_are_zero_takes_nothing() {
+fn a_9_byte_left_length_of_two_pow_64_overflows_1079() {
     assert_eq!(
         default_v2(&[DATA, NINE_ZERO], LEFT),
-        Err("The top stack element must be truthy after script evaluation.".to_string())
+        Err("script number overflow".to_string())
     );
 }
 
-/// Reference: `OP_LEFT length (-2) must be in range [0, 3]`: two's complement,
-/// not sign-magnitude, past the eighth byte.
+/// Head: `script number overflow` (sign-magnitude, past 2^64). The pin:
+/// `OP_LEFT length (-2) must be in range [0, 3]`, the first 8 bytes in two's
+/// complement.
 #[test]
-fn issue_382_a_9_byte_left_length_is_read_in_twos_complement() {
+fn a_9_byte_left_length_is_read_in_sign_magnitude_1079() {
     assert_eq!(
         default_v2(&[DATA, NINE_MINUS_TWO], LEFT),
-        Err("OP_LEFT length (-2) must be in range [0, 3]".to_string())
+        Err("script number overflow".to_string())
     );
 }
 
-/// Reference: `ok true` at version 2 (no MINIMALDATA): a non-minimal 9-byte
-/// -2 whose first 8 bytes are 2. Before #382: `OP_LEFT length (-2) ...`.
+/// Head: `OP_LEFT length (-2) must be in range [0, 3]` at version 2 (no
+/// MINIMALDATA): a non-minimal 9-byte -2 read as -2. The pin: `ok true`, its
+/// first 8 bytes 2. Before #382: the head's answer.
 #[test]
-fn issue_382_a_non_minimal_9_byte_length_is_read_without_minimaldata() {
-    assert_eq!(default_v2(&[DATA, NINE_TWO_SIGNED], "b402aabb87"), Ok(true));
+fn a_non_minimal_9_byte_length_is_its_value_without_minimaldata_1079() {
+    assert_eq!(
+        default_v2(&[DATA, NINE_TWO_SIGNED], "b402aabb87"),
+        Err("OP_LEFT length (-2) must be in range [0, 3]".to_string())
+    );
 }
 
 /// Reference: `non-minimally encoded script number` at version 1
@@ -177,19 +195,23 @@ fn issue_382_a_left_length_past_the_int_range_is_clamped_at_both_ends() {
 // OP_RIGHT and OP_SUBSTR
 // ============================================================================
 
-/// Reference: `ok true`: a 9-byte length of first-8-bytes 1 takes `cc`.
+/// Head: `script number overflow` (2^64 + 1). The pin: `ok true`, its first
+/// 8 bytes 1 taking `cc`.
 #[test]
-fn issue_382_a_9_byte_right_length_is_its_first_8_bytes() {
-    assert_eq!(default_v2(&[DATA, NINE_ONE], "b501cc87"), Ok(true));
+fn a_9_byte_right_length_outside_int64_overflows_1079() {
+    assert_eq!(
+        default_v2(&[DATA, NINE_ONE], "b501cc87"),
+        Err("script number overflow".to_string())
+    );
 }
 
-/// Reference: `ok true`: offset and length both 9 bytes of first-8-bytes 1,
-/// `bb`.
+/// Head: `script number overflow` (both operands 2^64 + 1). The pin: `ok
+/// true`, both their first 8 bytes 1, `bb`.
 #[test]
-fn issue_382_9_byte_substr_operands_are_their_first_8_bytes() {
+fn nine_byte_substr_operands_outside_int64_overflow_1079() {
     assert_eq!(
         default_v2(&[DATA, NINE_ONE, NINE_ONE], "b301bb87"),
-        Ok(true)
+        Err("script number overflow".to_string())
     );
 }
 
@@ -203,13 +225,17 @@ fn issue_382_an_8_byte_substr_offset_is_clamped_to_int_max() {
     );
 }
 
-/// Reference: `ok true` for a 100-byte length whose first 8 bytes are 1: the
-/// bytes after the eighth are never read (no number of them is built).
+/// Head: `script number overflow` for a 100-byte length, refused before it
+/// is decoded (no number of it is built). The pin: `ok true`, its first 8
+/// bytes 1, the rest unread.
 #[test]
-fn issue_382_the_bytes_after_the_eighth_are_unread() {
+fn a_100_byte_length_overflows_before_it_is_read_1079() {
     let long = format!("01{}{}", "00".repeat(98), "7f");
     let lock = format!("4c64{long}{RIGHT}01cc87");
-    assert_eq!(default_v2(&[DATA], &lock), Ok(true));
+    assert_eq!(
+        default_v2(&[DATA], &lock),
+        Err("script number overflow".to_string())
+    );
 }
 
 // ============================================================================
@@ -217,17 +243,19 @@ fn issue_382_the_bytes_after_the_eighth_are_unread() {
 // ============================================================================
 
 /// Reference: the range refusal for a 9-byte and an 8-byte position (read
-/// whole, `#readScriptNumber`); `ok true` for a non-minimal 8-byte 1 at
-/// version 2. The same here before and after #382.
+/// whole, `#readScriptNumber`), at the head in its sentence naming
+/// `INT32_MAX` (#1079; the pin's sentence before); `ok true` for a
+/// non-minimal 8-byte 1 at version 2. The same verdicts before and after
+/// #382 and #1079.
 #[test]
-fn split_reads_its_position_whole() {
+fn split_reads_its_position_whole_and_names_int32_max_1079() {
     assert_eq!(
         default_v2(&[DATA, NINE_ONE], SPLIT),
-        Err(SPLIT_RANGE.to_string())
+        Err(SPLIT_RANGE_HEAD.to_string())
     );
     assert_eq!(
         default_v2(&[DATA, "0100000000000001"], SPLIT),
-        Err(SPLIT_RANGE.to_string())
+        Err(SPLIT_RANGE_HEAD.to_string())
     );
     assert_eq!(
         default_v2(&[DATA, "0100000000000000"], "7f02bbcc8801aa87"),

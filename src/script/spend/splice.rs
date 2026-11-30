@@ -14,6 +14,12 @@ use super::num::number_text;
 use super::reference_read;
 use super::Spend;
 
+/// The longest splice operand the checked `int64` read takes: eight magnitude
+/// bytes and a sign byte (bitcoin-sv v1.2.3 `int_serialization.h:61-118`;
+/// the reference head's `spliceOperandMaxBytes`, `ts-stack@57c5f130`
+/// `Spend.ts:29-30`, in every mode since bsv-rs#1079).
+const SPLICE_OPERAND_MAX_BYTES: usize = 9;
+
 impl Spend {
     pub(super) fn op_size(&mut self) -> Result<(), ScriptEvaluationError> {
         if self.stack.is_empty() {
@@ -180,7 +186,8 @@ impl Spend {
     /// `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM` at
     /// `0xb3`-`0xb7` for a UTXO created after Chronicle (`interpreter.cpp:609-764`).
     /// The splice operands are read by [`read_splice_operand`](Self::read_splice_operand)
-    /// (the reference's `int64` path under a word). The two shifts act on
+    /// (the node's checked `int64` path in every mode since bsv-rs#1079, the
+    /// default mode's words the reference head's). The two shifts act on
     /// script NUMBERS (not on bytes, unlike `OP_LSHIFT`). Under a word the
     /// reference's two bounds come first (Calhooon/bsv-rs#21): a left shift's
     /// result size against the era's maximum number length before the shift
@@ -385,13 +392,17 @@ impl Spend {
         data_len: usize,
     ) -> Result<usize, ScriptEvaluationError> {
         let pos = position.to_i64().unwrap_or(-1);
-        if pos < 0
-            || (self.flags.is_some() && pos > i64::from(i32::MAX))
-            || pos as u64 > data_len as u64
-        {
-            return Err(self.error(
-                "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item.",
-            ));
+        if pos < 0 || pos > i64::from(i32::MAX) || pos as u64 > data_len as u64 {
+            // The default mode's sentence is the reference head's, which names
+            // the bound (`ts-stack@57c5f130` `Spend.ts:1921-1931`, bsv-rs#1079;
+            // no element there passes 1 GiB, so the bound moves no verdict);
+            // under a word the sentence stays the one the node oracle's column
+            // records.
+            return Err(self.error(if self.flags.is_none() {
+                "OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+            } else {
+                "OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+            }));
         }
         Ok(pos as usize)
     }
@@ -405,33 +416,36 @@ impl Spend {
     /// is SCRIPT_ERR_SCRIPTNUM_OVERFLOW (`script_num.cpp:80-91`,
     /// `interpreter.cpp:1807-1809`). `getint` then saturates to the `int` range
     /// (`script_num.cpp:396-422`).
-    /// The default mode reads them as the reference's `#readSpliceOperand`
-    /// does (`ts-stack@edf6e03` `Spend.ts:540-561`, bsv-rs#382): the
-    /// minimal-encoding check, then an operand of at most 8 bytes read as a
-    /// script number and a longer one as its first 8 bytes in two's
-    /// complement (`BigInt.asIntN(64, ..)`, the rest unread), the value
+    /// The default mode reads them as the reference head's
+    /// `#readSpliceOperand` does (`ts-stack@57c5f130` `Spend.ts:552-570`,
+    /// bsv-rs#1079; the pin's reader of bsv-rs#382 read a longer operand by
+    /// its first 8 bytes): the minimal-encoding check, then an operand longer
+    /// than nine bytes refused before it is decoded and a sign-magnitude value
+    /// outside `int64` refused, both in `script number overflow`, the value
     /// clamped to the `int` range.
     pub(super) fn read_splice_operand(&self, bytes: &[u8]) -> Result<i64, ScriptEvaluationError> {
         if self.flags.is_none() {
-            let value = match bytes.first_chunk::<8>() {
-                Some(first) if bytes.len() > 8 => {
-                    if self.require_minimal && !ScriptNum::is_minimally_encoded(bytes) {
-                        // the read's own refusal in its words: `from_bytes` refuses
-                        // a non-minimal operand before it decodes anything, and a
-                        // minimal one never reaches it (judged from the last two bytes)
-                        ScriptNum::from_bytes(bytes, true).map_err(|e| self.non_minimal(e))?;
-                    }
-                    i64::from_le_bytes(*first)
+            const OVERFLOW: &str = "script number overflow";
+            if bytes.len() > SPLICE_OPERAND_MAX_BYTES {
+                if self.require_minimal && !ScriptNum::is_minimally_encoded(bytes) {
+                    // the read's own refusal in its words: `from_bytes` refuses
+                    // a non-minimal operand before it decodes anything, and a
+                    // minimal one never reaches it (judged from the last two bytes)
+                    ScriptNum::from_bytes(bytes, true).map_err(|e| self.non_minimal(e))?;
                 }
-                // eight bytes or fewer: a magnitude below 2^63
-                _ => self.read_number(bytes)?.to_i64().unwrap_or(0),
-            };
+                return Err(self.error(OVERFLOW));
+            }
+            // nine bytes or fewer: a magnitude below 2^72, judged against int64
+            let value = self
+                .read_number(bytes)?
+                .to_i64()
+                .ok_or_else(|| self.error(OVERFLOW))?;
             return Ok(value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
         }
         // Preserve the era-width/minimality ordering and their messages.
         let as_number = self.read_number(bytes)?;
         let decode_error = || self.error("Script number overflow: operand does not fit int64.");
-        if bytes.len() > 9 || (bytes.len() == 9 && bytes[8] & 0x7f != 0) {
+        if bytes.len() > SPLICE_OPERAND_MAX_BYTES || (bytes.len() == 9 && bytes[8] & 0x7f != 0) {
             return Err(decode_error());
         }
         // The sign-magnitude value must fit i64, including i64::MIN, whose

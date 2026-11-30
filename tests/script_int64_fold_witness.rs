@@ -203,15 +203,25 @@ fn op_left_and_op_right_use_the_checked_length() {
     }
 }
 
+/// The default mode refuses a ten-byte operand before it is read, in the
+/// reference head's words (`ts-stack@57c5f130` `Spend.ts:552-570`,
+/// bsv-rs#1079), so both records are refused; from bsv-rs#382 until then it
+/// read the first 8 bytes (the second `ok true`). Both cells are recorded at
+/// the pin and the head in `vectors/script_splice_bounds_1079.json`
+/// (`witness_fold_*`).
 #[test]
-fn the_default_mode_keeps_the_script_number_reading() {
+fn the_default_mode_refuses_a_ten_byte_operand_in_the_references_words_1079() {
     let operand = [0, 0, 0, 0, 0, 0, 0, 0, 4, 1];
-    assert!(run(&substr_lock(Some(&operand), "04050607"), Mode::Default).is_err());
+    let overflow = Err("script number overflow".to_string());
+    assert_eq!(
+        run(&substr_lock(Some(&operand), "04050607"), Mode::Default),
+        overflow
+    );
     assert_eq!(
         run(
             &substr_lock(Some(&[4, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "04050607"),
             Mode::Default
         ),
-        Ok(true)
+        overflow
     );
 }
