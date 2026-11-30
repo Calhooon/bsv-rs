@@ -182,3 +182,9 @@ name = "fuzz_registry_record"
 path = "fuzz_targets/fuzz_registry_record.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_cursor_resume"
+path = "fuzz_targets/fuzz_cursor_resume.rs"
+test = false
+doc = false
