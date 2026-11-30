@@ -28,6 +28,9 @@ use bsv_rs::transaction::{
     TransactionOutput, ATOMIC_BEEF, BEEF_V1,
 };
 
+#[path = "support/cursor_downgrade.rs"]
+mod cursor_downgrade;
+
 /// A transaction of the graph: its name, its raw bytes, its txid (display
 /// hex), and its BUMP's index when it is proven.
 #[derive(Clone)]
@@ -335,8 +338,8 @@ fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
 #[test]
 fn a_cursor_carries_the_edges_the_walk_needs() {
     // The stream walks the subject's graph at the end over the edges it kept
-    // (BSC3): a cursor between the proven `P` and its raw ancestor `A` holds
-    // `P`'s edge to `A`, and the resumed reading accepts, at every `k`.
+    // (BSC6 carries them): a cursor between the proven `P` and its raw ancestor
+    // `A` holds `P`'s edge to `A`, and the resumed reading accepts, at every `k`.
     let graph = Graph::build();
     let roots = graph.roots();
     let order: Vec<&Node> = ["Z", "V", "P", "W", "A", "C", "S"]
@@ -363,7 +366,7 @@ fn a_cursor_carries_the_edges_the_walk_needs() {
                 assert!(matches!(reader.step().unwrap(), Progress::Stepped));
             }
             let stored = reader.cursor().to_binary();
-            assert_eq!(&stored[..4], b"BSC3");
+            assert_eq!(&stored[..4], b"BSC6");
             let cursor = Cursor::from_binary(&stored).unwrap();
             assert_eq!(cursor.to_binary(), stored);
             let rest = &bytes[cursor.offset() as usize..];
@@ -853,16 +856,20 @@ fn a_bsc2_cursor_reads_as_bsc3_with_no_edges() {
         // then the `wanted` byte, 0 (no pending transaction follows).
         let read: Vec<&Node> = (bumps..k).map(|i| order[(i - bumps) as usize]).collect();
         let edges: usize = read.iter().map(|n| inputs_of(n)).sum();
-        let tail = 8 + 1 + read.len() * (32 + 1) + 32 * edges + 1;
+        // The input count (8), the edges (one entry per raw transaction read:
+        // txid, count, the txids), the wanted byte and BSC6's two trailing
+        // presence bytes (the held set and the metered work, both 0 here).
+        let tail = 8 + 1 + read.len() * (32 + 1) + 32 * edges + 1 + 2;
         assert_eq!(
             stored[stored.len() - tail..][..8],
             (edges as u64).to_le_bytes(),
             "k = {k}"
         );
         assert_eq!(stored[stored.len() - tail + 8], read.len() as u8, "k = {k}");
-        let mut bsc2 = b"BSC2".to_vec();
-        bsc2.extend_from_slice(&stored[4..stored.len() - tail]);
-        bsc2.push(0);
+        // The BSC2 an earlier version wrote for the same state: the BSC6 only
+        // additions (the last raw entry's length and proof word, the subject
+        // entry, the two trailing presence bytes) stripped and the edges cut.
+        let bsc2 = cursor_downgrade::to_bsc2(&stored, tail);
         let cursor = Cursor::from_binary(&bsc2).unwrap();
         let rest = &bytes[cursor.offset() as usize..];
         if read.is_empty() {
@@ -896,7 +903,9 @@ fn a_cursor_whose_edges_are_not_strictly_ascending_is_refused() {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    let at = stored.len() - 1 - 3 * (32 + 1 + 32) - 1;
+    // From the end: the wanted byte and BSC6's two trailing presence bytes (3),
+    // the three edges (txid, count, one prev each), the edges count byte.
+    let at = stored.len() - 3 - 3 * (32 + 1 + 32) - 1;
     assert_eq!(stored[at], 3);
     assert_eq!(stored[at - 8..at], 3u64.to_le_bytes());
     let first = stored[at + 1..at + 1 + 65].to_vec();

@@ -17,12 +17,13 @@
 //! built by this crate's writer (`Beef::to_writer`, `Transaction::to_binary`)
 //! from the rows' shapes.
 //!
-//! The mutants' lines the doc comments name are the base's (`6fe627df`). The
-//! second fold's two rustdoc lines (`Cursor::to_binary`'s and
-//! `Cursor::from_binary`'s) put every site from line 2587 on two lines
-//! later: the BSC2 guard at `2771:22` (`2769:22` is then the BSC4 guard's),
-//! the flags check at 2830, the raw bit at 2863, the edge check at 2888, the
-//! pause at 2935 and 2943, the verifier at 3177 and 3216.
+//! The mutants' lines the doc comments name were the base's and have shifted:
+//! this version writes one cursor magic (BSC6) and records the last raw
+//! transaction's length and proof word and the atomic subject's entry, so the
+//! BSC4 and BSC5 write guards are gone and every serializer site moved. The
+//! mutations the doc comments describe (a flags check's operator, a raw bit's
+//! `&`, an edge guard) still stand; the authoritative line mapping is the
+//! regenerated `.cargo/mutants.toml`, not these notes.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -43,6 +44,8 @@ use serde_json::Value;
 
 #[path = "support/beef_chain.rs"]
 mod beef_chain;
+#[path = "support/cursor_downgrade.rs"]
+mod cursor_downgrade;
 
 fn vector() -> Value {
     serde_json::from_str(include_str!("vectors/beef_reference_603.json")).unwrap()
@@ -437,11 +440,12 @@ fn resumed_after(bytes: &[u8], k: usize, budget: Option<u64>) -> (Vec<u8>, Optio
 /// Every cursor between two elements of each row, written and read back,
 /// resumes to the row's one-pass verdict, the reference's `verifyValid`
 /// (`BEEF.lean:121-128`: the reading is the frame's, wherever it is cut).
-/// With a work budget a cursor after an unproven transaction is BSC5 (its
-/// charged work), and beef-026's child, written before its parent, is held
-/// (BSC4). Kills `to_binary`'s `!` deleted (2728), `from_binary`'s BSC5 and
-/// BSC4 guards replaced by `false` (2766, 2767) and the BSC5 held byte's `0`
-/// arm deleted (2910).
+/// Every cursor between two elements, with or without a work budget and whether
+/// or not a child is held, resumes to the one-pass verdict. This version writes
+/// one magic, BSC6: the charged work and the held set ride explicit presence
+/// bytes, not the magic, so one magic stands for what BSC3, BSC4 and BSC5 stood
+/// for. The BSC4 and BSC5 read paths an earlier version wrote are kept as read
+/// pins in tests/beef_stream_cursor_tip.rs.
 #[test]
 fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
     let mut magics = std::collections::BTreeSet::new();
@@ -459,7 +463,7 @@ fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
         }
     }
     let magics: Vec<&str> = magics.iter().map(String::as_str).collect();
-    assert_eq!(magics, ["BSC3", "BSC4", "BSC5"]);
+    assert_eq!(magics, ["BSC6"], "this version writes one magic");
 }
 
 /// The proven funding transaction of the crate's chain witness with `n`
@@ -490,9 +494,9 @@ fn written(bump: MerklePath, raws: &[Vec<u8>]) -> Vec<u8> {
 /// beef-026's shape (a child written before its parent) after an unproven
 /// spend: the funding, `a` spending it, then `c` spending `b`, then `b`
 /// spending `a`. After `a` the reading's work is charged and after `c` the
-/// child is held: the cursor is BSC5 with a held transaction, and resumes to
-/// the one-pass verdict, valid as the reference reads beef-026. Kills the
-/// BSC5 held byte's `1` arm deleted (2911).
+/// child is held: the cursor is BSC6 carrying charged work and a held
+/// transaction, and resumes to the one-pass verdict, valid as the reference
+/// reads beef-026.
 #[test]
 fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_026_shape() {
     assert_eq!(reading("beef-026")["verify_valid"], true);
@@ -513,7 +517,7 @@ fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_02
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    assert_eq!(&stored[..4], b"BSC5");
+    assert_eq!(&stored[..4], b"BSC6");
     let restored = Cursor::from_binary(&stored).expect("the cursor reads back");
     let rest = &bytes[restored.offset() as usize..];
     let verdict = StreamVerifier::resume(restored, rest, &roots)
@@ -523,7 +527,8 @@ fn a_charged_cursor_holding_a_child_resumes_to_the_one_pass_verdict_wire_beef_02
     assert_eq!(verdict, one_pass);
 }
 
-/// The cursor of beef-023 after the BUMP and the parent (BSC3).
+/// The cursor of beef-023 after the BUMP and the parent (BSC6, this version's
+/// only magic).
 fn cursor_after_the_parent() -> (Vec<u8>, Vec<u8>) {
     let bytes = row("beef-023");
     let tracker = headers();
@@ -532,7 +537,7 @@ fn cursor_after_the_parent() -> (Vec<u8>, Vec<u8>) {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    assert_eq!(&stored[..4], b"BSC3");
+    assert_eq!(&stored[..4], b"BSC6");
     (bytes, stored)
 }
 
@@ -580,17 +585,19 @@ fn parent_flags_at(stored: &[u8]) -> usize {
 #[test]
 fn a_bsc2_cursor_carrying_the_spent_bit_reads_and_resumes_wire_beef_023() {
     let (bytes, stored) = cursor_after_the_parent();
-    let at = parent_flags_at(&stored);
-    // BSC2: the input count (1, the parent's one input) and the edges (none:
-    // a coinbase names no parent) and the wanted byte cut from the tail.
-    let tail = 8 + 1 + 1;
+    // BSC2: the input count (1, the parent's one input), the edges (none: a
+    // coinbase names no parent), the wanted byte and BSC6's two trailing
+    // presence bytes cut from the tail, and BSC6's middle additions (the last
+    // raw entry's length and proof word, the subject entry) stripped.
+    let tail = 8 + 1 + 1 + 2;
     assert_eq!(
         stored[stored.len() - tail..],
-        [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     );
-    let mut bsc2 = b"BSC2".to_vec();
-    bsc2.extend_from_slice(&stored[4..stored.len() - tail]);
-    bsc2.push(0);
+    let mut bsc2 = cursor_downgrade::to_bsc2(&stored, tail);
+    // The parent's flags byte in the downgraded body (its position moves with
+    // the stripped middle), set to 3: the raw bit and 0.8.0's spent bit.
+    let at = parent_flags_at(&bsc2);
     bsc2[at] = 3;
     let restored = Cursor::from_binary(&bsc2).expect("BSC2 carries the spent bit");
     let tracker = headers();
@@ -702,7 +709,7 @@ fn a_cursor_edge_of_a_transaction_not_held_raw_is_refused_wire_atomic_beef_023()
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    assert_eq!(&stored[..4], b"BSC3");
+    assert_eq!(&stored[..4], b"BSC6");
     let mut entry = wire(BLOCK_9_COINBASE).to_vec();
     entry.extend_from_slice(&(txid_only.len() as u64 - 32).to_le_bytes());
     entry.push(0);
@@ -715,31 +722,36 @@ fn a_cursor_edge_of_a_transaction_not_held_raw_is_refused_wire_atomic_beef_023()
     assert_eq!(verdict, whole_verdict);
 }
 
-/// A cursor's leading word is one of the four layouts; BSC1 is refused,
-/// never read as another: the documenting line is `Cursor::to_binary`'s
-/// rustdoc ("BSC1 is refused: restart its reading"), with the 0.5.0 entry of
-/// `CHANGELOG.md` ("Cursors now use `BSC2`; `BSC1` lacks maturity evidence
-/// and is rejected"). The refusal is the word's: beef-023's cursor after the
-/// parent, its input count and edges cut (a BSC2 body), reads under `BSC2`
-/// (the same rustdoc: "reads a BSC2 cursor as BSC3 with no edge") and is
-/// refused under `BSC1`, `BSC6` and `bsc3`; so is the BSC3 body under those
-/// words. Crate-contract pin, no sibling rule, stated; the behaviour alone,
-/// no message (no public line states one). Kills the BSC2 guard replaced by
-/// `true` (2769: every word is then read as BSC2, and the BSC2 body reads).
+/// A cursor's leading word is one of the layouts the readers know (BSC2 to
+/// BSC6); BSC1 is refused, never read as another: the documenting line is
+/// `Cursor::to_binary`'s rustdoc ("BSC1 is refused: restart its reading"), with
+/// the 0.5.0 entry of `CHANGELOG.md` ("Cursors now use `BSC2`; `BSC1` lacks
+/// maturity evidence and is rejected"). The refusal is the word's: beef-023's
+/// cursor after the parent, written BSC6 by this version, and the BSC2 and BSC3
+/// bodies an earlier version wrote (the BSC6 middle additions stripped), each
+/// read under its own word and refused under a word that is no layout (`BSC1`,
+/// the lowercase `bsc3`, an unknown `BSC7`). Crate-contract pin, no sibling
+/// rule, stated; the behaviour alone, no message (no public line states one).
 #[test]
 fn a_cursor_in_no_layout_is_refused_by_its_word_wire_beef_023() {
     let (_, stored) = cursor_after_the_parent();
-    // The input count, the edges and the wanted byte cut; the wanted byte
-    // put back.
-    let mut bsc2 = stored[..stored.len() - (8 + 1 + 1)].to_vec();
-    bsc2.push(0);
-    bsc2[..4].copy_from_slice(b"BSC2");
+    assert_eq!(&stored[..4], b"BSC6");
+    // The BSC2 and BSC3 bodies an earlier version wrote: BSC6 with its middle
+    // additions stripped (BSC2 drops the edges too). Both read.
+    let bsc2 = cursor_downgrade::to_bsc2(&stored, 8 + 1 + 1 + 2);
+    let bsc3 = cursor_downgrade::to_bsc3(&stored);
     assert!(Cursor::from_binary(&bsc2).is_ok(), "a BSC2 body reads");
-    for word in [b"BSC1", b"BSC6", b"bsc3"] {
-        for body in [&stored, &bsc2] {
+    assert!(Cursor::from_binary(&bsc3).is_ok(), "a BSC3 body reads");
+    // A leading word that is no layout is refused, for every body.
+    for word in [b"BSC1", b"bsc3", b"BSC7"] {
+        for body in [&stored, &bsc2, &bsc3] {
             let mut other = body.clone();
             other[..4].copy_from_slice(word);
-            assert!(Cursor::from_binary(&other).is_err());
+            assert!(
+                Cursor::from_binary(&other).is_err(),
+                "{} read as a cursor",
+                String::from_utf8_lossy(word)
+            );
         }
     }
 }

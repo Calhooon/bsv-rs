@@ -132,6 +132,9 @@ pub fn display_hex(hash: &Hash32) -> String {
 mod ambiguous_length;
 mod budget;
 use ambiguous_length::element_through_rule;
+mod cursor_tip;
+pub use cursor_tip::{CursorTip, TipProof};
+use cursor_tip::{RawEntry, RawProof};
 mod deferred;
 mod evaluation;
 #[cfg(test)]
@@ -1733,8 +1736,18 @@ pub struct BeefIndex {
     /// A txid carried again by a later BUMP.
     proven_again: HashSet<(Hash32, u64)>,
     txs: HashMap<Hash32, TxEntry>,
-    /// The last raw transaction and its offset.
-    last_raw: Option<(Hash32, u64)>,
+    /// The last raw transaction: its txid, offset, serialized length and the
+    /// verifier's fold-time proof decision (the one reading of the
+    /// ambiguous-length rule), read back through [`Cursor::tip`].
+    /// [`RawProof::NotRecorded`] for a cursor an earlier version wrote.
+    last_raw: Option<RawEntry>,
+    /// The atomic subject folded as a raw transaction (its latest copy, as
+    /// `last_raw`), read through [`Cursor::subject`]; `None` until it is read.
+    subject_entry: Option<RawEntry>,
+    /// The atomic subject's txid (the caller's or the prefix's), set by
+    /// [`BeefIndex::hold_to_subject`] so a fold can tell when it IS the subject.
+    /// Not serialized: a resume reconstructs it from the cursor.
+    subject: Option<Hash32>,
     /// A subject is known, so the atomic rule will be judged and each raw
     /// transaction's `prevs` are kept ([`BeefIndex::hold_to_subject`]).
     atomic: bool,
@@ -1790,6 +1803,8 @@ impl BeefIndex {
             proven_again: HashSet::new(),
             txs: HashMap::new(),
             last_raw: None,
+            subject_entry: None,
+            subject: None,
             atomic: false,
             inputs: 0,
             steps: 0,
@@ -1827,7 +1842,9 @@ impl BeefIndex {
     /// call it when a subject is known (the caller's, or the prefix's once
     /// the header is read), before the first element; a transaction folded
     /// without it carries no edges, so [`finish`](Self::finish) under a
-    /// subject reaches less and refuses more, never accepts wrongly.
+    /// subject reaches less and refuses more, never accepts wrongly. The
+    /// readers set the `subject` field beside it so a fold can tell when it IS
+    /// the subject ([`Cursor::subject`]).
     pub fn hold_to_subject(&mut self) {
         self.atomic = true;
     }
@@ -2239,16 +2256,28 @@ impl BeefIndex {
                 );
             }
         }
-        self.note_raw(txid, offset);
+        self.note_raw(
+            txid,
+            offset,
+            body.wire_len(),
+            RawProof::Recorded(bump_index),
+        );
         self.steps += 1;
         self.work += body.wire_len() + 5 + 2 * n_inputs as u64;
         Ok(Folded::In { txid: *txid, new })
     }
 
-    /// The last raw transaction on the wire, a held one included.
-    fn note_raw(&mut self, txid: &Hash32, offset: u64) {
-        if self.last_raw.is_none_or(|(_, at)| at <= offset) {
-            self.last_raw = Some((*txid, offset));
+    /// The last raw transaction on the wire, a held one included, with its
+    /// length and the verifier's fold-time proof decision (never derived
+    /// again); the subject's entry its latest copy, as the in-memory index.
+    fn note_raw(&mut self, txid: &Hash32, offset: u64, length: u64, proof: RawProof) {
+        let entry = RawEntry::new(*txid, offset, length, proof);
+        let later = |held: Option<RawEntry>| held.is_none_or(|e| e.offset <= offset);
+        if later(self.last_raw) {
+            self.last_raw = Some(entry);
+        }
+        if self.subject == Some(*txid) && later(self.subject_entry) {
+            self.subject_entry = Some(entry);
         }
     }
 
@@ -2560,6 +2589,14 @@ const CURSOR_MAGIC_BSC5: &[u8; 4] = b"BSC5";
 /// 0.5.0 to 0.8.0's layout: BSC3 without the input count and the edges,
 /// and a transaction's flags byte carrying a spent bit (ignored).
 const CURSOR_MAGIC_BSC2: &[u8; 4] = b"BSC2";
+/// The only magic this version writes: BSC3's body with the last raw
+/// transaction's length and fold-time proof word after its offset
+/// ([`Cursor::tip`]), the subject's entry after it ([`Cursor::subject`]), and
+/// the held set (bsv-rs#240) and metered work behind two presence bytes. BSC2
+/// to BSC5 are still read; they carried no length, proof word or subject
+/// entry, so their last raw transaction answers [`RawProof::NotRecorded`] and
+/// they name no subject. An earlier version refuses BSC6 at its leading word.
+const CURSOR_MAGIC_BSC6: &[u8; 4] = b"BSC6";
 
 impl Cursor {
     /// The elements read.
@@ -2586,21 +2623,29 @@ impl Cursor {
         self.pending.map(|p| p.input)
     }
 
-    /// The cursor's bytes. Equal states give equal bytes; a cursor between
-    /// two elements encodes the verified coinbase heights as well, and (BSC3,
-    /// 0.8.1) the inputs counted and the edges the atomic walk follows: each
-    /// raw transaction's prevs, by txid strictly ascending. A cursor taken
-    /// while a transaction is held for a parent (bsv-rs#240) is BSC4: BSC3,
-    /// then after the outputs named the held transactions by offset, each
-    /// its index entry (`deferred.rs`, `write_held`), never its raw bytes; a
-    /// cursor that holds nothing keeps BSC3's bytes.
-    /// Metered cursors use BSC5: BSC3 followed by a held-set presence byte,
-    /// any held entries, then the transaction hash and its `u64` charged total.
-    /// Work limits remain local configuration and are never serialized.
-    /// [`from_binary`](Self::from_binary) reads a BSC2 cursor as BSC3 with no
-    /// edge for a transaction read before it: the walk reaches less, so it
-    /// only refuses more, never accepts wrongly. BSC1 is refused: restart
-    /// its reading. A transaction's flags byte this writes is 0 or 2;
+    /// The cursor's bytes. These are this crate's own versioned format and are
+    /// OPAQUE: read the cursor through its typed words ([`Cursor::tip`],
+    /// [`offset`](Self::offset), [`input_reached`](Self::input_reached)), never
+    /// by their layout; the layout is a version's own and a later version may
+    /// change it. Equal states give equal bytes.
+    ///
+    /// This version writes one magic, BSC6: the verified coinbase heights, the
+    /// inputs counted and the edges the atomic walk follows (each raw
+    /// transaction's prevs, by txid strictly ascending), the last raw
+    /// transaction's serialized length and fold-time proof word after its
+    /// offset, the atomic subject's entry (the same fields, once it has been
+    /// folded, read through [`Cursor::subject`]), then two explicit presence
+    /// bytes, one for the transactions held for a parent (bsv-rs#240, by
+    /// offset, each its index entry: `deferred.rs`, `write_held`, never its raw
+    /// bytes) and one for the current transaction's charged work (its hash and
+    /// `u64` total). Work limits remain local configuration and are never
+    /// serialized.
+    /// [`from_binary`](Self::from_binary) reads a cursor an earlier version
+    /// wrote (BSC2, BSC3, BSC4, BSC5); a BSC2 cursor reads as BSC3 with no edge
+    /// for a transaction read before it (the walk reaches less, so it only
+    /// refuses more, never accepts wrongly), and BSC1 is refused (restart its
+    /// reading). An earlier version refuses BSC6 at its leading word. A
+    /// transaction's flags byte this writes is 0 or 2;
     /// [`from_binary`](Self::from_binary) refuses any other.
     /// A paused cursor appends the transaction and the input reached.
     pub fn to_binary(&self) -> Vec<u8> {
@@ -2618,13 +2663,7 @@ impl Cursor {
         let mut w = Writer::new();
         let held = &self.index.deferred.held;
         let metered = self.index.script_work.txid.is_some();
-        w.write_bytes(if metered {
-            CURSOR_MAGIC_BSC5
-        } else if held.is_empty() {
-            CURSOR_MAGIC
-        } else {
-            CURSOR_MAGIC_BSC4
-        });
+        w.write_bytes(CURSOR_MAGIC_BSC6);
         w.write_u8(self.index.check_spends as u8);
         put_hash(&mut w, &self.subject);
         w.write_u64_le(self.frame.pos);
@@ -2642,16 +2681,11 @@ impl Cursor {
         let index = &self.index;
         w.write_u64_le(index.steps);
         w.write_u64_le(index.work);
-        match &index.last_raw {
-            Some((txid, at)) => {
-                w.write_u8(1);
-                w.write_bytes(txid);
-                w.write_u64_le(*at);
-            }
-            None => {
-                w.write_u8(0);
-            }
-        }
+        // BSC6: the last raw transaction (txid, offset, length, proof word) and
+        // the atomic subject's entry (the same, once folded), each behind a
+        // presence byte.
+        cursor_tip::write_entry(&mut w, &index.last_raw);
+        cursor_tip::write_entry(&mut w, &index.subject_entry);
         w.write_var_int(index.bumps.len() as u64);
         for (height, root) in &index.bumps {
             w.write_u64_le(*height);
@@ -2740,14 +2774,15 @@ impl Cursor {
                 }
             }
         }
-        // BSC5 can carry work without any held transactions.
-        if metered {
-            w.write_u8(u8::from(!held.is_empty()));
-        }
-        // The transactions held (BSC4): by offset, each its index entry.
+        // BSC6 carries the held set and the metered work by explicit presence
+        // bytes (the magic no longer tells them apart): the held transactions
+        // (bsv-rs#240) by offset, each its index entry, then the current
+        // transaction's hash and `u64` charged total.
+        w.write_u8(u8::from(!held.is_empty()));
         if !held.is_empty() {
             write_held(&mut w, &self.index.deferred);
         }
+        w.write_u8(u8::from(metered));
         if let Some(txid) = self.index.script_work.txid {
             w.write_bytes(&txid);
             w.write_u64_le(self.index.script_work.total);
@@ -2761,8 +2796,13 @@ impl Cursor {
         w.into_bytes()
     }
 
-    /// A cursor from its bytes. A BSC3 (and BSC4, BSC5) transaction's flags
-    /// byte is 0 or 2, the raw bit; any other value is refused.
+    /// A cursor from its bytes. These bytes are this crate's own versioned
+    /// format and are OPAQUE: a caller reads the cursor through its typed words
+    /// ([`Cursor::tip`] and the rest), never by their layout. A BSC6 (and the
+    /// earlier BSC3, BSC4, BSC5) transaction's flags byte is 0 or 2, the raw
+    /// bit; any other value is refused. A cursor an earlier version wrote reads
+    /// here and resumes; its last raw transaction answers
+    /// [`TipProof::NotRecorded`] where a proof carries it.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
         fn bad(what: &str) -> crate::Error {
             crate::Error::BeefError(format!("not a cursor: {what}"))
@@ -2780,11 +2820,12 @@ impl Cursor {
             }
         }
         let mut r = Reader::new(bin);
-        let (bsc3, bsc4, metered) = match r.read_bytes(4)? {
-            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true),
-            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false),
-            magic if magic == CURSOR_MAGIC => (true, false, false),
-            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false),
+        let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
+            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
+            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
+            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false),
+            magic if magic == CURSOR_MAGIC => (true, false, false, false),
+            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false),
             _ => return Err(bad("the leading word")),
         };
         let check_spends = match r.read_u8()? {
@@ -2818,13 +2859,14 @@ impl Cursor {
         let mut index = BeefIndex::with_spend_checks(check_spends);
         index.steps = r.read_u64_le()?;
         index.work = r.read_u64_le()?;
-        index.last_raw = match r.read_u8()? {
-            0 => None,
-            1 => {
-                let txid = hash(&mut r)?;
-                Some((txid, r.read_u64_le()?))
-            }
-            _ => return Err(bad("a presence byte")),
+        // BSC6 records the last raw transaction's length and proof word after
+        // its offset, then the atomic subject's entry; an earlier magic
+        // recorded neither.
+        index.last_raw = cursor_tip::read_entry(&mut r, bsc6, bsc6)?;
+        index.subject_entry = if bsc6 {
+            cursor_tip::read_entry(&mut r, true, true)?
+        } else {
+            None
         };
         for _ in 0..r.read_var_int()? {
             let height = r.read_u64_le()?;
@@ -2909,8 +2951,12 @@ impl Cursor {
             }
         }
         // The readers hold the index to a subject once one is known: the
-        // caller's, or the prefix's once the header is read.
+        // caller's, or the prefix's once the header is read. The subject's txid
+        // is seeded so a resume that folds more records its entry; the two raw
+        // entries are held to what the rest of the cursor says.
+        index.subject = subject.or(frame_subject);
         index.atomic = subject.is_some() || frame_subject.is_some();
+        index.check_raw_entries(frame.pos).map_err(bad)?;
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
@@ -2923,7 +2969,9 @@ impl Cursor {
             }
             _ => return Err(bad("a presence byte")),
         };
-        let has_held = if metered {
+        // BSC6 and BSC5 carry a held-set presence byte; BSC4 is held by its
+        // magic; BSC2/BSC3 hold nothing.
+        let has_held = if bsc6 || metered {
             match r.read_u8()? {
                 0 => false,
                 1 => true,
@@ -2939,7 +2987,18 @@ impl Cursor {
             })
             .map_err(bad)?;
         }
-        if metered {
+        // BSC6 carries a metered-work presence byte after the held set; an
+        // earlier magic's metered flag is its magic (BSC5).
+        let has_metered = if bsc6 {
+            match r.read_u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(bad("a metered work presence byte")),
+            }
+        } else {
+            metered
+        };
+        if has_metered {
             index.script_work = WorkSpent {
                 txid: Some(hash(&mut r)?),
                 total: r.read_u64_le()?,
@@ -2997,6 +3056,7 @@ impl Judge {
     fn new(subject: Option<Hash32>, mut index: BeefIndex) -> Self {
         if subject.is_some() {
             index.hold_to_subject();
+            index.subject = subject;
         }
         Self {
             index,
@@ -3009,7 +3069,7 @@ impl Judge {
     fn resumed(cursor: Cursor) -> (Frame, Self) {
         let mut judge = Self::new(cursor.subject, cursor.index);
         if cursor.frame.subject.is_some() {
-            judge.index.hold_to_subject();
+            judge.index.hold_to_subject(); // `from_binary` seeded `index.subject`
         }
         judge.resume_at = cursor.pending;
         (cursor.frame, judge)
@@ -3049,6 +3109,8 @@ impl Judge {
         // before anything is folded.
         if decoder.subject().is_some() {
             self.index.hold_to_subject();
+            // The caller's subject takes precedence; else the prefix's.
+            self.index.subject = self.subject.or(decoder.subject());
         }
         match (self.subject, decoder.subject()) {
             (Some(named), Some(prefixed)) if named != prefixed => {
@@ -3070,7 +3132,7 @@ impl Judge {
         let subject_at = if decoder.subject().is_some() {
             4
         } else {
-            self.index.last_raw.map_or(decoder.offset(), |(_, at)| at)
+            self.index.last_raw.map_or(decoder.offset(), |e| e.offset)
         };
         match self.index.finish(subject.as_ref(), subject_at) {
             Ok(()) => Verdict::Valid {

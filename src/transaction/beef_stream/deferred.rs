@@ -31,7 +31,7 @@ use crate::transaction::chain_tracker::ChainTracker;
 
 use super::{
     AsyncStreamVerifier, AsyncVerifyError, BeefIndex, ChainTip, Evaluation, Folded, Hash32,
-    InputRef, Judge, Pending, Stop, TxBody, Verdict, MAX_MONEY,
+    InputRef, Judge, Pending, RawProof, Stop, TxBody, Verdict, MAX_MONEY,
 };
 /// An input of a held transaction: where it lies and the outpoint it spends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,7 +336,15 @@ impl BeefIndex {
         if missing.is_empty() {
             return false;
         }
-        self.note_raw(txid, offset);
+        // A held transaction is unproven (it has no bump index and waits on a
+        // parent), so the verifier's fold decision for it is "no proof
+        // vouches".
+        self.note_raw(
+            txid,
+            offset,
+            body.raw.len() as u64,
+            RawProof::Recorded(None),
+        );
         let held = HeldTx::of(offset, *txid, body, self.check_spends);
         self.deferred.hold(held, missing);
         true

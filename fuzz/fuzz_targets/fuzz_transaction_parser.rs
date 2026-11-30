@@ -184,9 +184,14 @@ fuzz_target!(|data: &[u8]| {
             .expect("a path the reader accepted holds only states a BUMP writes (#817)");
     }
 
-    // Metered cursors carry the transaction work total across a resume (#519).
+    // Metered cursors carry the transaction work total across a resume (#519);
+    // the tip and the subject a cursor the reader accepted names survive its
+    // own writer.
     if let Ok(cursor) = bsv_rs::transaction::Cursor::from_binary(data) {
-        let _ = bsv_rs::transaction::Cursor::from_binary(&cursor.to_binary());
+        let again = bsv_rs::transaction::Cursor::from_binary(&cursor.to_binary())
+            .expect("a cursor the reader accepted writes bytes it reads back");
+        assert_eq!(again.tip(), cursor.tip());
+        assert_eq!(again.subject(), cursor.subject());
     }
 });
 

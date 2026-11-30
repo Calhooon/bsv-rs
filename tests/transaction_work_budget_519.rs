@@ -334,7 +334,10 @@ async fn charged_work_survives_pauses_and_both_cursor_resume_paths_519() {
         let saved = reader.cursor();
         assert_eq!(saved.input_reached(), Some(1));
         let encoded = saved.to_binary();
-        assert_eq!(&encoded[..4], b"BSC5");
+        // This version writes one magic, BSC6, for every cursor (a metered one
+        // included); the BSC5 a published version wrote is kept as a read pin
+        // in tests/beef_stream_cursor_tip.rs.
+        assert_eq!(&encoded[..4], b"BSC6");
         for cursor in [saved, Cursor::from_binary(&encoded).unwrap()] {
             let rest = &bytes[cursor.offset() as usize..];
             let resumed = StreamVerifier::resume(cursor.clone(), rest, &f.tracker)
@@ -364,7 +367,10 @@ fn applying_a_budget_to_an_old_unmetered_cursor_replays_its_prefix_519() {
         reader.step_until(&mut || true).unwrap();
     }
     let encoded = reader.cursor().to_binary();
-    assert_eq!(&encoded[..4], b"BSC3");
+    // This version writes one magic, BSC6, for every cursor; the BSC3 a
+    // published version wrote is kept as a read pin in
+    // tests/beef_stream_cursor_tip.rs.
+    assert_eq!(&encoded[..4], b"BSC6");
     let cursor = Cursor::from_binary(&encoded).unwrap();
     let resumed = StreamVerifier::resume(
         cursor.clone(),
