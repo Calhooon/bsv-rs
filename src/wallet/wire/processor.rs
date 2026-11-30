@@ -32,10 +32,10 @@ use super::requests::{
     read_reveal_specific_key_linkage_args, read_verify_hmac_args, read_verify_signature_args,
 };
 use super::results::{
-    write_abort_action_result, write_create_hmac_result, write_create_signature_result,
-    write_decrypt_result, write_encrypt_result, write_reveal_counterparty_key_linkage_result,
-    write_reveal_specific_key_linkage_result, write_verify_hmac_result,
-    write_verify_signature_result, write_wait_for_authentication_result,
+    on_chain_is_not_aborted, write_abort_action_result, write_create_hmac_result,
+    write_create_signature_result, write_decrypt_result, write_encrypt_result,
+    write_reveal_counterparty_key_linkage_result, write_reveal_specific_key_linkage_result,
+    write_verify_hmac_result, write_verify_signature_result, write_wait_for_authentication_result,
 };
 use super::validation::{self, explicit_wallet_code, Refusal};
 use super::WalletCall;
@@ -585,7 +585,7 @@ impl<W: WalletInterface> WalletWireProcessor<W> {
         let reference = to_base64(reader.read_remaining());
         validation::abort_action_args(&reference)?;
         let args = AbortActionArgs { reference };
-        let call = self.wallet.abort_action(args, originator);
+        let call = on_chain_is_not_aborted(self.wallet.abort_action(args, originator));
         let result = self.invoke_wallet(WalletCall::AbortAction, call).await?;
         write_abort_action_result(&result)
     }

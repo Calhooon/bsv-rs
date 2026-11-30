@@ -84,7 +84,7 @@ pub enum DefinitionType {
 
 impl DefinitionType {
     pub fn as_str(&self) -> &'static str
-    pub fn try_from_str(s: &str) -> Option<Self>
+    pub fn try_from_str(s: &str) -> Option<Self>  // "basket", "protocol", "certificate" case for case, as serde (#819)
     pub fn lookup_service(&self) -> &'static str    // ls_basketmap, etc.
     pub fn broadcast_topic(&self) -> &'static str   // tm_basketmap, etc.
     pub fn wallet_basket(&self) -> &'static str     // basketmap, etc.
@@ -94,7 +94,7 @@ impl DefinitionType {
 
 // Also implements Display and FromStr traits
 impl std::fmt::Display for DefinitionType { ... }
-impl std::str::FromStr for DefinitionType { ... }  // Returns crate::Error on failure
+impl std::str::FromStr for DefinitionType { ... }  // Returns crate::Error on failure; another case is a failure (#819)
 ```
 
 ### DefinitionData (Go SDK Compatible)

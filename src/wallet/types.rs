@@ -940,11 +940,15 @@ impl QueryMode {
     }
 }
 
+/// Reads `"any"` and `"all"` case for case, as the reference's validators
+/// compare the text (`validationHelpers.ts:1623-1625,1686-1688` at
+/// `ts-stack@edf6e03`) and as serde's reading of this type does; any other
+/// text, another case included, is refused (#819).
 impl std::str::FromStr for QueryMode {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
+        match s {
             "any" => Ok(QueryMode::Any),
             "all" => Ok(QueryMode::All),
             _ => Err(crate::Error::WalletError(format!(
@@ -980,11 +984,15 @@ impl OutputInclude {
     }
 }
 
+/// Reads `"locking scripts"` and `"entire transactions"` case for case, as
+/// the reference's validator compares the text (`validationHelpers.ts:1626-1631`
+/// at `ts-stack@edf6e03`) and as serde's reading of this type does; any other
+/// text, another case included, is refused (#819).
 impl std::str::FromStr for OutputInclude {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
+        match s {
             "locking scripts" => Ok(OutputInclude::LockingScripts),
             "entire transactions" => Ok(OutputInclude::EntireTransactions),
             _ => Err(crate::Error::WalletError(format!(
@@ -1606,15 +1614,10 @@ pub struct GetVersionResult {
 // Validation Helpers
 // =============================================================================
 
-/// Validates a satoshi value.
+/// Validates a satoshi value: [`super::validation::validate_satoshis`] with
+/// no minimum, the same verdicts and words.
 pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64> {
-    if value > MAX_SATOSHIS {
-        return Err(crate::Error::WalletError(format!(
-            "Invalid {}: {} exceeds maximum of {} satoshis",
-            name, value, MAX_SATOSHIS
-        )));
-    }
-    Ok(value)
+    super::validation::validate_satoshis(value, name, None)
 }
 
 /// Validates a description string (5-50 characters).

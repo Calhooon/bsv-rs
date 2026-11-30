@@ -1,6 +1,7 @@
 //! #604: `AbortAcceptance` carries a typed `kind`, so a host tells the
-//! abort-on-chain refusal by type, not by its text; the wire frame, the
-//! display text, the class and the size of `Error` stay unchanged.
+//! abort-on-chain refusal by type, not by its text; the display text, the
+//! class and the size of `Error` stay unchanged, and the wire frame for
+//! every kind but `OnChain` (#819).
 #![cfg(all(feature = "wallet", feature = "http"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: fixture assertions.
 
@@ -72,6 +73,8 @@ fn an_abort_of_a_mined_transaction_is_told_by_kind_not_text_604() {
     }
 }
 
+/// Every kind but `OnChain`: since #819 the on-chain kind is the reference's
+/// `aborted: false` on the wire, code 8 (`tests/wallet_abort_on_chain_819.rs`).
 #[tokio::test]
 async fn the_kind_moves_no_wire_byte_604() {
     for class in [
@@ -89,7 +92,7 @@ async fn the_kind_moves_no_wire_byte_604() {
         ))))
         .await;
         assert_eq!(other, refusal, "{class}");
-        for kind in KINDS {
+        for kind in KINDS.into_iter().filter(|kind| *kind != AbortKind::OnChain) {
             let frame = abort_frame(Error::AbortAccepted(Box::new(record(class, kind)))).await;
             assert_eq!(frame, other, "{class} {kind:?}");
         }

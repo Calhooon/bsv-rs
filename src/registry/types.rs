@@ -47,10 +47,15 @@ impl DefinitionType {
 
     /// Parses a definition type from a string.
     ///
+    /// Reads `"basket"`, `"protocol"` and `"certificate"` case for case, as
+    /// serde reads this type and the reference compares its definition type
+    /// (`RegistryClient.ts:168,175,189` at `ts-stack@edf6e03`); any other
+    /// text, another case included, is `None` (#819).
+    ///
     /// Note: Prefer using `str::parse()` via the `FromStr` trait for a more
     /// idiomatic interface.
     pub fn try_from_str(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
+        match s {
             "basket" => Some(Self::Basket),
             "protocol" => Some(Self::Protocol),
             "certificate" => Some(Self::Certificate),
@@ -1207,13 +1212,11 @@ mod tests {
             DefinitionType::try_from_str("basket"),
             Some(DefinitionType::Basket)
         );
+        assert_eq!(DefinitionType::try_from_str("PROTOCOL"), None);
+        assert_eq!(DefinitionType::try_from_str("Certificate"), None);
         assert_eq!(
-            DefinitionType::try_from_str("PROTOCOL"),
+            DefinitionType::try_from_str("protocol"),
             Some(DefinitionType::Protocol)
-        );
-        assert_eq!(
-            DefinitionType::try_from_str("Certificate"),
-            Some(DefinitionType::Certificate)
         );
         assert_eq!(DefinitionType::try_from_str("invalid"), None);
     }
@@ -1224,10 +1227,7 @@ mod tests {
             "basket".parse::<DefinitionType>().unwrap(),
             DefinitionType::Basket
         );
-        assert_eq!(
-            "PROTOCOL".parse::<DefinitionType>().unwrap(),
-            DefinitionType::Protocol
-        );
+        assert!("PROTOCOL".parse::<DefinitionType>().is_err());
         assert!("invalid".parse::<DefinitionType>().is_err());
     }
 
