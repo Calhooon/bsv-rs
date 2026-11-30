@@ -5,7 +5,8 @@ name: Docs
 # job in ci.yml on pull requests and pushes too (#515, the keeper's word of 2026-10-30).
 # A dispatch also runs the doc suite on a dated nightly, where rustdoc reads the error number
 # of every `compile_fail` block (#908, line 1); a tag's call does not, so no publish waits on
-# a nightly compiler: RELEASING.md step 4 dispatches this workflow before any tag.
+# a nightly compiler: RELEASING.md step 4 dispatches this workflow before any tag. A dispatch
+# also calls release-checks.yml, the two release checks of #99, at the line's tip.
 on:
   workflow_dispatch:
   workflow_call:
@@ -54,6 +55,19 @@ jobs:
 
       - name: Lint the workflows
         run: '"$RUNNER_TEMP/bin/actionlint" -no-color'
+
+  # The release checks of #99 (release-checks.yml: `semver` against the previous version
+  # crates.io serves, `package` built twice with its SBOM) at the line's tip, before any tag
+  # (RELEASING.md step 4). On a dispatch alone: a tag's call skips it, release.yml calling
+  # release-checks.yml itself. This workflow is on the default branch, so its dispatch at
+  # `--ref <line>` runs the line's copy of both files; release-checks.yml asks nothing written,
+  # so this door cannot sign or publish (tests/arch_release_checks_dispatch_99.rs).
+  release-checks:
+    name: release checks
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release-checks.yml
+    permissions:
+      contents: read
 
   # The error number of every `compile_fail` doc test (#908, line 1). Stable rustdoc reads no
   # number: a block that fails for another reason (a misspelt path, a missing import) reads

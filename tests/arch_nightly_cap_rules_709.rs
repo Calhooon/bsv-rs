@@ -82,7 +82,7 @@ fn a_release_on_a_branch_push_and_a_stale_record_are_refused_709() {
         )
     });
     let errors = dispatch_rule_errors(&on_branch);
-    assert_eq!(errors.len(), 6, "{errors:?}");
+    assert_eq!(errors.len(), 7, "{errors:?}");
     assert!(errors.contains(&"release.yml bench: starts bench.yml outside nightly.yml on a trigger that is not a hand act, so its run can start beside the nightly's heavy work".to_owned()));
 
     let sync_gone = with("sync-main-into-beta.yml", |t| {

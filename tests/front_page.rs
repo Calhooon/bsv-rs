@@ -1758,7 +1758,7 @@ fn the_token_line_is_read_in_the_publish_step_alone_and_an_unread_layout_is_refu
     let tree = read(".github/workflows/release.yml").unwrap();
     let publish_at = tree
         .lines()
-        .position(|l| l == "        run: cargo publish")
+        .position(|l| l == "        run: cargo publish --locked")
         .expect("release.yml's publish step");
     let mut planted: Vec<&str> = tree.lines().collect();
     planted.insert(publish_at + 1, "        # the publish\r      - name: Other");

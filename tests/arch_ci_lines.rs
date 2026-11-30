@@ -2458,7 +2458,10 @@ fn a_tags_run_refuses_a_version_that_is_already_published_867() {
             "machete",
             "advisories",
             "bench",
+            "checks",
+            "attest",
             "publish",
+            "served",
             "page",
             "front-pages"
         ]
@@ -2549,7 +2552,7 @@ fn a_release_whose_refusal_is_weakened_absorbed_or_bypassed_is_refused_867() {
     );
     // the publish no longer behind the version job
     let loose = plant(
-        "    needs: [version, ci, docs, msrv, features, machete, advisories]\n",
+        "    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n",
         "    needs: [ci, docs, msrv, features, machete]\n",
     );
     assert_eq!(
@@ -2560,7 +2563,7 @@ fn a_release_whose_refusal_is_weakened_absorbed_or_bypassed_is_refused_867() {
     let beside = release
         .replacen("    name: CI\n    needs: version\n", "    name: CI\n", 1)
         .replacen(
-            "    needs: [version, ci, docs, msrv, features, machete, advisories]\n",
+            "    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n",
             "    needs: [ci]\n",
             1,
         );
@@ -2569,6 +2572,7 @@ fn a_release_whose_refusal_is_weakened_absorbed_or_bypassed_is_refused_867() {
         [
             "release.yml: job `ci` does not wait for the version job (`needs:`), so it could run for a version the job refuses (#867)",
             "release.yml: job `publish` does not wait for the version job (`needs:`), so it could run for a version the job refuses (#867)",
+            "release.yml: job `served` does not wait for the version job (`needs:`), so it could run for a version the job refuses (#867)",
             "release.yml: job `page` does not wait for the version job (`needs:`), so it could run for a version the job refuses (#867)",
             "release.yml: job `front-pages` does not wait for the version job (`needs:`), so it could run for a version the job refuses (#867)",
             "release.yml: `publish` does not name `version` in its `needs:` (#867)",
@@ -2576,8 +2580,8 @@ fn a_release_whose_refusal_is_weakened_absorbed_or_bypassed_is_refused_867() {
     );
     // the publish run whatever the version job answered
     let always = plant(
-        "    name: Publish to crates.io\n    needs: [version, ci, docs, msrv, features, machete, advisories]\n",
-        "    name: Publish to crates.io\n    needs: [version, ci, docs, msrv, features, machete, advisories]\n    if: always()\n",
+        "    name: Publish to crates.io\n    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n",
+        "    name: Publish to crates.io\n    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]\n    if: always()\n",
     );
     assert_eq!(
         release_once(&always),

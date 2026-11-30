@@ -477,7 +477,8 @@ fn every_called_job_asks_no_more_than_its_caller_grants_909() {
     let tree = tree();
     let (calls, refusals) = judge(&tree);
     assert!(refusals.is_empty(), "{refusals:#?}");
-    // the reader is not blind: the tag's six calls are found, by caller and file
+    // the reader is not blind: the tag's seven calls and the dispatch door's call of the
+    // release checks (#99) are found, by caller and file
     for call in [
         "release.yml:ci:ci.yml",
         "release.yml:docs:docs.yml",
@@ -485,6 +486,8 @@ fn every_called_job_asks_no_more_than_its_caller_grants_909() {
         "release.yml:features:features.yml",
         "release.yml:machete:machete.yml",
         "release.yml:bench:bench.yml",
+        "release.yml:checks:release-checks.yml",
+        "docs.yml:release-checks:release-checks.yml",
     ] {
         assert!(
             calls.iter().any(|c| c == call),

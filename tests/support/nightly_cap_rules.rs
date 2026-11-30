@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
-pub const STATED: [(&str, &str, &str, &str); 9] = [
+pub const STATED: [(&str, &str, &str, &str); 10] = [
     (
         "sync-main-into-beta.yml",
         "sync",
@@ -35,6 +35,14 @@ pub const STATED: [(&str, &str, &str, &str); 9] = [
         "sibling-judge.yml",
         "the sync's stage R run completed; its judge on main (#97, fix-97c: a run the \
          GITHUB_TOKEN starts raises no workflow_run), two short jobs, no heavy work",
+    ),
+    (
+        "docs.yml",
+        "release-checks",
+        "release-checks.yml",
+        "a dispatch of docs.yml alone runs it (the job's `if:` names the dispatch): the weekly \
+         schedule dispatches docs.yml (#1025) and a hand act may; a tag's call of docs.yml skips \
+         it; three short jobs, no heavy work (#99)",
     ),
     (
         "weekly.yml",

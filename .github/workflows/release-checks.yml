@@ -1,0 +1,273 @@
+name: Release checks
+
+# The two checks of a version that hold its publish (#99), in a workflow of their own so that
+# they run before a tag is made: called by release.yml on every version tag (`tag` the tag's
+# name), and on a dispatch of docs.yml (`gh workflow run docs.yml --ref <line>`, RELEASING.md
+# step 4), which calls this file at the line's tip with no tag, the tag then `v` and the
+# manifest's version. Nothing here can publish or sign: no job asks `id-token`, `attestations`
+# or any `write` scope, and no step names `cargo publish`, the registry's token exchange, an
+# attestation action or a Release (tests/arch_release_checks_dispatch_99.rs). The signing
+# (`attest`) and the publish stay in release.yml, which a tag alone starts. A workflow GitHub
+# dispatches must be on the default branch, so this file's own dispatch serves once it is
+# there; until then docs.yml's dispatch is the door.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: the version tag judged (vX.Y.Z or vX.Y.Z-beta.N); empty for v and the manifest's version
+        required: false
+        type: string
+        default: ''
+    outputs:
+      toolchain:
+        description: the Rust version the package was built with, which the publish installs
+        value: ${{ jobs.package.outputs.toolchain }}
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: the version tag judged (vX.Y.Z or vX.Y.Z-beta.N); empty for v and the manifest's version
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The tag judged: the input, or `v` and the manifest's version. A tag of neither released
+  # form (vX.Y.Z, vX.Y.Z-beta.N), or one that does not name the manifest's version, is refused,
+  # as release.yml's `version` job refuses it before this file is called, so a dispatch reads
+  # red where a tag would be refused.
+  tag:
+    name: The tag judged
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      - name: The tag, from the input or the manifest
+        id: tag
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bsv-rs") | .version')"
+          tag="${TAG_INPUT:-v${version}}"
+          if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::the tag ${tag} is neither vX.Y.Z nor vX.Y.Z-beta.N; release.yml refuses any other form"
+            exit 1
+          fi
+          if [ "$tag" != "v${version}" ]; then
+            echo "::error::the tag ${tag} does not name Cargo.toml's version ${version}"
+            exit 1
+          fi
+          echo "tag ${tag} at ${GITHUB_SHA}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+  # A breaking change cannot publish as a lesser version (#99). ci.yml's `semver` judges a pull
+  # request alone, and a tag's call of ci.yml is a push, so before #99 nothing compared what a
+  # tag publishes with what it follows. The baseline is the newest tag its commit descends from
+  # whose version crates.io serves, yanked versions excluded (a tag that was made and never
+  # published, as v0.8.4, is no baseline; the index is read and an answer that does not list
+  # 0.8.9 refuses). A stable tag (vX.Y.Z) is compared with the newest stable version so served,
+  # the release type inferred from the two versions (in 0.x a step of Y is a major one and a
+  # step of Z a minor one), and any finding fails the job, so a break the tool has a lint for
+  # cannot publish under a patch version (a changed parameter or return type has none). A
+  # prerelease (vX.Y.Z-beta.N) is compared with the newest prerelease so served under
+  # `--release-type minor` and its findings are printed, the job green on them: every version
+  # of the beta line is a prerelease of the next breaking version, and each of its breaks was
+  # judged on its pull request by the `api-break` label (ci.yml's `semver`, #886). A failure
+  # that is no finding (a build, a baseline that does not resolve) fails either way. A
+  # prerelease is compared with the newest prerelease served, never a stable version between
+  # them (its findings a notice alone). On a dispatch at a tip whose version is already
+  # published, the baseline is that version itself, and the job warns: release.yml refuses a
+  # tag of a published version, so the version is bumped before the tag. An index served a few
+  # minutes stale may not list the newest version yet; the baseline is then the one before it,
+  # judged by the wider step between the two.
+  # tests/arch_release_supply_chain_99.rs.
+  semver:
+    name: semver against the previous published version
+    needs: tag
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the Rust version supported by the pinned semver tool
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: 1.95.0
+
+      - name: Install cargo-semver-checks 0.51.0
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: cargo-semver-checks@0.51.0
+
+      - name: Check the public API against the previous published version
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/semver-target"
+          curl -fsS --retry 3 --max-time 60 -o "$RUNNER_TEMP/index.jsonl" https://index.crates.io/bs/v-/bsv-rs
+          listed="$(jq -r 'select(.name == "bsv-rs") | .vers' "$RUNNER_TEMP/index.jsonl")"
+          if ! grep -qxF '0.8.9' <<< "$listed"; then
+            echo "::error::crates.io's index for bsv-rs could not be read (its answer does not list 0.8.9); no baseline is taken from an answer that cannot be read: re-run this job"
+            exit 1
+          fi
+          published="$(jq -r 'select(.name == "bsv-rs" and (.yanked | not)) | .vers' "$RUNNER_TEMP/index.jsonl")"
+          if grep -qxF -- "${TAG#v}" <<< "$listed"; then
+            echo "::warning::bsv-rs ${TAG#v} is already on crates.io: the baseline is that version itself, and release.yml refuses a tag of it; bump the version before the tag"
+          fi
+          case "$TAG" in
+            *-beta.*) pattern='v[0-9]*-beta.*' ;;
+            *) pattern='v[0-9]*' ;;
+          esac
+          baseline=""
+          for t in $(git tag --merged HEAD --list "$pattern" --sort=-v:refname); do
+            if [[ "$TAG" != *-beta.* && "$t" == *-* ]]; then
+              continue
+            fi
+            if grep -qxF -- "${t#v}" <<< "$published"; then
+              baseline="$t"
+              break
+            fi
+          done
+          if [ -z "$baseline" ]; then
+            echo "::error::no tag behind ${GITHUB_SHA} of the form ${pattern} names a version crates.io serves"
+            exit 1
+          fi
+          case "$TAG" in
+            *-beta.*)
+              echo "prerelease ${TAG}: checked against ${baseline}, the newest prerelease crates.io serves behind it, as a minor change, findings printed"
+              status=0
+              cargo semver-checks check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?
+              if [ "$status" = 100 ]; then
+                echo "::notice::${TAG} breaks the API of ${baseline} as printed above; each break was judged on its pull request by the api-break label"
+                exit 0
+              fi
+              exit "$status"
+              ;;
+            *)
+              echo "stable ${TAG}: checked against ${baseline}, the newest stable version crates.io serves behind it, the release type inferred from the two versions"
+              cargo semver-checks check-release --baseline-rev "$baseline" --all-features
+              ;;
+          esac
+
+  # The package, built twice, and its SBOM (#99). The library commits no lockfile and the
+  # package carries one, so the lockfile is resolved once here and every later build of the tag
+  # reads it (`--locked`): the two builds below and the publish. The lockfile recorded here is
+  # resolved at its own minute; ci, msrv, features and advisories each resolve theirs (the
+  # advisories job judges its own, not this one), so the tested graph and the published one
+  # can differ by a release of a dependency made between them; the recorded one is the
+  # package's and the SBOM's. Each build is a fresh clone of the tagged commit at its own path,
+  # with its own target dir, umask and time zone; the two packages must be identical byte for
+  # byte, or nothing is published. The package's sum is written before the SBOM tool runs and
+  # checked after it. The SBOM (CycloneDX 1.5, every feature, every target) is read from the
+  # same lockfile. The artifact `release-package` carries the package, the lockfile, the SBOM
+  # and SHA256SUMS; the publish installs the Rust version recorded here, rebuilds the package
+  # and refuses to publish unless its hash is the one recorded here and signed by `attest`.
+  package:
+    name: Package, built twice, and its SBOM
+    needs: tag
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      toolchain: ${{ steps.toolchain.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      - name: The toolchain
+        id: toolchain
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Install cargo-cyclonedx 0.5.9
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: cargo-cyclonedx@0.5.9
+
+      - name: Resolve the lockfile once
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          cargo generate-lockfile
+          cp Cargo.lock "$RUNNER_TEMP/release/Cargo.lock"
+
+      - name: Build the package twice and compare
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          crate="bsv-rs-${version}.crate"
+          for build in a b; do
+            git clone --quiet --no-local --no-checkout "$GITHUB_WORKSPACE" "$RUNNER_TEMP/build-${build}"
+            git -C "$RUNNER_TEMP/build-${build}" checkout --quiet --detach "$GITHUB_SHA"
+            cp "$RUNNER_TEMP/release/Cargo.lock" "$RUNNER_TEMP/build-${build}/Cargo.lock"
+          done
+          (cd "$RUNNER_TEMP/build-a" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-a" cargo package --locked --no-verify)
+          (cd "$RUNNER_TEMP/build-b" && umask 077 && TZ=Pacific/Kiritimati CARGO_TARGET_DIR="$RUNNER_TEMP/target-b" cargo package --locked --no-verify)
+          a="$(sha256sum "$RUNNER_TEMP/target-a/package/${crate}" | cut -d' ' -f1)"
+          b="$(sha256sum "$RUNNER_TEMP/target-b/package/${crate}" | cut -d' ' -f1)"
+          echo "build a ${a}"
+          echo "build b ${b}"
+          if [ "$a" != "$b" ]; then
+            diff <(tar -tvzf "$RUNNER_TEMP/target-a/package/${crate}") <(tar -tvzf "$RUNNER_TEMP/target-b/package/${crate}") || true
+            echo "::error::two builds of ${TAG} at ${GITHUB_SHA} packaged different bytes (${a}, ${b}); nothing is published from a build that is not reproducible"
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/target-a/package/${crate}" "$RUNNER_TEMP/release/${crate}"
+          (cd "$RUNNER_TEMP/release" && sha256sum "${crate}" > crate.sha256)
+
+      - name: Write the SBOM
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          cd "$RUNNER_TEMP/build-a"
+          cargo cyclonedx --format json --all-features --target all --spec-version 1.5 --override-filename "bsv-rs-${version}.cdx"
+          jq -e --arg v "$version" '.bomFormat == "CycloneDX" and .metadata.component.name == "bsv-rs" and .metadata.component.version == $v and (.components | length) > 0' "bsv-rs-${version}.cdx.json" > /dev/null
+          cp "bsv-rs-${version}.cdx.json" "$RUNNER_TEMP/release/"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c crate.sha256
+          rm crate.sha256
+          sha256sum "bsv-rs-${version}.crate" "bsv-rs-${version}.cdx.json" Cargo.lock > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Keep the package, the lockfile, the SBOM and their sums
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 90
