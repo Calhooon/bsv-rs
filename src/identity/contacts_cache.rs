@@ -63,11 +63,23 @@ impl<W: WalletInterface> ContactsManager<W> {
             ));
         }
         let mut contacts = Vec::new();
-        for output in result.outputs {
+        let mut old = Vec::new();
+        for output in &result.outputs {
             if let Some(contact) = self.decode_cached_contact(output).await? {
                 contacts.push(contact);
+            } else if let Some(token) = self.read_old_token(output).await {
+                old.push(token);
             }
         }
+        // The 0.8 form's contacts, each re-written once in the reference's
+        // form and shown after the rest, where the next listing puts its
+        // replacement (#1096, `contacts_legacy.rs`).
+        let held: Vec<String> = contacts.iter().map(|c| c.identity_key.clone()).collect();
+        let (rewritten, beside) = self.rewrite_old_tokens(old, &held).await;
+        for token in rewritten {
+            contacts.push(super::legacy::shown(token));
+        }
+        self.cache.write().await.old_beside = beside;
         Ok(contacts)
     }
 
@@ -79,12 +91,12 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// cache's, never the token's (#544).
     async fn decode_cached_contact(
         &self,
-        output: crate::wallet::WalletOutput,
+        output: &crate::wallet::WalletOutput,
     ) -> Result<Option<Contact>> {
         let (Some(bytes), Some(_)) = (&output.locking_script, &output.custom_instructions) else {
             return Ok(None);
         };
-        if bytes.len() > super::record::MAX_CIPHERTEXT + 2048 {
+        if !super::record::script_within_bound(bytes) {
             return Ok(None);
         }
         let Ok(key_id) = super::record::read_key_id(output.custom_instructions.as_deref()) else {

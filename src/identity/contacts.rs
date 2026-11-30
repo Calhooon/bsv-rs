@@ -22,6 +22,8 @@ mod actions;
 mod auth;
 #[path = "contacts_cache.rs"]
 mod cache;
+#[path = "contacts_legacy.rs"]
+mod legacy;
 #[path = "contacts_record.rs"]
 mod record;
 #[path = "contacts_spend.rs"]
@@ -54,6 +56,10 @@ struct ContactsCache {
     index: HashMap<String, usize>,
     /// Whether the cache has been populated.
     initialized: bool,
+    /// The identities whose 0.8 token the last load left unspent (beside
+    /// their 0.9 form, a second token of one identity, or a refused or
+    /// unattempted re-write) (#1096): a removal of one spends that token too.
+    old_beside: Vec<String>,
 }
 
 impl ContactsCache {
@@ -100,6 +106,7 @@ impl ContactsCache {
         self.contacts.clear();
         self.index.clear();
         self.initialized = false;
+        self.old_beside.clear();
     }
 
     fn reindex(&mut self) {
@@ -206,8 +213,15 @@ impl<W: WalletInterface> ContactsManager<W> {
         let lock = self.contact_lock(&record, &key_id).await?;
         match found {
             Some(found) => {
-                self.update_contact_on_chain(&existing, found, &contact, &lock, &tag)
-                    .await?
+                self.update_contact_on_chain(
+                    &existing,
+                    found,
+                    &contact,
+                    &lock,
+                    &tag,
+                    self.protocol()?,
+                )
+                .await?
             }
             None => {
                 let instructions = serde_json::json!({ "keyID": key_id }).to_string();

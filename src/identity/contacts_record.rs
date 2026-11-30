@@ -19,6 +19,13 @@ use serde_json::{Map, Value};
 pub(super) const MAX_PLAINTEXT: usize = 64 * 1024;
 pub(super) const MAX_CIPHERTEXT: usize = MAX_PLAINTEXT + 1024;
 
+/// The size rule of a listed contact output's locking script, read before
+/// it is decoded by the 0.9 read and by the reader of the 0.8 form alike
+/// (#1096): a script past the ciphertext's bound and 2048 bytes is dropped.
+pub(super) fn script_within_bound(script: &[u8]) -> bool {
+    script.len() <= MAX_CIPHERTEXT + 2048
+}
+
 /// `DISPLAY_FIELDS` (`ContactsManager.ts:35-43`), in the reference's order.
 const DISPLAY_FIELDS: [&str; 7] = [
     "name",

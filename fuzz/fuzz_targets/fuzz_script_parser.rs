@@ -27,6 +27,15 @@ fuzz_target!(|data: &[u8]| {
         let _ = bsv_rs::kvstore::KVStoreInterpreter::extract_fields(&locking);
         let _ = bsv_rs::kvstore::KVStoreInterpreter::interpret_script(&locking, None);
         if let Ok(token) = bsv_rs::script::templates::PushDrop::decode(&locking) {
+            // The 0.8 contacts reader's re-lock (#1096): a decoded token
+            // locked again never panics, the bytes it compares with the
+            // listed script.
+            let _ = bsv_rs::script::templates::PushDrop::new(
+                token.locking_public_key.clone(),
+                token.fields.clone(),
+            )
+            .lock()
+            .to_binary();
             let controller = token
                 .fields
                 .get(3)
