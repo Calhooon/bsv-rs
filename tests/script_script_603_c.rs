@@ -1,5 +1,5 @@
 //! `Script`'s writers on the sibling's corpus entries and the reference's
-//! writer (#603, shard C): the survivors of `serialize_chunks_to_bytes`,
+//! writer (#603, shard C): the survivors of `serialize_chunks`,
 //! `write_bin` and `write_number` under the widened oracle (run 41327640129),
 //! each killed here by a vector of `bsv-script-lean` at `5dc337e1`, copied by
 //! its id, or by the reference's recording of a shape the corpus lacks. The
@@ -130,7 +130,7 @@ fn assert_recorded_verdict(entry: &Value, locking: &[u8]) {
 /// of it or leads it. At 65536 the push is `OP_PUSHDATA4` with `le32` length
 /// `00 00 01 00`, at 2^24 `00 00 00 01`. Kills `write_bin`'s `448:23` (`<=`:
 /// 65536 bytes as `OP_PUSHDATA2`, its length cut to `00 00`) and
-/// `serialize_chunks_to_bytes`' `380:38` (`<<`: 65536's third length byte 0)
+/// `serialize_chunks`' `380:38` (`<<`: 65536's third length byte 0)
 /// and `381:38` (`<<`: 2^24's fourth length byte 0). At 76, the length where
 /// `442:23`'s `<=` takes the direct branch, its opcode is `76`, which is
 /// `OP_PUSHDATA1`: the bytes the same (the candidate equivalence).
@@ -212,7 +212,7 @@ fn the_push_writer_is_push_data_at_each_edge_bytes_00076_arith_00011_seed_000785
 /// The entry is valid in a block and refused by the mempool for its size
 /// (`sv-node@v1.2.3`; `bsv-rs@0.7.0` valid, the interpreter's verdict), a
 /// verdict on the transaction's size, which the script's bytes make. Kills
-/// `serialize_chunks_to_bytes`' `379:38` (`<<`: the second length byte 0)
+/// `serialize_chunks`' `379:38` (`<<`: the second length byte 0)
 /// and `380:38` (the third).
 #[test]
 fn an_op_return_output_rebuilt_by_the_writers_is_the_corpus_script_tx_00040() {
@@ -297,7 +297,8 @@ fn a_corpus_script_written_back_from_its_chunks_is_its_bytes_bytes_00079_seed_00
             continue;
         };
         let corpus = from_hex(hex).unwrap();
-        let rewritten = Script::from_chunks(Script::from_binary(&corpus).unwrap().chunks());
+        let rewritten =
+            Script::from_chunks(Script::from_binary(&corpus).unwrap().chunks().to_vec());
         let bytes = rewritten.to_binary();
         assert_eq!(to_hex(&bytes), hex, "{id}: the chunks written back");
         assert_eq!(entry["where"], "prevout 0", "{id}");

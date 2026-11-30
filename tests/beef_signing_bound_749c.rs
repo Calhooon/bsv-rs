@@ -54,12 +54,13 @@ fn signing_beef(outs: u32, ins: u32) -> (Vec<u8>, String) {
 
 #[test]
 fn find_transaction_for_signing_refuses_a_shared_parent_re_materialization_749c() {
-    // A 700-output parent named by 600 inputs: ~600 full clones of all 700
-    // outputs, ~62 MB of heap past the 56 MiB default. BEFORE the fold-c the
+    // A 700-output parent named by 700 inputs: ~700 full clones of all 700
+    // outputs, ~64 MB of heap past the 56 MiB default (600 inputs, ~62 MB,
+    // while an output held 16 bytes more, before #843d1; ~55 MB since). BEFORE the fold-c the
     // signing door clones each unmetered and answers `Some`. The fold meters
     // the clones and answers `None`, as linking a BEEF that would overrun the
     // default does.
-    let (bytes, child) = signing_beef(700, 600);
+    let (bytes, child) = signing_beef(700, 700);
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     assert!(
         beef.find_transaction_for_signing(&child).is_none(),

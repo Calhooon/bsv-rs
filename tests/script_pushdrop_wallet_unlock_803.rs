@@ -658,7 +658,8 @@ fn template_over(
 }
 
 /// The context built in the call. The lock is owned by the future, as a
-/// caller that parsed it holds it: a `Script` is `Send` and not `Sync`.
+/// caller that parsed it holds it: a `Script` was `Send` and not `Sync`
+/// until #843d1.
 async fn inline(wallet: &Counting, raw_tx: &[u8], lock: Script) -> bsv_rs::Result<UnlockingScript> {
     template_over(wallet)
         .sign(SigningContext::new(raw_tx, 0, 1000, &lock))
@@ -687,9 +688,12 @@ async fn made(wallet: &Counting, raw_tx: &[u8], lock: Script) -> bsv_rs::Result<
 async fn the_future_sign_returns_is_send_in_each_caller_form_803() {
     // The design read's finding: with `sign(&self, &SigningContext)` as an
     // `async fn` the future kept the context, which borrows a `Script` (its
-    // caches are `RefCell`s, so it is not `Sync`), and no caller form was
-    // `Send`. Each form here is a compile-time claim; each is also run, and
-    // writes the recorded script.
+    // caches were `RefCell`s until #843d1, so it was not `Sync`), and no
+    // caller form was `Send`. Each form here is a compile-time claim; each is
+    // also run, and writes the recorded script. Since #843d1 a `Script` is
+    // `Sync`, so these forms would compile with a borrowed context too: the
+    // test holds that each form compiles and writes the recorded script, no
+    // longer the by-value shape.
     let case = named("cases", 23, "input_0_all");
     let raw_tx = from_hex(text(&case["transaction"])).unwrap();
     let lock = Script::from_hex(text(&case["locking_script"])).unwrap();

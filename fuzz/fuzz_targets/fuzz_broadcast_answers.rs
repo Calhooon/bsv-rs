@@ -139,7 +139,7 @@ fuzz_target!(|data: &[u8]| {
     *ANSWER.lock().expect("the answer's lock") = answer;
 
     let harness = harness();
-    // A `Transaction` is not `Sync` (its scripts cache in cells): one per input.
+    // One transaction per input.
     let tx = transaction();
     harness.runtime.block_on(async {
         if door & 1 == 0 {

@@ -283,12 +283,14 @@ fn the_default_headroom_is_stated_per_output_size() {
     // count). With both default bounds active, the data-carrying onsets (251,
     // 127; 354, 180 at 32 MiB wire) are WIRE-bound and unchanged, and only the
     // plain-payment onset — the lowest heap density, so the highest wire reach —
-    // is capped by the heap bound (702 → 586; the memory a 586-output sweep holds
-    // is the 56 MiB envelope). No real dependent builds a sweep this wide (the
+    // is capped by the heap bound (702 → 616; the memory a 616-output sweep holds
+    // is the 56 MiB envelope; 586 while an input and an output each held a
+    // script of four `RefCell`s, 16 bytes more than the three `OnceLock`s of
+    // #843d1, the heap charge being each struct's own size). No real dependent builds a sweep this wide (the
     // largest shared-parent fan any dependent BEEF carries is 20). These cells
     // are measured by this crate's own writer and pinned EXACTLY; the link.rs
     // doc, the CHANGELOG and the advisory state the same numbers.
-    let cells: &[(usize, usize, usize)] = &[(25, 586, 586), (256, 251, 354), (1024, 127, 180)];
+    let cells: &[(usize, usize, usize)] = &[(25, 616, 616), (256, 251, 354), (1024, 127, 180)];
     for &(script_bytes, onset_default, onset32) in cells {
         let script = filler_script(script_bytes);
         // The shipped default (16 MiB wire + 56 MiB heap) admits exactly
