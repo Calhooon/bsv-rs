@@ -262,6 +262,8 @@ impl Broadcaster for WhatsOnChainBroadcaster {
                 txid,
                 message: "Transaction broadcast successfully".to_string(),
                 competing_txs: None,
+                tx_status: None,
+                arc_status: None,
             })
         } else {
             Err(BroadcastFailure {

@@ -24,6 +24,9 @@
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
 mod acknowledged;
 mod arc;
+// The status word of an ARC-style success body, ARC's and Teranode's (#1065).
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+mod status_word;
 mod teranode;
 mod whatsonchain;
 

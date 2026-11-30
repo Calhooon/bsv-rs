@@ -39,6 +39,20 @@ pub struct BroadcastResponse {
     pub message: String,
     /// TXIDs of competing transactions, if any.
     pub competing_txs: Option<Vec<String>>,
+    /// The service's transaction status word, as it wrote it, when it
+    /// reported one (the reference's `txStatus`, `Broadcaster.ts:118-131` at
+    /// `ts-stack@57c5f13`, #1065): set by the ARC broadcaster on every success,
+    /// and by the Teranode broadcaster when its 2xx body is ARC-style JSON
+    /// with a status word, read by the reference's rule for the word and the
+    /// number.
+    /// `RECEIVED` means taken in but not yet validated: the transaction may
+    /// still be rejected, so a caller that needs certainty reads this field
+    /// or asks the service again.
+    pub tx_status: Option<String>,
+    /// The numeric `status` of an ARC-style success body, when it carried one
+    /// a JavaScript number holds exactly (`Number.isSafeInteger`) beside its
+    /// status word (the reference's `arcStatus`, #1065).
+    pub arc_status: Option<i64>,
 }
 
 impl BroadcastResponse {
@@ -49,6 +63,8 @@ impl BroadcastResponse {
             txid,
             message,
             competing_txs: None,
+            tx_status: None,
+            arc_status: None,
         }
     }
 
@@ -63,6 +79,8 @@ impl BroadcastResponse {
             txid,
             message,
             competing_txs: Some(competing_txs),
+            tx_status: None,
+            arc_status: None,
         }
     }
 }

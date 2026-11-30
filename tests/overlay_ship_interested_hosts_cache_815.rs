@@ -164,7 +164,10 @@ async fn two_broadcasts_ask_ls_ship_once_815() {
     let (later, _) = advertisement(&host("later"), 1);
     let (b, lookup, sender) =
         broadcaster(vec![list(vec![early.clone()]), list(vec![early, later])]);
-    b.broadcast_tx(&subject).await.unwrap();
+    let earlier = b.broadcast_tx(&subject).await.unwrap();
+    // #1065: an overlay success carries no service status (`tx_status`,
+    // `arc_status`), as the reference's `TopicBroadcaster` sets neither.
+    assert_eq!((earlier.tx_status, earlier.arc_status), (None, None));
     b.broadcast_tx(&subject).await.unwrap();
     assert_eq!(lookup.calls.load(Ordering::SeqCst), 1);
     assert_eq!(*sender.0.lock().unwrap(), 2);

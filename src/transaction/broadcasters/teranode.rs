@@ -25,6 +25,8 @@
 use async_trait::async_trait;
 
 #[cfg(feature = "http")]
+use crate::transaction::broadcasters::status_word;
+#[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 #[cfg(feature = "http")]
 use crate::transaction::BroadcastResponse;
@@ -145,6 +147,10 @@ impl Broadcaster for TeranodeBroadcaster {
             .map_err(|e| fault::body_failure(&e, &txid, "Failed to read response"))?;
 
         if status_code.is_success() {
+            // Teranode.ts:100-121 at ts-stack@57c5f13: an ARC-style body's
+            // status word, number and competing list (#1065); a bare 2xx
+            // carries none of them.
+            let (tx_status, arc_status, competing_txs) = status_word::teranode_status_fields(&body);
             Ok(BroadcastResponse {
                 status: BroadcastStatus::Success,
                 txid,
@@ -153,7 +159,9 @@ impl Broadcaster for TeranodeBroadcaster {
                 } else {
                     body
                 },
-                competing_txs: None,
+                competing_txs,
+                tx_status,
+                arc_status,
             })
         } else {
             Err(BroadcastFailure {

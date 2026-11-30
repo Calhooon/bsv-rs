@@ -790,6 +790,7 @@ jobs:
           - fuzz_beef_parser
           - fuzz_bip32
           - fuzz_bip39
+          - fuzz_broadcast_answers
           - fuzz_bsm
           - fuzz_chain_primitives
           - fuzz_ecies
