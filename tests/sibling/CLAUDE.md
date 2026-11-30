@@ -416,12 +416,13 @@ repository is public, whose resources those endpoints serve without a permission
 repository makes `report` exit 1 and post nothing.
 
 Two settings outside every file hold the key: the environment `sibling-judge`'s deployment branch
-policy (`main` alone) and its `can_admins_bypass` (true when read on 2026-11-13 and again on
-2026-11-14, by `gh api repos/Calhooon/bsv-rs/environments/sibling-judge` and by the sweep's last
-line, which reads both back on every run), each an admin's
-to change; and the trampoline's concurrency group keeps one pending judgement per head, a newer
-pending one replacing the older (GitHub's documented rule), recovered by every judgement judging
-the newest stage R run of its head and by the sweep. The group is the head's for an event's
+policy (`main` alone) and its `can_admins_bypass` (true when read on 2026-11-13 and 2026-11-14,
+false when read on 2026-11-29, by `gh api repos/Calhooon/bsv-rs/environments/sibling-judge` and by
+the sweep's last line, which reads both back on every run; `RELEASING.md` step 25 reads both back
+beside the protection in every sitting that touches the judge), each an admin's to change; and
+the trampoline's concurrency group keeps one pending judgement per head, a newer pending one
+replacing the older (GitHub's documented rule), recovered by every judgement judging the newest
+stage R run of its head and by the sweep. The group is the head's for an event's
 judgement and the run id's for a dispatch, so a dispatch may run beside an event's judgement of
 the same head: both judge the head's newest stage R run, and beta's strict protection bounds a
 slower one posting last (the file's comment says so since fix-97-trampoline2).
