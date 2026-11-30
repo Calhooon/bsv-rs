@@ -45,6 +45,9 @@ use crate::error::Result;
 use crate::primitives::ec::{PrivateKey, PublicKey};
 use crate::primitives::hash::sha256;
 use crate::primitives::BigNumber;
+use k256::elliptic_curve::ops::Reduce;
+use k256::elliptic_curve::zeroize::Zeroizing;
+use k256::{FieldBytes, Scalar};
 
 /// A Schnorr zero-knowledge proof.
 ///
@@ -109,11 +112,19 @@ impl Schnorr {
         // e = H(A || B || S || S' || R) mod n
         let e = Self::compute_challenge(big_a, big_b, big_s, &s_prime, &big_r);
 
-        // z = r + e*a mod n
-        let order = BigNumber::secp256k1_order();
-        let r_bn = BigNumber::from_bytes_be(&r.to_bytes());
-        let a_bn = BigNumber::from_bytes_be(&a.to_bytes());
-        let z = r_bn.add(&e.mul(&a_bn)).modulo(&order);
+        // z = r + e*a mod n, in scalars read through `secret_scalar` (#912):
+        // no byte copy of the nonce or the key is exported and left behind,
+        // and the working value is wiped when dropped. `e` is below n
+        // (`compute_challenge` reduces it), so its reduction is the identity.
+        let mut e_bytes = [0u8; 32];
+        e_bytes.copy_from_slice(&e.to_bytes_be(32));
+        let e_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(e_bytes));
+        let a_scalar = a.secret_scalar();
+        let r_scalar = r.secret_scalar();
+        let mut z_scalar: Zeroizing<Scalar> = Zeroizing::new(e_scalar);
+        *z_scalar *= a_scalar.as_ref();
+        *z_scalar += r_scalar.as_ref();
+        let z = BigNumber::from_bytes_be(&z_scalar.to_bytes());
 
         Ok(SchnorrProof {
             r: big_r,
@@ -438,5 +449,37 @@ mod tests {
 
         // Different nonces should produce different challenges
         assert_ne!(e1, e2);
+    }
+
+    /// The response is the value the `BigNumber` formula it replaced gives
+    /// (#912): for each proof, the nonce recovered as `(z - e*a) mod n` is
+    /// the one whose point is `R`, so `z` is `(r + e*a) mod n` for that
+    /// nonce, below the order and written by the same `BigNumber`.
+    #[test]
+    fn the_response_is_the_bignumber_formulas_value_912() {
+        let order = BigNumber::secp256k1_order();
+        for _ in 0..32 {
+            let a = PrivateKey::random();
+            let b = PrivateKey::random();
+            let shared = a.derive_shared_secret(&b.public_key()).unwrap().to_point();
+            let proof =
+                Schnorr::generate_proof(&a, &a.public_key(), &b.public_key(), &shared).unwrap();
+            let e = Schnorr::compute_challenge(
+                &a.public_key(),
+                &b.public_key(),
+                &shared,
+                &proof.s_prime,
+                &proof.r,
+            );
+            let a_bn = BigNumber::from_bytes_be(&a.to_bytes());
+            let r_bn = proof.z.sub(&e.mul(&a_bn)).modulo(&order);
+            let nonce = PrivateKey::from_bytes(&r_bn.to_bytes_be(32)).unwrap();
+            assert_eq!(nonce.public_key(), proof.r);
+            assert!(proof.z < order);
+            assert_eq!(
+                proof.z.to_hex(),
+                r_bn.add(&e.mul(&a_bn)).modulo(&order).to_hex()
+            );
+        }
     }
 }

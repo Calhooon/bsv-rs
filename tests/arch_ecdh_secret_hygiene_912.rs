@@ -1,5 +1,5 @@
-//! How the crate holds its own ECDH secrets (the bucket #912, lines 1 and 2),
-//! lexically, over the non-test code of every file under `src/`:
+//! How the crate holds its own ECDH secrets (the bucket #912: lines 1 and 2,
+//! and the two copies its reads found), lexically, over non-test code:
 //!
 //! (1) no call of `mul_scalar` takes an argument that calls `to_bytes`: a
 //! point is multiplied by a private key through `PublicKey::mul_secret`,
@@ -9,6 +9,12 @@
 //! `impl PartialEq for PublicKey` calls `ct_eq` and holds no `=` (so no
 //! `==` over the bytes): a `PublicKey` can hold a secret point
 //! (`SharedSecret::to_point`, `mul_scalar`).
+//!
+//! (4) `Schnorr::generate_proof` and the RPuzzle signer (`sign_with_k`)
+//! read their scalars through `secret_scalar` and copy no private key out
+//! through `to_bytes`, `to_hex`, `to_wif` or `to_wif_with_prefix`, and the
+//! nonce bytes of `sign_with_k` and `RPuzzle::compute_r_from_k` are held in
+//! `Zeroizing`.
 //!
 //! The scan's bound: tokens as written, so a scalar copied into a binding
 //! on one line and passed on the next, a multiplication under another
@@ -175,4 +181,131 @@ fn public_key_equality_reads_its_bytes_without_an_early_exit_912() {
     }
     let passing = "impl PartialEq for PublicKey { fn eq(&self, o: &Self) -> bool { self.to_compressed().ct_eq(&o.to_compressed()).into() } }";
     assert_eq!(eq_refusal(&source(passing).tokens()), None);
+}
+
+/// The names a function body binds to a private key: each parameter typed
+/// `&PrivateKey` and each `let` of `PrivateKey::random()`.
+fn private_key_names<'a>(function: &'a [Token<'a>]) -> Vec<&'a str> {
+    let mut names = Vec::new();
+    for at in 0..function.len().saturating_sub(3) {
+        let w = &function[at..at + 4];
+        if w[1].text == ":" && w[2].text == "&" && w[3].text == "PrivateKey" {
+            names.push(w[0].text);
+        }
+        if w[0].text == "let" && w[2].text == "=" && w[3].text == "PrivateKey" {
+            names.push(w[1].text);
+        }
+    }
+    names
+}
+
+/// The lines where a private key named in `function` is copied out through
+/// `to_bytes`, `to_hex`, `to_wif` or `to_wif_with_prefix`, and whether a nonce named `nonce` is copied out through
+/// `to_bytes_be` outside `Zeroizing::new(..)`.
+fn key_copies(function: &[Token<'_>], nonce: Option<&str>) -> Vec<usize> {
+    let names = private_key_names(function);
+    let mut found = Vec::new();
+    for at in 0..function.len().saturating_sub(2) {
+        let w = &function[at..at + 3];
+        if w[1].text != "." || w[0].literal {
+            continue;
+        }
+        if names.contains(&w[0].text)
+            && matches!(
+                w[2].text,
+                "to_bytes" | "to_hex" | "to_wif" | "to_wif_with_prefix"
+            )
+        {
+            found.push(w[0].line);
+        }
+        if Some(w[0].text) == nonce
+            && w[2].text == "to_bytes_be"
+            && !(at >= 4
+                && function[at - 4].text == "Zeroizing"
+                && function[at - 3].text == "::"
+                && function[at - 2].text == "new"
+                && function[at - 1].text == "(")
+        {
+            found.push(w[0].line);
+        }
+    }
+    found
+}
+
+#[test]
+fn the_proof_and_the_puzzle_signer_copy_no_secret_scalar_out_912() {
+    // The third row holds the nonce alone: it binds no private key.
+    for (path, name, nonce, holds_key) in [
+        (
+            "src/primitives/bsv/schnorr.rs",
+            "generate_proof",
+            None,
+            true,
+        ),
+        (
+            "src/script/templates/rpuzzle.rs",
+            "sign_with_k",
+            Some("k"),
+            true,
+        ),
+        (
+            "src/script/templates/rpuzzle.rs",
+            "compute_r_from_k",
+            Some("k"),
+            false,
+        ),
+    ] {
+        let file = source(&arch_support::read(path));
+        let tokens = file.tokens();
+        let function = signature_and_body(&tokens, name);
+        let lines = key_copies(function, nonce);
+        assert!(
+            lines.is_empty(),
+            "`{name}` in {path} copies a secret out unwiped at lines {lines:?}"
+        );
+        if holds_key {
+            assert!(
+                !private_key_names(function).is_empty(),
+                "`{name}` in {path} binds no private key the rule can read"
+            );
+            assert!(
+                function.iter().any(|t| t.text == "secret_scalar"),
+                "`{name}` in {path} does not read its scalar through `secret_scalar`"
+            );
+        }
+    }
+
+    // The rule refuses each copy the bucket named and passes the door.
+    for (planted, nonce) in [
+        ("fn f(a: &PrivateKey) { let x = a.to_bytes(); }", None),
+        ("fn f(a: &PrivateKey) { let x = a.to_hex(); }", None),
+        ("fn f(a: &PrivateKey) { let x = a.to_wif(); }", None),
+        (
+            "fn f() { let r = PrivateKey::random(); g(&r.to_bytes()); }",
+            None,
+        ),
+        (
+            "fn f(k: &BigNumber) { let b = k.to_bytes_be(32); }",
+            Some("k"),
+        ),
+    ] {
+        let file = source(planted);
+        let tokens = file.tokens();
+        assert_eq!(key_copies(&tokens, nonce).len(), 1, "{planted}");
+    }
+    for (passing, nonce) in [
+        (
+            "fn f(a: &PrivateKey) { let s = a.secret_scalar(); z.to_bytes() }",
+            None,
+        ),
+        (
+            "fn f(k: &BigNumber) { let b = Zeroizing::new(k.to_bytes_be(32)); }",
+            Some("k"),
+        ),
+        ("fn f(a: &PrivateKey) { let s = \"a.to_bytes()\"; }", None),
+    ] {
+        let file = source(passing);
+        let tokens = file.tokens();
+        assert!(key_copies(&tokens, nonce).is_empty(), "{passing}");
+    }
 }
