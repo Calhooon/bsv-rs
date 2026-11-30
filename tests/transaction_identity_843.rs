@@ -29,18 +29,13 @@ const SEED: u64 = 0x0843_1d3e_7171_0001;
 /// which a debug build on a developer's host keeps; the asserted bound is
 /// [`BUDGET`]).
 const SEQUENCES: usize = 10_000;
-/// The wall-clock budget of each seeded run: a budget on the suite's
-/// length, measured. The BEEF run takes about 24 s on a fast host and took
-/// 50 to 67 s on the slowest hosted runner (`macos-15-intel`, the full
-/// matrix of 2026-11-16; the edit run 36 to 48 s there), so five minutes
-/// leaves that runner a factor of four. It was a minute, a figure measured
-/// on a fast host, which the runner's 67 s failed.
-///
-/// It is NOT a pin on growth. It is read after the run returns, so it
-/// never catches a hang (the CI job's own limit does), and a copy that goes
-/// quadratic is caught here only once the run slows past five-fold on the
-/// host it runs on, until the growth pin lands
-/// (the growth pin: #1024).
+/// The wall-clock budget of the edit run: a budget on the suite's length,
+/// measured (the edit run 36 to 48 s on the slowest hosted runner,
+/// `macos-15-intel`, the full matrix of 2026-11-16; five minutes leaves it
+/// a factor of four). Read after the run returns, so it never catches a
+/// hang (the CI job's own limit does). The BEEF-copy run keeps no clock:
+/// its growth is pinned by a count taken in the same run ([`growth_pin`],
+/// #1024), which no host's speed moves.
 const BUDGET: std::time::Duration = std::time::Duration::from_secs(300);
 /// Steps per sequence.
 const STEPS: usize = 12;
@@ -212,12 +207,149 @@ fn law_reach(tx: &Transaction, at: &str) -> usize {
     judged
 }
 
+/// What a transaction given to [`beef_law`] holds, counted by the test's
+/// own walks before any door runs (#1024): `tree` the copies reachable
+/// through its source links with every repeat counted (what its `clone`
+/// holds), `distinct` the transactions among them by id, and `inputs` the
+/// inputs of those distinct transactions, each once.
+#[derive(Clone, Copy, Debug)]
+struct Graph {
+    tree: usize,
+    distinct: usize,
+    inputs: usize,
+}
+
+/// The copies reachable from `tx` through its source links, every repeat
+/// counted (an explicit stack): what [`law_reach`] judges, without the law.
+fn tree_size(tx: &Transaction) -> usize {
+    let mut n = 0;
+    let mut stack = vec![tx];
+    while let Some(t) = stack.pop() {
+        n += 1;
+        stack.extend(
+            t.inputs()
+                .iter()
+                .filter_map(|i| i.source_transaction.as_deref()),
+        );
+    }
+    n
+}
+
+fn graph(tx: &Transaction) -> Graph {
+    let mut seen = std::collections::HashSet::new();
+    let (mut distinct, mut inputs) = (0, 0);
+    let mut stack = vec![tx];
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t.id()) {
+            continue;
+        }
+        distinct += 1;
+        inputs += t.inputs().len();
+        stack.extend(
+            t.inputs()
+                .iter()
+                .filter_map(|i| i.source_transaction.as_deref()),
+        );
+    }
+    Graph {
+        tree: tree_size(tx),
+        distinct,
+        inputs,
+    }
+}
+
+/// What one BEEF's doors judge, measured on the BEEF itself (#1024), over
+/// its entries that hold a transaction: `stored` the copies those entries
+/// hold (each entry's [`tree_size`]); `held` the inputs whose source the
+/// doors link, an input carrying a source or naming by its text a txid the
+/// BEEF holds as a transaction (the count the doors judge per input, not
+/// per linked transaction); `named` the copies the signing door hands those
+/// inputs that carry no source, each the [`tree_size`] of the entry named.
+fn beef_measure(beef: &Beef) -> (usize, usize, usize) {
+    let (mut stored, mut held, mut named) = (0, 0, 0);
+    for entry in &beef.txs {
+        let Some(t) = entry.tx() else { continue };
+        stored += tree_size(t);
+        for input in t.inputs() {
+            if input.source_transaction.is_some() {
+                held += 1;
+            } else if let Some(found) = input
+                .source_txid
+                .as_deref()
+                .and_then(|text| beef.find_txid(text))
+                .and_then(|e| e.tx())
+            {
+                held += 1;
+                named += tree_size(found);
+            }
+        }
+    }
+    (stored, held, named)
+}
+
+/// The growth pin of the BEEF law (#1024), a count taken in the same run as
+/// the law, no clock: what one call of [`beef_entries_law`] judged on a
+/// BEEF, against what its three doors can judge there linearly.
+///
+/// The derivation, door by door, on a BEEF of entries `k`, `stored`,
+/// `held` and `named` as [`beef_measure`] counts them:
+///
+/// - each entry as held: `law_reach` of the entry, `stored` in all;
+/// - `find_transaction_for_signing`: the entry's copy, its links kept, and
+///   each input with no source handed a clone of the entry it names, links
+///   kept (`Beef::find_transaction_for_signing`): `stored + named` in all;
+/// - `find_atomic_transaction` of the last entry: the linker expands each
+///   txid once and hands a repeat a stub without links
+///   (`add_input_proof`, `bare_stub`), so the linked tree is the subject
+///   and one copy per linked input of each transaction expanded, at most
+///   `1 + held`.
+///
+/// So a call judges at most `2 * stored + named + held + 1`. Beside it the
+/// BEEF is held to the given graph `g`, which no door writes: `stored` at
+/// most `g.tree + g.distinct` (the transaction given is stored as given,
+/// every other entry a copy without links, `merge_transaction`; a BEEF
+/// merged into itself keeps the entries it holds, `merge_beef_entry`; a
+/// BEEF read from bytes holds no link), and `held` at most `g.inputs` (an
+/// entry is one of the distinct transactions, its inputs theirs; `g.tree`
+/// counts every repeat, so on a graph of shared parents this bound is
+/// linear in the given tree, not in its distinct transactions). Linking
+/// every entry whole judges each entry's ancestry once per entry: on a chain
+/// of `n` read from bytes (`stored` `n`, `held` and `named` `n - 1`, the
+/// bound `4 * n - 1`) the call judges `n` as held, `n * (n + 1) / 2` linked
+/// for signing and `n` for the subject, `n * (n + 1) / 2 + 2 * n`, past the
+/// bound from `n = 3` (the links alone pass it from `n = 7`).
+fn growth_pin(beef: &Beef, g: Graph, judged: usize, at: &str) {
+    let (stored, held, named) = beef_measure(beef);
+    assert!(
+        stored <= g.tree + g.distinct,
+        "{at}: the BEEF stores {stored} copies, past the {} the given graph \
+         holds and its {} distinct transactions once more (#1024)",
+        g.tree,
+        g.distinct
+    );
+    assert!(
+        held <= g.inputs,
+        "{at}: {held} inputs linked, past the {} inputs of the distinct \
+         transactions (#1024)",
+        g.inputs
+    );
+    let bound = 2 * stored + named + held + 1;
+    assert!(
+        judged <= bound,
+        "{at}: the BEEF law judged {judged} copies, past the linear bound \
+         {bound} (2 * {stored} stored + {named} named + {held} linked + 1): \
+         a door, or this law, judges an ancestry once per entry (#1024)"
+    );
+}
+
 /// The law over every entry a BEEF stores, each linked one level again
-/// (`find_transaction_for_signing`), and the last entry, the subject, linked
-/// whole (`find_atomic_transaction`): the linking door's two callers. (Every
+/// (`find_transaction_for_signing`), and the last entry linked whole
+/// (`find_atomic_transaction`; after a read-back the subject, after
+/// `merge_transaction` the oldest ancestor, the given transaction being
+/// stored first): the linking door's two callers. (Every
 /// entry linked whole judged the chain once per entry, quadratic, and took
-/// the run past its minute.)
-fn beef_entries_law(beef: &Beef, at: &str) -> usize {
+/// the run past its minute; [`growth_pin`] refuses it in the same call.)
+fn beef_entries_law(beef: &Beef, g: Graph, at: &str) -> usize {
     let mut judged = 0;
     for (k, entry) in beef.txs.iter().enumerate() {
         if let Some(t) = entry.tx() {
@@ -242,6 +374,21 @@ fn beef_entries_law(beef: &Beef, at: &str) -> usize {
             judged += law_reach(&linked, &format!("{at}, the last entry linked"));
         }
     }
+    growth_pin(beef, g, judged, at);
+    judged
+}
+
+/// A transaction linked from BEEF bytes (`from_beef`, `from_atomic_beef`):
+/// the subject and one copy per linked input of each transaction the
+/// linker expands, at most `1 + g.inputs` (#1024, [`growth_pin`]'s third
+/// door).
+fn linked_law(t: &Transaction, g: Graph, at: &str) -> usize {
+    let judged = law_reach(t, at);
+    assert!(
+        judged <= 1 + g.inputs,
+        "{at}: {judged} copies linked, past 1 + {} inputs (#1024)",
+        g.inputs
+    );
     judged
 }
 
@@ -250,8 +397,10 @@ fn beef_entries_law(beef: &Beef, at: &str) -> usize {
 /// `merge_transaction`, `merge_beef` into an empty BEEF and into itself,
 /// `to_beef` and `to_atomic_beef` read back by `Beef::from_binary`,
 /// `from_beef` and `from_atomic_beef`, and `clone`. Every transaction
-/// reachable is judged; the count of those judged is returned.
+/// reachable is judged; the count of those judged is returned, and each
+/// door's count is held to its linear bound in the same call (#1024).
 fn beef_law(tx: &Transaction, at: &str) -> usize {
+    let g = graph(tx);
     let mut judged = 0;
     let mut beef = Beef::new();
     beef.merge_transaction(tx.clone());
@@ -267,6 +416,16 @@ fn beef_law(tx: &Transaction, at: &str) -> usize {
         "{at}: find_atomic_transaction of the id merged"
     );
     same_sources(tx, &atomic, &format!("{at}: find_atomic_transaction"));
+    let atomic_judged = law_reach(
+        &atomic,
+        &format!("{at}: find_atomic_transaction of the id merged"),
+    );
+    assert!(
+        atomic_judged <= 1 + g.inputs,
+        "{at}: the id merged linked {atomic_judged} copies, past 1 + {} inputs (#1024)",
+        g.inputs
+    );
+    judged += atomic_judged;
     let signing = beef.find_transaction_for_signing(&id).expect("held");
     assert_eq!(
         signing.id(),
@@ -274,32 +433,34 @@ fn beef_law(tx: &Transaction, at: &str) -> usize {
         "{at}: find_transaction_for_signing of the id merged"
     );
     same_sources(tx, &signing, &format!("{at}: find_transaction_for_signing"));
-    judged += beef_entries_law(&beef, &format!("{at}: merge_transaction"));
+    judged += beef_entries_law(&beef, g, &format!("{at}: merge_transaction"));
     let mut empty = Beef::new();
     if empty.merge_beef(&beef).is_ok() {
-        judged += beef_entries_law(&empty, &format!("{at}: merge_beef into an empty BEEF"));
+        judged += beef_entries_law(&empty, g, &format!("{at}: merge_beef into an empty BEEF"));
     }
     let same = beef.clone();
     if beef.merge_beef(&same).is_ok() {
-        judged += beef_entries_law(&beef, &format!("{at}: merge_beef into itself"));
+        judged += beef_entries_law(&beef, g, &format!("{at}: merge_beef into itself"));
     }
     if let Ok(bytes) = tx.to_beef(true) {
         if let Ok(read) = Beef::from_binary(&bytes) {
-            judged += beef_entries_law(&read, &format!("{at}: to_beef read back"));
+            judged += beef_entries_law(&read, g, &format!("{at}: to_beef read back"));
         }
         if let Ok(t) = Transaction::from_beef(&bytes, None) {
-            judged += law_reach(&t, &format!("{at}: from_beef"));
+            judged += linked_law(&t, g, &format!("{at}: from_beef"));
         }
     }
     if let Ok(bytes) = tx.to_atomic_beef(true) {
         if let Ok(read) = Beef::from_binary(&bytes) {
-            judged += beef_entries_law(&read, &format!("{at}: to_atomic_beef read back"));
+            judged += beef_entries_law(&read, g, &format!("{at}: to_atomic_beef read back"));
         }
         if let Ok(t) = Transaction::from_atomic_beef(&bytes) {
-            judged += law_reach(&t, &format!("{at}: from_atomic_beef"));
+            judged += linked_law(&t, g, &format!("{at}: from_atomic_beef"));
         }
     }
-    judged += law_reach(&tx.clone(), &format!("{at}: clone"));
+    let cloned = law_reach(&tx.clone(), &format!("{at}: clone"));
+    assert_eq!(cloned, g.tree, "{at}: a clone holds the given tree (#1024)");
+    judged += cloned;
     judged
 }
 
@@ -984,9 +1145,149 @@ fn every_copy_a_beef_stores_keeps_the_law_869() {
         "the BEEF law judged {} copies",
         counts.beef_copies
     );
+    // No clock (#1024): every call of `beef_law` above held each door's
+    // count to its linear bound (`growth_pin`), so a copy gone quadratic is
+    // refused at the call that shows it, on any host.
+}
+
+/// A chain of `links` transactions, each spending output 0 of the one
+/// before through a linked source, the first spending a txid no BEEF holds.
+fn chain(links: usize) -> Transaction {
+    let script = || LockingScript::from_binary(&[0x51]).unwrap();
+    let mut tx = Transaction::new();
+    tx.inputs_mut()
+        .push(TransactionInput::new("11".repeat(32), 0));
+    tx.outputs_mut()
+        .push(TransactionOutput::new(1_000_000, script()));
+    for k in 1..links {
+        let mut next = Transaction::new();
+        next.inputs_mut()
+            .push(TransactionInput::with_source_transaction(tx, 0));
+        next.outputs_mut()
+            .push(TransactionOutput::new(1_000_000 - k as u64, script()));
+        tx = next;
+    }
+    tx
+}
+
+/// The growth pin on a deep chain (#1024): 64 links through every door of
+/// `beef_law`, each door's count inside its linear bound in the same call.
+/// The seeded run's chains reach a depth of three; here the quadratic the
+/// pin refuses (every entry linked whole) would judge about 2,000 copies
+/// at a BEEF read back, against a bound of 255.
+#[test]
+fn a_deep_chain_keeps_the_beef_law_inside_its_linear_bound_1024() {
+    let tx = chain(64);
+    let g = graph(&tx);
+    assert_eq!((g.tree, g.distinct, g.inputs), (64, 64, 64));
+    let judged = beef_law(&tx, "a chain of 64");
+    // Each of the five BEEFs judged holds the 64 links, each judged as held.
     assert!(
-        elapsed < BUDGET,
-        "the BEEF-copy run stays inside its budget of {BUDGET:?}: {elapsed:?}"
+        judged >= 5 * 64,
+        "the chain of 64 judged {judged} copies over its seven doors"
+    );
+}
+
+/// The pin of the pin (#1024): on a chain of 8 read from bytes the growth
+/// pin admits a count at its bound, `4 * 8 - 1`, and refuses the count the
+/// law judges when it links every entry whole, `8 * 9 / 2 + 2 * 8`.
+#[test]
+#[should_panic(expected = "past the linear bound")]
+fn the_growth_pin_refuses_a_chain_judged_once_per_entry_1024() {
+    let tx = chain(8);
+    let read = Beef::from_binary(&tx.to_beef(true).unwrap()).unwrap();
+    let g = graph(&tx);
+    growth_pin(&read, g, 4 * 8 - 1, "at the bound");
+    growth_pin(&read, g, 8 * 9 / 2 + 2 * 8, "every entry linked whole");
+}
+
+/// A parent over a chain of 4, linked through each of 4 inputs of its
+/// child, each input spending another output (#1024): the given tree holds
+/// the parent's ancestry once per input, and `find_atomic_transaction` of
+/// the id merged expands the parent once and hands each repeat a stub, at
+/// most `1 + g.inputs`; a linker that expanded every repeat would link the
+/// tree whole, past that bound.
+#[test]
+fn a_parent_linked_by_four_inputs_keeps_the_id_merged_inside_its_bound_1024() {
+    let script = || LockingScript::from_binary(&[0x51]).unwrap();
+    let mut parent = Transaction::new();
+    parent
+        .inputs_mut()
+        .push(TransactionInput::with_source_transaction(chain(4), 0));
+    for _ in 0..4 {
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(1_000, script()));
+    }
+    let mut child = Transaction::new();
+    for k in 0..4 {
+        child
+            .inputs_mut()
+            .push(TransactionInput::with_source_transaction(parent.clone(), k));
+    }
+    child
+        .outputs_mut()
+        .push(TransactionOutput::new(3_000, script()));
+    let g = graph(&child);
+    assert_eq!((g.tree, g.distinct, g.inputs), (21, 6, 9));
+    beef_law(&child, "a parent linked by four inputs");
+}
+
+/// A parent linked through one input of its child and `m` more inputs of
+/// that child spending the parent's other outputs by its txid alone, no
+/// link (#1024, the shape the withdrawn count pin of #1022 misread: the
+/// doors judge per input whose txid the BEEF holds, so the copies grow
+/// with `m` over two reachable transactions).
+fn unlinked_siblings(m: usize) -> Transaction {
+    let script = || LockingScript::from_binary(&[0x51]).unwrap();
+    let mut parent = Transaction::new();
+    parent
+        .inputs_mut()
+        .push(TransactionInput::new("22".repeat(32), 0));
+    for _ in 0..=m {
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(1_000, script()));
+    }
+    let parent_id = parent.id();
+    let mut child = Transaction::new();
+    child
+        .inputs_mut()
+        .push(TransactionInput::with_source_transaction(parent, 0));
+    for k in 1..=m {
+        child
+            .inputs_mut()
+            .push(TransactionInput::new(parent_id.clone(), k as u32));
+    }
+    child
+        .outputs_mut()
+        .push(TransactionOutput::new(500, script()));
+    child
+}
+
+/// The unlinked-sibling-input shape at several `m` keeps the law and its
+/// growth pin (#1024): no false refusal where the copies grow with the
+/// inputs and not with the transactions. At the largest `m` the copies
+/// pass the 24 per reachable transaction the withdrawn pin allowed, so this
+/// is the shape that pin refused.
+#[test]
+fn a_parent_spent_by_unlinked_sibling_inputs_keeps_the_growth_pin_1024() {
+    let mut last = 0;
+    for m in [0, 1, 4, 16, 64] {
+        let tx = unlinked_siblings(m);
+        let g = graph(&tx);
+        assert_eq!((g.tree, g.distinct), (2, 2), "m = {m}");
+        assert_eq!(g.inputs, 2 + m, "m = {m}");
+        let judged = beef_law(&tx, &format!("{m} unlinked sibling inputs"));
+        assert!(
+            judged > last,
+            "m = {m}: {judged} copies, {last} at the m before"
+        );
+        last = judged;
+    }
+    assert!(
+        last > 24 * 2,
+        "64 unlinked sibling inputs judged {last} copies over 2 transactions"
     );
 }
 
