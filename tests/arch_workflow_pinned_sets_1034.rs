@@ -585,7 +585,7 @@ const CALLS: [(&str, &str, &str); 8] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 49] = [
+const TRIGGERS: [(&str, &str, &str); 51] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -683,6 +683,16 @@ const TRIGGERS: [(&str, &str, &str); 49] = [
         "nightly.yml",
         "on/workflow_dispatch/inputs/mode/type",
         "choice",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/probe_file/default",
+        "",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/probe_file/required",
+        "false",
     ),
     (
         "nightly.yml",
@@ -857,7 +867,7 @@ const PERMISSIONS: [(&str, &str, &str); 62] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 384] = [
+static EXPRESSIONS: [(&str, &str, &str); 385] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1045,12 +1055,12 @@ static EXPRESSIONS: [(&str, &str, &str); 384] = [
     ("nightly.yml", "jobs/bench/if", "${{ !cancelled() && inputs.weekly }}"),
     ("nightly.yml", "jobs/bench/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
     ("nightly.yml", "jobs/bench/steps/[0]/env/LINE", "${{ github.ref_name }}"),
-    ("nightly.yml", "jobs/ci-full-beta/if", "${{ !cancelled() }}"),
+    ("nightly.yml", "jobs/ci-full-beta/if", "${{ !cancelled() && inputs.probe_file == '' }}"),
     ("nightly.yml", "jobs/ci-full-beta/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
-    ("nightly.yml", "jobs/ci-full-main/if", "${{ !cancelled() }}"),
+    ("nightly.yml", "jobs/ci-full-main/if", "${{ !cancelled() && inputs.probe_file == '' }}"),
     ("nightly.yml", "jobs/ci-full-main/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
     ("nightly.yml", "jobs/fuzz/env/FUZZ_SANITIZER", "${{ matrix.sanitizer || 'address' }}"),
-    ("nightly.yml", "jobs/fuzz/if", "${{ !cancelled() && needs.source.result == 'success' }}"),
+    ("nightly.yml", "jobs/fuzz/if", "${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' }}"),
     ("nightly.yml", "jobs/fuzz/name", "${{ matrix.target }}"),
     ("nightly.yml", "jobs/fuzz/steps/[0]/with/ref", "${{ needs.source.outputs.commit }}"),
     ("nightly.yml", "jobs/fuzz/steps/[1]/with/toolchain", "${{ env.FUZZ_TOOLCHAIN }}"),
@@ -1145,6 +1155,7 @@ static EXPRESSIONS: [(&str, &str, &str); 384] = [
     ("nightly.yml", "jobs/source/steps/[6]/env/COMMIT", "${{ steps.source.outputs.commit }}"),
     ("nightly.yml", "jobs/source/steps/[6]/env/HEAVY_MAX_PARALLEL", "${{ inputs.heavy_max_parallel }}"),
     ("nightly.yml", "jobs/source/steps/[6]/env/MODE", "${{ inputs.mode || 'incremental' }}"),
+    ("nightly.yml", "jobs/source/steps/[6]/env/PROBE_FILE", "${{ inputs.probe_file }}"),
     ("nightly.yml", "jobs/source/steps/[7]/env/LOCKFILE", "${{ steps.plan.outputs.lockfile }}"),
     ("nightly.yml", "jobs/source/steps/[8]/with/path", "${{ runner.temp }}"),
     ("release.yml", "concurrency/group", "${{ github.ref }}"),
@@ -1295,9 +1306,9 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("ci.yml", "jobs/dependent-check", "b754c9adce2b769c"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
     ("nightly.yml", "jobs/bench", "d7b07bb07abe84d0"),
-    ("nightly.yml", "jobs/ci-full-beta", "cdfeccec3cb6cff9"),
-    ("nightly.yml", "jobs/ci-full-main", "9a4d0b920429e552"),
-    ("nightly.yml", "jobs/fuzz", "d86f8690632ddd1c"),
+    ("nightly.yml", "jobs/ci-full-beta", "295dc4bca9c2b5a9"),
+    ("nightly.yml", "jobs/ci-full-main", "fb6c37d417a532b0"),
+    ("nightly.yml", "jobs/fuzz", "f894b5df7203882c"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "3d811e33fafd9fd7"),

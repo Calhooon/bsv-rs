@@ -17,6 +17,7 @@ score job's own reader, and checked against the run's `mutation-summary.json`.
 """
 
 import argparse
+from collections import Counter
 from datetime import datetime
 import io
 import json
@@ -146,27 +147,69 @@ def floors(args):
     return 0
 
 
+def staged(data, manifest):
+    """True for a shard confirmed in two stages (#705), whose verdicts are its stages' and not
+    one pass's (`outcomes.json`); an unknown confirmation is refused by name, never read."""
+    confirmation = data.get("confirmation")
+    if confirmation is None:
+        return False
+    if confirmation != nightly.CONFIRMATION_STAGES:
+        raise SystemExit(f"{manifest}: unknown confirmation {confirmation!r}")
+    return True
+
+
+def verdicts(manifest, data):
+    """A shard's mutants by name: `(mutant, entry, stage)`, the entry the outcome a mutant's
+    pass gave it. One pass: `outcomes.json`'s, stage None. Two stages (#705): stage one's, or
+    for a mutant stage one did not catch stage two's on the whole set, read through the score
+    job's own reader (`nightly.staged_results`), so a survivor is one of the whole set; a
+    shard the judge would refuse is refused here."""
+    if not staged(data, manifest):
+        path = manifest.parent / "outcomes.json"
+        if not path.exists():
+            return {}
+        return {e["scenario"]["Mutant"]["name"]: (e["scenario"]["Mutant"], e, None)
+                for e in json.loads(path.read_text())["outcomes"] if e["scenario"] != "Baseline"}
+    candidates = json.loads((manifest.parent / "candidates.json").read_text())
+    errors = []
+    found = nightly.staged_results(manifest.parent, data, candidates,
+                                   (data["surface"], data["shard"]), errors)
+    if errors:
+        raise SystemExit(f"{manifest}: {errors[0]}")
+    return {name: (entry["scenario"]["Mutant"], entry, stage)
+            for name, (_, entry, stage) in found.items()}
+
+
+def stage_passes(manifest, data):
+    """Each pass of a staged shard (#705): `(stage, outcomes)`, the stage `one` or `two`."""
+    passes = []
+    for stage in data.get("stages", []):
+        where = manifest.parent / "stage" / str(stage["stage"]) / str(stage["index"])
+        path = where / "outcomes.json"
+        if not path.exists():
+            path = where / "mutants.out" / "outcomes.json"
+        passes.append(({1: "one", 2: "two"}[stage["stage"]], set(stage["mutants"]),
+                       json.loads(path.read_text())))
+    return passes
+
+
 def survivors(run_dir):
     """Every mutant of the run by name, its outcome the lone re-run's where it timed out
     under #781's method (then its passes' figures beside it)."""
     found = {}
     for manifest in sorted((run_dir / "shards").rglob("run.json")):
         data = json.loads(manifest.read_text())
-        path = manifest.parent / "outcomes.json"
-        if not path.exists():
-            continue
         reruns = {r["mutant"]: r for r in data.get("reruns", [])}
-        for entry in json.loads(path.read_text())["outcomes"]:
-            if entry["scenario"] == "Baseline":
-                continue
+        for mutant, entry, stage in verdicts(manifest, data).values():
             kind = nightly.OUTCOMES[entry["summary"]]
-            mutant = entry["scenario"]["Mutant"]
             function = mutant.get("function") or {}
             found[mutant["name"]] = {
                 "file": mutant["file"], "line": mutant["span"]["start"]["line"],
                 "column": mutant["span"]["start"]["column"],
                 "function": function.get("function_name"), "genre": mutant["genre"],
                 "replacement": mutant["replacement"], "outcome": kind, "name": mutant["name"],
+                # #705: the stage whose pass gave the verdict (a survivor's is stage two).
+                **({"stage": stage} if stage else {}),
             }
             rerun = reruns.get(mutant["name"]) if kind == "timeout" else None
             if rerun is not None:
@@ -178,7 +221,8 @@ def survivors(run_dir):
                     "rerun_seconds": rerun["rerun"]["seconds"],
                     "pass_limit": rerun["pass"].get("test_timeout"),
                     "rerun_limit": rerun["rerun"].get("test_timeout"),
-                    "binary": named.get("binary"), "tests": named.get("tests", [])}
+                    "binary": named.get("binary"), "tests": named.get("tests", []),
+                    **({"stage": "rerun", "timed_out_in": stage} if stage else {})}
     return found
 
 
@@ -464,17 +508,34 @@ def minutes(start, end):
 
 def shard_rows(run_dir):
     """Each shard's counts, its job's wall, cargo-mutants' own minutes and the minutes its
-    mutants took by outcome (the sum of each mutant's build and test phases)."""
+    mutants took by outcome (the sum of each mutant's build and test phases). A shard
+    confirmed in two stages (#705): its counts are its mutants' verdicts (stage one's, or
+    stage two's on the whole set), cargo-mutants' minutes the sum of its passes', and each
+    pass's minutes stand under the heading of the verdict its mutant was given, a stage-one
+    pass of a mutant stage two caught under the kills; its passes' minutes and its kills by
+    stage are beside them."""
     jobs = {job["name"]: job for job in json.loads((run_dir / "jobs.json").read_text())}
     rows = []
     for manifest in sorted((run_dir / "shards").rglob("run.json")):
         data = json.loads(manifest.read_text())
-        outcome = json.loads((manifest.parent / "outcomes.json").read_text())
+        two = staged(data, manifest)
         job = jobs[f"Mutants ({data['surface']}, {data['shard']})"]
         rule = "rerun" if data.get("timeout_rerun") == nightly.TIMEOUT_RERUN else "counted"
         spent = {"baseline": 0.0, "caught": 0.0, "survived": 0.0, "unviable": 0.0}
-        counted = {c: outcome[c] for c in ("total_mutants", "caught", "missed", "timeout",
-                                           "unviable")}
+        if two:
+            verdict = {name: nightly.OUTCOMES[entry["summary"]]
+                       for name, (_, entry, _) in verdicts(manifest, data).items()}
+            kinds = Counter(verdict.values())
+            counted = {"total_mutants": len(verdict),
+                       **{c: kinds[c] for c in ("caught", "missed", "timeout", "unviable")}}
+            by_stage = Counter(stage for _, (_, entry, stage) in verdicts(manifest, data).items()
+                               if entry["summary"] == "CaughtMutant")
+            passes = stage_passes(manifest, data)
+        else:
+            outcome = json.loads((manifest.parent / "outcomes.json").read_text())
+            counted = {c: outcome[c] for c in ("total_mutants", "caught", "missed", "timeout",
+                                               "unviable")}
+            passes = [(None, None, outcome)]
         rerun_minutes = 0.0
         if rule == "rerun":
             # #781: every timed-out pass's minutes under their own heading, the shard's
@@ -495,16 +556,29 @@ def shard_rows(run_dir):
                     if kind != "timeout":
                         counted["timeout"] -= 1
                         counted[kind] += 1
-        for entry in outcome["outcomes"]:
-            took = sum(phase["duration"] for phase in entry["phase_results"]) / 60
-            if entry["scenario"] == "Baseline":
-                spent["baseline"] += took
-                continue
-            kind = nightly.OUTCOMES[entry["summary"]]
-            if rule == "rerun" and kind == "timeout":
-                spent["timed_out"] += took
-                continue
-            spent["survived" if kind in ("missed", "timeout") else kind] += took
+                    if two and kind == "caught":
+                        by_stage["rerun"] += 1
+        mutants_minutes, stage_minutes = 0.0, {}
+        for stage, given, outcome in passes:
+            took_pass = minutes(outcome["start_time"], outcome["end_time"])
+            mutants_minutes += took_pass
+            if stage:
+                stage_minutes[stage] = stage_minutes.get(stage, 0.0) + took_pass
+            for entry in outcome["outcomes"]:
+                took = sum(phase["duration"] for phase in entry["phase_results"]) / 60
+                if entry["scenario"] == "Baseline":
+                    spent["baseline"] += took
+                    continue
+                kind = nightly.OUTCOMES[entry["summary"]]
+                if stage:
+                    name = entry["scenario"]["Mutant"]["name"]
+                    if name not in given:
+                        continue  # another shard's mutant on one of its lines (`stage_entries`)
+                    kind = verdict[name]  # the mutant's verdict, whichever pass this is
+                if rule == "rerun" and kind == "timeout":
+                    spent["timed_out"] += took
+                    continue
+                spent["survived" if kind in ("missed", "timeout") else kind] += took
         k, n = map(int, data["shard"].split("/"))
         rows.append({
             "surface": data["surface"], "shard": data["shard"], "index": k, "of": n,
@@ -513,10 +587,15 @@ def shard_rows(run_dir):
             **counted,
             "job_started": job["started_at"], "job_completed": job["completed_at"],
             "job_minutes": round(minutes(job["started_at"], job["completed_at"]), 1),
-            "mutants_minutes": round(minutes(outcome["start_time"], outcome["end_time"]), 1),
+            "mutants_minutes": round(mutants_minutes, 1),
             "minutes_by_outcome": {key: round(v, 1) for key, v in spent.items()},
             **({"reruns": len(data.get("reruns", [])),
                 "rerun_minutes": round(rerun_minutes, 1)} if rule == "rerun" else {}),
+            # #705: the passes, their minutes by stage and the stage of each kill.
+            **({"confirmation": "two stages", "stage_passes": len(passes),
+                "stage_minutes": {k: round(v, 1) for k, v in sorted(stage_minutes.items())},
+                "caught_by_stage": {s: by_stage[s] for s in ("one", "two", "rerun")}}
+               if two else {}),
         })
     return sorted(rows, key=lambda r: (list(nightly.SURFACES).index(r["surface"]), r["index"]))
 
@@ -673,6 +752,15 @@ def write_complete(args):
             "previous_timeout_rule": previous.get("timeout_rule", "counted")}
            if rule == "rerun" else {}),
     }
+    if result.get("confirmation") == "two stages":
+        # #705: the kills by stage, read from the shards and held to the judge's own list.
+        by_stage = {s: sum(r["caught_by_stage"][s] for r in shards) for s in ("one", "two", "rerun")}
+        judged = Counter(kill["stage"] for kill in result["stage_kills"])
+        if by_stage != {s: judged[s] for s in by_stage}:
+            raise SystemExit("the kills by stage differ from the scoreboard's")
+        totals |= {"confirmation": "two stages", "caught_by_stage": by_stage,
+                   "stage_minutes": {s: round(sum(r["stage_minutes"].get(s, 0.0) for r in shards), 1)
+                                     for s in ("one", "two")}}
     document = {"schema": 2, "kind": "complete", "issue": 602,
                 "gate_floor_percent": nightly.GATE_FLOOR, "floors_record": str(args.record),
                 "runs": {"complete": run}, "totals": totals, "files": files,
@@ -680,6 +768,8 @@ def write_complete(args):
                 "survivor_term": survivor_term(shards)}
     if rule == "rerun":
         document |= {"timeout_rule": "rerun", "timeouts": timeouts}
+    if result.get("confirmation") == "two stages":
+        document |= {"confirmation": "two stages", "stage_kills": result["stage_kills"]}
     nightly.write_json(args.out.with_suffix(".json"), document)
     args.out.with_suffix(".md").write_text(markdown_complete(document))
     print(json.dumps(totals, indent=2))
@@ -791,6 +881,14 @@ def markdown_complete(doc):
            if totals["files_gone_since_previous"] else "; none is gone")
         + f" ({totals['previous_rows_test_only']} of that record's NO MUTANTS rows are "
         "test-only files, which the plan has not listed since cut 7).",
+        *([f"- Confirmation (#705): two stages; stage one caught "
+           f"{totals['caught_by_stage']['one']:,}, stage two {totals['caught_by_stage']['two']:,}, "
+           f"the lone re-runs {totals['caught_by_stage']['rerun']:,} (each kill's stage in the "
+           "`.json`'s `stage_kills`); a survivor is one of the shard's whole set, as in one "
+           f"pass. The passes took {totals['stage_minutes']['one']:,} minutes in stage one and "
+           f"{totals['stage_minutes']['two']:,} in stage two; a shard's mutants minutes below "
+           "are its passes' sum, and a mutant's minutes stand under its verdict's heading "
+           "whichever pass spent them."] if totals.get("confirmation") == "two stages" else []),
         "",
         "## Every measured file",
         "",
