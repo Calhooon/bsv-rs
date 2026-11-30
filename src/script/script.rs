@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 
 use super::chunk::ScriptChunk;
+use super::evaluation_error::{ScriptResource, ScriptResourceLimit};
 use super::op::*;
 use super::push_bounds::{push_end, push_overflows};
 use crate::primitives::{from_hex, to_hex};
@@ -14,6 +15,8 @@ use crate::Result;
 
 #[path = "script_asm.rs"]
 mod asm;
+
+pub(crate) use super::chunk_budget::DEFAULT_CHUNK_HEADER_LIMIT;
 
 /// The Script class represents a script in a Bitcoin SV transaction.
 ///
@@ -130,95 +133,93 @@ impl Script {
     /// `OP_ENDIF` the depth is negative, so `686a51` is three chunks (#634).
     /// With `fold` false no `OP_RETURN` takes the rest (the node's `GetOp`).
     fn parse_chunks(bytes: &[u8], fold: bool) -> Vec<ScriptChunk> {
-        let mut chunks = Vec::new();
-        let length = bytes.len();
-        let mut pos = 0;
-        let mut in_conditional_block = 0i32;
-
-        while pos < length {
-            let op = bytes[pos];
-            pos += 1;
-
-            // Handle OP_RETURN outside conditional blocks
-            if fold && op == OP_RETURN && in_conditional_block == 0 {
-                // Everything after OP_RETURN is data
-                let data = if pos < length {
-                    Some(bytes[pos..].to_vec())
-                } else {
-                    None
-                };
-                chunks.push(ScriptChunk::new(op, data));
-                break;
-            }
-
-            // Track conditional blocks
-            if op == OP_IF || op == OP_NOTIF || op == OP_VERIF || op == OP_VERNOTIF {
-                in_conditional_block += 1;
-            } else if op == OP_ENDIF {
-                in_conditional_block -= 1;
-            }
-
-            // Handle push operations
-            if op > 0 && op < OP_PUSHDATA1 {
-                let len = op as usize;
-                let end = push_end(length, pos, len);
-                let data = bytes[pos..end].to_vec();
-                chunks.push(ScriptChunk::new(op, Some(data)));
-                pos = end;
-            } else if op == OP_PUSHDATA1 {
-                let len = if pos < length { bytes[pos] as usize } else { 0 };
-                // .min(length): a bare trailing 0x4c (truncated PUSHDATA1)
-                // previously advanced pos past the buffer and PANICKED on the
-                // start>end slice below — attacker-suppliable script bytes
-                // must never panic (conformance regression script-012;
-                // PUSHDATA2/4 arms already clamp).
-                pos = (pos + 1).min(length);
-                let end = push_end(length, pos, len);
-                let data = bytes[pos..end].to_vec();
-                chunks.push(ScriptChunk::new(op, Some(data)));
-                pos = end;
-            } else if op == OP_PUSHDATA2 {
-                let b0 = if pos < length { bytes[pos] as usize } else { 0 };
-                let b1 = if pos + 1 < length {
-                    bytes[pos + 1] as usize
-                } else {
-                    0
-                };
-                let len = b0 | (b1 << 8);
-                pos = (pos + 2).min(length);
-                let end = push_end(length, pos, len);
-                let data = bytes[pos..end].to_vec();
-                chunks.push(ScriptChunk::new(op, Some(data)));
-                pos = end;
-            } else if op == OP_PUSHDATA4 {
-                let b0 = if pos < length { bytes[pos] as u32 } else { 0 };
-                let b1 = if pos + 1 < length {
-                    bytes[pos + 1] as u32
-                } else {
-                    0
-                };
-                let b2 = if pos + 2 < length {
-                    bytes[pos + 2] as u32
-                } else {
-                    0
-                };
-                let b3 = if pos + 3 < length {
-                    bytes[pos + 3] as u32
-                } else {
-                    0
-                };
-                let len = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) as usize;
-                pos = (pos + 4).min(length);
-                let end = push_end(length, pos, len);
-                let data = bytes[pos..end].to_vec();
-                chunks.push(ScriptChunk::new(op, Some(data)));
-                pos = end;
-            } else {
-                chunks.push(ScriptChunk::new_opcode(op));
+        // The infallible accessors and every mutating door read the WHOLE
+        // script, as before this budget existed: no default ceiling applies
+        // here, so `chunks()`, `len()`, `to_binary()` after an edit and
+        // `is_push_only()` answer for every script exactly what they answered
+        // before. A caller that wants a bound uses `chunks_bounded` (or a
+        // decoder, or a `Spend` budget), which declines and never shortens.
+        // With no budget the walk stops only where the allocator refuses a
+        // reservation, which is the same abort an infallible `Vec::push` makes.
+        match super::chunk_budget::parse_chunks_within(bytes, fold, usize::MAX) {
+            (chunks, None) => chunks,
+            (_, Some(_)) => {
+                std::alloc::handle_alloc_error(std::alloc::Layout::new::<ScriptChunk>())
             }
         }
+    }
 
-        chunks
+    /// The chunks of this script, refusing when their header memory would
+    /// exceed `header_budget`, a resource decline ([`ScriptResource::ElementSize`])
+    /// a caller never reads as invalid. The fallible door that `Spend`
+    /// construction and the template and token decoders use.
+    ///
+    /// A script whose chunks are already held (built by hand, edited, or read
+    /// once by an accessor) is answered from those chunks as held, never
+    /// re-read from its bytes, so a hand-built script reads back exactly as
+    /// built; the budget then judges their count. A script not yet read is
+    /// walked from its bytes under the budget, declining BEFORE the push that
+    /// would exceed it; on a decline nothing is cached (the partial walk is
+    /// dropped), and on success the whole parse is cached, the same chunks an
+    /// accessor would have read.
+    pub(crate) fn chunks_within(
+        &self,
+        header_budget: usize,
+    ) -> std::result::Result<Vec<ScriptChunk>, ScriptResourceLimit> {
+        let unit = core::mem::size_of::<ScriptChunk>();
+        let limit = |attempted: usize| ScriptResourceLimit {
+            resource: ScriptResource::ElementSize,
+            limit: header_budget as u64,
+            attempted: attempted as u64,
+            work_spent: None,
+        };
+        if !*self.parsed.borrow() {
+            let walked = match self.raw_bytes_cache.borrow().as_ref() {
+                Some(bytes) => {
+                    match super::chunk_budget::parse_chunks_within(bytes, true, header_budget) {
+                        (chunks, None) => chunks,
+                        (_partial, Some(l)) => return Err(l),
+                    }
+                }
+                None => Vec::new(),
+            };
+            *self.chunks.borrow_mut() = walked;
+            *self.parsed.borrow_mut() = true;
+        }
+        let chunks = self.chunks.borrow();
+        let header_mem = chunks.len().saturating_mul(unit);
+        if header_mem > header_budget {
+            return Err(limit(header_mem));
+        }
+        // The returned copy's allocations are fallible too: a chunk whose field
+        // is large by rule is copied through `try_reserve_exact`, so an
+        // allocator refusal on the copy is a decline in the resource class.
+        let mut out: Vec<ScriptChunk> = Vec::new();
+        out.try_reserve_exact(chunks.len())
+            .map_err(|_| limit(header_mem))?;
+        for chunk in chunks.iter() {
+            let data = match &chunk.data {
+                Some(src) => {
+                    let mut copy = Vec::new();
+                    copy.try_reserve_exact(src.len())
+                        .map_err(|_| limit(header_mem))?;
+                    copy.extend_from_slice(src);
+                    Some(copy)
+                }
+                None => None,
+            };
+            out.push(ScriptChunk { op: chunk.op, data });
+        }
+        Ok(out)
+    }
+
+    /// [`chunks_within`](Self::chunks_within) at the default chunk ceiling, as
+    /// a crate `Result`: the one-line fallible door the template/token decoders
+    /// use so a many-opcode script declines before it allocates, a resource
+    /// class a caller never reads as invalid.
+    pub(crate) fn chunks_checked(&self) -> Result<Vec<ScriptChunk>> {
+        self.chunks_within(DEFAULT_CHUNK_HEADER_LIMIT)
+            .map_err(crate::Error::ScriptResourceLimit)
     }
 
     /// Serializes the script to a hexadecimal string.
@@ -488,6 +489,8 @@ impl Script {
     }
 
     /// Checks if the script contains only push data operations.
+    ///
+    /// Computed over every chunk of the whole script, whatever its length.
     pub fn is_push_only(&self) -> bool {
         self.ensure_parsed();
         let chunks = self.chunks.borrow();
@@ -498,6 +501,27 @@ impl Script {
     pub fn chunks(&self) -> Vec<ScriptChunk> {
         self.ensure_parsed();
         self.chunks.borrow().clone()
+    }
+
+    /// The bounded sibling of [`chunks`](Self::chunks): the script's chunks,
+    /// or a decline in the resource class
+    /// ([`Error::ScriptResourceLimit`](crate::Error::ScriptResourceLimit)) when
+    /// their header memory would exceed `limit`, before the allocation. `limit`
+    /// is a ceiling on the chunk-HEADER memory (`size_of::<ScriptChunk>()` per
+    /// chunk, the larger part of the parse; the push data, a copy no larger
+    /// than the bytes the caller already holds, is not charged): `Some(n)`
+    /// declines past `n` bytes; `None` reads the whole script with no ceiling,
+    /// declining only where the allocator refuses. A decline is never a
+    /// shorter list and leaves no partial chunk cache behind; within the limit
+    /// the answer is exactly [`chunks`](Self::chunks)'s.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ScriptResourceLimit`](crate::Error::ScriptResourceLimit) when
+    /// the chunk headers would exceed `limit`, or the allocator refuses them.
+    pub fn chunks_bounded(&self, limit: Option<usize>) -> Result<Vec<ScriptChunk>> {
+        self.chunks_within(limit.unwrap_or(usize::MAX))
+            .map_err(crate::Error::ScriptResourceLimit)
     }
 
     /// Returns the number of chunks in this script.

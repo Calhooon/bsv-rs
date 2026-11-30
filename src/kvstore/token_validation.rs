@@ -47,6 +47,11 @@ fn strict_utf8(field: &[u8]) -> Result<String> {
 /// `decodeCanonicalPushDrop(script, { fieldCount: [5, 6], ... })`.
 fn canonical(script: &LockingScript) -> Result<PushDrop> {
     let token = PushDrop::decode_before(script).map_err(|error| {
+        // A resource decline keeps its own class and builds no refusal words,
+        // so the declined script is not walked a second time.
+        if matches!(error, Error::ScriptResourceLimit(_)) {
+            return error;
+        }
         canonical_refusal(script, &[5, 6], MAX_VALUE_BYTES, MAX_PAYLOAD_BYTES)
             .map_or(error, refused)
     })?;

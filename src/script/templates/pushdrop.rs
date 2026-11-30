@@ -234,8 +234,40 @@ impl PushDrop {
     /// println!("Fields: {:?}", pushdrop.fields);
     /// ```
     pub fn decode(script: &LockingScript) -> Result<Self> {
-        let chunks = script.chunks();
+        // Bounded: a many-opcode token script declines before it allocates, a
+        // resource limit never read as an invalid token (the 32 MB default
+        // chunk ceiling, orders of magnitude above every canonical token). A caller
+        // that wants a higher, lower or removed ceiling uses
+        // [`decode_within`](Self::decode_within).
+        let chunks = script.as_script().chunks_checked()?;
+        Self::decode_from_chunks(&chunks)
+    }
 
+    /// [`decode`](Self::decode) with a caller-set ceiling on the token's
+    /// chunk-HEADER memory: `Some(n)` declines past `n` bytes in the resource
+    /// class ([`Error::ScriptResourceLimit`]); `None` removes the default bound
+    /// and reads the token's chunks uncapped (only a genuine allocator refusal
+    /// declines). The default [`decode`](Self::decode) uses a 32 MB ceiling;
+    /// this is the public per-call form a caller with memory uses to raise,
+    /// lower or remove it (the push data is a ≤ 1× copy of the bytes the caller
+    /// already bounds and is uncharged, so a token whose single field is large
+    /// by rule parses under any of these).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ScriptResourceLimit`] when the token's chunk headers would
+    /// exceed `limit`; otherwise every error [`decode`](Self::decode) returns.
+    pub fn decode_within(script: &LockingScript, limit: Option<usize>) -> Result<Self> {
+        let chunks = script
+            .as_script()
+            .chunks_within(limit.unwrap_or(usize::MAX))
+            .map_err(crate::Error::ScriptResourceLimit)?;
+        Self::decode_from_chunks(&chunks)
+    }
+
+    /// The decode's judgement of an already-materialised chunk vector (shared
+    /// by [`decode`](Self::decode) and [`decode_within`](Self::decode_within)).
+    fn decode_from_chunks(chunks: &[ScriptChunk]) -> Result<Self> {
         // Determine lock position by checking first chunk
         // If first chunk is a 33 or 65 byte data push, it's lock-before
         let first_is_pubkey = chunks
@@ -244,7 +276,7 @@ impl PushDrop {
             .is_some_and(|d| d.len() == 33 || d.len() == 65);
 
         if first_is_pubkey && chunks.get(1).is_none_or(|chunk| chunk.op != OP_CHECKSIG) {
-            return Self::decode_reference_before(&chunks);
+            return Self::decode_reference_before(chunks);
         }
 
         if chunks.len() < 2 {
@@ -254,9 +286,9 @@ impl PushDrop {
         }
 
         if first_is_pubkey {
-            Self::decode_lock_before(&chunks)
+            Self::decode_lock_before(chunks)
         } else {
-            Self::decode_lock_after(&chunks)
+            Self::decode_lock_after(chunks)
         }
     }
 

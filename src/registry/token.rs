@@ -58,6 +58,11 @@ pub fn decode_and_verify_registry_token(
     let (data_fields, protocol) = shape(definition_type);
     let count = data_fields + 1;
     let token = PushDrop::decode_before(locking_script).map_err(|error| {
+        // A resource decline keeps its own class and builds no refusal words,
+        // so the declined script is not walked a second time.
+        if matches!(error, Error::ScriptResourceLimit(_)) {
+            return error;
+        }
         canonical_refusal(locking_script, &[count], MAX_FIELD_BYTES, MAX_TOKEN_BYTES)
             .map_or(error, refused)
     })?;

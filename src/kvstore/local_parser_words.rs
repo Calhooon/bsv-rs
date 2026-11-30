@@ -21,8 +21,13 @@ pub(super) fn parse_public_key(key: &str) -> Result<PublicKey> {
 // CHECKSIG second, which `PushDrop::decode` reads as the reference does (#618),
 // is refused here as `decodeCanonicalPushDrop` refuses it.
 pub(super) fn decode_pushdrop(script: &LockingScript) -> Result<PushDrop> {
-    let lock_before = script
-        .chunks()
+    // Bounded as the decoders are: a many-opcode script declines in the
+    // resource class before it allocates.
+    let chunks = script
+        .as_script()
+        .chunks_checked()
+        .map_err(|error| decode_error(error, script))?;
+    let lock_before = chunks
         .first()
         .and_then(|chunk| chunk.data.as_ref())
         .is_some_and(|key| matches!(key.len(), 33 | 65));

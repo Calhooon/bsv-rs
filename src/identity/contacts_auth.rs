@@ -27,7 +27,9 @@ fn refused(words: impl Into<String>) -> Error {
 /// never read, the fields from the third. A key the reference reads and
 /// this crate refuses (#498's row) keeps the native words.
 fn decode(script: &LockingScript) -> Result<PushDrop> {
-    let chunks = script.chunks();
+    // Bounded as the decoders are: a many-opcode script declines in the
+    // resource class before it allocates.
+    let chunks = script.as_script().chunks_checked()?;
     let Some(first) = chunks.first() else {
         return Err(refused(
             "Cannot read properties of undefined (reading 'data')",

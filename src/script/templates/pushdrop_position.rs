@@ -19,7 +19,8 @@ impl PushDrop {
     /// contacts manager reads with the reference's decode instead, so its
     /// own checks refuse them in its counterpart's words (#718).
     pub(crate) fn decode_before(script: &LockingScript) -> Result<Self> {
-        let chunks = script.chunks();
+        // Bounded: a many-opcode token declines before it allocates.
+        let chunks = script.as_script().chunks_checked()?;
         if chunks.len() < 2 {
             return Err(Error::ScriptParseError(
                 "Script too short for PushDrop".into(),
@@ -79,14 +80,20 @@ pub(crate) fn point_message(bytes: &[u8]) -> Option<&'static str> {
 /// parse (`PushDrop.ts:73-77`), then the count of the fields it reads (until
 /// the *next* chunk is a DROP, `:96-115`), each field's bound and the running
 /// payload's (`PushDropValidation.ts:63-73`, before the envelope, #616), and
-/// the envelope. `None` where the reference accepts a key this crate refuses.
+/// the envelope. `None` where the reference accepts a key this crate refuses,
+/// and `None` where the chunks' header memory passes the decoders' default
+/// ceiling: the caller then keeps the decoder's resource decline.
 pub(crate) fn canonical_refusal(
     script: &LockingScript,
     counts: &[usize],
     field_bytes: usize,
     payload_bytes: usize,
 ) -> Option<&'static str> {
-    let chunks = script.chunks();
+    // Bounded as the decoders are: after a decline in the resource class
+    // this read declines too, and the caller keeps the decoder's error.
+    let Ok(chunks) = script.as_script().chunks_checked() else {
+        return None;
+    };
     let Some(first) = chunks.first() else {
         return Some("Cannot read properties of undefined (reading 'data')");
     };
@@ -130,6 +137,19 @@ fn reference_field_len(chunk: &crate::script::ScriptChunk) -> usize {
         Some(data) if !data.is_empty() => data.len(),
         _ => usize::from(matches!(chunk.op, 0 | 0x4f | 80..=96)),
     }
+}
+
+/// A locking script of 2,100,000 `OP_NOP`s, more one-byte opcodes than the
+/// decoders' default chunk ceiling native and on wasm32, written by this
+/// crate's writer and read back from its bytes, so it holds no chunks yet:
+/// the answer-token doors' resource tests read it.
+#[cfg(test)]
+pub(crate) fn many_opcode_script() -> LockingScript {
+    let mut written = crate::script::Script::new();
+    for _ in 0..2_100_000 {
+        written.write_opcode(op::OP_NOP);
+    }
+    LockingScript::from_binary(&written.to_binary()).unwrap()
 }
 
 #[cfg(test)]
