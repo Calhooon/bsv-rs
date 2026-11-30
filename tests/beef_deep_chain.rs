@@ -406,18 +406,29 @@ fn a_deep_chain_history_builds_on_a_small_stack() {
     assert_eq!(async_len, n + 1);
 }
 
-/// The same chain written newest first: a sort that rescans the pending list
-/// once per resolved link is quadratic here, so a stranger's byte order alone
-/// would cost `N^2 / 2` lookups. A BEEF is valid whatever its order on the
-/// wire (bsv-rs#240): the whole path sorts before judging, as the
-/// reference's `Beef.verifyValid` does, and the stream holds each link until
-/// its parent is in, the funding transaction, written last, releasing the
-/// chain one link per step. Each reader is linear and runs on a 1 MiB stack. From
-/// bsv-rs#86 to #240 the newest link, held ahead of its parent, was
-/// `InputNamesNoElement` on both.
-#[test]
-fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small_stack() {
-    let n = depth(DEFAULT_DEPTH);
+/// The scale between the two depths the reversed chain is read at: the
+/// default depth and a sixteenth of it, in one run, on one host (#1027).
+const LINEAR_SCALE: usize = 16;
+
+/// How many times longer the reading at `n` may take than the reading at
+/// `n / 16`: a linear reader about 16 times as long (15.4 to 18.3 measured
+/// on an Apple M-series host, debug, at the default depth and at
+/// `BEEF_DEPTH=32000`, the larger tables of the longer reading costing a little more per link),
+/// a quadratic one 256 times. The bound sits a
+/// factor of four from each, so a load that slows the longer reading less
+/// than about four times more than the shorter passes, and a host slow by any factor
+/// passes, the factor cancelling in the ratio (#1027). A quadratic part is
+/// caught when it costs more than four times the linear work at `n`:
+/// `(1 + q) / (1/16 + q/256) > 64` exactly when `q > 4`.
+const LINEAR_RATIO_BOUND: f64 = 64.0;
+
+/// Below this many links at the smaller depth the ratio is not judged: a
+/// depth set by `BEEF_DEPTH` for a stack probe reads too fast to time.
+const LINEAR_MIN_SMALL: usize = 1_000;
+
+/// The reversed chain's bytes (the funding transaction written last) and
+/// the funding transaction's root, the one header the stream needs.
+fn reversed_chain(n: usize) -> (std::sync::Arc<Vec<u8>>, [u8; 32]) {
     let (mut beef, _) = chain_beef(n);
     beef.sort_txs();
     let root = beef.bumps[0].path[0][0]
@@ -432,42 +443,107 @@ fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small
     beef.txs.reverse();
     let mut writer = bsv_rs::primitives::Writer::new();
     beef.to_writer(&mut writer).expect("the BEEF is writable");
-    let bytes = std::sync::Arc::new(writer.into_bytes());
-    let whole = {
-        let bytes = bytes.clone();
-        on_small_stack("reversed verify_structure", move || {
+    (std::sync::Arc::new(writer.into_bytes()), root)
+}
+
+/// The three readers of the reversed chain, each with the name it prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// The whole path: `from_binary`, then `verify_structure`.
+    Whole,
+    /// The stream without its scripts.
+    Stream,
+    /// The stream with its scripts.
+    StreamWithScripts,
+}
+
+impl Reader {
+    fn name(self) -> &'static str {
+        match self {
+            Reader::Whole => "verify_structure",
+            Reader::Stream => "stream (scripts false)",
+            Reader::StreamWithScripts => "stream (scripts true)",
+        }
+    }
+}
+
+/// One reader of the three over a reversed chain on the 1 MiB stack: the
+/// whole path (`from_binary`, then `verify_structure`, which sorts), or the
+/// stream with or without its scripts. Answers whether the chain is valid
+/// and the time the reading took.
+fn read_reversed(
+    reader: Reader,
+    bytes: std::sync::Arc<Vec<u8>>,
+    root: [u8; 32],
+) -> (Result<(), String>, Duration) {
+    on_small_stack("reversed reader", move || {
+        if reader == Reader::Whole {
             let mut beef = Beef::from_binary(&bytes).expect("the chain parses");
-            beef.verify_structure().map(|_| ())
-        })
-    };
-    println!(
-        "reversed verify_structure: N={n} {:?} in {:?}",
-        whole.0, whole.1
-    );
-    assert_eq!(whole.0, Ok(()));
-    for scripts in [false, true] {
-        let bytes = bytes.clone();
-        let (verdict, elapsed) = on_small_stack("reversed stream", move || {
-            let headers = std::collections::HashMap::from([(800_000u64, root)]);
-            if scripts {
-                bsv_rs::transaction::verify_stream(bytes.as_slice(), &headers, None)
-            } else {
-                bsv_rs::transaction::verify_stream_structure(bytes.as_slice(), &headers, None)
-            }
-            .unwrap()
-        });
-        println!("reversed stream (scripts {scripts}): N={n} in {elapsed:?}");
-        assert!(verdict.is_valid(), "{verdict:?}");
+            return beef
+                .verify_structure()
+                .map(|_| ())
+                .map_err(|kind| format!("{kind:?}"));
+        }
+        let headers = std::collections::HashMap::from([(800_000u64, root)]);
+        let verdict = if reader == Reader::StreamWithScripts {
+            bsv_rs::transaction::verify_stream(bytes.as_slice(), &headers, None)
+        } else {
+            bsv_rs::transaction::verify_stream_structure(bytes.as_slice(), &headers, None)
+        }
+        .unwrap();
+        if verdict.is_valid() {
+            Ok(())
+        } else {
+            Err(format!("{verdict:?}"))
+        }
+    })
+}
+
+/// The same chain written newest first: a sort that rescans the pending list
+/// once per resolved link is quadratic here, so a stranger's byte order alone
+/// would cost `N^2 / 2` lookups. A BEEF is valid whatever its order on the
+/// wire (bsv-rs#240): the whole path sorts before judging, as the
+/// reference's `Beef.verifyValid` does, and the stream holds each link until
+/// its parent is in, the funding transaction, written last, releasing the
+/// chain one link per step. Each reader is linear and runs on a 1 MiB stack. From
+/// bsv-rs#86 to #240 the newest link, held ahead of its parent, was
+/// `InputNamesNoElement` on both.
+///
+/// Linear is judged by a ratio in one run (#1027): each reader at `N` and at
+/// `N / 16`, the longer reading under 64 times the shorter
+/// ([`LINEAR_RATIO_BOUND`]). Until #1027 each reading was held under 30 s
+/// alone, a bound whose margin on the slowest hosted runner was not read:
+/// the whole test took 14.9 s and 19.1 s there (macos-15-intel, the
+/// full-matrix run 46243317204), so one reading could pass 30 s on a host
+/// twice as slow with nothing quadratic.
+#[test]
+fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small_stack() {
+    let n = depth(DEFAULT_DEPTH);
+    let small = n / LINEAR_SCALE;
+    let (big_bytes, big_root) = reversed_chain(n);
+    let small_bytes = (small >= 1).then(|| reversed_chain(small));
+    for reader in [Reader::Whole, Reader::Stream, Reader::StreamWithScripts] {
+        let name = reader.name();
+        let (verdict, elapsed) = read_reversed(reader, big_bytes.clone(), big_root);
+        println!("reversed {name}: N={n} {verdict:?} in {elapsed:?}");
+        assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
+        let Some((bytes, root)) = small_bytes.clone() else {
+            continue;
+        };
+        let (verdict, short) = read_reversed(reader, bytes, root);
+        println!("reversed {name}: N={small} {verdict:?} in {short:?}");
+        assert_eq!(verdict, Ok(()), "reversed {name} at N={small}");
+        if small < LINEAR_MIN_SMALL {
+            continue;
+        }
+        let ratio = elapsed.as_secs_f64() / short.as_secs_f64().max(1e-3);
+        println!("reversed {name}: {n} over {small} links, ratio {ratio:.1}");
         assert!(
-            elapsed < Duration::from_secs(30),
-            "the stream over {n} reversed links must be linear, took {elapsed:?}"
+            ratio < LINEAR_RATIO_BOUND,
+            "reversed {name} must be linear: {n} links took {elapsed:?}, {small} took \
+             {short:?}, ratio {ratio:.1}, linear about {LINEAR_SCALE}, bound {LINEAR_RATIO_BOUND}"
         );
     }
-    assert!(
-        whole.1 < Duration::from_secs(30),
-        "sorting {n} reversed links must be linear, took {:?}",
-        whole.1
-    );
 }
 
 /// The 0.3.21 regression's shape (`a_deep_diamond_chain_links_and_verifies_in_linear_time`
