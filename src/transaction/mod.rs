@@ -105,6 +105,7 @@ mod merkle_path_verify;
 mod merkle_path_walk;
 pub mod output;
 pub(crate) mod proof_ambiguity;
+mod size;
 mod source_link;
 mod spending;
 #[allow(clippy::module_inception)]
@@ -153,6 +154,7 @@ pub use fee_models::{
 pub use input::{TransactionInput, Utxo};
 pub use merkle_path::{MerklePath, MerklePathLeaf};
 pub use output::TransactionOutput;
+pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size};
 pub use spending::{
     verify_input, DefaultMode, InputRefusal, InputRules, InputVerified, NodeFigures,
     SpendingTransaction,

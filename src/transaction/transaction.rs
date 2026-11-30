@@ -13,7 +13,7 @@ use super::beef_tx::{BeefTx, BEEF_V1, BEEF_V2};
 use super::input::TransactionInput;
 use super::merkle_path::MerklePath;
 use super::output::TransactionOutput;
-use crate::primitives::{bounded_capacity, from_hex, sha256d, to_hex, var_int_len, Reader, Writer};
+use crate::primitives::{bounded_capacity, from_hex, sha256d, to_hex, Reader, Writer};
 use crate::script::{LockingScript, SigningContext, UnlockingScript};
 use crate::Result;
 
@@ -1559,44 +1559,30 @@ impl Transaction {
 
     /// Estimates the transaction size in bytes.
     pub fn estimate_size(&self) -> usize {
-        let mut size = 8; // version (4) + locktime (4)
-
-        // Input count varint
-        size += var_int_len(self.inputs().len() as u64);
-
-        // Inputs
-        for input in self.inputs() {
-            size += 32; // TXID
-            size += 4; // vout
-            size += 4; // sequence
-
-            // Unlocking script
-            let script_len = input
-                .unlocking_script
-                .as_ref()
-                .map(|s| s.to_binary().len())
-                .or_else(|| {
-                    input
-                        .unlocking_script_template
-                        .as_ref()
-                        .map(|t| t.estimate_length())
-                })
-                .unwrap_or(0);
-
-            size += var_int_len(script_len as u64) + script_len;
-        }
-
-        // Output count varint
-        size += var_int_len(self.outputs().len() as u64);
-
-        // Outputs
-        for output in self.outputs() {
-            size += 8; // satoshis
-            let script_len = output.locking_script.to_binary().len();
-            size += var_int_len(script_len as u64) + script_len;
-        }
-
-        size
+        // An input with neither script nor template counts a script of 0 bytes.
+        let inputs: Vec<usize> = self
+            .inputs()
+            .iter()
+            .map(|input| {
+                input
+                    .unlocking_script
+                    .as_ref()
+                    .map(|s| s.to_binary().len())
+                    .or_else(|| {
+                        input
+                            .unlocking_script_template
+                            .as_ref()
+                            .map(|t| t.estimate_length())
+                    })
+                    .unwrap_or(0)
+            })
+            .collect();
+        let outputs: Vec<usize> = self
+            .outputs()
+            .iter()
+            .map(|o| o.locking_script.to_binary().len())
+            .collect();
+        super::transaction_size(&inputs, &outputs)
     }
 
     /// Returns the number of inputs.
@@ -1852,6 +1838,7 @@ impl Eq for Transaction {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::var_int_len;
 
     // Test transaction hex (simple P2PKH spend)
     const TEST_TX_HEX: &str = "0100000001c997a5e56e104102fa209c6a852dd90660a20b2d9c352423edce25857fcd3704000000004847304402204e45e16932b8af514961a1d3a1a25fdf3f4f7732e9d624c6c61548ab5fb8cd410220181522ec8eca07de4860a4acdd12909d831cc56cbbac4622082221a8768d1d0901ffffffff0200ca9a3b00000000434104ae1a62fe09c5f51b13905f07f06b99a2f7159b2225f374cd378d71302fa28414e7aab37397f554a7df5f142c21c1b7303b8a0626f1baded5c72a704f7e6cd84cac00286bee0000000043410411db93e1dcdb8a016b49840f8c53bc1eb68a382e97b1482ecad7b148a6909a5cb2e0eaddfb84ccf9744464f82e160bfa9b8b64f9d4c03f999b8643f656b412a3ac00000000";

@@ -7,19 +7,6 @@ use crate::transaction::fee_model::FeeModel;
 use crate::transaction::transaction::Transaction;
 use crate::Result;
 
-/// Calculates the size of a Bitcoin varint.
-fn varint_size(val: usize) -> usize {
-    if val < 0xFD {
-        1
-    } else if val <= 0xFFFF {
-        3
-    } else if val <= 0xFFFFFFFF {
-        5
-    } else {
-        9
-    }
-}
-
 /// Represents the "satoshis per kilobyte" transaction fee model.
 ///
 /// This fee model computes fees based on the transaction size in bytes,
@@ -73,44 +60,28 @@ impl SatoshisPerKilobyte {
     ///
     /// The estimated size in bytes.
     fn estimate_size(&self, tx: &Transaction) -> Result<usize> {
-        let mut size = 4; // version
-
-        // Input count varint
-        size += varint_size(tx.inputs().len());
-
-        // Process inputs
+        let mut inputs = Vec::with_capacity(tx.inputs().len());
         for (i, input) in tx.inputs().iter().enumerate() {
-            size += 40; // txid (32) + output index (4) + sequence number (4)
-
-            let script_len = match (&input.unlocking_script, &input.unlocking_script_template) {
-                (Some(s), _) => s.to_binary().len(),
-                (_, Some(t)) => t.estimate_length(),
-                (None, None) => {
-                    return Err(crate::Error::FeeModelError(format!(
-                        "Input {} must have an unlocking script or template for fee computation",
-                        i
-                    )));
-                }
-            };
-
-            size += varint_size(script_len); // unlocking script length
-            size += script_len; // unlocking script
+            inputs.push(
+                match (&input.unlocking_script, &input.unlocking_script_template) {
+                    (Some(s), _) => s.to_binary().len(),
+                    (_, Some(t)) => t.estimate_length(),
+                    (None, None) => {
+                        return Err(crate::Error::FeeModelError(format!(
+                            "Input {} must have an unlocking script or template for fee computation",
+                            i
+                        )));
+                    }
+                },
+            );
         }
-
-        // Output count varint
-        size += varint_size(tx.outputs().len());
-
-        // Process outputs
-        for output in tx.outputs() {
-            size += 8; // satoshis
-            let script_len = output.locking_script.to_binary().len();
-            size += varint_size(script_len); // script length
-            size += script_len; // script
-        }
-
-        size += 4; // lock time
-
-        Ok(size)
+        let outputs: Vec<usize> = tx
+            .outputs()
+            .iter()
+            .map(|o| o.locking_script.to_binary().len())
+            .collect();
+        // The reference's fee model sizes through `transactionSize` too (#1067).
+        Ok(crate::transaction::transaction_size(&inputs, &outputs))
     }
 }
 
@@ -174,11 +145,12 @@ mod tests {
 
     #[test]
     fn test_varint_size() {
-        assert_eq!(varint_size(0), 1);
-        assert_eq!(varint_size(0xFC), 1);
-        assert_eq!(varint_size(0xFD), 3);
-        assert_eq!(varint_size(0xFFFF), 3);
-        assert_eq!(varint_size(0x10000), 5);
+        use crate::transaction::var_uint_size;
+        assert_eq!(var_uint_size(0), 1);
+        assert_eq!(var_uint_size(0xFC), 1);
+        assert_eq!(var_uint_size(0xFD), 3);
+        assert_eq!(var_uint_size(0xFFFF), 3);
+        assert_eq!(var_uint_size(0x10000), 5);
     }
 
     #[test]
