@@ -10,9 +10,10 @@
 //! certificate from bytes and from JSON; a requested certificate set (its
 //! JSON a fixed point, `types` in insertion order, #288; both validators,
 //! `Peer`'s the reference's, #294); the
-//! auth headers; a 402's payment-transport header (#1084); a nonce's
-//! format. The assertion is that each returns; the target also checks round
-//! trips: a payload, a certificate and a frame that
+//! auth headers; a 402's payment-transport header (#1084); a nonce's format
+//! and its verification under both sets of HMAC inputs (#1098). The assertion
+//! is that each returns; the target also checks round trips: a payload, a
+//! certificate and a frame that
 //! parse encode to bytes that parse back to the same encoding.
 use bsv_rs::auth::clients::{
     parse_known_txids_header, payment_transports_header, AuthFetchOptions, Response,
@@ -22,7 +23,7 @@ use bsv_rs::auth::transports::socketio::codec::{
 };
 use bsv_rs::auth::transports::socketio::parse_app_event_payload;
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse, SimplifiedFetchTransport};
-use bsv_rs::auth::utils::{get_nonce_random, validate_nonce_format};
+use bsv_rs::auth::utils::{get_nonce_random, validate_nonce_format, verify_nonce};
 use bsv_rs::auth::{
     assert_requested_certificate_set, validate_certificate_encoding,
     validate_requested_certificate_set, AuthMessage, Certificate, RequestedCertificateSet,
@@ -52,6 +53,22 @@ fn message(message: &AuthMessage) {
 fn transport() -> &'static SimplifiedFetchTransport {
     static TRANSPORT: OnceLock<SimplifiedFetchTransport> = OnceLock::new();
     TRANSPORT.get_or_init(|| SimplifiedFetchTransport::new("http://127.0.0.1:9"))
+}
+
+fn wallet() -> &'static bsv_rs::wallet::ProtoWallet {
+    static WALLET: OnceLock<bsv_rs::wallet::ProtoWallet> = OnceLock::new();
+    WALLET.get_or_init(|| {
+        bsv_rs::wallet::ProtoWallet::new(Some(
+            bsv_rs::primitives::PrivateKey::from_hex(&"01".repeat(32)).expect("key"),
+        ))
+    })
+}
+
+/// `verify_nonce` under both sets of HMAC inputs (#1098): it returns on any
+/// text, and a nonce of either size it reads is a verdict, never an error,
+/// from a wallet that cannot fail.
+fn nonce(text: &str) -> Result<bool, bsv_rs::Error> {
+    futures::executor::block_on(verify_nonce(text, wallet(), None, None))
 }
 
 fn certificate(certificate: &Certificate) {
@@ -107,6 +124,13 @@ fuzz_target!(|data: &[u8]| {
         certificate(&parsed);
     }
     let _ = parse_app_event_payload(data);
+    // A nonce of each size `verify_nonce` reads, from the input's bytes (#1098).
+    for size in [48, 32] {
+        if let Some(bytes) = data.get(..size) {
+            let text = bsv_rs::primitives::to_base64(bytes);
+            assert!(nonce(&text).is_ok(), "a {size}-byte nonce is a verdict");
+        }
+    }
 
     // JSON: the message as each transport reads it.
     if let Ok(parsed) = serde_json::from_slice::<AuthMessage>(data) {
@@ -184,4 +208,5 @@ fuzz_target!(|data: &[u8]| {
     let _ = transport().headers_to_message_fields(&headers);
     let _ = validate_nonce_format(text);
     let _ = get_nonce_random(text);
+    let _ = nonce(text);
 });
