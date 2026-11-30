@@ -3,7 +3,9 @@
 //! 800-line bound and may not grow.
 
 use super::{now_ms, LookupResolver};
-use crate::overlay::lookup_limits::{earliest_distinct, retained_bytes, LookupByteBudget};
+use crate::overlay::lookup_limits::{
+    earliest_distinct, retained_bytes, LookupByteBudget, LookupQueryOptions,
+};
 use crate::overlay::types::{LookupAnswer, LookupQuestion, OutputListItem};
 use crate::{Error, Result};
 use serde::Serialize;
@@ -86,7 +88,36 @@ impl LookupResolver {
         question: &LookupQuestion,
         timeout_ms: Option<u64>,
     ) -> Result<LookupAnswer> {
-        self.query_with_text(question, None, timeout_ms).await
+        let options = LookupQueryOptions::default();
+        self.query_with_text(question, None, timeout_ms, &options)
+            .await
+    }
+
+    /// [`query`](Self::query) under the query's `options`, the reference's
+    /// `query(question, timeout, options)` (`ts-stack@57c5f130`
+    /// `LookupResolver.ts:132-179`; #1070). With
+    /// [`LookupQueryOptions::whole_beef`] each host is asked for the
+    /// per-output JSON answer ([`LookupRequestOptions::whole_beef`](crate::overlay::LookupRequestOptions::whole_beef)),
+    /// and a host answering with the aggregated binary form
+    /// ([`Error::OverlayLookupRejected`]) has rejected the query: its
+    /// outputs are left out and nothing is recorded for it, neither a
+    /// success nor a failure (`:1602-1613`), the answer the other hosts'
+    /// outputs, an empty list if every host rejected it. An empty answer is
+    /// not a finding that no output exists: no count of the hosts that
+    /// rejected the query is returned. SLAP discovery is asked as by `query`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`query`](Self::query): no competent host found, or
+    /// every host backing off.
+    pub async fn query_with_options(
+        &self,
+        question: &LookupQuestion,
+        timeout_ms: Option<u64>,
+        options: &LookupQueryOptions,
+    ) -> Result<LookupAnswer> {
+        self.query_with_text(question, None, timeout_ms, options)
+            .await
     }
 
     /// Execute a lookup query whose body keeps the query's key order: an
@@ -104,7 +135,8 @@ impl LookupResolver {
         let text = serde_json::value::to_raw_value(query).map_err(invalid)?;
         let value = serde_json::from_str(text.get()).map_err(invalid)?;
         let question = LookupQuestion::new(service, value);
-        self.query_with_text(&question, Some(&text), timeout_ms)
+        let options = LookupQueryOptions::default();
+        self.query_with_text(&question, Some(&text), timeout_ms, &options)
             .await
     }
 
@@ -113,6 +145,7 @@ impl LookupResolver {
         question: &LookupQuestion,
         query_text: Option<&RawValue>,
         timeout_ms: Option<u64>,
+        query_options: &LookupQueryOptions,
     ) -> Result<LookupAnswer> {
         // Find hosts that can answer this query
         let hosts = self.get_competent_hosts(&question.service).await?;
@@ -168,7 +201,10 @@ impl LookupResolver {
                 let question = question.clone();
                 let query_text = query_text.map(ToOwned::to_owned);
                 let timeout = timeout_ms;
-                let options = self.limits.request(&budget);
+                let options = self
+                    .limits
+                    .request(&budget)
+                    .with_whole_beef(query_options.whole_beef);
 
                 async move {
                     let start = Instant::now();
@@ -269,8 +305,10 @@ impl LookupResolver {
                     }
                 }
                 // A resource limit is neutral: nothing recorded for the
-                // host (`:2415`, `:1764-1767`, #775)
-                Err(Error::OverlayResourceLimit(_)) => {}
+                // host (`:2415`, `:1764-1767`, #775); a rejection of this
+                // request's form is neutral too, the host counted as
+                // rejecting it (`:1602-1613`, #1070)
+                Err(Error::OverlayResourceLimit(_) | Error::OverlayLookupRejected(_)) => {}
                 Err(e) => {
                     self.reputation_tracker
                         .record_failure(&host, Some(&e.to_string()));

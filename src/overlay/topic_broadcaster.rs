@@ -7,7 +7,9 @@ use crate::overlay::{
     facilitators::{HttpsOverlayBroadcastFacilitator, OverlayBroadcastFacilitator},
     host_reputation_tracker::get_overlay_host_reputation_tracker,
     lookup_resolver::{LookupResolver, LookupResolverConfig},
-    types::{HostResponse, LookupQuestion, NetworkPreset, TaggedBEEF, MAX_SHIP_QUERY_TIMEOUT_MS},
+    types::{
+        HostResponse, LookupQuestion, NetworkPreset, Steak, TaggedBEEF, MAX_SHIP_QUERY_TIMEOUT_MS,
+    },
 };
 use crate::transaction::{
     BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
@@ -22,6 +24,45 @@ mod cache; // the interested hosts cached five minutes, one discovery in flight 
 mod discovery; // the discovery's admission and the endpoint's origin (#804)
 mod requirements; // the acknowledgment requirements as the reference has them
 mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
+
+/// A host's STEAK for a submission to `topics` judged as the broadcaster
+/// judges every facilitator's answer, the reference's public
+/// `validateSTEAK(value, topics)` (`ts-stack@57c5f130`
+/// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:239-276`; #1070), for
+/// a caller that uses an [`OverlayBroadcastFacilitator`]
+/// directly and applies the same check to what `send` returns: more than
+/// 64 topics `SHIP response contains too many topics.`, a topic not among
+/// `topics` `SHIP response acknowledged an unexpected topic.`, an index
+/// list of more than 4096 or repeating an index `SHIP <list> is invalid.`,
+/// each [`Error::OverlayError`](crate::Error::OverlayError) in those words.
+/// The empty STEAK passes here, as there (the broadcaster refuses it on its
+/// own, `Steak has no topics.`). The typed [`Steak`] holds no value that is
+/// no record, no instruction field other than the three and no index that
+/// is not a `u32`, the three other refusals of the reference's function:
+/// the HTTPS facilitator judges those on the host's JSON before it builds a
+/// `Steak`.
+///
+/// # Errors
+///
+/// The refusal met earliest, as above; of several bad topics the one named
+/// is the [`Steak`]'s `HashMap` order's, unspecified, where the reference
+/// names the earliest in its object's order (the refusal itself is the same).
+///
+/// ```
+/// use bsv_rs::overlay::{validate_steak, AdmittanceInstructions, Steak};
+///
+/// let mut steak = Steak::new();
+/// steak.insert("tm_a".to_string(), AdmittanceInstructions::default());
+/// assert!(validate_steak(&steak, &["tm_a".to_string()]).is_ok());
+/// assert_eq!(
+///     validate_steak(&steak, &["tm_b".to_string()]).unwrap_err().to_string(),
+///     "overlay error: SHIP response acknowledged an unexpected topic."
+/// );
+/// ```
+pub fn validate_steak(steak: &Steak, topics: &[String]) -> Result<()> {
+    let sent: HashSet<String> = topics.iter().cloned().collect();
+    steak::validate_steak(steak, &sent).map_err(crate::Error::OverlayError)
+}
 
 /// Acknowledgment requirement for broadcast success.
 #[derive(Debug, Clone, Default)]

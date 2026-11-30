@@ -89,7 +89,7 @@ Across every module: one `Error` enum ([`src/error.rs`](../src/error.rs),
 variant is additive); `TransportFault` and `WalletRefusalClass` (#137) re-exported at the crate root; the
 `http` feature for reqwest (ARC, WhatsOnChain, the headers service, the HTTP
 substrates, the overlay hosts), `websocket` opt-in and outside `full`, `wasm`
-for the JS RNG and timers; the 26 fuzz targets of
+for the JS RNG and timers; the 27 fuzz targets of
 [`fuzz/fuzz_targets/CLAUDE.md`](../fuzz/fuzz_targets/CLAUDE.md).
 
 ## 3. The invariants
@@ -293,5 +293,5 @@ find src -name CLAUDE.md | wc -l                                # 27 (28 from #1
 | `wycheproof/` | 2 files (HKDF-SHA256, HKDF-SHA512) |
 
 Lines under `src/`: 102,200. Fixture files under `tests/fixtures/`: 65.
-Fuzz targets: 19 (20 before #855, 21 from it, 22 from #1077, 26 from #1075, `fuzz_registry_record` the last). README examples: 6 (7 from #855, `verify_input`). Module `CLAUDE.md` files under `src/`:
+Fuzz targets: 19 (20 before #855, 21 from it, `fuzz_verify_input`; 22 from #1077, 26 from #1075, `fuzz_registry_record`; 27 from #1070, `fuzz_lookup_answer` the last). README examples: 6 (7 from #855, `verify_input`). Module `CLAUDE.md` files under `src/`:
 27 at that commit, 28 with `src/block/CLAUDE.md` (#161).

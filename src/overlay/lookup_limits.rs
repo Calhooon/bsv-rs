@@ -130,6 +130,7 @@ impl LookupLimits {
             max_response_bytes: self.max_response_bytes,
             max_outputs: self.max_outputs,
             budget: Some(LookupByteBudget::metered(budget)),
+            whole_beef: false,
         }
     }
 }
@@ -233,6 +234,15 @@ pub struct LookupRequestOptions {
     pub max_outputs: usize,
     /// The budget the bytes read are charged to (`consumeBytes`), if any.
     pub budget: Option<Arc<LookupByteBudget>>,
+    /// Ask for the per-output JSON answer, each output's BEEF as the lookup
+    /// service produced it, rather than the aggregated binary one
+    /// (`wholeBeef`, `ts-stack@57c5f130` `LookupResolver.ts:749-758`; #1070):
+    /// the HTTPS facilitator sends no `X-Aggregation` header and refuses a
+    /// binary answer as [`Error::OverlayLookupRejected`].
+    /// A custom facilitator receives the flag and may ignore it. `false` by
+    /// default; set by [`LookupResolver::query_with_options`](crate::overlay::LookupResolver::query_with_options)
+    /// from [`LookupQueryOptions::whole_beef`].
+    pub whole_beef: bool,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -240,17 +250,79 @@ crate::util::non_exhaustive::assert_no_drop!(
     bsv_rs::overlay::LookupRequestOptions
 );
 
+/// The options of one query, the reference's `LookupQueryOptions`
+/// (`ts-stack@57c5f130` `LookupResolver.ts:132-179`) as far as this crate
+/// carries them, handed to
+/// [`LookupResolver::query_with_options`](crate::overlay::LookupResolver::query_with_options)
+/// (#1070). `default()` is the reference's defaults, the answer
+/// [`LookupResolver::query`](crate::overlay::LookupResolver::query) gives.
+///
+/// `#[non_exhaustive]`, built from `default()` and its `with_` setters:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::LookupQueryOptions) -> bsv_rs::overlay::LookupQueryOptions {
+///     bsv_rs::overlay::LookupQueryOptions { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::LookupQueryOptions) -> bsv_rs::overlay::LookupQueryOptions {
+///     value
+/// }
+/// ```
+///
+/// ```
+/// let options = bsv_rs::overlay::LookupQueryOptions::default().with_whole_beef(true);
+/// assert!(options.whole_beef);
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LookupQueryOptions {
+    /// Keep each output's BEEF as the lookup service returned it, rather
+    /// than reduced to Atomic BEEF (`wholeBeef`, `:147-178`): each host is
+    /// asked with [`LookupRequestOptions::whole_beef`] set, so the HTTPS
+    /// facilitator sends no `X-Aggregation` header and reads the per-output
+    /// JSON answer, and a host that still answers with the aggregated
+    /// binary form is counted as having rejected the query, with no
+    /// reputation penalty, its outputs left out. Each output's subject is
+    /// its Atomic BEEF subject or, for a plain BEEF, its last transaction.
+    /// SLAP discovery is unaffected. `false` by default.
+    pub whole_beef: bool,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(
+    LookupQueryOptions,
+    bsv_rs::overlay::LookupQueryOptions
+);
+
+impl LookupQueryOptions {
+    /// These options with [`whole_beef`](Self::whole_beef) set to `whole_beef`.
+    #[must_use]
+    pub fn with_whole_beef(mut self, whole_beef: bool) -> Self {
+        self.whole_beef = whole_beef;
+        self
+    }
+}
+
 impl Default for LookupRequestOptions {
     fn default() -> Self {
         Self {
             max_response_bytes: DEFAULT_LOOKUP_MAX_RESPONSE_BYTES,
             max_outputs: DEFAULT_LOOKUP_MAX_OUTPUTS,
             budget: None,
+            whole_beef: false,
         }
     }
 }
 
 impl LookupRequestOptions {
+    /// These options with [`whole_beef`](Self::whole_beef) set to `whole_beef`.
+    #[must_use]
+    pub fn with_whole_beef(mut self, whole_beef: bool) -> Self {
+        self.whole_beef = whole_beef;
+        self
+    }
+
     /// Charge `bytes` to the budget, when there is one.
     pub fn consume(&self, bytes: usize) -> Result<()> {
         match &self.budget {
