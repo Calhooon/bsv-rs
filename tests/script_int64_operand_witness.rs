@@ -3,9 +3,15 @@
 //! `int_serialization.h:61-118` defines the checked sign-magnitude decoding;
 //! `script_num.cpp:80-91` and `interpreter.cpp:1807-1809` define its error.
 //! Both node words and the TypeScript SDK default mode are exercised; the
-//! default mode reads an operand past 8 bytes as the reference's
-//! `#readSpliceOperand` does since bsv-rs#382 (its first 8 bytes in two's
-//! complement, `ts-stack@edf6e03` `Spend.ts:540-561`).
+//! default mode reads an operand as the reference head's `#readSpliceOperand`
+//! does since bsv-rs#1079 (`ts-stack@57c5f130` `Spend.ts:552-570`: past nine
+//! bytes, or outside `int64`, `script number overflow`; a nine-byte operand
+//! its sign-magnitude value), so its verdicts here are the node's, its
+//! overflow words the reference's. From bsv-rs#382 until then it read an
+//! operand past 8 bytes by its first 8 in two's complement (the pin's
+//! reader, `ts-stack@edf6e03` `Spend.ts:540-561`). The default-mode cells are
+//! recorded at both references in `vectors/script_splice_bounds_1079.json`
+//! (its `witness_*` cases).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};
 use bsv_rs::primitives::from_hex;
@@ -104,12 +110,15 @@ fn the_witness_is_a_range_refusal_under_the_standard_word() {
     );
 }
 
-/// The default mode reads the reference's way (bsv-rs#382): the first 8
-/// bytes, 4, the substring `04050607`; the reference's `ok true` under Node 22
-/// (until #382 this crate read −4 here, a range refusal).
+/// The default mode reads the reference head's way (bsv-rs#1079): −4, the
+/// range refusal, as under a word; the head's verdict under Node 22. From
+/// #382 until #1079 it read the first 8 bytes, 4 (the pin's `ok true`).
 #[test]
-fn the_witness_is_valid_in_the_default_mode() {
-    assert_eq!(run(LOCK_9_SIGN, Mode::Default), Ok(true));
+fn the_witness_is_a_range_refusal_in_the_default_mode_1079() {
+    assert_eq!(
+        run(LOCK_9_SIGN, Mode::Default),
+        Err(RANGE_REFUSAL_MINUS_4.to_string())
+    );
 }
 
 /// Eight bytes with the sign bit set is −4 on both sides: the ordinary
@@ -134,16 +143,21 @@ fn a_9_byte_operand_with_a_zero_ninth_byte_is_4() {
     assert_eq!(run(LOCK_9_PAD, Mode::Default), Ok(true));
 }
 
-/// The fixed-width path refuses ten bytes; the default mode reads 4.
+/// The fixed-width path refuses ten bytes; the default mode too since
+/// bsv-rs#1079, in the reference head's words (it read 4 from #382 until
+/// then).
 #[test]
-fn a_10_byte_operand_is_refused_under_a_word() {
+fn a_10_byte_operand_is_refused_under_a_word_and_in_the_default_mode_1079() {
     for mode in [Mode::Block, Mode::Standard] {
         assert_eq!(
             run(LOCK_10_PAD, mode),
             Err("Script number overflow: operand does not fit int64.".to_string())
         );
     }
-    assert_eq!(run(LOCK_10_PAD, Mode::Default), Ok(true));
+    assert_eq!(
+        run(LOCK_10_PAD, Mode::Default),
+        Err("script number overflow".to_string())
+    );
 }
 
 /// The same reading on the length operand of `OP_LEFT` and `OP_RIGHT`
@@ -160,10 +174,16 @@ fn op_left_and_op_right_read_their_length_the_same_way() {
             Err("OP_RIGHT length (-4) must be in range [0, 16]".to_string())
         );
     }
-    // the default mode: the first 8 bytes, 4, as the reference reads them
-    // (bsv-rs#382; its `ok true` for both)
-    assert_eq!(run(LOCK_LEFT_9_SIGN, Mode::Default), Ok(true));
-    assert_eq!(run(LOCK_RIGHT_9_SIGN, Mode::Default), Ok(true));
+    // the default mode: −4, as the reference head reads it (bsv-rs#1079;
+    // the pin's first 8 bytes, 4, `ok true` for both, from #382 until then)
+    assert_eq!(
+        run(LOCK_LEFT_9_SIGN, Mode::Default),
+        Err("OP_LEFT length (-4) must be in range [0, 16]".to_string())
+    );
+    assert_eq!(
+        run(LOCK_RIGHT_9_SIGN, Mode::Default),
+        Err("OP_RIGHT length (-4) must be in range [0, 16]".to_string())
+    );
 }
 
 /// An 8-byte `INT64_MAX` offset saturates to `INT_MAX` on the reference and

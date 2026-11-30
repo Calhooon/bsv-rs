@@ -232,3 +232,26 @@ fn split_position_accepts_int32_max_and_refuses_int32_max_plus_one() {
         assert!(s.split_position(&BigNumber::from_i64(-1), max).is_err());
     }
 }
+
+/// The `INT32_MAX` bound holds in the default mode too since bsv-rs#1079, in
+/// the reference head's sentence (`ts-stack@57c5f130` `Spend.ts:1915-1938`);
+/// no element there passes 1 GiB, so only a synthetic data length reaches it.
+#[test]
+fn split_position_refuses_int32_max_plus_one_in_the_default_mode_1079() {
+    let max = i32::MAX as usize;
+    let mut s = spend(false);
+    s.flags = None;
+    assert_eq!(
+        s.split_position(&BigNumber::from_i64(max as i64), max)
+            .unwrap(),
+        max
+    );
+    let error = s
+        .split_position(&BigNumber::from_i64(max as i64 + 1), max + 1)
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+    );
+    assert!(!error.is_resource_limit());
+}

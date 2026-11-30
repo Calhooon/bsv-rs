@@ -7,8 +7,8 @@
 //! verdicts were never fuzzed: the reference's read and push figure, 536,870,888
 //! bits, `Invalid string length` (bsv-rs#331); a shift count above `INT_MAX`
 //! refused before the value is read (bsv-rs#383); the splice operands read
-//! by `#readSpliceOperand` and `OP_NUM2BIN`'s size in the reference's words
-//! (bsv-rs#382).
+//! by `#readSpliceOperand` (the reference head's bounds since bsv-rs#1079)
+//! and `OP_NUM2BIN`'s size in the reference's words (bsv-rs#382).
 //!
 //! The input is the word target's: byte 0's bit 2 picks the spending
 //! transaction's version (1 or 2), bit 3 the budget (the word target's 1 MiB,
