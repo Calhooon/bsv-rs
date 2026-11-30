@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs: the design for an interpreter that reads a script in place (#601)
+
+`docs/a8/design-601-read-in-place.md`: the places that read a script's chunk list on the verify path and beside it, a byte cursor that gives each the same answer, the selector that keeps a script built by hand on the chunk path, the agreement of a scratch build against the current path, the proof plan, and seven build steps behind a feature of its own, off by default and outside `full`. A proposal only: no source, fixture or public shape changes, so no test pins it and no parity note applies.
+
 ### CI: the benchmark A/B names a row a hosted runner cannot resolve, and fails only a change past +5% and 50 ns in both attempts (#1107)
 
 - **What was wrong.** The A/B landed by #1107 failed a row over +5% in both attempts. Its run 46375297132 (`c827d3ac` against `v0.9.0-beta.12`, a hosted Intel Xeon 6975P-C, 4 cores) ended `FAIL` on `wire_codec/proveCertificate/request_decode` (550 ns; +5.32% then +6.50%, +29.2 then +35.4 ns), though nothing on that row's path moved. Its four measurements a row show why: the same build measured twice moved a row under a microsecond by up to 29.9% (median 0.8%), and two builds of one source moved that row by about 30 ns in both orders while each build repeated itself to 1%, a shift of the build, not of the measurement, so neither a second attempt nor a threshold earned from a row's own repeats removes it. Over the 212 rows, 8 were over +5% in attempt 1 and 13 in attempt 2, all but one under a microsecond or in one attempt alone; counting each size band's rows as independent, a run of this suite expects 0.69 rows over +5% in both by chance, so the rule went red on about half the runs that change nothing.
