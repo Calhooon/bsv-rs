@@ -104,7 +104,7 @@ impl Rng {
 /// (built through `add_input`/`add_output`, doors both lines carry).
 fn transaction(r: &mut Rng) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new(r.hex(32), r.below(4) as u32);
+    let mut input = TransactionInput::new(r.hex(32).parse().unwrap(), r.below(4) as u32);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     tx.add_input(input).unwrap();
     let mut lock = vec![0x76, 0xa9, 0x14];

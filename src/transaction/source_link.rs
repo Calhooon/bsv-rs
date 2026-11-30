@@ -7,12 +7,12 @@ use super::{Transaction, TransactionInput};
 use crate::{Error, Result};
 
 /// The linked source of an input whose `source_txid` names another
-/// transaction: the input is in the [`OutpointTxid::Named`] arm (its text 64
-/// hex digits, of either case, so the serializer writes the text) and links a
-/// source whose id is not that text. `None` for every other input: one that
-/// links nothing, one whose text is its source's id, and one whose text does
-/// not parse (the serializer then writes the source's hash, so nothing
-/// disagrees). The reference's
+/// transaction: the input holds a txid (the [`OutpointTxid::Named`] arm, a
+/// `Txid` since #845, so the serializer writes its bytes) and links a source
+/// whose id is another. `None` for every other input: one that links nothing,
+/// one whose txid is its source's id, and one that names no txid (the
+/// serializer then writes the source's hash, so nothing disagrees). The
+/// reference's
 /// `requireTXID(input.sourceTXID) !== input.sourceTransaction.id('hex')`
 /// (`ts-stack@edf6e03` `Transaction.ts:974-979`, `:1423-1428`); the source's
 /// hash is its cached one, so a source is hashed once however often it is

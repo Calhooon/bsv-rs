@@ -32,7 +32,7 @@ fn op_true() -> LockingScript {
 fn chain_beef(n: u32) -> (Vec<u8>, String) {
     let mut source = Transaction::new();
     source
-        .add_input(TransactionInput::new("22".repeat(32), 0))
+        .add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 0))
         .unwrap();
     source
         .add_output(TransactionOutput::new(1000, op_true()))
@@ -45,7 +45,8 @@ fn chain_beef(n: u32) -> (Vec<u8>, String) {
     let mut top = prev.clone();
     for _ in 0..n {
         let mut t = Transaction::new();
-        t.add_input(TransactionInput::new(prev.clone(), 0)).unwrap();
+        t.add_input(TransactionInput::new(prev.parse().unwrap(), 0))
+            .unwrap();
         t.add_output(TransactionOutput::new(1, op_true())).unwrap();
         let id = t.id();
         beef.merge_raw_tx(t.to_binary(), None).unwrap();

@@ -70,7 +70,7 @@ fn client(tag: &str, outputs: Vec<OutputListItem>) -> IdentityClient<ProtoWallet
 /// own (a lone leaf at offset 0), so the parsers' evidence check admits it.
 fn output_of(script: LockingScript) -> OutputListItem {
     let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     tx.add_output(TransactionOutput::new(1, script)).unwrap();
     let leaf = MerklePathLeaf::new_txid(0, tx.id());

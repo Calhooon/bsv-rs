@@ -32,7 +32,7 @@ fn op_true() -> LockingScript {
 fn fanin_beef(n: u32, m: u32) -> (Vec<u8>, String) {
     let mut parent = Transaction::new();
     parent
-        .add_input(TransactionInput::new("11".repeat(32), 0))
+        .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     for _ in 0..n {
         parent
@@ -43,7 +43,7 @@ fn fanin_beef(n: u32, m: u32) -> (Vec<u8>, String) {
     let mut child = Transaction::new();
     for k in 0..m {
         child
-            .add_input(TransactionInput::new(pid.clone(), k))
+            .add_input(TransactionInput::new(pid.parse().unwrap(), k))
             .unwrap();
     }
     child

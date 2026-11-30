@@ -6,12 +6,12 @@
 //! budget when one is given (`tests/arch_ef_one_reader.rs` pins both).
 
 use super::{
-    ef_source_placeholder_len, from_hex, read_amount, refuse_trailing, to_hex, Transaction,
+    ef_source_placeholder_len, from_hex, read_amount, refuse_trailing, Transaction,
     EF_TRAILING_DATA,
 };
 use crate::primitives::{bounded_capacity, Reader};
 use crate::script::{LockingScript, UnlockingScript};
-use crate::transaction::{TransactionInput, TransactionOutput};
+use crate::transaction::{TransactionInput, TransactionOutput, Txid};
 use crate::Result;
 
 /// The source outputs a bounded read may still give its inputs, or `None`
@@ -128,12 +128,9 @@ impl Transaction {
 /// One EF input, its source transaction built by [`source_for`].
 fn read_ef_input(reader: &mut Reader, budget: &mut SourceBudget) -> Result<TransactionInput> {
     // Read TXID (reversed in EF format)
-    let txid_bytes = reader.read_bytes(32)?;
-    let mut txid_reversed = [0u8; 32];
-    for (i, byte) in txid_bytes.iter().enumerate() {
-        txid_reversed[31 - i] = *byte;
-    }
-    let source_txid = to_hex(&txid_reversed);
+    let mut txid_wire = [0u8; 32];
+    txid_wire.copy_from_slice(reader.read_bytes(32)?);
+    let source_txid = Txid::from_wire_bytes(txid_wire);
 
     let source_output_index = reader.read_u32_le()?;
 

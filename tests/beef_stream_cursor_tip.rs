@@ -459,7 +459,7 @@ mod cursor_tip_fixtures {
 
     pub fn proven_parent() -> Transaction {
         let mut t = Transaction::new();
-        let mut input = TransactionInput::new("22".repeat(32), 0);
+        let mut input = TransactionInput::new("22".repeat(32).parse().unwrap(), 0);
         input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
         t.inputs_mut().push(input);
         t.outputs_mut().push(TransactionOutput::new(
@@ -471,7 +471,7 @@ mod cursor_tip_fixtures {
 
     pub fn child_64(parent: &Transaction) -> Transaction {
         let mut t = Transaction::new();
-        let mut input = TransactionInput::new(parent.id(), 0);
+        let mut input = TransactionInput::new(parent.txid(), 0);
         input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
         t.inputs_mut().push(input);
         t.outputs_mut().push(TransactionOutput::new(

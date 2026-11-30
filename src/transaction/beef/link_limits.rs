@@ -103,8 +103,9 @@ pub struct BeefLinkLimits {
     /// uncounted, since each such link is the BEEF's own bytes. This bound counts
     /// them too, for a caller that must cap the memory a linked answer can hold
     /// whatever its shape: it weighs, through the same accounting, the heap every
-    /// linked node holds (its struct backings, its serialization, the buffers its
-    /// scripts and source txids own, and the proof it carries), and refuses
+    /// linked node holds (its struct backings, which hold each input's source
+    /// txid inline since #845, its serialization, the buffers its scripts own,
+    /// and the proof it carries), and refuses
     /// before a repeat stub's clone that would hold past the bound; a distinct
     /// parent (and the subject) is cloned out of the BEEF, with its stub
     /// template, before its own charge is checked, so a refused link can hold one

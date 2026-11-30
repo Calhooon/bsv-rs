@@ -16,7 +16,7 @@ use bsv_rs::Error;
 /// `OP_1`.
 fn child_of(lock: &[u8]) -> Transaction {
     let mut parent = Transaction::new();
-    let mut funding = TransactionInput::new("aa".repeat(32), 0);
+    let mut funding = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
     funding.unlocking_script = Some(UnlockingScript::new());
     parent.inputs_mut().push(funding);
     parent.outputs_mut().push(TransactionOutput::new(
@@ -25,7 +25,7 @@ fn child_of(lock: &[u8]) -> Transaction {
     ));
     parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
 
-    let mut input = TransactionInput::new(parent.id(), 0);
+    let mut input = TransactionInput::new(parent.txid(), 0);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     input.source_transaction = Some(Box::new(parent));
     let mut child = Transaction::new();

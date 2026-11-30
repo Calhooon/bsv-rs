@@ -93,14 +93,15 @@ pub(super) fn stub_struct_heap(tx: &Transaction) -> u64 {
 /// uncounted, is weighed link by link.
 ///
 /// A parsed or cloned node holds its content TWICE, structured (its script
-/// `Vec`s, its source-txid `String`s) and serialized (its cached `to_binary`),
-/// plus the struct backings of its input and output `Vec`s, its cached txid hex
-/// `String`, and the proof it carries (which `to_binary` leaves out). The charge
-/// weighs each: the struct backings ([`stub_struct_heap`]); twice the wire
+/// `Vec`s) and serialized (its cached `to_binary`), plus the struct backings of
+/// its input and output `Vec`s, its cached txid hex `String`, and the proof it
+/// carries (which `to_binary` leaves out). The charge weighs each: the struct
+/// backings ([`stub_struct_heap`], which hold each input's source txid inline
+/// since #845: a `Txid` of 32 bytes in the input's struct, where a 64-character
+/// hex `String` on the heap was charged apart until then); twice the wire
 /// length, which bounds the cached serialization plus the script `Vec` buffers
 /// (the wire is never shorter than the scripts it serializes); a fixed 64 for the
-/// txid hex cache; the source-txid `String` buffers the wire under-represents
-/// (serialized as 32 bytes, held as a 64-character hex `String`); and the proof.
+/// txid hex cache; and the proof.
 /// It is an upper bound for a form read from bytes whose scripts have not been
 /// parsed into chunks; a held BEEF whose entries' scripts a caller has parsed
 /// (chunks are cached through `&`) holds more than this weighs.
@@ -109,15 +110,9 @@ pub(super) fn node_form_heap(tx: &Transaction, proof_heap: u64) -> u64 {
     // as 64 hex characters.
     const TXID_CACHE_HEAP: u64 = 64;
     let wire = tx.to_binary().len() as u64;
-    let source_txid_heap: u64 = tx
-        .inputs()
-        .iter()
-        .map(|i| i.source_txid.as_ref().map_or(0, String::len) as u64)
-        .sum();
     stub_struct_heap(tx)
         .saturating_add(wire.saturating_mul(2))
         .saturating_add(TXID_CACHE_HEAP)
-        .saturating_add(source_txid_heap)
         .saturating_add(proof_heap)
 }
 

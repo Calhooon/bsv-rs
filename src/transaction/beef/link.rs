@@ -504,10 +504,11 @@ impl Beef {
             top.next_input += 1;
             let input = &top.tx.inputs()[i];
             // Keyed by what the input links, its own source's id, named or not (#869's
-            // fourth fold), else its text (`Beef.ts:649-679` at `ts-stack@edf6e03`).
+            // fourth fold), else its `source_txid` as lower-case text (`Beef.ts:649-679`
+            // at `ts-stack@edf6e03`).
             let src_txid = match (&input.source_transaction, &input.source_txid) {
                 (Some(own), _) => own.id(),
-                (None, Some(text)) => text.clone(),
+                (None, Some(txid)) => txid.to_string(),
                 (None, None) => continue, // links and names nothing: left as it is
             };
             if let Some((stub, stub_wire, stub_heap, stub_form)) = stubs.get(&src_txid) {

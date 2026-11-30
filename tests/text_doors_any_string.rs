@@ -401,6 +401,9 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/tx_json.rs from_json", |s| {
             transaction::Transaction::from_json(s)
         }),
+        door!("transaction/txid.rs from_hex", |s| {
+            transaction::Txid::from_hex(s)
+        }),
         door!("transaction/merkle_path.rs from_hex", |s| {
             transaction::MerklePath::from_hex(s)
         }),
@@ -739,4 +742,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 112;
+const DOORS: usize = 113;

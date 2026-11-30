@@ -37,7 +37,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     const FAN: usize = 120;
     let filler = LockingScript::from_binary(&vec![0u8; 2 * 1024]).unwrap();
     let mut parent = Transaction::new();
-    let mut funding = TransactionInput::new("11".repeat(32), 0);
+    let mut funding = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     funding.unlocking_script = Some(UnlockingScript::new());
     parent.inputs_mut().push(funding);
     for _ in 0..FAN {
@@ -51,7 +51,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
     let mut subject = Transaction::new();
     for vout in 0..FAN {
-        let mut spend = TransactionInput::new(ptxid.clone(), vout as u32);
+        let mut spend = TransactionInput::new(ptxid.parse().unwrap(), vout as u32);
         spend.unlocking_script = Some(UnlockingScript::new());
         subject.inputs_mut().push(spend);
     }
