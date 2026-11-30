@@ -114,8 +114,10 @@ async fn test_get_nonexistent_contact() {
     let wallet = answering();
     let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-    let result = manager.get_contact("nonexistent").await.unwrap();
+    let result = manager.get_contact(BOB).await.unwrap();
     assert!(result.is_none());
+    // A text that is no key is refused, as the reference refuses it (#959).
+    assert!(manager.get_contact("nonexistent").await.is_err());
 }
 
 #[tokio::test]

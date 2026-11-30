@@ -241,19 +241,22 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// Over a cold cache the wallet's basket is loaded ahead of the read, as the
     /// reference's `getContacts(identityKey)` loads it
     /// (`ContactsManager.ts:331-338`; #959), and a failed listing is the
-    /// caller's error. A text that is no canonical compressed key answers
-    /// `None` and asks the wallet nothing (the reference throws there,
-    /// `:316-317`; stated).
+    /// caller's error. A text that is no canonical compressed key is
+    /// refused before any wallet call, as the reference's
+    /// `getContacts(identityKey)` refuses it (`validateIdentityKey`,
+    /// `:316-317`, `:83-94`; #959).
     ///
     /// # Arguments
     /// * `identity_key` - The hex-encoded public key of the contact
     ///
     /// # Returns
     /// The contact if found, or None if not found.
+    ///
+    /// # Errors
+    /// `IdentityError` in `validateIdentityKey`'s words for a text that is
+    /// no canonical compressed key; a failed cold listing as it came.
     pub async fn get_contact(&self, identity_key: &str) -> Result<Option<Contact>> {
-        if contact_identity_key(identity_key).is_err() {
-            return Ok(None);
-        }
+        contact_identity_key(identity_key)?;
         self.ensure_loaded().await?;
         let cache = self.cache.read().await;
         Ok(cache.get(identity_key).cloned())
@@ -272,9 +275,21 @@ impl<W: WalletInterface> ContactsManager<W> {
     /// * `updates` - The updated contact data
     ///
     /// # Errors
-    /// `ContactNotFound` if the loaded cache lacks the contact (this
-    /// crate's own refusal); a wallet failure as it came.
+    /// `IdentityError` before any wallet call when `identity_key` is no
+    /// canonical compressed key (in `validateIdentityKey`'s words, as
+    /// [`Self::get_contact`] refuses it, cold or warm) or when `updates`
+    /// carries another identity key than `identity_key` (#959); `ContactNotFound`
+    /// if the loaded cache lacks the contact (this crate's own refusals:
+    /// the reference has `saveContact` alone, keyed by the contact's own
+    /// key); a wallet failure as it came.
     pub async fn update_contact(&self, identity_key: &str, updates: Contact) -> Result<()> {
+        contact_identity_key(identity_key)?;
+        if updates.identity_key != identity_key {
+            return Err(Error::IdentityError(
+                "Invalid contact update: the contact's identityKey is not the identity key named"
+                    .to_string(),
+            ));
+        }
         if !self.cache.read().await.initialized {
             record::record_of(&updates)?;
             self.ensure_loaded().await?;

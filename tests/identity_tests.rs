@@ -736,8 +736,10 @@ mod contacts_manager_tests {
         let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let result = manager.get_contact("nonexistent").await.unwrap();
-        assert!(result.is_none());
+        // A text that is no key is refused, as the reference refuses it (#959)
+        assert!(manager.get_contact("nonexistent").await.is_err());
+        let absent = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
+        assert!(manager.get_contact(absent).await.unwrap().is_none());
     }
 
     #[tokio::test]

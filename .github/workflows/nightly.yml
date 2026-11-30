@@ -19,7 +19,7 @@ on:
         required: false
         default: ''
       mode:
-        description: incremental (the night, the reach rule's files) or complete (every measured file, twenty-three shards; a prerelease pin)
+        description: incremental (the night, the reach rule's files) or complete (every measured file, twenty-four shards; a prerelease pin)
         type: choice
         options: [incremental, complete]
         default: incremental
@@ -385,10 +385,10 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
-    # The plan's matrix (cut 7). The complete run is twenty-three shards (the
+    # The plan's matrix (cut 7). The complete run is twenty-four shards (the
     # plan's COMPLETE_SHARDS: twenty since the keeper's cut 5, three more for
-    # #703's ceiling), each one job on its own runner under the memory ceiling
-    # below, the fuzz targets after them at the same figure.
+    # #703's ceiling, one for the identity surface of #907), each one job on its
+    # own runner under the memory ceiling below, the fuzz targets after them at the same figure.
     # The heavy-run cap by window (#791, the owner's word of 2026-11-04 17:1xZ
     # through the keeper, amending the fleet's cap of six of 10:0xZ 2026-11-03):
     # a heavy run takes up to 14 of the account's twenty slots inside its own
@@ -480,8 +480,8 @@ jobs:
       # cargo-mutants resident, C must sit well under half the runner's 16 GB.
       # 12,000,000 KB did not (run 41288213777 lost script 1/4 at
       # `script.rs:210:17` under it: the 8 GiB reserve succeeded and was
-      # touched). 4,000,000 KB (3.8 GiB) leaves the five surfaces' baselines,
-      # which peak at 805 MB of address space in one test binary, fivefold room,
+      # touched). 4,000,000 KB (3.8 GiB) leaves the five surfaces' baselines
+      # (measured before the identity surface of #907), which peak at 805 MB of address space in one test binary, fivefold room,
       # and the culprits fail their first reserve past it.
       - name: Hold the test binaries under a memory ceiling
         run: |
@@ -643,8 +643,8 @@ jobs:
       # cargo-mutants resident, C must sit well under half the runner's 16 GB.
       # 12,000,000 KB did not (run 41288213777 lost script 1/4 at
       # `script.rs:210:17` under it: the 8 GiB reserve succeeded and was
-      # touched). 4,000,000 KB (3.8 GiB) leaves the five surfaces' baselines,
-      # which peak at 805 MB of address space in one test binary, fivefold room,
+      # touched). 4,000,000 KB (3.8 GiB) leaves the five surfaces' baselines
+      # (measured before the identity surface of #907), which peak at 805 MB of address space in one test binary, fivefold room,
       # and the culprits fail their first reserve past it.
       - name: Hold the test binaries under a memory ceiling
         run: |

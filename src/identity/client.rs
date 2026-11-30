@@ -315,6 +315,12 @@ impl<W: WalletInterface> IdentityClient<W> {
 
 impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// Create a new IdentityClient with the given wallet and configuration.
+    ///
+    /// The client builds its own resolver. A caller that reads the
+    /// resolver's count of lookup outputs whose `txid` hint disagrees with
+    /// their transaction (`LookupResolver::txid_hint_contradictions`) builds
+    /// the resolver itself and hands it to [`Self::with_resolver`], keeping
+    /// its `Arc` (#907).
     pub fn new(wallet: W, config: IdentityClientConfig) -> Self {
         let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
             network_preset: config.network_preset,
@@ -964,7 +970,13 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             .await
     }
 
-    /// Get a contact by identity key.
+    /// Get a contact by identity key; a text that is no canonical
+    /// compressed key is refused, as `ContactsManager::get_contact` refuses
+    /// it (#959).
+    ///
+    /// # Errors
+    /// `IdentityError` in `validateIdentityKey`'s words for a text that is
+    /// no canonical compressed key; a failed cold listing as it came.
     pub async fn get_contact(&self, identity_key: &str) -> Result<Option<Contact>> {
         self.contacts_manager.get_contact(identity_key).await
     }

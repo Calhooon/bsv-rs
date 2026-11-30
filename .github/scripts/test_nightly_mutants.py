@@ -1176,10 +1176,11 @@ class ReachRuleFixture(unittest.TestCase):
                          "no record of a complete run on the line to carry from")
         self.assertEqual(self.plan(mode="complete")["mode"], "complete")
 
-    def test_the_complete_run_is_twenty_three_shards_in_four_waves_under_the_cap(self):
-        # The method's twenty and the ceiling's three more (#703's second fold).
+    def test_the_complete_run_is_twenty_four_shards_in_four_waves_under_the_cap(self):
+        # The method's twenty and the ceiling's three more (#703's second fold), and the
+        # identity surface's one (#907 line 4), which moves no other surface's count.
         self.assertEqual(nightly.SLOT_LIMIT, 20)
-        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 23)
+        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 24)
         self.assertEqual(set(nightly.COMPLETE_SHARDS), set(nightly.SURFACES))
         # #791: fourteen of the twenty inside the run's window, six otherwise.
         self.assertEqual((nightly.WINDOW_PARALLEL, nightly.SHARED_PARALLEL), (14, 6))
@@ -1568,9 +1569,33 @@ class ReachRuleFixture(unittest.TestCase):
     def test_685_the_timeout_scales_with_the_shard_s_baseline_over_the_old_floor(self):
         self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
                          {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
-                          "substrates": 120})
+                          "substrates": 120, "identity": 120})
         self.assertEqual(set(nightly.MINIMUM_TEST_TIMEOUT), set(nightly.SURFACES))
         self.assertGreater(nightly.TEST_TIMEOUT_MULTIPLIER, 1)
+
+
+class IdentitySurface907(unittest.TestCase):
+    """#907 line 4: the identity surface is the five files one run measured, each floored
+    in the record at its measured score, so a night that mutates it holds each to that."""
+
+    def test_the_identity_surface_is_the_five_floored_files_907(self):
+        files = nightly.SURFACES["identity"]
+        self.assertEqual(len(files), 5)
+        for file in files:
+            self.assertTrue(Path(file).is_file(), file)
+        floors = nightly.load_floors(nightly.FLOORS_RECORD)
+        self.assertEqual({f: floors[f]["percent"] for f in files},
+                         {"src/identity/client_attributes.rs": 93,
+                          "src/identity/query_bounds.rs": 100,
+                          "src/identity/evidence.rs": 100,
+                          "src/identity/contacts.rs": 100,
+                          "src/identity/contacts_cache.rs": 86})
+        self.assertEqual(nightly.complete_split(nightly.ESTIMATE_TARGETS)["identity"], 1)
+
+    def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
+        skips = nightly.test_skips("identity")
+        self.assertNotIn("identity::", skips)
+        self.assertIn("wallet::", skips)
 
 
 class SelectionWitnesses685(unittest.TestCase):

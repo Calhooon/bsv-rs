@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the five mutation surfaces and check complete per-file results (#81).
+"""Run the six mutation surfaces and check complete per-file results (#81).
 
 Since cut 7 a night mutates what the reach rule (`plan`) names since the last
 complete run and carries every other figure with its run (docs/NIGHTLY.md).
@@ -31,6 +31,13 @@ SURFACES = {
     "merkle": ["src/transaction/merkle_path.rs", "src/transaction/merkle_path_walk.rs"],
     "wire": ["src/wallet/wire/**/*.rs"],
     "substrates": ["src/wallet/substrates/**/*.rs"],
+    # #907 line 4: the five identity files one run measured (234 mutants: 209 caught,
+    # 15 unviable, 4 timeouts, 6 missed, docs/lanes/fix-identity-buckets.md), each
+    # floored at its measured score; the module's other files when a run of their own
+    # has measured them.
+    "identity": ["src/identity/client_attributes.rs", "src/identity/query_bounds.rs",
+                 "src/identity/evidence.rs", "src/identity/contacts.rs",
+                 "src/identity/contacts_cache.rs"],
 }
 # #602: 80 percent caught on the interpreter and the BEEF and Merkle readers,
 # never lowered; elsewhere the floor is the ratchet's record, the measured value.
@@ -52,7 +59,7 @@ def test_skips(surface):
                 if name != "tests"]
 
     root = {"script": "script", "beef": "transaction", "merkle": "transaction",
-            "wire": "wallet", "substrates": "wallet"}[surface]
+            "wire": "wallet", "substrates": "wallet", "identity": "identity"}[surface]
     # libtest's --skip matches anywhere in a test's name, so a crate-root module's
     # name must not be a substring of a kept module's path: `transaction::` would
     # also skip `script::transaction::tests`, and `error::` the script evaluation
@@ -321,7 +328,8 @@ def checkout_commit(pinned):
 # reading (166 to 216 with the callers' level) where the script surface ran 45: a fixed
 # 120 seconds read a survivor whose run outlasts it as a timeout (`multisig.rs:108:19`,
 # 168 s on one host at 136), and a mutant only a late binary catches as one too.
-MINIMUM_TEST_TIMEOUT = {"script": 120, "beef": 300, "merkle": 120, "wire": 120, "substrates": 120}
+MINIMUM_TEST_TIMEOUT = {"script": 120, "beef": 300, "merkle": 120, "wire": 120, "substrates": 120,
+                         "identity": 120}
 TEST_TIMEOUT_MULTIPLIER = 3
 
 # #781 (the keeper's word of 2026-11-04 15:2xZ): a mutant that times out in the shard's
@@ -1123,11 +1131,17 @@ def timeout_row(label, rerun):
 # 3,669 and which put the substrates shards at 551 minutes in two parts; the old
 # 11, 3, 1, 2 and 3 put wire and substrates past the job's 360 by the slope.
 SLOT_LIMIT = 20
-COMPLETE_SHARDS = {"script": 8, "beef": 3, "merkle": 1, "wire": 3, "substrates": 8}
-ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134}
+# #907 line 4 adds the identity surface, its figures one host's run of its five files
+# (about 40 s a mutant at 7 targets beside `--lib`, 234 mutants, 10 survivors and
+# timeouts) and its set the direct reading's 53 targets at the fold's tip, until a
+# hosted complete run records its own: it takes one shard and moves no other count.
+COMPLETE_SHARDS = {"script": 8, "beef": 3, "merkle": 1, "wire": 3, "substrates": 8,
+                   "identity": 1}
+ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134,
+                    "identity": 53}
 SHARD_CEILING_MINUTES = 300
 MINUTES_PER_MUTANT = {"script": 0.25, "beef": 0.20, "merkle": 0.12, "wire": 0.10,
-                      "substrates": 0.13}
+                      "substrates": 0.13, "identity": 0.67}
 # Those rates are at that run's selections (42a74f1b: the script surface's five
 # named targets and 27 `tests/script_*.rs`); since #685 a shard runs its files'
 # sets (104 to 136 targets at 2d3f5fd1), and a mutant's minutes move with the
@@ -1135,7 +1149,8 @@ MINUTES_PER_MUTANT = {"script": 0.25, "beef": 0.20, "merkle": 0.12, "wire": 0.10
 # wire, (0.25 - 0.10) / (32 - 3), about 0.005 minutes a target, which one host's
 # rebuild after a one-line change matches (13 s for 45 targets, 63 s for 221:
 # 0.28 s a target; docs/lanes/fix-685.md).
-SELECTION_AT_RATES = {"script": 32, "beef": 5, "merkle": 3, "wire": 3, "substrates": 2}
+SELECTION_AT_RATES = {"script": 32, "beef": 5, "merkle": 3, "wire": 3, "substrates": 2,
+                      "identity": 7}
 MINUTES_PER_TARGET = 0.005
 # The slope is a line through two points (script and wire) that the other three
 # surfaces miss (BEEF 0.20 at 5 targets, Merkle 0.12 at 3, substrates 0.13 at 2), not
@@ -1146,11 +1161,11 @@ MINUTES_PER_TARGET = 0.005
 REBUILD_SECONDS_PER_TARGET = 0.28
 SURVIVOR_SECONDS_PER_TARGET = 0.64
 SURVIVOR_SHARE = {"script": 0.16, "beef": 0.25, "merkle": 0.28, "wire": 0.26,
-                  "substrates": 0.84}
+                  "substrates": 0.84, "identity": 0.04}
 # A complete run's mutants per surface when no record names them: run 41347058507's
 # (docs/lanes/ci-speed-7.md, 4,843 in all).
 COMPLETE_RUN_MUTANTS = {"script": 2059, "beef": 748, "merkle": 101, "wire": 793,
-                        "substrates": 1142}
+                        "substrates": 1142, "identity": 234}
 # A hosted job's limit (`timeout-minutes: 360` on the mutants job).
 JOB_MINUTES = 360
 NIGHT_SHARD_MINUTES = 45
