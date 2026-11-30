@@ -505,6 +505,10 @@ impl Transaction {
     /// Parses a transaction from Atomic BEEF format.
     ///
     /// The atomic txid in the BEEF header identifies the transaction to return.
+    ///
+    /// It does not judge BRC-95's atomic rule on the subject's graph (an entry
+    /// the subject does not reach is not refused here): that rule is the
+    /// readers', [`Beef::verify_valid`] and the streaming reader's.
     pub fn from_atomic_beef(beef: &[u8]) -> Result<Self> {
         Self::from_atomic_beef_with_limits(beef, &BeefLinkLimits::default())
     }
