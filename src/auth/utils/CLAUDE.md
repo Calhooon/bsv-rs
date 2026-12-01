@@ -329,7 +329,7 @@ pub fn validate_certificate_encoding(
 Validates the structural encoding of a certificate without cryptographic verification. Analogous to the TypeScript SDK's `validationHelpers.ts`.
 
 **Checks:**
-- Certificate type is exactly 32 bytes (always valid by construction)
+- Certificate type is exactly 32 bytes (a check since #843, `Certificate type must be 32 bytes, got N`: a `CertificateType` holds an existing certificate's 1 to 128; true by construction until then)
 - Serial number is exactly 32 bytes (always valid by construction)
 - Subject and certifier are valid compressed public keys (33 bytes, round-trip parse)
 - All field names are non-empty and at most 50 bytes (UTF-8)

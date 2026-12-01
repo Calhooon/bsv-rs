@@ -607,7 +607,7 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/wallet/types.rs:CreateActionOutput", Class::Record, "`CreateActionOutput`, `packages/sdk/src/wallet/Wallet.interfaces.ts:277` at `edf6e03`"),
     ("src/wallet/types.rs:CreateActionOptions", Class::Record, "`packages/sdk/src/wallet/Wallet.interfaces.ts:297-307` at `edf6e03`: `signAndProcess?`, `acceptDelayedBroadcast?`, `trustSelf?`, `knownTxids?`, `returnTXIDOnly?`, `noSend?`, `noSendChange?`, `sendWith?`, `randomizeOutputs?`"),
     ("src/wallet/types.rs:SendWithResult", Class::Record, "`SendWithResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:311` at `edf6e03`"),
-    ("src/wallet/types.rs:ReviewActionResult", Class::Record, "`ReviewActionResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:327` at `edf6e03`"),
+    ("src/wallet/types.rs:ReviewActionResult", Class::Record, "`ReviewActionResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:327` at `edf6e03`; its `txid` the head's since #843 (`:344-349` at `11faa7d1`: empty for the answer made before construction alone, an `Option<Txid>` here)"),
     ("src/wallet/types.rs:SignableTransaction", Class::Record, "`SignableTransaction`, `packages/sdk/src/wallet/Wallet.interfaces.ts:340` at `edf6e03`"),
     ("src/wallet/types.rs:CreateActionResult", Class::Record, "`CreateActionResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:354` at `edf6e03`"),
     ("src/wallet/types.rs:WalletActionInput", Class::Record, "`WalletActionInput`, `packages/sdk/src/wallet/Wallet.interfaces.ts:499` at `edf6e03`"),

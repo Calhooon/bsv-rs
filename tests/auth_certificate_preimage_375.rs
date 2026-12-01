@@ -98,7 +98,7 @@ async fn receive(message: AuthMessage) -> Result<()> {
     let mut policy = RequestedCertificateSet::new();
     policy.add_certifier(cert.certificate.certifier.to_hex());
     policy.add_type(
-        to_base64(&cert.certificate.cert_type),
+        cert.certificate.type_base64(),
         cert.keyring.keys().cloned().collect(),
     );
     let sessions = session(

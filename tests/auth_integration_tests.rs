@@ -785,7 +785,7 @@ fn test_tampered_certificate_type_fails_verification() {
     assert!(cert.verify().unwrap());
 
     // Tamper with the cert type
-    cert.cert_type = [99u8; 32];
+    cert.cert_type = [99u8; 32].into();
 
     let result = cert.verify().unwrap();
     assert!(

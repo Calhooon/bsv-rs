@@ -117,7 +117,7 @@ fn every_named_field_holds_a_txid_and_writes_the_same_text_843w1() {
     assert!(serde_json::to_string(&send_with).unwrap().contains(&quoted));
 
     let review = ReviewActionResult {
-        txid: id,
+        txid: Some(id),
         status: ReviewActionResultStatus::DoubleSpend,
         competing_txs: Some(vec![id]),
         competing_beef: None,

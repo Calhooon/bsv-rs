@@ -54,6 +54,44 @@ fn remove_doors_gone(base: &mut Value) {
     }
 }
 
+/// The cells whose answer moved after the recording, each with the change
+/// that moved it: the cell, the reader, the recording's answer (still the
+/// vector's), the answer since, and why.
+const CELLS_MOVED: &[(&str, &str, &str, &str, &str)] = &[(
+    "empty",
+    "hex_txid (ReviewActionResult.txid)",
+    r#"{"err":"expected 32 bytes for txid, got 0"}"#,
+    r#"{"ok":"{\"txid\":\"\",\"status\":\"success\"}"}"#,
+    "`ReviewActionResult.txid` is an `Option<Txid>` since #843's review-txid change: \
+     the empty text is no txid, written back as the empty text",
+)];
+
+/// Takes every [`CELLS_MOVED`] answer out of both sides, holding the
+/// recording to its recorded answer and the tree to the answer since.
+fn take_cells_moved(now: &mut Value, base: &mut Value) {
+    fn take(value: &mut Value, cell: &str, reader: &str) -> Option<String> {
+        let entry = value["cells"]
+            .as_array_mut()
+            .expect("cells")
+            .iter_mut()
+            .find(|entry| entry["cell"] == cell)?;
+        let answer = entry["json"].as_object_mut()?.remove(reader)?;
+        Some(answer.to_string())
+    }
+    for (cell, reader, recorded, since, why) in CELLS_MOVED {
+        assert_eq!(
+            take(base, cell, reader).as_deref(),
+            Some(*recorded),
+            "{reader} at {cell:?} ({why}): the recording"
+        );
+        assert_eq!(
+            take(now, cell, reader).as_deref(),
+            Some(*since),
+            "{reader} at {cell:?} ({why}): the tree"
+        );
+    }
+}
+
 fn entries(value: &Value, key: &str) -> Vec<Value> {
     value[key].as_array().expect(key).clone()
 }
@@ -156,5 +194,6 @@ async fn the_whole_recording_is_what_the_tree_answers_843w1() {
         value.as_object_mut().unwrap().remove("source");
     }
     remove_doors_gone(&mut base);
+    take_cells_moved(&mut now, &mut base);
     assert!(now == base, "compute() is not the recorded vector");
 }

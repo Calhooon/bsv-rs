@@ -9,7 +9,7 @@ use crate::wallet::{ReviewActionResult, ReviewActionsRefusal};
 fn review() -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: crate::transaction::Txid::from_display_bytes([0x22; 32]),
+            txid: Some(crate::transaction::Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: Some(vec![crate::transaction::Txid::from_display_bytes(
                 [0x33; 32],
@@ -176,7 +176,7 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
     );
     let error = Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: crate::transaction::Txid::from_display_bytes([0x22; 32]),
+            txid: Some(crate::transaction::Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: Some(vec![top]),
             competing_beef: Some(beef),

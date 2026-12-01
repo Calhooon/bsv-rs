@@ -84,7 +84,7 @@ fn listing(tokens: &Value) -> ListOutputsResult {
 pub fn review(case: &Value) -> Error {
     Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
         ReviewActionResult {
-            txid: bsv_rs::transaction::Txid::from_display_bytes([0x22; 32]),
+            txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0x22; 32])),
             status: ReviewActionResultStatus::DoubleSpend,
             competing_txs: Some(vec![case["competing"]["txid"]
                 .as_str()

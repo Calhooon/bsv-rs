@@ -87,7 +87,7 @@ fn wallet_certificate(cert: &Certificate) -> WalletCertificate {
         .as_ref()
         .map_or(("00".repeat(32), 0), |o| (o.txid.to_string(), o.vout));
     WalletCertificate {
-        certificate_type: to_base64(&cert.cert_type),
+        certificate_type: cert.type_base64(),
         subject: cert.subject.to_hex(),
         serial_number: to_base64(&cert.serial_number),
         certifier: cert.certifier.to_hex(),

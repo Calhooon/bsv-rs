@@ -5,8 +5,13 @@
 //! `None` the binary form's sentinel, the txid alone read as index 0
 //! (`MasterCertificate.ts:112-123`, `:442`). The serde impls are a remote
 //! derive over the struct's own fields.
+//!
+//! `type` is the base64 of a [`CertificateType`]'s bytes (#843): 32 bytes
+//! read as before, any other length by the reference's rule for an existing
+//! certificate's type (`ts-stack@11faa7d1` `Certificate.ts:153-155`,
+//! `wallet/CertificateType.ts:6-15`).
 
-use super::Certificate;
+use super::{Certificate, CertificateType};
 use crate::primitives::PublicKey;
 use crate::primitives::SeededIndexMap;
 use crate::wallet::types::Outpoint;
@@ -33,8 +38,8 @@ impl<'de> Deserialize<'de> for Certificate {
     rename_all = "camelCase"
 )]
 struct CertificateJson {
-    #[serde(rename = "type", with = "base64_32_bytes")]
-    cert_type: [u8; 32],
+    #[serde(rename = "type", with = "certificate_type_base64")]
+    cert_type: CertificateType,
 
     #[serde(with = "base64_32_bytes")]
     serial_number: [u8; 32],
@@ -58,6 +63,42 @@ struct CertificateJson {
 
     #[serde(skip)]
     received_unsigned: Option<Vec<u8>>,
+}
+
+/// Serde module for the certificate's type: the base64 of its bytes.
+///
+/// A text of 32 bytes is read as before #843 (the same decode, #268); any
+/// other, a text that decode refuses included, is read by the reference's
+/// rule for an existing certificate's type, [`CertificateType::from_base64`]
+/// (canonical base64 of 1 to 128 bytes), and refused in its words (#843).
+mod certificate_type_base64 {
+    use super::CertificateType;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S>(cert_type: &CertificateType, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&cert_type.to_base64())
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<CertificateType, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        // A text the decode of #268 reads as 32 bytes is held as before; any
+        // other, one it cannot decode included, is the reference's rule's,
+        // refused in its words (`CertificateType.ts:7-13`,
+        // `WalletByteEncoding.ts:39-52`).
+        match crate::primitives::from_base64(&text)
+            .ok()
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
+        {
+            Some(standard) => Ok(CertificateType::from(standard)),
+            None => CertificateType::from_base64(&text).map_err(serde::de::Error::custom),
+        }
+    }
 }
 
 /// Serde module for base64 encoding of 32-byte arrays.

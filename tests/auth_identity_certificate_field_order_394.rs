@@ -116,7 +116,7 @@ fn the_binary_form_writes_the_signed_order_and_reads_back_the_order_it_carries()
 /// signed one (another writer's, Go's byte order or a hand's).
 fn frame_in_names_order(cert: &Certificate) -> Vec<u8> {
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(&cert.cert_type);
+    bytes.extend_from_slice(cert.cert_type.as_bytes());
     bytes.extend_from_slice(&cert.serial_number);
     bytes.extend_from_slice(&cert.subject.to_compressed());
     bytes.extend_from_slice(&cert.certifier.to_compressed());

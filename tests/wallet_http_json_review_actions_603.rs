@@ -144,7 +144,7 @@ fn review_json(r: &ReviewActionsRefusal) -> Value {
         .iter()
         .map(|x| {
             let mut v = json!({
-                "txid": x.txid.to_string(),
+                "txid": x.txid.map(|t| t.to_string()).unwrap_or_default(),
                 "status": serde_json::to_value(x.status).unwrap(),
             });
             if let Some(txs) = &x.competing_txs {
