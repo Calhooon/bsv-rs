@@ -36,7 +36,7 @@ async fn test_uploader_find_file_success() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://testurl123").await;
@@ -68,7 +68,7 @@ async fn test_uploader_find_file_error_status_in_json() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://unknown-hash").await;
@@ -100,7 +100,7 @@ async fn test_uploader_find_file_http_error() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://some-hash").await;
@@ -143,7 +143,7 @@ async fn test_uploader_list_uploads_success() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
@@ -172,7 +172,7 @@ async fn test_uploader_list_uploads_empty() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
@@ -204,7 +204,7 @@ async fn test_uploader_list_uploads_error_status() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
@@ -236,7 +236,7 @@ async fn test_uploader_list_uploads_http_500() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.list_uploads().await;
@@ -279,7 +279,7 @@ async fn test_uploader_renew_file_success() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 1440).await;
@@ -309,7 +309,7 @@ async fn test_uploader_renew_file_error_status_in_json() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 30).await;
@@ -341,7 +341,7 @@ async fn test_uploader_renew_file_http_404() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://ghost", 10).await;
@@ -372,7 +372,7 @@ async fn test_uploader_renew_file_http_500() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://some-hash", 60).await;
@@ -426,7 +426,7 @@ async fn test_uploader_request_body_verification() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
@@ -465,7 +465,7 @@ async fn test_uploader_content_type_header_verification() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
@@ -501,7 +501,7 @@ async fn test_uploader_renew_request_body() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.renew_file("uhrp://test-file-hash", 2880).await;
@@ -549,7 +549,7 @@ async fn test_uploader_various_mime_types() {
             .mount(&mock_server)
             .await;
 
-        let config = StorageUploaderConfig::new(mock_server.uri());
+        let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
         let uploader = StorageUploader::holding(config);
         let file = UploadableFile::new(data.to_vec(), mime_type);
 
@@ -582,7 +582,7 @@ async fn test_uploader_find_file_success_no_data() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.find_file("uhrp://nonexistent").await;

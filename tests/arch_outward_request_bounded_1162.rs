@@ -186,6 +186,10 @@ fn files_whose_code(matches: impl Fn(&str) -> bool) -> Vec<String> {
 /// `reqwest` request, so a genuinely new door (a file not listed here) is
 /// caught. Each note records who bounds it.
 const KNOWN_SEND_FILES: &[&str] = &[
+    // the shared outward builder (bsv-rs#1244): its production code builds
+    // clients and makes no request of its own; its `.send()` are its own
+    // loopback tests (a refused redirect, an answer made).
+    "outward_client.rs",
     // auth transport (already bounded: client-level builder .timeout(30s)).
     "auth/transports/http/client.rs",
     "auth/transports/http/general.rs",
@@ -273,18 +277,29 @@ fn every_websocket_connect_file_is_in_the_enumerated_class_1162() {
 #[test]
 fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
     let text = read("storage/uploader.rs").expect("uploader.rs");
+    let code = code_only(&text);
+    // The uploader's private HTTP send helpers (exchange/get_upload_info/
+    // upload_file/upload_request) were moved to `uploader_send.rs` for the line
+    // ceiling (bsv-rs#1244); its sends are read there too.
+    let send = code_only(&read("storage/uploader_send.rs").expect("uploader_send.rs"));
+    // The uploader builds its client through the shared no-redirect builder
+    // (bsv-rs#1244), so the connect bound lives on `build_uploader_client`'s
+    // chain, not on a bare `Client::builder()` in this file.
+    let bc_at = code
+        .find("fn build_uploader_client(")
+        .expect("build_uploader_client");
+    let bc_body = &code[bc_at..bc_at + code[bc_at..].find("\n}\n").expect("its end")];
     assert!(
-        builder_carries(&text, ".connect_timeout("),
+        bc_body.contains(".connect_timeout("),
         "the storage uploader must build its client with a connect timeout"
     );
-    let code = code_only(&text);
     assert_eq!(
-        code.matches(".send()").count(),
+        code.matches(".send()").count() + send.matches(".send()").count(),
         0,
         "every uploader request goes through the idle gap's exchange, none sent here"
     );
     assert!(
-        code.contains("exchange(build, Some(idle), self.max_response_bytes)"),
+        send.contains("exchange(build, Some(idle), self.max_response_bytes)"),
         "the uploader's exchange runs under its idle gap, its answer read under its size bound"
     );
     let gap = code_only(&read("util/idle_gap.rs").expect("idle_gap.rs"));
@@ -296,7 +311,7 @@ fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
         "idle_gap::exchange runs under the idle gap, a cut answering its time"
     );
     assert!(
-        !code.contains(".json(&"),
+        !code.contains(".json(&") && !send.contains(".json(&"),
         "an uploader request body goes through the idle clock, not reqwest's json body"
     );
     // `new` builds the bounded client, not a bare `Client::new()`: through
@@ -325,7 +340,8 @@ fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
         .expect("with_idle_timeout_ms");
     let idle_end = idle_at + code[idle_at..].find("\n    }").expect("its end");
     assert!(
-        code[idle_at..idle_end].contains("build_uploader_client(idle_timeout_ms, self.timeout_ms)"),
+        code[idle_at..idle_end]
+            .contains("build_uploader_client(self.allow_http, idle_timeout_ms, self.timeout_ms)"),
         "a changed idle bound rebuilds the uploader's client"
     );
 }
@@ -333,15 +349,18 @@ fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
 #[test]
 fn the_storage_downloader_is_bounded_by_its_connect_and_idle_gap_1162() {
     let text = read("storage/downloader.rs").expect("downloader.rs");
-    assert!(
-        builder_carries(&text, ".connect_timeout("),
-        "the storage downloader must build its client with a connect timeout"
-    );
     let code = code_only(&text);
     let at = code
         .find("fn build_downloader_client(")
         .expect("build_downloader_client");
     let body = &code[at..at + code[at..].find("\n}\n").expect("its end")];
+    // The downloader builds its client through the shared no-redirect builder
+    // (bsv-rs#1244), so the connect bound lives on `build_downloader_client`'s
+    // chain, not on a bare `Client::builder()` in this file.
+    assert!(
+        body.contains(".connect_timeout("),
+        "the storage downloader must build its client with a connect timeout"
+    );
     assert!(
         body.contains("Some(total) => builder.timeout("),
         "the downloader's total is set only when the caller sets one"
@@ -353,7 +372,9 @@ fn the_storage_downloader_is_bounded_by_its_connect_and_idle_gap_1162() {
     );
     let download = &code[code.find("pub async fn download(").expect("download")..];
     assert!(
-        download.contains("build_downloader_client(self.idle_timeout_ms, self.timeout_ms)"),
+        download.contains(
+            "build_downloader_client(self.allow_http, self.idle_timeout_ms, self.timeout_ms)"
+        ),
         "the download builds its client through build_downloader_client"
     );
     let get = &code[code.find("async fn try_download(").expect("try_download")..];
@@ -563,6 +584,11 @@ fn the_socketio_dispatch_read_is_bounded_1162() {
 /// the WebSocket transport, the fallback's status) names one of its
 /// classifier calls, or a stated reason it makes no door of its own.
 const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
+    (
+        "outward_client.rs",
+        &[],
+        "its production code builds clients and makes no request; its sends are its own loopback tests",
+    ),
     (
         "auth/transports/http/client.rs",
         &[],

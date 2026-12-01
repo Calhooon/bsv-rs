@@ -113,6 +113,19 @@ pub mod identity;
 #[cfg(feature = "transaction")]
 mod send_rule;
 
+// The outward-request redirect rule (native, `http`-only; bsv-rs#152 forbids
+// `http` on wasm32): the shared client builder that follows no redirect, as
+// the reference's `redirect: 'error'` refuses every hop, and the overlay
+// doors' fetch-time public-address check (bsv-rs#1244).
+#[cfg(feature = "http")]
+mod outward_client;
+
+// The reference's public-address table (`isPublicNetworkAddress`), shared by
+// the storage provider URL check (#1066) and the overlay doors' fetch-time
+// address check (bsv-rs#1244). `overlay` covers both (`storage` requires it).
+#[cfg(feature = "overlay")]
+mod public_address;
+
 // Convenience re-exports from primitives (most common items)
 #[cfg(feature = "wallet")]
 pub use primitives::SeededIndexMap;

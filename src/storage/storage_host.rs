@@ -5,9 +5,9 @@
 //! `isPublicNetworkAddress` (`storage/PublicHTTPSFetch.ts:60-146`), each
 //! refusal in the reference's words.
 
+use crate::public_address::{public_v4, public_v6};
 use crate::wallet::validation::trim_js;
 use crate::{Error, Result};
-use std::net::{Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
 fn refused(words: &str) -> Error {
@@ -57,57 +57,32 @@ pub(crate) fn storage_origin(text: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
-/// `isPublicNetworkAddress` on an IPv4 address (`PublicHTTPSFetch.ts:116-129`).
-fn public_v4(address: Ipv4Addr) -> bool {
-    let [a, b, ..] = address.octets();
-    !(a == 0
-        || a == 10
-        || a == 127
-        || (a == 100 && (64..=127).contains(&b))
-        || (a == 169 && b == 254)
-        || (a == 172 && (16..=31).contains(&b))
-        || (a == 192 && (b == 0 || b == 168))
-        || (a == 198 && (b == 18 || b == 19 || b == 51))
-        || (a == 203 && b == 0)
-        || a >= 224)
-}
-
-/// `ipv4FromIpv6` (`:101-110`): the IPv4 address an IPv4-compatible,
-/// IPv4-mapped, NAT64 or 6to4 address carries.
-fn embedded_v4(parts: &[u16; 8]) -> Option<Ipv4Addr> {
-    let first_five_zero = parts[..5].iter().all(|&p| p == 0);
-    let compatible_or_mapped = first_five_zero && (parts[5] == 0 || parts[5] == 0xffff);
-    let nat64 = parts[0] == 0x0064 && parts[1] == 0xff9b && parts[2..6].iter().all(|&p| p == 0);
-    let six_to_four = parts[0] == 0x2002;
-    if !compatible_or_mapped && !nat64 && !six_to_four {
-        return None;
+/// Refuse a storage host or send target on the secure default before the
+/// request, the reference's `checkedTarget` on the storage doors' default
+/// fetch (`ts-stack@edf6e03` `packages/sdk/src/storage/PublicHTTPSFetch.ts:192-203`,
+/// `allowHTTP` off): a URL whose scheme is not `https`, or which carries a user
+/// name, a password or a fragment, is refused (`Restricted requests require a
+/// credential-free HTTPS URL`), then a non-public IP literal
+/// (`crate::public_address::refuse_non_public_literal`, `Restricted HTTPS
+/// request targets a non-public address`). The scheme is read through the URL
+/// parser, which lower-cases it as the reference's WHATWG URL does. A named
+/// host's resolved address is checked by the secure client itself (bsv-rs#1244),
+/// which reqwest calls its resolver for; a URL that does not parse is left to
+/// reqwest, which rejects it too. One copy shared by the storage downloader's
+/// discovered hosts and the uploader's presigned send target (root `CLAUDE.md`
+/// rule 11); the caller invokes it only when the `allow_http` escape is off.
+#[cfg(feature = "http")]
+pub(crate) fn refuse_insecure_host(host: &str) -> Result<()> {
+    if let Ok(url) = Url::parse(host) {
+        let has_password = url.password().is_some_and(|p| !p.is_empty());
+        let has_fragment = url.fragment().is_some_and(|f| !f.is_empty());
+        if url.scheme() != "https" || !url.username().is_empty() || has_password || has_fragment {
+            return Err(refused(
+                "Restricted requests require a credential-free HTTPS URL",
+            ));
+        }
     }
-    let start = if six_to_four { 1 } else { 6 };
-    let [h0, l0] = parts[start].to_be_bytes();
-    let [h1, l1] = parts[start + 1].to_be_bytes();
-    Some(Ipv4Addr::new(h0, l0, h1, l1))
-}
-
-/// `isPublicNetworkAddress` on an IPv6 address (`:131-145`).
-fn public_v6(address: Ipv6Addr) -> bool {
-    let v6 = address.segments();
-    if embedded_v4(&v6).is_some_and(|v4| !public_v4(v4)) {
-        return false;
-    }
-    let all_zero = v6.iter().all(|&p| p == 0);
-    let loopback = v6[..7].iter().all(|&p| p == 0) && v6[7] == 1;
-    let global_unicast = (v6[0] & 0xe000) == 0x2000;
-    let iana_special_2001 = v6[0] == 0x2001 && v6[1] < 0x0200;
-    let documentation = (v6[0] == 0x2001 && v6[1] == 0x0db8) || (v6[0] & 0xfff0) == 0x3ff0;
-    !(all_zero
-        || loopback
-        || !global_unicast
-        || iana_special_2001
-        || documentation
-        || (v6[0] & 0xfe00) == 0xfc00
-        || (v6[0] & 0xffc0) == 0xfe80
-        || (v6[0] & 0xffc0) == 0xfec0
-        || (v6[0] & 0xff00) == 0xff00)
+    crate::public_address::refuse_non_public_literal(host)
 }
 
 #[cfg(test)]
@@ -158,6 +133,41 @@ mod tests {
             "https://storage.example.com",
         ] {
             assert!(storage_origin(public).is_ok(), "{public}");
+        }
+    }
+
+    // src/storage/storage_host.rs: the shared secure-default check refuses a
+    // non-`https` scheme in any case, a user name, a password, a fragment and a
+    // non-public IP literal, and passes a credential-free public `https` URL,
+    // the one copy the storage downloader and the uploader's send path share
+    // (the reference's `checkedTarget`; bsv-rs#1244).
+    #[cfg(feature = "http")]
+    #[test]
+    fn the_shared_check_refuses_insecure_or_non_public_targets() {
+        for refused_target in [
+            "http://8.8.8.8/",            // a non-https scheme
+            "HTTP://8.8.8.8/",            // the scheme in upper case
+            "ftp://8.8.8.8/",             // any non-https scheme
+            "https://user@8.8.8.8/",      // a user name
+            "https://user:pass@8.8.8.8/", // a password
+            "https://8.8.8.8/#frag",      // a fragment
+            "https://10.0.0.1/",          // a non-public IP literal
+            "https://127.0.0.1:9/",       // a loopback literal
+            "https://[::1]/",             // an IPv6 loopback literal
+        ] {
+            assert!(
+                refuse_insecure_host(refused_target).is_err(),
+                "{refused_target} must be refused"
+            );
+        }
+        for passed in [
+            "https://8.8.8.8/",
+            "HttpS://8.8.8.8/", // a mixed-case https scheme the parser lower-cases
+            "https://[2606:4700::1111]/",
+            "https://storage.example/",
+            "https://storage.example/path?q=1", // a query is allowed
+        ] {
+            assert!(refuse_insecure_host(passed).is_ok(), "{passed}");
         }
     }
 }

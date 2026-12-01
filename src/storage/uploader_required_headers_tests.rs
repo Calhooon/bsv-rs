@@ -50,7 +50,8 @@ async fn upload(
         .mount(&server)
         .await;
 
-    let uploader = StorageUploader::holding(StorageUploaderConfig::new(server.uri()));
+    let uploader =
+        StorageUploader::holding(StorageUploaderConfig::new(server.uri()).with_allow_http(true));
     let file = UploadableFile::new(FILE.to_vec(), "text/plain");
     let outcome = uploader.publish_file(&file, None).await.map(|_| ());
 

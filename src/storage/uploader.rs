@@ -46,6 +46,15 @@ pub struct StorageUploaderConfig {
     pub storage_url: String,
     /// Default retention period in minutes.
     pub default_retention_minutes: u32,
+    /// Reach a storage host on an internal network: with this set, the uploader
+    /// sends on the plain outward client and makes no fetch-time public-address
+    /// check, the storage analog of the overlay doors' `allow_http` escape (the
+    /// escape the reference selects through a caller-supplied fetch client,
+    /// `ts-stack@edf6e03` `StorageUploader.ts:315`; bsv-rs#1244). Off by
+    /// default, so a configured host that resolves to a non-public address is
+    /// refused before the request; the configured URL's own literal is checked
+    /// at the constructor either way (#1066).
+    pub allow_http: bool,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -63,12 +72,20 @@ impl StorageUploaderConfig {
         Self {
             storage_url: storage_url.into(),
             default_retention_minutes: 7 * 24 * 60, // 7 days in minutes
+            allow_http: false,
         }
     }
 
     /// Set the default retention period.
     pub fn with_retention_minutes(mut self, minutes: u32) -> Self {
         self.default_retention_minutes = minutes;
+        self
+    }
+
+    /// Sets `allow_http`.
+    #[must_use]
+    pub fn with_allow_http(mut self, allow_http: bool) -> Self {
+        self.allow_http = allow_http;
         self
     }
 }
@@ -119,6 +136,11 @@ pub struct StorageUploader {
     default_retention_minutes: u32,
     idle_timeout_ms: u64,
     timeout_ms: Option<u64>,
+    /// Whether this uploader reaches a storage host on an internal network (the
+    /// `allow_http` escape): with it set the fetch-time public-address check is
+    /// skipped and the send uses the plain client (bsv-rs#1244).
+    #[allow(dead_code)]
+    allow_http: bool,
     #[cfg(feature = "http")]
     client: reqwest::Client,
     /// The cap on the configured storage service's response body before it is
@@ -136,14 +158,28 @@ pub struct StorageUploader {
 /// itself builds from the same builder and panics on a builder failure, so the
 /// `unwrap_or_else` fallback is not a reachable unbounded path.
 #[cfg(feature = "http")]
-fn build_uploader_client(idle_timeout_ms: u64, timeout_ms: Option<u64>) -> reqwest::Client {
-    let builder = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
+fn build_uploader_client(
+    allow_http: bool,
+    idle_timeout_ms: u64,
+    timeout_ms: Option<u64>,
+) -> reqwest::Client {
+    // The secure default resolves the configured host and refuses or pins each
+    // address (the reference's `createPublicHTTPSFetch`, `StorageUploader.ts:315`);
+    // `allow_http` sends on the plain client. Both follow no redirect and keep
+    // the connect and idle bounds (bsv-rs#1244).
+    let builder = if allow_http {
+        crate::outward_client::outward_client_builder()
+    } else {
+        crate::outward_client::public_outward_client_builder()
+    }
+    .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
     let builder = match timeout_ms {
         Some(total) => builder.timeout(std::time::Duration::from_millis(total)),
         None => builder,
     };
-    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+    builder
+        .build()
+        .unwrap_or_else(|_| crate::outward_client::outward_client())
 }
 
 impl StorageUploader {
@@ -183,9 +219,41 @@ impl StorageUploader {
             default_retention_minutes: config.default_retention_minutes,
             idle_timeout_ms,
             timeout_ms: None,
+            allow_http: config.allow_http,
+            // The secure default sends on the address-checking client (a
+            // configured host whose name resolves to a non-public address is
+            // refused before the request, the reference's
+            // `createPublicHTTPSFetch` on `StorageUploader.ts:315`); the
+            // `allow_http` escape sends on the plain client (bsv-rs#1244). Each
+            // keeps the connect and idle bounds this crate's client sets.
             #[cfg(feature = "http")]
-            client: build_uploader_client(idle_timeout_ms, None),
+            client: build_uploader_client(config.allow_http, idle_timeout_ms, None),
             #[cfg(feature = "http")]
+            max_response_bytes: DEFAULT_UPLOADER_MAX_RESPONSE_BYTES,
+        }
+    }
+
+    /// A test seam (bsv-rs#1244): the uploader's door test builds its secure
+    /// client over a resolver double, so no name lookup leaves the machine.
+    /// The client selection is the production one (`allow_http` picks the plain
+    /// or the address-checking client); the double is the secure client's
+    /// inner resolver.
+    #[cfg(all(test, feature = "http"))]
+    pub(crate) fn holding_over(
+        config: StorageUploaderConfig,
+        inner: std::sync::Arc<dyn reqwest::dns::Resolve>,
+    ) -> Self {
+        Self {
+            base_url: config.storage_url,
+            default_retention_minutes: config.default_retention_minutes,
+            idle_timeout_ms: DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS,
+            timeout_ms: None,
+            allow_http: config.allow_http,
+            client: if config.allow_http {
+                crate::outward_client::outward_client()
+            } else {
+                crate::outward_client::public_outward_client_over(inner)
+            },
             max_response_bytes: DEFAULT_UPLOADER_MAX_RESPONSE_BYTES,
         }
     }
@@ -203,7 +271,7 @@ impl StorageUploader {
         self.idle_timeout_ms = idle_timeout_ms;
         #[cfg(feature = "http")]
         {
-            self.client = build_uploader_client(idle_timeout_ms, self.timeout_ms);
+            self.client = build_uploader_client(self.allow_http, idle_timeout_ms, self.timeout_ms);
         }
         self
     }
@@ -224,7 +292,8 @@ impl StorageUploader {
         self.timeout_ms = Some(timeout_ms);
         #[cfg(feature = "http")]
         {
-            self.client = build_uploader_client(self.idle_timeout_ms, self.timeout_ms);
+            self.client =
+                build_uploader_client(self.allow_http, self.idle_timeout_ms, self.timeout_ms);
         }
         self
     }
@@ -532,147 +601,11 @@ impl StorageUploader {
                 .to_string(),
         ))
     }
-
-    /// One exchange under the idle gap (`crate::util::idle_gap::exchange`): a
-    /// failure to send is `{what}: ..` in the one classifier's class (#98), a
-    /// gap that ran out [`crate::TransportFault::MayHaveBeenReceived`] (the
-    /// request may have reached the host), naming the time that passed with
-    /// no byte (the gap, plus a body's drain allowance where it was in
-    /// force); the answer as it came.
-    #[cfg(feature = "http")]
-    async fn exchange(
-        &self,
-        what: &str,
-        build: impl FnOnce(&crate::util::idle_gap::Activity) -> crate::util::idle_gap::Request,
-    ) -> Result<crate::util::idle_gap::Answer> {
-        use crate::util::idle_gap::{exchange, Exchanged};
-        let idle = std::time::Duration::from_millis(self.idle_timeout_ms);
-        match exchange(build, Some(idle), self.max_response_bytes).await {
-            Exchanged::Answered(answer) => Ok(answer),
-            Exchanged::NotSent(e) => Err(fault::overlay_error(&e, what)),
-            Exchanged::Idle(stood_still) => Err(Error::TransportFault {
-                fault: crate::TransportFault::MayHaveBeenReceived,
-                status: None,
-                detail: format!(
-                    "{what}: no byte sent or received for {} ms",
-                    stood_still.as_millis()
-                ),
-            }),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    async fn get_upload_info(
-        &self,
-        file_size: usize,
-        retention_minutes: u32,
-    ) -> Result<(String, Vec<(String, String)>)> {
-        let url = format!("{}/upload", self.base_url);
-
-        let body = serde_json::json!({
-            "fileSize": file_size,
-            "retentionPeriod": retention_minutes,
-        });
-
-        let answer = self
-            .exchange("Failed to get upload info", |activity| {
-                crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
-            })
-            .await?;
-
-        if !answer.status.is_success() {
-            return Err(status_error(
-                &answer,
-                format!("Upload info request failed: HTTP {}", answer.status),
-            ));
-        }
-
-        let info: UploadInfo = parse_json(answer.body, "Failed to parse upload info")?;
-
-        // A header set past the reference's bound on the answer is refused
-        // ahead of the answer's other checks, as the reference reads at most
-        // that much of the answer before any of them (`upload_headers`).
-        if matches!(
-            info.required_headers,
-            super::upload_headers::RequiredHeaders::Oversized
-        ) {
-            super::upload_headers::validate(&info.required_headers, file_size)?;
-        }
-
-        if info.status == STATUS_ERROR {
-            return Err(Error::OverlayError(
-                "Upload route returned an error".to_string(),
-            ));
-        }
-
-        // The route's required headers, validated as the reference's
-        // uploader validates them before any is sent (`upload_headers`).
-        let headers = super::upload_headers::validate(&info.required_headers, file_size)?;
-        Ok((info.upload_url, headers))
-    }
-
-    #[cfg(feature = "http")]
-    async fn upload_file(
-        &self,
-        upload_url: &str,
-        required_headers: &[(String, String)],
-        file: &UploadableFile,
-    ) -> Result<UploadFileResult> {
-        let answer = self
-            .exchange("File upload failed", |activity| {
-                self.upload_request(upload_url, required_headers, file, activity)
-            })
-            .await?;
-
-        if !answer.status.is_success() {
-            let body = answer
-                .body
-                .as_ref()
-                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-                .unwrap_or_default();
-            let detail = format!("File upload failed: HTTP {} - {}", answer.status, body);
-            return Err(status_error(&answer, detail));
-        }
-
-        // Generate UHRP URL for the uploaded file
-        let uhrp_url = get_url_for_file(&file.data)?;
-
-        Ok(UploadFileResult::new(uhrp_url, true))
-    }
-
-    /// The presigned `PUT` of the file, its body through the idle clock.
-    #[cfg(feature = "http")]
-    fn upload_request(
-        &self,
-        upload_url: &str,
-        required_headers: &[(String, String)],
-        file: &UploadableFile,
-        activity: &crate::util::idle_gap::Activity,
-    ) -> crate::util::idle_gap::Request {
-        let mut request = self.client.put(upload_url);
-
-        // A provider's required content-type wins: the file's own is sent only
-        // when no required header names one (the names are lowercased and
-        // one per name), so the file's type never joins a provider's.
-        if !required_headers
-            .iter()
-            .any(|(name, _)| name == "content-type")
-        {
-            request = request.header("content-type", &file.mime_type);
-        }
-
-        // Add required headers
-        for (name, value) in required_headers {
-            request = request.header(name, value);
-        }
-        // The body through the idle clock, with its length unless a required
-        // header names it (validated equal to the file's size).
-        let length_named = required_headers
-            .iter()
-            .any(|(name, _)| name == "content-length");
-        crate::util::idle_gap::with_body(request, file.data.clone(), activity, length_named)
-    }
 }
+
+#[cfg(feature = "http")]
+#[path = "uploader_send.rs"]
+mod send;
 
 /// An answer that is not a success, its status read by the one classifier
 /// (#98); the door answers after the body is read whole (a fault status's
@@ -732,6 +665,10 @@ mod response_bound_1179_tests;
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_timeout_1162_tests.rs"]
 mod timeout_1162_tests;
+
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_public_address_1244_tests.rs"]
+mod public_address_1244_tests;
 
 #[cfg(test)]
 mod tests {

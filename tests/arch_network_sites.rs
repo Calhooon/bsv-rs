@@ -18,6 +18,12 @@ const HOMES: &[&str] = &[
 // reputation, retry and historian code do not gain permission to hold clients.
 const OVERLAY_HOME: &str = "src/overlay/facilitators.rs";
 
+// The shared outward-request client builder (bsv-rs#1244): the one place the
+// crate's outward doors are given a client that follows no redirect. It is a
+// transport boundary of its own, so its client construction lives here; the
+// doors call it instead of building a client each.
+const BUILDER_HOME: &str = "src/outward_client.rs";
+
 // These existing adapters predate the boundary. Each line has its own ceiling;
 // the exception does not permit another client in the same file (#87).
 const ALLOWED: &[(&str, &str, usize)] = &[
@@ -31,44 +37,27 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         "client: reqwest::Client,",
         1,
     ),
-    // The downloader builds its client with a connect timeout and the
-    // caller's total, if any (#1162): one return type, one builder.
+    // The downloader builds its client through the shared builder (bsv-rs#1244);
+    // its connect and total bounds are added before `build`. One return type
+    // names the client here (#1162).
     (
         "src/storage/downloader.rs",
         ") -> Result<reqwest::Client> {",
         1,
     ),
-    (
-        "src/storage/downloader.rs",
-        "let builder = reqwest::Client::builder()",
-        1,
-    ),
-    ("src/storage/downloader.rs", "client: &reqwest::Client,", 1),
+    // `try_hosts` and `try_download` each take the client by reference
+    // (bsv-rs#1244); neither builds one.
+    ("src/storage/downloader.rs", "client: &reqwest::Client,", 2),
+    // The storage uploader and the live fee policy build their client through
+    // the shared builder (bsv-rs#1244); only their struct field names the type
+    // here, and the uploader's builder returns it with the connect and total
+    // bounds added before `build` (#1162). Its exchanges go through
+    // `src/util/idle_gap.rs`, a home.
     ("src/storage/uploader.rs", "client: reqwest::Client,", 1),
-    // The uploader builds its client with a connect timeout and the caller's
-    // total, if any (the outward-request bound, #1162), as the sibling
-    // downloader above; the fallback mirrors the auth transport's
-    // build-with-fallback. One builder, one fallback, one return type, each
-    // one ceiling. Its exchanges go through `src/util/idle_gap.rs`, a home.
-    (
-        "src/storage/uploader.rs",
-        "fn build_uploader_client(idle_timeout_ms: u64, timeout_ms: Option<u64>) -> reqwest::Client {",
-        1,
-    ),
-    ("src/storage/uploader.rs", "let builder = reqwest::Client::builder()", 1),
-    (
-        "src/storage/uploader.rs",
-        "builder.build().unwrap_or_else(|_| reqwest::Client::new())",
-        1,
-    ),
+    ("src/storage/uploader.rs", ") -> reqwest::Client {", 1),
     (
         "src/transaction/fee_models/live_policy.rs",
         "client: reqwest::Client,",
-        1,
-    ),
-    (
-        "src/transaction/fee_models/live_policy.rs",
-        "client: reqwest::Client::new(),",
         1,
     ),
 ];
@@ -107,7 +96,10 @@ fn is_client_name(name: &str) -> bool {
 fn network_clients_stay_in_their_homes() {
     let mut sites = Vec::new();
     for source in arch_support::sources() {
-        if source.path == OVERLAY_HOME || HOMES.iter().any(|home| source.path.starts_with(home)) {
+        if source.path == OVERLAY_HOME
+            || source.path == BUILDER_HOME
+            || HOMES.iter().any(|home| source.path.starts_with(home))
+        {
             continue;
         }
         for token in source.tokens() {
@@ -121,7 +113,108 @@ fn network_clients_stay_in_their_homes() {
         }
     }
     arch_support::check_sites("network client outside a transport home", &sites, ALLOWED);
-    println!("network exceptions: {} sites in 3 files", sites.len());
+    println!("network exceptions: {} sites", sites.len());
+}
+
+// The outward doors that moved to the shared no-redirect builder (bsv-rs#1244):
+// each must build its client through `crate::outward_client`, never a bare
+// `reqwest::Client::new()` (which follows redirects) or `reqwest::Client::builder()`
+// (which may omit the redirect policy). This holds the redirect-refusal class by
+// a CI machine, not by hand per door (root CLAUDE.md rule 11). The auth and
+// wallet transports are not here: they keep their own `Policy::none` builders
+// (bsv-rs#1244).
+const SHARED_BUILDER_HOMES: &[&str] = &[
+    "src/transaction/broadcasters/",
+    "src/transaction/chain_trackers/",
+    "src/transaction/fee_models/live_policy.rs",
+    "src/overlay/facilitators.rs",
+    "src/storage/downloader.rs",
+    "src/storage/uploader.rs",
+];
+
+#[test]
+fn shared_builder_doors_build_no_client_of_their_own() {
+    let mut sites = Vec::new();
+    for source in arch_support::sources() {
+        if !SHARED_BUILDER_HOMES
+            .iter()
+            .any(|home| source.path == *home || source.path.starts_with(home))
+        {
+            continue;
+        }
+        let tokens = source.tokens();
+        for (i, token) in tokens.iter().enumerate() {
+            // A `Client::new(` or `Client::builder(` call, however it is
+            // pathed (`reqwest::Client::new()` or an imported `Client::new()`).
+            if token.text == "Client"
+                && tokens.get(i + 1).is_some_and(|t| t.text == "::")
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| matches!(t.text, "new" | "builder"))
+                && tokens.get(i + 3).is_some_and(|t| t.text == "(")
+            {
+                sites.push((
+                    source.path.clone(),
+                    token.line,
+                    source.line(token.line).to_owned(),
+                ));
+            }
+        }
+    }
+    arch_support::check_sites(
+        "outward door builds its own client instead of the shared no-redirect builder",
+        &sites,
+        &[],
+    );
+    println!(
+        "shared-builder doors checked: {} homes",
+        SHARED_BUILDER_HOMES.len()
+    );
+}
+
+// The secure-default public-address class (bsv-rs#1244): the overlay lookup and
+// broadcast facilitators and the storage downloader and uploader select their
+// client by `allow_http`, and on the secure branch each must reach the
+// address-checking client (`public_outward_client` / `public_outward_client_builder`),
+// never the plain `outward_client` alone, so a future overlay or storage door
+// cannot silently omit the resolved-address check (root CLAUDE.md rule 11). The
+// broadcasters, chain trackers and live fee policy talk to a configured host
+// and carry the redirect rule alone (the reference's `FetchHttpClient`), so
+// they are not here.
+const PUBLIC_ADDRESS_DOORS: &[&str] = &[
+    "src/overlay/facilitators.rs",
+    "src/storage/downloader.rs",
+    "src/storage/uploader.rs",
+];
+
+#[test]
+fn public_address_doors_reach_the_address_checking_client() {
+    let sources = arch_support::sources();
+    for door in PUBLIC_ADDRESS_DOORS {
+        let source = sources
+            .iter()
+            .find(|s| s.path == *door)
+            .unwrap_or_else(|| panic!("{door} is a source file"));
+        let reaches = source.raw_tokens().iter().any(|token| {
+            !token.literal
+                && matches!(
+                    token.text,
+                    "public_outward_client"
+                        | "public_outward_client_builder"
+                        | "public_outward_client_over"
+                )
+        });
+        assert!(
+            reaches,
+            "{door}: a secure-default door must reach the address-checking client \
+             (public_outward_client / public_outward_client_builder), not only the \
+             plain outward_client"
+        );
+    }
+    println!(
+        "public-address doors checked: {} doors",
+        PUBLIC_ADDRESS_DOORS.len()
+    );
 }
 
 #[test]
