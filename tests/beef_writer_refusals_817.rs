@@ -22,6 +22,11 @@
 //! writer refusals for such a text are gone with the states. Each such cell
 //! is counted by name where its group is replayed, and every recorded cell
 //! is replayed, refused at its door, or on that list.
+//!
+//! Since #843's typed merkle leaf a BUMP leaf is an offset and one
+//! `MerkleNode`: the recorded states whose leaf holds a text that is no hash,
+//! or a duplicate with a hash, cannot be built either
+//! (`beef_merge_states_817::UNBUILDABLE_843M`), counted by name the same way.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
@@ -32,6 +37,7 @@ mod beef_seeds_817;
 
 use beef_merge_states_817::{
     fixture, merge_source, vector, writer_state, BAD_WORD, FRESH, UNBUILDABLE_843B,
+    UNBUILDABLE_843M,
 };
 
 use bsv_rs::primitives::{from_hex, Writer};
@@ -46,9 +52,11 @@ type Change = Box<dyn Fn(&mut Beef)>;
 /// `requireTXID` (`Transaction.ts:95-100` at `ts-stack@edf6e03`).
 const NOT_A_TXID: &str = "txid must be a 32-byte hexadecimal transaction ID.";
 
-/// `name` is on the list of recorded states no door builds since #843b.
+/// `name` is on a list of recorded states no door builds: a txid-only entry
+/// whose txid is no txid (#843b), or a BUMP leaf that is none of the three
+/// forms a flag byte writes (#843's typed leaf).
 fn unbuildable(name: &str) -> bool {
-    UNBUILDABLE_843B.contains(&name)
+    UNBUILDABLE_843B.contains(&name) || UNBUILDABLE_843M.contains(&name)
 }
 
 fn cell<'a>(v: &'a Value, group: &str, name: &str) -> &'a Value {
@@ -169,13 +177,16 @@ fn each_writer_cell_is_the_reference_s_a_stated_refusal_or_counted_unbuildable_8
             Beef::from_binary(&from_hex(ok).unwrap()).expect("this crate reads them too");
         }
     }
-    assert_eq!(pinned, 9, "every writer cell this crate can build");
+    assert_eq!(pinned, 7, "every writer cell this crate can build");
     assert_eq!(at_the_door, 3, "the three raw frames the raw door refuses");
-    // The seven cells whose txid text is no txid, by name: each stays in the
-    // vector, and none has a state here (#843b).
+    // The two cells whose BUMP leaf holds a text that is no hash (#843's
+    // typed leaf) and the seven whose txid text is no txid (#843b), by name:
+    // each stays in the vector, and none has a state here.
     assert_eq!(
         no_state,
         [
+            "version_word_with_non_hex_bump_hash",
+            "v1_txid_only_with_non_hex_bump_hash",
             "txid_only_non_hex",
             "txid_only_62_digits",
             "txid_only_66_digits",
@@ -417,13 +428,6 @@ fn merge_beef_refuses_what_the_snapshot_refuses_the_target_untouched_843b() {
                 assert_ne!(target.to_hex().unwrap(), before);
                 continue;
             }
-            ("source_bump_duplicate_with_hash", None) => {
-                // Stated: the reference's reader drops the duplicate's hash.
-                assert_eq!(
-                    words(ours),
-                    "Duplicate leaf at height 0, offset 1 carries a hash, which a BUMP's duplicate flag cannot write"
-                );
-            }
             ("source_bump_two_leaves_at_one_offset" | "source_bump_no_levels", Some(_)) => {
                 // This crate's reader's refusal of the snapshot, in its words.
                 let refused = words(ours);
@@ -450,14 +454,17 @@ fn merge_beef_refuses_what_the_snapshot_refuses_the_target_untouched_843b() {
             "{name}: the target untouched"
         );
     }
-    assert_eq!(pinned, 8, "every source this crate can build");
+    assert_eq!(pinned, 6, "every source this crate can build");
     // The three sources whose txid-only entry held a text that is no txid
-    // (`merge_txid_only` held it as given until #843b), by name.
+    // (`merge_txid_only` held it as given until #843b) and the two whose
+    // BUMP leaf is no form a flag byte writes (#843's typed leaf), by name.
     assert_eq!(
         no_state,
         [
             "source_txid_only_non_hex",
             "source_txid_only_62_digits",
+            "source_bump_non_hex_hash",
+            "source_bump_duplicate_with_hash",
             "source_version_word_and_txid_only_62_digits",
         ]
     );
@@ -583,16 +590,17 @@ fn the_checks_run_in_the_order_the_reference_meets_them_843b() {
     beef.merge_txid_only(FRESH.parse().unwrap());
     let written = beef.to_binary().expect("written, the readers' to judge");
     assert!(words(Beef::from_binary(&written)).contains("TreeHeightZero"));
-    // A BUMP hash of 62 digits under the V2 word: MerklePath's own refusal,
-    // the one left beside a txid-only entry.
+    // A BUMP of more than 255 levels under the V2 word: MerklePath's own
+    // refusal, the one left beside a txid-only entry (a BUMP hash of 62
+    // digits stood here until #843, a state no leaf holds since).
     let mut beef = Beef::from_binary(&f.v1).unwrap();
     beef.version = BEEF_V2;
-    beef.edit_bump(0, |bump| bump.path[0][0].hash = Some("ab".repeat(31)))
+    beef.edit_bump(0, |bump| bump.path.resize(256, Vec::new()))
         .unwrap();
     beef.merge_txid_only(FRESH.parse().unwrap());
     assert_eq!(
         words(beef.to_binary()),
-        "Invalid hash at height 0, offset 0: expected 64 hex digits, got 62"
+        "Invalid tree height: 256, over the 255 levels a BUMP's tree height byte writes"
     );
     // The same BEEF under the V1 word: the entry V1 cannot carry is met
     // ahead of the BUMP's own refusal (the reference's writer throws there).
@@ -627,19 +635,17 @@ fn a_bump_index_out_of_range_is_written_as_the_reference_writes_it_817() {
 fn a_bump_whose_root_does_not_compute_is_appended_where_the_reference_throws_817() {
     let v = vector();
     let f = fixture(&v);
-    let txid = Beef::from_binary(&f.v1).unwrap().bumps()[0].path[0][0]
-        .hash
-        .clone()
-        .unwrap();
-    let rootless = || {
-        let mut p = MerklePath::new(
-            817_000,
-            vec![vec![MerklePathLeaf::new_txid(0, txid.clone())]],
-        )
-        .unwrap();
-        p.path[0][0].hash = None;
-        p
+    // A level 0 of one duplicate: no leaf to climb from (until #843 the
+    // recording's leaf, a txid flag with no hash, a state no leaf holds
+    // since; the root does not compute in the same words).
+    let rootless = || MerklePath {
+        block_height: 817_000,
+        path: vec![vec![MerklePathLeaf::new_duplicate(0)]],
     };
+    assert_eq!(
+        words(rootless().compute_root(None)),
+        "No valid leaf found in the Merkle Path"
+    );
     let held = cell(&v, "bump_door", "held_height_root_does_not_compute");
     assert_eq!(
         held["merge"]["thrown"],
@@ -652,11 +658,10 @@ fn a_bump_whose_root_does_not_compute_is_appended_where_the_reference_throws_817
         "appended beside the held BUMP"
     );
     assert_eq!(beef.bumps().len(), 2);
-    // The writer refuses the hashless txid leaf (MerklePath's words).
-    assert_eq!(
-        words(beef.to_binary()),
-        "Missing hash at height 0, offset 0"
-    );
+    // The format carries the state (a duplicate flag alone), so it is
+    // written, and the readers refuse it.
+    let written = beef.to_binary().expect("written, the readers' to judge");
+    assert!(words(Beef::from_binary(&written)).contains("NoTxidAtLevelZero"));
 
     let none_held = cell(&v, "bump_door", "no_held_height_root_does_not_compute");
     let mut beef = Beef::new();
@@ -683,12 +688,13 @@ fn a_bump_whose_root_does_not_compute_is_appended_where_the_reference_throws_817
     assert_eq!(beef.bumps().len(), 1);
 }
 
-/// The #764 row's residues this change answers, beyond the recorded cells:
-/// a source BUMP with an empty level 0, and a source whose duplicate leaf is
-/// flagged txid, are refused by `merge_beef` (this crate's reader's words;
-/// `MerklePath`'s writer's), the target untouched, where they were merged.
+/// The #764 row's residue this change answers, beyond the recorded cells: a
+/// source BUMP with an empty level 0 is refused by `merge_beef` (this crate's
+/// reader's words), the target untouched, where it was merged. Its sibling,
+/// a source whose duplicate leaf is flagged txid, is a state no leaf holds
+/// since #843 (`MerklePath`'s writer refused it until then).
 #[test]
-fn the_764_rows_bump_residues_are_refused_by_merge_beef_817() {
+fn the_764_rows_bump_residue_is_refused_by_merge_beef_817() {
     let v = vector();
     let f = fixture(&v);
     let mut empty = Beef::from_binary(&f.v1).unwrap();
@@ -696,19 +702,6 @@ fn the_764_rows_bump_residues_are_refused_by_merge_beef_817() {
     let mut target = Beef::new();
     let refused = words(target.merge_beef(&empty));
     assert!(refused.starts_with("invalid BEEF at byte "), "{refused}");
-    assert!(
-        target.txs().is_empty() && target.bumps().is_empty(),
-        "the target untouched"
-    );
-
-    let mut flagged = Beef::from_binary(&f.v1).unwrap();
-    let mut dup = MerklePathLeaf::new_duplicate(1);
-    dup.txid = true;
-    flagged.edit_bump(0, |bump| bump.path[0].push(dup)).unwrap();
-    assert_eq!(
-        words(target.merge_beef(&flagged)),
-        "Duplicate leaf at height 0, offset 1 is flagged txid, which a BUMP's duplicate flag cannot write"
-    );
     assert!(
         target.txs().is_empty() && target.bumps().is_empty(),
         "the target untouched"

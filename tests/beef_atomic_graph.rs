@@ -94,7 +94,7 @@ impl Graph {
                 // A block of one transaction: the lone leaf at offset 0, one
                 // block height per proven transaction.
                 bumps.push(MerklePath::from_coinbase_txid(
-                    &txid,
+                    txid.parse().unwrap(),
                     900_000 + bumps.len() as u32,
                 ));
                 bumps.len() - 1
@@ -143,7 +143,7 @@ impl Graph {
             .map(|b| {
                 (
                     u64::from(b.block_height),
-                    internal(&b.compute_root(None).unwrap()),
+                    internal(&b.compute_root(None).unwrap().to_string()),
                 )
             })
             .collect()
@@ -325,7 +325,7 @@ fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
                 .map(|b| {
                     (
                         u64::from(b.block_height),
-                        internal(&b.compute_root(None).unwrap()),
+                        internal(&b.compute_root(None).unwrap().to_string()),
                     )
                 })
                 .collect()
@@ -388,7 +388,7 @@ fn an_unrelated_entry_is_refused_by_both_readers_in_every_order() {
     let mut bumps = graph.bumps.clone();
     let proven_stranger = tx(&[(&"2c".repeat(32), 0)], &[5]);
     bumps.push(MerklePath::from_coinbase_txid(
-        &proven_stranger.id(),
+        proven_stranger.txid(),
         950_000,
     ));
     let proven_stranger = Node {
@@ -408,13 +408,16 @@ fn an_unrelated_entry_is_refused_by_both_readers_in_every_order() {
         spends: vec!["Z"],
     };
     let stub = tx(&[(&"2d".repeat(32), 0)], &[5]).id();
-    bumps.push(MerklePath::from_coinbase_txid(&stub, 960_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        stub.parse().unwrap(),
+        960_000,
+    ));
     let roots: HashMap<u64, Hash32> = bumps
         .iter()
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect();
@@ -561,7 +564,7 @@ fn ts3_accepts(bytes: &[u8]) -> bool {
         let proven = entry
             .bump_index()
             .and_then(|b| beef.bumps().get(b))
-            .is_some_and(|b| b.contains(&entry.id()));
+            .is_some_and(|b| b.contains(entry.txid()));
         if proven || entry.is_txid_only() {
             continue;
         }
@@ -589,9 +592,12 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
     let x = tx(&[(&"2f".repeat(32), 0)], &[50]);
     let y = tx(&[(&x.id(), 0)], &[40]);
     let mut bumps = graph.bumps.clone();
-    bumps.insert(0, MerklePath::from_coinbase_txid(&x.id(), 990_000));
+    bumps.insert(0, MerklePath::from_coinbase_txid(x.txid(), 990_000));
     let mut roots = graph.roots();
-    roots.insert(990_000, internal(&bumps[0].compute_root(None).unwrap()));
+    roots.insert(
+        990_000,
+        internal(&bumps[0].compute_root(None).unwrap().to_string()),
+    );
 
     let mut beef = Beef::new();
     for bump in &bumps {
@@ -625,7 +631,7 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
     assert_eq!(written.bumps().len(), 3);
     for entry in written.txs() {
         if let Some(b) = entry.bump_index() {
-            assert!(written.bumps()[b].contains(&entry.id()));
+            assert!(written.bumps()[b].contains(entry.txid()));
         }
     }
     assert_eq!(verdicts(&bytes, &roots), [Ok(()), Ok(()), Ok(()), Ok(())]);
@@ -759,7 +765,7 @@ fn proven_with_inputs(inputs: usize, atomic: bool) -> (Vec<u8>, HashMap<u64, Has
         .collect();
     let parents: Vec<(&str, u32)> = parents.iter().map(|(t, v)| (t.as_str(), *v)).collect();
     let t = tx(&parents, &[1]);
-    let bump = MerklePath::from_coinbase_txid(&t.id(), 970_000);
+    let bump = MerklePath::from_coinbase_txid(t.txid(), 970_000);
     let node = Node {
         name: "M",
         raw: t.to_binary(),
@@ -767,7 +773,10 @@ fn proven_with_inputs(inputs: usize, atomic: bool) -> (Vec<u8>, HashMap<u64, Has
         bump: Some(0),
         spends: vec![],
     };
-    let roots = HashMap::from([(970_000u64, internal(&bump.compute_root(None).unwrap()))]);
+    let roots = HashMap::from([(
+        970_000u64,
+        internal(&bump.compute_root(None).unwrap().to_string()),
+    )]);
     let bytes = write(&internal(&node.txid), &[bump], &[Entry::Raw(&node)]);
     // Without the prefix: the plain BEEF behind its 36 bytes.
     let bytes = if atomic { bytes } else { bytes[36..].to_vec() };
@@ -951,8 +960,8 @@ fn xy_pair(parent_earlier: bool) -> (Vec<u8>, HashMap<u64, Hash32>, Node, Node) 
         .find(|(y, x)| (trie_order(&y.id()) < trie_order(&x.id())) == parent_earlier)
         .unwrap();
     let bumps = vec![
-        MerklePath::from_coinbase_txid(&s.id(), 980_000),
-        MerklePath::from_coinbase_txid(&y.id(), 980_001),
+        MerklePath::from_coinbase_txid(s.txid(), 980_000),
+        MerklePath::from_coinbase_txid(y.txid(), 980_001),
     ];
     let node = |name, t: &Transaction, bump, spends| Node {
         name,
@@ -976,7 +985,7 @@ fn xy_pair(parent_earlier: bool) -> (Vec<u8>, HashMap<u64, Hash32>, Node, Node) 
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect();

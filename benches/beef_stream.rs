@@ -63,7 +63,10 @@ fn build_fixture(path: &Path, bytes: usize) -> [u8; 32] {
     // Through the merge doors (#843b: pushes onto the public `bumps` and
     // `txs` until then), each entry appended in the chain's order.
     let mut beef = Beef::new();
-    let index = beef.merge_bump(MerklePath::from_coinbase_txid(&prev, HEIGHT as u32));
+    let index = beef.merge_bump(MerklePath::from_coinbase_txid(
+        prev.parse().expect("a txid"),
+        HEIGHT as u32,
+    ));
     beef.merge_raw_tx(funding.to_binary(), Some(index))
         .expect("the bytes are one transaction");
     let count = bytes / 1_000;

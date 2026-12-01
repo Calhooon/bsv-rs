@@ -107,7 +107,7 @@ fn output(byte: &str, lock: LockingScript) -> OutputListItem {
     let mut tx = Transaction::new();
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(1, lock)).unwrap();
-    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap();
+    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(path);
     beef.merge_raw_tx(tx.to_binary(), Some(index))

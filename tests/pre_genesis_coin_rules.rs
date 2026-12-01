@@ -139,7 +139,7 @@ fn parent(lock: &[u8], height: u32) -> Transaction {
         LockingScript::from_binary(lock).unwrap(),
     ))
     .unwrap();
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&tx.id(), height));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), height));
     tx
 }
 
@@ -432,7 +432,7 @@ fn tracker(tx: &Transaction, tip: Option<ChainTip>) -> MockChainTracker {
     let mut tracker = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(tip);
     tracker.add_root(
         proof.block_height,
-        proof.compute_root(Some(&parent.id())).unwrap(),
+        proof.compute_root(Some(parent.txid())).unwrap().to_string(),
     );
     tracker
 }

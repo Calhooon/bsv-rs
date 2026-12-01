@@ -48,7 +48,7 @@ pub fn accepting_wire_action(call: WalletCall, mut case: Case) -> Case {
             LockingScript::from_binary(&[0x51]).unwrap(),
         ))
         .unwrap();
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
     let mut tx = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(parent, 0);
     input.unlocking_script = Some(UnlockingScript::new());

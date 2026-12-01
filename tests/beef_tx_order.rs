@@ -76,7 +76,7 @@ fn root(proven: bool, salt: u8) -> Transaction {
         t.merkle_path = Some(
             MerklePath::new(
                 800_000 + salt as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
@@ -521,7 +521,7 @@ fn generated_root(r: &mut R, mode: u32) -> Transaction {
         t.merkle_path = Some(
             MerklePath::new(
                 800_000 + r.b(1000) as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
@@ -598,7 +598,7 @@ fn generated_tree(r: &mut R, i: u64) -> Transaction {
         root.merkle_path = Some(
             MerklePath::new(
                 800_000 + (i % 1000) as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
@@ -1024,8 +1024,8 @@ fn two_proven_roots_under_one_bump_read_through_every_door() {
     let shared = MerklePath::new(
         800_007,
         vec![vec![
-            MerklePathLeaf::new_txid(0, root_a.id()),
-            MerklePathLeaf::new_txid(1, root_b.id()),
+            MerklePathLeaf::new_txid(0, root_a.txid()),
+            MerklePathLeaf::new_txid(1, root_b.txid()),
         ]],
     )
     .unwrap();

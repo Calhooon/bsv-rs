@@ -63,8 +63,8 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 fn bump_naming(txid: &str) -> MerklePath {
     let m = "ab".repeat(32);
     let levels = vec![vec![
-        MerklePathLeaf::new_txid(0, txid.to_string()),
-        MerklePathLeaf::new(1, m),
+        MerklePathLeaf::new_txid(0, txid.to_string().parse().unwrap()),
+        MerklePathLeaf::new(1, m.parse().unwrap()),
     ]];
     MerklePath::new(800_000, levels.clone())
         .unwrap_or_else(|_| MerklePath::new_unchecked(800_000, levels).unwrap())

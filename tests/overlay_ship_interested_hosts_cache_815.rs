@@ -101,8 +101,13 @@ fn advertisement(domain: &str, seed: u32) -> (OutputListItem, Transaction) {
     tx.add_output(TransactionOutput::new(1, script)).unwrap();
     let txid = tx.id();
     let mut beef = Beef::new();
-    let index = beef
-        .merge_bump(MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, txid)]]).unwrap());
+    let index = beef.merge_bump(
+        MerklePath::new(
+            900,
+            vec![vec![MerklePathLeaf::new_txid(0, txid.parse().unwrap())]],
+        )
+        .unwrap(),
+    );
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
     let bytes = beef.to_binary().unwrap();
     let subject = Transaction::from_beef(&bytes, None).unwrap();

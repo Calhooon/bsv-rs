@@ -53,7 +53,7 @@ impl Fixture {
                 .unwrap();
         }
         let height = 800_000;
-        parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), height));
+        parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), height));
         // The tip 101 blocks above the parent's lone-leaf proof, 100 above the
         // subject's at 800,001 below: both deep enough (#734), the era the same.
         let mut tracker = MockChainTracker::new(height + 101);
@@ -374,7 +374,7 @@ async fn proven_and_structure_only_transactions_spend_no_work_378() {
         .await
         .unwrap()
         .is_valid());
-    f.tx.merkle_path = Some(MerklePath::from_coinbase_txid(&f.tx.id(), 800_001));
+    f.tx.merkle_path = Some(MerklePath::from_coinbase_txid(f.tx.txid(), 800_001));
     f.tracker.add_root(800_001, f.tx.id());
     for word in [false, true] {
         assert!(f.whole(Some(0), word).await.unwrap());

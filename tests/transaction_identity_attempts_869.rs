@@ -133,7 +133,10 @@ fn swap_take_and_replace_on_what_each_door_lends_keep_the_law_869() {
         let _ = std::mem::replace(parts.lock_time, 9);
         std::mem::swap(parts.inputs, &mut other);
         let _ = std::mem::take(parts.metadata);
-        *parts.merkle_path = Some(MerklePath::from_coinbase_txid(&"44".repeat(32), 1));
+        *parts.merkle_path = Some(MerklePath::from_coinbase_txid(
+            "44".repeat(32).parse().unwrap(),
+            1,
+        ));
     }
     assert_eq!((tx.version(), tx.lock_time(), tx.inputs().len()), (2, 9, 2));
     law(&tx, "mem::swap, take and replace through parts_mut()");

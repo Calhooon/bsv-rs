@@ -77,7 +77,7 @@ fn output_of(script: LockingScript) -> OutputListItem {
     tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     tx.add_output(TransactionOutput::new(1, script)).unwrap();
-    let leaf = MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let mut beef = Beef::new();
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();

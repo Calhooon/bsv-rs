@@ -39,7 +39,9 @@ fn in_memory_bump_index(bytes: &[u8], txid_display: &str) -> Option<usize> {
 /// decision.
 fn earliest_carrying(bytes: &[u8], txid_display: &str) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
-    beef.bumps().iter().position(|b| b.contains(txid_display))
+    beef.bumps()
+        .iter()
+        .position(|b| b.contains(txid_display.parse().unwrap()))
 }
 
 /// Reads `bytes` (its atomic prefix names the subject) to a verdict, returning
@@ -231,8 +233,8 @@ fn a_tip_two_proofs_carry_returns_the_claimed_place_not_the_earliest() {
     // read 0.
     let s = cursor_graph::tx(&[(&"33".repeat(32), 0)], &[1_000]);
     let txid = s.id();
-    let bump0 = MerklePath::from_coinbase_txid(&txid, 700_000);
-    let bump1 = MerklePath::from_coinbase_txid(&txid, 700_050);
+    let bump0 = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_000);
+    let bump1 = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 700_050);
     let node = Node {
         name: "S",
         raw: s.to_binary(),
@@ -278,10 +280,16 @@ fn a_raw_entry_with_no_claim_that_a_proof_carries_is_no_proof_vouches() {
     let s_txid = g.node("S").txid.clone();
     // A fifth bump that carries S, though S claims none.
     let mut bumps = g.bumps.clone();
-    bumps.push(MerklePath::from_coinbase_txid(&s_txid, 950_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        s_txid.parse().unwrap(),
+        950_000,
+    ));
     let order = g.raws(&["Z", "V", "A", "P", "W", "C", "S"]);
     let mut roots = g.roots();
-    roots.insert(950_000, internal(&bumps[4].compute_root(None).unwrap()));
+    roots.insert(
+        950_000,
+        internal(&bumps[4].compute_root(None).unwrap().to_string()),
+    );
     let bytes = write_atomic(&g.subject(), &bumps, &order);
     let (verdict, tip, subject) = read_whole(&bytes, &roots);
     assert!(verdict.is_valid(), "{verdict:?}");
@@ -339,9 +347,15 @@ fn a_subject_written_twice_answers_its_later_copy_as_the_tip_and_the_in_memory_f
     let g = Graph::build();
     let s_txid = g.node("S").txid.clone();
     let mut bumps = g.bumps.clone();
-    bumps.push(MerklePath::from_coinbase_txid(&s_txid, 950_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        s_txid.parse().unwrap(),
+        950_000,
+    ));
     let mut roots = g.roots();
-    roots.insert(950_000, internal(&bumps[4].compute_root(None).unwrap()));
+    roots.insert(
+        950_000,
+        internal(&bumps[4].compute_root(None).unwrap().to_string()),
+    );
     let unproven = g.node("S").clone();
     let proven = Node {
         bump: Some(4),
@@ -395,8 +409,8 @@ fn a_subject_written_twice_answers_its_later_copy_as_the_tip_and_the_in_memory_f
 fn a_sixty_four_byte_subject_that_is_not_the_tip_answers_no_proof_vouches() {
     let p = cursor_graph::tx(&[(&"22".repeat(32), 0)], &[1_000]);
     let f = cursor_graph::child_64(&p.id());
-    let bump_p = MerklePath::from_coinbase_txid(&p.id(), 700_000);
-    let bump_f = MerklePath::from_coinbase_txid(&f.id(), 700_050);
+    let bump_p = MerklePath::from_coinbase_txid(p.txid(), 700_000);
+    let bump_f = MerklePath::from_coinbase_txid(f.txid(), 700_050);
     let bumps = vec![bump_p, bump_f];
     let roots = cursor_graph::roots_of(&bumps);
     let node_f = Node {
@@ -501,9 +515,15 @@ fn a_subject_written_twice_and_not_the_tip_answers_its_later_copy_after_every_re
     let g = Graph::build();
     let s_txid = g.node("S").txid.clone();
     let mut bumps = g.bumps.clone();
-    bumps.push(MerklePath::from_coinbase_txid(&s_txid, 950_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        s_txid.parse().unwrap(),
+        950_000,
+    ));
     let mut roots = g.roots();
-    roots.insert(950_000, internal(&bumps[4].compute_root(None).unwrap()));
+    roots.insert(
+        950_000,
+        internal(&bumps[4].compute_root(None).unwrap().to_string()),
+    );
     let unproven = g.node("S").clone();
     let proven = Node {
         bump: Some(4),
@@ -585,9 +605,15 @@ fn a_subject_written_raw_then_txid_only_names_the_raw_copy() {
     let g = Graph::build();
     let s_txid = g.node("S").txid.clone();
     let mut bumps = g.bumps.clone();
-    bumps.push(MerklePath::from_coinbase_txid(&s_txid, 950_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        s_txid.parse().unwrap(),
+        950_000,
+    ));
     let mut roots = g.roots();
-    roots.insert(950_000, internal(&bumps[4].compute_root(None).unwrap()));
+    roots.insert(
+        950_000,
+        internal(&bumps[4].compute_root(None).unwrap().to_string()),
+    );
     let order = g.raws(&["Z", "V", "A", "P", "W", "C", "S"]);
     let bytes = write_atomic_v2_then_txid_only(&g.subject(), &bumps, &order, &s_txid);
     let (verdict, tip, subject) = read_whole(&bytes, &roots);

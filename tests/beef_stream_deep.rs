@@ -70,7 +70,10 @@ fn funded_beef() -> (Beef, String) {
     let funding = spend(&[("aa".repeat(32), 0)], 2);
     let txid = funding.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(funding.to_binary(), Some(bump))
         .expect("the bytes are one transaction");
     (beef, txid)
@@ -348,7 +351,7 @@ fn flat_probe(k: u32) -> (Vec<u8>, Hash32) {
     path[0] = tree[0]
         .iter()
         .enumerate()
-        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h)))
+        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h).parse().unwrap()))
         .collect();
     let bump = MerklePath {
         block_height: 800_000,
@@ -382,9 +385,9 @@ fn compound_bump(k: u32, count: usize) -> (Vec<u8>, Hash32) {
         for o in nodes.union(&needed) {
             let hash = display(&level_hashes[*o as usize]);
             if h == 0 && nodes.contains(o) {
-                level.push(MerklePathLeaf::new_txid(*o, hash));
+                level.push(MerklePathLeaf::new_txid(*o, hash.parse().unwrap()));
             } else if !nodes.contains(o) {
-                level.push(MerklePathLeaf::new(*o, hash));
+                level.push(MerklePathLeaf::new(*o, hash.parse().unwrap()));
             }
         }
         path.push(level);
@@ -485,7 +488,7 @@ fn the_stream_and_the_in_memory_reader_compute_the_same_roots() {
             // stream's: a few of them say the same thing.
             for txid in beef.bumps()[0].txids().into_iter().take(4) {
                 assert_eq!(
-                    beef.bumps()[0].compute_root(Some(&txid)).unwrap(),
+                    beef.bumps()[0].compute_root(Some(txid)).unwrap(),
                     display(&root)
                 );
             }

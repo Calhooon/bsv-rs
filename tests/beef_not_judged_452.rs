@@ -140,7 +140,7 @@ fn source(height: u32) -> Transaction {
     ))
     .unwrap();
     tx.set_lock_time(height);
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&tx.id(), height));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), height));
     tx
 }
 
@@ -191,7 +191,7 @@ fn tracker(tx: &Transaction, tip: Option<ChainTip>) -> MockChainTracker {
         let proof = source.merkle_path.as_ref().unwrap();
         tracker.add_root(
             proof.block_height,
-            proof.compute_root(Some(&source.id())).unwrap(),
+            proof.compute_root(Some(source.txid())).unwrap().to_string(),
         );
     }
     tracker

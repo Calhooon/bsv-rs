@@ -32,7 +32,10 @@ fn parse_refused(reason: &str) -> Error {
 fn in_memory(offset: u64) -> MerklePath {
     MerklePath {
         block_height: 800_005,
-        path: vec![vec![MerklePathLeaf::new_txid(offset, TXID.into())]],
+        path: vec![vec![MerklePathLeaf::new_txid(
+            offset,
+            TXID.parse().unwrap(),
+        )]],
     }
 }
 
@@ -53,7 +56,7 @@ fn lone_parsers_accept_offset_zero() {
         assert_eq!(path.compute_root(None).unwrap(), TXID);
     }
     assert_eq!(
-        MerklePath::from_coinbase_txid(TXID, 800_005)
+        MerklePath::from_coinbase_txid(TXID.parse().unwrap(), 800_005)
             .to_hex()
             .expect("the path holds only states a BUMP writes (#817)"),
         LONE
@@ -83,7 +86,7 @@ fn lone_at_one_parsers_refuse_missing_sibling() {
 
 #[test]
 fn lone_compute_root_accepts_offset_zero() {
-    for txid in [None, Some(TXID)] {
+    for txid in [None, Some(TXID.parse().unwrap())] {
         assert_eq!(in_memory(0).compute_root(txid).unwrap(), TXID);
     }
 }
@@ -91,7 +94,7 @@ fn lone_compute_root_accepts_offset_zero() {
 #[test]
 fn lone_compute_root_refuses_every_nonzero_offset_class() {
     for offset in [1, 2, 3, 252, 253, 65535, 65536, u32::MAX as u64, u64::MAX] {
-        for txid in [None, Some(TXID)] {
+        for txid in [None, Some(TXID.parse().unwrap())] {
             assert_eq!(
                 in_memory(offset).compute_root(txid).unwrap_err(),
                 missing(offset)
@@ -117,7 +120,7 @@ fn lone_compute_root_refuses_every_nonzero_offset_class() {
 #[test]
 fn combine_valid_paths_preserves_lone_offset_zero_and_refuses_forgery() {
     let parsed = MerklePath::from_hex(LONE).unwrap();
-    let built = MerklePath::from_coinbase_txid(TXID, 800_005);
+    let built = MerklePath::from_coinbase_txid(TXID.parse().unwrap(), 800_005);
     for (mut left, right) in [(parsed.clone(), built.clone()), (built, parsed.clone())] {
         left.combine(&right).unwrap();
         assert_eq!(
@@ -155,14 +158,14 @@ fn combine_valid_paths_preserves_lone_offset_zero_and_refuses_forgery() {
     let mut left = MerklePath::new(
         800_005,
         vec![vec![
-            MerklePathLeaf::new_txid(0, TXID.into()),
-            MerklePathLeaf::new(1, "11".repeat(32)),
+            MerklePathLeaf::new_txid(0, TXID.parse().unwrap()),
+            MerklePathLeaf::new(1, "11".repeat(32).parse().unwrap()),
         ]],
     )
     .unwrap();
     let mut right = left.clone();
-    right.path[0][0].txid = false;
-    right.path[0][1].txid = true;
+    right.path[0][0] = MerklePathLeaf::new(0, TXID.parse().unwrap());
+    right.path[0][1] = MerklePathLeaf::new_txid(1, "11".repeat(32).parse().unwrap());
     let root = left.compute_root(None).unwrap();
     left.combine(&right).unwrap();
     assert_eq!(left.path[0].len(), 2);

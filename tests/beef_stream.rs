@@ -873,7 +873,7 @@ fn the_brc62_example_is_cut_as_the_lean_cuts_it_and_is_accepted() {
     assert_eq!(bump.block_height, 814_435);
     assert_eq!(
         display_hex(&bump.root),
-        beef.bumps()[0].compute_root(None).unwrap()
+        beef.bumps()[0].compute_root(None).unwrap().to_string()
     );
     assert_eq!(
         bump.to_merkle_path()
@@ -1048,7 +1048,7 @@ fn a_block_of_one_transaction_has_a_one_leaf_bump_whose_root_is_the_txid() {
     // null outpoint (the Lean's `loneTx`).
     let coinbase = raw_tx(&[([0u8; 32], 0xFFFF_FFFF)], 1);
     let id = txid(&coinbase);
-    let path = MerklePath::from_coinbase_txid(&display_hex(&id), 800_010);
+    let path = MerklePath::from_coinbase_txid(display_hex(&id).parse().unwrap(), 800_010);
     assert_eq!(path.compute_root(None).unwrap(), display_hex(&id));
     let bump = path
         .to_binary()
@@ -2087,7 +2087,7 @@ fn mined(n_inputs: usize, outputs: &[u64]) -> (Transaction, MockChainTracker) {
         tx.add_input(input).unwrap();
     }
     let id = tx.id();
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&id, 800_000));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(id.parse().unwrap(), 800_000));
     let mut tracker = MockChainTracker::new(800_100);
     tracker.add_root(800_000, id);
     (tx, tracker)

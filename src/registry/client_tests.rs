@@ -47,7 +47,10 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
     }
     let ptxid = parent.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&ptxid, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        ptxid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
     let mut subject = Transaction::new();
     for vout in 0..FAN {

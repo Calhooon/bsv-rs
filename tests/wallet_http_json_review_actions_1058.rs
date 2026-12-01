@@ -64,7 +64,7 @@ fn witnesses() -> (Vec<u8>, String, Vec<u8>) {
     parent.add_input(funding).unwrap();
     (parent.add_output(TransactionOutput::new(1000, op_1()))).unwrap();
     let mut beef = Beef::new();
-    beef.merge_bump(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
+    beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
     beef.merge_transaction(parent.clone());
     let plain = beef.to_binary().unwrap();
     let mut child = Transaction::new();

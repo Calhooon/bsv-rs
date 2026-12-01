@@ -9,7 +9,7 @@ use super::amount::{read_amount, unnamed_source_amounts, written_amount, AmountR
 use super::beef::{Beef, BeefLinkLimits};
 use super::beef_tx::{BeefTx, BEEF_V1, BEEF_V2};
 use super::input::TransactionInput;
-use super::merkle_path::MerklePath;
+use super::merkle_path::{MerkleHash, MerklePath};
 use super::output::TransactionOutput;
 use super::Txid;
 use crate::primitives::SeededHashSet;
@@ -675,7 +675,8 @@ impl Transaction {
         let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
         let mut bumps: Vec<MerklePath> = Vec::new();
-        let mut bump_index_by_root: SeededHashMap<String, usize> = SeededHashMap::default();
+        let mut bump_index_by_root: SeededHashMap<(u32, Option<MerkleHash>), usize> =
+            SeededHashMap::default();
 
         self.collect_ancestors(
             allow_partial,
@@ -726,14 +727,14 @@ impl Transaction {
     /// * `seen_txids` - Set of already-processed txids (for cycle detection)
     /// * `ancestors` - Output vector of ancestor transactions in dependency order
     /// * `bumps` - Output vector of deduplicated merkle paths
-    /// * `bump_index_by_root` - Map from "height:root" to bump index for deduplication
+    /// * `bump_index_by_root` - Map from (height, root) to bump index for deduplication
     fn collect_ancestors(
         &self,
         allow_partial: bool,
         seen_txids: &mut SeededHashSet<String>,
         ancestors: &mut Vec<Transaction>,
         bumps: &mut Vec<MerklePath>,
-        bump_index_by_root: &mut SeededHashMap<String, usize>,
+        bump_index_by_root: &mut SeededHashMap<(u32, Option<MerkleHash>), usize>,
     ) -> Result<()> {
         /// An unproven or set-aside (64-byte) transaction whose sources are
         /// being collected, and how many of its inputs (counted from the last)
@@ -759,8 +760,8 @@ impl Transaction {
                     // transaction's path is set aside (CVE-2017-12842,
                     // `is_ambiguous_merkle_leaf`): the walk descends its inputs
                     // and keeps its sources; any other length is not descended.
-                    let root = merkle_path.compute_root(Some(&txid)).unwrap_or_default();
-                    let key = format!("{}:{}", merkle_path.block_height, root);
+                    let root = merkle_path.compute_root(Some(tx.txid())).ok();
+                    let key = (merkle_path.block_height, root);
 
                     if let Some(&existing_idx) = bump_index_by_root.get(&key) {
                         // Combine with existing bump at same height/root

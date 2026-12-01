@@ -22,6 +22,9 @@
 
 use std::collections::BTreeMap;
 
+#[path = "support/merkle_leaf_843.rs"]
+mod merkle_leaf_843;
+
 use bsv_rs::primitives::{from_hex, to_hex};
 use bsv_rs::transaction::{
     verify_stream_structure, Beef, BeefStream, Element, Headers, MerklePath, MerklePathLeaf,
@@ -99,12 +102,7 @@ fn path_of(shape: &Shape) -> Vec<Vec<MerklePathLeaf>> {
         .map(|level| {
             level
                 .iter()
-                .map(|l| MerklePathLeaf {
-                    offset: l.offset,
-                    hash: l.hash.clone(),
-                    txid: l.txid,
-                    duplicate: l.duplicate,
-                })
+                .map(|l| merkle_leaf_843::leaf(l.offset, l.hash.as_deref(), l.txid, l.duplicate))
                 .collect()
         })
         .collect()
@@ -138,7 +136,10 @@ fn wire(display: &str) -> [u8; 32] {
 fn readers(shape: &Shape) -> Result<BTreeMap<String, String>, String> {
     let bytes = from_hex(&shape.hex).unwrap();
     let path = path_of(shape);
-    let hashes: Vec<String> = path[0].iter().filter_map(|l| l.hash.clone()).collect();
+    let hashes: Vec<String> = path[0]
+        .iter()
+        .filter_map(|l| l.hash().map(|hash| hash.to_string()))
+        .collect();
 
     // A BUMP read alone.
     let alone = MerklePath::from_binary(&bytes);
@@ -166,7 +167,8 @@ fn readers(shape: &Shape) -> Result<BTreeMap<String, String>, String> {
         Ok(read) => {
             let mut roots = BTreeMap::new();
             for h in &hashes {
-                roots.insert(h.clone(), read.compute_root(Some(h)).unwrap());
+                let root = read.compute_root(Some(h.parse().unwrap())).unwrap();
+                roots.insert(h.clone(), root.to_string());
             }
             let root = roots.values().next().unwrap().clone();
             assert!(
@@ -249,7 +251,7 @@ fn built_in_memory(shape: &Shape) {
                 assert!(reference.accepted, "{}: {what} accepts", shape.name);
                 for (txid, root) in &reference.roots {
                     assert_eq!(
-                        &built.compute_root(Some(txid)).unwrap(),
+                        &built.compute_root(Some(txid.parse().unwrap())).unwrap(),
                         root,
                         "{}",
                         shape.name

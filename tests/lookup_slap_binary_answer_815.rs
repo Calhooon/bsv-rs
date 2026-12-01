@@ -46,7 +46,7 @@ fn advertise(beef: &mut Beef, host: &str, satoshis: u64, height: u32) -> String 
     tx.add_output(TransactionOutput::new(satoshis, script))
         .unwrap();
     let index = beef.merge_bump(
-        MerklePath::new(height, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap(),
+        MerklePath::new(height, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap(),
     );
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
     tx.id()

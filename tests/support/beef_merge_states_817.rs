@@ -10,7 +10,7 @@
 use bsv_rs::primitives::to_hex;
 use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{
-    Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput, BEEF_V2,
+    Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
 };
 use serde_json::Value;
 
@@ -33,6 +33,18 @@ pub const UNBUILDABLE_843B: &[&str] = &[
     "source_txid_only_non_hex",
     "source_txid_only_62_digits",
     "source_version_word_and_txid_only_62_digits",
+];
+
+/// The recorded states this crate can no longer build since the typed merkle
+/// leaf (#843): each holds a BUMP leaf whose hash is a text that is not 64
+/// hex digits, or a duplicate that carries a hash, which a `MerklePathLeaf`
+/// held as written until its node became a `MerkleNode`. Their cells stay in
+/// the vector, unread; every includer counts them by name.
+pub const UNBUILDABLE_843M: &[&str] = &[
+    "version_word_with_non_hex_bump_hash",
+    "v1_txid_only_with_non_hex_bump_hash",
+    "source_bump_non_hex_hash",
+    "source_bump_duplicate_with_hash",
 ];
 
 pub fn vector() -> Value {
@@ -61,7 +73,7 @@ pub struct Fixture {
 
 pub fn fixture(v: &Value) -> Fixture {
     let mut parent = spend(&"81".repeat(32), 0, 2_000);
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 817_000));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 817_000));
     let mut child = spend(&parent.id(), 0, 1_000);
     child.inputs_mut()[0].source_transaction = Some(Box::new(parent.clone()));
     let v1 = child.to_beef_v1(false).unwrap();
@@ -79,13 +91,6 @@ pub fn fixture(v: &Value) -> Fixture {
         parent_raw,
         child_raw,
     }
-}
-
-/// The leading BUMP's leading leaf given a hash that is no hex, through the
-/// public door (#843b: a write of the public `bumps` until then).
-fn non_hex_leaf(b: &mut Beef) {
-    b.edit_bump(0, |p| p.path[0][0].hash = Some("zz".repeat(32)))
-        .unwrap();
 }
 
 /// The states of the `writers` group, each built here as the recorder built
@@ -117,17 +122,10 @@ pub fn writer_state(name: &str, f: &Fixture) -> Option<Beef> {
             b.merge_txid_only(FRESH.to_string().parse().unwrap());
             b
         }
-        "version_word_with_non_hex_bump_hash" => {
-            let mut b = v1();
-            b.version = BAD_WORD;
-            non_hex_leaf(&mut b);
-            b
-        }
-        "v1_txid_only_with_non_hex_bump_hash" => {
-            let mut b = v1();
-            b.merge_txid_only(FRESH.to_string().parse().unwrap());
-            non_hex_leaf(&mut b);
-            b
+        // A BUMP leaf holds 32 bytes since #843: a recorded state whose
+        // leaf hash is no hex has no builder (`UNBUILDABLE_843M`).
+        "version_word_with_non_hex_bump_hash" | "v1_txid_only_with_non_hex_bump_hash" => {
+            return None
         }
         "txid_only_non_hex" => txid_only(&"zz".repeat(32))?,
         "txid_only_62_digits" => txid_only(&"ab".repeat(31))?,
@@ -136,13 +134,9 @@ pub fn writer_state(name: &str, f: &Fixture) -> Option<Beef> {
         "txid_only_upper_case" => txid_only(&"AB".repeat(32))?,
         "txid_only_non_hex_short" => txid_only("zz")?,
         "txid_only_empty_after_merge_threw" => txid_only("")?,
-        "txid_only_empty_with_non_hex_bump_hash" => {
-            let mut b = v1();
-            b.version = BEEF_V2;
-            non_hex_leaf(&mut b);
-            b.merge_txid_only("".parse().ok()?);
-            b
-        }
+        // No builder on two counts: the empty text is no `Txid` (#843b) and
+        // the leaf hash is no hex (#843).
+        "txid_only_empty_with_non_hex_bump_hash" => return None,
         "raw_index_out_of_range" => {
             let mut b = Beef::new();
             b.merge_raw_tx(f.child_raw.clone(), Some(5))
@@ -178,15 +172,13 @@ pub fn merge_source(name: &str, f: &Fixture) -> Option<Beef> {
             b.merge_txid_only(digits.parse().ok()?);
             b
         }
-        "source_bump_non_hex_hash" => {
-            let mut b = v1();
-            non_hex_leaf(&mut b);
-            b
-        }
+        // No leaf holds a text that is no hex, or a duplicate with a hash
+        // (`UNBUILDABLE_843M`).
+        "source_bump_non_hex_hash" | "source_bump_duplicate_with_hash" => return None,
         "source_bump_two_leaves_at_one_offset" => {
             let mut b = v1();
             b.edit_bump(0, |p| {
-                p.path[0].push(MerklePathLeaf::new(0, "11".repeat(32)))
+                p.path[0].push(MerklePathLeaf::new(0, "11".repeat(32).parse().unwrap()))
             })
             .unwrap();
             b
@@ -194,13 +186,6 @@ pub fn merge_source(name: &str, f: &Fixture) -> Option<Beef> {
         "source_bump_no_levels" => {
             let mut b = v1();
             b.edit_bump(0, |p| p.path.clear()).unwrap();
-            b
-        }
-        "source_bump_duplicate_with_hash" => {
-            let mut b = v1();
-            let mut dup = MerklePathLeaf::new_duplicate(1);
-            dup.hash = Some("11".repeat(32));
-            b.edit_bump(0, |p| p.path[0].push(dup)).unwrap();
             b
         }
         "source_version_word_and_txid_only_62_digits" => {

@@ -52,8 +52,8 @@ fn tx_from_hex(hex: &str) -> Transaction {
 fn proof_of(leaf: &str, bh: u32) -> MerklePath {
     let sib = "ab".repeat(32);
     let levels = vec![vec![
-        MerklePathLeaf::new_txid(0, leaf.to_string()),
-        MerklePathLeaf::new(1, sib),
+        MerklePathLeaf::new_txid(0, leaf.to_string().parse().unwrap()),
+        MerklePathLeaf::new(1, sib.parse().unwrap()),
     ]];
     MerklePath::new(bh, levels.clone())
         .unwrap_or_else(|_| MerklePath::new_unchecked(bh, levels).unwrap())

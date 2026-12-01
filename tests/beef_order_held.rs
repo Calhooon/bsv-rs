@@ -71,7 +71,7 @@ fn parent_and_child() -> (Vec<u8>, Vec<u8>) {
 /// block at the chain's height.
 fn funding_bump() -> MerklePath {
     MerklePath::from_coinbase_txid(
-        &display(&beef_chain::funding_root()),
+        (display(&beef_chain::funding_root())).parse().unwrap(),
         beef_chain::HEIGHT as u32,
     )
 }
@@ -667,7 +667,8 @@ fn signed_family(tamper: bool, version: i32) -> [Vec<u8>; 3] {
 fn family_beef(raws: &[&Vec<u8>]) -> (Vec<u8>, HashMap<u64, Hash32>) {
     let funding = raws.iter().find(|r| r.len() < 200).unwrap();
     let root = sha256d(funding);
-    let bump = MerklePath::from_coinbase_txid(&display(&root), beef_chain::HEIGHT as u32);
+    let bump =
+        MerklePath::from_coinbase_txid(display(&root).parse().unwrap(), beef_chain::HEIGHT as u32);
     (
         frame(BEEF_V2, &bump, root, raws),
         HashMap::from([(beef_chain::HEIGHT, root)]),

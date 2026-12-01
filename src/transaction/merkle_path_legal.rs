@@ -49,7 +49,10 @@ impl LegalOffsets {
 /// reference's constructor throws where `computeRootCached` finds none
 /// (`:342-343`), with `legalOffsetsOnly` or without, after the offset checks;
 /// `new` and `new_unchecked` refuse it in its words (#641).
-pub(super) fn rooted(root: Option<String>, path: super::MerklePath) -> Result<super::MerklePath> {
+pub(super) fn rooted(
+    root: Option<super::MerkleHash>,
+    path: super::MerklePath,
+) -> Result<super::MerklePath> {
     match root {
         Some(_) => Ok(path),
         None => Err(crate::Error::MerklePathError(
@@ -68,7 +71,7 @@ pub(super) fn with_legal_offsets(path: &[Vec<super::MerklePathLeaf>], words: Str
     };
     let height: u32 = height.rsplit(' ').next().unwrap().parse().unwrap();
     let mut legal: Vec<String> = Vec::new();
-    for leaf in path[0].iter().filter(|leaf| !leaf.duplicate) {
+    for leaf in path[0].iter().filter(|leaf| !leaf.is_duplicate()) {
         let offset = ((leaf.offset >> height) ^ 1).to_string();
         if !legal.contains(&offset) {
             legal.push(offset);
@@ -82,7 +85,7 @@ pub(super) fn with_legal_offsets(path: &[Vec<super::MerklePathLeaf>], words: Str
 /// words, as [`rooted`] refuses it.
 #[cfg(test)]
 pub(super) fn with_a_hashed_leaf<T>(path: &[Vec<super::MerklePathLeaf>], value: T) -> Result<T> {
-    if path[0].iter().any(|leaf| leaf.hash.is_some()) {
+    if path[0].iter().any(|leaf| leaf.hash().is_some()) {
         return Ok(value);
     }
     Err(crate::Error::MerklePathError(

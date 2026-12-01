@@ -293,7 +293,7 @@ fn many(n: u32) -> (Beef, Vec<String>, String) {
     for k in 0..n {
         let tx = spending(&format!("{:064x}", u64::from(k) + 1));
         let path =
-            MerklePath::new(900 + k, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap();
+            MerklePath::new(900 + k, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap();
         let index = beef.merge_bump(path);
         beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
         proven.push(tx.id());

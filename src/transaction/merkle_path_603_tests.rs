@@ -41,11 +41,20 @@ fn levels(path: &Value) -> Vec<Vec<MerklePathLeaf>> {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|leaf| MerklePathLeaf {
-                    offset: leaf["offset"].as_u64().unwrap(),
-                    hash: leaf["hash"].as_str().map(str::to_string),
-                    txid: leaf["txid"] == true,
-                    duplicate: leaf["duplicate"] == true,
+                .map(|leaf| {
+                    let offset = leaf["offset"].as_u64().unwrap();
+                    // Every recorded leaf is one of the three forms a flag
+                    // byte writes (#843): a duplicate, a txid or a hash.
+                    match (leaf["hash"].as_str(), leaf["txid"] == true) {
+                        (None, _) => {
+                            assert!(leaf["duplicate"] == true, "a leaf without a hash");
+                            MerklePathLeaf::new_duplicate(offset)
+                        }
+                        (Some(hash), true) => {
+                            MerklePathLeaf::new_txid(offset, hash.parse().unwrap())
+                        }
+                        (Some(hash), false) => MerklePathLeaf::new(offset, hash.parse().unwrap()),
+                    }
                 })
                 .collect()
         })
@@ -62,7 +71,7 @@ fn assert_roots(mp: &MerklePath, roots: &Value, id: &str) {
     assert!(!roots.is_empty(), "{id}: no root recorded");
     for (hash, root) in roots {
         assert_eq!(
-            mp.compute_root(Some(hash)).unwrap(),
+            mp.compute_root(Some(hash.parse().unwrap())).unwrap(),
             root.as_str().unwrap(),
             "{id}: the root from {hash}"
         );
@@ -137,7 +146,7 @@ fn a_level_0_duplicate_takes_no_part_in_the_offset_rule_wire_bump_007() {
     let v = recorded();
     let e = entry(&v, "construct", "bump-007");
     let path = levels(&e["path"]);
-    assert!(path[0].iter().any(|l| l.duplicate && l.offset == 9));
+    assert!(path[0].iter().any(|l| l.is_duplicate() && l.offset == 9));
     let mp = MerklePath::new(height(e), path.clone()).unwrap();
     assert_roots(&mp, &e["legal"]["roots"], "bump-007");
     let mp = MerklePath::new_unchecked(height(e), path).unwrap();
@@ -214,7 +223,7 @@ fn the_tree_height_bound_is_64_levels_bump_lean_66_wire_bump_001_029() {
     ] {
         assert_eq!(mp.path.len(), 64);
         assert_eq!(
-            mp.compute_root(Some(&coinbase)).unwrap(),
+            mp.compute_root(Some(coinbase.parse().unwrap())).unwrap(),
             folds["64"].as_str().unwrap()
         );
     }

@@ -3,7 +3,7 @@
 //! proven (#734).
 
 use super::merkle_path::MerklePath;
-use super::ChainTracker;
+use super::{ChainTracker, Txid};
 use crate::Result;
 
 impl MerklePath {
@@ -18,7 +18,7 @@ impl MerklePath {
     /// A txid the path does not hold, or a path that does not compute, is the
     /// `Err` of [`compute_root`](Self::compute_root); a tracker's `Err` is
     /// carried as `From<ChainTrackerError>` carries it.
-    pub async fn verify(&self, txid: &str, tracker: &dyn ChainTracker) -> Result<bool> {
+    pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool> {
         let root = self.compute_root(Some(txid))?;
         if self.index_of(txid)? == 0 {
             let height = tracker.current_height().await?;
@@ -27,7 +27,7 @@ impl MerklePath {
             }
         }
         Ok(tracker
-            .is_valid_root_for_height(&root, self.block_height)
+            .is_valid_root_for_height(&root.to_string(), self.block_height)
             .await?)
     }
 }

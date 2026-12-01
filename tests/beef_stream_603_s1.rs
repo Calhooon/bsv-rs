@@ -471,7 +471,8 @@ fn every_cursor_between_elements_resumes_to_the_one_pass_verdict_wire_rows() {
 fn funding(n: usize) -> (Vec<u8>, MerklePath, HashMap<u64, Hash32>) {
     let funding = beef_chain::spend(&[0xAA; 32], n);
     let root = sha256d(&funding);
-    let bump = MerklePath::from_coinbase_txid(&display(&root), beef_chain::HEIGHT as u32);
+    let bump =
+        MerklePath::from_coinbase_txid(display(&root).parse().unwrap(), beef_chain::HEIGHT as u32);
     (funding, bump, HashMap::from([(beef_chain::HEIGHT, root)]))
 }
 

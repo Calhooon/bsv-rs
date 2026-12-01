@@ -22,7 +22,10 @@ fn chain_beef(n: usize) -> (Beef, String) {
         .push(TransactionOutput::new(1_000, lock.clone()));
     let mut prev = funding.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&prev, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        prev.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(funding.to_binary(), Some(bump))
         .expect("the bytes are one transaction");
     for _ in 1..n {

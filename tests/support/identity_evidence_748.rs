@@ -60,7 +60,7 @@ fn spending(sources: &[(String, u32)], outputs: usize, satoshis: u64) -> Transac
 /// `tx` merged raw with a BUMP of its own at height 900: a lone leaf at
 /// offset 0.
 fn merge_proven(beef: &mut Beef, tx: &Transaction) {
-    let leaf = MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index))
         .expect("the bytes are one transaction");

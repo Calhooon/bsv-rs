@@ -43,7 +43,10 @@ pub fn answer() -> Answer {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+    funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+        funding_txid.parse().unwrap(),
+        800_000,
+    ));
     let mut spend = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(funding, 0);
     input.unlocking_script = Some(UnlockingScript::new());

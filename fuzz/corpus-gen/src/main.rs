@@ -253,9 +253,9 @@ fn written_doors(rows: &[(String, Vec<u8>)]) -> Vec<(String, Vec<u8>)> {
         path: vec![
             vec![
                 MerklePathLeaf::new_duplicate(0),
-                MerklePathLeaf::new_txid(1, hash(1)),
-                MerklePathLeaf::new_txid(2, hash(2)),
-                MerklePathLeaf::new(3, hash(3)),
+                MerklePathLeaf::new_txid(1, hash(1).parse().unwrap()),
+                MerklePathLeaf::new_txid(2, hash(2).parse().unwrap()),
+                MerklePathLeaf::new(3, hash(3).parse().unwrap()),
             ],
             vec![],
         ],
@@ -308,7 +308,7 @@ fn shared_text_edit_seed() -> Vec<u8> {
     child.inputs_mut().push(input);
     child.outputs_mut().push(TransactionOutput::new(900, one()));
     let mut beef = Beef::new();
-    let leaf = MerklePathLeaf::new_txid(0, parent.id());
+    let leaf = MerklePathLeaf::new_txid(0, parent.txid());
     beef.merge_bump(MerklePath::new(269, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(parent.to_binary(), None).unwrap();
     beef.merge_raw_tx(child.to_binary(), None).unwrap();
@@ -383,7 +383,7 @@ fn beef_corpora(base: &Path) {
                 r.merkle_path = Some(
                     MerklePath::new(
                         800_000 + salt as u32,
-                        vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                        vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
                     )
                     .unwrap(),
                 );
@@ -1555,7 +1555,7 @@ fn lookup_corpus(base: &Path) {
     let child = spend(&parent.id(), 1);
     let mut beef = Beef::new();
     let index = beef.merge_bump(
-        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, parent.id())]]).unwrap(),
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, parent.txid())]]).unwrap(),
     );
     beef.merge_raw_tx(parent.to_binary(), Some(index)).unwrap();
     beef.merge_raw_tx(child.to_binary(), None).unwrap();

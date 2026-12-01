@@ -74,7 +74,7 @@ fn parent(lock: LockingScript, proven: Option<u32>) -> Transaction {
     if proven.is_some() && source.to_binary().len() == 64 {
         source.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_binary(&[0x00]).unwrap());
     }
-    source.merkle_path = proven.map(|height| MerklePath::from_coinbase_txid(&source.id(), height));
+    source.merkle_path = proven.map(|height| MerklePath::from_coinbase_txid(source.txid(), height));
     source
 }
 

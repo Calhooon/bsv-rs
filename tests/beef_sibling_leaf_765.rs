@@ -77,22 +77,25 @@ fn block(b: &str) -> Block {
         HEIGHT,
         vec![
             vec![
-                MerklePathLeaf::new_txid(2, a.id()),
-                MerklePathLeaf::new(3, b.to_string()),
+                MerklePathLeaf::new_txid(2, a.txid()),
+                MerklePathLeaf::new(3, b.to_string().parse().unwrap()),
             ],
-            vec![MerklePathLeaf::new(0, node(&x, &d))],
+            vec![MerklePathLeaf::new(0, node(&x, &d).parse().unwrap())],
         ],
     )
     .unwrap();
     let d_bump = MerklePath::new(
         HEIGHT,
         vec![
-            vec![MerklePathLeaf::new(0, x), MerklePathLeaf::new_txid(1, d)],
-            vec![MerklePathLeaf::new(1, node(&a.id(), b))],
+            vec![
+                MerklePathLeaf::new(0, x.parse().unwrap()),
+                MerklePathLeaf::new_txid(1, d.parse().unwrap()),
+            ],
+            vec![MerklePathLeaf::new(1, (node(&a.id(), b)).parse().unwrap())],
         ],
     )
     .unwrap();
-    assert_eq!(a_bump.compute_root(Some(b)).unwrap(), root);
+    assert_eq!(a_bump.compute_root(Some(b.parse().unwrap())).unwrap(), root);
     assert_eq!(d_bump.compute_root(None).unwrap(), root);
     Block {
         a,
@@ -145,8 +148,11 @@ fn assert_links(beef: &mut Beef, subject: &str, b: &str, root: &str) {
         if t.id() == b {
             let mp = t.merkle_path.as_ref().expect("B's BUMP attached");
             assert_eq!(
-                (mp.block_height, mp.compute_root(Some(b)).unwrap()),
-                (HEIGHT, root.into())
+                (
+                    mp.block_height,
+                    mp.compute_root(Some(b.parse().unwrap())).unwrap()
+                ),
+                (HEIGHT, root.parse().unwrap())
             );
             return;
         }
@@ -298,7 +304,7 @@ fn the_seven_arrangements_of_a_txid_held_as_a_sibling_leaf_link_765() {
             "{name}"
         );
         assert!(
-            beef.bumps()[0].txids().contains(&s.id()),
+            beef.bumps()[0].txids().contains(&s.txid()),
             "{name}: the leaf flagged"
         );
         assert_links(&mut beef, &u2.id(), &s.id(), &k.blk.root);
@@ -308,7 +314,7 @@ fn the_seven_arrangements_of_a_txid_held_as_a_sibling_leaf_link_765() {
     let m0 = tx(&[(&"28".repeat(32), 0)], 3_100);
     let k = chain(&m0.id());
     let mut beef = Beef::new();
-    beef.merge_bump(MerklePath::from_coinbase_txid(&m0.id(), HEIGHT - 1));
+    beef.merge_bump(MerklePath::from_coinbase_txid(m0.txid(), HEIGHT - 1));
     beef.merge_bump(k.blk.a_bump.clone());
     merge_raw(&mut beef, &[&m0, &k.blk.a, &k.s, &k.u1, &k.u2]);
     assert_eq!(beef.find_txid(k.s.txid()).unwrap().bump_index(), Some(1));
@@ -339,12 +345,12 @@ fn a_txid_only_sibling_and_two_roots_at_one_height_answer_for_their_own_reasons_
         if with_sibling {
             beef.merge_bump(k.blk.a_bump.clone());
         }
-        beef.merge_bump(MerklePath::from_coinbase_txid(&other.id(), HEIGHT));
+        beef.merge_bump(MerklePath::from_coinbase_txid(other.txid(), HEIGHT));
         merge_raw(&mut beef, &[&other]);
         if with_sibling {
             merge_raw(&mut beef, &[&k.blk.a, &k.s, &k.u1, &k.u2]);
         } else {
-            beef.merge_bump(MerklePath::from_coinbase_txid(&k.blk.a.id(), HEIGHT));
+            beef.merge_bump(MerklePath::from_coinbase_txid(k.blk.a.txid(), HEIGHT));
             merge_raw(&mut beef, &[&k.blk.a]);
         }
         assert_eq!(beef.bumps().len(), 2);

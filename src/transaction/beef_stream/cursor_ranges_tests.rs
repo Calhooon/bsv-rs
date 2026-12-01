@@ -47,7 +47,7 @@ fn parent_and_child() -> (Transaction, Transaction) {
 }
 
 fn bump(tx: &Transaction, height: u64) -> Vec<u8> {
-    MerklePath::from_coinbase_txid(&tx.id(), height as u32)
+    MerklePath::from_coinbase_txid(tx.txid(), height as u32)
         .to_binary()
         .unwrap()
 }

@@ -23,7 +23,7 @@ fn child_of(lock: &[u8]) -> Transaction {
         1_000,
         LockingScript::from_binary(lock).unwrap(),
     ));
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
 
     let mut input = TransactionInput::new(parent.txid(), 0);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());

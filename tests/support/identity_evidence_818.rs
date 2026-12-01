@@ -80,7 +80,8 @@ fn frame(writer: &mut Writer, bumps: &[MerklePath], entries: &[BeefTx]) {
 /// (#907's two shapes), else the txid-only `00..01`.
 pub fn build_repeating(n: usize, raw: bool) -> Vec<u8> {
     let subject = subject();
-    let bump = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, subject.id())]]).unwrap();
+    let bump =
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, subject.txid())]]).unwrap();
     let index = 0;
     let numbered = |i: usize| BeefTx::from_txid(format!("{i:064x}").parse().unwrap());
     let mut entries: Vec<BeefTx> = (1..=n).map(numbered).collect();

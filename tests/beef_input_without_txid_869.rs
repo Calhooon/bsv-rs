@@ -75,7 +75,11 @@ fn spend(src: Transaction, sats: u64) -> Transaction {
 }
 
 fn bump(txid: String) -> MerklePath {
-    MerklePath::new(100, vec![vec![MerklePathLeaf::new_txid(0, txid)]]).unwrap()
+    MerklePath::new(
+        100,
+        vec![vec![MerklePathLeaf::new_txid(0, txid.parse().unwrap())]],
+    )
+    .unwrap()
 }
 
 /// The recorder's `describe`, three levels of sources deep.

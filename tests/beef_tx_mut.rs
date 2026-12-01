@@ -74,8 +74,8 @@ fn repointed() -> (Beef, Transaction, Transaction, Transaction, Transaction) {
     let raws = [p.to_binary(), c.to_binary(), q.to_binary()];
     let entries: Vec<&[u8]> = raws.iter().map(Vec::as_slice).collect();
     let bumps = [
-        MerklePath::from_coinbase_txid(&p.id(), 900_000),
-        MerklePath::from_coinbase_txid(&q.id(), 900_001),
+        MerklePath::from_coinbase_txid(p.txid(), 900_000),
+        MerklePath::from_coinbase_txid(q.txid(), 900_001),
     ];
     let mut beef = Beef::from_binary(&write(&bumps, &entries, &[(0, 0), (2, 1)])).unwrap();
     assert!(beef.clone().verify_structure().is_ok());
@@ -176,7 +176,7 @@ fn a_proven_entry_edited_keeps_its_bump_index_and_is_not_proven() {
     // `P` proven by BUMP 0; mutated, its hash leaves the BUMP's leaf, and
     // the pinned index names a BUMP that does not carry it.
     let p = tx(&"e5".repeat(32));
-    let bump = MerklePath::from_coinbase_txid(&p.id(), 900_000);
+    let bump = MerklePath::from_coinbase_txid(p.txid(), 900_000);
     let raw = p.to_binary();
     let mut beef = Beef::from_binary(&write(&[bump], &[raw.as_slice()], &[(0, 0)])).unwrap();
     assert!(beef.clone().verify_structure().is_ok());

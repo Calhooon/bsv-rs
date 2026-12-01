@@ -1630,7 +1630,7 @@ fn proven_with_metadata() -> Transaction {
     tx.add_output(TransactionOutput::new(3_000, rng.script()))
         .unwrap();
     tx.merkle_path = Some(bsv_rs::transaction::MerklePath::from_coinbase_txid(
-        &tx.id(),
+        tx.txid(),
         900,
     ));
     tx.update_metadata("note", serde_json::json!("kept"));

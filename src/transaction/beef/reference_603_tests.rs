@@ -334,12 +334,9 @@ fn a_bump_index_naming_no_bump_is_refused_in_the_stream_kind_wire_beef_029() {
     let expected = case("bump_index_names_no_bump");
     let bytes = row("beef-029");
     let mut beef = Beef::from_binary(&bytes).unwrap();
-    let mut root = from_hex(&beef.bumps()[0].compute_root(None).unwrap()).unwrap();
-    root.reverse();
-    let headers: HashMap<u64, [u8; 32]> = HashMap::from([(
-        u64::from(beef.bumps()[0].block_height),
-        root.try_into().unwrap(),
-    )]);
+    let root = *beef.bumps()[0].compute_root(None).unwrap().as_wire_bytes();
+    let headers: HashMap<u64, [u8; 32]> =
+        HashMap::from([(u64::from(beef.bumps()[0].block_height), root)]);
     let stream = verify_stream_structure(bytes.as_slice(), &headers, None).unwrap();
     assert!(
         matches!(

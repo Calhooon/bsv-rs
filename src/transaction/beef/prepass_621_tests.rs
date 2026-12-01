@@ -17,7 +17,7 @@ pub(super) mod seeds; // read by `atomic_batch_817_tests.rs` too: one load of th
 #[path = "../../../tests/support/beef_merge_states_817.rs"]
 mod states;
 
-use crate::transaction::{Beef, BeefTx, MerklePathLeaf, Transaction};
+use crate::transaction::{Beef, BeefTx, MerkleHash, MerklePathLeaf, Transaction, Txid};
 use states::{fixture, merge_source, vector, writer_state, Fixture, BAD_WORD, FRESH};
 
 /// A change written into a source through its public fields.
@@ -103,6 +103,16 @@ fn by_hand_53() -> Transaction {
 
 /// The leading BUMP, through the rows' door (#843b: `b.bumps.first_mut()`
 /// until then).
+/// `leaf` with every byte of its hash `byte`, its form (a txid or a hash)
+/// kept: a changed hash, as a write of the leaf's text was until #843.
+fn rehashed(leaf: &MerklePathLeaf, byte: u8) -> MerklePathLeaf {
+    if leaf.is_txid() {
+        MerklePathLeaf::new_txid(leaf.offset, Txid::from_wire_bytes([byte; 32]))
+    } else {
+        MerklePathLeaf::new(leaf.offset, MerkleHash::from_wire_bytes([byte; 32]))
+    }
+}
+
 fn first_bump(b: &mut Beef) -> Option<&mut crate::transaction::MerklePath> {
     b.bump_mut(0)
 }
@@ -169,8 +179,8 @@ fn changes() -> Vec<Change> {
         Box::new(|b| {
             if let Some(first) = b.bumps().first().cloned() {
                 let mut other = first.clone();
-                if let Some(leaf) = other.path[0].iter_mut().find(|l| l.hash.is_some()) {
-                    leaf.hash = Some("11".repeat(32));
+                if let Some(leaf) = other.path[0].iter_mut().find(|l| !l.is_duplicate()) {
+                    *leaf = rehashed(leaf, 0x11);
                 }
                 let mut broken = first;
                 broken.path.clear();
@@ -182,8 +192,8 @@ fn changes() -> Vec<Change> {
         Box::new(|b| {
             if let Some(first) = b.bumps().first().cloned() {
                 let mut other = first;
-                if let Some(leaf) = other.path[0].iter_mut().find(|l| l.hash.is_some()) {
-                    leaf.hash = Some("11".repeat(32));
+                if let Some(leaf) = other.path[0].iter_mut().find(|l| !l.is_duplicate()) {
+                    *leaf = rehashed(leaf, 0x11);
                 }
                 b.push_bump(other);
             }
@@ -196,8 +206,8 @@ fn changes() -> Vec<Change> {
                 .and_then(|p| p.path.get_mut(1))
                 .and_then(|l| l.first_mut())
             {
-                if !leaf.duplicate {
-                    leaf.hash = Some("22".repeat(32));
+                if !leaf.is_duplicate() {
+                    *leaf = rehashed(leaf, 0x22);
                 }
             }
         }),
@@ -205,7 +215,7 @@ fn changes() -> Vec<Change> {
         Box::new(|b| {
             if let Some(level) = first_bump(b).and_then(|p| p.path.first_mut()) {
                 if level.len() > 1 {
-                    let at = level.iter().position(|l| !l.txid).unwrap_or(0);
+                    let at = level.iter().position(|l| !l.is_txid()).unwrap_or(0);
                     level.remove(at);
                 }
             }
@@ -332,17 +342,29 @@ fn the_pre_pass_is_the_round_trip_on_every_recorded_state_817_621() {
             }
         }
     }
-    // Seventeen of the 27 recorded states since #843b: the ten whose
-    // txid-only entry holds a text that is no txid have no builder
-    // (`UNBUILDABLE_843B`, each refused until then: 23 refused, now 13),
-    // counted here by name beside the four the raw doors refuse.
-    let no_txid: Vec<&str> = unbuilt
-        .iter()
-        .copied()
-        .filter(|name| states::UNBUILDABLE_843B.contains(name))
-        .collect();
+    // Thirteen of the 27 recorded states since #843's typed leaf, seventeen
+    // since #843b: the ten whose txid-only entry holds a text that is no
+    // txid have no builder (`UNBUILDABLE_843B`, each refused until then: 23
+    // refused, then 13), nor do the four whose BUMP leaf holds a text that
+    // is no hash or a duplicate with a hash (`UNBUILDABLE_843M`, each
+    // refused until then), counted here by name beside the four the raw
+    // doors refuse.
+    let on = |list: &[&str]| -> Vec<&str> {
+        unbuilt
+            .iter()
+            .copied()
+            .filter(|name| list.contains(name))
+            .collect()
+    };
+    let no_txid = on(states::UNBUILDABLE_843B);
+    let no_leaf = on(states::UNBUILDABLE_843M);
     assert_eq!(no_txid, states::UNBUILDABLE_843B, "each by name, in order");
-    assert_eq!(unbuilt.len(), no_txid.len() + 4, "{unbuilt:?}");
+    assert_eq!(no_leaf, states::UNBUILDABLE_843M, "each by name, in order");
+    assert_eq!(
+        unbuilt.len(),
+        no_txid.len() + no_leaf.len() + 4,
+        "{unbuilt:?}"
+    );
     assert_eq!(
         (
             counts.ok,
@@ -350,7 +372,7 @@ fn the_pre_pass_is_the_round_trip_on_every_recorded_state_817_621() {
             counts.by_reader,
             counts.root_not_carried
         ),
-        (4, 13, 2, 0)
+        (4, 9, 2, 0)
     );
 }
 

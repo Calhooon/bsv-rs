@@ -69,10 +69,10 @@ fn tx_from_hex(hex: &str) -> Transaction {
 }
 
 fn leaf_txid(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new_txid(offset, hash.to_string())
+    MerklePathLeaf::new_txid(offset, hash.to_string().parse().unwrap())
 }
 fn leaf_hash(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new(offset, hash.to_string())
+    MerklePathLeaf::new(offset, hash.to_string().parse().unwrap())
 }
 fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
     MerklePath::new(bh, levels.clone())
@@ -83,8 +83,8 @@ fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
 fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
     let sib = "ab".repeat(32);
     let p = path(bh, vec![vec![leaf_txid(0, leaf), leaf_hash(1, &sib)]]);
-    let root = p.compute_root(Some(leaf)).expect("root");
-    (p, root)
+    let root = p.compute_root(Some(leaf.parse().unwrap())).expect("root");
+    (p, root.to_string())
 }
 
 // The reversed-txid prevout string for an input that spends `parent`'s output 0.
@@ -721,7 +721,9 @@ fn a_false_claim_hand_attached_to_a_sixty_four_byte_transaction_is_written_with_
             "the false claim gives F no index"
         );
         assert!(
-            re.bumps().iter().any(|b| b.contains(&"cd".repeat(32))),
+            re.bumps()
+                .iter()
+                .any(|b| b.contains("cd".repeat(32).parse().unwrap())),
             "the claimed path is merged as a BUMP"
         );
         assert!(

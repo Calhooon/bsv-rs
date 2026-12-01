@@ -34,7 +34,10 @@ fn bench(c: &mut Criterion) {
         .map(|_| TransactionOutput::new(1_000, lock.clone()))
         .collect();
     let txid = source.id();
-    source.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, 800_000));
+    source.merkle_path = Some(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
     // 100 blocks past the lone-leaf proof (offset 0, #734).
     let mut tracker = MockChainTracker::new(800_100);
     tracker.add_root(800_000, txid);

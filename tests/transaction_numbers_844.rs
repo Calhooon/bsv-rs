@@ -305,7 +305,7 @@ fn every_entry_shape_carrying_such_an_output_is_refused_by_both_readers_844() {
         for proven in [false, true] {
             let mut beef = Beef::with_version(version);
             let index =
-                proven.then(|| beef.merge_bump(MerklePath::from_coinbase_txid(&parent.id(), 170)));
+                proven.then(|| beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 170)));
             beef.merge_raw_tx(safe.clone(), index).unwrap();
             let mut bytes = beef.to_binary().unwrap();
             let start = bytes
@@ -413,7 +413,7 @@ fn three_outputs_beef() -> (Beef, String) {
     let tx = three_outputs_unchanged();
     let txid = tx.id();
     let mut beef = Beef::new();
-    beef.merge_bump(MerklePath::from_coinbase_txid(&txid, 170));
+    beef.merge_bump(MerklePath::from_coinbase_txid(txid.parse().unwrap(), 170));
     beef.merge_raw_tx(tx.to_binary(), Some(0)).unwrap();
     let bytes = beef.to_binary().unwrap();
     (Beef::from_binary(&bytes).unwrap(), txid)
@@ -814,7 +814,7 @@ fn the_bump_numbers_at_their_edges_844() {
     let path = MerklePath::from_hex(c["input"].as_str().unwrap()).unwrap();
     let txid = "ab".repeat(32);
     assert_eq!(
-        path.compute_root(Some(&txid)).unwrap(),
+        path.compute_root(Some(txid.parse().unwrap())).unwrap(),
         c["answer"]["root"].as_str().unwrap()
     );
 }
@@ -832,7 +832,9 @@ fn a_bump_leaf_offset_of_two_to_the_53_is_read_where_the_reference_refuses_state
     );
     let path = MerklePath::from_hex(c["input"].as_str().unwrap()).unwrap();
     assert_eq!(path.path.len(), 54);
-    assert!(path.compute_root(Some(&"ab".repeat(32))).is_ok());
+    assert!(path
+        .compute_root(Some("ab".repeat(32).parse().unwrap()))
+        .is_ok());
 }
 
 #[test]

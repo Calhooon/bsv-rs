@@ -73,7 +73,7 @@ fn spend(source: &str, vout: u32, sats: u64) -> Transaction {
 /// and its child, linked; the child's V1 BEEF by this crate's writer.
 fn proven_parent_and_child() -> (Transaction, Transaction, Vec<u8>) {
     let mut parent = spend(&"81".repeat(32), 0, 2_000);
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 817_000));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 817_000));
     let mut child = spend(&parent.id(), 0, 1_000);
     child.inputs_mut()[0].source_transaction = Some(Box::new(parent.clone()));
     let v1 = child.to_beef_v1(false).unwrap();

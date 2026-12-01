@@ -30,7 +30,7 @@ fn main() {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+    funding.merkle_path = Some(MerklePath::from_coinbase_txid(funding.txid(), 800_000));
 
     // The spend: one input sourcing the funding output (the whole source
     // transaction rides along, which is what SPV-style verification needs),

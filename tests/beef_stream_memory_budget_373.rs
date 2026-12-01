@@ -55,7 +55,7 @@ fn fixture(answer: u8) -> Fixture {
             LockingScript::from_binary(&lock.to_binary()).unwrap(),
         ))
         .unwrap();
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), HEIGHT));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), HEIGHT));
     let root = parent.hash();
 
     let mut unlock = Script::new();

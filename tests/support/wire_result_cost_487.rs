@@ -28,7 +28,7 @@ pub fn fixture(mib: usize, bind_output: bool) -> (CreateActionArgs, Vec<u8>) {
             LockingScript::from_binary(&[0x51]).unwrap(),
         ))
         .unwrap();
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
     let length = mib * 1024 * 1024;
     let mut script = vec![0, 0x6a, 0x4e];
     script.extend_from_slice(&(length as u32).to_le_bytes());

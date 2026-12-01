@@ -157,7 +157,7 @@ fn an_edit_that_keeps_the_txid_moves_nothing_and_is_kept_817() {
         "no byte moves"
     );
     // A field the bytes do not carry is kept, under the same key.
-    let path = MerklePath::from_coinbase_txid(&u.id(), 900_000);
+    let path = MerklePath::from_coinbase_txid(u.txid(), 900_000);
     beef.edit_tx(u.txid(), |t| t.merkle_path = Some(path.clone()))
         .unwrap();
     let held = beef.find_txid(u.txid()).unwrap().tx().unwrap();
@@ -205,7 +205,7 @@ fn every_door_after_an_edit_holds_one_entry_and_writes_it_once_817() {
             b.merge_transaction(v.clone());
         }),
         ("merge_bump", |b, v| {
-            b.merge_bump(MerklePath::from_coinbase_txid(&v.id(), 900_002));
+            b.merge_bump(MerklePath::from_coinbase_txid(v.txid(), 900_002));
             assert_eq!(b.find_txid(v.txid()).unwrap().bump_index(), Some(0));
         }),
         ("merge_beef", |b, v| {
@@ -223,7 +223,7 @@ fn every_door_after_an_edit_holds_one_entry_and_writes_it_once_817() {
         ("retain_txs", |b, _| b.retain_txs(|_| true)),
         ("retain_bumps", |b, _| b.retain_bumps(|_, _| true)),
         ("edit_bump", |b, v| {
-            let at = b.merge_bump(MerklePath::from_coinbase_txid(&v.id(), 900_003));
+            let at = b.merge_bump(MerklePath::from_coinbase_txid(v.txid(), 900_003));
             b.edit_bump(at, |bump| bump.block_height).unwrap();
         }),
         ("find_transaction_for_signing", |b, v| {
@@ -544,7 +544,7 @@ fn a_no_op_edit_keeps_the_sorts_word_on_the_entry_843b() {
     let (mut beef, u, _) = held_raw();
     let word = |beef: &Beef, t: &Transaction| beef.find_txid(t.txid()).unwrap().is_valid();
     assert_eq!(word(&beef, &u), None, "no sort has run");
-    beef.merge_bump(MerklePath::from_coinbase_txid(&u.id(), 900_000));
+    beef.merge_bump(MerklePath::from_coinbase_txid(u.txid(), 900_000));
     beef.sort_txs();
     assert_eq!(word(&beef, &u), Some(true), "proven, as the sort found it");
     beef.edit_tx(u.txid(), |_| ()).unwrap();

@@ -29,13 +29,16 @@
 //! let merkle_path = MerklePath::from_hex("...")?;
 //!
 //! // Compute the merkle root
-//! let root = merkle_path.compute_root(Some("txid..."))?;
+//! let txid: Txid = "f418...".parse()?;
+//! let root = merkle_path.compute_root(Some(txid))?;
 //!
 //! // Verify against chain tracker
-//! let is_valid = merkle_path.verify("txid...", &chain_tracker).await?;
+//! let is_valid = merkle_path.verify(txid, &chain_tracker).await?;
 //! ```
 
+pub use super::merkle_node::{MerkleHash, MerkleNode, MerklePathLeaf};
 use super::merkle_path_walk::RootWalker;
+use super::Txid;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::Result;
@@ -58,51 +61,6 @@ pub(super) fn offset_at_height(offset: u64, height: usize) -> u64 {
         .ok()
         .and_then(|h| offset.checked_shr(h))
         .unwrap_or(0)
-}
-
-/// A leaf node in the Merkle path tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MerklePathLeaf {
-    /// The offset position in this level of the tree.
-    pub offset: u64,
-    /// The hash at this position (None if duplicate).
-    pub hash: Option<String>,
-    /// True if this leaf represents a transaction ID in the path.
-    pub txid: bool,
-    /// True if this hash is a duplicate of its sibling.
-    pub duplicate: bool,
-}
-
-impl MerklePathLeaf {
-    /// Creates a new MerklePathLeaf with the given offset and hash.
-    pub fn new(offset: u64, hash: String) -> Self {
-        Self {
-            offset,
-            hash: Some(hash),
-            txid: false,
-            duplicate: false,
-        }
-    }
-
-    /// Creates a new txid leaf.
-    pub fn new_txid(offset: u64, hash: String) -> Self {
-        Self {
-            offset,
-            hash: Some(hash),
-            txid: true,
-            duplicate: false,
-        }
-    }
-
-    /// Creates a duplicate leaf.
-    pub fn new_duplicate(offset: u64) -> Self {
-        Self {
-            offset,
-            hash: None,
-            txid: false,
-            duplicate: true,
-        }
-    }
 }
 
 /// Represents a Merkle Path (BRC-74 BUMP format) for SPV verification.
@@ -183,7 +141,7 @@ impl MerklePath {
                 offsets_at_height.insert(leaf.offset);
 
                 // For level 0 non-duplicate leaves, compute legal offsets for higher levels
-                if height == 0 && !leaf.duplicate {
+                if height == 0 && !leaf.is_duplicate() {
                     legal_offsets.name(leaf.offset);
                 } else if height > 0 && legal_offsets_only {
                     legal_offsets.check(leaf.offset, height)?;
@@ -197,17 +155,17 @@ impl MerklePath {
         // node found or computed, as the reference's `computeRootCached` does
         // (`@bsv/sdk` `MerklePath` constructor), so the check is linear in the
         // leaves: at 0.3.34 each walk recomputed the tree (P0-5c).
-        let mut first_offset: SeededHashMap<&str, u64> = SeededHashMap::default();
+        let mut first_offset: SeededHashMap<MerkleHash, u64> = SeededHashMap::default();
         for leaf in &merkle_path.path[0] {
-            if let Some(ref hash) = leaf.hash {
-                first_offset.entry(hash.as_str()).or_insert(leaf.offset);
+            if let Some(hash) = leaf.hash() {
+                first_offset.entry(hash).or_insert(leaf.offset);
             }
         }
         let mut walker = RootWalker::shared(&merkle_path.path);
-        let mut root: Option<String> = None;
+        let mut root: Option<MerkleHash> = None;
         for leaf in &merkle_path.path[0] {
-            if let Some(ref hash) = leaf.hash {
-                let computed = walker.root_from(hash, first_offset[hash.as_str()])?;
+            if let Some(hash) = leaf.hash() {
+                let computed = walker.root_from(hash.as_txid(), first_offset[&hash])?;
                 if let Some(ref expected) = root {
                     if &computed != expected {
                         return Err(crate::Error::MerklePathError(
@@ -281,10 +239,10 @@ impl MerklePath {
     /// # Returns
     ///
     /// A MerklePath for the coinbase.
-    pub fn from_coinbase_txid(txid: &str, height: u32) -> Self {
+    pub fn from_coinbase_txid(txid: Txid, height: u32) -> Self {
         Self {
             block_height: height,
-            path: vec![vec![MerklePathLeaf::new_txid(0, txid.to_string())]],
+            path: vec![vec![MerklePathLeaf::new_txid(0, txid)]],
         }
     }
 
@@ -310,30 +268,17 @@ impl MerklePath {
     ///
     /// # Errors
     ///
-    /// `Error::MerklePathError` for a path whose bytes would not frame or would
-    /// read back as another path (#817), judged before any byte is written, so
-    /// `writer` is untouched on `Err`:
+    /// `Error::MerklePathError` for a path of more than 255 levels (the
+    /// one-byte tree height), judged before any byte is written, so `writer`
+    /// is untouched on `Err`:
+    /// `Invalid tree height: N, over the 255 levels a BUMP's tree height byte writes`
+    /// (#817).
     ///
-    /// - a leaf not flagged duplicate whose hash has a character that is not a
-    ///   hex digit, anywhere in the path and whatever else the path holds:
-    ///   `Invalid hex string`, the reference's words, as its writer throws at
-    ///   that leaf whatever it wrote before (`:289`, `hex.ts:6-17`); then, in
-    ///   written order:
-    /// - more than 255 levels (the one-byte tree height):
-    ///   `Invalid tree height: N, over the 255 levels a BUMP's tree height byte writes`;
-    /// - a leaf not flagged duplicate with no hash:
-    ///   `Missing hash at height H, offset O`;
-    /// - such a leaf's hash of other than 64 hex digits:
-    ///   `Invalid hash at height H, offset O: expected 64 hex digits, got N`;
-    /// - a leaf flagged duplicate that carries a hash:
-    ///   `Duplicate leaf at height H, offset O carries a hash, which a BUMP's duplicate flag cannot write`;
-    /// - a leaf flagged duplicate and txid (the flag byte `03`, which the
-    ///   reference reads back as a plain duplicate and this crate's readers
-    ///   refuse): `Duplicate leaf at height H, offset O is flagged txid, which a BUMP's duplicate flag cannot write`.
-    ///
-    /// Through 0.9.0-beta the first three were written as a truncated height
-    /// byte or as nothing, a hash of another length at its length, a
-    /// duplicate's hash dropped and a duplicate flagged txid as `03`.
+    /// Until #843 a leaf could also hold no hash, a hash that was not 64 hex
+    /// digits, a duplicate carrying a hash, or a duplicate flagged as a
+    /// transaction id, and the writer refused each (#817); a
+    /// [`MerklePathLeaf`] holds none of them now, so those four refusals are
+    /// gone with the states.
     pub fn to_writer(&self, writer: &mut Writer) -> Result<()> {
         self.check_writable()?;
         self.write_unchecked(writer);
@@ -349,69 +294,18 @@ impl MerklePath {
         Ok(to_hex(&self.to_binary()?))
     }
 
-    /// The writer's check (#817): a non-hex hash anywhere first (the
-    /// reference's throw), then the earliest state, in written order, whose
-    /// bytes would not frame or would read back as another path. Read-only;
-    /// `Beef`'s writers run it on each BUMP before any byte (`beef_writable.rs`).
+    /// The writer's check (#817): more levels than the tree height byte
+    /// writes. Read-only; `Beef`'s writers run it on each BUMP before any
+    /// byte (`beef_writable.rs`). The four leaf states it refused until #843
+    /// cannot be held.
     pub(crate) fn check_writable(&self) -> Result<()> {
-        // The reference's writer throws at a non-hex hash wherever it sits,
-        // before or after any state it writes without a word, so this one
-        // scan comes ahead of every other check (#817's fold).
-        if self.writes_non_hex() {
-            return Err(crate::Error::MerklePathError(
-                super::merkle_path_walk::INVALID_HEX.to_string(),
-            ));
-        }
         if self.path.len() > usize::from(u8::MAX) {
             return Err(crate::Error::MerklePathError(format!(
                 "Invalid tree height: {}, over the 255 levels a BUMP's tree height byte writes",
                 self.path.len()
             )));
         }
-        for (height, level) in self.path.iter().enumerate() {
-            for leaf in level {
-                let offset = leaf.offset;
-                match (&leaf.hash, leaf.duplicate) {
-                    (None, false) => {
-                        return Err(crate::Error::MerklePathError(format!(
-                            "Missing hash at height {height}, offset {offset}"
-                        )))
-                    }
-                    (Some(hash), false) if hash.len() != 64 => {
-                        return Err(crate::Error::MerklePathError(format!(
-                            "Invalid hash at height {height}, offset {offset}: expected 64 hex digits, got {}",
-                            hash.len()
-                        )))
-                    }
-                    (Some(_), true) => {
-                        return Err(crate::Error::MerklePathError(format!(
-                            "Duplicate leaf at height {height}, offset {offset} carries a hash, which a BUMP's duplicate flag cannot write"
-                        )))
-                    }
-                    (None, true) if leaf.txid => {
-                        return Err(crate::Error::MerklePathError(format!(
-                            "Duplicate leaf at height {height}, offset {offset} is flagged txid, which a BUMP's duplicate flag cannot write"
-                        )))
-                    }
-                    _ => {}
-                }
-            }
-        }
         Ok(())
-    }
-
-    /// A leaf not flagged duplicate holds a hash with a character that is
-    /// not a hex digit: the one state of this path the reference's writer
-    /// throws on (`MerklePath.ts:289`), which `Beef`'s check asks of every
-    /// BUMP ahead of the states the reference writes (#817).
-    pub(crate) fn writes_non_hex(&self) -> bool {
-        self.path.iter().flatten().any(|leaf| {
-            !leaf.duplicate
-                && leaf
-                    .hash
-                    .as_deref()
-                    .is_some_and(|hash| !super::merkle_path_walk::is_reference_hex(hash))
-        })
     }
 
     /// The bytes of a path [`check_writable`](Self::check_writable)
@@ -426,21 +320,18 @@ impl MerklePath {
             for leaf in level {
                 writer.write_var_int(leaf.offset);
 
-                let mut flags: u8 = 0;
-                if leaf.duplicate {
-                    flags |= 1;
-                }
-                if leaf.txid {
-                    flags |= 2;
-                }
-                writer.write_u8(flags);
-
-                if !leaf.duplicate {
-                    if let Some(ref hash) = leaf.hash {
-                        // Write hash in little-endian
-                        let mut hash_bytes = from_hex(hash).unwrap_or_default();
-                        hash_bytes.reverse();
-                        writer.write_bytes(&hash_bytes);
+                // The flag byte, then the 32 bytes in wire order.
+                match &leaf.node {
+                    MerkleNode::Hash(hash) => {
+                        writer.write_u8(0);
+                        writer.write_bytes(hash.as_wire_bytes());
+                    }
+                    MerkleNode::Duplicate => {
+                        writer.write_u8(1);
+                    }
+                    MerkleNode::Txid(txid) => {
+                        writer.write_u8(2);
+                        writer.write_bytes(txid.as_wire_bytes());
                     }
                 }
             }
@@ -448,9 +339,9 @@ impl MerklePath {
     }
 
     /// Returns the index (offset) of a transaction in the path.
-    pub(super) fn index_of(&self, txid: &str) -> Result<u64> {
+    pub(super) fn index_of(&self, txid: Txid) -> Result<u64> {
         for leaf in self.level0() {
-            if leaf.hash.as_deref() == Some(txid) {
+            if leaf.holds(txid) {
                 return Ok(leaf.offset);
             }
         }
@@ -464,20 +355,24 @@ impl MerklePath {
     ///
     /// # Arguments
     ///
-    /// * `txid` - Optional transaction ID. If None, uses the first available hash.
+    /// * `txid` - Optional transaction ID. If None, uses the first leaf of
+    ///   level 0 that is no duplicate.
     ///
     /// # Returns
     ///
-    /// The computed Merkle root as a hex string.
-    pub fn compute_root(&self, txid: Option<&str>) -> Result<String> {
+    /// The computed Merkle root, a [`MerkleHash`] (#843; a hex `String` until
+    /// then): its text, `root.to_string()`, is what a
+    /// [`ChainTracker`](super::ChainTracker) is asked.
+    pub fn compute_root(&self, txid: Option<Txid>) -> Result<MerkleHash> {
         // Get the txid to work with
         let txid = match txid {
-            Some(t) => t.to_string(),
+            Some(t) => t,
             None => {
                 // Find the first valid hash
                 self.level0()
                     .iter()
-                    .find_map(|l| l.hash.clone())
+                    .find_map(MerklePathLeaf::hash)
+                    .map(MerkleHash::as_txid)
                     .ok_or_else(|| {
                         crate::Error::MerklePathError(
                             "No valid leaf found in the Merkle Path".to_string(),
@@ -486,13 +381,19 @@ impl MerklePath {
             }
         };
 
-        let index = self.index_of(&txid)?;
-        RootWalker::new(&self.path).root_from(&txid, index)
+        let index = self.index_of(txid)?;
+        RootWalker::new(&self.path).root_from(txid, index)
     }
 
     /// Combines this MerklePath with another to create a compound proof.
     ///
     /// Both paths must have the same block height and compute to the same root.
+    ///
+    /// A leaf both paths hold at one offset keeps this path's node, a held
+    /// hash becoming [`MerkleNode::Txid`] where the other path flags it; a
+    /// held duplicate stays a duplicate where the other path flags a txid
+    /// there (#843; until then that leaf was flagged both, and the writer
+    /// refused it).
     ///
     /// # Arguments
     ///
@@ -539,9 +440,13 @@ impl MerklePath {
                     .find(|l| l.offset == other_leaf.offset);
                 match existing {
                     Some(leaf) => {
-                        // Preserve txid flag if set in either
-                        if other_leaf.txid {
-                            leaf.txid = true;
+                        // Preserve the txid flag if set in either: a held
+                        // hash the other path flags is flagged. A held
+                        // duplicate stays one (it holds no bytes to flag;
+                        // the roots agree, so the other's txid is its
+                        // sibling's and level 0 still holds it).
+                        if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
+                            leaf.node = MerkleNode::Txid(hash.as_txid());
                         }
                     }
                     None => {
@@ -575,7 +480,7 @@ impl MerklePath {
 
         // Process level 0
         for leaf in self.level0() {
-            if leaf.txid {
+            if leaf.is_txid() {
                 // txid nodes enable computing their parent
                 let parent_offset = leaf.offset >> 1;
                 if computed_offsets.last() != Some(&parent_offset) {
@@ -591,7 +496,7 @@ impl MerklePath {
                 };
                 let peer = self.level0().iter().find(|l| l.offset == peer_offset);
                 if let Some(p) = peer {
-                    if !p.txid && drop_offsets.last() != Some(&p.offset) {
+                    if !p.is_txid() && drop_offsets.last() != Some(&p.offset) {
                         drop_offsets.push(p.offset);
                     }
                 }
@@ -613,32 +518,33 @@ impl MerklePath {
         }
     }
 
-    /// Returns true if this path contains the given txid in its leaf level.
-    pub fn contains(&self, txid: &str) -> bool {
+    /// Returns true if level 0 holds `txid`'s 32 bytes, as a flagged
+    /// transaction id or as a sibling hash.
+    pub fn contains(&self, txid: Txid) -> bool {
         self.index_of(txid).is_ok()
     }
 
     /// Returns true if this path contains the given txid, and marks the
-    /// matching leaf as `txid = true`. This is used during BEEF merging
-    /// to both check containment and ensure the leaf is properly flagged
-    /// for subsequent validation. Matches the TS SDK's pattern where
-    /// `tryToValidateBumpIndex` sets `node.txid = true` after finding a match.
-    pub fn contains_and_mark(&mut self, txid: &str) -> bool {
+    /// matching leaf as a transaction id ([`MerkleNode::Txid`]). This is used
+    /// during BEEF merging to both check containment and ensure the leaf is
+    /// properly flagged for subsequent validation. Matches the TS SDK's
+    /// pattern where `tryToValidateBumpIndex` sets `node.txid = true` after
+    /// finding a match.
+    pub fn contains_and_mark(&mut self, txid: Txid) -> bool {
         for leaf in self.path.iter_mut().take(1).flatten() {
-            if leaf.hash.as_deref() == Some(txid) {
-                leaf.txid = true;
+            if leaf.holds(txid) {
+                leaf.node = MerkleNode::Txid(txid);
                 return true;
             }
         }
         false
     }
 
-    /// Returns all txids in this path.
-    pub fn txids(&self) -> Vec<String> {
+    /// Returns the transaction ids level 0 flags, in leaf order.
+    pub fn txids(&self) -> Vec<Txid> {
         self.level0()
             .iter()
-            .filter(|l| l.txid)
-            .filter_map(|l| l.hash.clone())
+            .filter_map(MerklePathLeaf::txid)
             .collect()
     }
 }
@@ -683,17 +589,18 @@ mod tests {
     fn test_compute_root() {
         let path = MerklePath::from_hex(BUMP_HEX_1).unwrap();
         let root = path.compute_root(None).unwrap();
-        assert_eq!(root.len(), 64); // 32 bytes = 64 hex chars
+        assert_eq!(root.to_string().len(), 64); // 32 bytes = 64 hex chars
     }
 
     #[test]
     fn test_coinbase_path() {
-        let txid = "0000000000000000000000000000000000000000000000000000000000000000";
+        let txid = Txid::from_wire_bytes([0; 32]);
         let path = MerklePath::from_coinbase_txid(txid, 100);
         assert_eq!(path.block_height, 100);
         assert_eq!(path.path.len(), 1);
         assert_eq!(path.path[0].len(), 1);
-        assert!(path.path[0][0].txid);
+        assert_eq!(path.path[0][0], MerklePathLeaf::new_txid(0, txid));
+        assert_eq!(path.txids(), vec![txid]);
     }
 
     #[test]
@@ -710,62 +617,41 @@ mod tests {
     fn test_contains_matches_txid_leaf() {
         let path = MerklePath::from_hex(BUMP_HEX_1).unwrap();
         // Find the first leaf that IS a txid
-        let txid_leaf = path.path[0].iter().find(|l| l.txid).unwrap();
-        let txid = txid_leaf.hash.as_ref().unwrap();
+        let txid = path.path[0].iter().find_map(MerklePathLeaf::txid).unwrap();
         assert!(path.contains(txid));
-        assert!(!path.contains("nonexistent"));
+        assert!(!path.contains(Txid::from_wire_bytes([7; 32])));
     }
 
     #[test]
     fn test_contains_matches_any_hash() {
         // contains() matches any hash in path[0] (backward compatible)
-        let txid_hash = "a".repeat(64);
-        let sibling_hash = "b".repeat(64);
+        let txid = Txid::from_wire_bytes([0xaa; 32]);
+        let sibling = Txid::from_wire_bytes([0xbb; 32]);
 
         let path = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(txid_hash.clone()),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(sibling_hash.clone()),
-                    txid: false,
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, txid),
+                MerklePathLeaf::new(1, MerkleHash::of_txid(sibling)),
             ]],
         };
 
-        assert!(path.contains(&txid_hash));
-        assert!(path.contains(&sibling_hash)); // contains matches ALL hashes
-                                               // txids() only returns flagged txids
-        assert_eq!(path.txids(), vec![txid_hash]);
+        assert!(path.contains(txid));
+        assert!(path.contains(sibling)); // contains matches ALL hashes
+                                         // txids() only returns flagged txids
+        assert_eq!(path.txids(), vec![txid]);
     }
 
     #[test]
     fn test_contains_and_mark_sets_txid_flag() {
-        let txid_hash = "a".repeat(64);
-        let sibling_hash = "b".repeat(64);
+        let txid = Txid::from_wire_bytes([0xaa; 32]);
+        let sibling = Txid::from_wire_bytes([0xbb; 32]);
 
         let mut path = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(txid_hash.clone()),
-                    txid: false, // Not yet marked
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(sibling_hash.clone()),
-                    txid: false,
-                    duplicate: false,
-                },
+                MerklePathLeaf::new(0, MerkleHash::of_txid(txid)), // Not yet marked
+                MerklePathLeaf::new(1, MerkleHash::of_txid(sibling)),
             ]],
         };
 
@@ -773,15 +659,16 @@ mod tests {
         assert!(path.txids().is_empty());
 
         // contains_and_mark sets the flag
-        assert!(path.contains_and_mark(&txid_hash));
-        assert_eq!(path.txids(), vec![txid_hash.clone()]);
+        assert!(path.contains_and_mark(txid));
+        assert_eq!(path.txids(), vec![txid]);
+        assert_eq!(path.path[0][0], MerklePathLeaf::new_txid(0, txid));
 
         // Sibling can also be marked if needed
-        assert!(path.contains_and_mark(&sibling_hash));
+        assert!(path.contains_and_mark(sibling));
         assert_eq!(path.txids().len(), 2);
 
         // Non-existent hash returns false
-        assert!(!path.contains_and_mark(&"c".repeat(64)));
+        assert!(!path.contains_and_mark(Txid::from_wire_bytes([0xcc; 32])));
     }
 
     #[test]
@@ -805,12 +692,12 @@ mod linear_root_equivalence_tests {
     use rand::seq::SliceRandom;
     use rand::{Rng, SeedableRng};
 
-    /// The 0.3.34 `hash_pair`, infallible: every text these generators and
-    /// damages make is hex (a random hash or the empty text), which the
-    /// refusal of #817 never reaches.
-    fn hash_pair(left: &str, right: &str) -> String {
+    /// The 0.3.34 `hash_pair` on the typed hashes of #843: the legacy forms
+    /// below are the 0.3.34 walks retyped, a leaf one of the three forms a
+    /// flag byte writes (the 0.3.34 leaf could also hold no hash without
+    /// being a duplicate, which these generators no longer make).
+    fn hash_pair(left: MerkleHash, right: MerkleHash) -> MerkleHash {
         super::super::merkle_path_walk::hash_pair(left, right)
-            .expect("the generators make hex texts alone")
     }
 
     // ---- the 0.3.34 forms, verbatim but for being free functions ----
@@ -849,7 +736,7 @@ mod linear_root_equivalence_tests {
                 offsets_at_height.insert(leaf.offset);
 
                 // For level 0 non-duplicate leaves, compute legal offsets for higher levels
-                if height == 0 && !leaf.duplicate {
+                if height == 0 && !leaf.is_duplicate() {
                     #[allow(clippy::needless_range_loop)]
                     for h in 1..path.len() {
                         legal_offsets[h].insert((leaf.offset >> h) ^ 1);
@@ -869,10 +756,10 @@ mod linear_root_equivalence_tests {
         let merkle_path = MerklePath { block_height, path };
 
         // Verify all txids compute to the same root
-        let mut root: Option<String> = None;
+        let mut root: Option<MerkleHash> = None;
         for leaf in &merkle_path.path[0] {
-            if let Some(ref hash) = leaf.hash {
-                let computed = legacy_compute_root(&merkle_path, Some(hash))?;
+            if let Some(hash) = leaf.hash() {
+                let computed = legacy_compute_root(&merkle_path, Some(hash.as_txid()))?;
                 if let Some(ref expected) = root {
                     if &computed != expected {
                         return Err(crate::Error::MerklePathError(
@@ -888,15 +775,16 @@ mod linear_root_equivalence_tests {
         Ok(merkle_path)
     }
 
-    fn legacy_compute_root(mp: &MerklePath, txid: Option<&str>) -> Result<String> {
+    fn legacy_compute_root(mp: &MerklePath, txid: Option<Txid>) -> Result<MerkleHash> {
         // Get the txid to work with
         let txid = match txid {
-            Some(t) => t.to_string(),
+            Some(t) => t,
             None => {
                 // Find the first valid hash
                 mp.path[0]
                     .iter()
-                    .find_map(|l| l.hash.clone())
+                    .find_map(MerklePathLeaf::hash)
+                    .map(MerkleHash::as_txid)
                     .ok_or_else(|| {
                         crate::Error::MerklePathError(
                             "No valid leaf found in the Merkle Path".to_string(),
@@ -905,8 +793,8 @@ mod linear_root_equivalence_tests {
             }
         };
 
-        let index = mp.index_of(&txid)?;
-        let mut working_hash = txid;
+        let index = mp.index_of(txid)?;
+        let mut working_hash = MerkleHash::of_txid(txid);
 
         // Special case for blocks with only one transaction
         if mp.path.len() == 1 && mp.path[0].len() == 1 {
@@ -917,14 +805,12 @@ mod linear_root_equivalence_tests {
             let offset = (index >> height) ^ 1;
             let leaf = legacy_find_or_compute_leaf(mp, height, offset)?;
 
-            working_hash = if leaf.duplicate {
-                hash_pair(&working_hash, &working_hash)
-            } else if offset % 2 != 0 {
+            working_hash = match leaf.hash() {
+                None => hash_pair(working_hash, working_hash),
                 // Odd offset means sibling is on the RIGHT, working_hash is on the LEFT
-                hash_pair(&working_hash, leaf.hash.as_deref().unwrap_or(""))
-            } else {
+                Some(sibling) if offset % 2 != 0 => hash_pair(working_hash, sibling),
                 // Even offset means sibling is on the LEFT, working_hash is on the RIGHT
-                hash_pair(leaf.hash.as_deref().unwrap_or(""), &working_hash)
+                Some(sibling) => hash_pair(sibling, working_hash),
             };
         }
 
@@ -957,41 +843,41 @@ mod linear_root_equivalence_tests {
         // carries the offset-0 ruling: a duplicate on the left is no hash to
         // pair; 0.3.34 hashed an empty left hash, and a path's walks could
         // disagree.
-        let leaf0 = legacy_find_or_compute_leaf(mp, h, l)?;
-        if leaf0.hash.is_none() {
+        let Some(left) = legacy_find_or_compute_leaf(mp, h, l)?.hash() else {
             return Err(crate::Error::MerklePathError(format!(
                 "Missing hash at height {}, offset {}",
                 h, l
             )));
-        }
-
-        let leaf1 = legacy_find_or_compute_leaf(mp, h, l + 1)?;
-
-        let working_hash = if leaf1.duplicate {
-            let h0 = leaf0.hash.as_deref().unwrap_or("");
-            hash_pair(h0, h0)
-        } else {
-            // h0 is at offset l (even, LEFT), h1 is at offset l+1 (odd, RIGHT)
-            let h0 = leaf0.hash.as_deref().unwrap_or("");
-            let h1 = leaf1.hash.as_deref().unwrap_or("");
-            hash_pair(h0, h1)
         };
 
-        Ok(MerklePathLeaf::new(offset, working_hash))
+        // h0 is at offset l (even, LEFT), h1 is at offset l+1 (odd, RIGHT),
+        // or h0 again where h1 is a duplicate.
+        let right = legacy_find_or_compute_leaf(mp, h, l + 1)?
+            .hash()
+            .unwrap_or(left);
+        Ok(MerklePathLeaf::new(offset, hash_pair(left, right)))
     }
 
     // ---- the generators ----
 
-    fn random_hash(rng: &mut StdRng) -> String {
-        let bytes: [u8; 32] = rng.gen();
-        to_hex(&bytes)
+    fn random_hash(rng: &mut StdRng) -> MerkleHash {
+        MerkleHash::from_display_bytes(rng.gen())
+    }
+
+    /// A leaf holding `hash`, flagged as a transaction id or not.
+    fn hashed(offset: u64, hash: MerkleHash, txid: bool) -> MerklePathLeaf {
+        if txid {
+            MerklePathLeaf::new_txid(offset, hash.as_txid())
+        } else {
+            MerklePathLeaf::new(offset, hash)
+        }
     }
 
     /// One txid at `index` under a tree of `height` levels, a sibling (a hash
     /// or a duplicate flag) at every level.
     fn single_path(rng: &mut StdRng, height: usize, index: u64) -> Vec<Vec<MerklePathLeaf>> {
         let mut path = vec![Vec::new(); height];
-        path[0].push(MerklePathLeaf::new_txid(index, random_hash(rng)));
+        path[0].push(MerklePathLeaf::new_txid(index, random_hash(rng).as_txid()));
         for (h, level) in path.iter_mut().enumerate() {
             let offset = (index >> h) ^ 1;
             if offset % 2 == 1 && rng.gen_ratio(1, 6) {
@@ -1018,16 +904,16 @@ mod linear_root_equivalence_tests {
         flat: bool,
     ) -> Vec<Vec<MerklePathLeaf>> {
         // The block's tree, display hex, each level padded by a duplicate.
-        let mut levels: Vec<Vec<Option<String>>> =
+        let mut levels: Vec<Vec<Option<MerkleHash>>> =
             vec![(0..n).map(|_| Some(random_hash(rng))).collect()];
         while levels.last().unwrap().len() > 1 {
             let below = levels.last().unwrap();
             let above = below
                 .chunks(2)
                 .map(|pair| {
-                    let left = pair[0].as_deref().unwrap();
+                    let left = pair[0].unwrap();
                     match pair.get(1) {
-                        Some(Some(right)) => Some(hash_pair(left, right)),
+                        Some(Some(right)) => Some(hash_pair(left, *right)),
                         _ => Some(hash_pair(left, left)),
                     }
                 })
@@ -1043,9 +929,7 @@ mod linear_root_equivalence_tests {
         let mut path = vec![Vec::new(); height];
         if flat {
             for (i, hash) in levels[0].iter().enumerate() {
-                let mut leaf = MerklePathLeaf::new(base + i as u64, hash.clone().unwrap());
-                leaf.txid = rng.gen_bool(0.7);
-                path[0].push(leaf);
+                path[0].push(hashed(base + i as u64, hash.unwrap(), rng.gen_bool(0.7)));
             }
             return path;
         }
@@ -1060,18 +944,13 @@ mod linear_root_equivalence_tests {
                 for o in offsets {
                     let is_node = nodes.contains(&o);
                     if h == 0 && is_node {
-                        let mut leaf =
-                            MerklePathLeaf::new(at(o), levels[0][o as usize].clone().unwrap());
-                        leaf.txid = rng.gen_bool(0.8);
-                        level.push(leaf);
+                        let hash = levels[0][o as usize].unwrap();
+                        level.push(hashed(at(o), hash, rng.gen_bool(0.8)));
                     } else if !is_node || (extra && rng.gen_ratio(1, 4)) {
                         if o >= width {
                             level.push(MerklePathLeaf::new_duplicate(at(o)));
                         } else {
-                            level.push(MerklePathLeaf::new(
-                                at(o),
-                                levels[h][o as usize].clone().unwrap(),
-                            ));
+                            level.push(MerklePathLeaf::new(at(o), levels[h][o as usize].unwrap()));
                         }
                     }
                 }
@@ -1098,7 +977,14 @@ mod linear_root_equivalence_tests {
             0 => {
                 path[h].remove(i);
             }
-            1 => path[h][i].hash = Some(random_hash(rng)),
+            1 => {
+                // A changed hash, the leaf's form kept.
+                let hash = random_hash(rng);
+                let leaf = &mut path[h][i];
+                if !leaf.is_duplicate() {
+                    *leaf = hashed(leaf.offset, hash, leaf.is_txid());
+                }
+            }
             2 => {
                 let offset = path[h][i].offset ^ 2;
                 path[h].push(MerklePathLeaf::new(offset, random_hash(rng)));
@@ -1108,24 +994,29 @@ mod linear_root_equivalence_tests {
                 path[h].push(copy);
             }
             4 if !path[0].is_empty() => {
-                let hash = path[0][rng.gen_range(0..path[0].len())].hash.clone();
+                let hash = path[0][rng.gen_range(0..path[0].len())].hash();
                 let offset = path[0].iter().map(|l| l.offset).max().unwrap() + 1;
-                path[0].push(MerklePathLeaf {
-                    offset,
-                    hash,
-                    txid: true,
-                    duplicate: false,
+                path[0].push(match hash {
+                    Some(hash) => MerklePathLeaf::new_txid(offset, hash.as_txid()),
+                    None => MerklePathLeaf::new_duplicate(offset),
                 });
             }
             5 => {
-                path[h][i].duplicate = !path[h][i].duplicate;
-                if path[h][i].duplicate {
-                    path[h][i].hash = None;
-                } else if path[h][i].hash.is_none() && rng.gen_bool(0.5) {
-                    path[h][i].hash = Some(random_hash(rng));
+                // A flipped duplicate flag.
+                let offset = path[h][i].offset;
+                path[h][i] = if path[h][i].is_duplicate() {
+                    MerklePathLeaf::new(offset, random_hash(rng))
+                } else {
+                    MerklePathLeaf::new_duplicate(offset)
+                };
+            }
+            _ => {
+                // A flipped txid flag.
+                let leaf = &mut path[h][i];
+                if let Some(hash) = leaf.hash() {
+                    *leaf = hashed(leaf.offset, hash, !leaf.is_txid());
                 }
             }
-            _ => path[h][i].txid = !path[h][i].txid,
         }
     }
 
@@ -1183,18 +1074,18 @@ mod linear_root_equivalence_tests {
 
     fn roots(
         mp: &MerklePath,
-        root: impl Fn(&MerklePath, Option<&str>) -> Result<String>,
+        root: impl Fn(&MerklePath, Option<Txid>) -> Result<MerkleHash>,
     ) -> Vec<String> {
-        let mut asked: Vec<Option<String>> = vec![None, Some("00".repeat(32))];
+        let mut asked: Vec<Option<Txid>> = vec![None, Some(Txid::from_wire_bytes([0; 32]))];
         asked.extend(
             mp.path[0]
                 .iter()
-                .map(|l| l.hash.clone())
-                .filter(Option::is_some),
+                .filter_map(MerklePathLeaf::hash)
+                .map(|hash| Some(hash.as_txid())),
         );
         asked
             .iter()
-            .map(|txid| format!("{:?}", root(mp, txid.as_deref())))
+            .map(|txid| format!("{:?}", root(mp, *txid)))
             .collect()
     }
 
@@ -1215,7 +1106,7 @@ mod linear_root_equivalence_tests {
         legacy.and_then(|value| {
             if let [level] = path {
                 if let [leaf] = level.as_slice() {
-                    if leaf.hash.is_some() && leaf.offset != 0 {
+                    if leaf.hash().is_some() && leaf.offset != 0 {
                         return Err(crate::Error::MerklePathError(format!(
                             "MissingSibling {{ level: 0, offset: {} }}",
                             leaf.offset ^ 1
@@ -1266,7 +1157,7 @@ mod linear_root_equivalence_tests {
             // The struct as a caller may build it, unchecked; an empty level 0
             // is out of scope (both index it).
             if path[0].is_empty() {
-                path[0].push(MerklePathLeaf::new_txid(0, random_hash(&mut rng)));
+                path[0].push(MerklePathLeaf::new_txid(0, random_hash(&mut rng).as_txid()));
             }
             let mp = MerklePath {
                 block_height: 800_000,
@@ -1295,9 +1186,9 @@ mod linear_root_equivalence_tests {
         let (mut parsed, mut stricter) = (0, 0usize);
         for round in 0..1000 {
             let path = random_path(&mut rng);
-            // The 0.9.0-beta bytes, damaged paths included (a hashless leaf
-            // written as nothing): the writer's check of #817 is not this
-            // test's subject.
+            // The bytes of the path as held, damaged paths included: the
+            // writer's check of #817 (the level count) is not this test's
+            // subject.
             let mut writer = Writer::new();
             MerklePath {
                 block_height: 800_000,
@@ -1319,14 +1210,9 @@ mod linear_root_equivalence_tests {
                         if flags & 1 != 0 {
                             level.push(MerklePathLeaf::new_duplicate(offset));
                         } else {
-                            let mut hash = reader.read_bytes(32)?.to_vec();
-                            hash.reverse();
-                            level.push(MerklePathLeaf {
-                                offset,
-                                hash: Some(to_hex(&hash)),
-                                txid: flags & 2 != 0,
-                                duplicate: false,
-                            });
+                            let wire: [u8; 32] = reader.read_bytes(32)?.try_into().unwrap();
+                            let hash = MerkleHash::from_wire_bytes(wire);
+                            level.push(hashed(offset, hash, flags & 2 != 0));
                         }
                     }
                     level.sort_by_key(|l| l.offset);

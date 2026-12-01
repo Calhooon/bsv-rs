@@ -69,7 +69,10 @@ fn one(sats: u64) -> TransactionOutput {
 fn bump(txid: &str) -> MerklePath {
     MerklePath::new(
         100,
-        vec![vec![MerklePathLeaf::new_txid(0, txid.to_string())]],
+        vec![vec![MerklePathLeaf::new_txid(
+            0,
+            txid.to_string().parse().unwrap(),
+        )]],
     )
     .unwrap()
 }

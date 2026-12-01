@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bsv_rs::transaction::{
     verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Element, Headers, Kind,
-    MerklePath, MerklePathLeaf, Transaction, Txid, Verdict, BEEF_V1, BEEF_V2,
+    MerkleHash, MerklePath, MerklePathLeaf, Transaction, Txid, Verdict, BEEF_V1, BEEF_V2,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -216,9 +216,14 @@ fn hand_states(beef: &Beef, data: &[u8]) -> Vec<Beef> {
         if let Some(leaf) = other
             .path
             .first_mut()
-            .and_then(|l| l.iter_mut().find(|l| l.hash.is_some()))
+            .and_then(|l| l.iter_mut().find(|l| !l.is_duplicate()))
         {
-            leaf.hash = Some("11".repeat(32));
+            // Another hash at the leaf, its form (a txid or a hash) kept.
+            *leaf = if leaf.is_txid() {
+                MerklePathLeaf::new_txid(leaf.offset, Txid::from_wire_bytes([0x11; 32]))
+            } else {
+                MerklePathLeaf::new(leaf.offset, MerkleHash::from_wire_bytes([0x11; 32]))
+            };
         }
         let mut broken = beef.bumps()[at].clone();
         broken.path.clear();

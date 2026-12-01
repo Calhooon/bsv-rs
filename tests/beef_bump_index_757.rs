@@ -245,7 +245,7 @@ fn a_bump_holding_the_txid_as_an_unflagged_sibling_leaf_is_its_proof_765() {
         let mut beef = build(&v, &index_case(&v, name));
         assert!(beef.bumps()[index as usize]
             .txids()
-            .contains(&parent.to_string()));
+            .contains(&parent.parse().unwrap()));
         let mut read = Beef::from_binary(&beef.to_binary().expect("the BEEF is writable")).unwrap();
         assert!(read.verify_valid(false).valid, "{name}");
     }
@@ -331,7 +331,7 @@ fn walk(subject: &Transaction) -> Vec<Value> {
         let path = t.merkle_path.as_ref().map(|mp| {
             serde_json::json!({
                 "block_height": mp.block_height,
-                "root": mp.compute_root(None).unwrap(),
+                "root": mp.compute_root(None).unwrap().to_string(),
             })
         });
         let linked: Vec<bool> = t

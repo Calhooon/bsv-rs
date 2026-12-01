@@ -65,7 +65,7 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
     let leaves: Vec<MerklePathLeaf> = parents
         .iter()
         .enumerate()
-        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.id()))
+        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.txid()))
         .collect();
     let height = parents.len().trailing_zeros() as usize;
     let mut path = vec![leaves];
@@ -105,12 +105,13 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
 #[test]
 fn a_shared_bump_cloned_per_proven_parent_is_refused_by_the_byte_bound_749b() {
     // 64 proven parents sharing one 64-leaf BUMP. The fix charges the BUMP's
-    // HEAP at each clone (the leaf structs and their hashes, ~64*64 leaf-heaps
-    // far past this explicit 128 KiB HEAP budget). The shared proof is a HEAP
+    // HEAP at each clone (the leaf structs, ~64*64 of them, far past this
+    // explicit 128 KiB HEAP budget; until #843 each leaf's hash text too).
+    // The shared proof is a HEAP
     // amplification (one copy in the wire, K copies in memory), so the #749
     // fold-c charges it to `max_link_heap_bytes`, not the wire `max_link_bytes`;
     // the wire bound stays at its default here. BEFORE the fix the stub meter
-    // weighs only the four transaction fields — never the attached path — and
+    // weighs only the four transaction fields, never the attached path, and
     // these inputs never repeat a parent, so NOTHING is charged and the BEEF
     // links with `Ok`.
     let budget = BeefLinkLimits::default().with_max_link_heap_bytes(Some(128 * 1024));
@@ -180,7 +181,10 @@ fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
     let parent_txid = parent.id();
 
     let mut beef = Beef::new();
-    let bump_index = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
+    let bump_index = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(parent.to_binary(), Some(bump_index))
         .expect("the parent is one transaction");
 

@@ -36,7 +36,7 @@ impl Fixture {
         // subject's at 800,001 below: both deep enough (#734), the era the same.
         let mut tracker = MockChainTracker::new(800_101);
         tracker.add_root(800_000, parent.id());
-        parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
+        parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
         let mut tx = Transaction::new();
         tx.set_version(2);
         for (vin, bytes) in [64, 2, 4].into_iter().enumerate() {
@@ -415,7 +415,7 @@ async fn each_transaction_gets_its_own_total_including_unproven_ancestors_519() 
 #[tokio::test]
 async fn proven_and_structure_only_transactions_still_spend_no_work_519() {
     let mut f = Fixture::new();
-    f.tx.merkle_path = Some(MerklePath::from_coinbase_txid(&f.tx.id(), 800_001));
+    f.tx.merkle_path = Some(MerklePath::from_coinbase_txid(f.tx.txid(), 800_001));
     f.tracker.add_root(800_001, f.tx.id());
     for word in [false, true] {
         assert!(f.whole(budget(Some(0), Some(0)), word).await.unwrap());

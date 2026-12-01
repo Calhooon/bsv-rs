@@ -62,7 +62,7 @@ fn proven_spend(byte: &str, lock: LockingScript) -> Vec<u8> {
     let mut tx = Transaction::new();
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(1, lock)).unwrap();
-    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap();
+    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(path);
     beef.merge_raw_tx(tx.to_binary(), Some(index))
@@ -89,7 +89,8 @@ fn over_bound(byte: &str, n: usize) -> Vec<u8> {
     for i in 1..=n {
         beef.merge_txid_only(format!("{i:064x}").parse().unwrap());
     }
-    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, subject.id())]]).unwrap();
+    let path =
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, subject.txid())]]).unwrap();
     let index = beef.merge_bump(path);
     beef.merge_raw_tx(subject.to_binary(), Some(index))
         .expect("the bytes are one transaction");

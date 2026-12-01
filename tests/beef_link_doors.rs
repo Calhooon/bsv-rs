@@ -59,7 +59,10 @@ fn hostile_answer_with_token(token: LockingScript) -> Vec<u8> {
     let parent_txid = parent.id();
 
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
 
     let mut subject = Transaction::new();

@@ -10,8 +10,8 @@
 //! taken, levels and root, and refused otherwise with the same refusal, its
 //! offset the BEEF's less the five bytes of its header, in the words of a
 //! BUMP read alone (`invalid BUMP at byte N: Reason`).
-use bsv_rs::primitives::{to_hex, Reader};
-use bsv_rs::transaction::{Beef, BeefStream, Element, MerklePath};
+use bsv_rs::primitives::Reader;
+use bsv_rs::transaction::{Beef, BeefStream, Element, MerkleHash, MerklePath, Txid};
 use libfuzzer_sys::fuzz_target;
 
 /// The BEEF header the BUMP is wrapped in: the V1 word and a count of one.
@@ -60,12 +60,11 @@ fn both_readers_agree(data: &[u8]) {
             assert_eq!(reader.position(), used, "the bytes taken");
             assert_eq!(path.block_height, beef.bumps()[0].block_height);
             assert_eq!(path.path, beef.bumps()[0].path, "the levels");
-            let mut root = bump.root;
-            root.reverse();
-            let root = to_hex(&root);
+            let root = MerkleHash::from_wire_bytes(bump.root);
             for leaf in &path.path[0] {
-                if let Some(txid) = &leaf.hash {
-                    assert_eq!(path.compute_root(Some(txid)).ok().as_ref(), Some(&root));
+                if let Some(hash) = leaf.hash() {
+                    let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
+                    assert_eq!(path.compute_root(Some(txid)).ok(), Some(root));
                 }
             }
         }
@@ -117,15 +116,22 @@ fuzz_target!(|data: &[u8]| {
     let txids = path.txids();
     let _ = path.compute_root(None);
     for txid in &txids {
-        let root = path.compute_root(Some(txid));
+        let root = path.compute_root(Some(*txid));
         assert_eq!(
             root.as_ref().ok(),
-            again.compute_root(Some(txid)).as_ref().ok()
+            again.compute_root(Some(*txid)).as_ref().ok()
         );
-        assert!(path.contains(txid));
+        assert!(path.contains(*txid));
     }
-    let _ = path.compute_root(Some("00"));
-    let _ = path.compute_root(Some(&"ab".repeat(32)));
+    // Every leaf is one of the three forms a flag byte writes (#843), so
+    // the path's own bytes are written with no refusal left but the level
+    // count, and a txid the path does not hold is an error, never a panic.
+    let _ = path.compute_root(Some(Txid::from_wire_bytes([0; 32])));
+    let _ = path.compute_root(Some(Txid::from_wire_bytes([0xab; 32])));
+    if let Ok(text) = std::str::from_utf8(data) {
+        let _ = text.parse::<Txid>();
+        let _ = text.parse::<MerkleHash>();
+    }
 
     let mut combined = path.clone();
     let _ = combined.combine(&again);
@@ -135,7 +141,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = trimmed.to_binary();
     if let [txid, ..] = &txids[..] {
         let mut marked = path.clone();
-        let _ = marked.contains_and_mark(txid);
-        let _ = marked.compute_root(Some(txid));
+        let _ = marked.contains_and_mark(*txid);
+        let _ = marked.compute_root(Some(*txid));
     }
 });

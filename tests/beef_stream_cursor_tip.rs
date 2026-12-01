@@ -56,7 +56,9 @@ fn in_memory_bump_index(bytes: &[u8], txid: &Hash32) -> Option<usize> {
 fn earliest_carrying(bytes: &[u8], txid: &Hash32) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
     let display = display_hex(txid);
-    beef.bumps().iter().position(|b| b.contains(&display))
+    beef.bumps()
+        .iter()
+        .position(|b| b.contains(display.parse().unwrap()))
 }
 
 /// The tip's proof word as a comparable place: `Some(place)` vouched, `None`
@@ -390,8 +392,8 @@ fn a_sixty_four_byte_tip_answers_no_proof_vouches_at_every_point() {
     // trip.
     let p = cursor_tip_fixtures::proven_parent();
     let f = cursor_tip_fixtures::child_64(&p);
-    let bump_p = MerklePath::from_coinbase_txid(&p.id(), 700_000);
-    let bump_f = MerklePath::from_coinbase_txid(&f.id(), 700_050);
+    let bump_p = MerklePath::from_coinbase_txid(p.txid(), 700_000);
+    let bump_f = MerklePath::from_coinbase_txid(f.txid(), 700_050);
     let bumps = [bump_p.clone(), bump_f.clone()];
     let headers = cursor_tip_fixtures::roots(&bumps);
     // [P proven (bump 0), F 64-byte claims bump 1]: P first, F last (the tip).
@@ -491,7 +493,7 @@ mod cursor_tip_fixtures {
         bumps
             .iter()
             .map(|b| {
-                let mut root: Hash32 = from_hex(&b.compute_root(None).unwrap())
+                let mut root: Hash32 = from_hex(&b.compute_root(None).unwrap().to_string())
                     .unwrap()
                     .try_into()
                     .unwrap();
@@ -729,8 +731,8 @@ fn a_vouched_word_beside_a_sixty_four_byte_length_is_refused() {
     let p = cursor_tip_fixtures::proven_parent();
     let f = cursor_tip_fixtures::child_64(&p);
     let bumps = [
-        MerklePath::from_coinbase_txid(&p.id(), 700_000),
-        MerklePath::from_coinbase_txid(&f.id(), 700_050),
+        MerklePath::from_coinbase_txid(p.txid(), 700_000),
+        MerklePath::from_coinbase_txid(f.txid(), 700_050),
     ];
     let headers = cursor_tip_fixtures::roots(&bumps);
     let bytes = cursor_tip_fixtures::beef(&bumps, &[(&p, Some(0)), (&f, Some(1))]);

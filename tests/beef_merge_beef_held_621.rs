@@ -56,7 +56,7 @@ fn bump(v: &Value, name: &str) -> MerklePath {
                         assert!(l["txid"].as_bool().unwrap());
                         MerklePathLeaf::new_txid(
                             l["offset"].as_u64().unwrap(),
-                            l["hash"].as_str().unwrap().to_string(),
+                            (l["hash"].as_str().unwrap().to_string()).parse().unwrap(),
                         )
                     })
                     .collect()

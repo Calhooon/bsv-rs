@@ -253,12 +253,12 @@ async fn proven(tx: &Transaction, txid: &str, tracker: &dyn ChainTracker) -> Res
     // txid is a false claim, refused in the words every version used (the
     // `compute_root` refusal) before the entry is set aside.
     if is_ambiguous_merkle_leaf(tx.to_binary().len()) {
-        path.compute_root(Some(txid))?;
+        path.compute_root(Some(tx.txid()))?;
         return Ok(false);
     }
     // The reference's `MerklePath.verify` (`MerklePath.ts:476-500`, #734): an
     // offset-0 proof under 100 blocks deep is not proven.
-    if path.verify(txid, tracker).await? {
+    if path.verify(tx.txid(), tracker).await? {
         Ok(true)
     } else {
         Err(Error::TransactionError(format!(

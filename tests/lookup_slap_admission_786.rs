@@ -89,7 +89,14 @@ fn advertisement(host: &str, satoshis: u64) -> (String, OutputListItem) {
     let txid = tx.id();
     let mut beef = Beef::new();
     let index = beef.merge_bump(
-        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, txid.clone())]]).unwrap(),
+        MerklePath::new(
+            900,
+            vec![vec![MerklePathLeaf::new_txid(
+                0,
+                txid.clone().parse().unwrap(),
+            )]],
+        )
+        .unwrap(),
     );
     beef.merge_raw_tx(tx.to_binary(), Some(index))
         .expect("the bytes are one transaction");

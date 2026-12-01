@@ -584,7 +584,7 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/transaction/broadcaster.rs:BroadcastFailure", Class::Record, "`BroadcastFailure`, `packages/sdk/src/transaction/Broadcaster.ts:130` at `edf6e03`"),
     ("src/transaction/fee_models/sats_per_kb.rs:SatoshisPerKilobyte", Class::Record, "`SatoshisPerKilobyte`, `packages/sdk/src/transaction/fee-models/SatoshisPerKilobyte.ts:7` at `edf6e03`"),
     ("src/transaction/input.rs:TransactionInput", Class::Record, "`TransactionInput`, `packages/sdk/src/transaction/TransactionInput.ts:53` at `edf6e03`"),
-    ("src/transaction/merkle_path.rs:MerklePathLeaf", Class::Record, "`MerklePathLeaf`, `packages/sdk/src/transaction/MerklePath.ts:6` at `edf6e03`"),
+    ("src/transaction/merkle_node.rs:MerklePathLeaf", Class::Record, "`MerklePathLeaf`, `packages/sdk/src/transaction/MerklePath.ts:6` at `edf6e03`"),
     ("src/transaction/merkle_path.rs:MerklePath", Class::Record, "`MerklePath`, `packages/sdk/src/transaction/MerklePath.ts:86` at `edf6e03`"),
     ("src/transaction/output.rs:TransactionOutput", Class::Record, "`TransactionOutput`, `packages/sdk/src/transaction/TransactionOutput.ts:32` at `edf6e03`"),
     ("src/wallet/interface.rs:RevealCounterpartyKeyLinkageArgs", Class::Record, "`RevealCounterpartyKeyLinkageArgs`, `packages/sdk/src/wallet/Wallet.interfaces.ts:693` at `edf6e03`"),

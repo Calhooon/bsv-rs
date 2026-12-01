@@ -4,7 +4,7 @@
 use super::{bytes, invalid, Result};
 use crate::primitives::{sha256d, Reader};
 use crate::primitives::{SeededHashMap, SeededHashSet, SeededIndexMap};
-use crate::transaction::{MerklePath, MerklePathLeaf, Txid};
+use crate::transaction::{MerkleHash, MerklePath, MerklePathLeaf, Txid};
 use serde_json::value::RawValue;
 
 pub(super) struct Envelope {
@@ -63,6 +63,12 @@ fn reversed(reader: &mut Reader<'_>) -> Result<String> {
     // not the wallet wire, so the order is the transaction's own.
     let wire: [u8; 32] = reader.read_bytes(32)?.try_into().map_err(|_| malformed())?;
     Ok(Txid::from_wire_bytes(wire).to_string())
+}
+
+/// 32 bytes of a BUMP as a tree node (#843): the hash the text [`reversed`]
+/// shows names (this module converts an id's order at that one place).
+fn merkle_hash(reader: &mut Reader<'_>) -> Result<MerkleHash> {
+    reversed(reader)?.parse().map_err(|_| malformed())
 }
 
 fn script(reader: &mut Reader<'_>) -> Result<Vec<u8>> {
@@ -132,7 +138,7 @@ fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
             let leaf = if flags & 1 != 0 {
                 MerklePathLeaf::new_duplicate(offset)
             } else {
-                MerklePathLeaf::new(offset, reversed(reader)?)
+                MerklePathLeaf::new(offset, merkle_hash(reader)?)
             };
             leaves.push(leaf);
         }
@@ -140,13 +146,13 @@ fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
         path.push(leaves);
     }
     // The reference attempts a root for duplicate-only level-zero leaves too.
-    if path[0].iter().all(|leaf| leaf.hash.is_none()) {
+    if path[0].iter().all(|leaf| leaf.hash().is_none()) {
         return Err(malformed());
     }
     let path = MerklePath::new_unchecked(0, path)?;
     Ok(path.path[0]
         .iter()
-        .filter_map(|leaf| leaf.hash.clone())
+        .filter_map(|leaf| leaf.hash().map(|hash| hash.to_string()))
         .collect())
 }
 
@@ -318,3 +324,7 @@ pub(super) fn transaction(
         .and_then(|beef| beef.subject(expected))
         .ok_or_else(|| invalid(call, field, "a complete, exactly framed BEEF transaction"))
 }
+
+#[cfg(test)]
+#[path = "beef_flag_843_tests.rs"]
+mod flag_843_tests;

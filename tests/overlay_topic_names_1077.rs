@@ -175,7 +175,7 @@ fn ship_advertisement(domain: &str, topic: &str) -> OutputListItem {
     tx.add_output(TransactionOutput::new(1, script)).unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(
-        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap(),
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap(),
     );
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
     OutputListItem::new(beef.to_binary().unwrap(), 0)
