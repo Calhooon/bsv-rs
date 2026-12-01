@@ -120,7 +120,7 @@ fn a_url_of_exactly_38_bytes_is_still_read_1073() {
 /// output list.
 struct Recording(std::sync::Mutex<Vec<serde_json::Value>>);
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl bsv_rs::overlay::OverlayLookupFacilitator for Recording {
     async fn lookup(
         &self,

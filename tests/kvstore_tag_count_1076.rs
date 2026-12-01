@@ -136,7 +136,7 @@ fn a_field_of_120000_unique_tags_is_judged_at_once_1076() {
 
 struct NoAnswer;
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for NoAnswer {
     async fn lookup(
         &self,

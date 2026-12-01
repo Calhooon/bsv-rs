@@ -277,7 +277,7 @@ async fn a_custom_facilitator_receives_the_whole_beef_flag_1070() {
     struct Recording {
         seen: Mutex<Vec<bool>>,
     }
-    #[async_trait(?Send)]
+    #[async_trait]
     impl OverlayLookupFacilitator for Recording {
         async fn lookup(
             &self,
@@ -456,7 +456,7 @@ async fn a_binary_answer_past_the_response_bound_is_a_rejection_not_a_limit_1070
 #[tokio::test]
 async fn a_trackers_rejection_is_neutral_too_1070() {
     struct Rejecting;
-    #[async_trait(?Send)]
+    #[async_trait]
     impl OverlayLookupFacilitator for Rejecting {
         async fn lookup(
             &self,

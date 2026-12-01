@@ -152,7 +152,7 @@ fn a_requirement_list_naming_a_per_asset_topic_is_taken_1077() {
 /// A lookup facilitator answering every question with its one answer.
 struct Scripted(LookupAnswer);
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for Scripted {
     async fn lookup(
         &self,

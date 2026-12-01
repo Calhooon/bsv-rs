@@ -79,7 +79,7 @@ pub(super) fn write_wait_for_authentication_result(
 /// other answer, another kind of the same record included, is the wallet's
 /// as it came (#819).
 pub(super) async fn on_chain_is_not_aborted(
-    answer: impl std::future::Future<Output = Result<AbortActionResult, Error>>,
+    answer: impl std::future::Future<Output = Result<AbortActionResult, Error>> + Send,
 ) -> Result<AbortActionResult, Error> {
     match answer.await {
         Err(Error::AbortAccepted(record)) if record.kind == crate::AbortKind::OnChain => {
