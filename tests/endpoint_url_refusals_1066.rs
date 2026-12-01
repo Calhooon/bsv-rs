@@ -74,10 +74,9 @@ fn arc_key(key: &str) -> [Option<Error>; 2] {
 }
 
 fn headers_key(key: &str) -> Option<Error> {
-    BlockHeadersServiceTracker::with_config(BlockHeadersServiceConfig {
-        auth_token: Some(key.to_string()),
-        ..Default::default()
-    })
+    BlockHeadersServiceTracker::with_config(
+        BlockHeadersServiceConfig::default().with_auth_token(Some(key.to_string())),
+    )
     .err()
 }
 
@@ -110,11 +109,11 @@ fn accepted() -> Vec<String> {
 fn teranode(text: &str) -> [Option<Error>; 2] {
     [
         TeranodeBroadcaster::new(text, None).err(),
-        TeranodeBroadcaster::with_config(TeranodeConfig {
-            url: text.to_string(),
-            api_key: None,
-            timeout_ms: 30_000,
-        })
+        TeranodeBroadcaster::with_config(
+            TeranodeConfig::new(text.to_string())
+                .with_api_key(None)
+                .with_timeout_ms(30_000),
+        )
         .err(),
     ]
 }
@@ -122,10 +121,9 @@ fn teranode(text: &str) -> [Option<Error>; 2] {
 fn headers(text: &str) -> [Option<Error>; 2] {
     [
         BlockHeadersServiceTracker::with_url(text).err(),
-        BlockHeadersServiceTracker::with_config(BlockHeadersServiceConfig {
-            base_url: text.to_string(),
-            ..Default::default()
-        })
+        BlockHeadersServiceTracker::with_config(
+            BlockHeadersServiceConfig::default().with_base_url(text.to_string()),
+        )
         .err(),
     ]
 }
@@ -233,11 +231,11 @@ fn a_headers_api_key_past_16_kib_or_holding_a_control_character_is_refused_1066(
         assert_eq!(headers_key(&key), None);
     }
     assert_eq!(
-        BlockHeadersServiceTracker::with_config(BlockHeadersServiceConfig {
-            base_url: String::new(),
-            auth_token: Some("k\n".to_string()),
-            ..Default::default()
-        })
+        BlockHeadersServiceTracker::with_config(
+            BlockHeadersServiceConfig::default()
+                .with_base_url(String::new())
+                .with_auth_token(Some("k\n".to_string())),
+        )
         .err(),
         Some(Error::TransactionError(HEADERS.to_string()))
     );

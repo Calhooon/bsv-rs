@@ -189,10 +189,7 @@ async fn set_with_tags_past_the_readers_bounds_is_refused_before_the_wallet_1076
     for (value, tags, words) in cases {
         let wallet = identity_reveal_wallet::Counting::of_scalar(9);
         let store = store(wallet.clone(), "https://kv-tag-bounds-1076.invalid");
-        let options = KVStoreSetOptions {
-            tags: Some(tags),
-            ..Default::default()
-        };
+        let options = KVStoreSetOptions::new().with_tags(tags);
         let result = store.set("k1", &value, Some(options)).await;
         assert_eq!(result, Err(bsv_rs::Error::KvStoreError(words.into())));
         assert!(wallet.calls().is_empty(), "{:?}", wallet.calls());
@@ -206,10 +203,7 @@ async fn set_with_tags_past_the_readers_bounds_is_refused_before_the_wallet_1076
 async fn set_with_more_than_32_tags_asks_the_wallet_1076() {
     let wallet = identity_reveal_wallet::Counting::of_scalar(9);
     let store = store(wallet.clone(), "https://kv-tag-count-1076.invalid");
-    let options = KVStoreSetOptions {
-        tags: Some(tags(60)),
-        ..Default::default()
-    };
+    let options = KVStoreSetOptions::new().with_tags(tags(60));
     let result = store.set("k1", "v", Some(options)).await;
     assert_ne!(
         result,
