@@ -51,6 +51,38 @@ pub(super) fn var_bytes<'a>(r: &mut Reader<'a>) -> crate::Result<&'a [u8]> {
     r.read_bytes(needed)
 }
 
+// A `#[cfg(test)]` count of the later-carrier entries the coinbase branch of
+// `BeefIndex::check_recorded_proofs` reads: the set indexed once, then each
+// coinbase entry's own carriers. The read path pays nothing for it off
+// `cfg(test)` (`note_coinbase_reads` is then a no-op). The work pin in the
+// test module reads it on two cursor sizes.
+#[cfg(test)]
+thread_local! {
+    static COINBASE_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Clears the coinbase-read count; the test module calls it before a read.
+#[cfg(test)]
+pub(super) fn reset_coinbase_reads() {
+    COINBASE_READS.with(|c| c.set(0));
+}
+
+/// The coinbase-read count since the last reset.
+#[cfg(test)]
+pub(super) fn coinbase_reads() -> u64 {
+    COINBASE_READS.with(std::cell::Cell::get)
+}
+
+/// Adds `k` to the coinbase-read count ([`COINBASE_READS`]).
+#[cfg(test)]
+fn note_coinbase_reads(k: u64) {
+    COINBASE_READS.with(|c| c.set(c.get().saturating_add(k)));
+}
+
+/// Off `cfg(test)` the count is not kept, so this is a no-op the reader drops.
+#[cfg(not(test))]
+fn note_coinbase_reads(_k: u64) {}
+
 impl BeefIndex {
     /// Holds the proof markers a cursor's bytes carry to the BUMPs it records:
     /// each proven position, each later carrier, each txid-only entry and each
@@ -66,6 +98,12 @@ impl BeefIndex {
                 _ => return Err("a later proven position"),
             }
         }
+        // The later carriers grouped by txid: a list sorted by (txid, place),
+        // built when a coinbase entry is reached, so each coinbase entry reads
+        // its own carriers by a range of it. The index is an ordered list read
+        // by `partition_point`, not a new keyed collection beside the set, and
+        // a cursor with no coinbase entry builds nothing.
+        let mut sorted_again: Option<Vec<&(Hash32, u64)>> = None;
         // In txid order, so a cursor with faults in two entries is named the
         // same on every run (the table is a hash map).
         let mut txids: Vec<&Hash32> = self.txs.keys().collect();
@@ -83,13 +121,18 @@ impl BeefIndex {
                         .and_then(|p| self.bumps.get(p))
                         .is_some_and(|bump| bump.0 == height)
                 };
+                let again = sorted_again.get_or_insert_with(|| {
+                    let mut v: Vec<&(Hash32, u64)> = self.proven_again.iter().collect();
+                    v.sort_unstable();
+                    note_coinbase_reads(v.len() as u64);
+                    v
+                });
+                let lo = again.partition_point(|&&(t, _)| t < *txid);
+                let hi = again.partition_point(|&&(t, _)| t <= *txid);
+                note_coinbase_reads((hi - lo) as u64);
                 let proven = self.proven.get(txid).copied().into_iter();
-                let again = self
-                    .proven_again
-                    .iter()
-                    .filter(|(t, _)| t == txid)
-                    .map(|(_, place)| *place);
-                if !proven.chain(again).any(carried_at_height) {
+                let carriers = again[lo..hi].iter().map(|&&(_, place)| place);
+                if !proven.chain(carriers).any(carried_at_height) {
                     return Err("a coinbase height");
                 }
             }

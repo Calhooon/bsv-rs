@@ -13,6 +13,9 @@ use crate::primitives::{Reader, Writer};
 use crate::script::{LockingScript, UnlockingScript};
 use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V2};
 
+// The coinbase branch's index of the re-proven set (#1170).
+mod coinbase;
+
 const HEIGHT: u64 = 1_000;
 const LATER: u64 = 1_001;
 
