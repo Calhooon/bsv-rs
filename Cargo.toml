@@ -66,7 +66,7 @@ getrandom = { version = "0.2", features = ["js"] }
 subtle = "2.5"
 
 # Serialization
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
 # `float_roundtrip`: a JSON number reads to the correctly rounded double, as
 # `JSON.parse` does; the default reader can land a bit off (bsv-rs#285).
 # 1.0.125: the first to read a lone surrogate escape into a byte string

@@ -17,6 +17,7 @@ use crate::registry::{token, REGISTRANT_TOKEN_AMOUNT};
 use crate::script::LockingScript;
 use crate::transaction::{Beef, BeefTx, Transaction, Txid};
 use crate::{Error, Result};
+use std::sync::Arc;
 
 /// The reference's `MAX_REGISTRY_BEEF_BYTES` (`RegistryClient.ts:32`).
 const MAX_REGISTRY_BEEF_BYTES: usize = 256 * 1024 * 1024;
@@ -31,10 +32,19 @@ fn refused(words: &str) -> Error {
 }
 
 /// `registryBytes` (`RegistryClient.ts:101-118`): a BEEF present, non-empty
-/// and at most 256 MiB.
-fn registry_bytes(beef: Option<&[u8]>) -> Result<&[u8]> {
+/// and at most 256 MiB, held as one shared immutable buffer so that a
+/// listing's records, and the single-record doors, share the handle rather
+/// than a copy each. `Err` in the reference's words otherwise. The one bound
+/// both the record's step and the listing read, judged on the bytes as given
+/// before they are moved into the shared buffer, so an oversized listing is
+/// refused without a copy.
+fn registry_beef<B: AsRef<[u8]> + Into<Arc<[u8]>>>(beef: Option<B>) -> Result<Arc<[u8]>> {
     match beef {
-        Some(bytes) if !bytes.is_empty() && bytes.len() <= MAX_REGISTRY_BEEF_BYTES => Ok(bytes),
+        Some(bytes)
+            if !bytes.as_ref().is_empty() && bytes.as_ref().len() <= MAX_REGISTRY_BEEF_BYTES =>
+        {
+            Ok(bytes.into())
+        }
         _ => Err(refused("Registry BEEF is empty or oversized")),
     }
 }
@@ -76,7 +86,7 @@ fn record_of(
     source_script: &LockingScript,
     txid: String,
     output_index: u32,
-    beef_bytes: &[u8],
+    beef: Arc<[u8]>,
 ) -> Result<RegistryRecord> {
     let fields = token::data_fields(definition_type, source_script)?;
     let token = TokenData::with_beef(
@@ -84,7 +94,7 @@ fn record_of(
         output_index,
         REGISTRANT_TOKEN_AMOUNT,
         source_script.to_hex(),
-        beef_bytes.to_vec(),
+        beef,
     );
     Ok(match definition_type {
         DefinitionType::Basket => {
@@ -118,8 +128,8 @@ pub(super) fn authenticate_record(record: &RegistryRecord) -> Result<RegistryRec
     let txid = txid.to_ascii_lowercase();
     let output_index = record.output_index();
 
-    let beef_bytes = registry_bytes(record.token.beef.as_deref())?;
-    let beef = Beef::from_binary(beef_bytes)?;
+    let beef_bytes = registry_beef(record.token.beef.clone())?;
+    let beef = Beef::from_binary(&beef_bytes)?;
     let transaction = subject(&beef, &txid)?;
 
     let source = usize::try_from(output_index)
@@ -161,19 +171,26 @@ pub(super) fn owned_by(record: &RegistryRecord, identity_key: &str) -> Result<()
     Ok(())
 }
 
-/// A wallet listing's BEEF, read once for every output it lists.
-pub(super) struct ListedBeef<'a> {
-    bytes: &'a [u8],
+/// A wallet listing's BEEF, read once and shared by every record it yields:
+/// the bytes are held in one `Arc<[u8]>`, and each record takes a handle to
+/// it, as `go-sdk@2ca481c`'s `registry/methods.go:333` gives every record the
+/// one `listResult.BEEF` slice; the reference's `listOwnRegistryEntries`
+/// copies the BEEF into each record (`RegistryClient.ts:443`, a fresh
+/// `Array.from(beef)` per output), the records' serialized form unchanged.
+pub(super) struct ListedBeef {
+    bytes: Arc<[u8]>,
     beef: Beef,
 }
 
-impl<'a> ListedBeef<'a> {
+impl ListedBeef {
     /// `registryBytes(BEEF)` and its parse; `None` where either refuses, so
     /// that every output of the listing is skipped, as each output's
-    /// `Transaction.fromBEEF` throws there (`RegistryClient.ts:425-426`).
-    pub(super) fn read(beef: Option<&'a [u8]>) -> Option<Self> {
-        let bytes = registry_bytes(beef).ok()?;
-        let beef = Beef::from_binary(bytes).ok()?;
+    /// `Transaction.fromBEEF` throws there (`RegistryClient.ts:425-426`). The
+    /// listing's bytes are held once in a shared buffer, judged by the one
+    /// bound `authenticate_record` reads.
+    pub(super) fn read(beef: Option<Vec<u8>>) -> Option<Self> {
+        let bytes = registry_beef(beef).ok()?;
+        let beef = Beef::from_binary(&bytes).ok()?;
         Some(Self { bytes, beef })
     }
 
@@ -202,8 +219,12 @@ impl<'a> ListedBeef<'a> {
             &source.locking_script,
             txid,
             output_index,
-            self.bytes,
+            Arc::clone(&self.bytes),
         )
         .ok()
     }
 }
+
+#[cfg(test)]
+#[path = "authenticate_tests.rs"]
+mod tests;

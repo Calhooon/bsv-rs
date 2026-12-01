@@ -47,7 +47,7 @@ fn honest(case: &Value, operator: &str) -> RegistryRecord {
         0,
         1,
         case["locking_script"].as_str().unwrap().to_string(),
-        beef_of(case["source_tx"].as_str().unwrap()),
+        beef_of(case["source_tx"].as_str().unwrap()).into(),
     );
     RegistryRecord::new(definition, token)
 }
@@ -122,7 +122,7 @@ async fn a_record_that_disagrees_with_its_beef_is_refused_before_any_action_1075
 
         // The BEEF another transaction's.
         let mut record = honest(case, operator);
-        record.token.beef = Some(beef_of(other["source_tx"].as_str().unwrap()));
+        record.token.beef = Some(beef_of(other["source_tx"].as_str().unwrap()).into());
         planted.push((
             "another BEEF",
             record,
@@ -138,7 +138,7 @@ async fn a_record_that_disagrees_with_its_beef_is_refused_before_any_action_1075
             "Registry BEEF is empty or oversized".into(),
         ));
         let mut record = honest(case, operator);
-        record.token.beef = Some(Vec::new());
+        record.token.beef = Some(Vec::<u8>::new().into());
         planted.push((
             "empty BEEF",
             record,
@@ -147,7 +147,7 @@ async fn a_record_that_disagrees_with_its_beef_is_refused_before_any_action_1075
 
         // A BEEF of no transaction.
         let mut record = honest(case, operator);
-        record.token.beef = Some(Beef::new().to_binary().unwrap());
+        record.token.beef = Some(Beef::new().to_binary().unwrap().into());
         planted.push((
             "no transaction",
             record,
@@ -192,7 +192,7 @@ async fn a_record_that_disagrees_with_its_beef_is_refused_before_any_action_1075
     // once.
     let case = &cases[0];
     let mut record = honest(case, operator);
-    record.token.beef = Some(vec![0; 256 * 1024 * 1024 + 1]);
+    record.token.beef = Some(vec![0u8; 256 * 1024 * 1024 + 1].into());
     let (result, wallet) = run(case, &record).await;
     assert_eq!(words(&result), "Registry BEEF is empty or oversized");
     assert!(wallet.creates.lock().unwrap().is_empty());
@@ -322,7 +322,7 @@ async fn a_source_output_of_two_satoshis_is_not_a_registration_token_1075() {
         let mut record = honest(case, operator);
         record.token.txid = source.id();
         record.token.satoshis = 2;
-        record.token.beef = Some(beef.to_binary().unwrap());
+        record.token.beef = Some(beef.to_binary().unwrap().into());
         let (result, wallet) = run(case, &record).await;
         assert_eq!(
             words(&result),
@@ -406,7 +406,11 @@ async fn a_listed_output_is_read_from_the_listings_beef_1075() {
         let records = listed(listing(txid, 0, 1, script, beef())).await;
         assert_eq!(records.len(), 1, "{name}");
         assert_eq!(records[0].token.locking_script, script, "{name}");
-        assert_eq!(records[0].token.beef, beef(), "{name}");
+        assert_eq!(
+            records[0].token.beef.as_deref(),
+            beef().as_deref(),
+            "{name}"
+        );
 
         // The wallet reports another token's script: the BEEF's is listed.
         let other_script = other["locking_script"].as_str().unwrap();
