@@ -74,7 +74,7 @@ fn witnesses() -> (Vec<u8>, String, Vec<u8>) {
     (child.add_output(TransactionOutput::new(900, op_1()))).unwrap();
     beef.merge_transaction(child.clone());
     (
-        beef.to_binary_atomic(&child.id()).unwrap(),
+        beef.to_binary_atomic(child.id().parse().unwrap()).unwrap(),
         child.id(),
         plain,
     )

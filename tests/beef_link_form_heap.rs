@@ -65,7 +65,7 @@ fn a_refused_link_holds_near_the_form_ceiling_749() {
 
     // Warm one-time initializers before any profiler so the measured peak is the
     // link's own heap, not a first-call cost.
-    let _ = Transaction::from_beef(&bytes, Some(&subject));
+    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
 
     // The BEEF is parsed OUTSIDE the profiler and held across the link (the door
     // needs &self), so it is live at the profiler's start; the heap LINKING adds
@@ -77,7 +77,7 @@ fn a_refused_link_holds_near_the_form_ceiling_749() {
     let p1 = dhat::Profiler::builder().testing().build();
     let base1 = dhat::HeapStats::get().curr_bytes as u64;
     let full = parsed
-        .find_atomic_transaction_limited(&subject, &unset)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &unset)
         .expect("links with the ceiling unset")
         .expect("subject present");
     let unset_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base1);
@@ -89,7 +89,7 @@ fn a_refused_link_holds_near_the_form_ceiling_749() {
     let p2 = dhat::Profiler::builder().testing().build();
     let base2 = dhat::HeapStats::get().curr_bytes as u64;
     let limits = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(CEILING));
-    let refused = parsed.find_atomic_transaction_limited(&subject, &limits);
+    let refused = parsed.find_atomic_transaction_limited(subject.parse().unwrap(), &limits);
     let refused_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base2);
     drop(parsed);
     drop(p2);

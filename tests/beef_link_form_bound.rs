@@ -67,7 +67,7 @@ fn figure(beef: &Beef, subject: &str) -> u64 {
     let links = |ceiling: u64| {
         let limits = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(ceiling));
         matches!(
-            beef.find_atomic_transaction_limited(subject, &limits),
+            beef.find_atomic_transaction_limited(subject.parse().unwrap(), &limits),
             Ok(Some(_))
         )
     };
@@ -96,7 +96,7 @@ fn capped() -> BeefLinkLimits {
 #[test]
 fn a_deep_chain_of_distinct_parents_is_refused_under_the_form_ceiling_at_from_beef() {
     let (bytes, subject) = chain_beef(60);
-    let err = Transaction::from_beef_with_limits(&bytes, Some(&subject), &capped())
+    let err = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &capped())
         .expect_err("a deep chain of distinct parents holds past the form ceiling");
     assert!(
         matches!(err, Error::BeefResourceLimit(_)),
@@ -109,7 +109,7 @@ fn a_deep_chain_is_refused_under_the_form_ceiling_at_find_atomic_transaction() {
     let (bytes, subject) = chain_beef(60);
     let beef = Beef::from_binary(&bytes).expect("parses");
     let err = beef
-        .find_atomic_transaction_limited(&subject, &capped())
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &capped())
         .expect_err("linking holds past the form ceiling");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -118,7 +118,8 @@ fn a_deep_chain_is_refused_under_the_form_ceiling_at_find_atomic_transaction() {
 fn a_deep_chain_is_refused_under_the_form_ceiling_at_from_atomic_beef() {
     let (bytes, subject) = chain_beef(60);
     // Build an atomic BEEF of the linked subject with this crate's own writer.
-    let linked = Transaction::from_beef(&bytes, Some(&subject)).expect("links unbounded");
+    let linked =
+        Transaction::from_beef(&bytes, Some(subject.parse().unwrap())).expect("links unbounded");
     let atomic = linked.to_atomic_beef(true).expect("atomic BEEF writes");
     let err = Transaction::from_atomic_beef_with_limits(&atomic, &capped())
         .expect_err("linking the atomic form holds past the ceiling");
@@ -142,7 +143,7 @@ fn a_further_spend_on_top_of_a_deep_chain_is_refused_under_the_form_ceiling() {
     beef.merge_raw_tx(spender.to_binary(), None)
         .expect("the spender is one transaction");
     let err = beef
-        .find_atomic_transaction_limited(&sid, &capped())
+        .find_atomic_transaction_limited(sid.parse().unwrap(), &capped())
         .expect_err("the deeper form holds past the ceiling");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -152,13 +153,16 @@ fn with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged() {
     let (bytes, subject) = chain_beef(60);
 
     // The plain door links the deep chain (the form bound is off by default).
-    let plain = Transaction::from_beef(&bytes, Some(&subject)).expect("links");
+    let plain = Transaction::from_beef(&bytes, Some(subject.parse().unwrap())).expect("links");
 
     // The limited door with the default limits (form ceiling unset) links the
     // SAME form: same id, same ancestry depth.
-    let defaulted =
-        Transaction::from_beef_with_limits(&bytes, Some(&subject), &BeefLinkLimits::default())
-            .expect("links under default limits");
+    let defaulted = Transaction::from_beef_with_limits(
+        &bytes,
+        Some(subject.parse().unwrap()),
+        &BeefLinkLimits::default(),
+    )
+    .expect("links under default limits");
 
     fn depth(t: &Transaction) -> usize {
         1 + t
@@ -182,7 +186,9 @@ fn with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged() {
 
     // find_atomic_transaction (default limits) links it too.
     let beef = Beef::from_binary(&bytes).expect("parses");
-    let via_beef = beef.find_atomic_transaction(&subject).expect("links");
+    let via_beef = beef
+        .find_atomic_transaction(subject.parse().unwrap())
+        .expect("links");
     assert_eq!(via_beef.id(), plain.id());
     assert_eq!(depth(&via_beef), 61);
     assert_eq!(
@@ -197,7 +203,7 @@ fn an_honest_bundle_links_under_a_form_ceiling_above_its_linked_form() {
     // A short honest chain links when the ceiling sits above its linked form.
     let (bytes, subject) = chain_beef(3);
     let generous = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(1024 * 1024));
-    let tx = Transaction::from_beef_with_limits(&bytes, Some(&subject), &generous)
+    let tx = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &generous)
         .expect("an honest bundle under a generous ceiling links");
     assert_eq!(tx.id(), subject);
 }
@@ -212,7 +218,7 @@ fn the_form_ceiling_admits_at_the_figure_and_refuses_one_byte_below() {
     let at = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(f));
     assert!(
         matches!(
-            beef.find_atomic_transaction_limited(&subject, &at),
+            beef.find_atomic_transaction_limited(subject.parse().unwrap(), &at),
             Ok(Some(_))
         ),
         "a form ceiling at the figure admits the form"
@@ -220,7 +226,7 @@ fn the_form_ceiling_admits_at_the_figure_and_refuses_one_byte_below() {
 
     let below = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(f - 1));
     let err = beef
-        .find_atomic_transaction_limited(&subject, &below)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &below)
         .expect_err("a ceiling one byte below the figure refuses, before the allocation");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -234,7 +240,7 @@ fn the_historian_with_a_form_ceiling_refuses_a_deep_chain() {
     let (bytes, subject) = chain_beef(60);
     let historian = sync_interpreter().with_link_limits(capped());
     let err = historian
-        .build_history_from_beef(&bytes, Some(&subject), None)
+        .build_history_from_beef(&bytes, Some(subject.parse().unwrap()), None)
         .expect_err("the Historian's bounded link refuses the deep chain");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -247,10 +253,10 @@ fn the_historian_without_a_form_ceiling_builds_history_as_before() {
     // ancestry, exactly as a caller that links via from_beef then build_history.
     let historian = sync_interpreter();
     let got = historian
-        .build_history_from_beef(&bytes, Some(&subject), None)
+        .build_history_from_beef(&bytes, Some(subject.parse().unwrap()), None)
         .expect("links and walks under default limits");
 
-    let linked = Transaction::from_beef(&bytes, Some(&subject)).expect("links");
+    let linked = Transaction::from_beef(&bytes, Some(subject.parse().unwrap())).expect("links");
     let want = sync_interpreter().build_history(&linked, None);
     assert_eq!(got, want, "the byte-taking door walks the same history");
     assert!(!got.is_empty(), "the chain has outputs to interpret");
@@ -264,7 +270,7 @@ async fn the_async_historian_with_a_form_ceiling_refuses_a_deep_chain() {
     let historian =
         Historian::new(interpreter, HistorianConfig::default()).with_link_limits(capped());
     let err = historian
-        .build_history_from_beef(&bytes, Some(&subject), None)
+        .build_history_from_beef(&bytes, Some(subject.parse().unwrap()), None)
         .await
         .expect_err("the async Historian's bounded link refuses the deep chain");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
@@ -279,7 +285,7 @@ async fn the_async_historian_with_a_form_ceiling_refuses_a_deep_chain() {
 fn a_per_link_budget_with_a_form_ceiling_refuses_a_deep_chain() {
     let (bytes, subject) = chain_beef(60);
     let budget = BeefLinkBudget::per_link().with_max_linked_form_heap_bytes(Some(SMALL_CEILING));
-    let err = Transaction::from_beef_with_budget(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_budget(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("a per-link budget's form ceiling refuses the deep distinct-parent chain");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -289,7 +295,7 @@ fn a_shared_budget_with_a_form_ceiling_refuses_a_deep_chain() {
     let (bytes, subject) = chain_beef(60);
     let budget = BeefLinkBudget::shared(64 * 1024 * 1024)
         .with_max_linked_form_heap_bytes(Some(SMALL_CEILING));
-    let err = Transaction::from_beef_with_budget(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_budget(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("a shared budget's per-link form ceiling refuses the deep chain");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -299,7 +305,7 @@ fn a_form_refusal_on_a_shared_budget_returns_the_pool_whole_749() {
     let (bytes, subject) = chain_beef(60);
     let pool = 64 * 1024 * 1024;
     let budget = BeefLinkBudget::shared(pool).with_max_linked_form_heap_bytes(Some(SMALL_CEILING));
-    let err = Transaction::from_beef_with_budget(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_budget(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("the per-link form ceiling refuses the deep chain");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
     assert_eq!(
@@ -313,7 +319,7 @@ fn a_form_refusal_on_a_shared_budget_returns_the_pool_whole_749() {
     let (bytes, subject) = shared_proof_beef(8);
     let f = figure(&Beef::from_binary(&bytes).expect("parses"), &subject);
     let budget = BeefLinkBudget::shared(pool).with_max_linked_form_heap_bytes(Some(f / 2));
-    let err = Transaction::from_beef_with_budget(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_budget(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("the per-link form ceiling refuses the shared-proof form");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
     assert_eq!(
@@ -331,8 +337,9 @@ fn a_budget_without_a_form_ceiling_links_the_deep_chain_as_before() {
         BeefLinkBudget::shared(256 * 1024 * 1024),
         BeefLinkBudget::unbounded(),
     ] {
-        let linked = Transaction::from_beef_with_budget(&bytes, Some(&subject), &budget)
-            .expect("a budget with no form ceiling links the deep distinct-parent chain");
+        let linked =
+            Transaction::from_beef_with_budget(&bytes, Some(subject.parse().unwrap()), &budget)
+                .expect("a budget with no form ceiling links the deep distinct-parent chain");
         assert_eq!(linked.transaction().id(), subject);
     }
 }
@@ -427,7 +434,7 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     let at = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(form_used));
     assert!(
         matches!(
-            parsed.find_atomic_transaction_limited(&sid, &at),
+            parsed.find_atomic_transaction_limited(sid.parse().unwrap(), &at),
             Ok(Some(_))
         ),
         "a ceiling at the exact form figure {form_used} admits the form"
@@ -435,7 +442,7 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     // One byte below the figure refuses.
     let below = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(form_used - 1));
     let err = parsed
-        .find_atomic_transaction_limited(&sid, &below)
+        .find_atomic_transaction_limited(sid.parse().unwrap(), &below)
         .expect_err("a ceiling one byte below the exact figure refuses");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -446,7 +453,7 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
 fn a_form_ceiling_of_zero_refuses_even_a_trivial_link() {
     let (bytes, subject) = chain_beef(1);
     let zero = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(0));
-    let err = Transaction::from_beef_with_limits(&bytes, Some(&subject), &zero)
+    let err = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &zero)
         .expect_err("a ceiling of zero refuses every link, the subject's own node included");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
@@ -455,7 +462,7 @@ fn a_form_ceiling_of_zero_refuses_even_a_trivial_link() {
 fn a_form_ceiling_of_u64_max_links_as_unbounded() {
     let (bytes, subject) = chain_beef(60);
     let max = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(u64::MAX));
-    let tx = Transaction::from_beef_with_limits(&bytes, Some(&subject), &max)
+    let tx = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &max)
         .expect("a ceiling of u64::MAX never refuses (the running figure saturates below it)");
     assert_eq!(tx.id(), subject);
 }
@@ -540,13 +547,13 @@ fn a_shared_proof_form_is_refused_under_a_ceiling_below_it() {
     );
     let ceiling = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(f / 2));
     let err = beef
-        .find_atomic_transaction_limited(&subject, &ceiling)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &ceiling)
         .expect_err("a shared-proof form holds past a ceiling below its figure");
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 
     // With the ceiling unset the same shared-proof bundle links.
     let linked = beef
-        .find_atomic_transaction_limited(&subject, &BeefLinkLimits::default())
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &BeefLinkLimits::default())
         .expect("links with the form ceiling unset")
         .expect("the subject is in the BEEF");
     assert_eq!(linked.id(), subject);

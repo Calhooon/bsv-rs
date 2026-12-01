@@ -45,7 +45,7 @@ fn spend(spends: &[(Txid, u32)], outputs: usize) -> Transaction {
 /// charges that one stub: its wire bytes and its struct backings, the
 /// transaction's own struct, one input struct per input and one output struct
 /// per output (no proof: the parent is unproven).
-fn one_repeat_beef(inputs: usize) -> (Vec<u8>, String, u64) {
+fn one_repeat_beef(inputs: usize) -> (Vec<u8>, Txid, u64) {
     let absent: Vec<(Txid, u32)> = (0..inputs)
         .map(|i| {
             let mut bytes = [0x5a_u8; 32];
@@ -66,12 +66,12 @@ fn one_repeat_beef(inputs: usize) -> (Vec<u8>, String, u64) {
         + 2 * size_of::<TransactionOutput>() as u64;
     (
         beef.to_binary().expect("the BEEF is writable"),
-        child.id(),
+        child.txid(),
         heap,
     )
 }
 
-fn link_under_heap(bytes: &[u8], child: &str, heap: u64) -> Result<Transaction, Error> {
+fn link_under_heap(bytes: &[u8], child: Txid, heap: u64) -> Result<Transaction, Error> {
     let limits = BeefLinkLimits::default().with_max_link_heap_bytes(Some(heap));
     Transaction::from_beef_with_limits(bytes, Some(child), &limits)
 }
@@ -80,15 +80,15 @@ fn link_under_heap(bytes: &[u8], child: &str, heap: u64) -> Result<Transaction, 
 fn the_heap_charge_of_a_repeat_stub_counts_each_of_its_inputs_by_the_struct_845() {
     for inputs in [1, 50, 51] {
         let (bytes, child, heap) = one_repeat_beef(inputs);
-        let tx = link_under_heap(&bytes, &child, heap).unwrap_or_else(|e| {
+        let tx = link_under_heap(&bytes, child, heap).unwrap_or_else(|e| {
             panic!("{inputs} inputs: the stub's own charge, {heap} bytes, is admitted: {e:?}")
         });
-        assert_eq!(tx.id(), child);
+        assert_eq!(tx.txid(), child);
         assert!(
             tx.inputs().iter().all(|i| i.source_transaction.is_some()),
             "{inputs} inputs: both of the child's inputs linked"
         );
-        let err = link_under_heap(&bytes, &child, heap - 1)
+        let err = link_under_heap(&bytes, child, heap - 1)
             .expect_err("one byte below the stub's charge is refused");
         assert!(
             matches!(err, Error::BeefResourceLimit(_)),

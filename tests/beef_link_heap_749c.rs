@@ -73,7 +73,7 @@ fn a_many_output_sweep_whose_heap_passes_the_budget_is_refused_under_the_default
     // 56 MiB default, so the default now refuses it as a resource limit of its
     // own class — the shape the wire count alone did not catch.
     let (bytes, subject) = fanin_beef(700, 700);
-    let err = Transaction::from_beef(&bytes, Some(&subject))
+    let err = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()))
         .expect_err("a 600-way sweep of one parent re-materializes past the default heap budget");
     assert!(
         matches!(err, Error::BeefResourceLimit(_)),
@@ -82,7 +82,7 @@ fn a_many_output_sweep_whose_heap_passes_the_budget_is_refused_under_the_default
     // The same answer links for a caller that trusts its source and opts out.
     let tx = Transaction::from_beef_with_limits(
         &bytes,
-        Some(&subject),
+        Some(subject.parse().unwrap()),
         &bsv_rs::transaction::BeefLinkLimits::unbounded(),
     )
     .expect("an unbounded link accepts the sweep");
@@ -94,7 +94,7 @@ fn an_honest_small_fan_in_sweep_still_links_under_the_default_749c() {
     // Fan-in 20 — the largest shared-parent fan any real dependent's BEEF
     // carries — links far under the default on both the wire and heap meters.
     let (bytes, subject) = fanin_beef(20, 20);
-    let tx = Transaction::from_beef(&bytes, Some(&subject))
+    let tx = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()))
         .expect("an honest fan-in sweep links under the default bound");
     assert_eq!(tx.id(), subject);
 }

@@ -361,8 +361,7 @@ macro_rules! basket {
                 let beef = args.input_beef.as_deref().unwrap();
                 let mut partial = Transaction::new();
                 for input in inputs {
-                    let txid = input.outpoint.txid.to_string();
-                    let source = Transaction::from_beef(beef, Some(&txid)).unwrap();
+                    let source = Transaction::from_beef(beef, Some(input.outpoint.txid)).unwrap();
                     partial
                         .add_input(TransactionInput::with_source_transaction(source, input.outpoint.vout))
                         .unwrap();

@@ -8,7 +8,10 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use bsv_rs::transaction::{Beef, BeefTx, MerklePath, MerklePathLeaf, Transaction};
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
+use bsv_rs::transaction::{BeefTx, MerklePath, MerklePathLeaf, Transaction};
 
 const SIXTYFOUR_BYTE_TX: &str = concat!(
     "01000000",
@@ -87,14 +90,16 @@ fn proof_vouches_is_true_for_proven_false_for_set_aside_and_for_no_proof() {
     let f_txid = f.id();
     let parent_txid = parent.id();
 
-    let mut beef = Beef::new();
-    beef.bumps.push(proof_of(&parent_txid, 700_000));
-    beef.bumps.push(proof_of(&f_txid, 800_000));
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
+    let mut beef = beef_frame::beef_of(
+        vec![proof_of(&parent_txid, 700_000), proof_of(&f_txid, 800_000)],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
     assert!(beef.verify_valid(false).valid, "F set aside, bundle valid");
 
-    let f = beef.find_txid(&f_txid).unwrap();
+    let f = beef.find_txid(f_txid.parse().unwrap()).unwrap();
     assert!(
         !f.proof_vouches(),
         "the predicate is false for a set-aside 64-byte entry"
@@ -110,7 +115,7 @@ fn proof_vouches_is_true_for_proven_false_for_set_aside_and_for_no_proof() {
         "the public bump index answers through the rule"
     );
 
-    let p = beef.find_txid(&parent_txid).unwrap();
+    let p = beef.find_txid(parent_txid.parse().unwrap()).unwrap();
     assert!(
         p.proof_vouches(),
         "the predicate is true for a genuine proven entry"
@@ -137,13 +142,18 @@ fn a_genuine_proof_of_the_ambiguous_length_still_vouches_for_nothing() {
     parent.merkle_path = Some(proof_of(&parent.id(), 700_000));
     let f = child_spending(&parent);
     let f_txid = f.id();
-    let mut beef = Beef::new();
-    beef.bumps.push(proof_of(&parent.id(), 700_000));
-    beef.bumps.push(proof_of(&f_txid, 800_000)); // carries F
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
+    let mut beef = beef_frame::beef_of(
+        vec![
+            proof_of(&parent.id(), 700_000),
+            proof_of(&f_txid, 800_000), // carries F
+        ],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
     assert!(beef.verify_valid(false).valid);
-    let f = beef.find_txid(&f_txid).unwrap();
+    let f = beef.find_txid(f_txid.parse().unwrap()).unwrap();
     assert!(!f.proof_vouches());
     assert_eq!(f.bump_index_as_written(), Some(1));
 }

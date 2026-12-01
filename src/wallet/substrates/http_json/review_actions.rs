@@ -186,7 +186,6 @@ fn internalize_members(
     let wrong_txid = || refused("Invalid wallet error txid");
     let subject = (Beef::from_binary(tx).ok())
         .and_then(|beef| beef.atomic_txid)
-        .and_then(|text| txid_of(&text))
         .ok_or_else(wrong_txid)?;
     let txid = hex32(data.get("txid").ok_or_else(wrong_txid)?, CALL, "txid")?;
     if txid != subject {
@@ -453,7 +452,9 @@ fn competing_beef(index: usize, value: &Value, txids: Option<&[String]>) -> Resu
     let txids = txids.filter(|t| !t.is_empty()).ok_or_else(refused)?;
     let bytes = byte_array(value).ok_or_else(refused)?;
     let beef = Beef::from_binary(&bytes).map_err(|_| refused())?;
-    if txids.iter().any(|t| beef.find_txid(t).is_none()) {
+    // The BEEF's doors take a `Txid` (#843b); each text here is 64 hex digits.
+    let held = |t: &String| t.parse().is_ok_and(|t| beef.find_txid(t).is_some());
+    if !txids.iter().all(held) {
         return Err(refused());
     }
     Ok(bytes)

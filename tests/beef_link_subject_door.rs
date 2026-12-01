@@ -61,7 +61,7 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     let (bytes, subject) = chain_beef(5_000);
 
     // Warm one-time initializers before any profiler.
-    let _ = Transaction::from_beef(&bytes, Some(&subject));
+    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
 
     // Parse once, OUTSIDE the profiler, so the measured peak is the LINK's heap.
     let parsed = Beef::from_binary(&bytes).expect("parses");
@@ -69,7 +69,9 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     // from_beef's post-parse step: link the whole input ancestry.
     let p1 = dhat::Profiler::builder().testing().build();
     let base1 = dhat::HeapStats::get().curr_bytes as u64;
-    let linked = parsed.find_atomic_transaction(&subject).expect("links");
+    let linked = parsed
+        .find_atomic_transaction(subject.parse().unwrap())
+        .expect("links");
     let linked_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base1);
     let linked_id = linked.id();
     drop(linked);
@@ -80,7 +82,7 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     let p2 = dhat::Profiler::builder().testing().build();
     let base2 = dhat::HeapStats::get().curr_bytes as u64;
     let subject_tx = parsed
-        .find_txid(&subject)
+        .find_txid(subject.parse().unwrap())
         .and_then(|b| b.tx().cloned())
         .expect("the subject is in the BEEF");
     let subject_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base2);
@@ -90,7 +92,7 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     drop(parsed);
 
     // The door itself: it reads the chain top and links no input ancestry.
-    let door_tx = Transaction::from_beef_subject(&bytes, Some(&subject))
+    let door_tx = Transaction::from_beef_subject(&bytes, Some(subject.parse().unwrap()))
         .expect("the subject door reads the chain top");
     assert_eq!(door_tx.id(), subject);
     assert!(
@@ -100,7 +102,8 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
             .all(|i| i.source_transaction.is_none()),
         "the subject door links no input ancestry"
     );
-    let linked_door = Transaction::from_beef(&bytes, Some(&subject)).expect("links");
+    let linked_door =
+        Transaction::from_beef(&bytes, Some(subject.parse().unwrap())).expect("links");
     assert!(
         linked_door
             .inputs()

@@ -116,7 +116,7 @@ fn a_shared_bump_cloned_per_proven_parent_is_refused_by_the_byte_bound_749b() {
     let budget = BeefLinkLimits::default().with_max_link_heap_bytes(Some(128 * 1024));
     let (bytes, subject) = shared_bump_beef(64);
 
-    let err = Transaction::from_beef_with_limits(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("the BUMP cloned once per proven parent re-materializes past the byte budget");
     assert!(
         matches!(err, Error::BeefResourceLimit(_)),
@@ -127,14 +127,14 @@ fn a_shared_bump_cloned_per_proven_parent_is_refused_by_the_byte_bound_749b() {
     // Beef door too.
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let trip = beef
-        .find_atomic_transaction_limited(&subject, &budget)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &budget)
         .expect_err("the Beef door refuses the same amplified BUMP");
     assert!(
         matches!(trip, Error::BeefResourceLimit(_)),
         "named resource class, not {trip:?}"
     );
     assert!(
-        beef.find_atomic_transaction_limited("ab".repeat(32).as_str(), &budget)
+        beef.find_atomic_transaction_limited("ab".repeat(32).parse().unwrap(), &budget)
             .expect("an absent txid is Ok(None), not the resource error")
             .is_none(),
         "an absent txid stays a told-apart Ok(None)"
@@ -147,9 +147,12 @@ fn the_refused_shared_bump_links_when_the_bound_is_lifted_749b() {
     // opts out: the bound is a default, not a wall. (Every parent linked;
     // the subject's inputs each carry their source.)
     let (bytes, subject) = shared_bump_beef(64);
-    let tx =
-        Transaction::from_beef_with_limits(&bytes, Some(&subject), &BeefLinkLimits::unbounded())
-            .expect("an unbounded link accepts the shared BUMP");
+    let tx = Transaction::from_beef_with_limits(
+        &bytes,
+        Some(subject.parse().unwrap()),
+        &BeefLinkLimits::unbounded(),
+    )
+    .expect("an unbounded link accepts the shared BUMP");
     assert_eq!(tx.id(), subject);
     assert_eq!(
         tx.inputs()
@@ -193,7 +196,7 @@ fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
         .expect("the subject is one transaction");
     let bytes = beef.to_binary().expect("the BEEF is writable");
 
-    let tx = Transaction::from_beef(&bytes, Some(&subject_txid))
+    let tx = Transaction::from_beef(&bytes, Some(subject_txid.parse().unwrap()))
         .expect("an honest single-proof BEEF links under the default bound");
     assert_eq!(tx.id(), subject_txid);
 }

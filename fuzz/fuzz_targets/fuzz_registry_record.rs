@@ -55,8 +55,8 @@ fuzz_target!(|data: &[u8]| {
     if shape & 0x08 == 0 {
         if let Some(id) = parsed
             .as_ref()
-            .and_then(|b| b.txs.last())
-            .map(|entry| entry.txid())
+            .and_then(|b| b.txs().last())
+            .map(|entry| entry.id())
         {
             txid = id;
         }
@@ -65,7 +65,7 @@ fuzz_target!(|data: &[u8]| {
     if shape & 0x20 == 0 {
         if let Some(found) = parsed
             .as_ref()
-            .and_then(|b| b.find_txid(&txid))
+            .and_then(|b| b.find_txid(txid.parse().ok()?))
             .and_then(|entry| entry.tx())
             .and_then(|tx| tx.outputs().get(output_index as usize))
         {
