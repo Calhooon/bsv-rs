@@ -45,7 +45,7 @@ Compatible with the TypeScript and Go SDKs through shared opcode values, seriali
 | `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection. Its two chunk walkers (`parse_chunks`, `truncated_push_index`) bound a push's declared length against the bytes remaining through `push_bounds`; every editing method goes through the cache's write door (#843d1) |
 | `push_bounds.rs` | The two chunk walkers' shared index arithmetic: `push_end`/`push_overflows` (`pub(crate)`, generic over the index width) clamp a push's length against the bytes remaining and never form `pos + declared`, which wraps a 32-bit `usize` for an `OP_PUSHDATA4` length near `u32::MAX` (a reversed slice that aborts the process on the wasm32 production target). Its unit tests drive the helpers at `u32` on a 64-bit host (a near-`u32::MAX` length clamps and reads as truncated, equals the plain clamp for every in-range push) and pin the public door (a crafted five-byte `OP_PUSHDATA4` parses to one empty-data chunk with `truncated_push() == Some(0)`, as 64-bit native does) |
 | `chunk_budget.rs` | The chunk walk under a chunk-header budget (`parse_chunks_within`, `pub(crate)`): one `ScriptChunk` header charged per chunk and refused before the push that would cross the budget, the push data copied through `try_reserve_exact` and not charged; `DEFAULT_CHUNK_HEADER_LIMIT` (32,000,000 bytes), the decoders' default ceiling and the floor of a `Spend`'s chunk budget. `Script::parse_chunks` calls it with no ceiling, the bounded doors (`chunks_within`, `chunks_checked`, `chunks_bounded`) with one |
-| `script_cache.rs` | #843d1: `Cache`, a child module of `script.rs` declared by `#[path]`, the owner of a script's chunks, bytes and hex as three `OnceLock`s whose fields only it can name: built from chunks or from bytes (with their hex), so one of chunks and bytes is always set; `chunks()`, `bytes()` and `hex()` fill through `&self`, and so does `chunks_within(budget)`, the budgeted fill under `chunk_budget.rs`'s walk that `Script::chunks_within` reads through (held chunks as held, a declined walk filling nothing, a whole walk filling what `chunks()` would have parsed); `write`, the one exclusive door, parses, then empties both serializations, then lends the chunks to its closure; `Clone` and `Debug` hand-written (nothing expands inside). The compiler holds that nothing reaches the chunks mutably without the serializations emptied; that a cache is filled with the right value is `tests/script_cache_agreement_843d1.rs`' and `fuzz_script_parser`'s claim; `tests/script_sync_843d1.rs` holds the ten types it makes `Send` and `Sync` and the eight more that gained `Sync` with them (`Spend`, `SpendParams`, `TxSpendParams`, `SigningContext`, `SimpleUtxo`, proven in `mod.rs`; `TransactionParts`, `TransactionPartsMut`, `Utxo` in `src/transaction/mod.rs`) |
+| `script_cache.rs` | #843d1: `Cache`, a child module of `script.rs` declared by `#[path]`, the owner of a script's chunks, bytes and hex as three `OnceLock`s whose fields only it can name: built from chunks or from bytes (with their hex), so one of chunks and bytes is always set; `chunks()`, `bytes()` and `hex()` fill through `&self`, and so does `chunks_within(budget)`, the budgeted fill under `chunk_budget.rs`'s walk that `Script::chunks_within` reads through (held chunks as held, a declined walk filling nothing, a whole walk filling what `chunks()` would have parsed); `write`, the one exclusive door, parses, then empties both serializations, then lends the chunks to its closure; `Clone` and `Debug` hand-written (nothing expands inside). The compiler holds that nothing reaches the chunks mutably without the serializations emptied; that a cache is filled with the right value is `tests/script_cache_agreement_843d1.rs`' and `fuzz_script_parser`'s claim; `tests/script_sync_843d1.rs` holds the ten types it makes `Send` and `Sync` and the seven more that gained `Sync` with them (eight until the 0.9.0 cut removed `SimpleUtxo`) (`Spend`, `SpendParams`, `TxSpendParams`, `SigningContext`, proven in `mod.rs` (`SimpleUtxo` too until the 0.9.0 cut removed it, #843); `TransactionParts`, `TransactionPartsMut`, `Utxo` in `src/transaction/mod.rs`) |
 | `script_length_603_tests.rs` | #603, shard C: the crate-visible `compute_serialized_length` (`pub(crate)` for this module, declared in `mod.rs`) by the two-path rule (the sum of the chunks = the length `to_binary` writes = the reference's `toBinary` length) on `tests/vectors/script_writers_603_c.json`'s eleven corpus scripts and twelve pushes; no allocator assumption. Of the writers' 28 survivors: killed 21, declared equivalent 6 in `.cargo/mutants.toml` on three reads (`255:23`, `286:29`, `288:27` ×3, `306:28`), remaining 1 (`261:32`, the 4 GiB bound) |
 | `locking_script.rs` | `LockingScript` newtype wrapper for output scripts (scriptPubKey) with `to_address()`; `chunks()` lends the script's slice (#843d1) |
 | `unlocking_script.rs` | `UnlockingScript` newtype wrapper for input scripts (scriptSig); `chunks()` lends the script's slice (#843d1) |
@@ -61,7 +61,6 @@ Compatible with the TypeScript and Go SDKs through shared opcode values, seriali
 | `input_flags.rs` | Under `block`, `Word::{Standard, Block}` and `ChainParams::word_for_input` expose typed refusals and own the no-tip latest-era rule (#520); the private `checked_input_script_flags` composes spend-era flags plus source-era UTXO bits, shared with the unchanged `input_script_flags` API (#440) |
 | `template.rs` | `ScriptTemplate` trait, `SigningContext`, and signing utilities |
 | `template_push.rs` | `template_push`: the push a standard template holds, by the opcode that is its length; the one check `is_p2pkh`, `is_p2pk`, `is_p2sh` and `is_multisig` ask (`pub(crate)`) |
-| `transaction.rs` | Transaction interface traits for Transaction module integration |
 | `templates/mod.rs` | Templates module declarations and re-exports |
 | `templates/p2pkh.rs` | P2PKH (Pay-to-Public-Key-Hash) template |
 | `templates/p2pk.rs` | P2PK (Pay-to-Public-Key) template |
@@ -94,12 +93,6 @@ pub use spend::{Spend, SpendParams, TxSpendParams};
 
 // Template types
 pub use template::{chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext};
-
-// Transaction interface types
-pub use transaction::{
-    SimpleUtxo, SpendValidation, TransactionContext, TransactionInputContext,
-    TransactionOutputContext, UtxoProvider,
-};
 
 // Templates (via templates module)
 pub use templates::{P2PKH, P2PK, Multisig, RPuzzle, RPuzzleType, PushDrop, LockPosition};
@@ -526,18 +519,9 @@ Summary: each template provides `lock()` (via `ScriptTemplate` trait or direct),
 
 A template refuses a lock whose spend no word lets pass (#625): `P2PK::lock` a hybrid `06`/`07` key; `Multisig::lock` a 33-byte key not tagged `02`/`03` only where every spend reaches one, i.e. with `j` the highest bad index, when `n - 1 - j < m` (CHECKMULTISIG walks the keys from the last pushed, index n - 1, down and stops at the threshold's last match: bitcoin-sv v1.2.3 `interpreter.cpp:1538-1633`, this crate's `op_checkmultisig` popping them in that order). `Error::InvalidPublicKey` names the tag (and for Multisig the index, the count after it and the threshold) and the node's `IsCompressedOrUncompressedPubKey` (`interpreter.cpp:132-152`, under STRICTENC, which every word carries). The reference has no P2PK or Multisig template; its interpreter refuses what is refused and spends a Multisig lock whose bad keys a spend avoids, as this crate's does in every mode (`tests/p2pk_hybrid_625.rs`, the vector's 125-shape sweep; a stated divergence in the root `CLAUDE.md`).
 
-## Transaction Interface Traits
+## Transaction Interface Traits (removed in 0.9.0)
 
-Traits for Transaction module integration (implemented by the `transaction` module):
-
-```rust
-pub trait TransactionInputContext   // source_txid, output_index, sequence, satoshis, locking_script, unlocking_script
-pub trait TransactionOutputContext  // satoshis, locking_script
-pub trait TransactionContext        // version, inputs, outputs, lock_time + default impls
-pub trait SpendValidation           // validate_input, validate_all_inputs
-pub trait UtxoProvider              // get_utxo(txid, index) -> Option<(u64, LockingScript)>
-pub struct SimpleUtxo               // Test implementation of TransactionOutputContext
-```
+`script::transaction` (`TransactionInputContext`, `TransactionOutputContext`, `TransactionContext`, `SpendValidation`, `UtxoProvider` and `SimpleUtxo`) is removed in the 0.9.0 cut (#843, the decision of 2026-11-17 recorded there): nothing in the crate or in a dependent implemented or consumed a trait, and `TransactionContext::version() -> i32` disagreed with `Transaction::version() -> u32`. A caller judging an input uses `transaction::verify_input` / `SpendingTransaction` (the one-input door) or `Transaction::verify`. `tests/arch_removed_names_843.rs` refuses the names and the module under `src/`.
 
 ## Implementation Notes
 
@@ -625,4 +609,4 @@ const REQUIRE_CLEAN_STACK: bool = true;          // the default mode, version <=
 
 ## Open structs (#843's structs change)
 
-`ScriptEvaluationError` (`new` and `with_resource_limit`, as before), `ScriptResourceLimit` (`ScriptResourceLimit::new(resource, limit, attempted)` and `with_work_spent`, both `const`) and `SigningContext` (`new` and `with_script_code`, as before; pinned at `SigningContext<'static>`) are `#[non_exhaustive]` since #843's structs change (the decisions of 2026-11-17 recorded on #843: each has grown a field once), each pinned by its `compile_fail` doc test and `assert_no_drop!`. A struct literal outside the crate no longer builds one and a pattern over one ends in `..`; `tests/verify_input_door_fold_855.rs` holds its per-field rows by two source reads since. Literal on purpose (rows of the census's `Literal` class): `Multisig` (the template is its threshold) and, in `primitives`, the sighash `TxInput`, `TxOutput` and `RawTransaction` and `SchnorrProof`. `SimpleUtxo` too (decided on #843 on 2026-11-30: an output's amount and locking script, which a caller builds as its own `TransactionOutputContext`).
+`ScriptEvaluationError` (`new` and `with_resource_limit`, as before), `ScriptResourceLimit` (`ScriptResourceLimit::new(resource, limit, attempted)` and `with_work_spent`, both `const`) and `SigningContext` (`new` and `with_script_code`, as before; pinned at `SigningContext<'static>`) are `#[non_exhaustive]` since #843's structs change (the decisions of 2026-11-17 recorded on #843: each has grown a field once), each pinned by its `compile_fail` doc test and `assert_no_drop!`. A struct literal outside the crate no longer builds one and a pattern over one ends in `..`; `tests/verify_input_door_fold_855.rs` holds its per-field rows by two source reads since. Literal on purpose (rows of the census's `Literal` class): `Multisig` (the template is its threshold) and, in `primitives`, the sighash `TxInput`, `TxOutput` and `RawTransaction` and `SchnorrProof`. `SimpleUtxo` was one too (decided on #843 on 2026-11-30) until the 0.9.0 cut removed it with `script::transaction` (#843).

@@ -70,12 +70,6 @@ const BYTE_HOLDERS: &[(&str, &str, usize, &str)] = &[
         2,
         "`SpendParams.source_txid` and `Spend`'s own copy, wire order: `script` is below `transaction`",
     ),
-    (
-        "src/script/transaction.rs",
-        "txid",
-        1,
-        "`UtxoProvider::get_utxo`'s parameter, wire order: `script` is below `transaction`",
-    ),
 ];
 
 fn is_test_file(path: &str) -> bool {
@@ -425,7 +419,7 @@ fn no_txid_is_a_bare_array_outside_the_listed_holders_843w1() {
             .flat_map(|(path, text)| local_refusals(path, text)),
     );
     report("(d) a txid held as `[u8; 32]`", &refusals);
-    assert_eq!(BYTE_HOLDERS.len(), 3, "the list only shrinks");
+    assert_eq!(BYTE_HOLDERS.len(), 2, "the list only shrinks");
     for (.., reason) in BYTE_HOLDERS {
         assert!(reason.len() > 20, "each entry says why");
     }

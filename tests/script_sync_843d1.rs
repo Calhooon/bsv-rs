@@ -32,12 +32,12 @@ const _: fn() = || {
     assert::<MerklePath>();
     assert::<BeefTx>();
     assert::<Beef>();
-    // the eight more that gained `Sync` with #843d1 (its fold)
+    // the eight more that gained `Sync` with #843d1 (its fold), seven since
+    // the 0.9.0 cut removed `SimpleUtxo` with `script::transaction`
     assert::<bsv_rs::script::Spend>();
     assert::<bsv_rs::script::SpendParams>();
     assert::<bsv_rs::script::TxSpendParams>();
     assert::<bsv_rs::script::SigningContext<'static>>();
-    assert::<bsv_rs::script::SimpleUtxo>();
     assert::<bsv_rs::transaction::TransactionParts>();
     assert::<bsv_rs::transaction::TransactionPartsMut<'static>>();
     assert::<bsv_rs::transaction::Utxo>();

@@ -95,7 +95,6 @@ pub mod spend;
 pub mod template;
 mod template_push;
 pub mod templates;
-pub mod transaction;
 pub mod unlocking_script;
 
 // Re-exports for convenience
@@ -118,10 +117,6 @@ pub use template::{
     chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs,
     SigningContext,
 };
-pub use transaction::{
-    SimpleUtxo, SpendValidation, TransactionContext, TransactionInputContext,
-    TransactionOutputContext, UtxoProvider,
-};
 pub use unlocking_script::UnlockingScript;
 
 /// The interpreter's and the signer's types gained `Sync` with #843d1 (their
@@ -133,5 +128,4 @@ const _: () = {
     shareable::<SpendParams>();
     shareable::<TxSpendParams>();
     shareable::<SigningContext<'static>>();
-    shareable::<SimpleUtxo>();
 };
