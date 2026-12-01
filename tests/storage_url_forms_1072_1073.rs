@@ -171,10 +171,9 @@ async fn resolve_sends_the_normalized_url_1072() {
             )
             .expect("a resolver"),
         );
-        let downloader = StorageDownloader::new(StorageDownloaderConfig {
-            resolver: Some(resolver),
-            ..Default::default()
-        });
+        let downloader = StorageDownloader::new(
+            StorageDownloaderConfig::default().with_resolver(Some(resolver)),
+        );
         assert_eq!(
             downloader.resolve(&url).await.unwrap(),
             Vec::<String>::new()
@@ -215,10 +214,9 @@ async fn resolve_refuses_an_over_long_url_before_any_lookup_1073() {
             )
             .expect("a resolver"),
         );
-        let downloader = StorageDownloader::new(StorageDownloaderConfig {
-            resolver: Some(resolver),
-            ..Default::default()
-        });
+        let downloader = StorageDownloader::new(
+            StorageDownloaderConfig::default().with_resolver(Some(resolver)),
+        );
         assert_eq!(
             downloader.resolve(&url).await,
             Err(Error::InvalidBase58("Invalid UHRP URL".to_string())),

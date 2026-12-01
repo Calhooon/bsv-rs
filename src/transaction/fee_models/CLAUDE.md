@@ -158,6 +158,7 @@ The endpoint is the caller's since 0.9.0 (#350: ARC is deprecated, ARCade is the
 ### LivePolicyConfig
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct LivePolicyConfig {
     pub policy_url: String,        // Default: "" (refused by refresh, #350)
     pub api_key: Option<String>,   // Optional Bearer token

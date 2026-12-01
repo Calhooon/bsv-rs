@@ -192,6 +192,7 @@ Downloads files from UHRP URLs via overlay network lookup. Uses the `ls_uhrp` lo
 ### Configuration
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct StorageDownloaderConfig {
     pub network_preset: NetworkPreset,         // Mainnet/Testnet/Local
     pub resolver: Option<Arc<LookupResolver>>, // Custom resolver (optional)
@@ -208,6 +209,7 @@ impl Default for StorageDownloaderConfig {
     }
 }
 ```
+`#[non_exhaustive]` since #843d8c: `StorageDownloaderConfig::default().with_network_preset(p).with_resolver(r).with_timeout_ms(t)`; `StorageUploaderConfig` the same attribute, built by `new(url).with_retention_minutes(m)` as before.
 
 ### Methods
 
@@ -264,6 +266,7 @@ Uploads files to storage services with retention period management.
 ### Configuration
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct StorageUploaderConfig {
     pub storage_url: String,             // Base URL of storage service
     pub default_retention_minutes: u32,  // Default retention (7 days = 10080 minutes)

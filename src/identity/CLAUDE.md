@@ -410,6 +410,7 @@ Contacts are stored as encrypted PushDrop tokens in the wallet's basket system (
 ### IdentityClientConfig
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct IdentityClientConfig {
     pub network_preset: NetworkPreset,  // Mainnet or Testnet
     pub protocol_id: (u8, String),      // Default: (1, "identity")
@@ -420,6 +421,7 @@ pub struct IdentityClientConfig {
 }
 
 // Builder methods
+// #[non_exhaustive] since #843d8c: no struct literal outside the crate; with_protocol_id, with_key_id, with_output_index beside these (ContactsManagerConfig: with_protocol_id, with_basket)
 let config = IdentityClientConfig::with_originator("myapp.com")
     .with_network(NetworkPreset::Testnet)
     .with_token_amount(100);
@@ -428,6 +430,7 @@ let config = IdentityClientConfig::with_originator("myapp.com")
 ### ContactsManagerConfig
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct ContactsManagerConfig {
     pub protocol_id: (u8, String),  // Default: (2, "contact"), the reference's; every contact key derives under it (#542)
     pub basket: String,             // Default: "contacts"

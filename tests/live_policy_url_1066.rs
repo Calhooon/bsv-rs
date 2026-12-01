@@ -51,10 +51,7 @@ const HTTP_URLS: &[&str] = &[
 ];
 
 fn by_config(text: &str) -> bsv_rs::Result<LivePolicy> {
-    LivePolicy::with_config(LivePolicyConfig {
-        policy_url: text.to_string(),
-        ..Default::default()
-    })
+    LivePolicy::with_config(LivePolicyConfig::default().with_policy_url(text.to_string()))
 }
 
 #[test]

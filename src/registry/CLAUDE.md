@@ -321,6 +321,7 @@ impl<W: WalletInterface> RegistryClient<W> {
 ### RegistryClientConfig
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct RegistryClientConfig {
     pub network_preset: NetworkPreset,    // Mainnet, Testnet, Local
     pub resolver: Option<Arc<LookupResolver>>,
