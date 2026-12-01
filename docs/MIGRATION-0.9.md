@@ -128,6 +128,7 @@ New in 0.9.0, a warning each: `ArcConfig`, `ArcBroadcaster`, `ArcBroadcaster::ne
 | A record that names a transaction by a `Txid` holds no text that is not 64 hex digits: `AbortAcceptance::txid` (text on a 0.9.0 prerelease) built from such a text is `None` | a fixture's short id (`"aa"`) | name a real transaction's id | #843 (`9399c64c`) |
 | `auth::validate_certificate` and `validate_certificates` run the reference's per-certificate check and refuse a batch of more than 100 certificates | a certificate whose certifier or type a requested set does not name, a certificate that discloses no requested field, or a batch over 100 | none | #1244 |
 | `AuthFetch` authorizes one payment for a request and reuses it while the answer's amount, paying-server identity and derivation prefix hold, and stops a request whose answer carries a changed requirement | a paid request whose answer changes its payment requirement | none | #1244 |
+| `verify_nonce` and `validate_nonce_format` read the canonical 48-byte nonce alone, and `verify_nonce` compares the tag in constant time | a nonce of the 32-byte form (issued before 0.3.6) | issue the nonce in the 48-byte form | #1244 |
 
 ## How this page was made
 

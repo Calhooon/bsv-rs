@@ -53,19 +53,20 @@ pub use validation::{
 ### Nonce Format
 
 Session nonces are 48 bytes encoded as base64: 16 random bytes and the full
-32-byte HMAC. Since #445, Peer intake requires this exact length, deliberately
-closing the legacy 32-byte acceptance window introduced in 0.3.6. The public
-`verify_nonce` and `validate_nonce_format` helpers still accept the legacy
-16-random/16-HMAC form for direct callers. Later message nonces contain 32
-random bytes. `received_message.rs` checks all required nonce fields, their
-canonical text and decoded lengths in `AuthMessageValidation.ts:355-389` order.
+32-byte HMAC. The public `verify_nonce` and `validate_nonce_format` helpers,
+and Peer intake, read this 48-byte form alone, as the reference's `verifyNonce`
+reads it (`verifyNonce.ts:58` at `ts-stack@57c5f13`, `buffer.length !== 48`);
+Peer intake has read it alone since #445, the standalone helpers since #1244.
+Later message nonces contain 32 random bytes. `received_message.rs` checks all
+required nonce fields, their canonical text and decoded lengths in
+`AuthMessageValidation.ts:355-389` order.
 
 The HMAC is computed using BRC-42 key derivation with:
 - **Protocol**: `"server hmac"` (exported as `NONCE_PROTOCOL`)
 - **Security Level**: 2 (Counterparty), the TypeScript reference's (`createNonce.ts:29-37` at `ts-stack@57c5f13`), since #1098
 - **Key ID**: the random portion read as text by `TextDecoder` (a leading byte-order mark dropped, an ill-formed sequence one U+FFFD), the reference's `toUTF8`, since #1098
 
-`verify_nonce` accepts that form and, failing it, the older one this crate issued before #1098 (security level 1, the key id the random portion's base64), through the whole 0.9 line (its removal a later minor's); a miss under the reference's inputs asks the wallet a second HMAC, and a wallet error under them is returned as it came, the older inputs not then asked. Pinned by `tests/auth_nonce_hmac_inputs_1098.rs` against `tests/vectors/nonce_hmac_inputs_1098.json`.
+`verify_nonce` accepts that form and, failing it, the older one this crate issued before #1098 (security level 1, the key id the random portion's base64), through the whole 0.9 line (its removal a later minor's); a miss under the reference's inputs asks the wallet a second HMAC, and a wallet error under them is returned as it came, the older inputs not then asked. The recomputed tag is compared with `subtle::ConstantTimeEq` (#1244). Pinned by `tests/auth_nonce_hmac_inputs_1098.rs` against `tests/vectors/nonce_hmac_inputs_1098.json`, and `tests/auth_nonce_legacy_window_1244.rs`.
 
 ### create_nonce
 
@@ -115,7 +116,7 @@ Verifies that a nonce was created by the expected party.
 
 **Returns:** `true` if valid, `false` if HMAC doesn't match
 
-**Errors:** Returns `Error::InvalidNonce` if nonce is too short (< 32 bytes)
+**Errors:** Returns `Error::InvalidNonce` if the nonce is not 48 bytes (#1244)
 
 **Example:**
 ```rust
@@ -135,7 +136,7 @@ pub fn validate_nonce_format(nonce: &str) -> Result<()>
 
 Quick format check without cryptographic verification. Validates:
 - Valid base64 encoding
-- At least 32 bytes when decoded
+- At least 48 bytes when decoded (#1244)
 
 **Example:**
 ```rust

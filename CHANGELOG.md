@@ -52,6 +52,21 @@ Migration: `req.is_certifier_trusted(hex)` becomes `req.certifiers.contains(&hex
 
 `AuthFetch` authorizes one payment for a request and reuses it while the answer's requirements hold, as `ts-stack@57c5f130` `AuthFetch.ts:874-894` does. The reference head also prepares a payment without broadcasting it and submits it in a second wallet call, and reads a payment-transport header on the answer (`AuthFetch.ts:1075-1236,1247-1275,1640-1645`, `paymentTransport.ts`); those are not ported here.
 
+### Changed (breaking): the standalone nonce helpers read the canonical 48-byte form alone, and the tag compare is constant time (#1244) (GHSA-wmx5-jcw4-g2m3)
+
+BREAKING: `verify_nonce` and `validate_nonce_format` no longer read the 32-byte form; a nonce of that length is the door's existing `InvalidNonce` verdict.
+
+Migration: a peer on 0.3.6 or later issues the canonical 48-byte form and needs no edit; a stored nonce of the 32-byte form is issued again.
+
+- **What a caller does.** A caller handing a standalone helper (`verify_nonce`, `validate_nonce_format`) a nonce issues and checks the canonical 48-byte form, as the reference's head reads it (`ts-stack@57c5f13` `packages/sdk/src/auth/utils/verifyNonce.ts:58`, `buffer.length !== 48`); a peer on 0.3.6 or later issues it, and Peer intake has read it alone since #445. `verify_nonce` compares the recomputed 32-byte tag with `subtle::ConstantTimeEq`, as the crate's other secret-value compares do (`src/wallet/hmac_tag.rs`, `src/compat/ecies.rs`, `src/totp/core.rs`, `src/primitives/`).
+- **What changed.** `src/auth/utils/nonce.rs`: `verify_nonce` reads the 48-byte form alone, returns the existing `InvalidNonce` verdict for any other length (no new error class), and compares the full 32-byte tag with `subtle::ConstantTimeEq`; `validate_nonce_format` raises its floor to 48 bytes (a larger value is still allowed). The two HMAC-input forms `verify_nonce` accepts at 48 bytes stay unchanged (the reference's level-2 form and the older level-1 form, #1098). Peer intake already read the 48-byte form alone (#445), and no internal caller read the 32-byte form.
+- **Pinned by.** `tests/auth_nonce_legacy_window_1244.rs` (6 tests: the canonical form verifies; the two HMAC-input forms still verify at 48 bytes; a 32-byte nonce is the `InvalidNonce` verdict; a value one byte over the canonical length is that verdict too; `validate_nonce_format` reads the canonical length alone, and reads a value larger than it where `verify_nonce` reads the canonical length alone) and the unit tests of `src/auth/utils/nonce.rs` (`verify_nonce_refuses_a_legacy_32_byte_nonce_1244`, `test_validate_nonce_format_legacy_32_byte_refused_1244`). `fuzz_auth_messages` drives `verify_nonce` on a 48-byte nonce as a verdict and a 32-byte one for a return without a panic.
+- **RED before it.** The two refusal tests of `tests/auth_nonce_legacy_window_1244.rs` and the two renamed unit tests fail on a copy of `nonce.rs` with the 32-byte branch kept (the 32-byte nonce verifies there); the two agreement pins (the canonical form, the two HMAC-input forms) pass on both.
+
+### Notes: cross-SDK parity (#1244)
+
+Conformed to `ts-stack@57c5f13055b555b83c1ef368fff3650abd21b6ef` (`packages/sdk/src/auth/utils/verifyNonce.ts:58`), read at the head: `verifyNonce` reads the 48-byte form alone and leaves the HMAC compare to `wallet.verifyHmac`. go-sdk at `2ca481c` reads the 48-byte form alone too (`auth/utils/verify_nonce.go:48`, `len(nonceBytes) != 48`). This crate's `verify_nonce` recomputes the tag and compares it with `subtle::ConstantTimeEq`, as its other secret-value compares do. A non-48-byte nonce is `Err(Error::InvalidNonce)` here, where the reference returns `false`, as it already was for every length but 48 and 32 (older than this change). The two HMAC-input forms `verify_nonce` accepts at 48 bytes are #1098's and unchanged (the older level-1 form a stated divergence there; go-sdk's level-1 raw-text inputs another). This change is on the `beta` line.
+
 ### Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
 
 - **What was wrong.** `RELEASING.md` step 16 still stated the gate of 2026-10-27 (every scoreboard row at target, every phase exited, every divergence row filed on the other SDK's repository), which the comment of 2026-11-15 on issue #101 replaced with five conditions; step 25 still said the node oracle's judge waited for a change of `beta`'s protection, where the comment of 2026-12-01 on issue #97 makes it a required check on `main` from the minor's merge and not on `beta`, and still said its two stages run for a pull request into `beta` with `beta`'s files, where the tree's judge follows the line since the three changes that made it so. Neither step said in what order the day of the minor's merge runs, so a protection requiring `sibling-judge` could be set before any check of that name exists for the merge. `tests/sibling/CLAUDE.md` still named a soak before the context is required. And the divergence row on the ASM text (`Script.fromASM`) named no filing, though `bsv-blockchain/ts-stack#1479` (open, read on 2026-12-02) is about that row's empty-text reading.
@@ -170,7 +185,7 @@ Migration: none.
 - On `beta` alone: the stable line takes emergency fixes only.
 <!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
 
-### Summary: the 0.9.0 line's 85 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
+### Summary: the 0.9.0 line's 86 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
 
 ### Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)
 
@@ -511,6 +526,10 @@ Migration: the answer changes with no compile error; to keep the old answer: non
 ### Changed (breaking): `AuthFetch` authorizes one payment for a request and reuses it while the answer's amount, paying-server identity and derivation prefix hold, and stops a request whose answer carries a changed requirement (#1244)
 
 Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 36.)
+
+### Changed (breaking): `verify_nonce` and `validate_nonce_format` read the canonical 48-byte nonce alone, and `verify_nonce` compares the tag in constant time (#1244)
+
+Migration: the answer changes with no compile error; to keep the old answer: issue the nonce in the 48-byte form. (From docs/MIGRATION-0.9.md: table 4, row 37.)
 
 ### Security: the line carries the fix for GHSA-3h6g-mj4h-rw57 (`[0.9.0-beta.13]`, its entry: Fixed: the BEEF writers and the transaction's own writers keep a carrying 64-byte entry's source by the rule, not by the as-written claim (GHSA-3h6g-mj4h-rw57 follow-up))
 
