@@ -177,7 +177,7 @@ fn of_several_refused_services_the_earliest_in_byte_order_is_named_1066() {
 /// A facilitator that records the hosts it is asked and answers nothing.
 struct Recording(Arc<Mutex<Vec<String>>>);
 
-#[async_trait(?Send)]
+#[async_trait]
 impl OverlayLookupFacilitator for Recording {
     async fn lookup(
         &self,

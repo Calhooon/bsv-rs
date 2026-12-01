@@ -43,7 +43,7 @@ struct CannedHost {
     outputs: Vec<OutputListItem>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for CannedHost {
     async fn lookup(
         &self,
