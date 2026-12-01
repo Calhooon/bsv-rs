@@ -68,7 +68,7 @@ fn a_wallet_answer_is_parsed_843() {
             json!({ "email": "alice@example.com" }),
         ),
     ]);
-    let x = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[0]);
+    let x = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[0]).unwrap();
     assert_eq!(x.name, "alice");
     assert_eq!(x.avatar_url, "https://example.com/alice.png");
     assert_eq!(x.badge_label, "X account certified by SocialCert");
@@ -77,7 +77,7 @@ fn a_wallet_answer_is_parsed_843() {
     assert_eq!(x.identity_key, SUBJECT);
     assert_eq!(x.abbreviated_key, "0279be667e...");
 
-    let email = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[1]);
+    let email = IdentityClient::<ProtoWallet>::parse_identity(&result.certificates[1]).unwrap();
     assert_eq!(email.name, "alice@example.com");
     assert_eq!(
         email.avatar_url,
@@ -119,11 +119,11 @@ fn a_subject_that_is_no_key_is_abbreviated_by_character_843() {
     )]);
     let cert = &mut result.certificates[0];
     cert.certificate.subject = "\u{e9}".repeat(12);
-    let shown = IdentityClient::<ProtoWallet>::parse_identity(cert);
+    let shown = IdentityClient::<ProtoWallet>::parse_identity(cert).unwrap();
     assert_eq!(shown.identity_key, "\u{e9}".repeat(12));
     assert_eq!(shown.abbreviated_key, format!("{}...", "\u{e9}".repeat(10)));
     cert.certificate.subject = "02ab".to_string();
-    let shown = IdentityClient::<ProtoWallet>::parse_identity(cert);
+    let shown = IdentityClient::<ProtoWallet>::parse_identity(cert).unwrap();
     assert_eq!(shown.abbreviated_key, "02ab");
 }
 
@@ -157,7 +157,11 @@ fn a_cool_field_and_a_lone_first_name_display_as_the_reference_reads_them_705() 
     let names: Vec<String> = result
         .certificates
         .iter()
-        .map(|c| IdentityClient::<ProtoWallet>::parse_identity(c).name)
+        .map(|c| {
+            IdentityClient::<ProtoWallet>::parse_identity(c)
+                .unwrap()
+                .name
+        })
         .collect();
     assert_eq!(names, ["Cool Person!", "Not cool!", "Ada", "Lovelace"]);
 }

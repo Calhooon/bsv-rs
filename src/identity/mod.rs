@@ -81,6 +81,7 @@ mod badge;
 pub mod client;
 mod client_attributes;
 pub mod contacts;
+mod display_validation;
 mod evidence;
 mod query_bounds;
 mod reveal;

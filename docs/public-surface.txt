@@ -828,7 +828,7 @@ identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn new(wallet: W, config: IdentityClientConfig) -> Self
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn with_broadcast_facilitator(mut self, facilitator: Arc<dyn OverlayBroadcastFacilitator>) -> Self
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn with_resolver(wallet: W, config: IdentityClientConfig, resolver: Arc<LookupResolver>) -> Self
-identity/client.rs	impl<W: WalletInterface> IdentityClient<W>		pub fn parse_identity(cert: &IdentityCertificate) -> DisplayableIdentity
+identity/client.rs	impl<W: WalletInterface> IdentityClient<W>		pub fn parse_identity(cert: &IdentityCertificate) -> Result<DisplayableIdentity>
 identity/client_record_lenient.rs			impl<'de> Deserialize<'de> for Wtf8
 identity/contacts.rs			pub struct ContactsManager<W: WalletInterface>
 identity/contacts.rs	impl<W: WalletInterface> ContactsManager<W>		pub async fn add_contact(&self, contact: Contact) -> Result<()>

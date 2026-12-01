@@ -25,29 +25,10 @@ const MAX_FIELDS_TO_REVEAL: usize = 100;
 /// `identityString` at `:89-102`).
 const MAX_FIELD_NAME_BYTES: usize = 50;
 
+use super::display_validation::{has_unsafe_display_control, is_unsafe_record_key};
+
 fn refused(words: impl Into<String>) -> Error {
     Error::IdentityError(words.into())
-}
-
-/// The reference's `isUnsafeRecordKey` (`primitives/SafeRecord.ts`).
-fn is_unsafe_record_key(key: &str) -> bool {
-    matches!(key, "__proto__" | "constructor" | "prototype")
-}
-
-/// The reference's `hasUnsafeDisplayControl` (`IdentityClient.ts:70-87`);
-/// every range is in the BMP, so a `char` reads as its UTF-16 unit does.
-fn has_unsafe_display_control(value: &str) -> bool {
-    value.chars().any(|c| {
-        let code = c as u32;
-        code < 9
-            || (code > 10 && code < 13)
-            || (code > 13 && code < 32)
-            || code == 127
-            || (0x200b..=0x200f).contains(&code)
-            || (0x202a..=0x202e).contains(&code)
-            || (0x2066..=0x2069).contains(&code)
-            || code == 0xfeff
-    })
 }
 
 /// Everything the reference refuses before `proveCertificate`

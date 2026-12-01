@@ -339,7 +339,7 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
         publicly_revealed_keyring: bsv_rs::SeededIndexMap::default(),
         decrypted_fields: decrypted,
     };
-    let shown = IdentityClient::<ProtoWallet>::parse_identity(&anchored);
+    let shown = IdentityClient::<ProtoWallet>::parse_identity(&anchored).unwrap();
     assert_eq!(shown.badge_label, "X account certified by SocialCert");
     assert_eq!(shown.badge_icon_url, "https://socialcert.net/favicon.ico");
     assert_eq!(shown.badge_click_url, "https://socialcert.net");

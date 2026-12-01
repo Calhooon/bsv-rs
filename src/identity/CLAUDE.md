@@ -350,8 +350,11 @@ client.remove_contact("02abc123...").await?;
 let my_key = client.get_identity_key().await?;
 
 // Parse a wallet's discovery entry into displayable format (static method;
-// takes `wallet::IdentityCertificate` since #843, as the reference's `parseIdentity`)
-let displayable = IdentityClient::<ProtoWallet>::parse_identity(&cert);
+// takes `wallet::IdentityCertificate` since #843, as the reference's `parseIdentity`).
+// Answers `Result`: a record the reference's `parseIdentity` refuses (an unsafe
+// URL scheme, credentials, a control character, an oversized member, more than
+// 100 decrypted fields) is refused here in its words.
+let displayable = IdentityClient::<ProtoWallet>::parse_identity(&cert)?;
 ```
 
 ## ContactsManager
