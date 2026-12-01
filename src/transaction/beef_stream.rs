@@ -2100,8 +2100,10 @@ impl BeefIndex {
                 // The verify folds the as-written index (`BeefDecoder::next_raw`);
                 // external element readers see the index answer through the rule.
                 let as_written = *bump_index;
+                // An index past `usize` names no BUMP, saturated so the range
+                // check refuses it, as the in-memory reader reads it.
                 let bump_index: Option<u64> = match classify_proof_claim(
-                    as_written.map(|i| i as usize),
+                    as_written.map(|i| usize::try_from(i).unwrap_or(usize::MAX)),
                     self.bumps.len(),
                     body.raw.len(),
                     |index| self.bump_carries(index as u64, txid),

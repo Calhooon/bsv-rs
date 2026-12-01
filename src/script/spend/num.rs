@@ -15,7 +15,7 @@ impl Spend {
     ) -> Result<BigNumber, ScriptEvaluationError> {
         if let Some(max) = limit {
             if bytes.len() > max {
-                return Err(self.overflow_error(bytes.len(), max));
+                return Err(self.overflow_error(bytes.len() as u64, max));
             }
         }
         ScriptNum::from_bytes(bytes, self.require_minimal)
@@ -47,13 +47,13 @@ impl Spend {
         let bytes = ScriptNum::to_bytes(value);
         if let Some(max) = self.max_script_num_length().filter(|_| !self.pre_genesis()) {
             if bytes.len() > max {
-                return Err(self.overflow_error(bytes.len(), max));
+                return Err(self.overflow_error(bytes.len() as u64, max));
             }
         }
         self.push_stack(bytes)
     }
 
-    pub(super) fn overflow_error(&self, len: usize, max: usize) -> ScriptEvaluationError {
+    pub(super) fn overflow_error(&self, len: u64, max: usize) -> ScriptEvaluationError {
         self.error(&format!(
             "Script number overflow: {len} bytes, the limit is {max} bytes."
         ))
