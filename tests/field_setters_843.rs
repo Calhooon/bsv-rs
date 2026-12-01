@@ -216,7 +216,7 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
     assert!(with.with_budget(None).budget.is_none());
 
     // HostResponse: four.
-    let mut steak = Steak::new();
+    let mut steak = Steak::default();
     steak.insert("tm_a".into(), AdmittanceInstructions::default());
     let base = HostResponse::failure("https://a.invalid".into(), "refused".into());
     let before = host(&base);

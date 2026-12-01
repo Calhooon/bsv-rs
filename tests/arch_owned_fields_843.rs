@@ -253,10 +253,21 @@ fn structs() -> Vec<(String, usize, String, Vec<Field>)> {
 
 /// The collections a field named for a cache or an index holds it in: a
 /// name alone (`output_index: u32`, a position; `hosts_cache_ttl_ms: u64`, a
-/// figure) is data, not a derived store.
+/// figure) is data, not a derived store. The crate's own aliases over the
+/// per-process hasher (#1166) name the same stores.
 const STORES: &[&str] = &[
-    "HashMap", "BTreeMap", "HashSet", "BTreeSet", "IndexMap", "IndexSet", "Vec", "VecDeque",
+    "HashMap",
+    "BTreeMap",
+    "HashSet",
+    "BTreeSet",
+    "IndexMap",
+    "IndexSet",
+    "Vec",
+    "VecDeque",
     "LruCache",
+    "SeededHashMap",
+    "SeededHashSet",
+    "SeededIndexMap",
 ];
 
 fn holds_derived(fields: &[Field]) -> bool {

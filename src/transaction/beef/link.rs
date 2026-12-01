@@ -9,7 +9,6 @@
 //! copies of that O(K) path, uncounted — the DoS sibling of the shared-parent
 //! output amplification. See [`bump_bytes`].
 
-use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -23,6 +22,7 @@ use super::link_budget::{LinkMeter, SharedReservation};
 use super::link_limits::BeefLinkLimits;
 use super::link_weight::{bump_heap, node_form_heap, stub_struct_heap};
 use super::Beef;
+use crate::primitives::SeededHashMap;
 
 /// A link budget in one of three forms, for a caller that links a BEEF through
 /// [`Transaction::from_beef_with_budget`](crate::transaction::Transaction::from_beef_with_budget)
@@ -411,7 +411,7 @@ impl Beef {
         // leaf level carries it, as the reference's index keeps it
         // (`Beef.ts:576-585` at `ts-stack@edf6e03`, `Map.set` over the bumps
         // in order; the earliest until #732).
-        let mut bump_by_txid: HashMap<&str, &MerklePath> = HashMap::new();
+        let mut bump_by_txid: SeededHashMap<&str, &MerklePath> = SeededHashMap::default();
         for bump in self.bumps() {
             for leaf in bump.path.first().into_iter().flatten() {
                 if let Some(hash) = leaf.hash.as_deref() {
@@ -477,7 +477,7 @@ impl Beef {
         // heap the opt-in `max_linked_form_heap_bytes` meters (zero when that
         // bound is unset). Presence also means "this txid has been linked in full
         // once".
-        let mut stubs: HashMap<Txid, (Transaction, u64, u64, u64)> = HashMap::new();
+        let mut stubs: SeededHashMap<Txid, (Transaction, u64, u64, u64)> = SeededHashMap::default();
         let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
 
         while let Some(top) = stack.last_mut() {

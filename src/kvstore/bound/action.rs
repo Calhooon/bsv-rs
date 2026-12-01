@@ -4,13 +4,14 @@ use super::bound_sign_options;
 use super::checks::{bind_requested, refusal, same_template};
 use crate::kvstore::token_spends::{sign_bound_inputs, InputSigner};
 use crate::primitives::to_base64;
+use crate::primitives::SeededHashMap;
 use crate::transaction::Transaction;
+use crate::wallet::types::SpendsByInput;
 use crate::wallet::{
     AbortActionArgs, CreateActionArgs, CreateActionResult, Outpoint, SignActionArgs,
-    SignActionResult, SignActionSpend, WalletInterface,
+    SignActionResult, WalletInterface,
 };
 use crate::Result;
-use std::collections::HashMap;
 
 pub(crate) async fn complete_action<W: WalletInterface>(
     wallet: &W,
@@ -30,7 +31,7 @@ pub(crate) async fn complete_action<W: WalletInterface>(
 pub(in crate::kvstore) async fn complete_with_signers<W: WalletInterface>(
     wallet: &W,
     mut args: CreateActionArgs,
-    signers: HashMap<Outpoint, InputSigner>,
+    signers: SeededHashMap<Outpoint, InputSigner>,
     originator: Option<&str>,
 ) -> Result<(CreateActionResult, Transaction)> {
     let options = args.options.get_or_insert_with(Default::default);
@@ -65,7 +66,7 @@ pub(in crate::kvstore) async fn complete_with_signers<W: WalletInterface>(
 async fn sign_and_check<W: WalletInterface>(
     wallet: &W,
     args: &CreateActionArgs,
-    signers: &HashMap<Outpoint, InputSigner>,
+    signers: &SeededHashMap<Outpoint, InputSigner>,
     bytes: &[u8],
     reference: &str,
     originator: Option<&str>,
@@ -111,9 +112,9 @@ fn parse(bytes: &[u8], label: &str) -> Result<Transaction> {
 fn bind_signers<'a>(
     args: &CreateActionArgs,
     indexes: &[usize],
-    signers: &'a HashMap<Outpoint, InputSigner>,
-) -> Result<HashMap<u32, &'a InputSigner>> {
-    let mut spends = HashMap::new();
+    signers: &'a SeededHashMap<Outpoint, InputSigner>,
+) -> Result<SeededHashMap<u32, &'a InputSigner>> {
+    let mut spends = SeededHashMap::default();
     for (index, requested) in args.inputs.iter().flatten().enumerate() {
         if requested.unlocking_script.is_some() {
             continue;
@@ -140,7 +141,7 @@ fn validate_signed(
     partial: &Transaction,
     args: &CreateActionArgs,
     indexes: &[usize],
-    spends: &HashMap<u32, SignActionSpend>,
+    spends: &SpendsByInput,
     result: &SignActionResult,
 ) -> Result<Transaction> {
     let signed = parse(

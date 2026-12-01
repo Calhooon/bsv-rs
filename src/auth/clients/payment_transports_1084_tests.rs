@@ -9,14 +9,14 @@
 use super::*;
 use crate::auth::transports::MockTransport;
 use crate::primitives::PrivateKey;
+use crate::primitives::SeededIndexMap;
 use crate::wallet::ProtoWallet;
-use indexmap::IndexMap;
 
 const SERVER: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 
 /// A complete 402, with the transport header when one is given.
 fn payment_required(transports: Option<&str>) -> Response {
-    let mut headers = IndexMap::new();
+    let mut headers = SeededIndexMap::<String, String>::default();
     for (name, value) in [
         ("x-bsv-auth-identity-key", SERVER),
         ("x-bsv-payment-derivation-prefix", "cHJlZml4"),

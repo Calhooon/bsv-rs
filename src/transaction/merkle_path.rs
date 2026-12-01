@@ -35,10 +35,9 @@
 //! let is_valid = merkle_path.verify("txid...", &chain_tracker).await?;
 //! ```
 
-use std::collections::{HashMap, HashSet};
-
 use super::merkle_path_walk::RootWalker;
 use crate::primitives::{from_hex, to_hex, Reader, Writer};
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::Result;
 
 /// The most levels a path may have. Offsets are `u64`, so a path of 64 levels
@@ -171,7 +170,7 @@ impl MerklePath {
         let mut legal_offsets = super::merkle_path_legal::LegalOffsets::new(path.len());
 
         for (height, leaves) in path.iter().enumerate() {
-            let mut offsets_at_height = HashSet::new();
+            let mut offsets_at_height = SeededHashSet::default();
 
             for leaf in leaves {
                 // Check for duplicate offsets
@@ -198,7 +197,7 @@ impl MerklePath {
         // node found or computed, as the reference's `computeRootCached` does
         // (`@bsv/sdk` `MerklePath` constructor), so the check is linear in the
         // leaves: at 0.3.34 each walk recomputed the tree (P0-5c).
-        let mut first_offset: HashMap<&str, u64> = HashMap::new();
+        let mut first_offset: SeededHashMap<&str, u64> = SeededHashMap::default();
         for leaf in &merkle_path.path[0] {
             if let Some(ref hash) = leaf.hash {
                 first_offset.entry(hash.as_str()).or_insert(leaf.offset);
@@ -834,10 +833,10 @@ mod linear_root_equivalence_tests {
         }
 
         // Compute legal offsets based on level 0 txid positions
-        let mut legal_offsets: Vec<HashSet<u64>> = vec![HashSet::new(); path.len()];
+        let mut legal_offsets: Vec<SeededHashSet<u64>> = vec![SeededHashSet::default(); path.len()];
 
         for (height, leaves) in path.iter().enumerate() {
-            let mut offsets_at_height = HashSet::new();
+            let mut offsets_at_height = SeededHashSet::default();
 
             for leaf in leaves {
                 // Check for duplicate offsets
@@ -1050,7 +1049,7 @@ mod linear_root_equivalence_tests {
             }
             return path;
         }
-        let mut nodes: HashSet<u64> = chosen.iter().copied().collect();
+        let mut nodes: SeededHashSet<u64> = chosen.iter().copied().collect();
         for (h, level) in path.iter_mut().enumerate() {
             let at = |o: u64| base.checked_shr(h as u32).unwrap_or(0) + o;
             if h < block_height {

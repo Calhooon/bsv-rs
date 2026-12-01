@@ -111,7 +111,7 @@ async fn the_global_store_pushes_the_wallet_key_as_returned_545() {
     for form in [sites::uncompressed as fn(&str) -> String, sites::hybrid] {
         let wallet = sites::wallet(form);
         let config = KVStoreConfig::default();
-        let mut host_overrides = std::collections::HashMap::new();
+        let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
         host_overrides.insert(
             config.service_name.clone(),
             vec!["https://kvstore-545.invalid".to_string()],

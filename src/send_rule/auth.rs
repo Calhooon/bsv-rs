@@ -10,12 +10,11 @@ use crate::auth::utils::{
     verify_nonce,
 };
 use crate::auth::Peer;
-use crate::primitives::{PrivateKey, PublicKey};
+use crate::primitives::{PrivateKey, PublicKey, SeededIndexMap};
 use crate::wallet::WalletInterface;
 use crate::Result;
 use core::future::Future;
 use core::pin::Pin;
-use indexmap::IndexMap;
 
 /// The future a `Peer` listener returns, as the three `listen_for_*` doors
 /// spell it.
@@ -86,7 +85,7 @@ fn master_certificate<V: Values, W: WalletInterface>(v: &V) {
     send(MasterCertificate::create_certificate_fields(
         wallet,
         v.any::<&PublicKey>(),
-        v.any::<IndexMap<String, String>>(),
+        v.any::<SeededIndexMap<String, String>>(),
         v.any::<Option<bool>>(),
         v.any(),
         v.any(),
@@ -95,9 +94,9 @@ fn master_certificate<V: Values, W: WalletInterface>(v: &V) {
         wallet,
         v.any::<&PublicKey>(),
         v.any::<&PublicKey>(),
-        v.any::<&IndexMap<String, String>>(),
+        v.any::<&SeededIndexMap<String, String>>(),
         v.any::<&[String]>(),
-        v.any::<&IndexMap<String, String>>(),
+        v.any::<&SeededIndexMap<String, String>>(),
         v.any::<&[u8; 32]>(),
         v.any::<Option<bool>>(),
         v.any(),
@@ -107,7 +106,7 @@ fn master_certificate<V: Values, W: WalletInterface>(v: &V) {
         wallet,
         v.any::<&PrivateKey>(),
         v.any::<PublicKey>(),
-        v.any::<IndexMap<String, String>>(),
+        v.any::<SeededIndexMap<String, String>>(),
         v.any::<[u8; 32]>(),
         v.any(),
         v.any(),

@@ -169,7 +169,7 @@ async fn request_payloads_are_bounded_before_the_peer_copies_them_423() {
         .unwrap();
         let options = AuthFetchOptions::default()
             .with_method(Some("POST".into()))
-            .with_headers(headers.clone().into_iter().collect())
+            .with_headers(headers.clone())
             .with_body(Some(vec![0; size - overhead]));
         let error = support::words(
             client

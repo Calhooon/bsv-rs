@@ -12,9 +12,9 @@
 //! - `documentationURL` (not `documentationUrl`)
 //! - `protocolID` (not `protocolId`)
 
+use crate::primitives::SeededHashMap;
 use crate::wallet::{Protocol as WalletProtocol, SecurityLevel};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // =============================================================================
 // Definition Type
@@ -622,7 +622,7 @@ pub struct CertificateDefinitionData {
     #[serde(rename = "documentationURL")]
     pub documentation_url: String,
     /// Certificate field definitions.
-    pub fields: HashMap<String, CertificateFieldDescriptor>,
+    pub fields: SeededHashMap<String, CertificateFieldDescriptor>,
     /// Registry operator public key (hex string).
     /// This is automatically set during registration.
     #[serde(
@@ -643,7 +643,7 @@ impl CertificateDefinitionData {
             icon_url: String::new(),
             description: String::new(),
             documentation_url: String::new(),
-            fields: HashMap::new(),
+            fields: SeededHashMap::default(),
             registry_operator: String::new(),
         }
     }
@@ -734,7 +734,7 @@ impl CertificateDefinitionData {
         let fields_json = String::from_utf8(fields[5].clone()).map_err(|e| {
             crate::Error::InvalidDefinitionData(format!("Invalid fields JSON: {}", e))
         })?;
-        let cert_fields: HashMap<String, CertificateFieldDescriptor> =
+        let cert_fields: SeededHashMap<String, CertificateFieldDescriptor> =
             serde_json::from_str(&fields_json).unwrap_or_default();
 
         let registry_operator = String::from_utf8(fields[6].clone()).map_err(|e| {

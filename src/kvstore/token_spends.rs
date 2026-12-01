@@ -3,13 +3,15 @@ use super::bound::{complete_action, complete_with_signers};
 use crate::primitives::bsv::sighash::{
     parse_transaction, SighashParams, SIGHASH_ALL, SIGHASH_FORKID,
 };
+use crate::primitives::SeededHashMap;
+use crate::primitives::SeededHashSet;
 use crate::transaction::{Beef, Transaction};
+use crate::wallet::types::SpendsByInput;
 use crate::wallet::{
     Counterparty, CreateActionArgs, CreateActionInput, CreateActionResult, Outpoint, Protocol,
     SignActionSpend, WalletInterface,
 };
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 pub(super) struct SigningProtocol {
@@ -56,7 +58,7 @@ pub(super) fn inputs(
     outpoints: impl IntoIterator<Item = String>,
     description: &str,
 ) -> Result<Vec<CreateActionInput>> {
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     let mut inputs = Vec::new();
     for outpoint in outpoints {
         let outpoint = Outpoint::from_string(&outpoint)?;
@@ -84,10 +86,10 @@ pub(super) fn merge_beef<'a>(beefs: impl IntoIterator<Item = &'a [u8]>) -> Resul
 pub(super) async fn sign_bound_inputs<W: WalletInterface>(
     wallet: &W,
     tx: &Transaction,
-    bound: HashMap<u32, &InputSigner>,
+    bound: SeededHashMap<u32, &InputSigner>,
     originator: Option<&str>,
-) -> Result<HashMap<u32, SignActionSpend>> {
-    let mut spends = HashMap::new();
+) -> Result<SpendsByInput> {
+    let mut spends = SpendsByInput::new();
     let mut bound: Vec<_> = bound.into_iter().collect();
     bound.sort_unstable_by_key(|(index, _)| *index);
     for (index, signer) in bound {

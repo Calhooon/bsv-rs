@@ -20,7 +20,6 @@
 //! every field its question carries, the attributes since #751.
 
 use crate::identity::types::{IdentityQuery, RevealedCertificate};
-use indexmap::IndexMap;
 use regex::Regex;
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
@@ -61,9 +60,10 @@ pub(super) fn is_asked(cert: &RevealedCertificate, query: &IdentityQuery) -> boo
 /// `any` present, its search alone (`:275`; the other names unread);
 /// otherwise every attribute whose value normalizes to text (`:257-265`)
 /// matched by the field of its name, and none usable keeps nothing (`:291`).
-pub(super) fn keeps(
-    attributes: &IndexMap<String, String>,
-    fields: &IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(super) fn keeps<A: std::hash::BuildHasher, F: std::hash::BuildHasher>(
+    attributes: &indexmap::IndexMap<String, String, A>,
+    fields: &indexmap::IndexMap<String, String, F>,
 ) -> bool {
     if let Some(any) = attributes.get("any") {
         return any_matches(fields, any);
@@ -159,7 +159,11 @@ fn fuzzy_matches(actual: &str, expected: &str) -> bool {
 }
 
 /// `identityAnyMatches` (`identityUtils.ts:229-244`).
-fn any_matches(fields: &IndexMap<String, String>, expected: &str) -> bool {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+fn any_matches<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+    expected: &str,
+) -> bool {
     let normalized = normalize(expected);
     let units = normalized.encode_utf16().count();
     if units < 2 {

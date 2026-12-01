@@ -15,8 +15,8 @@
 //! every tracker and host at once (`CLAUDE.md`, the #769 row).
 
 use crate::overlay::types::LookupAnswer;
+use crate::primitives::SeededHashSet;
 use crate::{Error, Result};
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -443,7 +443,7 @@ pub(crate) fn earliest_distinct(
     hosts: impl IntoIterator<Item = String>,
     max: usize,
 ) -> Vec<String> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: SeededHashSet<String> = SeededHashSet::default();
     let mut kept = Vec::new();
     for host in hosts {
         if kept.len() >= max {

@@ -5,7 +5,6 @@
 //! Availability Protocol) operations.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fmt;
 
 /// Overlay protocol type.
@@ -319,7 +318,7 @@ impl AdmittanceInstructions {
 ///
 /// Maps topic name to admittance instructions, indicating how each topic
 /// processed the submitted transaction.
-pub type Steak = HashMap<String, AdmittanceInstructions>;
+pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;
 
 /// Response from a single host during broadcast.
 ///
@@ -535,7 +534,7 @@ mod tests {
 
     #[test]
     fn test_host_response() {
-        let success = HostResponse::success("https://example.com".to_string(), HashMap::new());
+        let success = HostResponse::success("https://example.com".to_string(), Steak::default());
         assert!(success.success);
         assert!(success.steak.is_some());
         assert!(success.error.is_none());

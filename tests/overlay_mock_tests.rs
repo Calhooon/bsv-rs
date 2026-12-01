@@ -133,7 +133,7 @@ impl OverlayBroadcastFacilitator for MockBroadcastFacilitator {
         let responses = self.responses.read().await;
         match responses.get(url) {
             Some(steak) => Ok(steak.clone()),
-            None => Ok(HashMap::new()),
+            None => Ok(Steak::default()),
         }
     }
 }
@@ -208,7 +208,7 @@ async fn test_mock_broadcast_facilitator_basic() {
     let mock = MockBroadcastFacilitator::new();
 
     // Create a STEAK response
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test".to_string(),
         AdmittanceInstructions {
@@ -407,7 +407,7 @@ async fn test_topic_broadcaster_with_mock_local() {
     // without SHIP discovery. We use a mock broadcast facilitator.
     let mock = Arc::new(MockBroadcastFacilitator::new());
 
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test_topic".to_string(),
         AdmittanceInstructions {

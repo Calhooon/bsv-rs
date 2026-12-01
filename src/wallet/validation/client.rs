@@ -5,17 +5,16 @@
 
 use super::{crypto, originator::invalid_parameter};
 use crate::primitives::PublicKey;
+use crate::primitives::SeededHashMap;
 use crate::wallet::{
     CreateActionArgs, DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs, ProveCertificateArgs,
 };
 use crate::Result;
-use indexmap::IndexMap;
-use std::collections::HashMap;
 
 /// `validationHelpers.ts:775-781`: even unused inputBEEF must be framed.
-pub(crate) fn create_action_sources(args: &CreateActionArgs) -> Result<HashMap<String, u64>> {
+pub(crate) fn create_action_sources(args: &CreateActionArgs) -> Result<SeededHashMap<String, u64>> {
     let Some(bytes) = &args.input_beef else {
-        return Ok(HashMap::new());
+        return Ok(SeededHashMap::default());
     };
     crypto::byte_array(bytes.len(), "inputBEEF")?;
     crate::wallet::substrates::result_values::input_sources(
@@ -113,10 +112,9 @@ pub fn validate_discover_by_identity_key_args(
 ///
 /// ```
 /// use bsv_rs::wallet::{validate_discover_by_attributes_args, DiscoverByAttributesArgs};
-/// use indexmap::IndexMap;
 ///
 /// let mut args = DiscoverByAttributesArgs {
-///     attributes: IndexMap::from([("email".to_string(), "bob".to_string())]),
+///     attributes: [("email".to_string(), "bob".to_string())].into_iter().collect(),
 ///     limit: None,
 ///     offset: None,
 ///     seek_permission: None,
@@ -160,7 +158,10 @@ pub fn validate_discover_by_attributes_args(args: &DiscoverByAttributesArgs) -> 
 
 /// The order `Object.entries` walks a JavaScript object built in `fields`'
 /// order: array-index names ahead, ascending, then the rest as inserted.
-pub(crate) fn js_order(fields: &IndexMap<String, String>) -> Vec<(&str, &str)> {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn js_order<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+) -> Vec<(&str, &str)> {
     let index = |name: &str| {
         name.parse::<u32>()
             .ok()

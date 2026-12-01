@@ -151,7 +151,7 @@ async fn shown(
         &ProtoWallet::new(Some(key(certifier))),
         &key(certifier),
         key(subject).public_key(),
-        [(field.into(), "Alice".into())].into(),
+        [(field.into(), "Alice".into())],
         [cert_type; 32],
         Some([serial; 32]),
         Some("test"),
@@ -574,8 +574,7 @@ async fn two_revealed_fields() -> VerifiableCertificate {
         [
             ("name".into(), "Alice".into()),
             ("email".into(), "alice@example.invalid".into()),
-        ]
-        .into(),
+        ],
         [1; 32],
         Some([2; 32]),
         Some("test"),
@@ -715,8 +714,7 @@ async fn empty_subset_and_extra_keyrings_keep_the_reference_verdicts() {
             [
                 ("name".into(), "Alice".into()),
                 ("email".into(), "alice@example.invalid".into()),
-            ]
-            .into(),
+            ],
             [1; 32],
             Some([2; 32]),
             Some("test"),

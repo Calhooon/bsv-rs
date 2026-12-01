@@ -19,7 +19,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 #![cfg(feature = "kvstore")]
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig, KVStoreQuery};
@@ -113,7 +112,7 @@ fn canned_item(beef: Vec<u8>, subject_txid: &str) -> OutputListItem {
 /// A store whose resolver asks only the canned host, for the kvstore service.
 fn store_with(outputs: Vec<OutputListItem>) -> GlobalKVStore<ProtoWallet> {
     let config = KVStoreConfig::default();
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         config.service_name.clone(),
         vec!["http://host.invalid".to_string()],

@@ -20,13 +20,13 @@ use crate::auth::{
 };
 use crate::primitives::to_base64;
 use crate::primitives::PublicKey;
+use crate::primitives::SeededHashMap;
 use crate::wallet::{
     Counterparty, CreateSignatureArgs, GetPublicKeyArgs, Protocol, SecurityLevel,
     VerifySignatureArgs, WalletInterface,
 };
 use crate::{Error, Result};
 use rand::RngCore;
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
@@ -238,15 +238,15 @@ pub struct Peer<W: WalletInterface, T: Transport> {
     certificates_to_request: Option<RequestedCertificateSet>,
 
     // Callbacks
-    general_message_callbacks: Arc<RwLock<HashMap<u32, GeneralMessageCallback>>>,
-    certificate_callbacks: Arc<RwLock<HashMap<u32, CertificateCallback>>>,
-    certificate_request_callbacks: Arc<RwLock<HashMap<u32, CertificateRequestCallback>>>,
+    general_message_callbacks: Arc<RwLock<SeededHashMap<u32, GeneralMessageCallback>>>,
+    certificate_callbacks: Arc<RwLock<SeededHashMap<u32, CertificateCallback>>>,
+    certificate_request_callbacks: Arc<RwLock<SeededHashMap<u32, CertificateRequestCallback>>>,
     next_callback_id: Arc<AtomicU32>,
 
     // Pending handshakes: session_nonce -> oneshot sender
-    pending_handshakes: Arc<RwLock<HashMap<String, oneshot::Sender<Result<PeerSession>>>>>,
+    pending_handshakes: Arc<RwLock<SeededHashMap<String, oneshot::Sender<Result<PeerSession>>>>>,
     pending_certificate_validation:
-        Arc<RwLock<HashMap<String, Arc<certificate_wait::PendingValidation>>>>,
+        Arc<RwLock<SeededHashMap<String, Arc<certificate_wait::PendingValidation>>>>,
 
     // Options
     #[allow(dead_code)]
@@ -268,12 +268,12 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> Peer<W, T> {
             transport: TransportHold::Owned(Arc::new(options.transport)),
             session_manager: SessionManagerHandle::new(options.session_manager.unwrap_or_default()),
             certificates_to_request: options.certificates_to_request,
-            general_message_callbacks: Arc::new(RwLock::new(HashMap::new())),
-            certificate_callbacks: Arc::new(RwLock::new(HashMap::new())),
-            certificate_request_callbacks: Arc::new(RwLock::new(HashMap::new())),
+            general_message_callbacks: Arc::new(RwLock::new(SeededHashMap::default())),
+            certificate_callbacks: Arc::new(RwLock::new(SeededHashMap::default())),
+            certificate_request_callbacks: Arc::new(RwLock::new(SeededHashMap::default())),
             next_callback_id: Arc::new(AtomicU32::new(1)),
-            pending_handshakes: Arc::new(RwLock::new(HashMap::new())),
-            pending_certificate_validation: Arc::new(RwLock::new(HashMap::new())),
+            pending_handshakes: Arc::new(RwLock::new(SeededHashMap::default())),
+            pending_certificate_validation: Arc::new(RwLock::new(SeededHashMap::default())),
             auto_persist_last_session: options.auto_persist_last_session,
             originator: options.originator,
             identity_key: Arc::new(RwLock::new(None)),

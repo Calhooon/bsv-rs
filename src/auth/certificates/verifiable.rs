@@ -9,10 +9,10 @@ use super::bounds::{
 };
 use super::master::field_protocol;
 use super::Certificate;
+use crate::primitives::SeededIndexMap;
 use crate::primitives::{PublicKey, SymmetricKey};
 use crate::wallet::{Counterparty, DecryptArgs, WalletInterface};
 use crate::{Error, Result};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Certificate with verifier-specific keyring for field decryption.
@@ -44,19 +44,24 @@ pub struct VerifiableCertificate {
     /// decoded only where the wallet decrypts (#268). Only fields in the
     /// keyring can be decrypted.
     #[serde(default)]
-    pub keyring: IndexMap<String, String>,
+    pub keyring: SeededIndexMap<String, String>,
 
     /// Cached decrypted field values.
     #[serde(skip)]
-    decrypted_fields: Option<IndexMap<String, String>>,
+    decrypted_fields: Option<SeededIndexMap<String, String>>,
 }
 
 impl VerifiableCertificate {
     /// Creates a verifiable certificate from a base certificate and keyring.
-    pub fn new(certificate: Certificate, keyring: IndexMap<String, String>) -> Self {
+    /// Takes any iterator of name/value pairs, so a caller's own map passes
+    /// unchanged.
+    pub fn new(
+        certificate: Certificate,
+        keyring: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
         Self {
             certificate,
-            keyring,
+            keyring: keyring.into_iter().collect(),
             decrypted_fields: None,
         }
     }
@@ -65,7 +70,7 @@ impl VerifiableCertificate {
     pub fn from_certificate(certificate: Certificate) -> Self {
         Self {
             certificate,
-            keyring: IndexMap::new(),
+            keyring: SeededIndexMap::default(),
             decrypted_fields: None,
         }
     }
@@ -214,7 +219,7 @@ impl VerifiableCertificate {
         privileged: Option<bool>,
         privileged_reason: Option<&str>,
         originator: Option<&str>,
-    ) -> Result<IndexMap<String, String>> {
+    ) -> Result<SeededIndexMap<String, String>> {
         // Return cached result if available
         if let Some(ref cached) = self.decrypted_fields {
             return Ok(cached.clone());
@@ -230,7 +235,7 @@ impl VerifiableCertificate {
                 "Certificate keyring cannot contain more than {MAX_RECORD_ENTRIES} fields"
             )));
         }
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
 
         for (field_name, encrypted_key) in &self.keyring {
             let value = self
@@ -254,7 +259,7 @@ impl VerifiableCertificate {
     }
 
     /// Returns cached decrypted fields if available.
-    pub fn get_decrypted_fields(&self) -> Option<&IndexMap<String, String>> {
+    pub fn get_decrypted_fields(&self) -> Option<&SeededIndexMap<String, String>> {
         self.decrypted_fields.as_ref()
     }
 
@@ -307,6 +312,7 @@ impl From<Certificate> for VerifiableCertificate {
 mod tests {
     use super::*;
     use crate::primitives::PrivateKey;
+    use indexmap::IndexMap;
 
     #[test]
     fn test_verifiable_certificate_creation() {

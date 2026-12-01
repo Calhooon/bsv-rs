@@ -108,10 +108,9 @@ pub use transceiver::WalletWireTransceiver;
 #[cfg(feature = "auth")]
 pub(crate) use txid_codec::{read_txid, write_txid};
 
-use crate::primitives::PublicKey;
+use crate::primitives::{PublicKey, SeededIndexMap, SeededState};
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::Error;
-use indexmap::IndexMap;
 
 // The u32 field readers live here, not in encoding.rs: that file is held at
 // its recorded line limit by the ratchet (docs/RATCHETS.md).
@@ -202,7 +201,7 @@ pub(crate) const CERTIFICATE_SIGNATURE_DER_LIMIT_REFUSAL: &str =
     "Certificate signature exceeds the DER size limit";
 
 /// A wire record: a key to its value.
-type Record = IndexMap<String, String>;
+type Record = SeededIndexMap<String, String>;
 
 fn refused(words: impl Into<String>) -> Error {
     Error::WalletError(words.into())
@@ -288,7 +287,7 @@ impl WireReader<'_> {
         &mut self,
         name: &str,
         value: impl FnMut(&mut Self) -> Result<String, Error>,
-    ) -> Result<IndexMap<String, String>, Error> {
+    ) -> Result<Record, Error> {
         let count = self.read_collection_count(name)?;
         self.read_wire_record(name, count, value)
     }
@@ -313,8 +312,8 @@ impl WireReader<'_> {
         name: &str,
         count: usize,
         mut value: impl FnMut(&mut Self) -> Result<String, Error>,
-    ) -> Result<IndexMap<String, String>, Error> {
-        let mut record = IndexMap::with_capacity(count);
+    ) -> Result<Record, Error> {
+        let mut record = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
         for _ in 0..count {
             let length = self.read_var_int_num_strict()?;
             if !(1..=50).contains(&length) {
@@ -345,7 +344,7 @@ impl WireReader<'_> {
     }
 
     /// The certificate's fields (`Certificate.ts:356-387`).
-    pub(crate) fn read_certificate_fields(&mut self) -> Result<IndexMap<String, String>, Error> {
+    pub(crate) fn read_certificate_fields(&mut self) -> Result<Record, Error> {
         let count = self.read_var_int_num_strict()?;
         if count > MAX_CERTIFICATE_FIELDS {
             return Err(refused(format!(
@@ -357,7 +356,7 @@ impl WireReader<'_> {
                 "Certificate field count exceeds the available data",
             ));
         }
-        let mut fields = IndexMap::with_capacity(count);
+        let mut fields = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
         for _ in 0..count {
             let length = self.read_var_int_num_strict()?;
             require_certificate_field_name_length(length)?;
@@ -436,8 +435,9 @@ pub(crate) fn certificate_signature_der(bytes: &[u8]) -> Result<Vec<u8>, Error> 
 
 /// `#setUniqueWireRecordEntry` (`:1992-2002`): a repeated key refused, never
 /// kept over the earlier one.
-fn set_unique_record_entry(
-    record: &mut IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+fn set_unique_record_entry<S: std::hash::BuildHasher>(
+    record: &mut indexmap::IndexMap<String, String, S>,
     name: &str,
     key: String,
     value: String,

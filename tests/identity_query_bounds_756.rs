@@ -27,7 +27,6 @@ use bsv_rs::overlay::{
 };
 use bsv_rs::wallet::ProtoWallet;
 use bsv_rs::Error;
-use indexmap::IndexMap;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -82,7 +81,7 @@ fn query_of(case: &Value) -> IdentityQuery {
             pairs
                 .iter()
                 .map(|p| (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into()))
-                .collect::<IndexMap<String, String>>()
+                .collect::<bsv_rs::SeededIndexMap<String, String>>()
         }),
         certificate_type: text("certificateType"),
         certifier: text("certifier"),

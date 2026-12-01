@@ -218,14 +218,14 @@ impl TransactionOutput {
 
 ```rust
 pub struct Transaction {
-    pub metadata: HashMap<String, Value>, // Not serialized
+    pub metadata: SeededHashMap<String, Value>, // Not serialized
     pub merkle_path: Option<MerklePath>,  // SPV proof (stops BEEF ancestry walk, save a 64-byte transaction, CVE-2017-12842)
     // Private since #843: `fields: Fields` (fields.rs), version (default 1), inputs, outputs,
     // lock_time (default 0) and the caches cached_hash, raw_bytes_cache, hex_cache (OnceLock),
     // its fields visible to fields.rs alone (#869's fold)
 }
 
-pub struct TransactionParts { pub version: u32, pub inputs: Vec<TransactionInput>, pub outputs: Vec<TransactionOutput>, pub lock_time: u32, pub metadata: HashMap<String, Value>, pub merkle_path: Option<MerklePath> }
+pub struct TransactionParts { pub version: u32, pub inputs: Vec<TransactionInput>, pub outputs: Vec<TransactionOutput>, pub lock_time: u32, pub metadata: SeededHashMap<String, Value>, pub merkle_path: Option<MerklePath> }
 pub struct TransactionPartsMut<'a> { /* the six fields, each `&'a mut` */ }  // #[derive(Debug)]; TransactionParts derives Debug, Clone; its Default is Transaction::new()'s parts (version 1, #869's second fold)
 
 impl Transaction {

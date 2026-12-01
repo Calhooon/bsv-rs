@@ -8,6 +8,7 @@ use super::{
     Response,
 };
 use crate::auth::{utils::create_nonce, Transport};
+use crate::primitives::SeededHashSet;
 use crate::transaction::Txid;
 use crate::wallet::{
     Counterparty, CreateActionArgs, CreateActionOptions, CreateActionOutput, GetPublicKeyArgs,
@@ -18,14 +19,13 @@ use crate::{
     Result,
 };
 use serde::Serialize;
-use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 /// Parses the optional `x-bsv-payment-known-txids` SDK extension.
 /// Malformed IDs are dropped; valid IDs are lowercased, deduplicated in first
 /// appearance order, and capped at 256. An empty result is absent, as in TS.
 pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<String>> {
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     let ids: Vec<_> = value?
         .split(',')
         .map(crate::util::js_trim)

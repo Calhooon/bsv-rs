@@ -26,7 +26,7 @@ fn payload_of(case: &serde_json::Value) -> Vec<u8> {
         .unwrap()
         .iter()
         .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     let options = AuthFetchOptions::default()
         .with_method(case["method"].as_str().map(str::to_owned))
         .with_headers(headers)

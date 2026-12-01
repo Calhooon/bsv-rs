@@ -43,8 +43,8 @@
 //! response exceeds the configured size limit.`, ahead of the answer's other
 //! checks.
 
+use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
-use indexmap::IndexMap;
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use std::fmt;
@@ -163,7 +163,7 @@ impl<'de> Visitor<'de> for HeadersVisitor {
     ) -> std::result::Result<Self::Value, A::Error> {
         // The braces: the member's text is at least one byte past its members'.
         let mut text_floor = 1usize;
-        let mut entries: IndexMap<Name, Value> = IndexMap::new();
+        let mut entries: SeededIndexMap<Name, Value> = SeededIndexMap::default();
         while let Some((key, value)) = map.next_entry::<String, Value>()? {
             text_floor = text_floor.saturating_add(member_text_floor(&key, &value));
             if text_floor > MAX_PROVIDER_RESPONSE_BYTES {
@@ -284,7 +284,7 @@ pub(crate) fn validate(
         RequiredHeaders::Entries(entries) => entries,
     };
     // One value a lowercased name, at the place it was first kept.
-    let mut kept: IndexMap<Name, String> = IndexMap::new();
+    let mut kept: SeededIndexMap<Name, String> = SeededIndexMap::default();
     let mut encoded_bytes = 0usize;
     for (key, value) in entries {
         if matches!(key.as_str(), "__proto__" | "constructor" | "prototype") {

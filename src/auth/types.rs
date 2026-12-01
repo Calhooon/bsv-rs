@@ -544,7 +544,7 @@ impl PeerSession {
 /// the field names to reveal, in insertion order, as the reference's
 /// `RequestedCertificateTypeIDAndFieldList` (a `Record`) holds them
 /// (`ts-stack@edf6e03` `packages/sdk/src/auth/types.ts:21-23`, bsv-rs#288).
-pub type RequestedCertificateTypes = indexmap::IndexMap<String, Vec<String>>;
+pub type RequestedCertificateTypes = crate::primitives::SeededIndexMap<String, Vec<String>>;
 
 /// Certificate request specification.
 ///

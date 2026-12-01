@@ -18,7 +18,7 @@ mod answer_body; // the body read as the reference reads it: type, length, BOM, 
 #[cfg(feature = "http")]
 mod binary_answer;
 #[cfg(feature = "http")]
-mod steak_body; // a `/submit` answer read as the reference reads it: size, UTF-8, JSON, `validateSTEAK` (#815's fold)
+pub(crate) mod steak_body; // a `/submit` answer read as the reference reads it: size, UTF-8, JSON, `validateSTEAK` (#815's fold)
 
 /// Facilitator for overlay lookup operations.
 ///

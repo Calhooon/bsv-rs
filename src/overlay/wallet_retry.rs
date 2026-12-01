@@ -12,10 +12,10 @@
 //! makes four attempts by default.
 
 use crate::overlay::TopicBroadcaster;
+use crate::primitives::SeededHashSet;
 use crate::transaction::{BeefLinkLimits, Transaction, Txid};
 use crate::wallet::ReviewActionResultStatus;
 use crate::{Error, Result};
-use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -46,7 +46,7 @@ fn evidence(error: &Error) -> Option<Vec<Evidence<'_>>> {
     if review.review_action_results.len() > MAX_REVIEW_RESULTS {
         return None;
     }
-    let (mut evidence, mut bytes, mut all) = (Vec::new(), 0usize, HashSet::new());
+    let (mut evidence, mut bytes, mut all) = (Vec::new(), 0usize, SeededHashSet::default());
     for result in &review.review_action_results {
         if result.status != ReviewActionResultStatus::DoubleSpend {
             continue;
@@ -60,7 +60,7 @@ fn evidence(error: &Error) -> Option<Vec<Evidence<'_>>> {
             return None;
         }
         let txids: Vec<String> = txids.iter().map(Txid::to_string).collect();
-        if txids.iter().collect::<HashSet<_>>().len() != txids.len() {
+        if txids.iter().collect::<SeededHashSet<_>>().len() != txids.len() {
             return None;
         }
         bytes += beef.len();
@@ -90,7 +90,7 @@ async fn synchronize(
     refused: fn(String) -> Error,
     limits: &BeefLinkLimits,
 ) -> Result<()> {
-    let mut synchronized = HashSet::new();
+    let mut synchronized = SeededHashSet::default();
     for item in evidence {
         for txid in &item.txids {
             if synchronized.contains(txid) {

@@ -8,6 +8,7 @@
 
 use super::cursor_ranges::{fit, var_bytes};
 use super::*;
+use crate::primitives::SeededHashMap;
 use crate::primitives::{Reader, Writer};
 use crate::script::{LockingScript, UnlockingScript};
 use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V2};
@@ -73,14 +74,14 @@ fn beef(bumps: &[Vec<u8>], txs: &[(&Transaction, Option<u64>)]) -> Vec<u8> {
     w.into_bytes()
 }
 
-fn headers(txs: &[(&Transaction, u64)]) -> HashMap<u64, Hash32> {
+fn headers(txs: &[(&Transaction, u64)]) -> SeededHashMap<u64, Hash32> {
     txs.iter()
         .map(|(tx, height)| (*height, tx.hash()))
         .collect()
 }
 
 /// The cursor after every step, until the verdict, which must be valid.
-fn cursors(bytes: &[u8], headers: &HashMap<u64, Hash32>, pause: bool) -> Vec<Cursor> {
+fn cursors(bytes: &[u8], headers: &SeededHashMap<u64, Hash32>, pause: bool) -> Vec<Cursor> {
     let mut reader = StreamVerifier::new(bytes, headers, None);
     let mut seen = Vec::new();
     loop {
@@ -111,7 +112,7 @@ fn round_trips(seen: &[Cursor]) {
 
 /// Two BUMPs carrying one txid and no transaction: the proven set and the
 /// later carrier stand alone, with no raw entry whose proof word names them.
-fn twice_proven() -> (Vec<u8>, HashMap<u64, Hash32>, Transaction) {
+fn twice_proven() -> (Vec<u8>, SeededHashMap<u64, Hash32>, Transaction) {
     let (parent, _) = parent_and_child();
     let bytes = beef(&[bump(&parent, HEIGHT), bump(&parent, LATER)], &[]);
     let headers = headers(&[(&parent, HEIGHT), (&parent, LATER)]);
@@ -364,7 +365,12 @@ fn a_resume_from_a_cursor_whose_counters_stand_at_their_limit_never_wraps() {
 
 /// A V2 BEEF of one BUMP of `parent` at `HEIGHT`, `parent` as a txid-only
 /// entry, then `child` unproven.
-fn txid_only_parent_and_child() -> (Vec<u8>, HashMap<u64, Hash32>, Transaction, Transaction) {
+fn txid_only_parent_and_child() -> (
+    Vec<u8>,
+    SeededHashMap<u64, Hash32>,
+    Transaction,
+    Transaction,
+) {
     let (parent, child) = parent_and_child();
     let mut w = Writer::new();
     w.write_u32_le(BEEF_V2);

@@ -30,8 +30,6 @@
 //! let hex = beef.to_hex()?;
 //! ```
 
-use std::collections::{HashMap, HashSet};
-
 use crate::primitives::{from_hex, Reader};
 use crate::Result;
 
@@ -59,6 +57,7 @@ mod rows;
 mod writable;
 use super::merkle_path::MerklePath;
 use super::transaction::{outpoint_txid_name, Transaction};
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use collect::AfterFrame;
 pub use link::{BeefLinkBudget, LinkedTransaction};
 pub use link_limits::BeefLinkLimits;
@@ -164,7 +163,7 @@ pub struct BeefValidationResult {
     /// Whether the BEEF is structurally valid.
     pub valid: bool,
     /// Merkle roots keyed by block height (to be verified by chain tracker).
-    pub roots: HashMap<u32, String>,
+    pub roots: RootsByHeight,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -172,10 +171,18 @@ crate::util::non_exhaustive::assert_no_drop!(
     bsv_rs::transaction::BeefValidationResult
 );
 
+/// The released shape of [`BeefValidationResult::roots`], named once so the
+/// field carries no attribute of its own (#1166).
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
+pub(crate) type RootsByHeight = std::collections::HashMap<u32, String>;
+
 impl BeefValidationResult {
     /// The verdict and the merkle roots it rests on, keyed by block height.
     #[must_use]
-    pub fn new(valid: bool, roots: HashMap<u32, String>) -> Self {
+    pub fn new(valid: bool, roots: RootsByHeight) -> Self {
         Self { valid, roots }
     }
 }
@@ -442,9 +449,9 @@ impl Beef {
     /// newly-available merkle proofs, allowing their deep ancestor chains to
     /// be removed.
     pub fn trim_known_proven(&mut self) {
-        use std::collections::{HashSet, VecDeque};
+        use std::collections::VecDeque;
 
-        let all_txids: HashSet<Txid> = self.txs().iter().map(BeefTx::txid).collect();
+        let all_txids: SeededHashSet<Txid> = self.txs().iter().map(BeefTx::txid).collect();
 
         // An entry held raw with no input list (a proven one) is parsed here
         // and keeps its parse, as it always has (`BeefTx::parsed` until
@@ -462,7 +469,7 @@ impl Beef {
         // Find which txids are referenced as inputs by other txs in the BEEF.
         // Note: proven txs have empty input_txids (cleared by set_bump_index),
         // so we also parse their raw tx bytes to recover the full reference graph.
-        let mut referenced_as_input: HashSet<Txid> = HashSet::new();
+        let mut referenced_as_input: SeededHashSet<Txid> = SeededHashSet::default();
         for tx in self.txs() {
             let input_refs: Vec<Txid> = if !tx.input_txids().is_empty() {
                 tx.input_txids().to_vec()
@@ -484,7 +491,7 @@ impl Beef {
             .collect();
 
         // BFS from tips: mark needed txids, stop at proven txs
-        let mut needed: HashSet<Txid> = HashSet::new();
+        let mut needed: SeededHashSet<Txid> = SeededHashSet::default();
         let mut queue: VecDeque<Txid> = VecDeque::from(tips);
 
         while let Some(txid) = queue.pop_front() {
@@ -522,7 +529,7 @@ impl Beef {
         // hand remap here until then). The index as written: a 64-byte
         // entry the ambiguous-length rule sets aside keeps its BUMP
         // (CVE-2017-12842).
-        let used_bump_indices: HashSet<usize> = self
+        let used_bump_indices: SeededHashSet<usize> = self
             .txs()
             .iter()
             .filter_map(BeefTx::bump_index_as_written)
@@ -556,13 +563,17 @@ impl Beef {
     /// false; the streaming reader, and this, read each entry: valid when a
     /// BUMP of this BEEF proves its txid, [`Kind::StubNotProven`] otherwise
     /// (bsv-stack-lean NL-8 W5).
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn verify_valid(&mut self, allow_txid_only: bool) -> BeefValidationResult {
         let _ = allow_txid_only;
         match self.verify_structure() {
             Ok(roots) => BeefValidationResult { valid: true, roots },
             Err(_) => BeefValidationResult {
                 valid: false,
-                roots: HashMap::new(),
+                roots: std::collections::HashMap::new(),
             },
         }
     }
@@ -608,7 +619,13 @@ impl Beef {
     ///
     /// A byte after the frame (NL-8 W3) is refused by [`from_binary`](Self::from_binary)
     /// before this runs.
-    pub fn verify_structure(&mut self) -> std::result::Result<HashMap<u32, String>, Kind> {
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    pub fn verify_structure(
+        &mut self,
+    ) -> std::result::Result<std::collections::HashMap<u32, String>, Kind> {
         // The atomic rule is answered after the rest, where the reader's
         // `finish` answers it.
         let atomic = match self.atomic_txid {
@@ -638,8 +655,12 @@ impl Beef {
     /// of 8,192 leaves gave no answer in 120 s (bsv-stack-lean NL-8 W1, #61).
     /// The leading BUMP's root at a height is the one the headers carry
     /// there; another root at that height is [`Kind::RootNotCarried`].
-    fn bump_roots(&self) -> std::result::Result<HashMap<u32, String>, Kind> {
-        let mut roots: HashMap<u32, String> = HashMap::new();
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    fn bump_roots(&self) -> std::result::Result<std::collections::HashMap<u32, String>, Kind> {
+        let mut roots = std::collections::HashMap::new();
         for bump in self.bumps() {
             let root = display_hex(&in_memory::merkle_path_root(bump).map_err(|r| r.kind())?);
             match roots.get(&bump.block_height) {
@@ -665,7 +686,7 @@ impl Beef {
     fn entries_as_folded(&self) -> std::result::Result<(), Kind> {
         // Every hash of each BUMP's level 0 is a txid that BUMP proves,
         // indexed once.
-        let carried: HashSet<(usize, &str)> = self
+        let carried: SeededHashSet<(usize, &str)> = self
             .bumps()
             .iter()
             .enumerate()
@@ -677,7 +698,7 @@ impl Beef {
                     .filter_map(move |l| l.hash.as_deref().map(|h| (i, h)))
             })
             .collect();
-        let proven: HashSet<&str> = carried.iter().map(|(_, h)| *h).collect();
+        let proven: SeededHashSet<&str> = carried.iter().map(|(_, h)| *h).collect();
         for tx in self.txs() {
             if let Some(kind) = in_memory::content_refused(tx) {
                 return Err(kind);
@@ -862,12 +883,12 @@ impl Default for Beef {
 /// waits on (its `input_txids`, or its mutated transaction's).
 fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResult) {
     use std::cmp::Reverse;
-    use std::collections::{BinaryHeap, HashSet};
+    use std::collections::BinaryHeap;
 
     let mut result = SortResult::default();
-    let mut valid_txids: HashMap<Txid, bool> = HashMap::new();
+    let mut valid_txids: SeededHashMap<Txid, bool> = SeededHashMap::default();
     let txids: Vec<Txid> = txs.iter().map(BeefTx::txid).collect();
-    let known: HashSet<Txid> = txids.iter().copied().collect();
+    let known: SeededHashSet<Txid> = txids.iter().copied().collect();
 
     // Separate transactions by type
     let mut with_proof: Vec<usize> = Vec::new();
@@ -915,7 +936,7 @@ fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResu
     // yet; `dependents` lists the waiters of each such txid.
     let n = txs.len();
     let mut waiting_on = vec![0usize; n];
-    let mut dependents: HashMap<Txid, Vec<usize>> = HashMap::new();
+    let mut dependents: SeededHashMap<Txid, Vec<usize>> = SeededHashMap::default();
     for &i in &pending {
         for input_txid in inputs[i] {
             if !valid_txids.contains_key(input_txid) {
@@ -2453,14 +2474,13 @@ mod iterative_equivalence_tests {
     use rand::rngs::StdRng;
     use rand::seq::SliceRandom;
     use rand::{Rng, SeedableRng};
-    use std::collections::HashSet;
 
     // ---- the 0.3.34 forms, verbatim but for being free functions ----
 
     fn legacy_attach_proof_memoized(
         beef: &Beef,
         tx: &mut Transaction,
-        stubs: &mut HashMap<String, Transaction>,
+        stubs: &mut SeededHashMap<String, Transaction>,
     ) {
         let txid = tx.id();
         if tx.merkle_path.is_none() {
@@ -2498,15 +2518,15 @@ mod iterative_equivalence_tests {
 
     fn legacy_find_atomic_transaction(beef: &Beef, txid: &str) -> Option<Transaction> {
         let mut tx = beef.find_txid(txid.parse().unwrap())?.tx().cloned()?;
-        let mut stubs: HashMap<String, Transaction> = HashMap::new();
+        let mut stubs: SeededHashMap<String, Transaction> = SeededHashMap::default();
         legacy_attach_proof_memoized(beef, &mut tx, &mut stubs);
         Some(tx)
     }
 
     fn legacy_sort_txs(beef: &mut Beef) -> SortResult {
         let mut result = SortResult::default();
-        let mut valid_txids: HashMap<Txid, bool> = HashMap::new();
-        let mut txid_to_idx: HashMap<Txid, usize> = HashMap::new();
+        let mut valid_txids: SeededHashMap<Txid, bool> = SeededHashMap::default();
+        let mut txid_to_idx: SeededHashMap<Txid, usize> = SeededHashMap::default();
 
         for (i, tx) in beef.txs().iter().enumerate() {
             txid_to_idx.insert(tx.txid(), i);
@@ -2609,10 +2629,10 @@ mod iterative_equivalence_tests {
     fn legacy_collect_ancestors(
         tx: &Transaction,
         allow_partial: bool,
-        seen_txids: &mut HashSet<String>,
+        seen_txids: &mut SeededHashSet<String>,
         ancestors: &mut Vec<Transaction>,
         bumps: &mut Vec<MerklePath>,
-        bump_index_by_root: &mut HashMap<String, usize>,
+        bump_index_by_root: &mut SeededHashMap<String, usize>,
     ) -> Result<()> {
         let txid = tx.id();
         if seen_txids.contains(&txid) {
@@ -2668,10 +2688,10 @@ mod iterative_equivalence_tests {
     /// closure sorted and its subject moved last.
     fn legacy_to_beef(tx: &Transaction, allow_partial: bool, atomic: bool) -> Result<Vec<u8>> {
         let mut beef = Beef::with_version(BEEF_V2);
-        let mut seen_txids: HashSet<String> = HashSet::new();
+        let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
         let mut bumps: Vec<MerklePath> = Vec::new();
-        let mut bump_index_by_root: HashMap<String, usize> = HashMap::new();
+        let mut bump_index_by_root: SeededHashMap<String, usize> = SeededHashMap::default();
         legacy_collect_ancestors(
             tx,
             allow_partial,

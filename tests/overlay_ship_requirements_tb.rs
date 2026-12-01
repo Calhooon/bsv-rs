@@ -107,7 +107,7 @@ impl OverlayBroadcastFacilitator for Behaving {
         match behaviour {
             "ack" => Ok(each(&|_| true)),
             "fail" => Err(Error::OverlayError("host refused".into())),
-            "empty" => Ok(HashMap::new()),
+            "empty" => Ok(Steak::default()),
             "idle" => Ok(each(&|_| false)),
             "alpha_only" => Ok(each(&|t| t == "tm_alpha")),
             "beta_only" => Ok(each(&|t| t == "tm_beta")),
@@ -677,8 +677,9 @@ async fn a_specific_host_with_no_requirement_is_passed_over_815() {
         let facilitator =
             behaving(&serde_json::json!({ "behaviours": { "a": "ack", "b": "idle" } }));
         let mut cfg = config(&serde_json::json!({ "any": [] }), facilitator);
-        cfg.require_ack_from_specific_hosts =
-            HashMap::from([(b_host.clone(), requirement.clone())]);
+        cfg.require_ack_from_specific_hosts = [(b_host.clone(), requirement.clone())]
+            .into_iter()
+            .collect();
         let b = TopicBroadcaster::new(topics(), cfg).unwrap();
         let verdict = b.broadcast_tx(&subject).await;
         assert_eq!(verdict.is_ok(), passes, "{requirement:?}: {verdict:?}");

@@ -2,6 +2,7 @@
 //! on its own policy and on a received message (#294).
 
 use crate::auth::types::{AuthMessage, RequestedCertificateSet};
+use crate::primitives::SeededHashSet;
 use crate::{Error, Result};
 
 /// The reference's limits on a requested certificate set
@@ -44,7 +45,7 @@ pub fn assert_requested_certificate_set(requested: &RequestedCertificateSet) -> 
     if requested.certifiers.len() > MAX_REQUESTED_CERTIFIERS {
         return refuse("requestedCertificates.certifiers exceeds its limit.");
     }
-    let mut certifiers = std::collections::HashSet::new();
+    let mut certifiers = SeededHashSet::default();
     for certifier in &requested.certifiers {
         super::assert_auth_identity_key(certifier)?;
         if !certifiers.insert(certifier.as_str()) {
@@ -65,7 +66,7 @@ pub fn assert_requested_certificate_set(requested: &RequestedCertificateSet) -> 
         if fields.len() > MAX_REQUESTED_CERTIFICATE_FIELDS {
             return refuse("Requested certificate fields exceed their limit.");
         }
-        let mut unique = std::collections::HashSet::new();
+        let mut unique = SeededHashSet::default();
         for field in fields {
             if field.is_empty()
                 || field.len() > MAX_REQUESTED_CERTIFICATE_FIELD_BYTES

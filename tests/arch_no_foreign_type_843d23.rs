@@ -209,11 +209,17 @@ const TOTALS: &[(&str, usize)] = &[
     ("tokio", 0),
     ("reqwest", 4),
     ("serde_json", 27),
-    ("indexmap", 33),
+    ("indexmap", 26),
 ];
 
 /// (file, item, crate, reason): one row per site.
 const ALLOWED: &[(&str, &str, &str, &str)] = &[
+    (
+        "src/primitives/hash_state.rs",
+        "type SeededIndexMap",
+        "indexmap",
+        "ordered record: the crate's IndexMap alias carrying the per-process hasher; iteration stays insertion order, the reference's `Record` (#1166)",
+    ),
     (
         "src/auth/certificates/certificate.rs",
         "Certificate.fields",
@@ -221,26 +227,8 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
     ),
     (
-        "src/auth/certificates/certificate.rs",
-        "fn Certificate::with_fields",
-        "indexmap",
-        "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
-    ),
-    (
-        "src/auth/certificates/certificate.rs",
-        "fn Certificate::set_fields",
-        "indexmap",
-        "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
-    ),
-    (
         "src/auth/certificates/master.rs",
         "MasterCertificate.master_keyring",
-        "indexmap",
-        "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
-    ),
-    (
-        "src/auth/certificates/master.rs",
-        "fn MasterCertificate::new",
         "indexmap",
         "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
     ),
@@ -258,12 +246,6 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "src/auth/certificates/master.rs",
-        "fn MasterCertificate::issue_for_subject",
-        "indexmap",
-        "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
-    ),
-    (
-        "src/auth/certificates/master.rs",
         "fn MasterCertificate::decrypt_fields",
         "indexmap",
         "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
@@ -271,12 +253,6 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
     (
         "src/auth/certificates/verifiable.rs",
         "VerifiableCertificate.keyring",
-        "indexmap",
-        "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
-    ),
-    (
-        "src/auth/certificates/verifiable.rs",
-        "fn VerifiableCertificate::new",
         "indexmap",
         "ordered record: a certificate's fields or keyring in insertion order, the reference's `Record` (`Certificate.ts:179`, #385, #394), the order its bounds are checked in",
     ),
@@ -301,12 +277,6 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
     (
         "src/auth/clients/auth_fetch.rs",
         "AuthFetchOptions.headers",
-        "indexmap",
-        "ordered record: the headers in the order given or received, the reference's `Record<string, string>` (`AuthFetch.ts:35`, `:78`)",
-    ),
-    (
-        "src/auth/clients/auth_fetch.rs",
-        "fn AuthFetchOptions::with_headers",
         "indexmap",
         "ordered record: the headers in the order given or received, the reference's `Record<string, string>` (`AuthFetch.ts:35`, `:78`)",
     ),
@@ -407,12 +377,6 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "untyped member: a JSON document of the caller's or the wire's, carried as given (the reference's `unknown`, `LookupResolver.ts:43`)",
     ),
     (
-        "src/identity/client.rs",
-        "fn IdentityClient::resolve_by_attributes",
-        "indexmap",
-        "ordered record: the attributes in insertion order, the reference's `Record` (`IdentityClient.ts:667`, #394), the order the lookup body is written in",
-    ),
-    (
         "src/identity/types.rs",
         "Contact.metadata",
         "serde_json",
@@ -427,12 +391,6 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
     (
         "src/identity/types.rs",
         "IdentityQuery.attributes",
-        "indexmap",
-        "ordered record: the attributes in insertion order, the reference's `Record` (`IdentityClient.ts:667`, #394), the order the lookup body is written in",
-    ),
-    (
-        "src/identity/types.rs",
-        "fn IdentityQuery::by_attributes",
         "indexmap",
         "ordered record: the attributes in insertion order, the reference's `Record` (`IdentityClient.ts:667`, #394), the order the lookup body is written in",
     ),
@@ -1513,7 +1471,7 @@ fn the_scan_reads_indexmap_and_an_alias_of_this_crates_own_843dforeign() {
     // Every `indexmap` site the scan finds, counted: the pinned figure
     assert_eq!(
         sites.iter().filter(|site| site.krate == "indexmap").count(),
-        33
+        26
     );
     assert_eq!(sites.iter().filter(|site| site.krate == "tokio").count(), 0);
 }
@@ -1534,9 +1492,9 @@ fn every_row_opens_with_a_class_its_crate_may_carry_843dforeign() {
     };
     assert_eq!(count("serde_json", "untyped member: "), 22);
     assert_eq!(count("serde_json", "text as received: "), 5);
-    assert_eq!(count("indexmap", "ordered record: "), 33);
+    assert_eq!(count("indexmap", "ordered record: "), 26);
     assert_eq!(count("reqwest", "caller's instance: "), 4);
-    assert_eq!(ALLOWED.len(), 22 + 5 + 33 + 4);
+    assert_eq!(ALLOWED.len(), 22 + 5 + 26 + 4);
     // A `caller's instance` row says whose break the crate's next one is
     for row in ALLOWED
         .iter()

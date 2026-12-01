@@ -6,7 +6,7 @@
 //! that is not a string is skipped, as the `Value` reading before it did; the
 //! record checks skip a token carrying either first (#553, `client_record`).
 
-use indexmap::IndexMap;
+use crate::primitives::SeededIndexMap;
 use serde::de::IgnoredAny;
 use serde::Deserialize;
 
@@ -15,21 +15,21 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Member {
-    Object(IndexMap<String, serde_json::Value>),
+    Object(SeededIndexMap<String, serde_json::Value>),
     Other(IgnoredAny),
 }
 
 /// The token's `fields` and `keyring`, each in the order of the text.
 #[derive(Default)]
 pub(super) struct TokenMaps {
-    pub(super) fields: IndexMap<String, String>,
-    pub(super) keyring: IndexMap<String, String>,
+    pub(super) fields: SeededIndexMap<String, String>,
+    pub(super) keyring: SeededIndexMap<String, String>,
 }
 
 /// Reads the two maps from the certificate JSON's text; a text that does
 /// not parse gives two empty maps (its caller has parsed it already).
 pub(super) fn read(json: &str) -> TokenMaps {
-    let Ok(mut members) = serde_json::from_str::<IndexMap<String, Member>>(json) else {
+    let Ok(mut members) = serde_json::from_str::<SeededIndexMap<String, Member>>(json) else {
         return TokenMaps::default();
     };
     let mut strings = |name: &str| match members.swap_remove(name) {
@@ -40,7 +40,7 @@ pub(super) fn read(json: &str) -> TokenMaps {
                 _ => None,
             })
             .collect(),
-        _ => IndexMap::new(),
+        _ => SeededIndexMap::default(),
     };
     TokenMaps {
         fields: strings("fields"),

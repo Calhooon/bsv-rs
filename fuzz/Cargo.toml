@@ -186,6 +186,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_host_answer_maps"
+path = "fuzz_targets/fuzz_host_answer_maps.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_registry_record"
 path = "fuzz_targets/fuzz_registry_record.rs"
 test = false

@@ -2,6 +2,7 @@
 
 use super::{send, Values};
 use crate::identity::{ContactsManager, IdentityClient};
+use crate::primitives::SeededIndexMap;
 use crate::wallet::WalletInterface;
 
 // src/identity/client.rs
@@ -12,7 +13,7 @@ fn identity<V: Values, W: WalletInterface + Clone>(v: &V) {
     send(identity.publicly_reveal_attributes_simple(v.any(), v.any()));
     send(identity.revoke_certificate_revelation(v.any()));
     send(identity.resolve_by_identity_key(v.any(), v.any()));
-    send(identity.resolve_by_attributes(v.any(), v.any()));
+    send(identity.resolve_by_attributes(v.any::<SeededIndexMap<String, String>>(), v.any()));
     send(identity.discover_certificates(v.any()));
     send(identity.discover_certificates_by_type(v.any(), v.any()));
     send(identity.query(v.any()));

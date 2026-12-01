@@ -13,9 +13,9 @@ use crate::overlay::{
         DEFAULT_HOSTS_CACHE_TTL_MS, DEFAULT_TX_MEMO_MAX_ENTRIES, DEFAULT_TX_MEMO_TTL_MS,
     },
 };
+use crate::primitives::SeededHashMap;
 use crate::transaction::Transaction;
 use crate::{Error, Result};
-use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{watch, RwLock};
 
@@ -72,9 +72,9 @@ pub struct LookupResolverConfig {
     /// Custom SLAP tracker URLs.
     pub slap_trackers: Option<Vec<String>>,
     /// Manual host overrides per service.
-    pub host_overrides: Option<HashMap<String, Vec<String>>>,
+    pub host_overrides: Option<SeededHashMap<String, Vec<String>>>,
     /// Additional hosts to query per service.
-    pub additional_hosts: Option<HashMap<String, Vec<String>>>,
+    pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>,
     /// TTL for hosts cache in milliseconds.
     pub hosts_cache_ttl_ms: u64,
     /// Maximum entries in hosts cache.
@@ -135,15 +135,23 @@ impl LookupResolverConfig {
 
     /// Sets the manual host overrides per service.
     #[must_use]
-    pub fn with_host_overrides(mut self, value: Option<HashMap<String, Vec<String>>>) -> Self {
-        self.host_overrides = value;
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_host_overrides(
+        mut self,
+        value: Option<std::collections::HashMap<String, Vec<String>>>,
+    ) -> Self {
+        self.host_overrides = value.map(|m| m.into_iter().collect());
         self
     }
 
     /// Sets the additional hosts to query per service.
     #[must_use]
-    pub fn with_additional_hosts(mut self, value: Option<HashMap<String, Vec<String>>>) -> Self {
-        self.additional_hosts = value;
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_additional_hosts(
+        mut self,
+        value: Option<std::collections::HashMap<String, Vec<String>>>,
+    ) -> Self {
+        self.additional_hosts = value.map(|m| m.into_iter().collect());
         self
     }
 
@@ -211,22 +219,22 @@ type InFlightResult = Option<Result<Vec<String>>>;
 pub struct LookupResolver {
     facilitator: Arc<dyn OverlayLookupFacilitator>,
     slap_trackers: Vec<String>,
-    host_overrides: HashMap<String, Vec<String>>,
-    additional_hosts: HashMap<String, Vec<String>>,
+    host_overrides: SeededHashMap<String, Vec<String>>,
+    additional_hosts: SeededHashMap<String, Vec<String>>,
     reputation_tracker: &'static HostReputationTracker,
     network_preset: NetworkPreset,
-    hosts_cache: RwLock<HashMap<String, HostsCacheEntry>>,
+    hosts_cache: RwLock<SeededHashMap<String, HostsCacheEntry>>,
     hosts_cache_ttl_ms: u64,
     hosts_cache_max_entries: usize,
     /// TX memoization cache: BEEF key -> (txId, expiration).
-    tx_memo: RwLock<HashMap<String, TxMemoEntry>>,
+    tx_memo: RwLock<SeededHashMap<String, TxMemoEntry>>,
     tx_memo_ttl_ms: u64,
     tx_memo_max_entries: usize,
     /// The lookup client's limits (#775, #785).
     limits: LookupLimits,
     /// In-flight host discovery requests for request coalescing.
     /// Maps service name to watch sender for the result.
-    hosts_in_flight: RwLock<HashMap<String, watch::Sender<InFlightResult>>>,
+    hosts_in_flight: RwLock<SeededHashMap<String, watch::Sender<InFlightResult>>>,
     /// Outputs merged whose host's `txid` hint disagreed with the BEEF's
     /// subject (#796), read by `txid_hint_contradictions`.
     hint_contradictions: std::sync::atomic::AtomicU64,
@@ -302,8 +310,8 @@ impl LookupResolver {
                 ..Default::default()
             },
             preset_trackers(network_preset),
-            HashMap::new(),
-            HashMap::new(),
+            SeededHashMap::default(),
+            SeededHashMap::default(),
         )
     }
 
@@ -311,8 +319,8 @@ impl LookupResolver {
     fn holding(
         config: LookupResolverConfig,
         slap_trackers: Vec<String>,
-        host_overrides: HashMap<String, Vec<String>>,
-        additional_hosts: HashMap<String, Vec<String>>,
+        host_overrides: SeededHashMap<String, Vec<String>>,
+        additional_hosts: SeededHashMap<String, Vec<String>>,
     ) -> Self {
         let facilitator = config.facilitator.unwrap_or_else(|| {
             Arc::new(HttpsOverlayLookupFacilitator::new(
@@ -326,14 +334,14 @@ impl LookupResolver {
             additional_hosts,
             reputation_tracker: get_overlay_host_reputation_tracker(),
             network_preset: config.network_preset,
-            hosts_cache: RwLock::new(HashMap::new()),
+            hosts_cache: RwLock::new(SeededHashMap::default()),
             hosts_cache_ttl_ms: config.hosts_cache_ttl_ms,
             hosts_cache_max_entries: config.hosts_cache_max_entries,
-            tx_memo: RwLock::new(HashMap::new()),
+            tx_memo: RwLock::new(SeededHashMap::default()),
             tx_memo_ttl_ms: config.tx_memo_ttl_ms,
             tx_memo_max_entries: config.tx_memo_max_entries,
             limits: config.limits,
-            hosts_in_flight: RwLock::new(HashMap::new()),
+            hosts_in_flight: RwLock::new(SeededHashMap::default()),
             hint_contradictions: std::sync::atomic::AtomicU64::new(0),
         }
     }
@@ -678,7 +686,7 @@ mod tests {
 
     #[test]
     fn test_resolver_with_host_overrides() {
-        let mut overrides = HashMap::new();
+        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "ls_test".to_string(),
             vec!["https://override.host".to_string()],
@@ -694,7 +702,7 @@ mod tests {
 
     #[test]
     fn test_resolver_rejects_invalid_override_service() {
-        let mut overrides = HashMap::new();
+        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "invalid_service".to_string(),
             vec!["https://host".to_string()],
@@ -778,7 +786,7 @@ mod tests {
 
     #[test]
     fn test_add_additional_hosts() {
-        let mut additional = HashMap::new();
+        let mut additional = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         additional.insert(
             "ls_test".to_string(),
             vec![

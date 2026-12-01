@@ -11,12 +11,12 @@ use crate::overlay::{
         HostResponse, LookupQuestion, NetworkPreset, Steak, TaggedBEEF, MAX_SHIP_QUERY_TIMEOUT_MS,
     },
 };
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{
     BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
 };
 use crate::Result;
 use async_trait::async_trait;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -51,7 +51,7 @@ mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
 /// ```
 /// use bsv_rs::overlay::{validate_steak, AdmittanceInstructions, Steak};
 ///
-/// let mut steak = Steak::new();
+/// let mut steak = Steak::default();
 /// steak.insert("tm_a".to_string(), AdmittanceInstructions::default());
 /// assert!(validate_steak(&steak, &["tm_a".to_string()]).is_ok());
 /// assert_eq!(
@@ -60,7 +60,7 @@ mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
 /// );
 /// ```
 pub fn validate_steak(steak: &Steak, topics: &[String]) -> Result<()> {
-    let sent: HashSet<String> = topics.iter().cloned().collect();
+    let sent: SeededHashSet<String> = topics.iter().cloned().collect();
     steak::validate_steak(steak, &sent).map_err(crate::Error::OverlayError)
 }
 
@@ -153,7 +153,7 @@ pub struct TopicBroadcasterConfig {
     /// query, fragment or path) and held as its origin, the form the
     /// discovery admits a host in; a key that is no such URL, or a second
     /// key of one origin, refuses [`TopicBroadcaster::new`] (#804).
-    pub require_ack_from_specific_hosts: HashMap<String, RequireAck>,
+    pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -169,7 +169,7 @@ impl Default for TopicBroadcasterConfig {
             resolver: None,
             require_ack_from_all_hosts: RequireAck::None,
             require_ack_from_any_host: RequireAck::All,
-            require_ack_from_specific_hosts: HashMap::new(),
+            require_ack_from_specific_hosts: SeededHashMap::default(),
         }
     }
 }
@@ -214,9 +214,9 @@ impl TopicBroadcasterConfig {
     #[must_use]
     pub fn with_require_ack_from_specific_hosts(
         mut self,
-        value: HashMap<String, RequireAck>,
+        value: impl IntoIterator<Item = (String, RequireAck)>,
     ) -> Self {
-        self.require_ack_from_specific_hosts = value;
+        self.require_ack_from_specific_hosts = value.into_iter().collect();
         self
     }
 }
@@ -231,7 +231,7 @@ pub struct TopicBroadcaster {
     resolver: Arc<LookupResolver>,
     require_ack_from_all_hosts: RequireAck,
     require_ack_from_any_host: RequireAck,
-    require_ack_from_specific_hosts: HashMap<String, RequireAck>,
+    require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
     network_preset: NetworkPreset,
     interested_hosts: cache::InterestedHostsCache,
 }
@@ -399,7 +399,7 @@ impl TopicBroadcaster {
 
         // Collect responses
         let mut host_responses: Vec<HostResponse> = Vec::new();
-        let mut host_acks: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut host_acks: SeededHashMap<String, SeededHashSet<String>> = SeededHashMap::default();
 
         for (host, sent, result, elapsed) in results {
             match result {
@@ -489,10 +489,12 @@ impl TopicBroadcaster {
     /// broadcaster reused within five minutes of a discovery does not see a
     /// host advertised since. A failed discovery is not kept; a caller
     /// waiting on it then asks for itself.
-    pub async fn find_interested_hosts(&self) -> Result<HashMap<String, HashSet<String>>> {
+    pub async fn find_interested_hosts(
+        &self,
+    ) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
         // Handle local preset
         if self.network_preset == NetworkPreset::Local {
-            let mut result = HashMap::new();
+            let mut result = SeededHashMap::default();
             result.insert(
                 "http://localhost:8080".to_string(),
                 self.topics.iter().cloned().collect(),
@@ -510,7 +512,7 @@ impl TopicBroadcaster {
 
     /// `#fetchInterestedHosts` (`SHIPBroadcaster.ts:725-789`): the `ls_ship`
     /// lookup, read by `discovery::interested_hosts`.
-    async fn fetch_interested_hosts(&self) -> Result<HashMap<String, HashSet<String>>> {
+    async fn fetch_interested_hosts(&self) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
         // Query for hosts interested in our topics via SHIP lookup
         let question = LookupQuestion::new("ls_ship", serde_json::json!({ "topics": self.topics }));
 
@@ -610,7 +612,7 @@ mod tests {
         .unwrap();
 
         // All hosts acknowledge
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
@@ -623,12 +625,12 @@ mod tests {
         assert!(broadcaster.check_all_hosts_requirement(&host_acks).is_ok());
 
         // One host doesn't acknowledge
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
         );
-        host_acks.insert("host2".to_string(), HashSet::new());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_all_hosts_requirement(&host_acks).is_err());
     }
@@ -645,19 +647,19 @@ mod tests {
         .unwrap();
 
         // At least one host acknowledges
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
         );
-        host_acks.insert("host2".to_string(), HashSet::new());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_any_host_requirement(&host_acks).is_ok());
 
         // No host acknowledges
-        let mut host_acks = HashMap::new();
-        host_acks.insert("host1".to_string(), HashSet::new());
-        host_acks.insert("host2".to_string(), HashSet::new());
+        let mut host_acks = SeededHashMap::default();
+        host_acks.insert("host1".to_string(), SeededHashSet::default());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_any_host_requirement(&host_acks).is_err());
     }

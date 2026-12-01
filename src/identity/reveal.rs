@@ -11,13 +11,12 @@
 
 use crate::auth::certificates::Certificate;
 use crate::error::WalletRefusalClass;
+use crate::primitives::{SeededHashSet, SeededIndexMap};
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
 use crate::wallet::{Counterparty, Protocol, WalletCertificate, WalletInterface};
 use crate::{Error, Result};
-use indexmap::IndexMap;
 use serde::{Serialize, Serializer};
-use std::collections::HashSet;
 
 /// The most names one reveal may ask for (`IdentityClient.ts:431-433`).
 const MAX_FIELDS_TO_REVEAL: usize = 100;
@@ -82,7 +81,7 @@ pub(super) fn check_master_certificate(
             "Public reveal failed: You may reveal at most 100 fields!",
         ));
     }
-    let mut requested = HashSet::new();
+    let mut requested = SeededHashSet::default();
     for (index, name) in fields_to_reveal.iter().enumerate() {
         if name.len() > MAX_FIELD_NAME_BYTES || has_unsafe_display_control(name) {
             return Err(refused(format!(
@@ -131,8 +130,9 @@ fn master_signature_verifies(certificate: &WalletCertificate) -> bool {
 /// carries, judged and published in the wallet's key order, the reference's
 /// `Object.keys` (`:485`, `:492`; #385, the order the wallet's answer
 /// arrived in on either substrate).
-pub(super) fn check_keyring(
-    keyring: &IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(super) fn check_keyring<S: std::hash::BuildHasher>(
+    keyring: &indexmap::IndexMap<String, String, S>,
     fields_to_reveal: &[String],
 ) -> Result<Vec<(String, String)>> {
     if keyring.keys().any(|k| is_unsafe_record_key(k)) {
@@ -140,7 +140,7 @@ pub(super) fn check_keyring(
             "Invalid display identity: proof result keyringForVerifier contains an unsafe field",
         ));
     }
-    let requested: HashSet<&str> = fields_to_reveal.iter().map(String::as_str).collect();
+    let requested: SeededHashSet<&str> = fields_to_reveal.iter().map(String::as_str).collect();
     if keyring.len() != requested.len() || keyring.keys().any(|k| !requested.contains(k.as_str())) {
         return Err(refused(
             "Public reveal failed: wallet returned a keyring for unrequested fields!",
@@ -236,7 +236,7 @@ struct Published<'a> {
     certifier: &'a str,
     revocation_outpoint: &'a str,
     signature: &'a str,
-    fields: &'a IndexMap<String, String>,
+    fields: &'a SeededIndexMap<String, String>,
     keyring: InOrder<'a>,
 }
 

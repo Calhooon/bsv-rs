@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::overlay::{LookupResolverConfig, OutputListItem};
+use crate::primitives::SeededIndexMap;
 use crate::primitives::{from_hex, to_hex, PublicKey};
 use crate::script::templates::PushDrop;
 use crate::script::LockingScript;
@@ -109,7 +110,7 @@ fn revelation(subject: &PrivateKey, json: &[u8]) -> LockingScript {
     .lock()
 }
 
-fn plaintexts(r: &serde_json::Value) -> IndexMap<String, String> {
+fn plaintexts(r: &serde_json::Value) -> SeededIndexMap<String, String> {
     serde_json::from_value(r["plaintexts"].clone()).unwrap()
 }
 
@@ -177,7 +178,7 @@ async fn a_malformed_signature_skips_its_output_and_the_resolution_goes_on() {
     let signature = from_hex(malformed["signature"].as_str().unwrap()).unwrap();
     malformed["signature"] = crate::primitives::to_base64(&signature).into();
 
-    let mut host_overrides = std::collections::HashMap::new();
+    let mut host_overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["https://identity-lookup.invalid".to_string()],
@@ -195,7 +196,8 @@ async fn a_malformed_signature_skips_its_output_and_the_resolution_goes_on() {
         IdentityClient::with_resolver(ProtoWallet::new(None), Default::default(), resolver);
 
     // The certificate's own value, so the attribute filter keeps it (#751)
-    let attributes = IndexMap::from([("email".to_string(), "alice@example.com".to_string())]);
+    let attributes =
+        SeededIndexMap::from_iter([("email".to_string(), "alice@example.com".to_string())]);
     let identities = client
         .resolve_by_attributes(attributes, false)
         .await

@@ -1,8 +1,8 @@
 //! The representable checks of completeBoundAction.ts:646-883 at edf6e03.
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{Transaction, TransactionInput};
 use crate::wallet::{CreateActionArgs, Outpoint};
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 pub(super) fn refusal(message: impl Into<String>) -> Error {
     Error::KvStoreError(message.into())
@@ -43,7 +43,7 @@ pub(super) fn bind_requested(args: &CreateActionArgs, tx: &Transaction) -> Resul
 }
 
 fn bind_inputs(args: &CreateActionArgs, tx: &Transaction) -> Result<Vec<usize>> {
-    let mut candidates = HashMap::new();
+    let mut candidates = SeededHashMap::default();
     for (index, input) in tx.inputs().iter().enumerate() {
         if candidates.insert(input_outpoint(input)?, index).is_some() {
             return Err(refusal(
@@ -51,7 +51,7 @@ fn bind_inputs(args: &CreateActionArgs, tx: &Transaction) -> Result<Vec<usize>> 
             ));
         }
     }
-    let mut requested = HashSet::new();
+    let mut requested = SeededHashSet::default();
     let mut indexes = Vec::new();
     for input in args.inputs.iter().flatten() {
         if !requested.insert(&input.outpoint) {
@@ -91,7 +91,7 @@ fn bind_outputs(args: &CreateActionArgs, tx: &Transaction) -> Result<u64> {
         amount(output.satoshis, &format!("Wallet output {index}"))?;
     }
     let ordered = args.options.as_ref().and_then(|o| o.randomize_outputs) == Some(false);
-    let mut matched = HashSet::new();
+    let mut matched = SeededHashSet::default();
     let mut total = 0;
     for (index, output) in args.outputs.iter().flatten().enumerate() {
         amount(output.satoshis, &format!("Requested output {index}"))?;
@@ -147,7 +147,7 @@ fn bind_values(tx: &Transaction, requested: &[usize], requested_value: u64) -> R
     for index in requested {
         explicit = add(explicit, input_value(tx, *index)?, "Requested input value")?;
     }
-    let requested: HashSet<_> = requested.iter().copied().collect();
+    let requested: SeededHashSet<_> = requested.iter().copied().collect();
     let mut wallet = 0;
     for index in 0..tx.inputs().len() {
         if !requested.contains(&index) {

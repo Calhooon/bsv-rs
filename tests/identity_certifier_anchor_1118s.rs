@@ -315,7 +315,7 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
     let subject = PrivateKey::random();
     let known = PublicKey::from_hex(DEFAULT_SOCIALCERT_CERTIFIER).unwrap();
     let certificate = Certificate::new(cert_type, [3u8; 32], subject.public_key(), known);
-    let mut decrypted = IndexMap::new();
+    let mut decrypted = bsv_rs::SeededIndexMap::default();
     decrypted.insert("userName".to_string(), "alice_x".to_string());
     let anchored = IdentityCertificate {
         certificate: certificate.to_wallet_certificate(),
@@ -325,7 +325,7 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
             description: "Social identity verification".to_string(),
             trust: 5,
         },
-        publicly_revealed_keyring: IndexMap::new(),
+        publicly_revealed_keyring: bsv_rs::SeededIndexMap::default(),
         decrypted_fields: decrypted,
     };
     let shown = IdentityClient::<ProtoWallet>::parse_identity(&anchored);

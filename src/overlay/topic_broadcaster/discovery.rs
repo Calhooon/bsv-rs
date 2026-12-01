@@ -7,9 +7,9 @@ use crate::overlay::{
     overlay_admin_token_template::decode_and_verify_overlay_admin_token,
     types::{LookupAnswer, OutputListItem, Protocol},
 };
+use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
 use crate::transaction::Transaction;
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 /// `MAX_SHIP_HOSTS` (`:97`): the hosts a discovery admits, and the
 /// specific-host requirements a broadcaster takes (`:204-206`).
@@ -70,12 +70,12 @@ fn txid_hex(hint: &str) -> bool {
 pub(super) fn interested_hosts(
     topics: &[String],
     answer: LookupAnswer,
-) -> Result<HashMap<String, HashSet<String>>> {
+) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
     let outputs = match answer {
         LookupAnswer::OutputList { outputs } if outputs.len() <= MAX_SHIP_ADVERTISEMENTS => outputs,
         _ => return Err(refused("SHIP answer is not a bounded output list.")),
     };
-    let mut results: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut results: SeededHashMap<String, SeededHashSet<String>> = SeededHashMap::default();
     let mut total_beef_bytes: usize = 0;
     for output in &outputs {
         if output.beef.is_empty()
@@ -131,16 +131,17 @@ fn admitted(topics: &[String], output: &OutputListItem) -> Option<(String, Strin
 /// reference's words; each requirement then judged by `check` under its
 /// origin (`snapshotAcknowledgmentRequirement`, `:212-216`).
 pub(super) fn specific_hosts<T>(
-    requirements: HashMap<String, T>,
+    requirements: SeededHashMap<String, T>,
     allow_http: bool,
     check: impl Fn(&str, &T) -> Result<()>,
-) -> Result<HashMap<String, T>> {
+) -> Result<SeededHashMap<String, T>> {
     if requirements.len() > MAX_SHIP_HOSTS {
         return Err(refused(
             "Specific-host acknowledgment requirements contain too many hosts.",
         ));
     }
-    let mut result = HashMap::with_capacity(requirements.len());
+    let mut result =
+        SeededHashMap::with_capacity_and_hasher(requirements.len(), SeededState::default());
     for (host, requirement) in requirements {
         let origin = ship_origin(&host, allow_http)?;
         if result.contains_key(&origin) {

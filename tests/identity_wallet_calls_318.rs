@@ -27,7 +27,7 @@ use bsv_rs::primitives::{from_base64, from_hex};
 use bsv_rs::wallet::*;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 #[path = "support/identity_reveal_wallet.rs"]
@@ -153,7 +153,7 @@ async fn revoked(v: &Vector, w: &Witness) -> Counting {
         tx: v.revocation.signable_tx.clone(),
         reference: from_base64(&v.revocation.signable_reference).unwrap(),
     });
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["http://identity-lookup.invalid".to_string()],
@@ -195,7 +195,7 @@ async fn revoked(v: &Vector, w: &Witness) -> Counting {
 /// The subject's wallet revealing `email`, createAction answering nothing.
 async fn revealed(v: &Vector, w: &Witness) -> Counting {
     let mut wallet = Counting::of_scalar(9);
-    wallet.keyring = Some(v.keyring.clone());
+    wallet.keyring = Some(v.keyring.clone().into_iter().collect());
     let client = IdentityClient::new(wallet.clone(), config(w));
     let _ = client
         .publicly_reveal_attributes(v.certificate.clone(), v.fields_to_reveal.clone())

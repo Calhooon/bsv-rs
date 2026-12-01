@@ -123,7 +123,7 @@ pub struct Counting {
     pub spending: Arc<Mutex<Option<Transaction>>>,
     /// #343: explicit token sources, returned in reverse order to exercise outpoint binding.
     pub spending_many: Arc<Mutex<Vec<(Transaction, u32)>>>,
-    pub keyring: Option<indexmap::IndexMap<String, String>>,
+    pub keyring: Option<bsv_rs::SeededIndexMap<String, String>>,
     pub created: Arc<Mutex<Option<CreateActionArgs>>>,
     pub created_originator: Arc<Mutex<Option<String>>>,
     pub public_key_args: Arc<Mutex<Vec<GetPublicKeyArgs>>>,

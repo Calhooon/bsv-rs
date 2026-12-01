@@ -5,11 +5,11 @@
 
 use crate::auth::VerifiableCertificate;
 use crate::overlay::NetworkPreset;
+use crate::primitives::SeededIndexMap;
 
 /// The wallet's discovery record and its certifier, re-exported (#843; this
 /// module's own `IdentityCertificate` and `CertifierInfo` until then).
 pub use crate::wallet::{IdentityCertificate, IdentityCertifier};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
@@ -464,7 +464,7 @@ pub struct IdentityQuery {
     /// NUL or `__proto__`, `constructor`, `prototype`, values at most 500 bytes
     /// (#756); matched on the answer as the reference wallet matches (#751).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub attributes: Option<IndexMap<String, String>>,
+    pub attributes: Option<SeededIndexMap<String, String>>,
     /// Filter by certificate type: base64 of 32 bytes, padded, at most 44
     /// bytes of text; `query` refuses another before the network (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -490,16 +490,16 @@ impl IdentityQuery {
     }
 
     /// Create a query to find identities by attributes.
-    pub fn by_attributes(attributes: IndexMap<String, String>) -> Self {
+    pub fn by_attributes(attributes: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
-            attributes: Some(attributes),
+            attributes: Some(attributes.into_iter().collect()),
             ..Default::default()
         }
     }
 
     /// Create a query to find identities by a single attribute.
     pub fn by_attribute(key: impl Into<String>, value: impl Into<String>) -> Self {
-        let mut attributes = IndexMap::new();
+        let mut attributes = SeededIndexMap::default();
         attributes.insert(key.into(), value.into());
         Self {
             attributes: Some(attributes),
@@ -601,7 +601,7 @@ pub(crate) struct RevealedCertificate {
     /// Information about the certifier.
     pub certifier_info: IdentityCertifier,
     /// Decrypted field values.
-    pub decrypted_fields: IndexMap<String, String>,
+    pub decrypted_fields: SeededIndexMap<String, String>,
 }
 
 impl RevealedCertificate {

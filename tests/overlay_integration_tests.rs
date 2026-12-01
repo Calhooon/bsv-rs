@@ -268,7 +268,7 @@ fn test_admittance_instructions_with_activity() {
 
 #[test]
 fn test_steak_creation() {
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
 
     steak.insert(
         "tm_topic1".to_string(),
@@ -434,7 +434,7 @@ fn test_lookup_resolver_config_custom_values() {
 
 #[test]
 fn test_lookup_resolver_config_with_host_overrides() {
-    let mut overrides = HashMap::new();
+    let mut overrides = std::collections::HashMap::<String, Vec<String>>::new();
     overrides.insert(
         "ls_myservice".to_string(),
         vec!["https://custom.host.com".to_string()],
@@ -448,7 +448,7 @@ fn test_lookup_resolver_config_with_host_overrides() {
 
 #[test]
 fn test_lookup_resolver_config_with_additional_hosts() {
-    let mut additional = HashMap::new();
+    let mut additional = std::collections::HashMap::<String, Vec<String>>::new();
     additional.insert(
         "ls_myservice".to_string(),
         vec!["https://extra.host.com".to_string()],
@@ -939,7 +939,7 @@ fn test_decode_invalid_admin_token() {
 
 #[test]
 fn test_host_response_success() {
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test".to_string(),
         AdmittanceInstructions {

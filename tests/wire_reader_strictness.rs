@@ -632,7 +632,10 @@ async fn a_list_certificates_keyring_key_out_of_bounds_or_repeated_is_refused() 
     let read = list(list_frame(&cert, &keyring(&[(b"name", b"key")]), &[]))
         .await
         .unwrap();
-    let expected: IndexMap<String, String> = [("name".to_string(), to_base64(b"key"))].into();
+    let expected: bsv_rs::SeededIndexMap<String, String> =
+        [("name".to_string(), to_base64(b"key"))]
+            .into_iter()
+            .collect();
     assert_eq!(read.certificates[0].keyring.as_ref(), Some(&expected));
 }
 
@@ -899,8 +902,8 @@ fn identity_certificate(info: IdentityCertifier) -> IdentityCertificate {
     IdentityCertificate {
         certificate: cert,
         certifier_info: info,
-        publicly_revealed_keyring: IndexMap::new(),
-        decrypted_fields: IndexMap::new(),
+        publicly_revealed_keyring: bsv_rs::SeededIndexMap::default(),
+        decrypted_fields: bsv_rs::SeededIndexMap::default(),
     }
 }
 
@@ -1272,7 +1275,9 @@ async fn every_page_reader(
     let by_attributes = client(discovery_frame)
         .discover_by_attributes(
             DiscoverByAttributesArgs {
-                attributes: IndexMap::from([("name".to_string(), "x".to_string())]),
+                attributes: [("name".to_string(), "x".to_string())]
+                    .into_iter()
+                    .collect(),
                 limit,
                 offset: None,
                 seek_permission: None,

@@ -25,9 +25,10 @@
 //! and refuses the value.
 
 use crate::overlay::types::{AdmittanceInstructions, Steak};
+use crate::primitives::SeededHashSet;
+use crate::primitives::SeededState;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 
 /// `MAX_SHIP_RESPONSE_BYTES` (`:93`).
 const MAX_SHIP_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -101,7 +102,7 @@ impl Answer {
 
 /// `:311-320` then `:486-496`: the body's STEAK over the topics `sent`.
 /// `TextDecoder` drops one leading BOM (`ignoreBOM` false).
-fn read_steak(body: &[u8], sent: &[String]) -> Result<Steak> {
+pub(crate) fn read_steak(body: &[u8], sent: &[String]) -> Result<Steak> {
     let text =
         std::str::from_utf8(body).map_err(|_| refusal("SHIP response is not valid UTF-8."))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -127,7 +128,7 @@ fn steak_of_value(value: &Value, sent: &[String]) -> std::result::Result<Steak, 
     if entries.len() > MAX_SHIP_TOPICS {
         return Err("SHIP response contains too many topics.");
     }
-    let mut steak = Steak::with_capacity(entries.len());
+    let mut steak = Steak::with_capacity_and_hasher(entries.len(), SeededState::default());
     for (topic, raw) in entries {
         let instructions = match raw {
             Value::Object(fields) if sent.contains(topic) => fields,
@@ -174,7 +175,7 @@ fn indexes(
         Some(Value::Array(items)) if items.len() <= MAX_SHIP_INSTRUCTION_INDEXES => items,
         Some(_) => return Err(invalid),
     };
-    let mut seen = HashSet::with_capacity(items.len());
+    let mut seen = SeededHashSet::with_capacity_and_hasher(items.len(), Default::default());
     let mut list = Vec::with_capacity(items.len());
     for item in items {
         let index = item.as_number().and_then(index_of).ok_or(invalid)?;

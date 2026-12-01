@@ -36,7 +36,7 @@
 //! let key2 = deriver.derive_public_key(&protocol, "key-1", &Counterparty::Self_, true).unwrap(); // Cached!
 //! ```
 
-use std::collections::HashMap;
+use crate::primitives::{SeededHashMap, SeededState};
 // a cache lock poisoned by a panic elsewhere still holds whole entries (#134): read on, never panic again
 use std::sync::{Mutex, PoisonError};
 
@@ -95,7 +95,7 @@ struct CacheEntry<T: Clone> {
 
 /// A simple LRU cache implementation.
 struct LruCache<T: Clone> {
-    entries: HashMap<String, CacheEntry<T>>,
+    entries: SeededHashMap<String, CacheEntry<T>>,
     max_size: usize,
     access_counter: u64,
 }
@@ -103,7 +103,7 @@ struct LruCache<T: Clone> {
 impl<T: Clone> LruCache<T> {
     fn new(max_size: usize) -> Self {
         Self {
-            entries: HashMap::with_capacity(max_size),
+            entries: SeededHashMap::with_capacity_and_hasher(max_size, SeededState::default()),
             max_size: if max_size == 0 { 1 } else { max_size },
             access_counter: 0,
         }

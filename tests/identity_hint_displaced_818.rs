@@ -150,7 +150,7 @@ async fn through(door: Door, hosts: &[(&str, Option<String>)]) -> (Vec<String>, 
         }
         Door::ResolveByAttributes => {
             let attributes = [("email".to_string(), "alice@example.com".to_string())];
-            let found = client.resolve_by_attributes(attributes.into_iter().collect(), false);
+            let found = client.resolve_by_attributes(attributes, false);
             found.await.unwrap().len()
         }
         Door::DiscoverCertificates => client.discover_certificates(&key).await.unwrap().len(),

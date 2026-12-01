@@ -126,7 +126,7 @@ fn received_bytes_carrying_other_values_are_never_used() {
     let a = Certificate::from_binary(&bytes(&witness("reference_signed_mixed_names"))).unwrap();
     let mut b = Certificate::from_binary(&bytes(&witness("byte_order_signed_mixed_names")))
         .unwrap()
-        .with_fields(Default::default());
+        .with_fields(std::iter::empty::<(String, String)>());
     b.received_unsigned = a.received_unsigned.clone();
     assert_eq!(b.to_binary(false).unwrap().last(), Some(&0u8)); // a field count of 0
     assert_eq!(b.verify(), Ok(false));

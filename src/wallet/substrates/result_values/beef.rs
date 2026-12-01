@@ -3,15 +3,15 @@
 
 use super::{bytes, invalid, Result};
 use crate::primitives::{sha256d, Reader};
+use crate::primitives::{SeededHashMap, SeededHashSet, SeededIndexMap};
 use crate::transaction::{MerklePath, MerklePathLeaf, Txid};
 use serde_json::value::RawValue;
-use std::collections::{HashMap, HashSet};
 
 pub(super) struct Envelope {
     pub atomic: Option<String>,
-    pub transactions: indexmap::IndexMap<String, Option<Transaction>>,
-    bumps: Vec<HashSet<String>>,
-    bump_indexes: HashMap<String, Option<usize>>,
+    pub transactions: SeededIndexMap<String, Option<Transaction>>,
+    bumps: Vec<SeededHashSet<String>>,
+    bump_indexes: SeededHashMap<String, Option<usize>>,
 }
 
 #[derive(Clone)]
@@ -109,7 +109,7 @@ fn raw_transaction(reader: &mut Reader<'_>) -> Result<Transaction> {
     })
 }
 
-fn bump(reader: &mut Reader<'_>) -> Result<HashSet<String>> {
+fn bump(reader: &mut Reader<'_>) -> Result<SeededHashSet<String>> {
     count(reader)?; // The result reader validates framing, not a chain's height.
     let height = reader.read_u8()?;
     if !(1..=32).contains(&height) {
@@ -122,7 +122,7 @@ fn bump(reader: &mut Reader<'_>) -> Result<HashSet<String>> {
             return Err(malformed());
         }
         let mut leaves = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = SeededHashSet::default();
         for _ in 0..length {
             let offset = count(reader)? as u64;
             if offset > (u64::from(u32::MAX) >> level) || !seen.insert(offset) {
@@ -175,8 +175,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Envelope> {
     if length > reader.remaining() {
         return Err(malformed());
     }
-    let mut transactions = indexmap::IndexMap::new();
-    let mut bump_indexes = HashMap::new();
+    let mut transactions = SeededIndexMap::default();
+    let mut bump_indexes = SeededHashMap::default();
     for _ in 0..length {
         let (id, transaction, index) = entry(&mut reader, version)?;
         if transactions.insert(id.clone(), transaction).is_some() {
@@ -222,8 +222,8 @@ fn entry(
     Ok(entry)
 }
 
-fn resolve_sources(transactions: &mut indexmap::IndexMap<String, Option<Transaction>>) {
-    let sources: HashMap<_, _> = transactions
+fn resolve_sources(transactions: &mut SeededIndexMap<String, Option<Transaction>>) {
+    let sources: SeededHashMap<_, _> = transactions
         .iter()
         .filter_map(|(id, tx)| {
             tx.as_ref().map(|tx| {
@@ -248,7 +248,7 @@ impl Envelope {
     fn partial_atomic_subject(&self) -> Option<&Transaction> {
         let subject = self.atomic.as_ref()?;
         let tx = self.transactions.get(subject)?.as_ref()?;
-        let mut seen = HashSet::new();
+        let mut seen = SeededHashSet::default();
         let mut pending = vec![subject.as_str()];
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {

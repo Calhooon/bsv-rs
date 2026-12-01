@@ -4,8 +4,8 @@
 //! using dual indexing by session nonce (unique) and identity key (multiple per peer).
 
 use crate::auth::types::PeerSession;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 #[path = "session_nonces.rs"]
 mod nonces;
@@ -27,9 +27,9 @@ mod nonces;
 #[derive(Debug, Default)]
 pub struct SessionManager {
     /// Primary index: session_nonce -> session
-    session_nonce_to_session: HashMap<String, PeerSession>,
+    session_nonce_to_session: SeededHashMap<String, PeerSession>,
     /// Secondary index: identity_key_hex -> set of session_nonces
-    identity_key_to_nonces: HashMap<String, HashSet<String>>,
+    identity_key_to_nonces: SeededHashMap<String, SeededHashSet<String>>,
     nonce_claims: nonces::NonceClaims,
 }
 
@@ -213,7 +213,7 @@ impl SessionManager {
     /// Selects the "best" session from a set of nonces.
     ///
     /// Prefers authenticated sessions, then most recently updated.
-    fn select_best_session(&self, nonces: &HashSet<String>) -> Option<&PeerSession> {
+    fn select_best_session(&self, nonces: &SeededHashSet<String>) -> Option<&PeerSession> {
         let mut best: Option<&PeerSession> = None;
 
         for nonce in nonces {

@@ -27,7 +27,6 @@ use bsv_rs::wallet::*;
 use bsv_rs::{Error, WalletRefusalClass};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -430,7 +429,7 @@ impl OverlayBroadcastFacilitator for Ship {
     async fn send(&self, _url: &str, tagged: &TaggedBEEF) -> bsv_rs::Result<Steak> {
         let tx = Transaction::from_beef(&tagged.beef, None).unwrap();
         self.0.lock().unwrap().push(tx.id());
-        let mut steak = HashMap::new();
+        let mut steak = bsv_rs::overlay::Steak::default();
         steak.insert(
             "tm_identity".to_string(),
             AdmittanceInstructions {
@@ -503,7 +502,7 @@ async fn the_revocation_retries_a_double_spend_answered_over_the_json_substrate(
     wallet.sign_via = Some(Arc::new(json));
 
     let lookup = hex_of(&v["lookups"]["single"]);
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["http://identity-lookup.invalid".to_string()],

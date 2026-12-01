@@ -8,13 +8,12 @@
 //! before any host is charged; until #818b they sent the argument and read
 //! the overlay's refusal as an empty answer.
 
-use crate::primitives::PublicKey;
+use crate::primitives::{PublicKey, SeededIndexMap};
 use crate::wallet::{
     validate_discover_by_attributes_args, validate_discover_by_identity_key_args,
     DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs,
 };
 use crate::Result;
-use indexmap::IndexMap;
 
 /// `validateDiscoverByIdentityKeyArgs` on the asked key (`Wallet.ts:971`):
 /// the key the validated text names, the one the subject filter compares
@@ -40,7 +39,7 @@ pub(super) fn contact_key(identity_key: &str) -> Result<()> {
 /// `validateDiscoverByAttributesArgs` on the caller's map as given
 /// (`Wallet.ts:1029`), before the contacts load and the lone attribute's
 /// rewrite to `any`.
-pub(super) fn attributes(attributes: &IndexMap<String, String>) -> Result<()> {
+pub(super) fn attributes(attributes: &SeededIndexMap<String, String>) -> Result<()> {
     validate_discover_by_attributes_args(&DiscoverByAttributesArgs {
         attributes: attributes.clone(),
         limit: None,

@@ -307,8 +307,8 @@ async fn decrypt_site(site: &str, input: &Value) -> bsv_rs::Result<Value> {
     // checks are not the decrypt sites' (the reference's are static).
     let master = || {
         let mut m = MasterCertificate::new(certificate(IndexMap::new()), IndexMap::new()).unwrap();
-        m.certificate.fields = c.fields.clone();
-        m.master_keyring = c.master_keyring.clone();
+        m.certificate.fields = c.fields.clone().into_iter().collect();
+        m.master_keyring = c.master_keyring.clone().into_iter().collect();
         m
     };
     match site {

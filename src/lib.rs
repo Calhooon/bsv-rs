@@ -33,7 +33,12 @@
 //! let signature = private_key.sign(&digest).unwrap();
 //! assert!(public_key.verify(&digest, &signature));
 //! ```
-#![cfg_attr(docsrs, feature(doc_cfg))] // docs.rs labels each item with the feature that enables it (Cargo.toml's [package.metadata.docs.rs])
+#![cfg_attr(docsrs, feature(doc_cfg))]
+// docs.rs labels each item with the feature that enables it (Cargo.toml's [package.metadata.docs.rs])
+// A hashed map or set the library holds keys through `SeededState` or carries an allowance with
+// its reason (`clippy.toml`, `tests/arch_seeded_collection_hashers.rs`; #1166). The unit tests'
+// own collections (`cfg(test)`) are not the library's and keep the standard ones.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 // Error types (shared across modules)
 pub mod error;
@@ -103,10 +108,12 @@ pub mod identity;
 mod send_rule;
 
 // Convenience re-exports from primitives (most common items)
+#[cfg(feature = "wallet")]
+pub use primitives::SeededIndexMap;
 #[cfg(feature = "primitives")]
 pub use primitives::{
-    from_hex, hash160, sha256, sha256d, to_hex, BigNumber, PrivateKey, PublicKey, Signature,
-    SymmetricKey,
+    from_hex, hash160, sha256, sha256d, to_hex, BigNumber, PrivateKey, PublicKey, SeededHashMap,
+    SeededHashSet, SeededHasher, SeededState, Signature, SymmetricKey,
 };
 
 // Convenience re-exports from script

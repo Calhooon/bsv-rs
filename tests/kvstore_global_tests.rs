@@ -79,7 +79,7 @@ fn hermetic_store() -> GlobalKVStore<MockWallet> {
 
 fn hermetic_store_with_wallet(wallet: MockWallet) -> GlobalKVStore<MockWallet> {
     let config = KVStoreConfig::default();
-    let mut host_overrides = std::collections::HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(config.service_name.clone(), Vec::<String>::new());
     let resolver = LookupResolver::new(
         LookupResolverConfig::default()

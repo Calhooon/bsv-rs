@@ -48,7 +48,7 @@
 //! carries the secret in its own y, so the set can substitute another key
 //! for the holder's, and a repeated x divides by zero in the interpolation.
 
-use std::collections::HashSet;
+use crate::primitives::{SeededHashSet, SeededState};
 
 use crate::error::{Error, Result};
 use crate::primitives::bsv::polynomial::{PointInFiniteField, Polynomial};
@@ -413,7 +413,8 @@ pub(crate) fn refuse_degenerate_xs(
     points: &[PointInFiniteField],
     words: &InterpolationWords,
 ) -> Result<()> {
-    let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(points.len());
+    let mut seen: SeededHashSet<Vec<u8>> =
+        SeededHashSet::with_capacity_and_hasher(points.len(), SeededState::default());
     for (idx, point) in points.iter().enumerate() {
         if point.x.is_zero() {
             return Err(crypto((words.zero_x)(idx)));

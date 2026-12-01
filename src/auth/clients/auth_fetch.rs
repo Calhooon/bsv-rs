@@ -11,10 +11,10 @@ use super::{
 use crate::auth::{
     Peer, RequestedCertificateSet, SessionManager, SimplifiedFetchTransport, Transport,
 };
+use crate::primitives::{SeededHashMap, SeededIndexMap};
 use crate::wallet::WalletInterface;
 use crate::{Error, Result};
-use indexmap::IndexMap;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
@@ -46,7 +46,7 @@ pub struct AuthFetchOptions {
     /// Method as supplied; defaults to `GET` (its case is signed unchanged).
     pub method: Option<String>,
     /// Insertion-ordered headers; only content-type, authorization and x-bsv-*.
-    pub headers: IndexMap<String, String>,
+    pub headers: SeededIndexMap<String, String>,
     /// Body bytes. `None` applies the reference's method/content-type default;
     /// `Some(vec![])` corresponds to an empty typed array, not a JS empty string.
     pub body: Option<Vec<u8>>,
@@ -70,8 +70,8 @@ impl AuthFetchOptions {
 
     /// Sets the insertion-ordered headers.
     #[must_use]
-    pub fn with_headers(mut self, value: IndexMap<String, String>) -> Self {
-        self.headers = value;
+    pub fn with_headers(mut self, value: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.headers = value.into_iter().collect();
         self
     }
 
@@ -113,7 +113,7 @@ pub struct AuthFetch<W: WalletInterface, T: Transport = SimplifiedFetchTransport
     pub(super) wallet: Arc<W>,
     pub(super) requested_certificates: Option<RequestedCertificateSet>,
     pub(super) session_manager: crate::auth::SessionManagerHandle,
-    pub(super) peers: AsyncMutex<HashMap<String, Arc<PeerState<W, T>>>>,
+    pub(super) peers: AsyncMutex<SeededHashMap<String, Arc<PeerState<W, T>>>>,
     pub(super) transport: Box<TransportFactory<T>>,
     pub(super) received: Arc<Mutex<VecDeque<crate::auth::VerifiableCertificate>>>,
     pending: AtomicUsize,
@@ -214,7 +214,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             session_manager: crate::auth::SessionManagerHandle::new(
                 session_manager.unwrap_or_default(),
             ),
-            peers: AsyncMutex::new(HashMap::new()),
+            peers: AsyncMutex::new(SeededHashMap::default()),
             transport: Box::new(transport),
             received: Arc::new(Mutex::new(VecDeque::new())),
             pending: AtomicUsize::new(0),

@@ -27,7 +27,6 @@
 //! ```
 
 use async_trait::async_trait;
-use std::collections::HashMap;
 use thiserror::Error;
 
 use super::beef_stream::{display_hex, ChainTip, Hash32, Headers};
@@ -217,7 +216,11 @@ pub struct MockChainTracker {
     /// The current block height.
     pub height: u32,
     /// Known valid merkle roots by block height.
-    pub roots: HashMap<u32, String>,
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    pub roots: std::collections::HashMap<u32, String>,
     /// `None`: the synthetic tip at `height`; `Some` the tip set by
     /// [`with_mining_tip`](Self::with_mining_tip).
     tip: Option<Option<ChainTip>>,
@@ -228,10 +231,14 @@ const MOCK_MEDIAN_TIME_PAST: u32 = 1_700_000_000;
 
 impl MockChainTracker {
     /// Creates a new mock chain tracker with the given current height.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn new(height: u32) -> Self {
         Self {
             height,
-            roots: HashMap::new(),
+            roots: std::collections::HashMap::new(),
             tip: None,
         }
     }

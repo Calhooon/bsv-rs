@@ -163,7 +163,10 @@ fn optional_tx(w: &mut WireWriter, txid: Option<Txid>, tx: Option<&[u8]>) {
 
 /// The keyring in the map's order, as the reference's processor writes it
 /// (`#recordEntries`, `WalletWireProcessor.ts:2075`; #385).
-fn keyring_bytes(w: &mut WireWriter, map: &indexmap::IndexMap<String, String>) {
+fn keyring_bytes<S: std::hash::BuildHasher>(
+    w: &mut WireWriter,
+    map: &indexmap::IndexMap<String, String, S>,
+) {
     w.write_var_int(map.len() as u64);
     for (key, value) in map {
         let bytes = from_base64(value).unwrap();

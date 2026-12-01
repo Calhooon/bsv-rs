@@ -16,7 +16,6 @@ use bsv_rs::primitives::{to_base64, to_hex};
 use bsv_rs::wallet::wire::{WalletWire, WalletWireTransceiver, WireWriter};
 use bsv_rs::wallet::*;
 use bsv_rs::Error;
-use indexmap::IndexMap;
 
 const G: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 const TWO_G: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
@@ -40,7 +39,7 @@ fn client(body: Vec<u8>) -> WalletWireTransceiver<CannedWire> {
     WalletWireTransceiver::new(CannedWire { body })
 }
 
-fn map(entries: &[(&str, &str)]) -> IndexMap<String, String> {
+fn map(entries: &[(&str, &str)]) -> bsv_rs::SeededIndexMap<String, String> {
     entries
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))

@@ -35,7 +35,7 @@ fn hmac_args(data: Vec<u8>) -> CreateHmacArgs {
 
 async fn issue() -> (
     MasterCertificate,
-    IndexMap<String, String>,
+    bsv_rs::SeededIndexMap<String, String>,
     IndexMap<String, String>,
 ) {
     // field76's master encryption key and field0's verifier encryption key
@@ -114,7 +114,8 @@ async fn the_reference_verifies_the_issued_certificate_and_decrypts_both_keyring
     assert!(certificate.verify().unwrap());
     let master = MasterCertificate::new(
         certificate.clone(),
-        serde_json::from_value(v["masterKeyring"].clone()).unwrap(),
+        serde_json::from_value::<indexmap::IndexMap<String, String>>(v["masterKeyring"].clone())
+            .unwrap(),
     )
     .unwrap();
     let plaintexts: IndexMap<String, String> =
@@ -134,7 +135,8 @@ async fn the_reference_verifies_the_issued_certificate_and_decrypts_both_keyring
     );
     let mut revealed = VerifiableCertificate::new(
         certificate,
-        serde_json::from_value(v["verifierKeyring"].clone()).unwrap(),
+        serde_json::from_value::<indexmap::IndexMap<String, String>>(v["verifierKeyring"].clone())
+            .unwrap(),
     );
     assert_eq!(
         revealed

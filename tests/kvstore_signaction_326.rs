@@ -107,7 +107,7 @@ fn assert_case(name: &str, case: &Value, wallet: &Counting, spends_token: bool) 
 
 fn global_store(wallet: &Counting, token: Arc<Mutex<Option<Vec<u8>>>>) -> GlobalKVStore<Counting> {
     let config = KVStoreConfig::default();
-    let mut host_overrides = std::collections::HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         config.service_name.clone(),
         vec![format!(

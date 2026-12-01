@@ -18,7 +18,7 @@
 
 use super::requirements::MAX_SHIP_TOPICS;
 use crate::overlay::types::Steak;
-use std::collections::HashSet;
+use crate::primitives::SeededHashSet;
 
 /// `MAX_SHIP_INSTRUCTION_INDEXES` (`:96`): the indexes one list may carry.
 const MAX_SHIP_INSTRUCTION_INDEXES: usize = 4096;
@@ -29,7 +29,7 @@ fn instruction_indexes(indexes: &[u32], label: &str) -> Result<(), String> {
     if indexes.len() > MAX_SHIP_INSTRUCTION_INDEXES {
         return Err(format!("SHIP {label} is invalid."));
     }
-    let mut seen = HashSet::with_capacity(indexes.len());
+    let mut seen = SeededHashSet::with_capacity_and_hasher(indexes.len(), Default::default());
     if indexes.iter().all(|index| seen.insert(*index)) {
         Ok(())
     } else {
@@ -47,7 +47,7 @@ pub(super) struct TakenSteak(Steak);
 impl TakenSteak {
     /// The topics the host acknowledged: those whose instructions record
     /// activity (`:519-531`).
-    pub(super) fn acknowledged(&self) -> HashSet<String> {
+    pub(super) fn acknowledged(&self) -> SeededHashSet<String> {
         self.0
             .iter()
             .filter(|(_, instructions)| instructions.has_activity())
@@ -64,7 +64,7 @@ impl TakenSteak {
 /// A host's STEAK as the reference's broadcaster judges it (`:486-496`):
 /// the empty one `Steak has no topics.`, then `validateSTEAK` over the
 /// topics `sent` to that host. An `Err` is a failed host, in its words.
-pub(super) fn judge(steak: Steak, sent: &HashSet<String>) -> Result<TakenSteak, String> {
+pub(super) fn judge(steak: Steak, sent: &SeededHashSet<String>) -> Result<TakenSteak, String> {
     if steak.is_empty() {
         return Err("Steak has no topics.".into());
     }
@@ -78,7 +78,7 @@ pub(super) fn judge(steak: Steak, sent: &HashSet<String>) -> Result<TakenSteak, 
 /// `outputsToAdmit`, `coinsToRetain` and, when present, `coinsRemoved`.
 /// [`judge`] has refused the empty STEAK (`Steak has no topics.`,
 /// `:486-488`). Public through `overlay::validate_steak` (#1070).
-pub(super) fn validate_steak(steak: &Steak, sent: &HashSet<String>) -> Result<(), String> {
+pub(super) fn validate_steak(steak: &Steak, sent: &SeededHashSet<String>) -> Result<(), String> {
     if steak.len() > MAX_SHIP_TOPICS {
         return Err("SHIP response contains too many topics.".into());
     }
@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use crate::overlay::types::AdmittanceInstructions;
 
-    fn sent(topics: &[&str]) -> HashSet<String> {
+    fn sent(topics: &[&str]) -> SeededHashSet<String> {
         topics.iter().map(|t| t.to_string()).collect()
     }
 
@@ -136,7 +136,7 @@ mod tests {
             .iter()
             .map(|t| (t.clone(), AdmittanceInstructions::default()))
             .collect();
-        let all: HashSet<String> = topics.iter().cloned().collect();
+        let all: SeededHashSet<String> = topics.iter().cloned().collect();
         assert_eq!(
             validate_steak(&many, &all),
             Err("SHIP response contains too many topics.".into())

@@ -115,7 +115,7 @@ fn sample_wallet_certificate() -> WalletCertificate {
         revocation_outpoint: sample_outpoint_string(),
         signature: "3006020101020101".to_string(),
         fields: {
-            let mut m = IndexMap::new();
+            let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
             m.insert("name".to_string(), "Alice".to_string());
             m.insert("email".to_string(), "alice@example.com".to_string());
             m
@@ -1591,7 +1591,7 @@ mod certificate_tests {
                     certifier: bsv_rs::primitives::to_hex(&certifier_key.to_compressed()),
                     acquisition_protocol: AcquisitionProtocol::Direct,
                     fields: {
-                        let mut m = IndexMap::new();
+                        let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
                         m.insert("name".to_string(), "Test User".to_string());
                         m
                     },
@@ -1601,7 +1601,7 @@ mod certificate_tests {
                     certifier_url: None,
                     keyring_revealer: None, // defaults to certifier
                     keyring_for_subject: Some({
-                        let mut m = IndexMap::new();
+                        let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
                         m.insert(
                             "name".to_string(),
                             bsv_rs::primitives::to_base64(b"key-for-name"),
@@ -1629,7 +1629,7 @@ mod certificate_tests {
                     certificate_type: bsv_rs::primitives::to_base64(&[0xFFu8; 32]),
                     certifier: bsv_rs::primitives::to_hex(&certifier_key.to_compressed()),
                     acquisition_protocol: AcquisitionProtocol::Issuance,
-                    fields: IndexMap::new(),
+                    fields: bsv_rs::SeededIndexMap::default(),
                     serial_number: None,
                     revocation_outpoint: None,
                     signature: None,
@@ -1778,7 +1778,7 @@ mod discovery_tests {
     #[tokio::test]
     async fn test_roundtrip_discover_by_attributes_populated() {
         let transceiver = create_loopback();
-        let mut attributes = IndexMap::new();
+        let mut attributes = bsv_rs::SeededIndexMap::<String, String>::default();
         attributes.insert("name".to_string(), "Alice".to_string());
         attributes.insert("email".to_string(), "alice@example.com".to_string());
 
@@ -1801,7 +1801,7 @@ mod discovery_tests {
     #[tokio::test]
     async fn test_roundtrip_discover_by_attributes_minimal() {
         let transceiver = create_loopback();
-        let mut attributes = IndexMap::new();
+        let mut attributes = bsv_rs::SeededIndexMap::<String, String>::default();
         attributes.insert("key".to_string(), "value".to_string());
 
         let result = transceiver

@@ -6,14 +6,15 @@
 use super::bounds::{self, checked_field_names};
 #[cfg(test)]
 use super::certificate_json::revocation_outpoint_from_str;
-use crate::primitives::{bounded_capacity, sha256, to_hex, PrivateKey, PublicKey, Signature};
+use crate::primitives::{
+    bounded_capacity, sha256, to_hex, PrivateKey, PublicKey, SeededIndexMap, SeededState, Signature,
+};
 use crate::wallet::types::Outpoint;
 use crate::wallet::wire::{
     certificate_field_value_refusal, read_txid, write_txid, MAX_CERTIFICATE_FIELD_VALUE_BYTES,
 };
 use crate::wallet::{Counterparty, KeyDeriver, Protocol, SecurityLevel};
 use crate::{Error, Result};
-use indexmap::IndexMap;
 
 /// Base certificate structure (BRC-52).
 ///
@@ -91,7 +92,7 @@ pub struct Certificate {
     /// (`brcs@5119a9b` `0052.md:41,97`; `ts-stack@edf6e03` `Certificate.ts:294-296`; `go-sdk@2ca481c` `wallet/interfaces.go:122`; #261),
     /// in insertion order, the reference's `Record` (`Certificate.ts:179`, `:203`): walked and
     /// checked so, sorted only to write and sign (`:282`; #394).
-    pub fields: IndexMap<String, String>,
+    pub fields: SeededIndexMap<String, String>,
 
     /// Certificate signature (DER-encoded). Hex in JSON, as the
     /// reference's `HexString` (`Certificate.ts:184`) and Go's
@@ -123,7 +124,7 @@ impl Certificate {
             subject,
             certifier,
             revocation_outpoint: None,
-            fields: IndexMap::new(),
+            fields: SeededIndexMap::default(),
             signature: None,
             received_unsigned: None,
         }
@@ -135,8 +136,9 @@ impl Certificate {
         self
     }
 
-    /// Returns the certificate with its fields replaced.
-    pub fn with_fields(mut self, fields: IndexMap<String, String>) -> Self {
+    /// Returns the certificate with its fields replaced. Takes any iterator of
+    /// name/value pairs, so a caller's own map passes unchanged.
+    pub fn with_fields(mut self, fields: impl IntoIterator<Item = (String, String)>) -> Self {
         self.set_fields(fields);
         self
     }
@@ -161,10 +163,11 @@ impl Certificate {
         self.revocation_outpoint = revocation_outpoint;
     }
 
-    /// Replaces every field, each value its base64 text (#261).
-    pub fn set_fields(&mut self, fields: IndexMap<String, String>) {
+    /// Replaces every field, each value its base64 text (#261). Takes any
+    /// iterator of name/value pairs, so a caller's own map passes unchanged.
+    pub fn set_fields(&mut self, fields: impl IntoIterator<Item = (String, String)>) {
         self.received_unsigned = None;
-        self.fields = fields;
+        self.fields = fields.into_iter().collect();
     }
 
     /// Sets the signature (DER-encoded).
@@ -595,7 +598,7 @@ struct Unsigned {
     subject: PublicKey,
     certifier: PublicKey,
     revocation_outpoint: Option<Outpoint>,
-    fields: IndexMap<String, String>,
+    fields: SeededIndexMap<String, String>,
 }
 
 /// Reads a certificate's unsigned prefix, the reader left at the signature.
@@ -634,7 +637,10 @@ fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
     // bsv-rs#297)
     let field_count = reader.read_len()?;
     bounds::require_field_count(field_count, reader.remaining())?;
-    let mut fields = IndexMap::with_capacity(bounded_capacity(field_count, reader.remaining(), 3));
+    let mut fields: SeededIndexMap<String, String> = SeededIndexMap::with_capacity_and_hasher(
+        bounded_capacity(field_count, reader.remaining(), 3),
+        SeededState::default(),
+    );
     for _ in 0..field_count {
         let name_len = reader.read_len()?;
         bounds::require_field_name_length(name_len)?;

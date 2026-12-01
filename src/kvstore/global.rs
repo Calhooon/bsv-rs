@@ -22,7 +22,7 @@ use super::types::{
 };
 use crate::overlay::SyncHistorian;
 
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -54,7 +54,7 @@ pub struct GlobalKVStore<W: WalletInterface> {
     /// Cached identity key.
     cached_identity_key: Arc<Mutex<Option<String>>>,
     /// Lock queue for atomic key operations.
-    key_locks: Arc<Mutex<HashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>>>,
+    key_locks: Arc<Mutex<SeededHashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>>>,
 }
 
 impl<W: WalletInterface> GlobalKVStore<W> {
@@ -89,7 +89,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             resolver: Arc::new(resolver),
             network_preset: network,
             cached_identity_key: Arc::new(Mutex::new(None)),
-            key_locks: Arc::new(Mutex::new(HashMap::new())),
+            key_locks: Arc::new(Mutex::new(SeededHashMap::default())),
         }
     }
 

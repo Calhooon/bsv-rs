@@ -28,7 +28,7 @@ use super::types::{
 };
 use lookup::LookupValueResult;
 
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -70,7 +70,7 @@ impl<W: WalletInterface + std::fmt::Debug> std::fmt::Debug for LocalKVStore<W> {
 #[derive(Default)]
 struct LocalKVStoreState {
     /// Lock queue for atomic key operations.
-    key_locks: HashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>,
+    key_locks: SeededHashMap<String, Vec<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {

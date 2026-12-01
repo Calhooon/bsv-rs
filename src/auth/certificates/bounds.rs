@@ -6,6 +6,7 @@
 //! checks no field count, keyring entry size or plaintext size) and wraps a
 //! decrypt failure in its own words (`ErrFieldDecryption`, `master.go:22`).
 
+use crate::primitives::SeededHashSet;
 use crate::wallet::wire::{
     certificate_binary_read_refusal, certificate_binary_written_refusal,
     certificate_field_value_refusal, reference_der, CERTIFICATE_SIGNATURE_DER_LIMIT_REFUSAL,
@@ -13,7 +14,6 @@ use crate::wallet::wire::{
     MAX_CERTIFICATE_SIGNATURE_BYTES,
 };
 use crate::{Error, Result};
-use indexmap::IndexMap;
 
 /// A master certificate's fields, its keyring's entries and the fields to
 /// reveal: at most 100 (`MasterCertificate.ts:18`); a verifier's keyring
@@ -123,7 +123,11 @@ pub(crate) fn require_master_field_name(name: &str) -> Result<()> {
 /// `snapshotStringRecord` (`MasterCertificate.ts:31-61`): at most 100
 /// entries, each name safe and 1 to 50 bytes, walked in the map's order, the
 /// reference's `Reflect.ownKeys` (`:43`, `:48`; #394).
-pub(crate) fn snapshot_record(record: &IndexMap<String, String>, what: &str) -> Result<()> {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn snapshot_record<S: std::hash::BuildHasher>(
+    record: &indexmap::IndexMap<String, String, S>,
+    what: &str,
+) -> Result<()> {
     if record.len() > MAX_RECORD_ENTRIES {
         return Err(refused(format!(
             "{what} cannot contain more than {MAX_RECORD_ENTRIES} entries"
@@ -142,7 +146,7 @@ pub(crate) fn snapshot_fields_to_reveal(fields_to_reveal: &[String]) -> Result<(
             "fieldsToReveal must be an array of at most {MAX_RECORD_ENTRIES} strings"
         )));
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = SeededHashSet::default();
     for name in fields_to_reveal {
         require_master_field_name(name)?;
         if !seen.insert(name.as_str()) {
@@ -158,10 +162,11 @@ pub(crate) fn snapshot_fields_to_reveal(fields_to_reveal: &[String]) -> Result<(
 /// (`MasterCertificate.ts:348-365`): the fields to reveal, both records
 /// snapshotted, every field's text canonical base64 of 1 byte to 1 MiB
 /// (bsv-rs#275) and every keyring entry's of 1 to 2048 bytes, revealed or not.
-pub(crate) fn require_keyring_for_verifier_inputs(
-    fields: &IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn require_keyring_for_verifier_inputs<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
     fields_to_reveal: &[String],
-    master_keyring: &IndexMap<String, String>,
+    master_keyring: &indexmap::IndexMap<String, String, S>,
 ) -> Result<()> {
     snapshot_fields_to_reveal(fields_to_reveal)?;
     snapshot_record(fields, "Certificate fields")?;
@@ -176,8 +181,9 @@ pub(crate) fn require_keyring_for_verifier_inputs(
 }
 
 /// A field to reveal, present and not empty (`MasterCertificate.ts:371-380`).
-pub(crate) fn field_to_reveal<'a>(
-    fields: &'a IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn field_to_reveal<'a, S: std::hash::BuildHasher>(
+    fields: &'a indexmap::IndexMap<String, String, S>,
     field_name: &str,
 ) -> Result<&'a String> {
     fields
@@ -194,9 +200,10 @@ pub(crate) fn field_to_reveal<'a>(
 /// both records snapshotted, every field with a non-empty keyring entry, its
 /// text canonical base64 of 1 byte to 1 MiB and the entry's of 1 to 2048
 /// bytes, then every keyring entry so.
-pub(crate) fn require_master_certificate(
-    fields: &IndexMap<String, String>,
-    master_keyring: &IndexMap<String, String>,
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn require_master_certificate<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+    master_keyring: &indexmap::IndexMap<String, String, S>,
 ) -> Result<()> {
     snapshot_record(fields, "Certificate fields")?;
     snapshot_record(master_keyring, "Master certificate keyring")?;
@@ -237,7 +244,10 @@ pub(crate) fn field_ciphertext(field_name: &str, field_value: &str) -> Result<Ve
 /// 1 MiB, in the map's order, as the snapshot walks `Reflect.ownKeys`
 /// (`:55-83`), before anything is written; the names returned sorted to the
 /// signed order only then (`:282`; #394, the wallet writer's since #385).
-pub(crate) fn checked_field_names(fields: &IndexMap<String, String>) -> Result<Vec<&str>> {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+pub(crate) fn checked_field_names<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+) -> Result<Vec<&str>> {
     if fields.len() > MAX_CERTIFICATE_FIELDS {
         return Err(refused(format!(
             "Certificate field count exceeds the maximum of {MAX_CERTIFICATE_FIELDS}"

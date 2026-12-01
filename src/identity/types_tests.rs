@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use super::*;
+use indexmap::IndexMap;
 
 #[test]
 fn test_known_certificate_type_names() {

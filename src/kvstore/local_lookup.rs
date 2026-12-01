@@ -1,6 +1,7 @@
 //! Local output enumeration and authentication (TS LocalKVStore.ts:173-370).
 use super::parser_words::{decode_pushdrop, parse_public_key};
 use super::LocalKVStore;
+use crate::primitives::SeededHashSet;
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
 use crate::transaction::{Beef, TransactionOutput};
@@ -9,7 +10,6 @@ use crate::wallet::{
     VerifySignatureArgs, WalletInterface,
 };
 use crate::{Error, Result};
-use std::collections::HashSet;
 
 pub(super) const MAX_LOCAL_OUTPUTS: u32 = 10_000;
 pub(super) const MAX_LOCAL_TOKEN_BYTES: usize = 2 * 1024 * 1024;
@@ -186,7 +186,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
             )
             .await?;
         let expected = parse_public_key(&public_key.public_key)?;
-        let mut seen = HashSet::new();
+        let mut seen = SeededHashSet::default();
         let mut outputs = Vec::with_capacity(listed.outputs.len());
         for output in &listed.outputs {
             let outpoint = output.outpoint.to_string();

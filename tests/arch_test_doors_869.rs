@@ -24,10 +24,13 @@
 //! file and its name, and carries `#[doc(hidden)]`; a door added, renamed
 //! or moved fails until the list moves in the same diff, which a reader
 //! sees. The doors (`DOORS`): a transaction given cached bytes, the oracle of
-//! `merge_beef`'s verdict, and (#843b) a BEEF holding rows as given, which
+//! `merge_beef`'s verdict, (#843b) a BEEF holding rows as given, which
 //! replaced the hand writes of the public `txs` and `bumps` the unit tests
-//! and the fuzz target built their states with; and the rows of #601's
-//! unstable flag, the cursor's four and the selector primitive's two.
+//! and the fuzz target built their states with; the rows of #601's
+//! unstable flag, the cursor's four and the selector primitive's two; and
+//! (#1166) the three readers of a host's answer that `fuzz_host_answer_maps`
+//! drives: a `/submit` answer's STEAK, an upload answer's `requiredHeaders`,
+//! an identity token's record.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -56,8 +59,24 @@ fn attribute(lines: &[&str], at: usize) -> (String, usize) {
     (text, i)
 }
 
+/// The two doors that read through an `http` module are built under `http`
+/// as well: without it the door names a module that is not built, and a
+/// build of `overlay,internal-test-doors` fails to compile (#1166).
+#[test]
+fn the_doors_that_read_an_http_module_are_built_under_http_1166() {
+    let gate = "#[cfg(all(feature = \"http\", any(test, feature = \"internal-test-doors\")))]";
+    for path in ["src/overlay/mod.rs", "src/storage/mod.rs"] {
+        let text = std::fs::read_to_string(path).expect("a source file");
+        assert!(
+            text.contains(gate),
+            "{path}: the door reads through an `http` module and is built under `http`"
+        );
+    }
+}
+
 /// The crate's test doors: `(file, function)`, each `pub`, `#[doc(hidden)]`
-/// and built under `cfg(any(test, feature = "internal-test-doors"))` alone;
+/// and built under `cfg(any(test, feature = "internal-test-doors"))` alone
+/// (the two that read through an `http` module under `http` as well);
 /// an item that is no function (a type, a re-export) is named by its line as
 /// `doors` reads it. The cursor's walk of #601 (`fuzz_script_cursor`'s door)
 /// is four rows: its type, its two functions and their re-export from
@@ -65,6 +84,8 @@ fn attribute(lines: &[&str], at: usize) -> (String, usize) {
 /// primitive's door of #601 step 2 (`fuzz_script_into_source_bytes`'s) is two
 /// more, its function in `src/script/script.rs` and its re-export.
 const DOORS: &[(&str, &str)] = &[
+    ("src/identity/mod.rs", "certificate_record_for_test"),
+    ("src/overlay/mod.rs", "steak_answer_for_test"),
     (
         "src/script/cursor.rs",
         "pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);",
@@ -77,6 +98,7 @@ const DOORS: &[(&str, &str)] = &[
         "pub use script::source_bytes_of_binary_for_test;",
     ),
     ("src/script/script.rs", "source_bytes_of_binary_for_test"),
+    ("src/storage/mod.rs", "upload_headers_for_test"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),
     ("src/transaction/beef_writable.rs", "merge_snapshot_oracle"),
     (

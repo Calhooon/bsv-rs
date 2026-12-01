@@ -10,7 +10,6 @@ use super::LookupResolver;
 use crate::overlay::{
     HttpsOverlayLookupFacilitator, LookupQueryOptions, LookupQuestion, LookupResolverConfig,
 };
-use std::collections::HashMap;
 use std::sync::Arc;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -38,8 +37,8 @@ async fn a_whole_beef_query_asks_its_slap_tracker_with_aggregation_1070() {
         LookupResolverConfig::default()
             .with_facilitator(Some(Arc::new(HttpsOverlayLookupFacilitator::new(true)))),
         vec![tracker.uri()],
-        HashMap::new(),
-        HashMap::new(),
+        crate::primitives::SeededHashMap::default(),
+        crate::primitives::SeededHashMap::default(),
     );
     let whole = LookupQueryOptions::default().with_whole_beef(true);
     let _ = resolver

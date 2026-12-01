@@ -59,7 +59,7 @@ pub fn options(row: &Value) -> AuthFetchOptions {
                 .map(|h| {
                     h.iter()
                         .map(|(k, v)| (k.clone(), v.as_str().unwrap().into()))
-                        .collect()
+                        .collect::<bsv_rs::SeededIndexMap<String, String>>()
                 })
                 .unwrap_or_default(),
         )
