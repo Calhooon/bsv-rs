@@ -17,7 +17,9 @@
 //!   type inferred and every finding failing the job; a prerelease checked against the newest
 //!   prerelease so served under `--release-type minor`, its findings (exit 100) printed and
 //!   the job green on them alone, any other failure red; a version crates.io already lists
-//!   warned of; the tool's version ci.yml's.
+//!   warned of; the tool's version ci.yml's; each of the two checks run again on wasm32 with
+//!   ci.yml's Worker slice in ci.yml's form (`--cap-lints=warn`), a prerelease's exit the
+//!   worse of the two, as ci.yml's step judges every pull request (#843).
 //! - `package`: the lockfile resolved once, the package built twice from two fresh clones of
 //!   the tagged commit with `--locked`, the two hashes compared and a difference failing the
 //!   job; the SBOM by a pinned `cargo-cyclonedx` from the same lockfile; one artifact.
@@ -248,6 +250,11 @@ const NO_BASELINE: &str = r#"if [ -z "$baseline" ]; then"#;
 const STABLE_CHECK: &str =
     r#"cargo semver-checks check-release --baseline-rev "$baseline" --all-features"#;
 const BETA_CHECK: &str = r#"cargo semver-checks check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?"#;
+const WASM_TARGET: &str = "rustup target add wasm32-unknown-unknown";
+const WASM_FEATURES: &str = "WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm";
+const WASM_STABLE_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn cargo semver-checks check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES""#;
+const WASM_BETA_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn cargo semver-checks check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?"#;
+const WORSE_OF_TWO: &str = r#"if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then"#;
 
 fn semver_errors(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -311,9 +318,22 @@ fn semver_errors(text: &str) -> Vec<String> {
     if !has(job, BETA_PATTERN) || !checks.contains(&BETA_CHECK) {
         errors.push("release-checks.yml semver: a prerelease is not checked against the prerelease before it under `--release-type minor`".to_owned());
     }
-    if checks.len() != 2 {
+    if !has(job, WASM_TARGET)
+        || !has(job, WASM_FEATURES)
+        || !checks.contains(&WASM_STABLE_CHECK)
+        || !checks.contains(&WASM_BETA_CHECK)
+    {
+        errors.push("release-checks.yml semver: a tag's surface is not checked on wasm32 with ci.yml's Worker slice, in ci.yml's form".to_owned());
+    }
+    if !has(job, WORSE_OF_TWO) || !has(job, r#"status="$wasm""#) {
+        errors.push(
+            "release-checks.yml semver: a prerelease's exit is not the worse of the host's and wasm32's"
+                .to_owned(),
+        );
+    }
+    if checks.len() != 4 {
         errors.push(format!(
-            "release-checks.yml semver: `check-release` runs {} times, not once per branch",
+            "release-checks.yml semver: `check-release` runs {} times, not once per target per branch",
             checks.len()
         ));
     }
@@ -656,6 +676,48 @@ fn a_tag_is_judged_against_the_previous_published_version_before_it_publishes_99
             "names a version crates.io serves\"\n            exit 0\n",
             "no published baseline",
         ),
+    ] {
+        refused(&semver_errors(&plant(&text, from, to)), needle);
+    }
+}
+
+/// The tag's gate checks what every pull request checked (#843): the wasm32 surface beside the
+/// host's, with ci.yml's Worker slice and ci.yml's flags, and a prerelease's exit the worse of
+/// the two. The base's `release-checks.yml` checked the host alone and fails here.
+#[test]
+fn a_tag_is_checked_on_wasm32_as_every_pull_request_is_843() {
+    let text = checks();
+    assert_eq!(semver_errors(&text), Vec::<String>::new());
+    // the one slice: the tag's is ci.yml's semver step's
+    let ci = workflow("ci.yml");
+    assert!(
+        has(&ci, WASM_FEATURES),
+        "ci.yml's semver step carries the slice the tag's check reads"
+    );
+    for wasm_line in [WASM_STABLE_CHECK, WASM_BETA_CHECK] {
+        let (_, from_the_tool) = wasm_line.split_once("semver-checks").unwrap();
+        assert!(
+            ci.contains(from_the_tool.trim_end_matches(" || wasm=$?")),
+            "ci.yml runs the tool on wasm32 with the same arguments: {from_the_tool}"
+        );
+    }
+    let stable = format!("{WASM_STABLE_CHECK}\n");
+    let beta = format!("{WASM_BETA_CHECK}\n");
+    for (from, to, needle) in [
+        (stable.as_str(), "", "not checked on wasm32"),
+        (beta.as_str(), "", "not checked on wasm32"),
+        (WASM_TARGET, "true", "not checked on wasm32"),
+        (
+            WASM_FEATURES,
+            "WASM_FEATURES: wallet,transaction,wasm",
+            "not checked on wasm32",
+        ),
+        (
+            "RUSTFLAGS=--cap-lints=warn cargo semver-checks check-release --baseline-rev \"$baseline\" --target wasm32-unknown-unknown --only-explicit-features --features \"$WASM_FEATURES\" --release-type minor",
+            "cargo semver-checks check-release --baseline-rev \"$baseline\" --target wasm32-unknown-unknown --only-explicit-features --features \"$WASM_FEATURES\" --release-type minor",
+            "not checked on wasm32",
+        ),
+        (WORSE_OF_TWO, "if false; then", "worse of the host's and wasm32's"),
     ] {
         refused(&semver_errors(&plant(&text, from, to)), needle);
     }

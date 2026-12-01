@@ -89,15 +89,18 @@ jobs:
   # cannot publish under a patch version (a changed parameter or return type has none). A
   # prerelease (vX.Y.Z-beta.N) is compared with the newest prerelease so served under
   # `--release-type minor` and its findings are printed, the job green on them: every version
-  # of the beta line is a prerelease of the next breaking version, and each of its breaks was
-  # judged on its pull request by the `api-break` label (ci.yml's `semver`, #886). A failure
-  # that is no finding (a build, a baseline that does not resolve) fails either way. A
-  # prerelease is compared with the newest prerelease served, never a stable version between
-  # them (its findings a notice alone). On a dispatch at a tip whose version is already
-  # published, the baseline is that version itself, and the job warns: release.yml refuses a
-  # tag of a published version, so the version is bumped before the tag. An index served a few
-  # minutes stale may not list the newest version yet; the baseline is then the one before it,
-  # judged by the wider step between the two.
+  # of the beta line is a prerelease, and each break it carries was judged on its pull request
+  # by the `api-break` label, which excuses one only on ci.yml's `BREAKING_LINE` (ci.yml's
+  # `semver`, #886, #843). Each tag is checked twice, as ci.yml's step checks every pull
+  # request: on the host target with every feature, and on wasm32 with the slice a Worker
+  # builds (`WASM_FEATURES`, the root CLAUDE.md's rule 6); a prerelease's exit is the worse
+  # of the two (#843). A failure that is no finding (a build, a baseline that does not
+  # resolve) fails either way. A prerelease is compared with the newest prerelease served,
+  # never a stable version between them (its findings a notice alone). On a dispatch at a
+  # tip whose version is already published, the baseline is that version itself, and the job
+  # warns: release.yml refuses a tag of a published version, so the version is bumped before
+  # the tag. An index served a few minutes stale may not list the newest version yet; the
+  # baseline is then the one before it, judged by the wider step between the two.
   # tests/arch_release_supply_chain_99.rs.
   semver:
     name: semver against the previous published version
@@ -125,9 +128,11 @@ jobs:
       - name: Check the public API against the previous published version
         env:
           TAG: ${{ needs.tag.outputs.tag }}
+          WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="$RUNNER_TEMP/semver-target"
+          rustup target add wasm32-unknown-unknown
           curl -fsS --retry 3 --max-time 60 -o "$RUNNER_TEMP/index.jsonl" https://index.crates.io/bs/v-/bsv-rs
           listed="$(jq -r 'select(.name == "bsv-rs") | .vers' "$RUNNER_TEMP/index.jsonl")"
           if ! grep -qxF '0.8.9' <<< "$listed"; then
@@ -161,6 +166,13 @@ jobs:
               echo "prerelease ${TAG}: checked against ${baseline}, the newest prerelease crates.io serves behind it, as a minor change, findings printed"
               status=0
               cargo semver-checks check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?
+              wasm=0
+              RUSTFLAGS=--cap-lints=warn cargo semver-checks check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?
+              # the worse of the two, as ci.yml's step: an exit that is neither 0 nor 100 (a
+              # build, a bad baseline) before a finding, a finding before a pass
+              if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then
+                status="$wasm"
+              fi
               if [ "$status" = 100 ]; then
                 echo "::notice::${TAG} breaks the API of ${baseline} as printed above; each break was judged on its pull request by the api-break label"
                 exit 0
@@ -170,6 +182,7 @@ jobs:
             *)
               echo "stable ${TAG}: checked against ${baseline}, the newest stable version crates.io serves behind it, the release type inferred from the two versions"
               cargo semver-checks check-release --baseline-rev "$baseline" --all-features
+              RUSTFLAGS=--cap-lints=warn cargo semver-checks check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES"
               ;;
           esac
 

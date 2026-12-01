@@ -258,12 +258,28 @@ jobs:
       # removed (#886). A pull request into `beta` is held to `--release-type minor` (an addition
       # passes; a break the tool has a lint for fails, and one it has no lint for, a changed
       # parameter or return type among them, passes it: a green check is no evidence for such a
-      # change) against the commit it is tested on, `HEAD^1` of the merge ref (the
+      # change, which docs/public-surface.txt shows instead, held to the sources by the Test
+      # Suite's plan step, #843) against the commit it is tested on, `HEAD^1` of the merge ref (the
       # last tag would keep one labelled break red on every later pull request until the next
-      # tag), unless it carries the `api-break` label: then the same command runs, its lints are
+      # tag), unless it carries the `api-break` label: then the same commands run, their lints are
       # printed and the step ends green. The label is read live here, never from the event's
       # copy and never by a `labeled` trigger; a failed read fails the job, never a waived check.
       # Any other base keeps the comparison with the last tag, the release type inferred.
+      #
+      # The label is bound to the line that may break (#843): it excuses a lint failure only
+      # while the manifest of the commit the pull request is tested on (the base's, which the
+      # pull request cannot write) carries a prerelease of BREAKING_LINE, the step's one constant.
+      # At any other version (the release itself, a patch line after it) the label excuses
+      # nothing and the step says so. A line that may break again is opened by changing
+      # BREAKING_LINE here and in the pin below, a change of this file a reviewer reads.
+      #
+      # The tool runs twice on either base (#843): on the host target with every feature, and on
+      # wasm32-unknown-unknown with the feature slice a Worker builds (the root CLAUDE.md's rule
+      # 6), so a break of the surface that target compiles is a lint failure too. The second run
+      # sets RUSTFLAGS to `--cap-lints=warn`: the tool passes `--cap-lints=allow`, under which
+      # rustc is silent about the crate types that target drops, and cargo then stops with
+      # "output of --print=file-names missing when learning about target-specific information
+      # from rustc" before any check (0.51.0 on 1.95.0, read on 2026-12-01).
       # tests/arch_ci_semver_holds_beta_886.rs pins the step whole, byte for byte (SEMVER_STEP):
       # a change to any line below, this comment excepted, is a change to that constant.
       - name: Check the public API against the base line's baseline
@@ -274,20 +290,36 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          BREAKING_LINE: 0.9.0
+          WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm
         run: |
           set -euo pipefail
+          rustup target add wasm32-unknown-unknown
           if [ "$BASE_REF" = beta ]; then
             # read live before the check; a failed read fails the job, never a waived check
             labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
             echo "labels: ${labels:-none}"
             baseline="$(git rev-parse HEAD^1)"
-            echo "Checking the PR against $baseline, the commit it is tested on (base $BASE_REV), as a minor change"
+            # the base's own manifest, read whole; no version read is no line that may break
+            version="$(git show "$baseline:Cargo.toml" | awk -F'"' '/^version = "/ && !seen { print $2; seen = 1 }')"
+            echo "Checking the PR against $baseline, the commit it is tested on (base $BASE_REV, version ${version:-unread}), as a minor change"
             git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
             cd "$RUNNER_TEMP/semver-source"
             status=0
             "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?
-            # the tool's exit for a failed lint is 100; any other failure (a build, a bad
-            # baseline) stays red with or without the label
+            wasm=0
+            RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?
+            # the step's exit is the worse of the two: an exit that is neither 0 nor 100 (a build,
+            # a bad baseline) before a failed lint, a failed lint before a pass
+            if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then
+              status="$wasm"
+            fi
+            # the tool's exit for a failed lint is 100; any other failure stays red with or
+            # without the label, and so does a failed lint off the line that may break
+            if [ "$status" = 100 ] && [[ "$version" != "$BREAKING_LINE"-* ]]; then
+              echo "::error::The public API breaks above are not allowed: the api-break label excuses a break only while the base's version is a $BREAKING_LINE prerelease, and it is ${version:-unread} (#843)."
+              exit "$status"
+            fi
             if [ "$status" = 100 ] && [[ ",$labels," == *",api-break,"* ]]; then
               echo "::notice::The public API breaks above are allowed by the api-break label on this pull request (#886)."
               exit 0
@@ -302,6 +334,7 @@ jobs:
           # tag and Cargo.toml (a 0.x minor bump is semver's major): a breaking change passes
           # only when the version says so, an additive one only when it says at least minor.
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES"
 
       - name: No API to check
         if: steps.plan.outputs.docs_only == 'true'
@@ -413,6 +446,12 @@ jobs:
           # the writer held to the identity: run without --check on a copy of the tree it
           # changes no byte (a `|` inside a code span is text; the rows lane, 2026-11-12)
           python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          # the public surface's snapshot held to the sources (#843): a parameter, a field or a
+          # return retyped moves a line of docs/public-surface.txt in the same pull request,
+          # which the semver tool has no lint for; the check names the lines and the one
+          # command that writes the file; here, on every pull request, with no build
+          python3 -B .github/scripts/public_surface.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run

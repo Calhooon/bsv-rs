@@ -392,7 +392,13 @@ request into `main` runs `main`'s own `ci.yml`, which holds a version on the
 baseline's `major.minor` to `--release-type patch` against the last stable tag.
 What the tool has no lint for it passes on either line: a changed return type
 (beyond a value gained or lost) and a changed parameter type among them, so a
-green `semver` is no evidence for such a change.
+green `semver` is no evidence for such a change: `docs/public-surface.txt`
+(every item the sources declare `pub`, with its whole signature) is, since a
+pull request that retypes a door must carry the moved line
+(`python3 -B .github/scripts/public_surface.py`, checked by the Test Suite's
+plan step, #843). The `api-break` label excuses a lint failure only while the
+base's version is a 0.9.0 prerelease, and the check also runs on wasm32 with
+the Workers' feature slice.
 
 Design alignment: the bounded, pinned consumer matrix serves T1 (work scales
 with the consumers) and T3 (targeted checks); exact revisions and resolution
