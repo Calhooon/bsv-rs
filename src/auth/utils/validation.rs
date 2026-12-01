@@ -9,14 +9,34 @@ use crate::primitives::PublicKey;
 use crate::wallet::WalletInterface;
 use crate::{Error, Result};
 
+/// The reference's bound on the number of certificates in one message
+/// (`ts-stack@edf6e03`
+/// `packages/sdk/src/auth/utils/validateCertificates.ts:9`).
+const MAX_CERTIFICATES: usize = 100;
+
 /// Validates certificates in an authentication message.
 ///
-/// Performs the following checks for each certificate:
+/// Performs, for each certificate, the reference's per-certificate checks
+/// (`ts-stack@edf6e03`
+/// `packages/sdk/src/auth/utils/validateCertificates.ts:82-134`):
 /// 1. Certificate subject matches message sender
 /// 2. Certificate signature is valid
-/// 3. Certifiers are in the trusted set (if specified)
-/// 4. Certificate types match requested types (if specified)
-/// 5. Attempts to decrypt fields with verifier's wallet
+/// 3. Under a requested set, the certifier and the type are requested
+/// 4. The verifier's wallet decrypts the disclosed fields
+/// 5. Under a requested set, the disclosed fields are a non-empty subset of
+///    the requested fields
+///
+/// The batch is bounded at the reference's figure: a message carrying more
+/// than 100 certificates is refused in the reference's words
+/// (`AuthMessage cannot contain more than 100 certificates.`,
+/// `ts-stack@edf6e03`
+/// `packages/sdk/src/auth/utils/validateCertificates.ts:9,76-77`), before any
+/// per-certificate work.
+///
+/// When the message carries no certificates and no requested set requires
+/// them, this returns `Ok(())`: nothing is required. The reference instead
+/// returns an error for a message that carries no certificates
+/// (`validateCertificates.ts:73-75`).
 ///
 /// # Arguments
 /// * `verifier_wallet` - Wallet for field decryption
@@ -43,9 +63,21 @@ pub async fn validate_certificates<W: WalletInterface>(
                     ));
                 }
             }
+            // No certificates and no non-empty requested set: nothing is
+            // required, so this is accepted. The reference instead returns an
+            // error for any message that carries no certificates
+            // (`validateCertificates.ts:73-75`).
             return Ok(());
         }
     };
+
+    // The reference bounds the batch at MAX_CERTIFICATES before any
+    // per-certificate work (`validateCertificates.ts:76-77`).
+    if certs.len() > MAX_CERTIFICATES {
+        return Err(Error::AuthError(format!(
+            "AuthMessage cannot contain more than {MAX_CERTIFICATES} certificates."
+        )));
+    }
 
     let sender_key = &message.identity_key;
 
@@ -78,60 +110,65 @@ pub async fn validate_certificate<W: WalletInterface>(
     certificates_requested: Option<&RequestedCertificateSet>,
     originator: Option<&str>,
 ) -> Result<()> {
-    // 1. Verify subject matches sender
+    // 1. Verify subject matches sender, in the reference's words
+    // (`validateCertificates.ts:82-86`), as the Peer path emits them (#445).
     if &cert.certificate.subject != sender_key {
-        return Err(Error::AuthError(
-            "Certificate subject does not match message sender".into(),
-        ));
+        return Err(Error::AuthError(format!(
+            "The subject of one of your certificates (\"{}\") is not the same as the request sender (\"{}\").",
+            cert.certificate.subject.to_hex(),
+            sender_key.to_hex()
+        )));
     }
+
+    let serial = cert.certificate.serial_number_base64();
 
     // 2. Verify certificate signature: `false` for every failure under it,
     // refused in the reference's words (`validateCertificates.ts:99-104`; #299)
     if !cert.verify()? {
         return Err(Error::AuthError(format!(
-            "The signature for the certificate with serial number {} is invalid!",
-            cert.certificate.serial_number_base64()
+            "The signature for the certificate with serial number {serial} is invalid!"
         )));
     }
 
-    // 3. If we have requirements, check them
-    if let Some(req) = certificates_requested {
-        // Check certifier is trusted
-        let certifier_hex = cert.certificate.certifier.to_hex();
-        if !req.certifiers.is_empty() && !req.certifiers.contains(&certifier_hex) {
-            return Err(Error::AuthError(format!(
-                "Certificate from untrusted certifier: {}",
-                certifier_hex
-            )));
-        }
-
-        // Check type matches
-        let type_b64 = cert.certificate.type_base64();
-        if !req.types.is_empty() && !req.types.contains_key(&type_b64) {
-            return Err(Error::AuthError(format!(
-                "Certificate type not in requested set: {}",
-                type_b64
-            )));
-        }
-
-        // 4. Try to decrypt required fields if keyring available
-        if let Some(required_fields) = req.types.get(&type_b64) {
-            if !required_fields.is_empty() && cert.has_keyring() {
-                // Verify all required fields have keys in keyring
-                for field_name in required_fields {
-                    if !cert.keyring.contains_key(field_name) {
-                        return Err(Error::AuthError(format!(
-                            "Required field '{}' not revealed in certificate",
-                            field_name
-                        )));
-                    }
-                }
-
-                // Attempt to decrypt fields to verify keyring is valid
-                cert.clone()
-                    .decrypt_fields(verifier_wallet, None, None, originator)
-                    .await?;
+    // 3. Under a requested set, the certifier and the type are matched as the
+    // reference's `validateCertificates` matches them, each refused in its
+    // words (`ts-stack@edf6e03`
+    // `packages/sdk/src/auth/utils/validateCertificates.ts:107-123`); the same
+    // check the Peer path runs (#445).
+    let requested_fields = match certificates_requested {
+        Some(req) => {
+            let certifier_hex = cert.certificate.certifier.to_hex();
+            if !req.certifiers.contains(&certifier_hex) {
+                return Err(Error::AuthError(format!(
+                    "Certificate with serial number {serial} has an unrequested certifier: {certifier_hex}"
+                )));
             }
+            let type_b64 = cert.certificate.type_base64();
+            Some(req.types.get(&type_b64).ok_or_else(|| {
+                Error::AuthError(format!(
+                    "Certificate with type {type_b64} was not requested"
+                ))
+            })?)
+        }
+        None => None,
+    };
+
+    // 4. Decrypt the disclosed fields with the verifier's wallet, as the
+    // reference does for every certificate (`:126-131`); an empty keyring is
+    // refused by `decrypt_fields` in the reference's words.
+    let disclosed = cert
+        .clone()
+        .decrypt_fields(verifier_wallet, None, None, originator)
+        .await?;
+
+    // 5. Under a requested set, the disclosed fields are a non-empty subset of
+    // the requested set, the reference's `assertRequestedDisclosedFields`
+    // (`:11-43`, `:132-134`).
+    if let Some(requested) = requested_fields {
+        if disclosed.is_empty() || disclosed.keys().any(|field| !requested.contains(field)) {
+            return Err(Error::AuthError(format!(
+                "Certificate {serial} did not reveal a non-empty requested field set"
+            )));
         }
     }
 

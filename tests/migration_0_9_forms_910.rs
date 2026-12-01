@@ -880,3 +880,16 @@ fn an_id_read_after_an_edit_names_its_source_first_910() {
     }
     assert_eq!(named.txid(), id);
 }
+
+/// `req.is_certifier_trusted(hex)` / `req.is_type_requested(id)` (E0599): a
+/// requested set reads membership from its `certifiers` and `types` fields.
+#[test]
+fn the_requested_set_reads_membership_from_its_fields_910() {
+    use bsv_rs::auth::RequestedCertificateSet;
+    let mut req = RequestedCertificateSet::new();
+    req.add_certifier("02abcd");
+    req.add_type("dHlwZQ==", vec!["name".to_string()]);
+    let hex = "02abcd".to_string();
+    assert!(req.certifiers.contains(&hex));
+    assert!(req.get_fields_for_type("dHlwZQ==").is_some());
+}

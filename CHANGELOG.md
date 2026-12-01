@@ -14,6 +14,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pinned by.** `tests/arch_heap_measuring_tests_take_the_guard.rs` (the class: every test of such a binary opens with the guard, the four binaries found by name, no global allocator under `src/`, and a planted test that locks around the measured call alone refused), RED on the base with the file overlaid (1 of 3, naming 15 tests). After the change the failing binary, whole: 0 failures of 40 with the default threads, 0 of 40 with two, 0 of 40 with three.
 - **Migration.** None: tests and their records.
 - On `beta` alone: the stable line takes emergency fixes only.
+### Fixed: `validate_certificate` runs the reference's per-certificate check, the one the Peer path already runs (#1244) (GHSA-f83r-7cxx-gq6h)
+
+**What changed.** `auth::utils::validate_certificate` (and so `validate_certificates`, which calls it for each certificate) performs the reference's per-certificate checks (`ts-stack@edf6e03` `packages/sdk/src/auth/utils/validateCertificates.ts:82-134`), the same check the crate's Peer path has run since #445: under a requested set the certifier must be requested ("Certificate with serial number <serial> has an unrequested certifier: <hex>", `:112-117`) and the type must be requested ("Certificate with type <type> was not requested", `:119-122`); the verifier's wallet decrypts the disclosed fields for every certificate (`:126-131`); and, under a requested set, the disclosed fields must be a non-empty subset of the requested fields ("Certificate <serial> did not reveal a non-empty requested field set", `assertRequestedDisclosedFields`, `:11-43`, `:132-134`). The subject-mismatch error uses the reference's words ("The subject of one of your certificates (\"<subject>\") is not the same as the request sender (\"<sender>\").", `:82-86`). An empty keyring is refused at the decrypt step in the reference's words ("A keyring is required to decrypt certificate fields for the verifier.").
+
+**The batch is bounded at the reference's figure.** `validate_certificates` refuses a message carrying more than 100 certificates in the reference's words ("AuthMessage cannot contain more than 100 certificates.", `ts-stack@edf6e03` `validateCertificates.ts:9,76-77`), before any per-certificate work, at the reference's `MAX_CERTIFICATES`. A batch of 100 or fewer is validated as before. The crate's own Peer intake path already bounds the count (#445).
+
+**The standalone helper and the Peer path agree.** `validate_certificate` and the Peer path's per-certificate check (`src/auth/peer_certificates.rs`, the one validator both certificate paths share, #445) give the same verdict in the same words at each step: the subject, the signature, the requested certifier and type, the unconditional field decrypt, and the non-empty-subset disclosed set.
+
+**No public item moves.** `validate_certificate` and `validate_certificates` keep their signatures; the error texts and the set of refused certificates match the reference and the Peer path. `cargo semver-checks` sees no break.
+
+**Pinned by.** `tests/auth_certificate_disclosed_fields_1244.rs`, with certificates built by the crate's own `Certificate` and `MasterCertificate` writers (no network, no listening socket): a certificate that discloses nothing does not satisfy a field-requesting policy ("A keyring is required ..."); with no requested set the verifier's wallet decrypts every certificate; a disclosed field outside the requested set is refused in the reference's words; a non-empty requested subset and a full reveal are accepted; a requested set naming no certifier refuses every certificate; a requested set that does not name the certificate's type refuses it; a batch of more than 100 certificates is refused in the reference's words while a batch of 100 is accepted.
+
+- On `beta` alone; the stable line takes emergency fixes only.
+
+### Notes: cross-SDK parity (#1244)
+
+`validate_certificate` matches the reference's per-certificate check at `ts-stack@edf6e03` `packages/sdk/src/auth/utils/validateCertificates.ts:11-43,82-134`, the one the Peer path already runs (#445). An empty keyring is refused at the decrypt step on every side (`VerifiableCertificate.ts:160-162`; go-sdk@2ca481c `auth/certificates/verifiable.go`). When a message carries no certificates and no non-empty requested set, the batch `validate_certificates` returns `Ok(())` (nothing is required), where the reference returns an error for any message that carries no certificates (`validateCertificates.ts:73-75`). The batch count bound is the reference's `MAX_CERTIFICATES` (100, `validateCertificates.ts:9,76-77`). `RequestedCertificateSet` reads membership from its fields: neither the reference nor go-sdk@2ca481c exposes a predicate on the request type (the reference reads `certifiers.includes` and `types[type]` inline, `:112,119-121`; go-sdk reads them in `verifyRequestedCertifier` and `verifyForRequestedType`), and an empty `certifiers` or an empty `types` holds nothing, as those inline tests do.
+
+### Changed (breaking): `RequestedCertificateSet` reads membership from its fields; two predicates are removed (#1244)
+
+BREAKING: `RequestedCertificateSet::is_certifier_trusted` and `RequestedCertificateSet::is_type_requested` are removed.
+
+**What changed.** Membership of a certifier or a type in a requested set is read from the set's public fields, as the reference and go-sdk read it inline (`ts-stack@edf6e03` `packages/sdk/src/auth/utils/validateCertificates.ts:112,119-121`; go-sdk@2ca481c `auth/utils/validate_certificates.go`, `verifyRequestedCertifier` and `verifyForRequestedType`): a certifier is a member when `certifiers` holds it, a type when `types` holds it (`get_fields_for_type` gives that type's fields), and an empty `certifiers` or an empty `types` holds nothing. The reference exposes no predicate on the request type, and the crate's own certificate paths (`validate_certificate` and the Peer path, `src/auth/peer_certificates.rs`) read membership from the fields, not through these two methods.
+
+Migration: `req.is_certifier_trusted(hex)` becomes `req.certifiers.contains(&hex.to_string())`; `req.is_type_requested(id)` becomes `req.get_fields_for_type(id).is_some()` (or `req.types.contains_key(id)`); the fields to reveal stay `req.get_fields_for_type(id)`.
+
+**Pinned by.** Two `compile_fail,E0599` doc blocks on `RequestedCertificateSet` (each removed method no longer resolves) and a passing block that reads membership from the fields; `tests/auth_integration_tests.rs` and the type's unit test read membership from the fields. `cargo semver-checks` reports the two removed methods.
+
+- On `beta` alone; the stable line takes emergency fixes only.
 
 ### Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
 
@@ -133,7 +162,7 @@ Migration: none.
 - On `beta` alone: the stable line takes emergency fixes only.
 <!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
 
-### Summary: the 0.9.0 line's 82 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
+### Summary: the 0.9.0 line's 84 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
 
 ### Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)
 
@@ -339,6 +368,10 @@ Migration: cross by text: `BigInt::parse_bytes(n.to_hex().as_bytes(), 16)`, back
 
 Migration: `create_signed_overlay_admin_token(&private_key, protocol, domain, name)`. (From docs/MIGRATION-0.9.md: table 1, row 24.)
 
+### Changed (breaking): `RequestedCertificateSet::is_certifier_trusted`, `is_type_requested` (#1244)
+
+Migration: `req.certifiers.contains(&hex.to_string())`; `req.get_fields_for_type(id).is_some()`, and `req.get_fields_for_type(id)` for the fields to reveal. (From docs/MIGRATION-0.9.md: table 1, row 25.)
+
 ### Changed (breaking): `identity::{BroadcastResult, BroadcastSuccess, BroadcastFailure}`, `registry::{BroadcastSuccess, BroadcastFailure, RegisterDefinitionResult, RevokeDefinitionResult, UpdateDefinitionResult}` and their crate-root re-exports (#843)
 
 Migration: `transaction::BroadcastResult`, the one answer (`Ok(Err(failure))` a refused broadcast). (From docs/MIGRATION-0.9.md: table 2, row 3.)
@@ -462,6 +495,10 @@ Migration: the answer changes with no compile error; to keep the old answer: non
 ### Changed (breaking): `overlay::decode_overlay_admin_token` is the TypeScript SDK's `decodeAdvertisement`: a token of 0.8's unsigned four-field form, one without its signature field, or a name or domain off the overlay grammar is refused, where 0.8.17 read any PushDrop of four or more fields (#544)
 
 Migration: the answer changes with no compile error; to keep the old answer: none: decode with `decode_overlay_admin_token`, or `decode_and_verify_overlay_admin_token` for the whole check; a token they refuse is no advertisement. (From docs/MIGRATION-0.9.md: table 4, row 33.)
+
+### Changed (breaking): `auth::validate_certificate` and `validate_certificates` run the reference's per-certificate check and refuse a batch of more than 100 certificates (#1244)
+
+Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 35.)
 
 ### Security: the line carries the fix for GHSA-3h6g-mj4h-rw57 (`[0.9.0-beta.13]`, its entry: Fixed: the BEEF writers and the transaction's own writers keep a carrying 64-byte entry's source by the rule, not by the as-written claim (GHSA-3h6g-mj4h-rw57 follow-up))
 

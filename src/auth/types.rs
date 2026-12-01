@@ -553,6 +553,36 @@ pub type RequestedCertificateTypes = crate::primitives::SeededIndexMap<String, V
 /// `types` keeps its order: a JSON read keeps the text's, `add_type`
 /// appends, and the JSON written (the bytes a certificateRequest signs,
 /// `Peer.ts:451-453`) is that order.
+///
+/// Membership is read from the public fields, as the reference reads it
+/// inline (`ts-stack@edf6e03`
+/// `packages/sdk/src/auth/utils/validateCertificates.ts:112,119-121`): a
+/// certifier is requested when `certifiers` holds it, a type when `types`
+/// holds it
+/// ([`get_fields_for_type`](RequestedCertificateSet::get_fields_for_type)
+/// gives that type's fields). An empty `certifiers` or an empty `types`
+/// holds nothing, as the reference's inline allowlist test does.
+///
+/// ```
+/// use bsv_rs::auth::RequestedCertificateSet;
+/// let mut req = RequestedCertificateSet::new();
+/// req.add_certifier("02abc");
+/// req.add_type("dHlwZQ==", vec!["name".to_string()]);
+/// assert!(req.certifiers.contains(&"02abc".to_string()));
+/// assert!(req.get_fields_for_type("dHlwZQ==").is_some());
+/// ```
+///
+/// ```compile_fail,E0599
+/// use bsv_rs::auth::RequestedCertificateSet;
+/// let req = RequestedCertificateSet::new();
+/// let _ = req.is_certifier_trusted("02abc");
+/// ```
+///
+/// ```compile_fail,E0599
+/// use bsv_rs::auth::RequestedCertificateSet;
+/// let req = RequestedCertificateSet::new();
+/// let _ = req.is_type_requested("dHlwZQ==");
+/// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestedCertificateSet {
@@ -587,16 +617,6 @@ impl RequestedCertificateSet {
     /// as a `Record`'s assignment does.
     pub fn add_type(&mut self, type_id: impl Into<String>, fields: Vec<String>) {
         self.types.insert(type_id.into(), fields);
-    }
-
-    /// Checks if a certifier is trusted.
-    pub fn is_certifier_trusted(&self, certifier_hex: &str) -> bool {
-        self.certifiers.is_empty() || self.certifiers.contains(&certifier_hex.to_string())
-    }
-
-    /// Checks if a certificate type is requested.
-    pub fn is_type_requested(&self, type_id: &str) -> bool {
-        self.types.is_empty() || self.types.contains_key(type_id)
     }
 
     /// Gets the fields to reveal for a certificate type.
@@ -667,10 +687,10 @@ mod tests {
         req.add_type("type1", vec!["name".to_string(), "email".to_string()]);
 
         assert!(!req.is_empty());
-        assert!(req.is_certifier_trusted("02abc123"));
-        assert!(!req.is_certifier_trusted("02def456"));
-        assert!(req.is_type_requested("type1"));
-        assert!(!req.is_type_requested("type2"));
+        assert!(req.certifiers.contains(&"02abc123".to_string()));
+        assert!(!req.certifiers.contains(&"02def456".to_string()));
+        assert!(req.get_fields_for_type("type1").is_some());
+        assert!(req.get_fields_for_type("type2").is_none());
     }
 
     /// `from_str` against the definition (#843d9): the list is held to the
