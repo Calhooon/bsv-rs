@@ -203,9 +203,8 @@ impl<T: TxFields> InputCheck<'_, T> {
 
     /// GHSA-h4m7-c6p8-725m: in the default mode a coin the BUMP of its parent
     /// proves below the tip's Genesis height (mainnet's without a tip) is
-    /// judged again as one created before Genesis; chain parameters judge
-    /// the era themselves.
-    #[allow(deprecated)] // ChainTip's copy serves the default path until the api-break.
+    /// judged again as one created before Genesis; chain parameters judge the
+    /// era themselves.
     fn before_genesis(&self, coin_height: Option<u64>) -> bool {
         let genesis = self
             .tip

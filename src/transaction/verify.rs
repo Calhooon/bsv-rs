@@ -224,7 +224,6 @@ pub(super) async fn verify(
 /// the tracker's tip's when its `mining_tip` names one, mainnet's otherwise
 /// (also when it fails). Asked once, and only when no chain parameters are
 /// given and a reachable transaction carries a merkle path.
-#[allow(deprecated)] // ChainTip's copy serves the default path until the api-break.
 async fn genesis_height(
     chain: Option<&ChainParams>,
     tracker: &dyn ChainTracker,

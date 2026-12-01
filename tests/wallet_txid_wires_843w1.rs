@@ -28,6 +28,32 @@ mod support;
 use serde_json::Value;
 use support::{compute, recorded, IDS};
 
+/// The JSON doors of types removed since the recording, each with the change
+/// that removed it: the vector keeps the base's answers, and the tree has no
+/// door to answer them.
+const DOORS_GONE: &[(&str, &str)] = &[(
+    "wallet Certificate.revocationOutpoint",
+    "`wallet::Certificate` removed by #843 (its users read `wallet::WalletCertificate`)",
+)];
+
+/// Removes every [`DOORS_GONE`] member from the recorded JSON forms, and
+/// requires each to have been there.
+fn remove_doors_gone(base: &mut Value) {
+    for (door, why) in DOORS_GONE {
+        let mut removed = 0;
+        for key in ["ids", "cells"] {
+            for entry in base[key].as_array_mut().expect(key) {
+                for form in ["json", "json_upper"] {
+                    if let Some(members) = entry.get_mut(form).and_then(Value::as_object_mut) {
+                        removed += usize::from(members.remove(*door).is_some());
+                    }
+                }
+            }
+        }
+        assert!(removed > 0, "{door} ({why}) is in the recording");
+    }
+}
+
 fn entries(value: &Value, key: &str) -> Vec<Value> {
     value[key].as_array().expect(key).clone()
 }
@@ -129,5 +155,6 @@ async fn the_whole_recording_is_what_the_tree_answers_843w1() {
     for value in [&mut now, &mut base] {
         value.as_object_mut().unwrap().remove("source");
     }
+    remove_doors_gone(&mut base);
     assert!(now == base, "compute() is not the recorded vector");
 }

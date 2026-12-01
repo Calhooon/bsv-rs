@@ -107,12 +107,7 @@ fn one_output(script: LockingScript) -> (Vec<u8>, String) {
 /// BEEF's own subject so the resolver's merge keeps it; isolated here because
 /// the struct's hint field is prerelease-only.
 fn canned_item(beef: Vec<u8>, subject_txid: &str) -> OutputListItem {
-    OutputListItem {
-        beef,
-        output_index: 0,
-        context: None,
-        txid: Some(subject_txid.to_string()),
-    }
+    OutputListItem::new(beef, 0).with_txid(subject_txid.to_string())
 }
 
 /// A store whose resolver asks only the canned host, for the kvstore service.

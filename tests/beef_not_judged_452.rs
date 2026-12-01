@@ -166,15 +166,12 @@ fn spending(case: Case) -> Transaction {
     tx
 }
 
-#[allow(deprecated)] // Set a disagreeing copy deliberately; supplied ChainParams supersede it (#451).
-fn tip(height: u32, obsolete_genesis: u32) -> ChainTip {
-    ChainTip {
-        height,
-        median_time_past: 0,
-        genesis_height: obsolete_genesis,
-        csv_height: 0,
-        next_block_time: None,
-    }
+/// A tip naming its own Genesis height; where it disagrees with the chain
+/// parameters a test supplies, the parameters decide (#451).
+fn tip(height: u32, tip_genesis: u32) -> ChainTip {
+    ChainTip::new(height, 0)
+        .with_genesis_height(tip_genesis)
+        .with_csv_height(0)
 }
 
 fn chain(case: Case) -> ChainParams {

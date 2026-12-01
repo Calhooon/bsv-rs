@@ -9,7 +9,10 @@
 //! `#[non_exhaustive]` or is a row of [`ROWS`], `file:Name` with a class and
 //! a reason. A row naming no such struct, or an attributed one, fails; the
 //! `Pending` and `Unruled` classes take no new row (their lengths are pinned
-//! and only lowered). Each `pub` field of an attributed struct has a
+//! and only lowered; since #843's structs change no `Unruled` row is left,
+//! and the structs built by literal on purpose are rows of `Literal`, each
+//! with its ground; the six the decisions of 2026-11-17 did not name are
+//! classed by this change by their rule, [`CLASSED_HERE`]). Each `pub` field of an attributed struct has a
 //! `with_<field>` method in an inherent `impl` of its name, or is a
 //! parameter of its `new`, or a setter [`NAMED_SETTERS`] names for it (the
 //! four that existed under another name before #843d8c), else the struct is a
@@ -503,16 +506,31 @@ enum Class {
     /// lowers. Empty since #843d8c.
     #[allow(dead_code)]
     Pending,
-    /// No class holds it and no ruling names it. Takes no new row;
-    /// [`UNRULED_LEN`] only lowers.
+    /// Built by literal on purpose (the decisions of 2026-11-17 recorded on
+    /// #843, and for the structs they did not name [`CLASSED_HERE`] and the
+    /// decision of 2026-11-30 on `SimpleUtxo`): its fields are a wire or byte
+    /// format, it is a value type, or a caller builds it to call a public
+    /// door; the reason says which.
+    Literal,
+    /// Not a row of [`ROWS`]: an attributed struct of [`CLASSED_HERE`].
+    Open,
+    /// No class holds it yet: each waits on a decision its reason names.
+    /// Takes no new row; [`UNRULED_LEN`] only lowers. Empty since #843's
+    /// structs change.
     Unruled,
 }
 
 /// The rows of `Pending`: only lowered, as each struct is opened.
 const PENDING_LEN: usize = 0;
 /// The rows of `Unruled`: only lowered, as each struct takes a class or the
-/// attribute.
-const UNRULED_LEN: usize = 57;
+/// attribute. 57 until #843's decisions of 2026-11-17 and 2026-11-30 gave
+/// each a class (25 opened, 31 literal on purpose, `SimpleUtxo` among them,
+/// `wallet::Certificate` removed and identity's `CertifierInfo` unified into
+/// the wallet's `IdentityCertifier`); none is left.
+const UNRULED_LEN: usize = 0;
+
+/// The `Unruled` rows, by name: none may join and none may leave unsaid.
+const UNRULED: [&str; UNRULED_LEN] = [];
 
 /// `file:Name`, the class, the reason: every all-public struct under `src/`
 /// without `#[non_exhaustive]`.
@@ -523,7 +541,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/auth/types.rs:RequestedCertificateSet", Class::Record, "`RequestedCertificateSet`, `packages/sdk/src/auth/types.ts:21` at `edf6e03`"),
     ("src/identity/types.rs:DisplayableIdentity", Class::Record, "`DisplayableIdentity`, `packages/sdk/src/identity/types/index.ts:29` at `edf6e03`"),
     ("src/identity/types.rs:IdentityQuery", Class::Record, "`IdentityQuery`, `packages/overlays/topics/src/identity/types.ts:28` at `edf6e03`"),
-    ("src/identity/types.rs:IdentityCertificate", Class::Record, "`IdentityCertificate`, `packages/sdk/src/wallet/Wallet.interfaces.ts:877` at `edf6e03`"),
     ("src/identity/types.rs:BroadcastFailure", Class::Record, "`BroadcastFailure`, `packages/sdk/src/transaction/Broadcaster.ts:130` at `edf6e03`"),
     ("src/kvstore/types.rs:KVStoreToken", Class::Record, "`KVStoreToken`, `packages/sdk/src/kvstore/types.ts:149` at `edf6e03`"),
     ("src/kvstore/types.rs:KVStoreEntry", Class::Record, "`KVStoreEntry`, `packages/sdk/src/kvstore/types.ts:123` at `edf6e03`"),
@@ -549,7 +566,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/registry/types.rs:CertificateQuery", Class::Record, "`CertificateQuery`, `packages/sdk/src/registry/types/index.ts:116` at `edf6e03`"),
     ("src/registry/types.rs:BroadcastFailure", Class::Record, "`BroadcastFailure`, `packages/sdk/src/transaction/Broadcaster.ts:130` at `edf6e03`"),
     ("src/script/chunk.rs:ScriptChunk", Class::Record, "`ScriptChunk`, `packages/sdk/src/script/ScriptChunk.ts:4` at `edf6e03`"),
-    ("src/script/evaluation_error.rs:ScriptEvaluationError", Class::Record, "`ScriptEvaluationError`, `packages/sdk/src/script/ScriptEvaluationError.ts:9` at `edf6e03`"),
     ("src/script/templates/pushdrop.rs:PushDrop", Class::Record, "`PushDrop`, `packages/sdk/src/script/templates/PushDrop.ts:53` at `edf6e03`"),
     ("src/script/templates/rpuzzle.rs:RPuzzle", Class::Record, "`RPuzzle`, `packages/sdk/src/script/templates/RPuzzle.ts:20` at `edf6e03`"),
     ("src/storage/types.rs:UploadableFile", Class::Record, "`UploadableFile`, `packages/sdk/src/storage/StorageUploader.ts:38` at `edf6e03`"),
@@ -647,63 +663,76 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/script/spend/mod.rs:TxSpendParams", Class::ParameterBlock, "every field a caller's choice of the input judged and its budgets"),
     ("src/transaction/beef.rs:BeefLimits", Class::Deprecated, "the hints of the deprecated `Beef::from_binary_with_limits` door alone (0.4.0)"),
     ("src/transaction/broadcasters/arc.rs:ArcConfig", Class::Deprecated, "deprecated since 0.9.0 with ARC (#350, the owner's word of 2026-10-27): ARCade is the standard"),
-    ("src/auth/clients/response.rs:Response", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/auth/transports/http.rs:HttpRequest", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/auth/transports/http.rs:HttpResponse", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/auth/transports/socketio/mod.rs:AppEvent", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/block/difficulty.rs:HeaderLink", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/block/header.rs:BlockHeader", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/block/merkle.rs:MerkleRoot", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/block/target.rs:CompactTarget", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/identity/types.rs:IdentityResolutionResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/identity/types.rs:CertifierInfo", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/identity/types.rs:BroadcastSuccess", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/kvstore/interpreter.rs:KVStoreContext", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/kvstore/interpreter.rs:KVStoreFields", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/overlay/host_reputation_tracker.rs:RankChangeEvent", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/overlay/overlay_admin_token_template.rs:OverlayAdminTokenData", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/overlay/types.rs:OutputListItem", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/overlay/types.rs:HostResponse", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/overlay/types.rs:ServiceMetadata", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/primitives/bsv/schnorr.rs:SchnorrProof", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/primitives/bsv/sighash.rs:TxInput", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/primitives/bsv/sighash.rs:TxOutput", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/primitives/bsv/sighash.rs:RawTransaction", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/registry/types.rs:RegisterDefinitionResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/registry/types.rs:BroadcastSuccess", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/registry/types.rs:RevokeDefinitionResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/registry/types.rs:UpdateDefinitionResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/script/evaluation_error.rs:ScriptResourceLimit", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/script/template.rs:SigningContext", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/script/templates/multisig.rs:Multisig", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/script/transaction.rs:SimpleUtxo", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/storage/types.rs:UploadMetadata", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef.rs:SortResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef.rs:BeefValidationResult", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:Refusal", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:Leaf", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:Bump", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:InputRef", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:OutputRef", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:TxBody", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:ChainTip", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/beef_stream.rs:HeadersFn", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/chain_tracker.rs:AlwaysValidChainTracker", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/input.rs:Utxo", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/transaction.rs:ScriptOffsets", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/transaction.rs:ScriptOffset", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/transaction/fields.rs:TransactionParts", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/transaction/transaction/fields.rs:TransactionPartsMut", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/review_actions.rs:ReviewActionsRefusal", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/types.rs:Protocol", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/types.rs:Outpoint", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/types.rs:Certificate", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:CreateActionInputRaw", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:CreateActionOutputRaw", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:CreateActionOptionsRaw", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:CreateActionArgsRaw", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:SignActionSpendRaw", Class::Unruled, "no class holds it and no ruling names it"),
-    ("src/wallet/validation.rs:ValidSignActionSpend", Class::Unruled, "no class holds it and no ruling names it"),
+    ("src/auth/transports/http.rs:HttpRequest", Class::Literal, "its fields are the BRC-104 general payload's request frame (request ID, method, path, search, headers, body), which a caller builds to send"),
+    ("src/auth/transports/http.rs:HttpResponse", Class::Literal, "its fields are the BRC-104 general payload's response frame (request ID, status, headers, body), which a caller builds to answer"),
+    ("src/block/difficulty.rs:HeaderLink", Class::Literal, "a value: a header's height, time and bits, which a caller builds to call `next_work_required`"),
+    ("src/block/header.rs:BlockHeader", Class::Literal, "its fields are the 80-byte block header, field for field"),
+    ("src/block/merkle.rs:MerkleRoot", Class::Literal, "a value: a root and the node's mutation flag"),
+    ("src/block/target.rs:CompactTarget", Class::Literal, "a value: the node's decoded compact target and its two flags"),
+    ("src/identity/types.rs:BroadcastSuccess", Class::Literal, "a value: a broadcast's txid and its node message, carried in a definition result (rule (a), `CLASSED_HERE`)"),
+    ("src/kvstore/interpreter.rs:KVStoreFields", Class::Literal, "its fields are a KVStore token's fields by position (the reference's `kvProtocol` indices) and its locking key"),
+    ("src/overlay/overlay_admin_token_template.rs:OverlayAdminTokenData", Class::Literal, "its fields are a SHIP or SLAP advertisement token's four data fields, as the reference's `decodeAdvertisement` returns them"),
+    ("src/overlay/types.rs:ServiceMetadata", Class::Literal, "a caller builds it to describe its own service (a consumer builds 65 by literal); its members are the overlay's metadata record"),
+    ("src/primitives/bsv/schnorr.rs:SchnorrProof", Class::Literal, "a value: the proof's three members (R, S', z), which a verifier builds from received bytes to call `verify_proof`"),
+    ("src/primitives/bsv/sighash.rs:TxInput", Class::Literal, "its fields are a serialized input (outpoint, script, sequence); a caller builds it for `SighashParams` and `SpendParams`"),
+    ("src/primitives/bsv/sighash.rs:TxOutput", Class::Literal, "its fields are a serialized output (amount, script); a caller builds it for `SighashParams` and `SpendParams`"),
+    ("src/primitives/bsv/sighash.rs:RawTransaction", Class::Literal, "its fields are a serialized transaction (version, inputs, outputs, lock time)"),
+    ("src/registry/types.rs:BroadcastSuccess", Class::Literal, "a value: a broadcast's txid and its node message, carried in a definition result (rule (a), `CLASSED_HERE`)"),
+    ("src/script/templates/multisig.rs:Multisig", Class::Literal, "a value: the template is its threshold M, as the Record rows `RPuzzle` and `PushDrop` are their members"),
+    ("src/script/transaction.rs:SimpleUtxo", Class::Literal, "a value: an output's amount and locking script, which a caller builds as its own `TransactionOutputContext` (the decision of 2026-11-30: it stays a public literal record)"),
+    ("src/transaction/beef_stream.rs:Leaf", Class::Literal, "a BUMP leaf as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033 on 2026-11-17: the element records stay as they are)"),
+    ("src/transaction/beef_stream.rs:Bump", Class::Literal, "a BUMP as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033)"),
+    ("src/transaction/beef_stream.rs:InputRef", Class::Literal, "an input's place in a streamed transaction's bytes; a caller builds it for the public `fold` (decided on #1033)"),
+    ("src/transaction/beef_stream.rs:OutputRef", Class::Literal, "an output's place in a streamed transaction's bytes; a caller builds it for the public `fold` (decided on #1033)"),
+    ("src/transaction/beef_stream.rs:TxBody", Class::Literal, "a raw transaction as read from the wire; a caller builds it for the public `fold` (decided on #1033)"),
+    ("src/transaction/beef_stream.rs:HeadersFn", Class::Literal, "a callback newtype: a caller wraps its own function, `HeadersFn(f)`"),
+    ("src/transaction/input.rs:Utxo", Class::Literal, "a caller builds it to call `add_inputs_from_utxos`: a txid, output index, amount and locking script (rule (a), `CLASSED_HERE`)"),
+    ("src/transaction/transaction.rs:ScriptOffsets", Class::Literal, "a value: the reference's `parseScriptOffsets` answer is exactly its two lists"),
+    ("src/transaction/transaction.rs:ScriptOffset", Class::Literal, "a value: a script's index, offset and length in a transaction's bytes"),
+    ("src/transaction/transaction/fields.rs:TransactionParts", Class::Literal, "a caller builds it to call `Transaction::from_parts`: a transaction's six fields"),
+    ("src/transaction/transaction/fields.rs:TransactionPartsMut", Class::Literal, "a transaction's six fields lent at once by `parts_mut`: the same six as `TransactionParts`"),
+    ("src/wallet/types.rs:Protocol", Class::Literal, "a value: the reference's `WalletProtocol` pair, level and name; declared beside `overlay::Protocol` on purpose (the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`; go-sdk keeps the two apart by package, `wallet/wallet.go:26`, `overlay/overlay.go:15` at `2ca481c`)"),
+    ("src/wallet/types.rs:Outpoint", Class::Literal, "a value: a txid and an output index, the wire's outpoint"),
+    ("src/wallet/validation.rs:ValidSignActionSpend", Class::Literal, "a value: the validated form of the reference's `SignActionSpend` (`Wallet.interfaces.ts:404`), beside the `ValidCreateAction*` Record rows"),
+];
+
+/// The six structs the decisions of 2026-11-17 recorded on #843 did not
+/// name, classed by this change by those decisions' rule (a): a struct is
+/// open when it is a context or parameter block, a configuration, or a result
+/// this crate produces, and literal on purpose when its fields are a wire or
+/// byte format, it is a value type, or a caller builds it to call a public
+/// door. `file:Name`, the class, the rule's clause that decides it.
+const CLASSED_HERE: [(&str, Class, &str); 6] = [
+    (
+        "src/registry/types.rs:RegisterDefinitionResult",
+        Class::Open,
+        "a result this crate produces",
+    ),
+    (
+        "src/registry/types.rs:RevokeDefinitionResult",
+        Class::Open,
+        "a result this crate produces",
+    ),
+    (
+        "src/registry/types.rs:UpdateDefinitionResult",
+        Class::Open,
+        "a result this crate produces",
+    ),
+    (
+        "src/identity/types.rs:BroadcastSuccess",
+        Class::Literal,
+        "a value type",
+    ),
+    (
+        "src/registry/types.rs:BroadcastSuccess",
+        Class::Literal,
+        "a value type",
+    ),
+    (
+        "src/transaction/input.rs:Utxo",
+        Class::Literal,
+        "a caller builds it to call a public door",
+    ),
 ];
 
 /// The parameter blocks' field names, in declaration order.
@@ -767,6 +796,10 @@ const ASSIGNED: &[(&str, &str)] = &[
     (
         "src/error/wallet_fault.rs:AbortAcceptance",
         "built by `new(reference, class, message)`; `txid`, `status`, `accepting_word` and `kind` set on the record when known, as its docs say (#439, #604)",
+    ),
+    (
+        "src/overlay/types.rs:HostResponse",
+        "built by `success(host, steak)` and `failure(host, error)`, the two answers a host gives (#843)",
     ),
     (
         "src/overlay/lookup_limits.rs:LookupLimits",
@@ -995,6 +1028,80 @@ fn the_pending_and_unruled_classes_take_no_new_row_843d8a() {
         UNRULED_LEN,
         "Unruled takes no new row; lower UNRULED_LEN when a struct leaves it"
     );
+    let unruled: BTreeSet<&str> = ROWS
+        .iter()
+        .filter(|(_, c, _)| *c == Class::Unruled)
+        .map(|(row, _, _)| *row)
+        .collect();
+    assert_eq!(
+        unruled,
+        UNRULED.into_iter().collect::<BTreeSet<_>>(),
+        "the Unruled rows are the ones named"
+    );
+}
+
+/// The decisions of 2026-11-17 and 2026-11-30 on the 57 structs no decision
+/// covered (#843): the 31 literal on purpose each say which ground holds them, and
+/// no row still carries the old reason, `no ruling names it`.
+#[test]
+fn every_literal_row_says_its_ground_843() {
+    let grounds = [
+        "its fields are",
+        "a value: ",
+        "a caller builds it",
+        "a caller wraps",
+        "as read from the wire",
+        "in a streamed transaction's bytes",
+        "lent at once",
+    ];
+    let literal: Vec<&Row<'_>> = ROWS
+        .iter()
+        .filter(|(_, c, _)| *c == Class::Literal)
+        .collect();
+    assert_eq!(literal.len(), 31, "the rows literal on purpose");
+    for (row, _, why) in literal {
+        assert!(
+            grounds.iter().any(|ground| why.contains(ground)),
+            "{row}: a Literal row's reason names its ground (a wire or byte format, a value, \
+             or a caller building it for a public door): {why}"
+        );
+    }
+    for (row, _, why) in ROWS {
+        assert!(
+            !why.contains("no class holds it and no "),
+            "{row}: every struct has a class or waits on a named decision"
+        );
+    }
+}
+
+/// Each of the six structs this change classed by rule (a) holds its class
+/// in the tree: an open one is attributed and no row of [`ROWS`], a literal
+/// one a `Literal` row of [`ROWS`] whose reason names [`CLASSED_HERE`].
+#[test]
+fn the_six_this_change_classed_hold_their_class_843() {
+    let (found, _, _) = crate_scan();
+    let mut wrong = Vec::new();
+    for (name, class, clause) in CLASSED_HERE {
+        assert!(!clause.is_empty(), "{name}: the rule's clause is said");
+        let struct_found = found.iter().find(|f| f.row() == name);
+        let row = ROWS.iter().find(|(row, _, _)| *row == name);
+        match class {
+            Class::Open => {
+                if !struct_found.is_some_and(|f| f.attributed) || row.is_some() {
+                    wrong.push(format!("{name}: open, attributed and no row"));
+                }
+            }
+            Class::Literal => {
+                if !row
+                    .is_some_and(|(_, c, why)| *c == Class::Literal && why.contains("CLASSED_HERE"))
+                {
+                    wrong.push(format!("{name}: a Literal row naming CLASSED_HERE"));
+                }
+            }
+            _ => wrong.push(format!("{name}: classed open or literal")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -1052,13 +1159,13 @@ fn the_scan_reads_every_form_by_name_843d8a() {
         set(KEY_ARGS),
         "the key_args! structs"
     );
-    assert_eq!(public.len(), 221, "all-public structs under src/");
+    assert_eq!(public.len(), 218, "all-public structs under src/");
     assert_eq!(
         public.iter().filter(|f| f.attributed).count(),
-        34,
+        59,
         "attributed"
     );
-    assert_eq!(ROWS.len() + 34, public.len(), "every other one a row");
+    assert_eq!(ROWS.len() + 59, public.len(), "every other one a row");
 }
 
 /// Each row of [`NAMED_SETTERS`] names an attributed struct, a `pub` field of
@@ -1367,10 +1474,10 @@ const CLOSED_ENUMS: &[(&str, &str)] = &[
     ("src/wallet/types.rs:SecurityLevel", "closed: `SecurityLevel = 0 | 1 | 2`, `wallet/Wallet.interfaces.ts:225` at `edf6e03`; permission code matches it, and a wildcard arm would choose"),
     ("src/wallet/types.rs:Counterparty", "closed: permission code matches it, and a wildcard arm would choose"),
     ("src/wallet/types.rs:KeyringRevealer", "closed: the certifier or a key"),
-    ("src/compat/bip32.rs:Network", "held for row 4: #843's row 4 decides it"),
-    ("src/wallet/types.rs:Network", "held for row 4: #843's row 4 decides it"),
+    ("src/compat/bip32.rs:Network", "held for row 4: #843's row 4 decides it; declared beside `wallet::Network` on purpose (#843): this one selects an extended key's version bytes under `compat`, which does not depend on `wallet`, and go-sdk keeps the two apart (`primitives/ec/privatekey.go:28`, `wallet/interfaces.go:641` at `2ca481c`)"),
+    ("src/wallet/types.rs:Network", "held for row 4: #843's row 4 decides it; declared beside `compat::bip32::Network` on purpose (#843): this one is the reference's `WalletNetwork`, a wallet's `getNetwork` answer, and `compat` does not depend on `wallet`"),
     ("src/identity/types.rs:BroadcastResult", "held for row 4: #843's row 4 decides it"),
-    ("src/overlay/types.rs:Protocol", "held for row 4: #843's row 4 decides it"),
+    ("src/overlay/types.rs:Protocol", "held for row 4: #843's row 4 decides it; declared beside `wallet::Protocol` on purpose (#843): this one is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`, that one its `WalletProtocol` pair, and go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`)"),
     ("src/wallet/types.rs:QueryMode", "held for row 4: #843's row 4 decides it"),
 ];
 

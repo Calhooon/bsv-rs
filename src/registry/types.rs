@@ -1117,7 +1117,24 @@ impl CertificateQuery {
 // =============================================================================
 
 /// Result of a register definition operation.
-#[derive(Debug, Clone)]
+///
+/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
+/// fields, end a pattern over it in `..`, and build one with
+/// [`RegisterDefinitionResult::new`] and the `with_` setters.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::registry::RegisterDefinitionResult) -> bsv_rs::registry::RegisterDefinitionResult {
+///     bsv_rs::registry::RegisterDefinitionResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::registry::RegisterDefinitionResult) -> bsv_rs::registry::RegisterDefinitionResult {
+///     value
+/// }
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct RegisterDefinitionResult {
     /// Broadcast success information (if successful).
     pub success: Option<BroadcastSuccess>,
@@ -1125,7 +1142,32 @@ pub struct RegisterDefinitionResult {
     pub failure: Option<BroadcastFailure>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    RegisterDefinitionResult,
+    bsv_rs::registry::RegisterDefinitionResult
+);
+
 impl RegisterDefinitionResult {
+    /// An empty result: neither success nor failure.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the broadcast success information.
+    #[must_use]
+    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
+        self.success = Some(success);
+        self
+    }
+
+    /// Sets the broadcast failure information.
+    #[must_use]
+    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
+        self.failure = Some(failure);
+        self
+    }
+
     /// Returns true if the registration was successful.
     pub fn is_success(&self) -> bool {
         self.success.is_some()
@@ -1156,7 +1198,24 @@ pub struct BroadcastFailure {
 }
 
 /// Result of a revoke definition operation.
-#[derive(Debug, Clone)]
+///
+/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
+/// fields, end a pattern over it in `..`, and build one with
+/// [`RevokeDefinitionResult::new`] and the `with_` setters.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::registry::RevokeDefinitionResult) -> bsv_rs::registry::RevokeDefinitionResult {
+///     bsv_rs::registry::RevokeDefinitionResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::registry::RevokeDefinitionResult) -> bsv_rs::registry::RevokeDefinitionResult {
+///     value
+/// }
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct RevokeDefinitionResult {
     /// Broadcast success information (if successful).
     pub success: Option<BroadcastSuccess>,
@@ -1164,7 +1223,32 @@ pub struct RevokeDefinitionResult {
     pub failure: Option<BroadcastFailure>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    RevokeDefinitionResult,
+    bsv_rs::registry::RevokeDefinitionResult
+);
+
 impl RevokeDefinitionResult {
+    /// An empty result: neither success nor failure.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the broadcast success information.
+    #[must_use]
+    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
+        self.success = Some(success);
+        self
+    }
+
+    /// Sets the broadcast failure information.
+    #[must_use]
+    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
+        self.failure = Some(failure);
+        self
+    }
+
     /// Returns true if the revocation was successful.
     pub fn is_success(&self) -> bool {
         self.success.is_some()
@@ -1180,7 +1264,24 @@ impl RevokeDefinitionResult {
 ///
 /// Updates an existing registry entry by spending its UTXO and creating
 /// a new one with updated data in a single transaction.
-#[derive(Debug, Clone)]
+///
+/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
+/// fields, end a pattern over it in `..`, and build one with
+/// [`UpdateDefinitionResult::new`] and the `with_` setters.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::registry::UpdateDefinitionResult) -> bsv_rs::registry::UpdateDefinitionResult {
+///     bsv_rs::registry::UpdateDefinitionResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::registry::UpdateDefinitionResult) -> bsv_rs::registry::UpdateDefinitionResult {
+///     value
+/// }
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct UpdateDefinitionResult {
     /// Broadcast success information (if successful).
     pub success: Option<BroadcastSuccess>,
@@ -1188,7 +1289,32 @@ pub struct UpdateDefinitionResult {
     pub failure: Option<BroadcastFailure>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    UpdateDefinitionResult,
+    bsv_rs::registry::UpdateDefinitionResult
+);
+
 impl UpdateDefinitionResult {
+    /// An empty result: neither success nor failure.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the broadcast success information.
+    #[must_use]
+    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
+        self.success = Some(success);
+        self
+    }
+
+    /// Sets the broadcast failure information.
+    #[must_use]
+    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
+        self.failure = Some(failure);
+        self
+    }
+
     /// Returns true if the update was successful.
     pub fn is_success(&self) -> bool {
         self.success.is_some()
