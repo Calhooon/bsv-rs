@@ -27,6 +27,21 @@ use rules::*;
 /// The bench's watch, its two lines, as the tip writes them.
 const BENCH_WATCH: &str = "          timeout \"$budget\" gh run watch \"$run\" --repo \"$GITHUB_REPOSITORY\" \\\n            --interval 60 > /dev/null || watched=$?\n";
 
+/// Rule 5's refusal of `job`, a dispatch of `workflow` left with no watch in `nightly`: the
+/// jobs it names after `job` are the graph's, whichever they are (#909: a sentence listing the
+/// jobs of the day failed when the nightly gained a job after the dispatch).
+fn unwatched_refusal(nightly: &str, job: &str, workflow: &str) -> String {
+    let jobs = block(nightly, "jobs");
+    let graph = graph(&jobs);
+    let later: Vec<&str> = jobs
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .filter(|name| after(&graph, name, job))
+        .collect();
+    assert!(later.contains(&"ci-full-main"), "{job}: {later:?}");
+    format!("nightly.yml {job}: starts [\"{workflow}\"] with 0 `gh run watch` for its 1 dispatches, so {} after it can start beside a run it did not wait for", later.join(", "))
+}
+
 #[test]
 fn every_dispatch_before_another_job_carries_a_watch_713() {
     let nightly = text_of(&workflows(), "nightly.yml").to_owned();
@@ -38,13 +53,16 @@ fn every_dispatch_before_another_job_carries_a_watch_713() {
         .filter(|(n, l)| !dispatches(l).is_empty() && jobs.iter().any(|(m, _)| after(&graph, m, n)))
         .map(|(n, _)| n)
         .collect();
-    assert_eq!(judged, ["ci-full-beta", "bench"]);
+    // The two jobs the plants below edit are among the judged, whatever else is (#909).
+    for job in ["ci-full-beta", "bench"] {
+        assert!(judged.iter().any(|name| *name == job), "{job}: {judged:?}");
+    }
 
     // The bench's wait deleted: rules 3, 4 and 6 read no wait, so only this one refuses it.
     let unwatched = in_job(&nightly, "bench", BENCH_WATCH, "");
     assert_eq!(
         watch_errors(&unwatched),
-        ["nightly.yml bench: starts [\"bench.yml\"] with 0 `gh run watch` for its 1 dispatches, so ci-full-main after it can start beside a run it did not wait for"]
+        [unwatched_refusal(&unwatched, "bench", "bench.yml")]
     );
     let unwatched = with("nightly.yml", |t| in_job(t, "bench", BENCH_WATCH, ""));
     assert_eq!(give_up_errors(&unwatched), Vec::<String>::new());
@@ -57,7 +75,7 @@ fn every_dispatch_before_another_job_carries_a_watch_713() {
     );
     assert_eq!(
         watch_errors(&beta),
-        ["nightly.yml ci-full-beta: starts [\"ci.yml\"] with 0 `gh run watch` for its 1 dispatches, so ci-full-main, bench after it can start beside a run it did not wait for"]
+        [unwatched_refusal(&beta, "ci-full-beta", "ci.yml")]
     );
     // A reusable call is its own wait; the last dispatch job waits for nothing until a job
     // follows it.
@@ -215,6 +233,33 @@ fn a_steps_uses_does_not_make_a_dispatch_job_a_reusable_call_713() {
     let unwatched = in_job(&checkout, "bench", BENCH_WATCH, "");
     assert_eq!(
         watch_errors(&unwatched),
-        ["nightly.yml bench: starts [\"bench.yml\"] with 0 `gh run watch` for its 1 dispatches, so ci-full-main after it can start beside a run it did not wait for"]
+        [unwatched_refusal(&unwatched, "bench", "bench.yml")]
     );
+}
+
+/// The rules' tests hold on a nightly that gained what the rules allow (#909): a light job
+/// ahead of every job and a second weekly dispatch after the bench, its wait and figures the
+/// bench's. Until #909 they compared the rule's answer with a list of the dispatch jobs of
+/// the day and with sentences naming every job after one.
+#[test]
+fn the_rules_tests_hold_on_a_nightly_that_gained_what_the_rules_allow_909() {
+    let all = workflows();
+    let nightly = grown::nightly_grown(text_of(&all, "nightly.yml"));
+    grown::growing(vec![("nightly.yml", nightly)], || {
+        let grown = workflows();
+        let names: Vec<String> = block(text_of(&grown, "nightly.yml"), "jobs")
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            names.contains(&"note-909".to_owned()) && names.contains(&"bench-909".to_owned()),
+            "the grown nightly is not the one read: {names:?}"
+        );
+        grown::holding(&[
+            ("every_dispatch_before_another_job_carries_a_watch_713", every_dispatch_before_another_job_carries_a_watch_713),
+            ("every_watch_runs_under_the_budget_the_give_up_reads_713", every_watch_runs_under_the_budget_the_give_up_reads_713),
+            ("every_started_workflow_is_listed_and_a_variable_is_read_through_its_assignment_713", every_started_workflow_is_listed_and_a_variable_is_read_through_its_assignment_713),
+            ("a_steps_uses_does_not_make_a_dispatch_job_a_reusable_call_713", a_steps_uses_does_not_make_a_dispatch_job_a_reusable_call_713),
+        ]);
+    });
 }

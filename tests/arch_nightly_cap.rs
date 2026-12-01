@@ -28,6 +28,9 @@
 //! after waits for the run it dispatched under the same rule as `ci-full-beta`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -75,9 +78,11 @@ fn root() -> PathBuf {
 
 fn read(path: &str) -> String {
     // A Windows checkout converts the workflows to CRLF; the needles are written with `\n`.
-    fs::read_to_string(root().join(path))
+    let text = fs::read_to_string(root().join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
-        .replace("\r\n", "\n")
+        .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown(path, text)
 }
 
 /// Every workflow's file name and text, by name.
@@ -380,6 +385,13 @@ fn with_nightly(edit: impl Fn(&str) -> String) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The job a [`PLAN_MATRICES`] entry names (`nightly.yml <job>`).
+fn plan_job(matrix: &str) -> &str {
+    matrix
+        .strip_prefix("nightly.yml ")
+        .expect("a matrix of the nightly")
+}
+
 #[test]
 fn every_heavy_matrix_reads_the_plans_window_figure_791() {
     let plan = read(".github/scripts/nightly_mutants.py");
@@ -394,9 +406,14 @@ fn every_heavy_matrix_reads_the_plans_window_figure_791() {
     );
     assert_eq!(bounds(&plan), Some((1, INPUT_MAX_PARALLEL)));
     let nightly = read(".github/workflows/nightly.yml");
-    for (_, reading) in PLAN_MATRICES {
+    // Each of the three matrices carries its reading in its own job (#909: a count of the
+    // line in the whole file failed when a matrix that is not heavy read the plan too).
+    for (matrix, reading) in PLAN_MATRICES {
         let line = format!("      max-parallel: {reading}\n");
-        assert_eq!(nightly.matches(&line).count(), 1, "{reading}");
+        assert!(
+            grown::job_text(&nightly, plan_job(matrix)).contains(&line),
+            "{matrix}: {reading}"
+        );
     }
     // The dispatch input reaches the plan (#791).
     assert!(nightly.contains("      heavy_max_parallel:\n"));
@@ -411,10 +428,8 @@ fn a_literal_cap_or_the_line_removed_is_refused_791() {
     // removed, a literal (the old six included) and another matrix's reading.
     for (job, reading) in PLAN_MATRICES {
         let line = format!("      max-parallel: {reading}\n");
-        let gone = with_nightly(|text| {
-            assert!(text.contains(&line));
-            text.replacen(&line, "", 1)
-        });
+        // The plants stand in the matrix's own job, wherever else the line is read (#909).
+        let gone = with_nightly(|text| grown::in_job(text, plan_job(job), &line, ""));
         let errors = cap_errors(&gone, &plan);
         assert_eq!(errors.len(), 1, "{job}: {errors:?}");
         let others = PLAN_MATRICES
@@ -427,7 +442,12 @@ fn a_literal_cap_or_the_line_removed_is_refused_791() {
             .chain(others)
         {
             let edited = with_nightly(|text| {
-                text.replacen(&line, &format!("      max-parallel: {literal}\n"), 1)
+                grown::in_job(
+                    text,
+                    plan_job(job),
+                    &line,
+                    &format!("      max-parallel: {literal}\n"),
+                )
             });
             let errors = cap_errors(&edited, &plan);
             assert_eq!(errors.len(), 1, "{job} {literal}: {errors:?}");
@@ -502,16 +522,23 @@ fn tail_errors(nightly: &str) -> Vec<String> {
 fn the_waves_past_the_window_run_in_a_tail_matrix_at_six_791() {
     let nightly = read(".github/workflows/nightly.yml");
     assert_eq!(tail_errors(&nightly), Vec::<String>::new());
-    assert!(nightly.contains("    needs: [source, mutants]\n    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}\n"));
-    assert!(
-        nightly.contains("        include: ${{ fromJSON(needs.source.outputs.matrix_tail) }}\n")
-    );
+    // The tail's own job is read for its edges, its condition and its matrix, and the shared
+    // step is planted in the window's job (#909: adjoining lines, a count of the step in the
+    // whole file and the earliest copy of it failed on a nightly that gained a job).
+    let tail = grown::job_text(&nightly, "mutants-tail");
+    let tail_needs = grown::needs_in(&nightly, "mutants-tail");
+    for need in ["source", "mutants"] {
+        assert!(tail_needs.iter().any(|n| n == need), "{tail_needs:?}");
+    }
+    assert!(tail.contains("    if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}\n"));
+    assert!(tail.contains("        include: ${{ fromJSON(needs.source.outputs.matrix_tail) }}\n"));
     let step = "          python3 .github/scripts/nightly_mutants.py run \\\n";
-    assert_eq!(nightly.matches(step).count(), 2);
-    let drifted = nightly.replacen(
+    assert!(tail.contains(step));
+    let drifted = grown::in_job(
+        &nightly,
+        "mutants",
         step,
         "          python3 .github/scripts/nightly_mutants.py  run \\\n",
-        1,
     );
     assert_eq!(
         tail_errors(&drifted),
@@ -528,41 +555,53 @@ fn the_waves_past_the_window_run_in_a_tail_matrix_at_six_791() {
 fn no_two_heavy_jobs_of_the_nightly_hold_the_runners_at_once() {
     let nightly = read(".github/workflows/nightly.yml");
     assert_eq!(edge_errors(&nightly), Vec::<String>::new());
-    let fuzz_edge =
-        "    needs: [source, mutants, mutants-tail]\n    if: ${{ !cancelled() && needs.source.result";
-    assert!(nightly.contains(fuzz_edge));
-    let fuzz_free = nightly.replacen(
-        fuzz_edge,
-        &fuzz_edge.replacen(", mutants, mutants-tail", "", 1),
-        1,
+    // Each plant takes an edge out of a job's `needs:`, whatever else the list holds, and asks
+    // for the refusals the edge's loss owes, whichever other jobs stand behind it (#909: the
+    // needs lines of the day, a list of seven refusals and a count of five failed when the
+    // nightly gained a heavy job).
+    let its_needs = |text: &str, job: &str| format!("{:?}", grown::needs_in(text, job));
+    let fuzz_free = grown::without_need(
+        &grown::without_need(&nightly, "fuzz", "mutants"),
+        "fuzz",
+        "mutants-tail",
     );
-    assert_eq!(
-        edge_errors(&fuzz_free),
-        [
-            "nightly.yml fuzz and mutants can overlap: no `needs: mutants` edge on fuzz (its needs: [\"source\"])",
-            "nightly.yml fuzz and mutants-tail can overlap: no `needs: mutants-tail` edge on fuzz (its needs: [\"source\"])",
-            // The dispatches reach the tail only through the fuzz stage.
-            "nightly.yml ci-full-beta and mutants-tail can overlap: no `needs:` path between them",
-            "nightly.yml ci-full-main and mutants-tail can overlap: no `needs:` path between them",
-            "nightly.yml bench and mutants-tail can overlap: no `needs:` path between them",
-            "nightly.yml mutants and fuzz can overlap: no `needs:` path between them",
-            "nightly.yml mutants-tail and fuzz can overlap: no `needs:` path between them",
-        ]
+    let errors = edge_errors(&fuzz_free);
+    let kept = its_needs(&fuzz_free, "fuzz");
+    for expected in [
+        format!("nightly.yml fuzz and mutants can overlap: no `needs: mutants` edge on fuzz (its needs: {kept})"),
+        format!("nightly.yml fuzz and mutants-tail can overlap: no `needs: mutants-tail` edge on fuzz (its needs: {kept})"),
+        // The dispatches reach the tail only through the fuzz stage.
+        "nightly.yml ci-full-beta and mutants-tail can overlap: no `needs:` path between them".to_owned(),
+        "nightly.yml ci-full-main and mutants-tail can overlap: no `needs:` path between them".to_owned(),
+        "nightly.yml bench and mutants-tail can overlap: no `needs:` path between them".to_owned(),
+        "nightly.yml mutants and fuzz can overlap: no `needs:` path between them".to_owned(),
+        "nightly.yml mutants-tail and fuzz can overlap: no `needs:` path between them".to_owned(),
+    ] {
+        assert!(errors.contains(&expected), "{expected} not in {errors:?}");
+    }
+    assert!(
+        errors
+            .iter()
+            .all(|e| e.contains(" fuzz ") || e.contains(" mutants-tail ")),
+        "{errors:?}"
     );
-    let ci_edge = "    needs: [mutants, fuzz]\n";
-    assert!(nightly.contains(ci_edge));
-    let ci_free = nightly.replacen(ci_edge, "", 1);
+    let ci_free = grown::with_needs(&nightly, "ci-full-beta", &[]);
     let errors = edge_errors(&ci_free);
     // The two edges, then the shards, the tail and the fuzz stage beside it (#791's fold).
-    assert_eq!(errors.len(), 5, "{errors:?}");
-    assert!(errors.contains(
-        &"nightly.yml ci-full-beta and mutants-tail can overlap: no `needs:` path between them"
-            .to_owned()
-    ));
-    assert!(errors.contains(&"nightly.yml ci-full-beta and fuzz can overlap: no `needs: fuzz` edge on ci-full-beta (its needs: [])".to_owned()));
-    let main_edge = "    needs: [ci-full-beta, bench]\n";
-    assert!(nightly.contains(main_edge));
-    let main_free = nightly.replacen(main_edge, "", 1);
+    for expected in [
+        "nightly.yml ci-full-beta and mutants can overlap: no `needs: mutants` edge on ci-full-beta (its needs: [])",
+        "nightly.yml ci-full-beta and fuzz can overlap: no `needs: fuzz` edge on ci-full-beta (its needs: [])",
+        "nightly.yml ci-full-beta and mutants can overlap: no `needs:` path between them",
+        "nightly.yml ci-full-beta and mutants-tail can overlap: no `needs:` path between them",
+        "nightly.yml ci-full-beta and fuzz can overlap: no `needs:` path between them",
+    ] {
+        assert!(errors.contains(&expected.to_owned()), "{expected} not in {errors:?}");
+    }
+    assert!(
+        errors.iter().all(|e| e.contains(" ci-full-beta ")),
+        "{errors:?}"
+    );
+    let main_free = grown::with_needs(&nightly, "ci-full-main", &[]);
     let errors = edge_errors(&main_free);
     assert!(
         errors.contains(&"nightly.yml ci-full-main and ci-full-beta can overlap: no `needs: ci-full-beta` edge on ci-full-main (its needs: [])".to_owned()),
@@ -688,9 +727,10 @@ fn the_dispatched_ci_runs_go_beta_then_main_each_matrix_capped() {
     let ci = read(".github/workflows/ci.yml");
     assert_eq!(dispatch_errors(&nightly), Vec::<String>::new());
     assert_eq!(ci_matrix_errors(&ci), Vec::<String>::new());
+    // The plants stand in the job each names (#909: counts of a line in the whole file and
+    // the earliest copy of it failed when a workflow gained a job carrying the line).
     let watch = " gh run watch \"$run\"";
-    assert_eq!(nightly.matches(watch).count(), 2);
-    let no_wait = nightly.replacen(watch, " true \"$run\"", 1);
+    let no_wait = grown::in_job(&nightly, "ci-full-beta", watch, " true \"$run\"");
     assert_eq!(
         dispatch_errors(&no_wait),
         ["nightly.yml ci-full-beta: does not wait for beta's run (`gh run watch`), so main's starts beside it"]
@@ -707,8 +747,7 @@ fn the_dispatched_ci_runs_go_beta_then_main_each_matrix_capped() {
         "{:?}",
         dispatch_errors(&one_job)
     );
-    let both = nightly.replacen("--ref main", "--ref beta", 1);
-    assert_ne!(both, nightly);
+    let both = grown::in_job(&nightly, "ci-full-main", "--ref main", "--ref beta");
     assert_eq!(
         dispatch_errors(&both).len(),
         1,
@@ -716,28 +755,31 @@ fn the_dispatched_ci_runs_go_beta_then_main_each_matrix_capped() {
         dispatch_errors(&both)
     );
     let cap = "      max-parallel: 6\n";
-    assert_eq!(ci.matches(cap).count(), 2);
-    let uncapped = ci.replacen(cap, "", 1);
+    for matrix in CI_MATRICES {
+        assert!(grown::job_text(&ci, matrix).contains(cap), "{matrix}");
+    }
+    let uncapped = grown::in_job(&ci, "test", cap, "");
     assert_eq!(
         ci_matrix_errors(&uncapped).len(),
         1,
         "{:?}",
         ci_matrix_errors(&uncapped)
     );
-    let raised = ci.replacen(cap, "      max-parallel: 14\n", 1);
+    let raised = grown::in_job(&ci, "test", cap, "      max-parallel: 14\n");
     assert_eq!(
         ci_matrix_errors(&raised).len(),
         1,
         "{:?}",
         ci_matrix_errors(&raised)
     );
-    let expression = ci.replacen(
+    let expression = grown::in_job(
+        &ci,
+        "test",
         cap,
         "      max-parallel: ${{ github.event_name == 'workflow_dispatch' && 6 || 4 }}\n",
-        1,
     );
     assert_eq!(ci_matrix_errors(&expression), Vec::<String>::new());
-    let expression_raised = expression.replacen("&& 6 ||", "&& 7 ||", 1);
+    let expression_raised = grown::in_job(&expression, "test", "&& 6 ||", "&& 7 ||");
     assert_eq!(ci_matrix_errors(&expression_raised).len(), 1);
 }
 
@@ -793,30 +835,26 @@ fn the_beta_wait_watches_the_run_it_dispatched_and_fails_on_its_failure() {
     let nightly = read(".github/workflows/nightly.yml");
     assert_eq!(wait_errors(&nightly, "ci-full-beta"), Vec::<String>::new());
 
-    let no_actor = nightly.replacen(&format!(" {BOT_FILTER}"), "", 1);
-    assert_ne!(no_actor, nightly);
+    // Every plant stands in `ci-full-beta` (#909: the earliest copy of a line in the whole file
+    // was another job's on a nightly that gained one ahead of it).
+    let in_beta = |from: &str, to: &str| grown::in_job(&nightly, "ci-full-beta", from, to);
+    let no_actor = in_beta(&format!(" {BOT_FILTER}"), "");
     assert_eq!(
         wait_errors(&no_actor, "ci-full-beta"),
         ["nightly.yml ci-full-beta: the lookup keeps no actor (--user 'github-actions[bot]'), so a hand dispatch can be watched"]
     );
 
-    let before = "          before=\"$(list)\"\n";
-    assert!(nightly.contains(before));
-    let no_before = nightly.replacen(before, "", 1);
+    let no_before = in_beta("          before=\"$(list)\"\n", "");
     assert_eq!(
         wait_errors(&no_before, "ci-full-beta"),
         ["nightly.yml ci-full-beta: no list of the runs before the dispatch, so a run that existed before it can be watched"]
     );
 
-    let conclusion = "--json conclusion --jq .conclusion";
-    assert!(nightly.contains(conclusion));
-    let unread = nightly.replacen(conclusion, "--json status --jq .status", 1);
-    let green = nightly.replacen(
-        "            failure | timed_out",
-        "            timed_out",
-        1,
+    let unread = in_beta(
+        "--json conclusion --jq .conclusion",
+        "--json status --jq .status",
     );
-    assert_ne!(green, nightly);
+    let green = in_beta("            failure | timed_out", "            timed_out");
     for text in [unread, green] {
         assert_eq!(
             wait_errors(&text, "ci-full-beta"),
@@ -868,15 +906,14 @@ fn a_failed_watch_other_than_the_give_up_fails_the_beta_job() {
     );
 
     let arm = "            *)\n              echo \"::error::watching beta's run $run failed (exit $watched)\"\n              exit 1 ;;\n";
-    assert!(nightly.contains(arm));
-    let swallowed = nightly.replacen(
+    // Every plant stands in `ci-full-beta` (#909).
+    let in_beta = |from: &str, to: &str| grown::in_job(&nightly, "ci-full-beta", from, to);
+    let swallowed = in_beta(
         arm,
         "            *)\n              echo \"::warning::stopped waiting for beta's run $run (exit $watched)\"\n              exit 0 ;;\n",
-        1,
     );
-    let unarmed = nightly.replacen(arm, "", 1);
-    let no_give_up = nightly.replacen("            124) echo", "            125) echo", 1);
-    assert_ne!(no_give_up, nightly);
+    let unarmed = in_beta(arm, "");
+    let no_give_up = in_beta("            124) echo", "            125) echo");
     for text in [swallowed, unarmed, no_give_up] {
         assert_eq!(
             watch_exit_errors(&text, "ci-full-beta"),
@@ -884,8 +921,7 @@ fn a_failed_watch_other_than_the_give_up_fails_the_beta_job() {
         );
     }
 
-    let lax = nightly.replacen("          set -euo pipefail\n", "", 1);
-    assert_ne!(lax, nightly);
+    let lax = in_beta("          set -euo pipefail\n", "");
     assert_eq!(
         watch_exit_errors(&lax, "ci-full-beta"),
         ["nightly.yml ci-full-beta: the step is not under set -euo pipefail, so a failing poll reads as no new run"]
@@ -913,7 +949,14 @@ fn waiting_dispatches(nightly: &str) -> Vec<String> {
 fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_683() {
     let nightly = read(".github/workflows/nightly.yml");
     assert_eq!(edge_errors(&nightly), Vec::<String>::new());
-    assert_eq!(waiting_dispatches(&nightly), ["ci-full-beta", "bench"]);
+    // The two waits this test plants in are among the waiting dispatches, whatever else is
+    // (#909: a list of the dispatch jobs of the day failed when the nightly gained one).
+    for job in ["ci-full-beta", "bench"] {
+        assert!(
+            waiting_dispatches(&nightly).iter().any(|name| name == job),
+            "{job}"
+        );
+    }
     for job in waiting_dispatches(&nightly) {
         assert_eq!(wait_errors(&nightly, &job), Vec::<String>::new(), "{job}");
         assert_eq!(
@@ -924,9 +967,10 @@ fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_68
     }
 
     // The bench as it was before #683: no edge, so it dispatched beside the opening wave.
-    let bench_edge = "    needs: [mutants, fuzz, ci-full-beta]\n";
-    assert_eq!(nightly.matches(bench_edge).count(), 1);
-    let bench_free = nightly.replacen(bench_edge, "", 1);
+    // Each plant edits the job's `needs:` whatever the list holds, and every refusal it owes
+    // names the bench (#909: the needs lines of the day and counts of seven and two failed
+    // when the nightly gained a heavy job after the bench).
+    let bench_free = grown::with_needs(&nightly, "bench", &[]);
     let errors = edge_errors(&bench_free);
     for expected in [
         "nightly.yml bench and mutants can overlap: no `needs: mutants` edge on bench (its needs: [])",
@@ -939,17 +983,23 @@ fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_68
     ] {
         assert!(errors.contains(&expected.to_owned()), "{expected} not in {errors:?}");
     }
-    assert_eq!(errors.len(), 7, "{errors:?}");
+    assert!(errors.iter().all(|e| e.contains(" bench ")), "{errors:?}");
 
     // Main's dispatch no longer after the bench: the bench's run and main's 22 at once.
-    let main_edge = "    needs: [ci-full-beta, bench]\n";
-    let main_beside = nightly.replacen(main_edge, "    needs: [ci-full-beta]\n", 1);
+    let main_beside = grown::without_need(&nightly, "ci-full-main", "bench");
+    let errors = edge_errors(&main_beside);
     assert_eq!(
-        edge_errors(&main_beside),
-        [
-            "nightly.yml ci-full-main and bench can overlap: no `needs: bench` edge on ci-full-main (its needs: [\"ci-full-beta\"])",
-            "nightly.yml ci-full-main and bench can overlap: no `needs:` path between them",
-        ]
+        errors.first(),
+        Some(&format!(
+            "nightly.yml ci-full-main and bench can overlap: no `needs: bench` edge on ci-full-main (its needs: {:?})",
+            grown::needs_in(&main_beside, "ci-full-main")
+        ))
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|e| e.starts_with("nightly.yml ci-full-main and bench can overlap: ")),
+        "{errors:?}"
     );
 
     // A new job that dispatches a workflow, named by no list, is refused by its name.
@@ -969,12 +1019,11 @@ fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_68
     assert!(errors.iter().all(|e| e.contains(" extra ")), "{errors:?}");
 
     // The bench's wait removed: main's dispatch would follow the dispatch, not the run.
-    let watch = " gh run watch \"$run\"";
-    let at = nightly.rfind(watch).expect("the bench's watch");
-    let no_wait = format!(
-        "{} true \"$run\"{}",
-        &nightly[..at],
-        &nightly[at + watch.len()..]
+    let no_wait = grown::in_job(
+        &nightly,
+        "bench",
+        " gh run watch \"$run\"",
+        " true \"$run\"",
     );
     assert_eq!(
         watch_exit_errors(&no_wait, "bench"),
@@ -986,13 +1035,7 @@ fn the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_68
     );
 
     // The bench's lookup without the actor: a hand dispatch of bench.yml could be watched.
-    let job = nightly.find("\n  bench:\n").expect("the bench job");
-    let no_actor = format!(
-        "{}{}",
-        &nightly[..job],
-        nightly[job..].replacen(&format!(" {BOT_FILTER}"), "", 1)
-    );
-    assert_ne!(no_actor, nightly);
+    let no_actor = grown::in_job(&nightly, "bench", &format!(" {BOT_FILTER}"), "");
     assert_eq!(wait_errors(&no_actor, "ci-full-beta"), Vec::<String>::new());
     assert_eq!(
         wait_errors(&no_actor, "bench"),
@@ -1614,4 +1657,57 @@ fn a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705() {
             "{job}"
         );
     }
+}
+
+/// A matrix of `ci.yml` under the shared cap, ahead of every job: no part of the Test Suite
+/// or the dependents, and allowed by the rule (a matrix at most six under a dispatch).
+const CAPPED_MATRIX: &str = "  cells-909:
+    name: A matrix the cap allows (#909)
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 6
+      matrix:
+        cell: [one, two]
+    steps:
+      - run: echo \"${{ matrix.cell }}\"
+
+";
+
+/// The guard's tests hold on workflows that gained what its rules allow (#909): the nightly a
+/// light job of two cells ahead of every job (it reads the plan's window figure and repeats
+/// lines the heavy jobs carry) and a second weekly dispatch after the bench, its wait and
+/// figures the bench's; `ci.yml` a third matrix under the shared cap. Until #909 the tests
+/// counted a line's copies in a workflow, replaced the earliest copy of a line wherever it
+/// stood and compared a rule's answer with the jobs of the day.
+#[test]
+fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
+    let nightly = grown::nightly_grown(&read(".github/workflows/nightly.yml"));
+    let ci = grown::with_job_ahead(&read(".github/workflows/ci.yml"), CAPPED_MATRIX);
+    grown::growing(vec![("nightly.yml", nightly), ("ci.yml", ci)], || {
+        let names: Vec<String> = jobs(&read(".github/workflows/nightly.yml"))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            names.contains(&"note-909".to_owned()) && names.contains(&"bench-909".to_owned()),
+            "the grown nightly is not the one read: {names:?}"
+        );
+        assert!(jobs(&read(".github/workflows/ci.yml"))
+            .iter()
+            .any(|(name, _)| name == "cells-909"));
+        grown::holding(&[
+            ("every_heavy_matrix_reads_the_plans_window_figure_791", every_heavy_matrix_reads_the_plans_window_figure_791),
+            ("a_literal_cap_or_the_line_removed_is_refused_791", a_literal_cap_or_the_line_removed_is_refused_791),
+            ("the_waves_past_the_window_run_in_a_tail_matrix_at_six_791", the_waves_past_the_window_run_in_a_tail_matrix_at_six_791),
+            ("no_two_heavy_jobs_of_the_nightly_hold_the_runners_at_once", no_two_heavy_jobs_of_the_nightly_hold_the_runners_at_once),
+            ("the_dispatched_ci_runs_go_beta_then_main_each_matrix_capped", the_dispatched_ci_runs_go_beta_then_main_each_matrix_capped),
+            ("the_beta_wait_watches_the_run_it_dispatched_and_fails_on_its_failure", the_beta_wait_watches_the_run_it_dispatched_and_fails_on_its_failure),
+            ("a_failed_watch_other_than_the_give_up_fails_the_beta_job", a_failed_watch_other_than_the_give_up_fails_the_beta_job),
+            ("the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_683", the_weekly_bench_runs_after_the_shards_fuzz_and_beta_and_waits_for_its_run_683),
+            ("a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705", a_probe_runs_one_staged_shard_and_no_heavy_job_after_it_705),
+            ("a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705", a_probe_of_a_diff_runs_its_shards_alone_and_an_unmeasured_diff_nothing_705),
+            ("a_probe_of_a_pull_requests_head_runs_the_dispatched_scripts_and_holds_no_token_705", a_probe_of_a_pull_requests_head_runs_the_dispatched_scripts_and_holds_no_token_705),
+            ("a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705", a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705),
+        ]);
+    });
 }

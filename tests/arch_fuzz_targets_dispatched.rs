@@ -11,6 +11,9 @@
 //! AddressSanitizer takes past libFuzzer's RSS limit).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
@@ -20,7 +23,9 @@ fn root() -> PathBuf {
 }
 
 fn read(path: &str) -> String {
-    fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+    let text = fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown(path, text)
 }
 
 /// Every `[[bin]]`'s `name` in `fuzz/Cargo.toml`.
@@ -108,13 +113,20 @@ fn the_default_mode_spend_target_is_fuzzed_without_a_sanitizer() {
         "the fuzz job reads the matrix's sanitizer, AddressSanitizer by default"
     );
     for command in ["cargo fuzz build -O", "cargo fuzz run -O"] {
-        let lines: Vec<_> = job.lines().filter(|line| line.contains(command)).collect();
-        assert_eq!(lines.len(), 1, "one `{command}` in the fuzz job: {lines:?}");
-        assert!(
-            lines[0].contains(&format!("{command} -s \"$FUZZ_SANITIZER\" ")),
-            "`{command}` passes the matrix's sanitizer: {}",
-            lines[0]
-        );
+        // Every line of the job that runs the command, a comment's aside, passes the matrix's
+        // sanitizer, and at least one runs it (#909: a count of one line naming the command
+        // failed when the job gained a second run or a comment naming it).
+        let lines: Vec<_> = job
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#') && line.contains(command))
+            .collect();
+        assert!(!lines.is_empty(), "no `{command}` in the fuzz job");
+        for line in lines {
+            assert!(
+                line.contains(&format!("{command} -s \"$FUZZ_SANITIZER\" ")),
+                "`{command}` passes the matrix's sanitizer: {line}"
+            );
+        }
     }
 }
 
@@ -127,4 +139,38 @@ fn every_fuzz_target_has_a_seed_corpus() {
             .unwrap_or(0);
         assert!(seeds > 0, "{name} has no seeds under fuzz/corpus/{name}/");
     }
+}
+
+/// The guard's tests hold on a nightly whose fuzz job gained what the rule allows (#909): a
+/// second step that builds and runs the target again, each command under the matrix's
+/// sanitizer, and a comment that names both commands. Until #909 the test asked for one line
+/// naming each command in the job, a comment's line counted.
+#[test]
+fn the_guards_tests_hold_on_a_fuzz_job_that_gained_a_second_run_909() {
+    let step = "      - name: A second run the rule allows (#909)
+        run: |
+          # a second `cargo fuzz build -O` and `cargo fuzz run -O`, over the corpus alone
+          cargo fuzz build -O -s \"$FUZZ_SANITIZER\" \"${{ matrix.target }}\"
+          cargo fuzz run -O -s \"$FUZZ_SANITIZER\" \"${{ matrix.target }}\" \"fuzz/corpus/${{ matrix.target }}\" -- -runs=0
+";
+    let nightly = grown::in_job_by(&read(".github/workflows/nightly.yml"), "fuzz", |job| {
+        format!("{}\n\n{step}\n", job.trim_end())
+    });
+    grown::growing(vec![("nightly.yml", nightly)], || {
+        assert_eq!(fuzz_job().matches("cargo fuzz run -O").count(), 3);
+        grown::holding(&[
+            (
+                "every_fuzz_target_is_dispatched_by_the_nightly",
+                every_fuzz_target_is_dispatched_by_the_nightly,
+            ),
+            (
+                "the_default_mode_spend_target_is_fuzzed_without_a_sanitizer",
+                the_default_mode_spend_target_is_fuzzed_without_a_sanitizer,
+            ),
+            (
+                "every_fuzz_target_has_a_seed_corpus",
+                every_fuzz_target_has_a_seed_corpus,
+            ),
+        ]);
+    });
 }

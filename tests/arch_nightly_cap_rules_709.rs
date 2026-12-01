@@ -81,9 +81,36 @@ fn a_release_on_a_branch_push_and_a_stale_record_are_refused_709() {
             1,
         )
     });
-    let errors = dispatch_rule_errors(&on_branch);
-    assert_eq!(errors.len(), 7, "{errors:?}");
-    assert!(errors.contains(&"release.yml bench: starts bench.yml outside nightly.yml on a trigger that is not a hand act, so its run can start beside the nightly's heavy work".to_owned()));
+    // One refusal for each call of a workflow `release.yml` makes, whichever they are (#909: a
+    // count of the calls of the day failed when the release gained one more).
+    let wanted: Vec<String> = block(text_of(&on_branch, "release.yml"), "jobs")
+        .iter()
+        .flat_map(|(job, lines)| {
+            dispatches(lines).into_iter().map(move |target| {
+                format!("release.yml {job}: starts {target} outside nightly.yml on a trigger that is not a hand act, so its run can start beside the nightly's heavy work")
+            })
+        })
+        .collect();
+    assert_eq!(dispatch_rule_errors(&on_branch), wanted);
+    // `wanted` is read through the rule's own reader, so a floor stands beside it that the
+    // reader does not write: the seven workflows a tag's run calls, each refused by name
+    for target in [
+        "ci.yml",
+        "docs.yml",
+        "msrv.yml",
+        "features.yml",
+        "machete.yml",
+        "bench.yml",
+        "release-checks.yml",
+    ] {
+        assert!(
+            wanted
+                .iter()
+                .any(|w| w.contains(&format!(" starts {target} "))),
+            "release.yml: the call of {target} is not refused: {wanted:?}"
+        );
+    }
+    assert!(wanted.contains(&"release.yml bench: starts bench.yml outside nightly.yml on a trigger that is not a hand act, so its run can start beside the nightly's heavy work".to_owned()));
 
     let sync_gone = with("sync-main-into-beta.yml", |t| {
         t.replacen("run: gh workflow run ci.yml", "run: echo ci.yml", 1)
@@ -140,16 +167,11 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
         .filter(|(n, l)| heavy(l) && after(&graph, n, "mutants"))
         .map(|(n, _)| n)
         .collect();
-    assert_eq!(
-        judged,
-        [
-            "ci-full-beta",
-            "ci-full-main",
-            "bench",
-            "mutants-tail",
-            "fuzz"
-        ]
-    );
+    // The three jobs the plants below edit are among the judged, whatever else is (#909: a
+    // list of the heavy jobs of the day failed when the nightly gained one).
+    for job in ["ci-full-beta", "ci-full-main", "bench"] {
+        assert!(judged.iter().any(|name| *name == job), "{job}: {judged:?}");
+    }
 
     let bench = in_job(
         &nightly,
@@ -205,5 +227,56 @@ fn every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709() {
     assert_eq!(
         wait_workflow_errors(&nightly("ci-full-beta", "--workflow ci.yml", "--workflow bench.yml")),
         ["nightly.yml ci-full-beta: the wait lists `--workflow` [\"bench.yml\"] after starting [\"ci.yml\"], so a run it started goes unwatched or it watches another workflow's run"]
+    );
+}
+
+/// The rules' tests hold on workflows that gained what the rules allow (#909): the nightly a
+/// light job ahead of every job and a second weekly dispatch after the bench (its wait and
+/// figures the bench's), `release.yml` one more call of a workflow. Until #909 two of them
+/// compared a rule's answer with a count or a list of the jobs of the day.
+#[test]
+fn the_rules_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
+    let all = workflows();
+    let nightly = grown::nightly_grown(text_of(&all, "nightly.yml"));
+    let release = grown::with_job_ahead(
+        text_of(&all, "release.yml"),
+        "  docs-909:\n    uses: ./.github/workflows/docs.yml\n    permissions:\n      contents: read\n\n",
+    );
+    assert_ne!(nightly, text_of(&all, "nightly.yml"));
+    grown::growing(
+        vec![("nightly.yml", nightly), ("release.yml", release)],
+        || {
+            let grown = workflows();
+            let names: Vec<String> = block(text_of(&grown, "nightly.yml"), "jobs")
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            assert!(
+                names.contains(&"note-909".to_owned()) && names.contains(&"bench-909".to_owned()),
+                "the grown nightly is not the one read: {names:?}"
+            );
+            grown::holding(&[
+                (
+                    "every_workflow_is_read_for_a_dispatch_or_a_call_of_a_workflow_709",
+                    every_workflow_is_read_for_a_dispatch_or_a_call_of_a_workflow_709,
+                ),
+                (
+                    "a_release_on_a_branch_push_and_a_stale_record_are_refused_709",
+                    a_release_on_a_branch_push_and_a_stale_record_are_refused_709,
+                ),
+                (
+                    "a_reusable_call_in_the_nightly_is_a_heavy_job_709",
+                    a_reusable_call_in_the_nightly_is_a_heavy_job_709,
+                ),
+                (
+                    "every_heavy_job_after_the_shards_keeps_not_cancelled_709",
+                    every_heavy_job_after_the_shards_keeps_not_cancelled_709,
+                ),
+                (
+                    "every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709",
+                    every_wait_gives_up_inside_its_timeout_and_watches_its_own_workflow_709,
+                ),
+            ]);
+        },
     );
 }

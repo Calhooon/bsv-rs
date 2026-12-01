@@ -36,6 +36,9 @@
 //! outside the set is one too (it is not proven to stay off).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
@@ -149,9 +152,11 @@ const FULL_MATRIX: &[(&str, usize)] = &[("test", 6)];
 fn read(path: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     // A Windows checkout converts the workflows to CRLF; the parser reads `\n` lines.
-    fs::read_to_string(root.join(path))
+    let text = fs::read_to_string(root.join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
-        .replace("\r\n", "\n")
+        .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown(path, text)
 }
 
 /// The event a run is judged for.
@@ -908,16 +913,55 @@ fn the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push() {
             .filter(|l| indent(l) == 2)
             .map(str::trim)
             .collect();
-        assert_eq!(
-            triggers,
-            ["workflow_dispatch:", "workflow_call:"],
-            "{file}.yml's triggers"
-        );
+        // Both triggers are there and no other starts it but a schedule (#909: a list of
+        // exactly the two failed on a workflow that gained one);
+        // arch_workflow_pinned_sets_1034.rs pins each file's triggers whole.
+        for trigger in ["workflow_dispatch:", "workflow_call:"] {
+            assert!(
+                triggers.contains(&trigger),
+                "{file}.yml has no `{trigger}`: {triggers:?}"
+            );
+        }
+        for trigger in &triggers {
+            assert!(
+                ["workflow_dispatch:", "workflow_call:", "schedule:"].contains(trigger),
+                "{file}.yml starts on `{trigger}`, neither a dispatch, a call nor a schedule"
+            );
+        }
         assert!(
             release.contains(&format!("uses: ./.github/workflows/{file}.yml\n")),
             "release.yml does not call {file}.yml"
         );
     }
+}
+
+/// A measurement workflow that gains a trigger other than a schedule is refused (#909):
+/// `workflow_run` starts it after every run of the workflow it names, a push's among them.
+/// The planted trigger's refusal is printed above by the panic hook.
+#[test]
+fn a_measurement_workflow_started_by_another_workflows_run_is_refused_909() {
+    let bench = read(".github/workflows/bench.yml");
+    let on = bench.find("\non:\n").expect("bench.yml's `on:`") + "\non:\n".len();
+    let planted = format!(
+        "{}  workflow_run:\n    workflows: [CI]\n    types: [completed]\n{}",
+        &bench[..on],
+        &bench[on..]
+    );
+    let mut said = String::new();
+    grown::growing(vec![("bench.yml", planted)], || {
+        let refusal = std::panic::catch_unwind(
+            the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push,
+        )
+        .expect_err("bench.yml started by `workflow_run` passes");
+        said = refusal
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+    });
+    assert_eq!(
+        said,
+        "bench.yml starts on `workflow_run:`, neither a dispatch, a call nor a schedule"
+    );
 }
 
 /// A job outside every required set, inserted first under `jobs:` with `condition`.
@@ -1004,10 +1048,13 @@ fn the_dependents_on_a_push_to_beta_are_refused() {
 
 #[test]
 fn a_pull_request_only_job_on_a_push_is_refused() {
-    let ci = edited(
+    // The job's own `if:` line is taken out, whatever stands between it and the job's name
+    // (#909: the two on adjoining lines failed on a comment between them).
+    let ci = grown::in_job(
         &read(".github/workflows/ci.yml"),
-        "    name: semver\n    if: github.event_name == 'pull_request'\n",
-        "    name: semver\n",
+        "semver",
+        "    if: github.event_name == 'pull_request'\n",
+        "",
     );
     assert_eq!(
         push_refusals(&ci, "beta", REQUIRED_ON_BETA),
@@ -1814,4 +1861,115 @@ fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
         sibling_context_refusals(&ci, &[other]),
         ["other.yml's job `green` reports `sibling`: ci.yml's `sibling` job alone may"]
     );
+}
+
+/// The guard's tests hold on workflows that gained what its rules allow (#909): `bench.yml` a
+/// weekly schedule beside its dispatch and its call (no push and no pull request starts it),
+/// and `semver` a comment between its name and its condition. Until #909 one test compared
+/// the measurement workflows' triggers with a list of two, and another asked for the job's
+/// name and condition on adjoining lines.
+#[test]
+fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
+    let bench = read(".github/workflows/bench.yml");
+    let on = bench.find("\non:\n").expect("bench.yml's `on:`") + "\non:\n".len();
+    let bench = format!(
+        "{}  schedule:\n    - cron: '17 3 * * 0'\n{}",
+        &bench[..on],
+        &bench[on..]
+    );
+    let ci = grown::in_job_by(&read(".github/workflows/ci.yml"), "semver", |job| {
+        let name = "    name: semver\n";
+        assert!(job.contains(name));
+        job.replacen(
+            name,
+            &format!("{name}    # a comment the rule allows (#909)\n"),
+            1,
+        )
+    });
+    grown::growing(vec![("bench.yml", bench), ("ci.yml", ci)], || {
+        assert!(read(".github/workflows/bench.yml").contains("  schedule:\n"));
+        assert!(read(".github/workflows/ci.yml").contains("(#909)\n    if: "));
+        grown::holding(&[
+            (
+                "a_pull_request_into_beta_runs_exactly_betas_required_set",
+                a_pull_request_into_beta_runs_exactly_betas_required_set,
+            ),
+            (
+                "a_pull_request_into_main_runs_exactly_mains_required_set",
+                a_pull_request_into_main_runs_exactly_mains_required_set,
+            ),
+            (
+                "a_push_to_beta_runs_exactly_betas_required_set",
+                a_push_to_beta_runs_exactly_betas_required_set,
+            ),
+            (
+                "a_push_to_main_runs_exactly_mains_required_set",
+                a_push_to_main_runs_exactly_mains_required_set,
+            ),
+            (
+                "documentation_is_a_pr_and_push_gate_with_warnings_denied",
+                documentation_is_a_pr_and_push_gate_with_warnings_denied,
+            ),
+            (
+                "benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers",
+                benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers,
+            ),
+            (
+                "a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix",
+                a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix,
+            ),
+            (
+                "the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push",
+                the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push,
+            ),
+            (
+                "a_required_job_gated_off_pull_requests_is_refused",
+                a_required_job_gated_off_pull_requests_is_refused,
+            ),
+            (
+                "an_unrequired_job_left_on_pull_requests_is_refused",
+                an_unrequired_job_left_on_pull_requests_is_refused,
+            ),
+            (
+                "the_dependents_on_a_push_to_beta_are_refused",
+                the_dependents_on_a_push_to_beta_are_refused,
+            ),
+            (
+                "a_pull_request_only_job_on_a_push_is_refused",
+                a_pull_request_only_job_on_a_push_is_refused,
+            ),
+            (
+                "a_push_seed_off_the_push_or_on_a_pull_request_is_refused",
+                a_push_seed_off_the_push_or_on_a_pull_request_is_refused,
+            ),
+            (
+                "a_stale_full_set_exception_is_refused_naming_the_entry",
+                a_stale_full_set_exception_is_refused_naming_the_entry,
+            ),
+            (
+                "the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell",
+                the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell,
+            ),
+            (
+                "a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways",
+                a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways,
+            ),
+            (
+                "the_evaluator_reads_the_files_idioms",
+                the_evaluator_reads_the_files_idioms,
+            ),
+            (
+                "the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97",
+                the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97,
+            ),
+            (
+                "the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97",
+                the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97,
+            ),
+            (
+                "the_sibling_job_and_what_it_inherits_are_pinned_whole_97",
+                the_sibling_job_and_what_it_inherits_are_pinned_whole_97,
+            ),
+        ]);
+    });
 }
