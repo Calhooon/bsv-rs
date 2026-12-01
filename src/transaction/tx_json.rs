@@ -169,7 +169,10 @@ impl Transaction {
             .inputs()
             .iter()
             .map(|input| {
-                let txid = input.get_source_txid().unwrap_or_else(|_| "0".repeat(64));
+                // The JSON's text, formatted here (a `Txid` since #843).
+                let txid = input
+                    .get_source_txid()
+                    .map_or_else(|_| "0".repeat(64), |txid| txid.to_string());
                 let unlocking_script = input
                     .unlocking_script
                     .as_ref()

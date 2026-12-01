@@ -2668,7 +2668,9 @@ mod iterative_equivalence_tests {
                     bump_index_by_root,
                 )?;
             } else if !allow_partial {
-                let source_txid = input.get_source_txid().unwrap_or_else(|_| "unknown".into());
+                let source_txid = input
+                    .get_source_txid()
+                    .map_or_else(|_| "unknown".into(), |txid| txid.to_string());
                 return Err(crate::Error::TransactionError(format!(
                     "Missing source transaction for input {} (txid: {}). \
                      Set allow_partial=true to skip missing source transactions.",

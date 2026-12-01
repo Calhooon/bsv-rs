@@ -114,7 +114,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("transaction/fee_models/live_policy.rs", "with_url", URLS),
     ("transaction/merkle_path.rs", "contains_and_mark", KEYS),
     ("transaction/merkle_path_verify.rs", "verify", KEYS),
-    ("transaction/transaction.rs", "add_input_from update_metadata", KEYS),
+    ("transaction/transaction.rs", "update_metadata", KEYS),
     (
         "wallet/key_deriver.rs",
         "derive_public_key derive_private_key derive_private_key_raw derive_symmetric_key reveal_specific_secret",

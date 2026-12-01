@@ -32,7 +32,7 @@ use bsv_rs::script::{
 };
 use bsv_rs::transaction::{
     AlwaysValidChainTracker, Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
-    TransactionOutput,
+    TransactionOutput, Txid,
 };
 use bsv_rs::wallet::{Counterparty, KeyDeriver, Protocol, SecurityLevel};
 use serde_json::Value;
@@ -187,7 +187,7 @@ fn build_template_cell(cell: &Value) -> Transaction {
             // output 0 empty, the claimed output at 1.
             let mut t = Transaction::new();
             t.add_input_from(
-                &other(),
+                Txid::from_hex(&other()).unwrap(),
                 1,
                 &lock(),
                 900,

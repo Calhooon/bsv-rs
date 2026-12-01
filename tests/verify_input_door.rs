@@ -310,7 +310,7 @@ fn link(name: String, tx: &Transaction, parents: &HashMap<String, Transaction>) 
     let mut tracker = MockChainTracker::new(TIP);
     let mut linked = tx.clone();
     for (vin, input) in tx.inputs().iter().enumerate() {
-        let txid = input.get_source_txid().ok()?;
+        let txid = input.get_source_txid().ok()?.to_string();
         let mut parent = parents.get(&txid)?.clone();
         if parent.inputs().is_empty()
             || parent.outputs().len() <= input.source_output_index as usize

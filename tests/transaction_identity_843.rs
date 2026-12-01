@@ -739,7 +739,7 @@ fn step(
                 .count();
             if templated < 2 {
                 tx.add_input_from(
-                    &rng.txid(),
+                    Txid::from_hex(&rng.txid()).unwrap(),
                     rng.u32() % 3,
                     &p2pkh_lock(),
                     10_000 + rng.below(10_000),
@@ -751,7 +751,7 @@ fn step(
         }
         19 if room => {
             let utxo = Utxo {
-                txid: rng.txid(),
+                txid: Txid::from_hex(&rng.txid()).unwrap(),
                 vout: rng.u32() % 3,
                 satoshis: 1_000 + rng.below(1_000),
                 locking_script: rng.script(),
@@ -786,7 +786,7 @@ fn step(
             tx.inputs_mut().retain(|i| i.source_satoshis().is_some());
             if tx.inputs().is_empty() {
                 tx.add_input_from(
-                    &rng.txid(),
+                    Txid::from_hex(&rng.txid()).unwrap(),
                     0,
                     &p2pkh_lock(),
                     20_000 + rng.below(10_000),
@@ -814,7 +814,7 @@ fn step(
                 if funded < paid + 200 {
                     let vout = tx.inputs().len() as u32;
                     tx.add_input_from(
-                        &"77".repeat(32),
+                        Txid::from_hex(&"77".repeat(32)).unwrap(),
                         vout,
                         &p2pkh_lock(),
                         paid + 200 - funded,
@@ -1593,7 +1593,7 @@ fn fee_writes_the_change_through_the_doors_after_the_caches_are_full_843() {
     ] {
         let mut tx = Transaction::new();
         tx.add_input_from(
-            &"22".repeat(32),
+            Txid::from_hex(&"22".repeat(32)).unwrap(),
             0,
             &p2pkh_lock(),
             20_000,
