@@ -10,13 +10,18 @@
 //! `arch_ci_runs_every_test.rs` reads ci.yml; no network, no environment.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 fn ci_yml() -> String {
-    std::fs::read_to_string(concat!(
+    let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/.github/workflows/ci.yml"
     ))
     .expect("ci.yml")
-    .replace("\r\n", "\n")
+    .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown("ci.yml", text)
 }
 
 /// A step: its name, its id and its condition, from its `- ` line to the next step.
@@ -346,8 +351,10 @@ fn a_step_without_the_exit_is_refused_by_name() {
         ),
     ];
     for (old, new, refusal) in cases {
-        assert_eq!(ci.matches(old).count(), 1, "{old}");
-        let errors = refusals(&ci.replacen(old, new, 1));
+        // The site is in the job the refusal names, whichever other job carries the same
+        // lines (#909: a count of them in the whole file).
+        let job = refusal.split(':').next().expect("the refusal's job");
+        let errors = refusals(&grown::in_job(&ci, job, old, new));
         assert!(
             errors.iter().any(|e| e.starts_with(refusal)),
             "{refusal}: {errors:?}"
@@ -408,8 +415,9 @@ fn a_step_before_the_plan_is_refused_by_name() {
         + ci[semver..]
             .find("      - uses: actions/checkout@")
             .expect("semver's checkout");
-    assert_eq!(ci.matches(scratch).count(), 1);
-    let mut early = ci.replacen(scratch, "      - name: Moved\n", 1);
+    // The step is moved inside `semver`, whichever other job carries a step of its name
+    // (#909: a count of its two opening lines in the whole file failed when `lint` gained one).
+    let mut early = grown::in_job(&ci, "semver", scratch, "      - name: Moved\n");
     early.insert_str(
         checkout,
         "      - name: Keep build output in runner scratch\n        run: echo \"TMPDIR=$RUNNER_TEMP\" >> \"$GITHUB_ENV\"\n\n",
@@ -422,4 +430,41 @@ fn a_step_before_the_plan_is_refused_by_name() {
                 .starts_with("semver: `Keep build output in runner scratch` runs before the plan")),
         "{errors:?}"
     );
+}
+
+/// The guard's tests hold on a `ci.yml` whose `lint` job gained what the rule allows (#909):
+/// a step after its plan under the docs-only condition, named as `semver`'s scratch step is.
+/// Until #909 the test counted that step's two opening lines in the whole file.
+#[test]
+fn the_guards_tests_hold_on_a_lint_job_that_gained_a_step_under_the_exit_909() {
+    let step = "      - name: Keep build output in runner scratch\n        if: steps.plan.outputs.docs_only != 'true'\n        run: echo \"TMPDIR=$RUNNER_TEMP\" >> \"$GITHUB_ENV\"\n\n";
+    let ci = grown::in_job_by(&ci_yml(), "lint", |job| {
+        let plan = job
+            .find("      - name: Plan whether the change is docs only\n")
+            .expect("lint's plan");
+        let after = plan + job[plan..].find("\n\n").expect("the plan step's end") + 2;
+        format!("{}{step}{}", &job[..after], &job[after..])
+    });
+    grown::growing(vec![("ci.yml", ci)], || {
+        assert!(grown::job_text(&ci_yml(), "lint")
+            .contains("      - name: Keep build output in runner scratch\n"));
+        grown::holding(&[
+            (
+                "every_step_after_the_plan_carries_the_docs_only_exit",
+                every_step_after_the_plan_carries_the_docs_only_exit,
+            ),
+            (
+                "the_plan_steps_read_the_runs_and_the_docs_only_flag",
+                the_plan_steps_read_the_runs_and_the_docs_only_flag,
+            ),
+            (
+                "a_step_without_the_exit_is_refused_by_name",
+                a_step_without_the_exit_is_refused_by_name,
+            ),
+            (
+                "a_step_before_the_plan_is_refused_by_name",
+                a_step_before_the_plan_is_refused_by_name,
+            ),
+        ]);
+    });
 }

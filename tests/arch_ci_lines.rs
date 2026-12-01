@@ -82,6 +82,8 @@
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
+#[path = "support/grown_909.rs"]
+mod grown;
 
 use std::fs;
 use std::path::PathBuf;
@@ -92,9 +94,11 @@ fn read(path: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     // A Windows checkout made before `.gitattributes`' `* text=auto eol=lf`, or with the
     // rule removed, holds the workflows in CRLF; the needles are written with `\n`.
-    fs::read_to_string(root.join(path))
+    let text = fs::read_to_string(root.join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
-        .replace("\r\n", "\n")
+        .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown(path, text)
 }
 
 /// The lines of the block opened by `header` at `indent` spaces: every line
@@ -268,6 +272,10 @@ fn main_in_beta(ci: &str) -> Vec<String> {
     errors
 }
 
+/// The step of `beta-born` that reads each commit's link, by its name's line.
+const BETA_BORN_LINK_STEP: &str =
+    "- name: Every commit of the PR is on origin/beta by sha, patch or cherry-pick link\n";
+
 /// What the `beta-born` job of ci.yml must hold.
 fn beta_born(ci: &str) -> Vec<String> {
     let mut errors = Vec::new();
@@ -292,6 +300,26 @@ fn beta_born(ci: &str) -> Vec<String> {
                 "persist-credentials: false",
                 "the checkout keeps no credentials",
             ),
+        ],
+        &mut errors,
+    );
+    // The lines of the link reading are asked of its own step alone: the job's later step
+    // carries copies of five of them (`set -euo pipefail`, the fetch, the ancestor test, the
+    // link's sed, `exit 1`), and a needle found there says nothing of this step.
+    let Some(step_at) = job.find(BETA_BORN_LINK_STEP) else {
+        errors.push(format!(
+            "beta-born: no step `{}`",
+            BETA_BORN_LINK_STEP.trim()
+        ));
+        return errors;
+    };
+    let link_step = job[step_at + 1..]
+        .find("\n      - ")
+        .map_or(&job[step_at..], |end| &job[step_at..=step_at + end]);
+    needles(
+        "beta-born",
+        link_step,
+        &[
             ("set -euo pipefail", "a failed command fails the check"),
             ("git fetch --no-tags origin beta", "it reads beta's tip"),
             (
@@ -314,11 +342,14 @@ fn beta_born(ci: &str) -> Vec<String> {
                 "a release commit, main-born by nature",
                 "the release allowance is said in the log",
             ),
-            ("exit 1", "it fails"),
+            (
+                "born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n          exit 1",
+                "it fails",
+            ),
         ],
         &mut errors,
     );
-    needles("beta-born", &job, &LINK, &mut errors);
+    needles("beta-born", link_step, &LINK, &mut errors);
     if job.contains("| grep -q") {
         errors.push("beta-born: a log piped into `grep -q` (SIGPIPE under pipefail)".to_owned());
     }
@@ -851,8 +882,45 @@ fn main_in_beta_fails_a_beta_tree_without_a_link_to_each_main_commit() {
 
 #[test]
 fn beta_born_fails_a_main_pr_commit_beta_did_not_bear_save_a_release() {
-    let errors = beta_born(&read(".github/workflows/ci.yml"));
+    let ci = read(".github/workflows/ci.yml");
+    let errors = beta_born(&ci);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the link step's own `exit 1` taken out (the job then passes every pull request): the
+    // later step's `exit 1` does not stand in for it
+    let said =
+        "not born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n";
+    let passing = ci.replacen(&format!("{said}          exit 1\n"), said, 1);
+    assert_ne!(passing, ci);
+    assert_eq!(
+        beta_born(&passing),
+        ["beta-born: it fails; it lacks `born on beta; land each on beta through a PR, then cherry-pick it here with -x\"\n          exit 1`"]
+    );
+    // and each line the later step copies, taken out of the link step alone
+    for (from, to, lacks) in [
+        (
+            "          set -euo pipefail\n          git fetch --no-tags origin beta\n",
+            "          git fetch --no-tags origin beta\n",
+            "set -euo pipefail",
+        ),
+        (
+            "          set -euo pipefail\n          git fetch --no-tags origin beta\n",
+            "          set -euo pipefail\n",
+            "git fetch --no-tags origin beta",
+        ),
+        (
+            "if [ -n \"$src\" ] && git merge-base --is-ancestor \"$src\" origin/beta; then continue; fi   # the PR's",
+            "if [ -n \"$src\" ]; then continue; fi   # the PR's",
+            "git merge-base --is-ancestor \"$src\" origin/beta",
+        ),
+    ] {
+        let planted = ci.replacen(from, to, 1);
+        assert_ne!(planted, ci, "{from}");
+        let errors = beta_born(&planted);
+        assert!(
+            errors.len() == 1 && errors[0].ends_with(&format!("it lacks `{lacks}`")),
+            "{lacks}: {errors:?}"
+        );
+    }
 }
 
 #[test]
@@ -1631,10 +1699,27 @@ fn releasing_names_the_settings_that_silence_the_judge_and_the_syncs_cancelled_r
     let sync = read(SYNC_FILE);
     let errors = releasing_refusals(&releasing, &judge, &sync);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert_eq!(
-        judge.matches("github.ref == 'refs/heads/main'").count(),
-        2,
-        "both jobs of the trampoline test the ref"
+    // Every job of the trampoline tests the ref in its own `if:`, however many there are
+    // (#909: a count of two in the whole file failed when the trampoline gained a job).
+    let jobs = block(&judge, 0, "jobs:").expect("the trampoline's jobs");
+    let conditions: Vec<bool> = jobs
+        .split(|line| {
+            line.starts_with("  ") && !line.starts_with("   ") && !line.starts_with("  #")
+        })
+        .skip(1)
+        .map(|job| {
+            job.iter().any(|line| {
+                line.starts_with("    if: ") && line.contains("github.ref == 'refs/heads/main'")
+            })
+        })
+        .collect();
+    assert!(
+        conditions.len() >= 2,
+        "the trampoline's jobs: {conditions:?}"
+    );
+    assert!(
+        conditions.iter().all(|tests| *tests),
+        "a job of the trampoline does not test the ref: {conditions:?}"
     );
     for needle in [
         "a default branch that is no longer `main`",
@@ -2245,19 +2330,24 @@ fn every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663()
     assert_eq!(mutants_entries(&ci, &nightly), Vec::<String>::new());
     let moved = ci.replacen("CARGO_MUTANTS_VERSION: '", "CARGO_MUTANTS_VERSION: '0.", 1);
     assert_eq!(mutants_entries(&moved, &nightly).len(), 1);
-    let unchecked = nightly.replacen(
+    // The plants stand in the job the rule reads, the pin job and the `checks` gate (#909: the
+    // earliest copy of the line in the whole file was another job's on a workflow that gained
+    // one running the check ahead of them).
+    let unchecked = grown::in_job(
+        &nightly,
+        "source",
         "PATH=\"$RUNNER_TEMP/tools/bin:$PATH\" python3 .github/scripts/mutants_entries.py\n",
         "\n",
-        1,
     );
     assert_eq!(
         mutants_entries(&ci, &unchecked),
         ["nightly: the pin job does not check the entries before its plan"]
     );
-    let fixing = ci.replacen(
+    let fixing = grown::in_job(
+        &ci,
+        "checks",
         "python3 .github/scripts/mutants_entries.py\n",
         "python3 .github/scripts/mutants_entries.py --fix\n",
-        1,
     );
     assert_eq!(
         mutants_entries(&fixing, &nightly),
@@ -3022,4 +3112,47 @@ fn gitattributes_holds_the_lf_rule_above_every_byte_path_it_names() {
             )]
         );
     }
+}
+
+/// The tests of two rules hold on workflows that gained what the rules allow (#909): the
+/// trampoline a third job that tests the ref as its two do, and `ci.yml` and the nightly a
+/// job, ahead of every other, that runs the entries' check as the gate and the pin job run
+/// it. Until #909 one test counted the ref's tests in the trampoline, and the other planted
+/// its changes on the earliest copy of a line wherever it stood.
+#[test]
+fn the_tests_of_two_rules_hold_on_workflows_that_gained_what_the_rules_allow_909() {
+    let judge = format!(
+        "{}\n  third-909:\n    name: A third job of the trampoline (#909)\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+        read(".github/workflows/sibling-judge.yml").trim_end()
+    );
+    let ci = grown::with_job_ahead(
+        &read(".github/workflows/ci.yml"),
+        "  entries-909:\n    name: The entries checked once more (#909)\n    runs-on: ubuntu-latest\n    steps:\n      - name: Check the entries\n        run: |\n          python3 .github/scripts/mutants_entries.py\n\n",
+    );
+    let nightly = grown::with_job_ahead(
+        &read(".github/workflows/nightly.yml"),
+        "  entries-909:\n    name: The entries checked once more (#909)\n    runs-on: ubuntu-latest\n    steps:\n      - name: Check the entries\n        run: |\n          PATH=\"$RUNNER_TEMP/tools/bin:$PATH\" python3 .github/scripts/mutants_entries.py\n\n",
+    );
+    grown::growing(
+        vec![
+            ("sibling-judge.yml", judge),
+            ("ci.yml", ci),
+            ("nightly.yml", nightly),
+        ],
+        || {
+            assert!(read(".github/workflows/sibling-judge.yml").contains("  third-909:\n"));
+            assert!(read(".github/workflows/ci.yml").contains("  entries-909:\n"));
+            assert!(read(".github/workflows/nightly.yml").contains("  entries-909:\n"));
+            grown::holding(&[
+                (
+                    "releasing_names_the_settings_that_silence_the_judge_and_the_syncs_cancelled_run_958",
+                    releasing_names_the_settings_that_silence_the_judge_and_the_syncs_cancelled_run_958,
+                ),
+                (
+                    "every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663",
+                    every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663,
+                ),
+            ]);
+        },
+    );
 }

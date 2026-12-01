@@ -10,6 +10,10 @@
 use std::fs;
 use std::path::PathBuf;
 
+/// A workflow's text put in its file's place on one thread (#909).
+#[path = "grown_909.rs"]
+pub mod grown;
+
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
@@ -98,7 +102,8 @@ pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every workflow's file name and text (CRLF read as LF), sorted by name.
+/// Every workflow's file name and text (CRLF read as LF), sorted by name; a text
+/// `grown::growing` put in a file's place on this thread is read for it (#909).
 pub fn workflows() -> Vec<(String, String)> {
     let dir = root().join(".github/workflows");
     let mut out: Vec<(String, String)> = fs::read_dir(&dir)
@@ -115,7 +120,8 @@ pub fn workflows() -> Vec<(String, String)> {
                 .to_string_lossy()
                 .into_owned();
             let text = fs::read_to_string(&path).expect("workflow text");
-            (name, text.replace("\r\n", "\n"))
+            let text = grown::or_grown(&name, text.replace("\r\n", "\n"));
+            (name, text)
         })
         .collect();
     out.sort();

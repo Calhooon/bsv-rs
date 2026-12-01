@@ -1267,3 +1267,68 @@ jobs:
           for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
           echo "::error::${#missing[@]} commit(s) of this PR were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
           exit 1
+
+      # The guard on a workflow file of the front pages' class (#909; RELEASING.md, "The
+      # direction rule"): such a file reaches main only after a tag on beta has run it. For
+      # each commit of the pull request that changes front-pages.yml, front_pages.py or the
+      # page or front-pages job of release.yml, the commit names its beta source (its
+      # cherry-pick link, or its own sha on beta) and a v* tag whose commit is on beta holds
+      # that source; any other such commit is named and fails the job. The other jobs of
+      # release.yml are not read; the script's tests and fixtures are, as the page job and
+      # front-pages.yml run them. Of the several cherry-pick links a commit may carry, one
+      # at the least names a commit of beta and each that does is under such a tag. The step
+      # reads the tag, not its run: a tag's run that failed before its page job still counts. A merge
+      # commit's own resolution is not read (the line's history is linear). And the step
+      # reads the commit's link, not its content: a pick resolved or edited by hand to other
+      # lines than its linked source passes on the source's tag, as the link step of the
+      # job passes it. tests/arch_ci_beta_born_front_pages_tag_909.rs runs these lines in a
+      # repository it builds.
+      - name: A workflow file of the front pages was run by a tag on beta before its pick
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin beta 'refs/tags/v*:refs/tags/v*'
+          # the page and reconciler jobs of release.yml at a commit, their lines alone (empty
+          # where the commit has no release.yml)
+          page_jobs() {
+            git show "$1:.github/workflows/release.yml" 2>/dev/null \
+              | awk '/^  [A-Za-z0-9_-]+: *(#.*)?$/ { inside = ($1 == "page:" || $1 == "front-pages:") } inside' || true
+          }
+          of_the_class() {
+            local files
+            files="$(git diff-tree --no-commit-id --name-only -r "$1")"
+            if grep -qxE '\.github/workflows/front-pages\.yml|\.github/scripts/(test_)?front_pages\.py|\.github/scripts/fixtures/front_pages/.*' <<< "$files"; then
+              return 0
+            fi
+            [ "$(page_jobs "$1^")" != "$(page_jobs "$1")" ]
+          }
+          base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
+          unrun=()
+          while read -r sha; do
+            of_the_class "$sha" || continue
+            # every link the commit names (a pick of a pick carries several), else its own sha:
+            # one source on beta at the least, and each source on beta under a v* tag on beta
+            srcs="$(git log -1 --format=%B "$sha" | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p')"
+            [ -n "$srcs" ] || srcs="$sha"
+            on_beta=0
+            untagged=0
+            while read -r src; do
+              git merge-base --is-ancestor "$src" origin/beta || continue
+              on_beta=1
+              [ -n "$(git tag --list 'v*' --merged origin/beta --contains "$src")" ] || untagged=1
+            done <<< "$srcs"
+            if [ "$on_beta" = 1 ] && [ "$untagged" = 0 ]; then
+              echo "run by a tag on beta: $(git log -1 --oneline "$sha")"
+              continue
+            fi
+            unrun+=("$sha")
+          done < <(git rev-list --reverse "$base..$PR_HEAD")
+          if [ "${#unrun[@]}" -eq 0 ]; then
+            echo "no commit of the PR changes a workflow file of the front pages that a v* tag on beta has not run"
+            exit 0
+          fi
+          for sha in "${unrun[@]}"; do echo "not run by a tag on beta: $(git log -1 --oneline "$sha")"; done
+          echo "::error::${#unrun[@]} commit(s) of this PR change a workflow file of the front pages (front-pages.yml, front_pages.py with its tests and fixtures, the page or front-pages job of release.yml) that no v* tag on beta has run; tag beta at or after the commit's beta source, then cherry-pick it here with -x"
+          exit 1

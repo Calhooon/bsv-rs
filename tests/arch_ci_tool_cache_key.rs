@@ -15,13 +15,18 @@
 /// The prefixes rust-cache v2.9.3 hashes into its key (`src/config.ts:111`).
 const HASHED_PREFIXES: &[&str] = &["CARGO", "CC", "CFLAGS", "CXX", "CMAKE", "RUST"];
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 fn ci_yml() -> String {
-    std::fs::read_to_string(concat!(
+    let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/.github/workflows/ci.yml"
     ))
     .expect("ci.yml")
-    .replace("\r\n", "\n")
+    .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown("ci.yml", text)
 }
 
 /// The jobs under `jobs:`, each `(id, text)` from `  <id>:` to the next two-space key.
@@ -214,10 +219,10 @@ fn a_tool_built_after_the_cache_step_is_keyed_by_its_version_699() {
     );
 }
 
-/// Replaces `old` in `ci` once, asserting it is there.
+/// Replaces `old` once inside the `checks` job, asserting it is there (#909: the site was
+/// asked for once in the whole file, which failed when another job gained the same line).
 fn edited(ci: &str, old: &str, new: &str) -> String {
-    assert_eq!(ci.matches(old).count(), 1, "the edit's site: {old}");
-    ci.replacen(old, new, 1)
+    grown::in_job(ci, "checks", old, new)
 }
 
 #[test]
@@ -293,4 +298,58 @@ fn a_cache_key_that_misses_the_installed_version_is_refused_699() {
             .any(|e| e.contains("CARGO_MUTANTS_VERSION")),
         "an env reference to a variable the job no longer sets is no key"
     );
+}
+
+/// The guard's tests hold on a `ci.yml` that gained what the rule allows (#909): a second job,
+/// ahead of every other, that restores the `checks` cache and installs cargo-mutants at the
+/// version its own job-level variable names, as `checks` does. Until #909 each planted change
+/// asked for its site once in the whole file.
+#[test]
+fn the_guards_tests_hold_on_a_second_job_keyed_as_checks_is_909() {
+    let ci = ci_yml();
+    let checks = grown::job_text(&ci, "checks");
+    let cache = checks
+        .lines()
+        .find(|line| line.contains("Swatinem/rust-cache@"))
+        .expect("the cache step of `checks`")
+        .trim()
+        .trim_start_matches("- ");
+    let job = format!(
+        "  tools-909:
+    name: A second job keyed as checks is (#909)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_MUTANTS_VERSION: '27.1.0'
+    steps:
+      - name: Restore the cache `checks` keeps
+        {cache}
+        with:
+          shared-key: checks
+      - name: Install the tool the key carries
+        run: |
+          cargo install cargo-mutants --version \"$CARGO_MUTANTS_VERSION\" --locked
+
+"
+    );
+    let grown_ci = grown::with_job_ahead(&ci, &job);
+    grown::growing(vec![("ci.yml", grown_ci)], || {
+        let (errors, judged) = refusals(&ci_yml());
+        assert!(errors.is_empty(), "{}", errors.join("\n"));
+        assert!(
+            judged
+                .iter()
+                .any(|(job, tool)| job == "tools-909" && tool == "cargo-mutants"),
+            "the grown job's install is not judged: {judged:?}"
+        );
+        grown::holding(&[
+            (
+                "a_tool_built_after_the_cache_step_is_keyed_by_its_version_699",
+                a_tool_built_after_the_cache_step_is_keyed_by_its_version_699,
+            ),
+            (
+                "a_cache_key_that_misses_the_installed_version_is_refused_699",
+                a_cache_key_that_misses_the_installed_version_is_refused_699,
+            ),
+        ]);
+    });
 }

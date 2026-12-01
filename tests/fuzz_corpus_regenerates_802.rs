@@ -21,6 +21,10 @@
 //! counted and not compared; with it (the sibling's `corpus/seed/seed.jsonl`
 //! at `tests/sibling/PIN`) they are regenerated and compared too.
 //!
+//! The generator is rerun once a process, by one test (#909): the Test Suite's
+//! runner gives each test a process of its own, and four tests that each asked
+//! for the tree reran it four times a cell.
+//!
 //! Run by the Test Suite's whole run and, on every pull request that is not
 //! docs only, by the `fixtures` gate of `checks`.
 #![cfg(all(feature = "full", feature = "http"))]
@@ -37,6 +41,9 @@ use std::sync::OnceLock;
 
 /// A corpus: `<target>/<seed name>` to the seed's bytes.
 type Tree = BTreeMap<String, Vec<u8>>;
+
+/// A check of the regenerated tree, by its name (#909).
+type Check = (&'static str, fn(&Tree));
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -217,7 +224,9 @@ fn sibling() -> Option<PathBuf> {
     std::env::var_os("BSV_SCRIPT_SEED").map(PathBuf::from)
 }
 
-/// One rerun of the generator per binary, read back and removed.
+/// One rerun of the generator per process, read back and removed. The Test Suite's runner
+/// gives each test a process of its own, so one test alone asks for it (#909) and hands the
+/// tree to every check that reads it.
 fn generated() -> &'static Tree {
     static TREE: OnceLock<Tree> = OnceLock::new();
     TREE.get_or_init(|| {
@@ -317,9 +326,52 @@ fn counts(tree: &Tree) -> BTreeMap<&str, (usize, usize)> {
     out
 }
 
+/// The one test that reruns the generator (#909): the four checks that read its tree run here
+/// one after another on one rerun, each under its own name, and every one that fails is named
+/// (a failed check's own message is printed above by the panic hook). Until #909 each was a
+/// test of its own, and under a runner that gives each test a process the generator ran four
+/// times a cell.
 #[test]
 fn the_checked_in_corpus_is_what_corpus_gen_writes_byte_for_byte_802() {
-    let refused = refusals(generated(), &checked_in(), sibling().is_some());
+    let generated = generated();
+    let checks: [Check; 4] = [
+        (
+            "the_checked_in_corpus_is_what_corpus_gen_writes",
+            the_checked_in_corpus_is_what_corpus_gen_writes,
+        ),
+        (
+            "the_generator_runs_past_a_recorded_table_among_the_wire_message_files",
+            the_generator_runs_past_a_recorded_table_among_the_wire_message_files,
+        ),
+        (
+            "the_seed_counts_take_the_empty_seeds_in_and_name_them",
+            the_seed_counts_take_the_empty_seeds_in_and_name_them,
+        ),
+        (
+            "a_seed_edited_missing_or_unlisted_is_refused_naming_it",
+            a_seed_edited_missing_or_unlisted_is_refused_naming_it,
+        ),
+    ];
+    let failed = failing(&checks, generated);
+    assert!(
+        failed.is_empty(),
+        "{} of {} checks of the regenerated corpus failed: {failed:?}",
+        failed.len(),
+        checks.len()
+    );
+}
+
+/// The names of the checks that fail on `tree`, every check run.
+fn failing(checks: &[Check], tree: &Tree) -> Vec<&'static str> {
+    checks
+        .iter()
+        .filter(|(_, check)| std::panic::catch_unwind(|| check(tree)).is_err())
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+fn the_checked_in_corpus_is_what_corpus_gen_writes(generated: &Tree) {
+    let refused = refusals(generated, &checked_in(), sibling().is_some());
     assert!(
         refused.is_empty(),
         "fuzz/corpus is not what fuzz/corpus-gen writes ({} differences; rerun \
@@ -334,8 +386,7 @@ fn the_checked_in_corpus_is_what_corpus_gen_writes_byte_for_byte_802() {
 /// `tests/vectors/wallet_wire/` that is a recorded table and no message file
 /// (`bounds_473.json`, no `wire` member), so no target after the BEEF ones was
 /// rewritten by a whole run.
-#[test]
-fn the_generator_runs_past_a_recorded_table_among_the_wire_message_files_802() {
+fn the_generator_runs_past_a_recorded_table_among_the_wire_message_files(generated: &Tree) {
     let dir = Path::new(ROOT).join("tests/vectors/wallet_wire");
     let tables = fs::read_dir(dir)
         .unwrap()
@@ -348,7 +399,7 @@ fn the_generator_runs_past_a_recorded_table_among_the_wire_message_files_802() {
         })
         .count();
     assert!(tables > 0, "the premise: the directory holds a table");
-    let per_target = counts(generated());
+    let per_target = counts(generated);
     // The targets written after the wire files are read, the last among them.
     for target in [
         "fuzz_wire_decoders",
@@ -362,15 +413,14 @@ fn the_generator_runs_past_a_recorded_table_among_the_wire_message_files_802() {
         );
     }
     // A table seeds nothing: every seed of the wire files names a message file.
-    for path in generated().keys() {
+    for path in generated.keys() {
         for table in ["bounds_473", "call_code_callcode", "originator_338"] {
             assert!(!path.contains(table), "{path}: seeded from a table");
         }
     }
 }
 
-#[test]
-fn the_seed_counts_take_the_empty_seeds_in_and_name_them_802() {
+fn the_seed_counts_take_the_empty_seeds_in_and_name_them(generated: &Tree) {
     let held = checked_in();
     let per_target = counts(&held);
     let listed: BTreeMap<&str, (usize, usize)> =
@@ -389,7 +439,7 @@ fn the_seed_counts_take_the_empty_seeds_in_and_name_them_802() {
     let written: Vec<&str> = EMPTY
         .iter()
         .copied()
-        .filter(|path| generated().get(*path).is_some_and(Vec::is_empty))
+        .filter(|path| generated.get(*path).is_some_and(Vec::is_empty))
         .collect();
     assert_eq!(
         written,
@@ -412,9 +462,7 @@ fn the_seed_counts_take_the_empty_seeds_in_and_name_them_802() {
     }
 }
 
-#[test]
-fn a_seed_edited_missing_or_unlisted_is_refused_naming_it_802() {
-    let generated = generated();
+fn a_seed_edited_missing_or_unlisted_is_refused_naming_it(generated: &Tree) {
     let held = checked_in();
     let lean = sibling().is_some();
     assert_eq!(refusals(generated, &held, lean), Vec::<String>::new());
@@ -553,7 +601,20 @@ fn gate_refusals(step: &str) -> Vec<String> {
         ];
     };
     let mut out = Vec::new();
-    if !command.starts_with("cargo test --features \"full,http\" ") {
+    // The feature set is the one `--features "full,http"`, wherever it stands among the
+    // options (#909: read at the command's head, it named a test name put ahead of it too).
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let sets: Vec<&str> = words
+        .windows(2)
+        .filter(|pair| pair[0] == "--features")
+        .map(|pair| pair[1])
+        .collect();
+    let other = words.iter().any(|word| {
+        word.starts_with("--features=")
+            || *word == "--all-features"
+            || *word == "--no-default-features"
+    });
+    if !command.starts_with("cargo test ") || sets != ["\"full,http\""] || other {
         out.push("the `fixtures` gate runs the corpus comparison on another feature set".into());
     }
     if command.contains("||") || command.contains(';') || command.contains("&&") {
@@ -562,8 +623,141 @@ fn gate_refusals(step: &str) -> Vec<String> {
     if command.contains("--no-run") {
         out.push("the `fixtures` gate builds the corpus comparison without running it".into());
     }
-    if command.contains(" -- ") {
+    if command.contains(" -- ") || names_a_test(command) {
         out.push("the `fixtures` gate hands the corpus comparison a filter".into());
     }
     out
+}
+
+/// Whether the `cargo test` command hands cargo a test name: a word ahead of any `--` and of
+/// any separator that is neither an option nor an option's value (#909). libtest runs the
+/// tests of that name alone, so the gate would pass on a corpus the others refuse. An option
+/// this list does not know to take a value has its value read as a name: a refusal, not a
+/// pass.
+fn names_a_test(command: &str) -> bool {
+    const TAKE_A_VALUE: &[&str] = &[
+        "--features",
+        "--test",
+        "--manifest-path",
+        "--target-dir",
+        "--target",
+        "--profile",
+        "--package",
+        "-p",
+        "--jobs",
+        "-j",
+        "--config",
+        "--color",
+        "--message-format",
+        "-Z",
+    ];
+    let own = [";", "&&", "||"]
+        .iter()
+        .filter_map(|separator| command.find(separator))
+        .min()
+        .map_or(command, |end| &command[..end]);
+    let mut words = own
+        .strip_prefix("cargo test")
+        .unwrap_or(own)
+        .split_whitespace();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            return false;
+        }
+        if !word.starts_with('-') {
+            return true;
+        }
+        if TAKE_A_VALUE.contains(&word) {
+            words.next();
+        }
+    }
+    false
+}
+
+/// Every arm of the gate's own check is reached by a plant (#909, from the read of the gate):
+/// until then no planted line reached the feature set's arm, the `;` and `&&` halves of the
+/// absorbed failure's, or a test name handed to `cargo test` ahead of `--`, which the check
+/// did not read at all (libtest would run the tests of that name alone, and the gate would
+/// pass on a corpus the other tests refuse).
+#[test]
+fn every_arm_of_the_gates_own_check_is_reached_by_a_plant_909() {
+    let ci = fs::read_to_string(Path::new(ROOT).join(".github/workflows/ci.yml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let gate = gate_step(&ci).expect("ci.yml: the `checks` job has no step `id: fixtures`");
+    let line = gate
+        .lines()
+        .find(|l| !l.trim().starts_with('#') && l.contains("--test fuzz_corpus_regenerates_802"))
+        .expect("the gate's line");
+    assert_eq!(gate_refusals(gate), Vec::<String>::new());
+    let filter = "the `fixtures` gate hands the corpus comparison a filter";
+    let absorbed = "the `fixtures` gate absorbs the corpus comparison's failure";
+    let features = "the `fixtures` gate runs the corpus comparison on another feature set";
+    for (from, to, refusal) in [
+        // a test name ahead of `--`, after the options and among them
+        ("--locked", "--locked the_seed_counts", filter),
+        (
+            "cargo test --features",
+            "cargo test the_seed_counts --features",
+            filter,
+        ),
+        (
+            "--test fuzz_corpus_regenerates_802",
+            "--test fuzz_corpus_regenerates_802 a_seed",
+            filter,
+        ),
+        // the feature set
+        ("--features \"full,http\"", "--features \"full\"", features),
+        ("--features \"full,http\"", "--all-features", features),
+        // each separator that lets a later command decide the line's exit
+        ("--locked", "--locked; echo compared", absorbed),
+        ("--locked", "--locked && echo compared", absorbed),
+        ("--locked", "--locked || echo compared", absorbed),
+        // a second spelling of a feature set beside the one asked for
+        ("--locked", "--locked --all-features", features),
+        ("--locked", "--locked --no-default-features", features),
+        ("--locked", "--locked --features=dhat-profiling", features),
+        ("--locked", "--locked --features dhat-profiling", features),
+    ] {
+        let planted = line.replacen(from, to, 1);
+        assert_ne!(planted, line, "{from}");
+        assert_eq!(
+            gate_refusals(&gate.replacen(line, &planted, 1)),
+            [refusal],
+            "{}",
+            planted.trim()
+        );
+    }
+}
+
+/// The generator is rerun by one test alone (#909, from the read of the gate): the Test
+/// Suite's runner gives each test a process of its own, so the four tests that each asked
+/// for the generated tree reran the generator four times a cell, the `OnceLock` holding it
+/// for one process. This file's source is read for the `#[test]` functions that name the
+/// rerun; a test that reaches the rerun through a helper of its own is not seen.
+#[test]
+fn the_generator_is_rerun_by_one_test_alone_909() {
+    let source = fs::read_to_string(Path::new(ROOT).join("tests/fuzz_corpus_regenerates_802.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let rerun = concat!("generated", "()");
+    let asking: Vec<&str> = source
+        .split("\n#[test]\nfn ")
+        .skip(1)
+        .filter(|test| test.split("\n}\n").next().unwrap().contains(rerun))
+        .map(|test| test.split('(').next().unwrap())
+        .collect();
+    assert_eq!(
+        asking,
+        ["the_checked_in_corpus_is_what_corpus_gen_writes_byte_for_byte_802"],
+        "the tests that rerun the generator, each in a process of its own under nextest"
+    );
+    // that one test runs every check and names each that fails: of a check that holds and
+    // one planted to fail (its message is printed above), the failed one alone is named
+    let checks: [Check; 3] = [
+        ("holds", |_| {}),
+        ("fails", |_| panic!("planted: a check that fails (#909)")),
+        ("holds too", |_| {}),
+    ];
+    assert_eq!(failing(&checks, &Tree::new()), ["fails"]);
 }
