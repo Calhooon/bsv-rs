@@ -93,3 +93,81 @@ async fn a_binary_slap_answer_admits_its_one_satoshi_host_815() {
     let hosts = resolver.find_competent_hosts(SERVICE).await.unwrap();
     assert_eq!(hosts, [admitted]);
 }
+
+/// The binary answer's outpoint count is read canonical, as every varint of
+/// this crate since 0.6.0 (stated, #815): a count in a longer form than its
+/// value needs fails the whole answer, a plain error the resolver records
+/// against the host, where the reference reads it with `readVarIntNum`
+/// (`ts-stack@57c5f130` `LookupResolver.ts:943`, `primitives/utils.ts:799-817`;
+/// `:877` at `edf6e03`), the longer form its value. A count written `ff` from
+/// 2^53 + 1 to 2^63 - 1 is `maxOutputs` here, the neutral class, where the
+/// reference's read throws a plain `Error`; at or past 2^63 its signed read is
+/// negative and both answer `maxOutputs`. The canonical count is read, the
+/// control.
+#[tokio::test]
+async fn a_binary_answer_count_in_a_longer_form_is_refused_stated_815() {
+    use bsv_rs::overlay::{LookupAnswer, LookupQuestion, OverlayLookupFacilitator};
+    use bsv_rs::Error;
+
+    let mut beef = Beef::new();
+    let one = advertise(&mut beef, "https://one.slap-binary-815.invalid", 1, 902);
+    let written = beef.to_binary().unwrap();
+    let answer = |count: &[u8]| {
+        let mut body = count.to_vec();
+        body.extend(from_hex(&one).unwrap());
+        body.extend([0, 0]);
+        body.extend(&written);
+        body
+    };
+    let ask = |body: Vec<u8>| async move {
+        let host = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/lookup"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_bytes(body)
+                    .insert_header("Content-Type", "application/octet-stream"),
+            )
+            .mount(&host)
+            .await;
+        HttpsOverlayLookupFacilitator::new(true)
+            .lookup(
+                &host.uri(),
+                &LookupQuestion::new(SERVICE, serde_json::json!({})),
+                Some(5_000),
+            )
+            .await
+    };
+
+    match ask(answer(&[1])).await.unwrap() {
+        LookupAnswer::OutputList { outputs } => assert_eq!(outputs.len(), 1),
+        other => panic!("not an output list: {other:?}"),
+    }
+    for (count, words) in [
+        (
+            vec![0xfd, 1, 0],
+            "Failed to read outpoint count: non-canonical varint: 1 encoded in 3 bytes",
+        ),
+        (
+            vec![0xfe, 1, 0, 0, 0],
+            "Failed to read outpoint count: non-canonical varint: 1 encoded in 5 bytes",
+        ),
+    ] {
+        match ask(answer(&count)).await {
+            Err(Error::OverlayError(text)) => assert_eq!(text, words, "{count:02x?}"),
+            other => panic!("{count:02x?}: {other:?}"),
+        }
+    }
+    let mut past = vec![0xff];
+    past.extend(((1u64 << 53) + 1).to_le_bytes());
+    match ask(answer(&past)).await {
+        Err(Error::OverlayResourceLimit(limit)) => assert_eq!(limit, "maxOutputs"),
+        other => panic!("past 2^53: {other:?}"),
+    }
+    let mut signed = vec![0xff];
+    signed.extend((1u64 << 63).to_le_bytes());
+    match ask(answer(&signed)).await {
+        Err(Error::OverlayResourceLimit(limit)) => assert_eq!(limit, "maxOutputs"),
+        other => panic!("at 2^63: {other:?}"),
+    }
+}

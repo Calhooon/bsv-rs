@@ -22,6 +22,7 @@ use std::time::Instant;
 
 mod cache; // the interested hosts cached five minutes, one discovery in flight (#815)
 pub(crate) mod discovery; // the discovery's admission and the endpoint's origin (#804)
+mod off_chain; // a transaction's off-chain values, bytes or a refusal (#815)
 mod requirements; // the acknowledgment requirements as the reference has them
 mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
 
@@ -321,7 +322,30 @@ impl TopicBroadcaster {
     }
 
     /// Broadcast a transaction to all interested hosts.
+    ///
+    /// The transaction's `metadata["OffChainValues"]`, when present, is an
+    /// array of integers from 0 to 255 and travels with the BEEF; any other
+    /// value fails the broadcast before the BEEF is written and before any
+    /// host is asked, code `ERR_OFF_CHAIN_VALUES`, in the reference's words
+    /// (`Transaction off-chain values must be a dense byte array.`,
+    /// `SHIPBroadcaster.ts:456-463` at `ts-stack@edf6e03`, where it is a
+    /// thrown `TypeError`; #815: such a value was dropped and the
+    /// transaction sent without it until then). A transaction no BEEF writer
+    /// writes fails as `ERR_BEEF_SERIALIZATION`, its description the
+    /// reference's sentence less its full stop, then `: ` and the writer's
+    /// error (stated: the reference's sentence ends at `format.`, `:467-469`).
     pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult {
+        // The off-chain values, judged ahead of the BEEF as the reference
+        // judges them (`SHIPBroadcaster.ts:456-463` before `:464-470`).
+        let off_chain_values =
+            off_chain::read(tx.metadata.get("OffChainValues")).map_err(|()| BroadcastFailure {
+                status: BroadcastStatus::Error,
+                code: off_chain::CODE.into(),
+                txid: Some(tx.txid()),
+                description: off_chain::REFUSAL.into(),
+                more: None,
+            })?;
+
         // Serialize to BEEF
         let beef = tx.to_beef(true).map_err(|e| BroadcastFailure {
             status: BroadcastStatus::Error,
@@ -333,12 +357,6 @@ impl TopicBroadcaster {
             ),
             more: None,
         })?;
-
-        // Get off-chain values from metadata if present
-        let off_chain_values = tx
-            .metadata
-            .get("OffChainValues")
-            .and_then(|v| serde_json::from_value::<Vec<u8>>(v.clone()).ok());
 
         let tagged = TaggedBEEF {
             beef,
