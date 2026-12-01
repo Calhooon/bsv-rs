@@ -7,8 +7,10 @@
 //! name answers the submitted id, and any other name (another transaction's
 //! id, or text that is no id) is `ERR_TXID_MISMATCH` carrying the submitted
 //! id, never a success. Until this fix both answered the service's text as the
-//! success's `txid`. `TeranodeBroadcaster` reads no name and answers the
-//! submitted id; its cell is here as the third door of the shape.
+//! success's `txid`. `TeranodeBroadcaster` answers the submitted id for every
+//! body here (none ARC-style JSON with a bounded `txStatus`; such a body naming
+//! another id is `ERR_TXID_MISMATCH` since #1161,
+//! `tests/broadcast_response_status_1065.rs`); its cell is here as the third door of the shape.
 //!
 //! The cells: the other names through each door (RED before the fix); the
 //! honest answers (unchanged); 20,000 honest answers through both doors, the
@@ -239,7 +241,7 @@ async fn the_honest_answers_still_succeed_with_the_submitted_id() {
 }
 
 #[tokio::test]
-async fn teranode_answers_the_submitted_id_whatever_the_body_names() {
+async fn teranode_answers_the_submitted_id_for_a_body_without_a_status_word() {
     let d = doors().await;
     let tx = fixed_ef_transaction();
     let expected = tx.id();

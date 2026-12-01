@@ -5,12 +5,12 @@
 //! Its ARC success sets them from the body it has already judged
 //! (`broadcasters/ARC.ts:118-125`, `arc.rs`'s verdict here), and its Teranode
 //! success sets them from a 2xx body that is ARC-style JSON
-//! (`broadcasters/Teranode.ts:100-121`): [`teranode_status_fields`] reads
+//! (`broadcasters/Teranode.ts:100-121`): [`teranode_fields_of`] reads
 //! the word, the number and the competing list by the reference's rule for
 //! them. The bounds and the text rule are the reference's
 //! (`broadcasters/BroadcasterValidation.ts:14-46`, `primitives/UTF8.ts:11-17`).
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::transaction::broadcasters::acknowledged::is_txid;
 
@@ -80,24 +80,28 @@ pub(crate) fn snapshot_competing_txs(value: &Value) -> Option<Vec<String>> {
 /// The fields a Teranode success reads from its 2xx body.
 pub(crate) type TeranodeStatusFields = (Option<String>, Option<i64>, Option<Vec<String>>);
 
-/// The `tx_status`, `arc_status` and `competing_txs` of a Teranode 2xx whose
-/// body is `body`, by the reference's rule for the word and the number
-/// (`Teranode.ts:100-121`): a JSON object of at most 32 members whose
-/// `txStatus` is a bounded word gives that word as written, its `status` when
-/// that is a safe integer, and its `competingTxs` when that is a well-formed
-/// list (a malformed one ignored, `Teranode.ts:122,133`); any other body (a
-/// bare `OK`, nothing, an array, a word out of bounds, a body past
-/// [`MAX_STATUS_BODY_BYTES`]) gives none of them.
-pub(crate) fn teranode_status_fields(body: &str) -> TeranodeStatusFields {
+/// The members of a Teranode 2xx body that is ARC-style JSON, read once for
+/// both the fields and the rejection (`Teranode.ts:100-135`): a JSON object of
+/// at most 32 members within [`MAX_STATUS_BODY_BYTES`]; `None` for any other
+/// body (a bare `OK`, nothing, an array, a body past the bound).
+pub(crate) fn teranode_status_members(body: &str) -> Option<Map<String, Value>> {
     if body.len() > MAX_STATUS_BODY_BYTES {
-        return (None, None, None);
+        return None;
     }
-    let Ok(Value::Object(members)) = serde_json::from_str::<Value>(body) else {
-        return (None, None, None);
-    };
-    if members.len() > MAX_ARC_RESPONSE_PROPERTIES {
-        return (None, None, None);
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(members)) if members.len() <= MAX_ARC_RESPONSE_PROPERTIES => Some(members),
+        _ => None,
     }
+}
+
+/// The `tx_status`, `arc_status` and `competing_txs` of a Teranode 2xx whose
+/// body's members are `members` ([`teranode_status_members`]), by the
+/// reference's rule for the word and the number (`Teranode.ts:100-121`): a
+/// `txStatus` that is a bounded word gives that word as written, its `status`
+/// when that is a safe integer, and its `competingTxs` when that is a
+/// well-formed list (a malformed one ignored, `Teranode.ts:122,133`); a word
+/// out of bounds gives none of them.
+pub(crate) fn teranode_fields_of(members: &Map<String, Value>) -> TeranodeStatusFields {
     match members.get("txStatus") {
         Some(Value::String(word)) if bounded_text(word, MAX_ARC_STATUS_BYTES, false) => (
             Some(word.clone()),
@@ -106,6 +110,15 @@ pub(crate) fn teranode_status_fields(body: &str) -> TeranodeStatusFields {
         ),
         _ => (None, None, None),
     }
+}
+
+/// The fields of a Teranode 2xx whose body is `body`: none for a body that is
+/// no ARC-style JSON, else [`teranode_fields_of`] its members.
+#[cfg(test)]
+pub(crate) fn teranode_status_fields(body: &str) -> TeranodeStatusFields {
+    teranode_status_members(body)
+        .as_ref()
+        .map_or((None, None, None), teranode_fields_of)
 }
 
 #[cfg(test)]

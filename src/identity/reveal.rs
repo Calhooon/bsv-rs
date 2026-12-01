@@ -188,7 +188,7 @@ pub(super) fn base64_parameter(
         class: WalletRefusalClass::InvalidParameter,
         message: format!("The {parameter} parameter must be {must_be}"),
     };
-    let value = value.trim_matches(is_js_whitespace);
+    let value = crate::util::js_trim(value);
     let not_base64 = || invalid("valid base64 string");
     if value.is_empty() {
         return Err(not_base64());
@@ -219,13 +219,6 @@ pub(super) fn base64_parameter(
         return Err(invalid(&format!("no more than {max} bytes")));
     }
     Ok(value.to_string())
-}
-
-/// What JavaScript's `String.prototype.trim` removes: `WhiteSpace` and
-/// `LineTerminator` (ECMA-262), Unicode's `White_Space` with U+FEFF and
-/// without U+0085, which Rust's `char::is_whitespace` has the other way.
-pub(super) fn is_js_whitespace(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
 /// The certificate JSON the identity token carries, the reference's
@@ -301,4 +294,21 @@ pub(super) async fn identity_token<W: WalletInterface + ?Sized>(
         LockPosition::Before,
     )
     .await
+}
+
+#[cfg(test)]
+mod js_trim_caller_tests {
+    use super::base64_parameter;
+
+    #[test]
+    fn a_base64_parameter_reads_u_feff_as_space_and_u_0085_as_text_1161() {
+        // The two code points where ECMAScript's `trim` and `str::trim` part:
+        // the answers the local copy gave, read through `util::js_trim`.
+        assert_eq!(
+            base64_parameter("\u{feff}AAAA\u{feff}", "value", 1, 10).ok(),
+            Some("AAAA".to_string())
+        );
+        assert!(base64_parameter("\u{85}AAAA", "value", 1, 10).is_err());
+        assert!(base64_parameter("AAAA\u{85}", "value", 1, 10).is_err());
+    }
 }

@@ -19,8 +19,8 @@ use bsv_rs::script::LockingScript;
 #[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 use bsv_rs::transaction::ArcBroadcaster;
 use bsv_rs::transaction::{
-    BroadcastResponse, Broadcaster, TeranodeBroadcaster, Transaction, TransactionOutput,
-    WhatsOnChainBroadcaster, WocBroadcastNetwork,
+    BroadcastFailure, BroadcastResponse, Broadcaster, TeranodeBroadcaster, Transaction,
+    TransactionOutput, WhatsOnChainBroadcaster, WocBroadcastNetwork,
 };
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -309,5 +309,195 @@ async fn an_arc_failure_names_its_status_as_the_reference_reads_it_1065() {
             .expect_err("a 400 is a failure");
         assert_eq!(failure.code, expected, "{status}");
         assert_eq!(failure.description, "no", "{status}");
+    }
+}
+
+// #1161: a Teranode 2xx body that names a rejection is a failure, as the
+// reference's head reads it (`Teranode.ts:100-135` at `ts-stack@57c5f13`); an
+// unknown or unreadable body stays a success. Each answer comes from its own
+// wiremock server on a loopback port (rule 4).
+
+async fn teranode_failure(body: &str) -> BroadcastFailure {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/tx"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    TeranodeBroadcaster::new(&server.uri(), None)
+        .expect("a bounded URL")
+        .broadcast(&ef_capable_transaction())
+        .await
+        .expect_err("a 2xx body naming a rejection is a failure")
+}
+
+/// `Teranode.ts:123-131`: each ARC failure-set word on a 2xx is a failure
+/// whose `code` is the word and whose `more` carries it.
+#[tokio::test]
+async fn a_teranode_rejection_status_on_a_2xx_is_a_failure_1161() {
+    for word in [
+        "DOUBLE_SPEND_ATTEMPTED",
+        "REJECTED",
+        "INVALID",
+        "MALFORMED",
+        "MINED_IN_STALE_BLOCK",
+    ] {
+        let failure = teranode_failure(&format!(r#"{{"txStatus":"{word}"}}"#)).await;
+        assert_eq!(failure.code, word, "{word}");
+        assert_eq!(failure.description, word, "{word}");
+        assert_eq!(
+            failure.more,
+            Some(serde_json::json!({ "txStatus": word })),
+            "{word}"
+        );
+    }
+}
+
+/// `Teranode.ts:116-121`: the failure's `description` is the word and its
+/// `extraInfo`, and `more` carries the word and the body's numeric `status`.
+#[tokio::test]
+async fn a_teranode_rejection_carries_its_extra_info_and_status_1161() {
+    let failure =
+        teranode_failure(r#"{"txStatus":"REJECTED","extraInfo":"insufficient fee","status":200}"#)
+            .await;
+    assert_eq!(failure.code, "REJECTED");
+    assert_eq!(failure.description, "REJECTED insufficient fee");
+    assert_eq!(failure.txid.as_deref(), Some(tx().id().as_str()));
+    assert_eq!(
+        failure.more,
+        Some(serde_json::json!({"txStatus": "REJECTED", "arcStatus": 200}))
+    );
+}
+
+/// `Teranode.ts:122,129`: a well-formed `competingTxs` list is carried into the
+/// failure's `more`, lower-cased.
+#[tokio::test]
+async fn a_teranode_double_spend_carries_its_competing_list_1161() {
+    let upper = "AB".repeat(32);
+    let body = format!(r#"{{"txStatus":"DOUBLE_SPEND_ATTEMPTED","competingTxs":["{upper}"]}}"#);
+    let failure = teranode_failure(&body).await;
+    assert_eq!(failure.code, "DOUBLE_SPEND_ATTEMPTED");
+    assert_eq!(
+        failure.more,
+        Some(serde_json::json!({
+            "txStatus": "DOUBLE_SPEND_ATTEMPTED",
+            "competingTxs": ["ab".repeat(32)],
+        }))
+    );
+}
+
+/// `Teranode.ts:123,127`: the failure set is matched on the upper-cased word, so a
+/// lower-case rejection is a failure whose `code` is the word as written.
+#[tokio::test]
+async fn a_teranode_lower_case_rejection_word_is_a_failure_1161() {
+    let failure = teranode_failure(r#"{"txStatus":"rejected"}"#).await;
+    assert_eq!(failure.code, "rejected");
+    assert_eq!(failure.description, "rejected");
+}
+
+/// `Teranode.ts:127`: a status word naming an orphan is a failure.
+#[tokio::test]
+async fn a_teranode_orphan_status_word_is_a_failure_1161() {
+    let failure = teranode_failure(r#"{"txStatus":"SEEN_IN_ORPHAN_MEMPOOL"}"#).await;
+    assert_eq!(failure.code, "SEEN_IN_ORPHAN_MEMPOOL");
+}
+
+/// `Teranode.ts:107-114`: a well-formed echoed `txid` naming another
+/// transaction is `ERR_TXID_MISMATCH`, read before the failure set (so a
+/// rejection naming another transaction is a mismatch too).
+#[tokio::test]
+async fn a_teranode_2xx_naming_another_transaction_is_a_mismatch_1161() {
+    let another = "f67cfb4c12b221ab1b5f6fe6db5a72f82ebc6aad8f28c6d0e5427043a2c5b0a9";
+    for word in ["SEEN_ON_NETWORK", "REJECTED"] {
+        let failure =
+            teranode_failure(&format!(r#"{{"txStatus":"{word}","txid":"{another}"}}"#)).await;
+        assert_eq!(failure.code, "ERR_TXID_MISMATCH", "{word}");
+        assert_eq!(failure.txid, None, "{word}");
+        assert_eq!(failure.more, None, "{word}");
+        assert_eq!(
+            failure.description,
+            "Teranode acknowledged a transaction other than the submitted transaction.",
+            "{word}"
+        );
+    }
+}
+
+/// Agreement pin (`Teranode.ts:124-127`): the orphan rule reads the status word
+/// alone, so an accepted transaction whose `extraInfo` mentions an orphan stays
+/// a success (where ARC reads `extraInfo` too): its `message` is the body and
+/// it carries the word.
+#[tokio::test]
+async fn a_teranode_orphan_only_in_extra_info_stays_a_success_1161() {
+    let body = r#"{"txStatus":"SEEN_ON_NETWORK","extraInfo":"parent no longer ORPHANED"}"#;
+    let response = teranode_success(body).await;
+    assert_eq!(response.tx_status.as_deref(), Some("SEEN_ON_NETWORK"));
+    assert_eq!(response.message, body);
+}
+
+/// Agreement pin (`Teranode.ts:104-106,132-134`): an accepted word, an unknown
+/// word, a body echoing the submitted id, a body echoing another id with no
+/// status word, and a missing or unreadable status word each stay a success.
+#[tokio::test]
+async fn a_teranode_body_that_names_no_rejection_stays_a_success_1161() {
+    let tx = ef_capable_transaction();
+    let submitted = tx.id();
+    for body in [
+        r#"{"txStatus":"SEEN_ON_NETWORK"}"#.to_string(),
+        r#"{"txStatus":"A_WORD_NO_SET_KNOWS"}"#.to_string(),
+        r#"{"txStatus":"SEEN_ON_NETWORK","txid":"not a txid"}"#.to_string(),
+        format!(r#"{{"txStatus":"SEEN_ON_NETWORK","txid":"{submitted}"}}"#),
+        // `Teranode.ts:104-106` returns before the mismatch: a body echoing
+        // another transaction but carrying no status word stays a success.
+        format!(
+            r#"{{"txid":"{}"}}"#,
+            "f67cfb4c12b221ab1b5f6fe6db5a72f82ebc6aad8f28c6d0e5427043a2c5b0a9"
+        ),
+        r#"{"status":200}"#.to_string(),
+        r#"{"txStatus":""}"#.to_string(),
+        "OK".to_string(),
+        String::new(),
+    ] {
+        let response = teranode_success(&body).await;
+        assert_eq!(
+            response.status,
+            bsv_rs::transaction::BroadcastStatus::Success,
+            "{body:?}"
+        );
+        assert_eq!(response.txid, submitted, "{body:?}");
+    }
+}
+
+/// Stated (#1161): two 2xx bodies naming a rejection that the reference
+/// answers as a failure and this crate as a success, as before #1161. A body
+/// `serde_json` refuses and `JSON.parse` reads (a lone surrogate escape, a
+/// number past the double range, nesting past 128 levels) is no ARC-style
+/// body here; a body past the 8 MiB bound is no body here, where the reference's default client
+/// refuses the response (`HttpClientResponseUtils.ts:3`) and its broadcaster
+/// answers code `500`.
+#[tokio::test]
+async fn a_teranode_rejection_in_a_body_serde_refuses_stays_a_success_stated_1161() {
+    let past_the_bound = format!(
+        r#"{{"txStatus":"REJECTED","pad":"{}"}}"#,
+        "a".repeat(8 * 1024 * 1024)
+    );
+    for body in [
+        r#"{"txStatus":"REJECTED","extraInfo":"\ud800"}"#.to_string(),
+        r#"{"txStatus":"REJECTED","status":1e400}"#.to_string(),
+        format!(
+            r#"{{"txStatus":"REJECTED","x":{}{}}}"#,
+            "[".repeat(129),
+            "]".repeat(129)
+        ),
+        past_the_bound,
+    ] {
+        let response = teranode_success(&body).await;
+        assert_eq!(
+            response.status,
+            bsv_rs::transaction::BroadcastStatus::Success,
+            "{}",
+            &body[..40.min(body.len())]
+        );
+        assert_eq!(response.tx_status, None, "{}", &body[..40.min(body.len())]);
     }
 }

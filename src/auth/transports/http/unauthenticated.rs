@@ -136,19 +136,12 @@ fn status_description(status: StatusCode, reason: Option<&[u8]>) -> String {
         Some(bytes) => String::from_utf8_lossy(bytes).into_owned(),
         None => status.canonical_reason().unwrap_or_default().to_owned(),
     };
-    let trimmed = text.trim_matches(is_js_whitespace);
+    let trimmed = crate::util::js_trim(&text);
     if trimmed.is_empty() {
         status.as_u16().to_string()
     } else {
         format!("{} {}", status.as_u16(), trimmed)
     }
-}
-
-/// What JavaScript's `String.prototype.trim` removes: `WhiteSpace` and
-/// `LineTerminator` (ECMA-262), Unicode's `White_Space` with U+FEFF and
-/// without U+0085, which Rust's `char::is_whitespace` has the other way.
-fn is_js_whitespace(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
 /// `Headers.get` joins repeated values with `", "`, so a header is absent when
@@ -238,4 +231,25 @@ fn utf16_prefix(text: &str, units: usize) -> String {
         taken += width;
     }
     out
+}
+
+#[cfg(test)]
+mod js_trim_caller_tests {
+    use super::status_description;
+    use reqwest::StatusCode;
+
+    #[test]
+    fn a_reason_phrase_trims_u_feff_and_keeps_u_0085_1161() {
+        // The two code points where ECMAScript's `trim` and `str::trim` part:
+        // the answers the local copy gave, read through `util::js_trim`.
+        let bom = "\u{feff}Teapot\u{feff}".as_bytes();
+        assert_eq!(status_description(StatusCode::OK, Some(bom)), "200 Teapot");
+        let only_bom = "\u{feff}".as_bytes();
+        assert_eq!(status_description(StatusCode::OK, Some(only_bom)), "200");
+        let nel = "\u{85}Teapot\u{85}".as_bytes();
+        assert_eq!(
+            status_description(StatusCode::OK, Some(nel)),
+            "200 \u{85}Teapot\u{85}"
+        );
+    }
 }

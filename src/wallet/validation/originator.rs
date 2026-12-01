@@ -57,7 +57,7 @@ pub fn validate_originator(s: Option<&str>) -> Result<Option<String>> {
 /// JavaScript trims U+FEFF, which Rust does not, and keeps U+0085, which
 /// Rust trims.
 pub(crate) fn trim_js(value: &str) -> &str {
-    value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    crate::util::js_trim(value)
 }
 
 /// `^\d{1,5}$` and at most 65535 (`:1017`).

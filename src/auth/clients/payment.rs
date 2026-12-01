@@ -28,7 +28,7 @@ pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<String>> {
     let mut seen = HashSet::new();
     let ids: Vec<_> = value?
         .split(',')
-        .map(super::labels::trim)
+        .map(crate::util::js_trim)
         .filter(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_ascii_lowercase)
         .filter(|id| seen.insert(id.clone()))
@@ -341,7 +341,7 @@ impl PaymentTransports {
             multipart: false,
         };
         for part in advertisement.split(',') {
-            match super::labels::trim(part) {
+            match crate::util::js_trim(part) {
                 "header" => transports.header = true,
                 "multipart" => transports.multipart = true,
                 _ => {}

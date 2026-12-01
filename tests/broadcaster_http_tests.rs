@@ -87,7 +87,8 @@ async fn test_arc_broadcast_success() {
         response.txid,
         "4d76b00f29e480e0a933cef9d9ffe303d6ab919e2cdb265dd2cea41089baa85a"
     );
-    assert_eq!(response.message, "SEEN_ON_NETWORK");
+    // `${txStatus} ${extraInfo ?? ''}` trimmed (`ARC.ts:121`, #1161).
+    assert_eq!(response.message, "SEEN_ON_NETWORK extra info");
 }
 
 #[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
