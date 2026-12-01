@@ -16,7 +16,7 @@ impl Spend {
         opcode: u8,
         data: Option<&[u8]>,
     ) -> Result<(), ScriptEvaluationError> {
-        let is_executing = !self.returning && !self.if_stack.contains(&false);
+        let is_executing = !self.returning && self.conditionals.is_active();
 
         match opcode {
             // push.rs: the constants and the data pushes (an executed push is

@@ -20,7 +20,7 @@ impl Spend {
             self.program_counter,
             snapshot(&self.stack),
             snapshot(&self.alt_stack),
-            self.if_stack.clone(),
+            self.conditionals.condition_snapshot(),
             self.stack_mem,
             self.alt_stack_mem,
         )

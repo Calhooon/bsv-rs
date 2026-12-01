@@ -81,6 +81,15 @@ Conformed to `ts-stack@57c5f13055b555b83c1ef368fff3650abd21b6ef` (`packages/sdk/
 
 BRC-240 and BRC-237 state the rule for a verifier; this crate follows it at the inclusion-proof fold and at the BEEF structural fold. The reading is this crate's own. Ours: the step read and the refusal.
 
+### Changed: the interpreter keeps the node's conditional tracker, so the "am I executing" test reads a count of the open conditionals on a false branch (#1244)
+
+- The `OP_IF`/`OP_NOTIF`/`OP_ELSE`/`OP_ENDIF` state of a `Spend` is held in one internal type (`ConditionalStack`) that owns the open conditionals, their seen-`OP_ELSE` flags and a count of the conditionals whose active branch is false, kept current at each conditional opcode; the "am I executing" test is that count being zero. The type owns the count and lends the conditionals only through methods that keep it current, so the count cannot drift from them (the crate's owning-type rule). In a debug build each mutator re-derives the count from the conditions and asserts it, and the unit test holds the kept count against that derivation over a generated family of nested shapes.
+- Internal and additive: no verdict, error text, error order or public item changes. The error's condition-stack snapshot (`ScriptEvaluationError.if_stack`) is byte for byte the same.
+
+### Notes: cross-SDK parity (#1244)
+
+- The node keeps this as `conditional_tracker` (bitcoin-sv v1.2.3 `src/script/conditional_tracker.h`, `conditional_tracker.cpp:32-76`): `false_count_` the count, `conditions_` the active branch at each depth, `elses_` the seen-`OP_ELSE` flags, and `is_active()` the test `false_count_ == 0` (`:46-49`), read at `interpreter.cpp:459`. This crate now keeps the same count. No wire byte, verdict or text differs from any SDK.
+
 ### Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
 
 - **What was wrong.** `RELEASING.md` step 16 still stated the gate of 2026-10-27 (every scoreboard row at target, every phase exited, every divergence row filed on the other SDK's repository), which the comment of 2026-11-15 on issue #101 replaced with five conditions; step 25 still said the node oracle's judge waited for a change of `beta`'s protection, where the comment of 2026-12-01 on issue #97 makes it a required check on `main` from the minor's merge and not on `beta`, and still said its two stages run for a pull request into `beta` with `beta`'s files, where the tree's judge follows the line since the three changes that made it so. Neither step said in what order the day of the minor's merge runs, so a protection requiring `sibling-judge` could be set before any check of that name exists for the merge. `tests/sibling/CLAUDE.md` still named a soak before the context is required. And the divergence row on the ASM text (`Script.fromASM`) named no filing, though `bsv-blockchain/ts-stack#1479` (open, read on 2026-12-02) is about that row's empty-text reading.
