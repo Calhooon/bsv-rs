@@ -814,7 +814,7 @@ fn arc_verdict_mismatch(
                     failure.description, expect.description
                 ));
             }
-            if failure.txid.as_deref() != Some(txid) {
+            if failure.txid.map(|id| id.to_string()).as_deref() != Some(txid) {
                 return Some(format!(
                     "txid {:?}, not the submitted {}",
                     failure.txid, txid

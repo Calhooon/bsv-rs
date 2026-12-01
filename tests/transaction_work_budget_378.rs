@@ -187,7 +187,7 @@ fn assert_whole(f: &Fixture, error: Error, input: usize, budget: u64, work_done:
     assert_eq!(
         error,
         Error::TransactionNotJudged {
-            txid: f.tx.id(),
+            txid: Box::new(f.tx.txid()),
             input_index: input,
             cause: cause(input, budget, work_done),
         }

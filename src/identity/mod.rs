@@ -95,10 +95,6 @@ pub use contacts::ContactsManager;
 pub use types::{
     // Type aliases
     Base64String,
-    // Broadcast types
-    BroadcastFailure,
-    BroadcastResult,
-    BroadcastSuccess,
     CertificateFieldNameUnder50Bytes,
     // Core types
     Contact,

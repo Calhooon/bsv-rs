@@ -91,7 +91,7 @@ fn store(wallet: &Counting) -> LocalKVStore<PagedWallet> {
     LocalKVStore::new(PagedWallet(wallet), KVStoreConfig::default()).unwrap()
 }
 
-async fn remove(store: &LocalKVStore<PagedWallet>) -> bsv_rs::Result<Vec<String>> {
+async fn remove(store: &LocalKVStore<PagedWallet>) -> bsv_rs::Result<Vec<bsv_rs::Txid>> {
     tokio::time::timeout(Duration::from_secs(1), store.remove("alpha", None))
         .await
         .expect("RED #479: remove timed out after 1 s on an empty page with totalOutputs=7")
@@ -161,7 +161,7 @@ async fn remove_consistent_two_pages_keeps_wallet_requests_479() {
 
     let txids = remove(&store).await.unwrap();
     assert_eq!(txids.len(), 2);
-    assert!(txids.iter().all(|txid| txid.len() == 64));
+    assert!(txids.iter().all(|txid| txid.to_string().len() == 64));
     assert_ne!(txids[0], txids[1]);
     let expected_list = ListOutputsArgs {
         basket: "kvstore".into(),

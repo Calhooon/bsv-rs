@@ -51,7 +51,12 @@ fn mismatched_id_precedes_status_and_body_parsing_423() {
 fn known_txids_are_lenient_ordered_unique_and_bounded_423() {
     for row in vector()["known_txids"].as_array().unwrap() {
         assert_eq!(
-            serde_json::to_value(parse_known_txids_header(row["input"].as_str())).unwrap(),
+            // The ids are `Txid`s since #843; their text is the recorded one.
+            serde_json::to_value(
+                parse_known_txids_header(row["input"].as_str())
+                    .map(|ids| ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+            )
+            .unwrap(),
             row["output"]
         );
     }

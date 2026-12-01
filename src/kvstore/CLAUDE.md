@@ -91,7 +91,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     pub async fn set(&self, key: &str, value: &str, options: Option<KVStoreSetOptions>) -> Result<String>;
 
     /// Remove a key-value pair
-    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Vec<String>>;
+    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Vec<Txid>>;   // the removals' ids, `Vec<String>` until #843
 
     /// List all keys
     pub async fn keys(&self) -> Result<Vec<String>>;
@@ -171,7 +171,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     pub async fn set(&self, key: &str, value: &str, options: Option<KVStoreSetOptions>) -> Result<String>;
 
     /// Remove a key-value pair
-    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<String>;
+    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Txid>;   // the removal's id, `String` until #843
 
     /// Query entries
     pub async fn query(&self, query: KVStoreQuery) -> Result<Vec<KVStoreEntry>>;
@@ -898,7 +898,7 @@ This module maintains API compatibility with:
 |------------|------|
 | `KVStoreConfig` | `KVStoreConfig` |
 | `KVStoreEntry` | `KVStoreEntry` |
-| `KVStoreToken` | `KVStoreToken` |
+| `KVStoreToken` | `KVStoreToken` (its `txid` a `Txid` since #843, as `KVStoreLookupResult`'s; the JSON the same 64 lower-case hex digits, either case read, any other text refused; `tests/txid_json_bytes_843.rs`, `tests/txid_typed_holders_843.rs`) |
 | `KVStoreQuery` | `KVStoreQuery` |
 | `LocalKVStore` | `LocalKVStore<W>` |
 | `GlobalKVStore` | `GlobalKVStore<W>` |

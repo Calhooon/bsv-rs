@@ -39,7 +39,7 @@ const WALLET_OPERATION_FAILED_FRAME: &str = "011757616c6c6574206f7065726174696f6
 
 fn record(class: WalletRefusalClass, kind: AbortKind) -> Error {
     let mut record = AbortAcceptance::new("reference", class, ON_CHAIN);
-    record.txid = Some("aa".into());
+    record.txid = Some("aa".repeat(32).parse().unwrap());
     record.status = Some("nosend".into());
     record.kind = kind;
     Error::AbortAccepted(Box::new(record))

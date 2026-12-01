@@ -180,10 +180,9 @@ pub use storage::{
 // Convenience re-exports from registry
 #[cfg(feature = "registry")]
 pub use registry::{
-    BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
-    CertificateDefinitionData, CertificateFieldDescriptor, CertificateQuery, DefinitionData,
-    DefinitionType, ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult,
-    RegistryClient, RegistryClientConfig, RegistryRecord, RevokeDefinitionResult, TokenData,
+    BasketDefinitionData, BasketQuery, CertificateDefinitionData, CertificateFieldDescriptor,
+    CertificateQuery, DefinitionData, DefinitionType, ProtocolDefinitionData, ProtocolQuery,
+    RegistryClient, RegistryClientConfig, RegistryRecord, TokenData,
 };
 
 // Convenience re-exports from kvstore

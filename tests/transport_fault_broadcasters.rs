@@ -120,8 +120,8 @@ fn assert_fault(service: Service, failure: &BroadcastFailure, fault: TransportFa
     assert_eq!(failure.code, fault.code(), "{service:?}: {failure:?}");
     assert_eq!(failure.transport_fault(), Some(fault), "{service:?}");
     assert_eq!(
-        failure.txid.as_deref(),
-        Some(transaction().id().as_str()),
+        failure.txid,
+        Some(transaction().txid()),
         "{service:?}: the failure names the transaction"
     );
 }

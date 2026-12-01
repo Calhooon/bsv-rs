@@ -377,8 +377,9 @@ pub trait Broadcaster: Send + Sync {
 
 pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 pub enum BroadcastStatus { Success, Error }
-// BroadcastResponse: status, txid, message, competing_txs, tx_status, arc_status (#1065: ARC's success sets the last two, and Teranode's from an ARC-style 2xx body, `broadcasters/status_word.rs`; WhatsOnChain, the overlay and the constructors leave them None). Constructors: success(), success_with_competing()
-// BroadcastFailure: status, code, txid, description, more. Constructors: new(), with_txid(), with_details()
+// BroadcastResponse: status, txid (a `Txid` since #843: the submitted transaction's own id; text until then), message, competing_txs (text, as the service wrote them), tx_status, arc_status (#1065: ARC's success sets the last two, and Teranode's from an ARC-style 2xx body, `broadcasters/status_word.rs`; WhatsOnChain, the overlay and the constructors leave them None). Constructors: success(), success_with_competing()
+// BroadcastFailure: status, code, txid (an `Option<Txid>` since #843), description, more. Constructors: new(), with_txid(), with_details()
+// The one broadcast answer of the crate (#843): identity's and the registry's doors return it too, their own answer types removed
 // transport_fault(): the class of NEVER_SENT, MAY_HAVE_BEEN_RECEIVED, RATE_LIMITED (wait from more's retry_after_ms), as a TransportFault (#87)
 // Helpers: is_broadcast_success(), is_broadcast_failure()
 ```

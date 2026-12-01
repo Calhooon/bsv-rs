@@ -22,16 +22,17 @@ use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
 /// Parses the optional `x-bsv-payment-known-txids` SDK extension.
-/// Malformed IDs are dropped; valid IDs are lowercased, deduplicated in first
-/// appearance order, and capped at 256. An empty result is absent, as in TS.
-pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<String>> {
+/// Malformed IDs are dropped; valid IDs (either case names the same id) are
+/// deduplicated in first appearance order and capped at 256. An empty result
+/// is absent, as in TS. Each id is a [`Txid`] since #843 (its lower-case text
+/// until then).
+pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<Txid>> {
     let mut seen = SeededHashSet::default();
     let ids: Vec<_> = value?
         .split(',')
         .map(crate::util::js_trim)
-        .filter(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
-        .filter(|id| seen.insert(id.clone()))
+        .filter_map(|id| Txid::from_hex(id).ok())
+        .filter(|id| seen.insert(*id))
         .take(256)
         .collect();
     if ids.is_empty() {
@@ -250,19 +251,7 @@ fn payment_action_args(
     output: CreateActionOutput,
 ) -> Result<CreateActionArgs> {
     let labels = options.payment_labels(prefix, suffix)?;
-    let known_txids = parse_known_txids_header(response.header("x-bsv-payment-known-txids"))
-        .map(|ids| {
-            ids.into_iter()
-                .map(|id| {
-                    let bytes = hex::decode(&id).map_err(|error| words(&error.to_string()))?;
-                    if bytes.len() != 32 {
-                        return Err(words("Invalid transaction ID"));
-                    }
-                    Txid::from_hex(&id).map_err(|_| words("Invalid transaction ID"))
-                })
-                .collect::<Result<Vec<Txid>>>()
-        })
-        .transpose()?;
+    let known_txids = parse_known_txids_header(response.header("x-bsv-payment-known-txids"));
     Ok(CreateActionArgs {
         description: format!("Payment for request to {}", origin(url)),
         labels: Some(labels),

@@ -379,7 +379,7 @@ impl Evaluation<'_> {
             self.work
                 .charge(&mut work_spent, vin as u32, work)
                 .map_err(|cause| Error::TransactionNotJudged {
-                    txid: tx.id(),
+                    txid: Box::new(tx.txid()),
                     input_index: vin,
                     cause,
                 })?;
@@ -402,7 +402,7 @@ impl Evaluation<'_> {
             .map(|chain| {
                 super::verification_flags::verification_flags(chain, self.tip_height, source.height)
                     .map_err(|cause| Error::TransactionNotJudged {
-                        txid: tx.id(),
+                        txid: Box::new(tx.txid()),
                         input_index: vin,
                         cause,
                     })
@@ -421,7 +421,7 @@ impl Evaluation<'_> {
             Ok(verified) => verified,
             Err(refusal) => {
                 let error = refusal.before_evaluation()?;
-                return Err(super::verify_refusal::script_refusal(&tx.id(), vin, error));
+                return Err(super::verify_refusal::script_refusal(tx.txid(), vin, error));
             }
         };
         let before_genesis = self.chain.is_none()
@@ -438,7 +438,7 @@ impl Evaluation<'_> {
                 self.memory_limit,
             );
             if let Some(error) = refused {
-                return Err(super::verify_refusal::script_refusal(&tx.id(), vin, error));
+                return Err(super::verify_refusal::script_refusal(tx.txid(), vin, error));
             }
         }
         Ok(verified.work_spent)

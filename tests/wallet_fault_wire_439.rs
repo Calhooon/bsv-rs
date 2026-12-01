@@ -41,7 +41,7 @@ async fn an_accepted_abort_keeps_every_refusal_class_frame() {
             })
             .await;
             let mut acceptance = AbortAcceptance::new("reference", class, message);
-            acceptance.txid = Some("aa".into());
+            acceptance.txid = Some("aa".repeat(32).parse().unwrap());
             acceptance.status = Some("unproven".into());
             acceptance.accepting_word = Some("seen".into());
             let accepted = abort_frame(Error::AbortAccepted(Box::new(acceptance))).await;

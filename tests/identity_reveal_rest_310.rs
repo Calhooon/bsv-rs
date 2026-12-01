@@ -14,10 +14,11 @@
 #![cfg(feature = "identity")]
 
 use bsv_rs::auth::VerifiableCertificate;
-use bsv_rs::identity::{BroadcastResult, IdentityClient, IdentityClientConfig};
+use bsv_rs::identity::{IdentityClient, IdentityClientConfig};
 use bsv_rs::primitives::{to_hex, PublicKey};
 use bsv_rs::script::templates::PushDrop;
 use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::BroadcastResult;
 use bsv_rs::wallet::*;
 use bsv_rs::Error;
 use indexmap::IndexMap;

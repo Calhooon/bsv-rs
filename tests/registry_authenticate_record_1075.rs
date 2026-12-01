@@ -43,7 +43,7 @@ fn honest(case: &Value, operator: &str) -> RegistryRecord {
     let mut definition = token_fields::definition(case);
     definition.set_registry_operator(operator.to_string());
     let token = TokenData::with_beef(
-        case["txid"].as_str().unwrap().to_string(),
+        case["txid"].as_str().unwrap().parse().unwrap(),
         0,
         1,
         case["locking_script"].as_str().unwrap().to_string(),
@@ -163,14 +163,19 @@ async fn a_record_that_disagrees_with_its_beef_is_refused_before_any_action_1075
             "Registry record does not identify a valid registration token output".into(),
         ));
 
-        // A txid that is no txid.
-        let mut record = honest(case, operator);
-        record.token.txid = format!("{}zz", &txid[..62]);
-        planted.push((
-            "txid not hex",
-            record,
-            "Registry record has an invalid transaction ID".into(),
-        ));
+        // A txid that is no txid: a state no record holds since #843 (the
+        // record's txid is a `Txid`), so the reference's refusal
+        // (`Registry record has an invalid transaction ID`,
+        // `RegistryClient.ts:461-463`) is the type's, where the text is
+        // parsed, and a record's JSON carrying one is not read.
+        let no_txid = format!("{}zz", &txid[..62]);
+        assert!(no_txid.parse::<bsv_rs::Txid>().is_err(), "{name}");
+        let mut json = serde_json::to_value(honest(case, operator)).unwrap();
+        json["txid"] = no_txid.into();
+        assert!(
+            serde_json::from_value::<RegistryRecord>(json).is_err(),
+            "{name}: a record whose txid is no txid was read"
+        );
 
         for (what, record, expected) in &planted {
             let (result, wallet) = run(case, record).await;
@@ -271,14 +276,15 @@ async fn the_record_is_judged_before_the_identity_key_is_asked_1075() {
     let operator = vector["operator"].as_str().unwrap();
     for case in vector["cases"].as_array().unwrap() {
         let name = format!("{} {}", case["definition_type"], case["operation"]);
-        let txid = case["txid"].as_str().unwrap();
 
+        // (Until #843 the disagreement planted here was a txid that is no
+        // txid, a state a `Txid` cannot hold.)
         let mut record = honest(case, operator);
-        record.token.txid = format!("{}zz", &txid[..62]);
+        record.token.output_index = 7;
         let (result, wallet) = run_failing_key(case, &record).await;
         assert_eq!(
             words(&result),
-            "Registry record has an invalid transaction ID",
+            "Registry record does not identify a valid registration token output",
             "{name}"
         );
         assert!(!wallet.calls().contains(&"get_public_key"), "{name}");
@@ -320,7 +326,7 @@ async fn a_source_output_of_two_satoshis_is_not_a_registration_token_1075() {
         let mut beef = Beef::new();
         beef.merge_transaction(source.clone());
         let mut record = honest(case, operator);
-        record.token.txid = source.id();
+        record.token.txid = source.txid();
         record.token.satoshis = 2;
         record.token.beef = Some(beef.to_binary().unwrap().into());
         let (result, wallet) = run(case, &record).await;
@@ -343,7 +349,13 @@ async fn a_record_in_upper_case_hex_is_accepted_and_sent_in_lower_case_1075() {
     for case in vector["cases"].as_array().unwrap() {
         let name = format!("{} {}", case["definition_type"], case["operation"]);
         let mut record = honest(case, operator);
-        record.token.txid = record.token.txid.to_ascii_uppercase();
+        record.token.txid = record
+            .token
+            .txid
+            .to_string()
+            .to_ascii_uppercase()
+            .parse()
+            .unwrap();
         record.token.locking_script = record.token.locking_script.to_ascii_uppercase();
         let (_, wallet) = run(case, &record).await;
         let creates = wallet.creates.lock().unwrap().clone();

@@ -25,7 +25,7 @@ These implementations require the `http` feature flag to enable actual network r
 | `whatsonchain.rs` | WhatsOnChain API broadcaster implementation |
 | `status_word.rs` | The status word of an ARC-style success body (#1065): the reference's `boundedText` and bound, shared by ARC's verdict, `snapshot_competing_txs`, shared too, `teranode_status_members` (the body read once, a bounded JSON object) and `teranode_fields_of`, the Teranode success's `tx_status`, `arc_status` and `competing_txs`; the same members read by `teranode_rejection` (#1161) |
 | `../endpoint_text.rs` | (in `transaction`) The constructors' one reading of an endpoint's text (#1066): `bounded_endpoint_text` (empty, past 2048 UTF-8 bytes or a control character refused in the asking door's words: `Teranode URL must be nonempty bounded text without control characters.`, `ARC URL must be ...`, the reference's `normalizeBroadcasterUrl` and `normalizeArcUrl` at `ts-stack@57c5f13`), `is_http_url` (`LivePolicy`'s); pinned by `tests/endpoint_url_refusals_1066.rs` |
-| `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict) |
+| `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict), a `Txid` since #843: a name that parses to the submitted id answers it, any other text is `ERR_TXID_MISMATCH` |
 
 ## Feature Requirements
 
@@ -48,7 +48,7 @@ ARC answers `POST /v1/tx` with an HTTP 2xx whenever it processed the request and
 | the failure names another transaction's `txid` | `Err`, `ERR_TXID_MISMATCH` |
 | an accepted word whose `txid` is not the submitted transaction's id (another id, text that is no id) | `Err`, `ERR_TXID_MISMATCH`, the submitted id in `txid` (`acknowledged.rs`) |
 | no `txStatus`, or one outside the reference's accepted set, or a `competingTxs` that is not a list of distinct txids | `Err`, `ERR_INVALID_RESPONSE` |
-| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted id (as ARC wrote it, or the submitted id when ARC names none), `message` the status word and its `extraInfo`, trimmed by ECMAScript's `trim` (`ARC.ts:121`; the word alone until #1161), `competing_txs` ARC's, lower-cased, `tx_status` the status word as written, `arc_status` the body's numeric `status` when sent (#1065; the reference head's `txStatus`, `arcStatus`) |
+| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted transaction's id, a `Txid` (#843; the text as ARC wrote it until then, so an id named in upper case is answered as the id, no case kept), `message` the status word and its `extraInfo`, trimmed by ECMAScript's `trim` (`ARC.ts:121`; the word alone until #1161), `competing_txs` ARC's, lower-cased, `tx_status` the status word as written, `arc_status` the body's numeric `status` when sent (#1065; the reference head's `txStatus`, `arcStatus`) |
 
 The HTTP code never decides a 2xx. The vector is `tests/vectors/arc_tx_status_verdicts.json`; the parity notes are in `CHANGELOG.md` (0.3.34). Before 0.3.34 every 2xx was a success (bsv-stack-lean #35, P0-2).
 
@@ -263,7 +263,7 @@ in the reference writer's words, `The number is larger than 2 ^ 53 (unsafe)`), b
 - `Content-Type: application/json`
 - `Authorization: {api_key}` (if configured, no "Bearer" prefix)
 
-**Success Response** (HTTP 2xx): Returns TXID as plain text. The success's `txid` is the submitted transaction's id: the body, trimmed and unquoted, must be that id (either case; it is answered as written) or empty (the submitted id answered); any other body is `ERR_TXID_MISMATCH` with the submitted id in `txid` (`acknowledged.rs`, the one rule ARC's verdict asks too; `tests/broadcaster_acknowledged_txid.rs`)
+**Success Response** (HTTP 2xx): Returns TXID as plain text. The success's `txid` is the submitted transaction's id: the body, trimmed and unquoted, must be that id (either case) or empty; the success's `txid` is the submitted transaction's `Txid` (#843; the body's text as written until then); any other body is `ERR_TXID_MISMATCH` with the submitted id in `txid` (`acknowledged.rs`, the one rule ARC's verdict asks too; `tests/broadcaster_acknowledged_txid.rs`)
 
 **Error Response** (HTTP 4xx/5xx): Returns error description
 

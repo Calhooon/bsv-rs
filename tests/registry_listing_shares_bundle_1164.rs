@@ -109,7 +109,9 @@ async fn a_listing_of_several_records_holds_one_shared_buffer_1164() {
 #[test]
 fn a_token_serializes_byte_for_byte_as_a_vec_1164() {
     let with = TokenData::with_beef(
-        "abc123".to_string(),
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
         0,
         1,
         "ff".to_string(),
@@ -117,23 +119,30 @@ fn a_token_serializes_byte_for_byte_as_a_vec_1164() {
     );
     assert_eq!(
         serde_json::to_string(&with).unwrap(),
-        r#"{"txid":"abc123","outputIndex":0,"satoshis":1,"lockingScript":"ff","beef":[1,2,3,4]}"#,
+        r#"{"txid":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outputIndex":0,"satoshis":1,"lockingScript":"ff","beef":[1,2,3,4]}"#,
     );
 
-    let without = TokenData::new("abc123".to_string(), 0, 1, "ff".to_string());
+    let without = TokenData::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+        "ff".to_string(),
+    );
     assert_eq!(
         serde_json::to_string(&without).unwrap(),
-        r#"{"txid":"abc123","outputIndex":0,"satoshis":1,"lockingScript":"ff"}"#,
+        r#"{"txid":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outputIndex":0,"satoshis":1,"lockingScript":"ff"}"#,
     );
 
     // The byte-sequence form the former field produced reads back unchanged.
     let read: TokenData = serde_json::from_str(
-        r#"{"txid":"abc123","outputIndex":0,"satoshis":1,"lockingScript":"ff","beef":[1,2,3,4]}"#,
+        r#"{"txid":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outputIndex":0,"satoshis":1,"lockingScript":"ff","beef":[1,2,3,4]}"#,
     )
     .unwrap();
     assert_eq!(read.beef.as_deref(), Some([1u8, 2, 3, 4].as_slice()));
     let missing: TokenData = serde_json::from_str(
-        r#"{"txid":"abc123","outputIndex":0,"satoshis":1,"lockingScript":"ff"}"#,
+        r#"{"txid":"abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1","outputIndex":0,"satoshis":1,"lockingScript":"ff"}"#,
     )
     .unwrap();
     assert!(missing.beef.is_none());
@@ -205,7 +214,9 @@ async fn a_listing_of_no_records_returns_empty_1164() {
 #[test]
 fn a_serialized_record_reads_back_into_an_unshared_buffer_1164() {
     let token = TokenData::with_beef(
-        "abc123".to_string(),
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
         0,
         1,
         "ff".to_string(),

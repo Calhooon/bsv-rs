@@ -13,6 +13,7 @@
 //! - `protocolID` (not `protocolId`)
 
 use crate::primitives::SeededHashMap;
+use crate::transaction::Txid;
 use crate::wallet::{Protocol as WalletProtocol, SecurityLevel};
 use serde::{Deserialize, Serialize};
 
@@ -141,8 +142,11 @@ impl std::str::FromStr for DefinitionType {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenData {
-    /// Transaction ID (hex string).
-    pub txid: String,
+    /// The transaction's id: a [`Txid`] since #843 (text until then), written
+    /// and read in JSON as the same 64 hex digits (lower case; either case
+    /// read, any other text refused).
+    #[serde(with = "crate::wallet::types::hex_txid")]
+    pub txid: Txid,
     /// Output index in the transaction.
     pub output_index: u32,
     /// Satoshi value of the output.
@@ -157,7 +161,7 @@ pub struct TokenData {
 
 impl TokenData {
     /// Creates a new TokenData instance.
-    pub fn new(txid: String, output_index: u32, satoshis: u64, locking_script: String) -> Self {
+    pub fn new(txid: Txid, output_index: u32, satoshis: u64, locking_script: String) -> Self {
         Self {
             txid,
             output_index,
@@ -169,7 +173,7 @@ impl TokenData {
 
     /// Creates a new TokenData instance with BEEF data (a caller with an owned `Vec<u8>` passes `bytes.into()`).
     pub fn with_beef(
-        txid: String,
+        txid: Txid,
         output_index: u32,
         satoshis: u64,
         locking_script: String,
@@ -942,9 +946,9 @@ impl RegistryRecord {
         self.definition.identifier()
     }
 
-    /// Returns the transaction ID.
-    pub fn txid(&self) -> &str {
-        &self.token.txid
+    /// Returns the transaction ID (a [`Txid`] since #843).
+    pub fn txid(&self) -> Txid {
+        self.token.txid
     }
 
     /// Returns the output index.
@@ -1109,220 +1113,6 @@ impl CertificateQuery {
     pub fn with_registry_operators(mut self, operators: Vec<String>) -> Self {
         self.registry_operators = Some(operators);
         self
-    }
-}
-
-// =============================================================================
-// Result Types
-// =============================================================================
-
-/// Result of a register definition operation.
-///
-/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
-/// fields, end a pattern over it in `..`, and build one with
-/// [`RegisterDefinitionResult::new`] and the `with_` setters.
-///
-/// ```compile_fail,E0639
-/// fn rebuilt(value: bsv_rs::registry::RegisterDefinitionResult) -> bsv_rs::registry::RegisterDefinitionResult {
-///     bsv_rs::registry::RegisterDefinitionResult { ..value }
-/// }
-/// ```
-///
-/// ```
-/// fn kept(value: bsv_rs::registry::RegisterDefinitionResult) -> bsv_rs::registry::RegisterDefinitionResult {
-///     value
-/// }
-/// ```
-#[derive(Debug, Clone, Default)]
-#[non_exhaustive]
-pub struct RegisterDefinitionResult {
-    /// Broadcast success information (if successful).
-    pub success: Option<BroadcastSuccess>,
-    /// Broadcast failure information (if failed).
-    pub failure: Option<BroadcastFailure>,
-}
-
-crate::util::non_exhaustive::assert_no_drop!(
-    RegisterDefinitionResult,
-    bsv_rs::registry::RegisterDefinitionResult
-);
-
-impl RegisterDefinitionResult {
-    /// An empty result: neither success nor failure.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the broadcast success information.
-    #[must_use]
-    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
-        self.success = Some(success);
-        self
-    }
-
-    /// Sets the broadcast failure information.
-    #[must_use]
-    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
-        self.failure = Some(failure);
-        self
-    }
-
-    /// Returns true if the registration was successful.
-    pub fn is_success(&self) -> bool {
-        self.success.is_some()
-    }
-
-    /// Returns true if the registration failed.
-    pub fn is_failure(&self) -> bool {
-        self.failure.is_some()
-    }
-}
-
-/// Broadcast success information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BroadcastSuccess {
-    /// Transaction ID.
-    pub txid: String,
-    /// Message from the broadcaster.
-    pub message: String,
-}
-
-/// Broadcast failure information.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BroadcastFailure {
-    /// Error code.
-    pub code: String,
-    /// Error description.
-    pub description: String,
-}
-
-/// Result of a revoke definition operation.
-///
-/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
-/// fields, end a pattern over it in `..`, and build one with
-/// [`RevokeDefinitionResult::new`] and the `with_` setters.
-///
-/// ```compile_fail,E0639
-/// fn rebuilt(value: bsv_rs::registry::RevokeDefinitionResult) -> bsv_rs::registry::RevokeDefinitionResult {
-///     bsv_rs::registry::RevokeDefinitionResult { ..value }
-/// }
-/// ```
-///
-/// ```
-/// fn kept(value: bsv_rs::registry::RevokeDefinitionResult) -> bsv_rs::registry::RevokeDefinitionResult {
-///     value
-/// }
-/// ```
-#[derive(Debug, Clone, Default)]
-#[non_exhaustive]
-pub struct RevokeDefinitionResult {
-    /// Broadcast success information (if successful).
-    pub success: Option<BroadcastSuccess>,
-    /// Broadcast failure information (if failed).
-    pub failure: Option<BroadcastFailure>,
-}
-
-crate::util::non_exhaustive::assert_no_drop!(
-    RevokeDefinitionResult,
-    bsv_rs::registry::RevokeDefinitionResult
-);
-
-impl RevokeDefinitionResult {
-    /// An empty result: neither success nor failure.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the broadcast success information.
-    #[must_use]
-    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
-        self.success = Some(success);
-        self
-    }
-
-    /// Sets the broadcast failure information.
-    #[must_use]
-    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
-        self.failure = Some(failure);
-        self
-    }
-
-    /// Returns true if the revocation was successful.
-    pub fn is_success(&self) -> bool {
-        self.success.is_some()
-    }
-
-    /// Returns true if the revocation failed.
-    pub fn is_failure(&self) -> bool {
-        self.failure.is_some()
-    }
-}
-
-/// Result of an update definition operation.
-///
-/// Updates an existing registry entry by spending its UTXO and creating
-/// a new one with updated data in a single transaction.
-///
-/// A result this crate produces, so it is `#[non_exhaustive]` (#843): read the
-/// fields, end a pattern over it in `..`, and build one with
-/// [`UpdateDefinitionResult::new`] and the `with_` setters.
-///
-/// ```compile_fail,E0639
-/// fn rebuilt(value: bsv_rs::registry::UpdateDefinitionResult) -> bsv_rs::registry::UpdateDefinitionResult {
-///     bsv_rs::registry::UpdateDefinitionResult { ..value }
-/// }
-/// ```
-///
-/// ```
-/// fn kept(value: bsv_rs::registry::UpdateDefinitionResult) -> bsv_rs::registry::UpdateDefinitionResult {
-///     value
-/// }
-/// ```
-#[derive(Debug, Clone, Default)]
-#[non_exhaustive]
-pub struct UpdateDefinitionResult {
-    /// Broadcast success information (if successful).
-    pub success: Option<BroadcastSuccess>,
-    /// Broadcast failure information (if failed).
-    pub failure: Option<BroadcastFailure>,
-}
-
-crate::util::non_exhaustive::assert_no_drop!(
-    UpdateDefinitionResult,
-    bsv_rs::registry::UpdateDefinitionResult
-);
-
-impl UpdateDefinitionResult {
-    /// An empty result: neither success nor failure.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the broadcast success information.
-    #[must_use]
-    pub fn with_success(mut self, success: BroadcastSuccess) -> Self {
-        self.success = Some(success);
-        self
-    }
-
-    /// Sets the broadcast failure information.
-    #[must_use]
-    pub fn with_failure(mut self, failure: BroadcastFailure) -> Self {
-        self.failure = Some(failure);
-        self
-    }
-
-    /// Returns true if the update was successful.
-    pub fn is_success(&self) -> bool {
-        self.success.is_some()
-    }
-
-    /// Returns true if the update failed.
-    pub fn is_failure(&self) -> bool {
-        self.failure.is_some()
     }
 }
 

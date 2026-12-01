@@ -10,9 +10,9 @@
 #![cfg(feature = "identity")]
 
 use bsv_rs::identity::{
-    BroadcastFailure, BroadcastResult, BroadcastSuccess, Contact, ContactsManagerConfig,
-    DefaultIdentityValues, DisplayableIdentity, IdentityCertifier, IdentityClientConfig,
-    IdentityQuery, KnownCertificateType, StaticAvatarUrls, DEFAULT_SOCIALCERT_CERTIFIER,
+    Contact, ContactsManagerConfig, DefaultIdentityValues, DisplayableIdentity, IdentityCertifier,
+    IdentityClientConfig, IdentityQuery, KnownCertificateType, StaticAvatarUrls,
+    DEFAULT_SOCIALCERT_CERTIFIER,
 };
 use bsv_rs::overlay::NetworkPreset;
 #[path = "support/identity_reveal_wallet.rs"]
@@ -590,77 +590,6 @@ fn test_certifier_info_json_serialization() {
     let decoded: IdentityCertifier = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded.name, "TestCert");
     assert_eq!(decoded.trust, 5);
-}
-
-// =================
-// BroadcastResult Tests
-// =================
-
-#[test]
-fn test_broadcast_success() {
-    let success = BroadcastSuccess {
-        txid: "abc123def456".to_string(),
-        message: Some("Transaction accepted".to_string()),
-    };
-
-    assert_eq!(success.txid, "abc123def456");
-    assert_eq!(success.message, Some("Transaction accepted".to_string()));
-}
-
-#[test]
-fn test_broadcast_failure() {
-    let failure = BroadcastFailure {
-        code: "REJECTED".to_string(),
-        description: "Transaction rejected by network".to_string(),
-    };
-
-    assert_eq!(failure.code, "REJECTED");
-}
-
-#[test]
-fn test_broadcast_result_success() {
-    let result = BroadcastResult::Success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: None,
-    });
-
-    assert!(result.is_success());
-    assert_eq!(result.txid(), Some("abc123"));
-}
-
-#[test]
-fn test_broadcast_result_failure() {
-    let result = BroadcastResult::Failure(BroadcastFailure {
-        code: "ERROR".to_string(),
-        description: "Test error".to_string(),
-    });
-
-    assert!(!result.is_success());
-    assert!(result.txid().is_none());
-}
-
-#[test]
-fn test_broadcast_result_into_result_success() {
-    let result = BroadcastResult::Success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: None,
-    });
-
-    let inner = result.into_result();
-    assert!(inner.is_ok());
-    assert_eq!(inner.unwrap().txid, "abc123");
-}
-
-#[test]
-fn test_broadcast_result_into_result_failure() {
-    let result = BroadcastResult::Failure(BroadcastFailure {
-        code: "ERROR".to_string(),
-        description: "Test error".to_string(),
-    });
-
-    let inner = result.into_result();
-    assert!(inner.is_err());
-    assert_eq!(inner.unwrap_err().code, "ERROR");
 }
 
 // =================

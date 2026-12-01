@@ -23,13 +23,10 @@ use crate::{Error, Result};
 
 use super::badge;
 use super::contacts::ContactsManager;
-#[cfg(test)]
-use super::types::BroadcastSuccess;
 use super::types::{
-    BroadcastFailure, BroadcastResult, CertificateFieldNameUnder50Bytes, Contact,
-    ContactsManagerConfig, DefaultIdentityValues, DisplayableIdentity, IdentityClientConfig,
-    IdentityQuery, IdentityResolutionResult, KnownCertificateType, RevealedCertificate,
-    StaticAvatarUrls, DEFAULT_SOCIALCERT_CERTIFIER,
+    CertificateFieldNameUnder50Bytes, Contact, ContactsManagerConfig, DefaultIdentityValues,
+    DisplayableIdentity, IdentityClientConfig, IdentityQuery, IdentityResolutionResult,
+    KnownCertificateType, RevealedCertificate, StaticAvatarUrls, DEFAULT_SOCIALCERT_CERTIFIER,
 };
 use crate::wallet::{IdentityCertificate, IdentityCertifier};
 
@@ -377,9 +374,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         }
     }
 
-    /// The facilitator the revocation's `tm_identity` broadcasts go
-    /// through, in place of the HTTP one (#327): the
-    /// [`TopicBroadcasterConfig::facilitator`] of its broadcaster.
+    /// The facilitator the client's `tm_identity` broadcasts go through, in
+    /// place of the HTTP one: the [`TopicBroadcasterConfig::facilitator`] of
+    /// the revocation's broadcaster (#327) and, since #843, of the
+    /// revelation's.
     pub fn with_broadcast_facilitator(
         mut self,
         facilitator: Arc<dyn OverlayBroadcastFacilitator>,
@@ -428,7 +426,13 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// * `fields_to_reveal` - Field names to include in the public revelation
     ///
     /// # Returns
-    /// Result containing either a successful broadcast result or failure
+    /// The overlay broadcaster's own answer, the transaction module's
+    /// [`BroadcastResult`](crate::transaction::BroadcastResult) (#843): `Ok(Ok(response))`
+    /// a broadcast the overlay took, `Ok(Err(failure))` one it refused, the
+    /// failure a returned value with the broadcaster's code and description,
+    /// as the reference returns `BroadcastResponse | BroadcastFailure`
+    /// (`ts-stack@edf6e03` `IdentityClient.ts:416-419,532-535`). Until #843
+    /// this door returned this module's own enum of two records.
     ///
     /// # Errors
     /// - Returns error if certificate has no fields, a name to reveal is
@@ -437,7 +441,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// - Returns error if transaction creation fails, or createAction
     ///   answers no transaction (`Public reveal failed: failed to create
     ///   action!`, the reference's, #310); a broadcast the overlay refuses
-    ///   is a `BroadcastResult::Failure`, as the reference returns it
+    ///   is `Ok(Err(BroadcastFailure))`, as the reference returns it
     ///
     /// # Example
     /// ```rust,ignore
@@ -450,7 +454,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         &self,
         certificate: WalletCertificate,
         fields_to_reveal: Vec<CertificateFieldNameUnder50Bytes>,
-    ) -> Result<BroadcastResult> {
+    ) -> Result<crate::transaction::BroadcastResult> {
         // The reference's checks, the signature last, before any wallet call (#307)
         super::reveal::check_master_certificate(&certificate, &fields_to_reveal)?;
 
@@ -535,49 +539,42 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             Error::IdentityError(format!("Failed to parse transaction from BEEF: {}", e))
         })?;
 
-        // Create the broadcaster for tm_identity topic
+        // Create the broadcaster for tm_identity topic (its facilitator the
+        // client's own when one was set, as the revocation's is)
         let broadcaster = TopicBroadcaster::new(
             vec!["tm_identity".to_string()],
             TopicBroadcasterConfig {
                 network_preset: self.config.network_preset,
+                facilitator: self.broadcast_facilitator.clone(),
                 ..Default::default()
             },
         )?;
 
-        // Broadcast the transaction to the overlay network
-        let broadcast_result = broadcaster.broadcast(&tx).await;
-
-        // Convert transaction module result to identity module result
-        match broadcast_result {
-            Ok(response) => Ok(BroadcastResult::Success(super::types::BroadcastSuccess {
-                txid: response.txid,
-                message: Some(response.message),
-            })),
-            Err(failure) => Ok(BroadcastResult::Failure(BroadcastFailure {
-                code: failure.code,
-                description: failure.description,
-            })),
-        }
+        // The broadcaster's answer as it came: a failure the overlay answers
+        // is a returned value (`IdentityClient.ts:535`)
+        Ok(broadcaster.broadcast(&tx).await)
     }
 
     /// Simplified version of publicly_reveal_attributes that returns only the transaction ID.
     ///
-    /// This matches the TypeScript SDK's simpler return signature.
+    /// go-sdk's `PubliclyRevealAttributesSimple` (`identity/client.go:218` at
+    /// `2ca481c`); the reference has no such door.
     ///
     /// # Returns
-    /// Transaction ID string on success, or error on failure
+    /// The broadcast transaction's id on success (a [`Txid`](crate::transaction::Txid)
+    /// since #843, its text until then), or error on failure
     pub async fn publicly_reveal_attributes_simple(
         &self,
         certificate: WalletCertificate,
         fields_to_reveal: Vec<CertificateFieldNameUnder50Bytes>,
-    ) -> Result<String> {
+    ) -> Result<crate::transaction::Txid> {
         let result = self
             .publicly_reveal_attributes(certificate, fields_to_reveal)
             .await?;
 
         match result {
-            BroadcastResult::Success(success) => Ok(success.txid),
-            BroadcastResult::Failure(failure) => Err(Error::IdentityError(format!(
+            Ok(success) => Ok(success.txid),
+            Err(failure) => Err(Error::IdentityError(format!(
                 "Broadcast failed: {}",
                 failure.description
             ))),
@@ -1332,25 +1329,6 @@ mod tests {
         assert!(matches!(result, Err(Error::IdentityError(_))));
     }
 
-    #[test]
-    fn test_broadcast_result() {
-        let success = BroadcastResult::Success(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: Some("Success".to_string()),
-        });
-
-        assert!(success.is_success());
-        assert_eq!(success.txid(), Some("abc123"));
-
-        let failure = BroadcastResult::Failure(BroadcastFailure {
-            code: "ERROR".to_string(),
-            description: "Something went wrong".to_string(),
-        });
-
-        assert!(!failure.is_success());
-        assert_eq!(failure.txid(), None);
-    }
-
     // =========================================================================
     // parseIdentity tests - matching TypeScript and Go SDKs
     // Note: publiclyRevealAttributes validation (empty fields, empty fields_to_reveal)
@@ -1669,34 +1647,6 @@ mod tests {
         let attrs_map = query.attributes.as_ref().unwrap();
         assert_eq!(attrs_map.get("firstName"), Some(&"John".to_string()));
         assert_eq!(attrs_map.get("lastName"), Some(&"Doe".to_string()));
-    }
-
-    // =========================================================================
-    // BroadcastResult conversion tests
-    // =========================================================================
-
-    #[test]
-    fn test_broadcast_result_into_result_success() {
-        let success = BroadcastResult::Success(BroadcastSuccess {
-            txid: "txid123".to_string(),
-            message: Some("Broadcast successful".to_string()),
-        });
-
-        let result = success.into_result();
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap().txid, "txid123");
-    }
-
-    #[test]
-    fn test_broadcast_result_into_result_failure() {
-        let failure = BroadcastResult::Failure(BroadcastFailure {
-            code: "FAILED".to_string(),
-            description: "Broadcast failed".to_string(),
-        });
-
-        let result = failure.into_result();
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().code, "FAILED");
     }
 
     // =========================================================================

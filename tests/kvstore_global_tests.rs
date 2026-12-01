@@ -1152,12 +1152,21 @@ fn test_kvstore_entry_empty_value() {
 #[test]
 fn test_kvstore_entry_with_token() {
     // Verify token metadata can be attached to an entry.
-    let token = KVStoreToken::new("abc123def456", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_token(token);
 
     assert!(entry.token.is_some());
     let t = entry.token.unwrap();
-    assert_eq!(t.txid, "abc123def456");
+    assert_eq!(
+        t.txid,
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+    );
     assert_eq!(t.output_index, 0);
     assert_eq!(t.satoshis, 1);
 }
@@ -1206,8 +1215,17 @@ fn test_kvstore_entry_json_camel_case() {
 
 #[test]
 fn test_kvstore_token_outpoint_string_format() {
-    let token = KVStoreToken::new("abcdef123456", 3, 100);
-    assert_eq!(token.outpoint_string(), "abcdef123456.3");
+    let token = KVStoreToken::new(
+        "abcdef123456abcdef123456abcdef123456abcdef123456abcdef123456abcd"
+            .parse()
+            .unwrap(),
+        3,
+        100,
+    );
+    assert_eq!(
+        token.outpoint_string(),
+        "abcdef123456abcdef123456abcdef123456abcdef123456abcdef123456abcd.3"
+    );
 }
 
 // =============================================================================
@@ -1216,7 +1234,13 @@ fn test_kvstore_token_outpoint_string_format() {
 
 #[test]
 fn test_kvstore_token_json_camel_case() {
-    let token = KVStoreToken::new("abc123", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let json = serde_json::to_string(&token).unwrap();
 
     assert!(
@@ -1670,7 +1694,14 @@ fn test_interpreter_non_pushdrop_returns_none() {
 #[test]
 fn test_kvstore_token_with_beef() {
     let beef_data = vec![0xbe, 0xef, 0x01, 0x02];
-    let token = KVStoreToken::new("txid_hex", 0, 1).with_beef(beef_data.clone());
+    let token = KVStoreToken::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    )
+    .with_beef(beef_data.clone());
     assert_eq!(token.beef, Some(beef_data));
 }
 
@@ -1694,11 +1725,17 @@ fn test_kvstore_entry_omits_none_token_and_history() {
 
 #[test]
 fn test_kvstore_entry_includes_token_in_json() {
-    let token = KVStoreToken::new("abc123", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_token(token);
     let json = serde_json::to_string(&entry).unwrap();
 
-    assert!(json.contains("abc123"));
+    assert!(json.contains("abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"));
     assert!(json.contains("outputIndex"));
 }
 

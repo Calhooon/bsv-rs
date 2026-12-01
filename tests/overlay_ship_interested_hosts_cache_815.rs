@@ -238,7 +238,7 @@ async fn a_failed_discovery_fails_the_broadcast_with_its_txid_stated_815() {
         failure.description,
         Error::OverlayError("SHIP answer is not a bounded output list.".into()).to_string()
     );
-    assert_eq!(failure.txid, Some(subject.id()));
+    assert_eq!(failure.txid, Some(subject.txid()));
     assert_eq!(lookup.calls.load(Ordering::SeqCst), 1);
     assert_eq!(*sent.0.lock().unwrap(), 0);
 }

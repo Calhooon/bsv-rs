@@ -37,7 +37,7 @@ async fn abort_frame(error: Error) -> Vec<u8> {
 
 fn record(class: WalletRefusalClass, kind: AbortKind) -> AbortAcceptance {
     let mut record = AbortAcceptance::new("reference", class, ON_CHAIN);
-    record.txid = Some("aa".into());
+    record.txid = Some("aa".repeat(32).parse().unwrap());
     record.status = Some("unproven".into());
     record.kind = kind;
     record

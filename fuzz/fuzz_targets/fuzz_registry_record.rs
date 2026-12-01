@@ -225,6 +225,10 @@ fuzz_target!(|data: &[u8]| {
         DefinitionType::Certificate => CertificateDefinitionData::new("AAAA", "n").into(),
         other => panic!("unknown variant: {other:?}"),
     };
+    // A record's txid is a `Txid` (#843): a text that is none names no record.
+    let Ok(txid) = txid.parse() else {
+        return;
+    };
     let record = RegistryRecord::new(
         definition,
         TokenData::with_beef(txid, output_index, 1, script, beef.to_vec().into()),

@@ -3,6 +3,7 @@
 //! Uses the wallet's basket system to store encrypted key-value pairs.
 //! Only the wallet owner can read/write entries.
 
+use crate::transaction::Txid;
 use crate::wallet::{
     Counterparty, CreateActionInput, DecryptArgs, EncryptArgs, GetPublicKeyArgs, ListOutputsArgs,
     Protocol, SecurityLevel, WalletInterface,
@@ -207,9 +208,12 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         if options.include_token && !result.outpoints.is_empty() {
             if let Some(output) = result.outputs.first() {
                 let parts: Vec<&str> = output.outpoint.split('.').collect();
-                if parts.len() == 2 {
+                // The text is a wallet `Outpoint`'s own (`local_lookup.rs`), so its
+                // txid always parses; the guard keeps the parse total, no branch
+                // a wallet's listing can reach.
+                if let (2, Ok(txid)) = (parts.len(), Txid::from_hex(parts[0])) {
                     let token =
-                        KVStoreToken::new(parts[0], parts[1].parse().unwrap_or(0), output.satoshis)
+                        KVStoreToken::new(txid, parts[1].parse().unwrap_or(0), output.satoshis)
                             .with_beef(result.input_beef.clone().unwrap_or_default());
                     entry = entry.with_token(token);
                 }
@@ -272,12 +276,13 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     ///
     /// # Returns
     ///
-    /// A list of transaction IDs that removed the outputs.
+    /// The ids of the transactions that removed the outputs (each a
+    /// [`Txid`] since #843, its text until then).
     pub async fn remove(
         &self,
         key: &str,
         options: Option<KVStoreRemoveOptions>,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Txid>> {
         if key.is_empty() {
             return Err(Error::KvStoreInvalidKey);
         }

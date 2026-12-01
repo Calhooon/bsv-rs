@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 const ON_PURPOSE_LEN: usize = 2;
 /// The rows whose reason opens `leaves with: `: only lowered, as the change
 /// each names lands.
-const LEAVING_LEN: usize = 3;
+const LEAVING_LEN: usize = 0;
 
 /// `name`, the files that declare it (sorted), the reason.
 const KEPT: &[(&str, &[&str], &str)] = &[
@@ -54,25 +54,6 @@ const KEPT: &[(&str, &[&str], &str)] = &[
         "Protocol",
         &["src/overlay/types.rs", "src/wallet/types.rs"],
         "on purpose: two things. `overlay::Protocol` is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'` (`packages/sdk/src/overlay-tools/OverlayAdminTokenTemplate.ts:20` at `edf6e03`); `wallet::Protocol` is its `WalletProtocol`, a `[level, name]` pair (`packages/sdk/src/wallet/Wallet.interfaces.ts:227`). go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`); the decision of 2026-11-17 recorded on #843",
-    ),
-    (
-        "BroadcastFailure",
-        &[
-            "src/identity/types.rs",
-            "src/registry/types.rs",
-            "src/transaction/broadcaster.rs",
-        ],
-        "leaves with: the one broadcast answer type (#843, the decision of 2026-11-15 recorded there): identity's and registry's go, the transaction module's stays",
-    ),
-    (
-        "BroadcastResult",
-        &["src/identity/types.rs", "src/transaction/broadcaster.rs"],
-        "leaves with: the one broadcast answer type (#843, the decision of 2026-11-15 recorded there): identity's enum goes, the transaction module's alias stays",
-    ),
-    (
-        "BroadcastSuccess",
-        &["src/identity/types.rs", "src/registry/types.rs"],
-        "leaves with: the one broadcast answer type (#843, the decision of 2026-11-15 recorded there): both go",
     ),
 ];
 

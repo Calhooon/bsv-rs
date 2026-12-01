@@ -7,11 +7,9 @@
 
 use bsv_rs::overlay::NetworkPreset;
 use bsv_rs::registry::{
-    BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
-    CertificateDefinitionData, CertificateFieldDescriptor, CertificateQuery, DefinitionData,
-    DefinitionType, ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult,
-    RegistryClientConfig, RegistryRecord, RevokeDefinitionResult, TokenData,
-    UpdateDefinitionResult,
+    BasketDefinitionData, BasketQuery, CertificateDefinitionData, CertificateFieldDescriptor,
+    CertificateQuery, DefinitionData, DefinitionType, ProtocolDefinitionData, ProtocolQuery,
+    RegistryClientConfig, RegistryRecord, TokenData,
 };
 use bsv_rs::wallet::{Protocol as WalletProtocol, SecurityLevel};
 
@@ -408,13 +406,18 @@ fn test_definition_data_identifier() {
 #[test]
 fn test_token_data_creation() {
     let token = TokenData::new(
-        "abc123def456".to_string(),
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+            .parse()
+            .unwrap(),
         0,
         1000,
         "76a914...88ac".to_string(),
     );
 
-    assert_eq!(token.txid, "abc123def456");
+    assert_eq!(
+        token.txid,
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+    );
     assert_eq!(token.output_index, 0);
     assert_eq!(token.satoshis, 1000);
     assert_eq!(token.locking_script, "76a914...88ac");
@@ -425,7 +428,9 @@ fn test_token_data_creation() {
 fn test_token_data_with_beef() {
     let beef_data = vec![0xbe, 0xef, 0x01, 0x02];
     let token = TokenData::with_beef(
-        "txid".to_string(),
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
         1,
         500,
         "script".to_string(),
@@ -438,8 +443,18 @@ fn test_token_data_with_beef() {
 
 #[test]
 fn test_token_data_outpoint() {
-    let token = TokenData::new("abc123".to_string(), 2, 1000, "script".to_string());
-    assert_eq!(token.outpoint(), "abc123.2");
+    let token = TokenData::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        2,
+        1000,
+        "script".to_string(),
+    );
+    assert_eq!(
+        token.outpoint(),
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1.2"
+    );
 }
 
 // =================
@@ -449,13 +464,26 @@ fn test_token_data_outpoint() {
 #[test]
 fn test_registry_record_basket() {
     let basket = BasketDefinitionData::new("b", "Basket");
-    let token = TokenData::new("txid123".to_string(), 0, 1, "script".to_string());
+    let token = TokenData::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+        "script".to_string(),
+    );
     let record = RegistryRecord::basket(basket, token);
 
     assert_eq!(record.get_definition_type(), DefinitionType::Basket);
-    assert_eq!(record.txid(), "txid123");
+    assert_eq!(
+        record.txid(),
+        "abababababababababababababababababababababababababababababababab"
+    );
     assert_eq!(record.output_index(), 0);
-    assert_eq!(record.outpoint(), "txid123.0");
+    assert_eq!(
+        record.outpoint(),
+        "abababababababababababababababababababababababababababababababab.0"
+    );
     assert!(record.as_basket().is_some());
 }
 
@@ -463,7 +491,14 @@ fn test_registry_record_basket() {
 fn test_registry_record_protocol() {
     let protocol = WalletProtocol::new(SecurityLevel::App, "proto");
     let proto_data = ProtocolDefinitionData::new(protocol, "Protocol");
-    let token = TokenData::new("txid456".to_string(), 1, 1, "script".to_string());
+    let token = TokenData::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        1,
+        1,
+        "script".to_string(),
+    );
     let record = RegistryRecord::protocol(proto_data, token);
 
     assert_eq!(record.get_definition_type(), DefinitionType::Protocol);
@@ -473,7 +508,14 @@ fn test_registry_record_protocol() {
 #[test]
 fn test_registry_record_certificate() {
     let cert = CertificateDefinitionData::new("type", "Cert");
-    let token = TokenData::new("txid789".to_string(), 2, 1, "script".to_string());
+    let token = TokenData::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        2,
+        1,
+        "script".to_string(),
+    );
     let record = RegistryRecord::certificate(cert, token);
 
     assert_eq!(record.get_definition_type(), DefinitionType::Certificate);
@@ -547,61 +589,6 @@ fn test_certificate_query_json_serialization() {
     let query = CertificateQuery::new().with_cert_type("test");
     let json = serde_json::to_string(&query).unwrap();
     assert!(json.contains("\"type\":\"test\""));
-}
-
-// =================
-// Result Types Tests
-// =================
-
-#[test]
-fn test_register_definition_result() {
-    let success = RegisterDefinitionResult::new().with_success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: "success".to_string(),
-    });
-    assert!(success.is_success());
-    assert!(!success.is_failure());
-
-    let failure = RegisterDefinitionResult::new().with_failure(BroadcastFailure {
-        code: "ERR".to_string(),
-        description: "Failed".to_string(),
-    });
-    assert!(!failure.is_success());
-    assert!(failure.is_failure());
-}
-
-#[test]
-fn test_revoke_definition_result() {
-    let success = RevokeDefinitionResult::new().with_success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: "revoked".to_string(),
-    });
-    assert!(success.is_success());
-    assert!(!success.is_failure());
-
-    let failure = RevokeDefinitionResult::new().with_failure(BroadcastFailure {
-        code: "REVOKE_ERR".to_string(),
-        description: "Revocation failed".to_string(),
-    });
-    assert!(!failure.is_success());
-    assert!(failure.is_failure());
-}
-
-#[test]
-fn test_update_definition_result() {
-    let success = UpdateDefinitionResult::new().with_success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: "updated".to_string(),
-    });
-    assert!(success.is_success());
-    assert!(!success.is_failure());
-
-    let failure = UpdateDefinitionResult::new().with_failure(BroadcastFailure {
-        code: "UPDATE_ERR".to_string(),
-        description: "Update failed".to_string(),
-    });
-    assert!(!failure.is_success());
-    assert!(failure.is_failure());
 }
 
 // =================

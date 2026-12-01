@@ -11,8 +11,9 @@
 //! `Pending` and `Unruled` classes take no new row (their lengths are pinned
 //! and only lowered; since #843's structs change no `Unruled` row is left,
 //! and the structs built by literal on purpose are rows of `Literal`, each
-//! with its ground; the six the decisions of 2026-11-17 did not name are
-//! classed by this change by their rule, [`CLASSED_HERE`]). Each `pub` field of an attributed struct has a
+//! with its ground; the structs the decisions of 2026-11-17 did not name are
+//! classed by their rule, [`CLASSED_HERE`]: six, one since the broadcast
+//! answer became one type and five of them left with their items). Each `pub` field of an attributed struct has a
 //! `with_<field>` method in an inherent `impl` of its name, or is a
 //! parameter of its `new`, or a setter [`NAMED_SETTERS`] names for it (the
 //! four that existed under another name before #843d8c); no struct is excused
@@ -49,9 +50,10 @@
 //! `pub enum` under `src/` carries `#[non_exhaustive]` or is a row of
 //! [`CLOSED_ENUMS`], `file:Name` with a reason opening `closed: ` (its set is
 //! fixed by what the thing is, or a caller's exhaustive match is the safety
-//! property) or `held for row 4: ` (one left since #843's wallet shapes
-//! change decided four of the five: both `Network`s, `overlay::Protocol` and
-//! `wallet::QueryMode` closed, each with the reference's lines); a row
+//! property) or `held for row 4: ` (none left: #843's wallet shapes
+//! change decided four of the five, both `Network`s, `overlay::Protocol` and
+//! `wallet::QueryMode` closed, each with the reference's lines, and the fifth,
+//! `identity::BroadcastResult`, left with the one broadcast answer type); a row
 //! naming no enum, or an attributed one, fails. An attributed enum's pin is `arch_non_exhaustive_pins_819.rs`'s.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -515,7 +517,9 @@ enum Class {
     /// format, it is a value type, or a caller builds it to call a public
     /// door; the reason says which.
     Literal,
-    /// Not a row of [`ROWS`]: an attributed struct of [`CLASSED_HERE`].
+    /// Not a row of [`ROWS`]: an attributed struct of [`CLASSED_HERE`]
+    /// (none since the registry's three results were removed, #843).
+    #[allow(dead_code)]
     Open,
     /// No class holds it yet: each waits on a decision its reason names.
     /// Takes no new row; [`UNRULED_LEN`] only lowers. Empty since #843's
@@ -530,7 +534,8 @@ const PENDING_LEN: usize = 0;
 /// each a class (25 opened, 31 literal on purpose, `SimpleUtxo` among them,
 /// `wallet::Certificate` removed and identity's `CertifierInfo` unified into
 /// the wallet's `IdentityCertifier`); none is left. The 0.9.0 cut's removals
-/// took `SimpleUtxo` with `script::transaction`, so 30 are literal.
+/// took `SimpleUtxo` with `script::transaction`, so 30 were literal; the one
+/// broadcast answer type took the two modules' `BroadcastSuccess`, so 28 are.
 const UNRULED_LEN: usize = 0;
 
 /// The `Unruled` rows, by name: none may join and none may leave unsaid.
@@ -545,7 +550,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/auth/types.rs:RequestedCertificateSet", Class::Record, "`RequestedCertificateSet`, `packages/sdk/src/auth/types.ts:21` at `edf6e03`"),
     ("src/identity/types.rs:DisplayableIdentity", Class::Record, "`DisplayableIdentity`, `packages/sdk/src/identity/types/index.ts:29` at `edf6e03`"),
     ("src/identity/types.rs:IdentityQuery", Class::Record, "`IdentityQuery`, `packages/overlays/topics/src/identity/types.ts:28` at `edf6e03`"),
-    ("src/identity/types.rs:BroadcastFailure", Class::Record, "`BroadcastFailure`, `packages/sdk/src/transaction/Broadcaster.ts:130` at `edf6e03`"),
     ("src/kvstore/types.rs:KVStoreToken", Class::Record, "`KVStoreToken`, `packages/sdk/src/kvstore/types.ts:149` at `edf6e03`"),
     ("src/kvstore/types.rs:KVStoreEntry", Class::Record, "`KVStoreEntry`, `packages/sdk/src/kvstore/types.ts:123` at `edf6e03`"),
     ("src/kvstore/types.rs:KVStoreLookupResult", Class::Record, "`KVStoreLookupResult`, `packages/sdk/src/kvstore/types.ts:137` at `edf6e03`"),
@@ -568,7 +572,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/registry/types.rs:BasketQuery", Class::Record, "`BasketQuery`, `packages/sdk/src/registry/types/index.ts:92` at `edf6e03`"),
     ("src/registry/types.rs:ProtocolQuery", Class::Record, "`ProtocolQuery`, `packages/sdk/src/registry/types/index.ts:104` at `edf6e03`"),
     ("src/registry/types.rs:CertificateQuery", Class::Record, "`CertificateQuery`, `packages/sdk/src/registry/types/index.ts:116` at `edf6e03`"),
-    ("src/registry/types.rs:BroadcastFailure", Class::Record, "`BroadcastFailure`, `packages/sdk/src/transaction/Broadcaster.ts:130` at `edf6e03`"),
     ("src/script/chunk.rs:ScriptChunk", Class::Record, "`ScriptChunk`, `packages/sdk/src/script/ScriptChunk.ts:4` at `edf6e03`"),
     ("src/script/templates/pushdrop.rs:PushDrop", Class::Record, "`PushDrop`, `packages/sdk/src/script/templates/PushDrop.ts:53` at `edf6e03`"),
     ("src/script/templates/rpuzzle.rs:RPuzzle", Class::Record, "`RPuzzle`, `packages/sdk/src/script/templates/RPuzzle.ts:20` at `edf6e03`"),
@@ -668,7 +671,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/block/header.rs:BlockHeader", Class::Literal, "its fields are the 80-byte block header, field for field"),
     ("src/block/merkle.rs:MerkleRoot", Class::Literal, "a value: a root and the node's mutation flag"),
     ("src/block/target.rs:CompactTarget", Class::Literal, "a value: the node's decoded compact target and its two flags"),
-    ("src/identity/types.rs:BroadcastSuccess", Class::Literal, "a value: a broadcast's txid and its node message, carried in a definition result (rule (a), `CLASSED_HERE`)"),
     ("src/kvstore/interpreter.rs:KVStoreFields", Class::Literal, "its fields are a KVStore token's fields by position (the reference's `kvProtocol` indices) and its locking key"),
     ("src/overlay/overlay_admin_token_template.rs:OverlayAdminTokenData", Class::Literal, "its fields are a SHIP or SLAP advertisement token's four data fields, as the reference's `decodeAdvertisement` returns them"),
     ("src/overlay/types.rs:ServiceMetadata", Class::Literal, "a caller builds it to describe its own service (a consumer builds 65 by literal); its members are the overlay's metadata record"),
@@ -676,7 +678,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/primitives/bsv/sighash.rs:TxInput", Class::Literal, "its fields are a serialized input (outpoint, script, sequence); a caller builds it for `SighashParams` and `SpendParams`"),
     ("src/primitives/bsv/sighash.rs:TxOutput", Class::Literal, "its fields are a serialized output (amount, script); a caller builds it for `SighashParams` and `SpendParams`"),
     ("src/primitives/bsv/sighash.rs:RawTransaction", Class::Literal, "its fields are a serialized transaction (version, inputs, outputs, lock time)"),
-    ("src/registry/types.rs:BroadcastSuccess", Class::Literal, "a value: a broadcast's txid and its node message, carried in a definition result (rule (a), `CLASSED_HERE`)"),
     ("src/script/templates/multisig.rs:Multisig", Class::Literal, "a value: the template is its threshold M, as the Record rows `RPuzzle` and `PushDrop` are their members"),
     ("src/transaction/beef_stream.rs:Leaf", Class::Literal, "a BUMP leaf as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033 on 2026-11-17: the element records stay as they are)"),
     ("src/transaction/beef_stream.rs:Bump", Class::Literal, "a BUMP as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033)"),
@@ -694,44 +695,20 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/wallet/validation.rs:ValidSignActionSpend", Class::Literal, "a value: the validated form of the reference's `SignActionSpend` (`Wallet.interfaces.ts:404`), beside the `ValidCreateAction*` Record rows"),
 ];
 
-/// The six structs the decisions of 2026-11-17 recorded on #843 did not
-/// name, classed by this change by those decisions' rule (a): a struct is
-/// open when it is a context or parameter block, a configuration, or a result
+/// The structs the decisions of 2026-11-17 recorded on #843 did not name,
+/// classed by that change by those decisions' rule (a): a struct is open
+/// when it is a context or parameter block, a configuration, or a result
 /// this crate produces, and literal on purpose when its fields are a wire or
 /// byte format, it is a value type, or a caller builds it to call a public
-/// door. `file:Name`, the class, the rule's clause that decides it.
-const CLASSED_HERE: [(&str, Class, &str); 6] = [
-    (
-        "src/registry/types.rs:RegisterDefinitionResult",
-        Class::Open,
-        "a result this crate produces",
-    ),
-    (
-        "src/registry/types.rs:RevokeDefinitionResult",
-        Class::Open,
-        "a result this crate produces",
-    ),
-    (
-        "src/registry/types.rs:UpdateDefinitionResult",
-        Class::Open,
-        "a result this crate produces",
-    ),
-    (
-        "src/identity/types.rs:BroadcastSuccess",
-        Class::Literal,
-        "a value type",
-    ),
-    (
-        "src/registry/types.rs:BroadcastSuccess",
-        Class::Literal,
-        "a value type",
-    ),
-    (
-        "src/transaction/input.rs:Utxo",
-        Class::Literal,
-        "a caller builds it to call a public door",
-    ),
-];
+/// door. `file:Name`, the class, the rule's clause that decides it. Six until
+/// the broadcast answer became one type (#843, the decision of 2026-11-15):
+/// the registry's three results and the two modules' `BroadcastSuccess` left
+/// with their items, so one row stands.
+const CLASSED_HERE: [(&str, Class, &str); 1] = [(
+    "src/transaction/input.rs:Utxo",
+    Class::Literal,
+    "a caller builds it to call a public door",
+)];
 
 /// The parameter blocks' field names, in declaration order.
 const PARAMETER_BLOCKS: &[(&str, &[&str])] = &[
@@ -1010,7 +987,7 @@ fn every_literal_row_says_its_ground_843() {
         .iter()
         .filter(|(_, c, _)| *c == Class::Literal)
         .collect();
-    assert_eq!(literal.len(), 30, "the rows literal on purpose");
+    assert_eq!(literal.len(), 28, "the rows literal on purpose");
     for (row, _, why) in literal {
         assert!(
             grounds.iter().any(|ground| why.contains(ground)),
@@ -1026,11 +1003,12 @@ fn every_literal_row_says_its_ground_843() {
     }
 }
 
-/// Each of the six structs this change classed by rule (a) holds its class
-/// in the tree: an open one is attributed and no row of [`ROWS`], a literal
-/// one a `Literal` row of [`ROWS`] whose reason names [`CLASSED_HERE`].
+/// Each struct of [`CLASSED_HERE`] holds its class in the tree: an open one
+/// is attributed and no row of [`ROWS`], a literal one a `Literal` row of
+/// [`ROWS`] whose reason names [`CLASSED_HERE`] (six structs until the one
+/// broadcast answer type removed five of them, #843).
 #[test]
-fn the_six_this_change_classed_hold_their_class_843() {
+fn the_structs_classed_by_rule_a_hold_their_class_843() {
     let (found, _, _) = crate_scan();
     let mut wrong = Vec::new();
     for (name, class, clause) in CLASSED_HERE {
@@ -1111,13 +1089,13 @@ fn the_scan_reads_every_form_by_name_843d8a() {
         set(KEY_ARGS),
         "the key_args! structs"
     );
-    assert_eq!(public.len(), 212, "all-public structs under src/");
+    assert_eq!(public.len(), 205, "all-public structs under src/");
     assert_eq!(
         public.iter().filter(|f| f.attributed).count(),
-        59,
+        56,
         "attributed"
     );
-    assert_eq!(ROWS.len() + 59, public.len(), "every other one a row");
+    assert_eq!(ROWS.len() + 56, public.len(), "every other one a row");
 }
 
 /// Each row of [`NAMED_SETTERS`] names an attributed struct, a `pub` field of
@@ -1391,10 +1369,10 @@ fn scan_enums(path: &str, tokens: &[Token<'_>]) -> (Vec<FoundEnum>, Vec<String>)
 /// by a recorded decision alone.
 const CLOSED_LEN: usize = 19;
 /// The rows whose reason opens `held for row 4: `: only lowered, as row 4
-/// rules each. One is left: `identity::BroadcastResult`, which leaves with
-/// the one broadcast answer type (another change of #843); the other four
+/// rules each. None is left: `identity::BroadcastResult`, the last, left with
+/// its type when the broadcast answer became one type (#843); the other four
 /// were decided closed by #843's wallet shapes change, each by the rule below.
-const HELD_LEN: usize = 1;
+const HELD_LEN: usize = 0;
 
 /// `file:Name` and the reason: every `pub enum` under `src/` without
 /// `#[non_exhaustive]` (the decision of 2026-11-12 on three design reads,
@@ -1420,7 +1398,6 @@ const CLOSED_ENUMS: &[(&str, &str)] = &[
     ("src/wallet/types.rs:KeyringRevealer", "closed: the certifier or a key"),
     ("src/compat/bip32.rs:Network", "closed: BIP-32's two version-byte pairs (`xprv`/`xpub`, `tprv`/`tpub`); a third value is a version word no reader of the format reads (the reference's `HD` reads the mainnet pair alone, `packages/sdk/src/compat/HD.ts:43-44` at `edf6e03` and `57c5f130`), and a wildcard arm would choose a network for a key; declared beside `wallet::Network` on purpose (#843): this one selects an extended key's version bytes under `compat`, which does not depend on `wallet`, and go-sdk keeps the two apart (`primitives/ec/privatekey.go:28`, `wallet/interfaces.go:641` at `2ca481c`)"),
     ("src/wallet/types.rs:Network", "closed: `WalletNetwork = 'mainnet' | 'testnet'`, `packages/sdk/src/wallet/Wallet.interfaces.ts:202` at `edf6e03` (`:219` at `57c5f130`), getNetwork's one byte on the wire (0 or 1, any other refused); a third value is a change of BRC-100 every reader refuses, and a wildcard arm would choose a chain; declared beside `compat::bip32::Network` on purpose (#843): this one is the reference's `WalletNetwork`, a wallet's `getNetwork` answer, and `compat` does not depend on `wallet`; not of `overlay::NetworkPreset`'s class (opened: a menu of service presets, the reference's `LookupNetworkPreset` has four, `packages/sdk/src/overlay-tools/LookupResolver.ts:278` at `57c5f130`): this is main or not main, the two values `WalletNetwork` has"),
-    ("src/identity/types.rs:BroadcastResult", "held for row 4: #843's row 4 decides it"),
     ("src/overlay/types.rs:Protocol", "closed: `OverlayDiscoveryProtocol = 'SHIP' | 'SLAP'`, `packages/sdk/src/overlay-tools/OverlayAdminTokenTemplate.ts:20` at `edf6e03` (`:21` at `57c5f130`), BRC-88's two advertisements; a token of a third is refused by every reader (`assertProtocol`, `:52-56`); declared beside `wallet::Protocol` on purpose (#843): this one is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`, that one its `WalletProtocol` pair, and go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`)"),
     ("src/wallet/types.rs:QueryMode", "closed: any or all of the labels or tags, the two quantifiers (`'any' | 'all'`, `packages/sdk/src/wallet/Wallet.interfaces.ts:487,632` at `edf6e03`, `:507,652` at `57c5f130`; the wire's -1, 1 or 2, any other refused); one declaration since #843's `QueryMode` change"),
 ];

@@ -243,7 +243,7 @@ mod transaction_tests {
         async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
             if self.should_succeed {
                 Ok(BroadcastResponse::success(
-                    tx.id(),
+                    tx.txid(),
                     "Transaction accepted".to_string(),
                 ))
             } else {

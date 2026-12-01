@@ -82,8 +82,13 @@ fn test_definition_type_expected_field_count() {
 
 #[test]
 fn test_token_data_new() {
-    let token = TokenData::new("abc123".to_string(), 0, 1000, "76a914...88ac".to_string());
-    assert_eq!(token.txid, "abc123");
+    let token = TokenData::new(
+        "ab".repeat(32).parse().unwrap(),
+        0,
+        1000,
+        "76a914...88ac".to_string(),
+    );
+    assert_eq!(token.txid, "ab".repeat(32));
     assert_eq!(token.output_index, 0);
     assert_eq!(token.satoshis, 1000);
     assert!(token.beef.is_none());
@@ -93,21 +98,26 @@ fn test_token_data_new() {
 fn test_token_data_with_beef() {
     let beef = vec![0xbe, 0xef];
     let token = TokenData::with_beef(
-        "abc123".to_string(),
+        "ab".repeat(32).parse().unwrap(),
         1,
         500,
         "76a914...88ac".to_string(),
         beef.into(),
     );
-    assert_eq!(token.txid, "abc123");
+    assert_eq!(token.txid, "ab".repeat(32));
     assert_eq!(token.output_index, 1);
     assert!(token.beef.is_some());
 }
 
 #[test]
 fn test_token_data_outpoint() {
-    let token = TokenData::new("abc123".to_string(), 2, 1000, "script".to_string());
-    assert_eq!(token.outpoint(), "abc123.2");
+    let token = TokenData::new(
+        "ab".repeat(32).parse().unwrap(),
+        2,
+        1000,
+        "script".to_string(),
+    );
+    assert_eq!(token.outpoint(), format!("{}.2", "ab".repeat(32)));
 }
 
 #[test]
@@ -333,13 +343,13 @@ fn test_definition_data_from() {
 #[test]
 fn test_registry_record() {
     let basket = BasketDefinitionData::new("b", "Basket");
-    let token = TokenData::new("txid".to_string(), 0, 1, "script".to_string());
+    let token = TokenData::new("ab".repeat(32).parse().unwrap(), 0, 1, "script".to_string());
     let record = RegistryRecord::basket(basket, token);
 
     assert_eq!(record.get_definition_type(), DefinitionType::Basket);
-    assert_eq!(record.txid(), "txid");
+    assert_eq!(record.txid(), "ab".repeat(32));
     assert_eq!(record.output_index(), 0);
-    assert_eq!(record.outpoint(), "txid.0");
+    assert_eq!(record.outpoint(), format!("{}.0", "ab".repeat(32)));
     assert!(record.as_basket().is_some());
 }
 
@@ -396,75 +406,6 @@ fn test_certificate_query_serialization() {
     let query = CertificateQuery::new().with_cert_type("test");
     let json = serde_json::to_string(&query).unwrap();
     assert!(json.contains("\"type\":\"test\""));
-}
-
-#[test]
-fn test_register_definition_result() {
-    let success_result = RegisterDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "success".to_string(),
-        }),
-        failure: None,
-    };
-    assert!(success_result.is_success());
-    assert!(!success_result.is_failure());
-
-    let failure_result = RegisterDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "ERR".to_string(),
-            description: "Failed".to_string(),
-        }),
-    };
-    assert!(!failure_result.is_success());
-    assert!(failure_result.is_failure());
-}
-
-#[test]
-fn test_update_definition_result() {
-    let success_result = UpdateDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "success".to_string(),
-        }),
-        failure: None,
-    };
-    assert!(success_result.is_success());
-    assert!(!success_result.is_failure());
-
-    let failure_result = UpdateDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "ERR".to_string(),
-            description: "Failed".to_string(),
-        }),
-    };
-    assert!(!failure_result.is_success());
-    assert!(failure_result.is_failure());
-}
-
-#[test]
-fn test_revoke_definition_result() {
-    let success_result = RevokeDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "success".to_string(),
-        }),
-        failure: None,
-    };
-    assert!(success_result.is_success());
-    assert!(!success_result.is_failure());
-
-    let failure_result = RevokeDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "ERR".to_string(),
-            description: "Failed".to_string(),
-        }),
-    };
-    assert!(!failure_result.is_success());
-    assert!(failure_result.is_failure());
 }
 
 /// `try_from_str` against the definition (#843d9): the list is held to the

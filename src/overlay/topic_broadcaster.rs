@@ -326,7 +326,7 @@ impl TopicBroadcaster {
         let beef = tx.to_beef(true).map_err(|e| BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "ERR_BEEF_SERIALIZATION".into(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: format!(
                 "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {}",
                 e
@@ -353,7 +353,7 @@ impl TopicBroadcaster {
                 .map_err(|e| BroadcastFailure {
                     status: BroadcastStatus::Error,
                     code: "ERR_HOST_DISCOVERY".into(),
-                    txid: Some(tx.id()),
+                    txid: Some(tx.txid()),
                     description: e.to_string(),
                     more: None,
                 })?;
@@ -362,7 +362,7 @@ impl TopicBroadcaster {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: "ERR_NO_HOSTS_INTERESTED".into(),
-                txid: Some(tx.id()),
+                txid: Some(tx.txid()),
                 description: format!(
                     "No {} hosts are interested in receiving this transaction.",
                     self.network_preset_str()
@@ -432,7 +432,7 @@ impl TopicBroadcaster {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: "ERR_ALL_HOSTS_REJECTED".into(),
-                txid: Some(tx.id()),
+                txid: Some(tx.txid()),
                 description: format!(
                     "All {} topical hosts have rejected the transaction.",
                     self.network_preset_str()
@@ -449,7 +449,7 @@ impl TopicBroadcaster {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: failure.code().into(),
-                txid: Some(tx.id()),
+                txid: Some(tx.txid()),
                 description: failure.description().into(),
                 more: None,
             });
@@ -457,7 +457,7 @@ impl TopicBroadcaster {
 
         Ok(BroadcastResponse {
             status: BroadcastStatus::Success,
-            txid: tx.id(),
+            txid: tx.txid(),
             message: format!(
                 "Sent to {} Overlay Services {}.",
                 success_count,

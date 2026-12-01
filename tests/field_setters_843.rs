@@ -156,7 +156,9 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
     // AbortAcceptance: four.
     let base = AbortAcceptance::new("ref", WalletRefusalClass::InvalidOperation, "words");
     let before = abort(&base);
-    tally.one(before.clone(), abort(&base.clone().with_txid("aa")), 1);
+    // The id is a `Txid` since #843's broadcast answer (text until then).
+    let aa: bsv_rs::transaction::Txid = "aa".repeat(32).parse().unwrap();
+    tally.one(before.clone(), abort(&base.clone().with_txid(aa)), 1);
     tally.one(
         before.clone(),
         abort(&base.clone().with_status("unproven")),
@@ -173,9 +175,9 @@ fn every_new_setter_sets_its_field_and_no_other_843() {
         4,
     );
     let mut assigned = base.clone();
-    assigned.txid = Some("aa".into());
+    assigned.txid = Some(aa);
     assigned.kind = AbortKind::OnChain;
-    assert_eq!(base.with_txid("aa").with_kind(AbortKind::OnChain), assigned);
+    assert_eq!(base.with_txid(aa).with_kind(AbortKind::OnChain), assigned);
 
     // LookupLimits: five.
     let base = LookupLimits::default();

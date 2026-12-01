@@ -106,7 +106,7 @@ pub const AUTH_PROTOCOL_ID: &str = "auth message signature";
 Re-exports from `mod.rs`:
 - `Certificate`, `MasterCertificate`, `VerifiableCertificate` (certificates)
 - `Peer`, `PeerOptions` (peer)
-- `AuthFetch`, `AuthFetchOptions`, `Response` (clients; also `parse_known_txids_header` and `payment_transports_header` (#1084) under `clients`)
+- `AuthFetch`, `AuthFetchOptions`, `Response` (clients; also `parse_known_txids_header` (its ids `Txid`s since #843) and `payment_transports_header` (#1084) under `clients`)
 - `SessionManager` (session_manager); `SessionManagerHandle`, `SessionManagerReadGuard`, `SessionManagerWriteGuard` (session_handle, #843dforeign)
 - `MockTransport`, `SimplifiedFetchTransport`, `Transport` (transports)
 - `headers`, `TransportCallback`, `HttpRequest`, `HttpResponse` (transports)

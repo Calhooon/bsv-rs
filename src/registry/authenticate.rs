@@ -51,25 +51,18 @@ fn registry_beef<B: AsRef<[u8]> + Into<Arc<[u8]>>>(beef: Option<B>) -> Result<Ar
 
 /// `Transaction.fromBEEF(beef, txid)` (`Transaction.ts:330-355`): the
 /// subject alone is read, its ancestry unused (no link, #749).
-fn subject<'a>(beef: &'a Beef, txid: &str) -> Result<&'a Transaction> {
+fn subject(beef: &Beef, txid: Txid) -> Result<&Transaction> {
     if beef.txs().is_empty() {
         return Err(refused("beef must include at least one transaction."));
     }
-    // The BEEF's doors take a `Txid` (#843b). The text names an entry only as
-    // its 64 lower-case hex digits, as the text key it was compared with
-    // until then did.
-    let named = Txid::from_hex(txid)
-        .ok()
-        .filter(|_| !txid.bytes().any(|b| b.is_ascii_uppercase()));
-    let held = named.and_then(|named| beef.find_txid(named));
-    let transaction = held.and_then(BeefTx::tx).ok_or_else(|| {
+    let transaction = beef.find_txid(txid).and_then(BeefTx::tx).ok_or_else(|| {
         Error::RegistryError(format!(
             "Transaction with TXID {txid} not found in BEEF data."
         ))
     })?;
     // Unreachable after `find_txid`, which hits by id; kept as the
     // reference's check (`RegistryClient.ts:477-479`).
-    if !transaction.id().eq_ignore_ascii_case(txid) {
+    if transaction.txid() != txid {
         return Err(refused(
             "Registry record BEEF does not contain the declared transaction",
         ));
@@ -80,11 +73,11 @@ fn subject<'a>(beef: &'a Beef, txid: &str) -> Result<&'a Transaction> {
 /// The record a source output's locking script carries: the definition
 /// parsed from it through the token's decoder and signature check
 /// (`#parseLockingScript`, `RegistryClient.ts:728-776`), the token's fields
-/// the output's, the txid in lower case, the BEEF as given.
+/// the output's, the BEEF as given.
 fn record_of(
     definition_type: DefinitionType,
     source_script: &LockingScript,
-    txid: String,
+    txid: Txid,
     output_index: u32,
     beef: Arc<[u8]>,
 ) -> Result<RegistryRecord> {
@@ -114,23 +107,21 @@ fn record_of(
 /// `record` re-derived from its BEEF (`authenticateRegistryRecord`,
 /// `RegistryClient.ts:453-513`, up to `#getIdentityKey`): the definition
 /// parsed from the source output's locking script (signed and verified,
-/// `token::data_fields`), the token's fields the source output's, the txid
-/// in lower case. Refused, in the reference's words, when the record
-/// disagrees with its BEEF. The operator is judged after it, by
+/// `token::data_fields`), the token's fields the source output's. Refused,
+/// in the reference's words, when the record disagrees with its BEEF. A
+/// record's txid is a `Txid` since #843, so the reference's refusal of a
+/// txid that is not 64 hex digits (`RegistryClient.ts:461-463`) is the
+/// type's: such a text is refused where it is parsed. The operator is judged after it, by
 /// [`owned_by`], as the reference asks the wallet's identity key after the
 /// parse (`:496-499`).
 pub(super) fn authenticate_record(record: &RegistryRecord) -> Result<RegistryRecord> {
     let definition_type = record.get_definition_type();
     let txid = record.txid();
-    if txid.len() != 64 || !txid.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(refused("Registry record has an invalid transaction ID"));
-    }
-    let txid = txid.to_ascii_lowercase();
     let output_index = record.output_index();
 
     let beef_bytes = registry_beef(record.token.beef.clone())?;
     let beef = Beef::from_binary(&beef_bytes)?;
-    let transaction = subject(&beef, &txid)?;
+    let transaction = subject(&beef, txid)?;
 
     let source = usize::try_from(output_index)
         .ok()
@@ -203,11 +194,11 @@ impl ListedBeef {
     pub(super) fn record(
         &self,
         definition_type: DefinitionType,
-        txid: String,
+        txid: Txid,
         output_index: u32,
         satoshis: u64,
     ) -> Option<RegistryRecord> {
-        let transaction = subject(&self.beef, &txid).ok()?;
+        let transaction = subject(&self.beef, txid).ok()?;
         let source = transaction
             .outputs()
             .get(usize::try_from(output_index).ok()?)?;
