@@ -734,3 +734,81 @@ fn the_template_prints_no_argument_803() {
         "PushDropWalletUnlock { scope: 195, estimate_length: 73, .. }"
     );
 }
+
+/// The reference's call with three arguments, `unlock(protocolID, keyID,
+/// counterparty)`, takes `signOutputs = 'all'` and `anyoneCanPay = false`
+/// (`PushDrop.ts:219-224` at `ts-stack@57c5f130`, `:217-222` at `edf6e03`):
+/// `unlock_with_wallet_defaults` is the door with those two, each one held
+/// here: on every recorded transaction its script and its one request are
+/// `unlock_with_wallet(.., SignOutputs::All, false)`'s, the scope byte `0x41`,
+/// and on each case recorded under `all` without anyone-can-pay the
+/// reference's bytes.
+#[tokio::test]
+async fn the_defaults_door_takes_the_references_unlock_defaults_816() {
+    let mut recorded_defaults = 0;
+    for case in cases() {
+        let name = &case["name"];
+        let raw_tx = from_hex(text(&case["transaction"])).unwrap();
+        let lock = Script::from_hex(text(&case["locking_script"])).unwrap();
+        let context = || {
+            SigningContext::new(
+                &raw_tx,
+                case["input_index"].as_u64().unwrap() as usize,
+                case["source_satoshis"].as_u64().unwrap(),
+                &lock,
+            )
+        };
+        let (defaults_wallet, plain_wallet) = (Counting::of_scalar(9), Counting::of_scalar(9));
+        let defaults = PushDrop::unlock_with_wallet_defaults(
+            &defaults_wallet,
+            case["originator"].as_str(),
+            protocol(),
+            text(&case["key_id"]),
+            counterparty(text(&case["counterparty"])),
+        );
+        let plain = PushDrop::unlock_with_wallet(
+            &plain_wallet,
+            case["originator"].as_str(),
+            protocol(),
+            text(&case["key_id"]),
+            counterparty(text(&case["counterparty"])),
+            SignOutputs::All,
+            false,
+        );
+        assert_eq!(defaults.estimate_length(), 73, "{name}");
+        let script = defaults
+            .sign(context())
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let expected = plain.sign(context()).await.unwrap();
+        assert_eq!(script.to_hex(), expected.to_hex(), "{name}");
+        assert_eq!(
+            script.to_binary().last(),
+            Some(&0x41),
+            "{name}: the scope byte"
+        );
+        assert_eq!(defaults_wallet.calls(), ["create_signature"], "{name}");
+        assert_eq!(
+            defaults_wallet.originators(),
+            plain_wallet.originators(),
+            "{name}"
+        );
+        let (asked, plain_asked) = (
+            defaults_wallet.signature_args.lock().unwrap().clone(),
+            plain_wallet.signature_args.lock().unwrap().clone(),
+        );
+        assert_eq!(asked.len(), 1, "{name}");
+        assert_eq!(
+            asked[0].data, plain_asked[0].data,
+            "{name}: the preimage's hash"
+        );
+        assert_eq!(asked[0].protocol_id, plain_asked[0].protocol_id, "{name}");
+        assert_eq!(asked[0].key_id, plain_asked[0].key_id, "{name}");
+        assert_eq!(asked[0].counterparty, plain_asked[0].counterparty, "{name}");
+        if text(&case["sign_outputs"]) == "all" && case["anyone_can_pay"] == false {
+            assert_eq!(script.to_hex(), text(&case["unlocking_script"]), "{name}");
+            recorded_defaults += 1;
+        }
+    }
+    assert!(recorded_defaults > 0, "a recorded case under the defaults");
+}

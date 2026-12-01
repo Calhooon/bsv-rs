@@ -28,15 +28,25 @@
 //! `Transaction::verify`. They pin landed behaviour: their RED is the tip
 //! with `&& !relaxed_by_default(transaction_version)` removed from
 //! `Spend::new` (`docs/lanes/fix-816.md`).
+//!
+//! The issue's comment on the stream inputs those pins leave is closed by the
+//! tests after them (`docs/lanes/bkt-816.md`): a BEEF written child ahead of
+//! parent (the held entry keeps its version), V2 and Atomic framing, a later
+//! input that is not push-only, a reading resumed from every cursor (between
+//! elements and between two inputs), and a word through `with_chain_params`.
+//! The three stream doors share one judge site, so each is a driver's pin of
+//! landed behaviour, RED under the same removal.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 
+use bsv_rs::block::ChainParams;
 use bsv_rs::script::{
     LockingScript, ProtocolEra, ScriptFlags, Spend, SpendParams, UnlockingScript,
 };
 use bsv_rs::transaction::beef_stream::{
-    verify_stream, verify_stream_async, verify_stream_two_pass, AsyncByteSource, SpendRefusal,
-    Verdict,
+    verify_stream, verify_stream_async, verify_stream_two_pass,
+    verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, ChainTip,
+    Cursor, Progress, SpendRefusal, StreamVerifier, Timed, Verdict,
 };
 use bsv_rs::transaction::{
     MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
@@ -331,7 +341,7 @@ fn the_stream_judges_push_only_as_the_reference_default_816() {
                     input: Some(0),
                     why: SpendRefusal::Script(words),
                     ..
-                } => assert!(words.contains(REFUSAL), "{label}: {words}"),
+                } => assert_eq!(words, REFUSAL, "{label}"),
                 other => panic!("{label}: {other:?}"),
             }
         }
@@ -355,7 +365,7 @@ fn assert_stream_verdict(label: &str, c: &Case, v: Verdict, refused: &Transactio
             ..
         } => {
             assert_eq!(txid, refused.hash(), "{label}: the transaction named");
-            assert!(words.contains(REFUSAL), "{label}: {words}");
+            assert_eq!(words, REFUSAL, "{label}");
         }
         other => panic!("{label}: {other:?}"),
     }
@@ -481,6 +491,329 @@ async fn an_unproven_ancestor_is_judged_push_only_as_the_reference_default_816()
                 ))),
                 "{label}"
             );
+        }
+    }
+}
+
+/// The three stream doors on `bytes`, the asynchronous one in chunks of 1 and
+/// 4096 bytes, each verdict handed to `check` with the door's name.
+async fn each_stream_door(
+    bytes: &[u8],
+    tracker: &MockChainTracker,
+    mut check: impl FnMut(&str, Verdict),
+) {
+    check("stream", verify_stream(bytes, tracker, None).unwrap());
+    check(
+        "two-pass",
+        verify_stream_two_pass(std::io::Cursor::new(bytes), tracker, None).unwrap(),
+    );
+    for size in [1, 4096] {
+        check("async", verify_async(bytes, tracker, size).await);
+    }
+}
+
+/// `child`'s V2 BEEF (this crate's writer) with the child's entry moved ahead
+/// of its proven parent's: the reader holds the child until the parent
+/// arrives (`src/transaction/beef_stream/deferred.rs`).
+fn child_ahead_of_parent(parent: &Transaction, child: &Transaction) -> Vec<u8> {
+    let written = child.to_beef(false).unwrap();
+    let find = |raw: Vec<u8>| {
+        let at = written.windows(raw.len()).position(|w| w == raw).unwrap();
+        (at, at + raw.len())
+    };
+    // The parent's entry is `01 <bump index 0> <raw>`, the child's `00 <raw>`.
+    let (parent_at, parent_end) = find(parent.to_binary());
+    let (child_at, child_end) = find(child.to_binary());
+    assert_eq!(written[parent_at - 2..parent_at], [1, 0]);
+    assert_eq!((written[child_at - 1], child_at - 1), (0, parent_end));
+    assert_eq!(child_end, written.len());
+    let mut moved = written[..parent_at - 2].to_vec();
+    moved.extend_from_slice(&written[parent_end..]);
+    moved.extend_from_slice(&written[parent_at - 2..parent_end]);
+    moved
+}
+
+/// A child written ahead of its parent is held and judged when the parent
+/// arrives, at the version it was written with: every default-mode cell the
+/// reference's default verdict at the three stream doors.
+#[tokio::test]
+async fn a_child_written_ahead_of_its_parent_is_judged_push_only_as_the_reference_default_816() {
+    for c in default_cells() {
+        let (parent, child, tracker) = parent_and_child(c.version, &c.unlock);
+        let bytes = child_ahead_of_parent(&parent, &child);
+        each_stream_door(&bytes, &tracker, |door, v| {
+            let label = format!("held {door} v{} {}", c.version, c.unlock_name);
+            assert_stream_verdict(&label, &c, v, &child);
+        })
+        .await;
+    }
+}
+
+/// The V2 and the Atomic framing of the same parent and child (the earlier
+/// pins read V1 alone): the same verdicts at the three stream doors.
+#[tokio::test]
+async fn the_v2_and_atomic_framings_are_judged_push_only_as_the_reference_default_816() {
+    for c in default_cells() {
+        let (_, child, tracker) = parent_and_child(c.version, &c.unlock);
+        let v2 = child.to_beef(false).unwrap();
+        let atomic = child.to_atomic_beef(false).unwrap();
+        assert_eq!(v2[..4], [0x02, 0x00, 0xbe, 0xef]);
+        assert_eq!(atomic[..4], [0x01, 0x01, 0x01, 0x01]);
+        for (framing, bytes) in [("V2", v2), ("Atomic", atomic)] {
+            each_stream_door(&bytes, &tracker, |door, v| {
+                let label = format!("{framing} {door} v{} {}", c.version, c.unlock_name);
+                assert_stream_verdict(&label, &c, v, &child);
+            })
+            .await;
+        }
+    }
+}
+
+/// A proven parent of two outputs under the grid's lock and a child at
+/// `version` spending both: input 0 with the grid's push-only unlocking
+/// script, input 1 with `unlock`.
+fn second_input_spends(version: u32, unlock: &str) -> (Transaction, MockChainTracker) {
+    let grid = cases("default");
+    let push_only = grid.iter().find(|c| c.push_only).unwrap();
+    let lock = || LockingScript::from_hex(&push_only.lock).unwrap();
+    let mut parent = Transaction::new();
+    parent
+        .add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    parent.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_hex("51").unwrap());
+    for _ in 0..2 {
+        parent
+            .add_output(TransactionOutput::new(1000, lock()))
+            .unwrap();
+    }
+    let path = MerklePath::from_coinbase_txid(parent.txid(), 800_000);
+    let mut tracker = MockChainTracker::new(900_000);
+    let root = path.compute_root(Some(parent.txid())).unwrap();
+    tracker.add_root(800_000, root.to_string());
+    parent.merkle_path = Some(path);
+    let mut child = Transaction::new();
+    child.set_version(version);
+    for (index, script) in [(0, push_only.unlock.as_str()), (1, unlock)] {
+        let mut input = TransactionInput::with_source_transaction(parent.clone(), index);
+        input.set_unlocking_script(UnlockingScript::from_hex(script).unwrap());
+        child.add_input(input).unwrap();
+    }
+    child
+        .add_output(TransactionOutput::new(
+            1900,
+            LockingScript::from_hex("51").unwrap(),
+        ))
+        .unwrap();
+    (child, tracker)
+}
+
+/// The verdict on `second_input_spends`: valid where the reference's default
+/// runs the cell, refused at input 1 of `child` in `REFUSAL`'s words
+/// otherwise (input 0 is push-only and valid at every version).
+fn assert_second_input_verdict(label: &str, c: &Case, v: Verdict, child: &Transaction) {
+    if c.reference() == Ok(true) {
+        assert!(matches!(v, Verdict::Valid { .. }), "{label}: {v:?}");
+        return;
+    }
+    match v {
+        Verdict::SpendRefused {
+            txid,
+            input: Some(1),
+            why: SpendRefusal::Script(words),
+            ..
+        } => {
+            assert_eq!(txid, child.hash(), "{label}: the transaction named");
+            assert_eq!(words, REFUSAL, "{label}");
+        }
+        other => panic!("{label}: {other:?}"),
+    }
+}
+
+/// The rule is each input's: a later input that is not push-only, behind a
+/// push-only one, is refused at ITS index at versions 0 and 1 and run above
+/// 1, at the three stream doors and `Transaction::verify`.
+#[tokio::test]
+async fn a_later_input_that_is_not_push_only_is_judged_as_the_reference_default_816() {
+    for c in default_cells() {
+        let (child, tracker) = second_input_spends(c.version, &c.unlock);
+        let label = format!("second input v{} {}", c.version, c.unlock_name);
+        let bytes = child.to_beef_v1(false).unwrap();
+        each_stream_door(&bytes, &tracker, |door, v| {
+            assert_second_input_verdict(&format!("{door} {label}"), &c, v, &child);
+        })
+        .await;
+        let got = child.verify(&tracker, None, None).await;
+        if c.reference() == Ok(true) {
+            assert_eq!(got, Ok(true), "{label}");
+        } else {
+            assert_eq!(
+                got,
+                Err(Error::TransactionError(format!(
+                    "Script validation failed for input 1: {REFUSAL}"
+                ))),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// The cursor after `steps` elements of `bytes`, written and read back, or
+/// `None` when the reading ended within them.
+fn cursor_after(bytes: &[u8], tracker: &MockChainTracker, steps: usize) -> Option<Cursor> {
+    let mut reader = StreamVerifier::new(bytes, tracker, None);
+    for _ in 0..steps {
+        if let Progress::Verdict(_) = reader.step().unwrap() {
+            return None;
+        }
+    }
+    Some(Cursor::from_binary(&reader.cursor().to_binary()).unwrap())
+}
+
+/// The verdict of a reading resumed from `cursor` over the rest of `bytes`,
+/// by the synchronous and the asynchronous reader, which must agree.
+async fn resumed(cursor: &Cursor, bytes: &[u8], tracker: &MockChainTracker) -> Verdict {
+    let rest = &bytes[usize::try_from(cursor.offset()).unwrap()..];
+    let sync = StreamVerifier::resume(cursor.clone(), rest, tracker)
+        .run()
+        .unwrap();
+    let mut source = Chunks {
+        bytes: rest.to_vec(),
+        at: 0,
+        size: 5,
+    };
+    let asynchronous = AsyncStreamVerifier::resume(cursor.clone())
+        .run(&mut source, tracker)
+        .await
+        .unwrap();
+    assert_eq!(sync, asynchronous, "the two resumed readers");
+    sync
+}
+
+/// A reading resumed from a cursor gives the verdict of the whole: from
+/// every cursor between two elements (the BEEF in wire order and with the
+/// child held ahead of its parent, so the cursor carries the held entry and
+/// its version), and from the cursor of a reading paused between the two
+/// inputs of a transaction, the input reached the one that is not push-only.
+#[tokio::test]
+async fn a_reading_resumed_from_a_cursor_is_judged_push_only_as_the_reference_default_816() {
+    let mut cursors = 0;
+    for c in default_cells() {
+        let (parent, child, tracker) = parent_and_child(c.version, &c.unlock);
+        for (order, bytes) in [
+            ("wire order", child.to_beef(false).unwrap()),
+            ("child held", child_ahead_of_parent(&parent, &child)),
+        ] {
+            let mut steps = 0;
+            while let Some(cursor) = cursor_after(&bytes, &tracker, steps) {
+                let label = format!(
+                    "{order}, resumed after {steps} v{} {}",
+                    c.version, c.unlock_name
+                );
+                let v = resumed(&cursor, &bytes, &tracker).await;
+                assert_stream_verdict(&label, &c, v, &child);
+                steps += 1;
+                cursors += 1;
+            }
+            // The header, the BUMP and at least one entry were each a step.
+            assert!(steps >= 3, "{order}: {steps} cursors");
+        }
+
+        let (child, tracker) = second_input_spends(c.version, &c.unlock);
+        let bytes = child.to_beef_v1(false).unwrap();
+        let label = format!("paused at input 1 v{} {}", c.version, c.unlock_name);
+        let mut reader = StreamVerifier::new(bytes.as_slice(), &tracker, None);
+        let paused = loop {
+            match reader.step_until(&mut || true).unwrap() {
+                Timed::Paused => break reader.cursor(),
+                Timed::Progress(Progress::Stepped) => {}
+                Timed::Progress(Progress::Verdict(v)) => panic!("{label}: no pause before {v:?}"),
+            }
+        };
+        assert_eq!(paused.input_reached(), Some(1), "{label}");
+        let paused = Cursor::from_binary(&paused.to_binary()).unwrap();
+        let v = resumed(&paused, &bytes, &tracker).await;
+        assert_second_input_verdict(&label, &c, v, &child);
+        cursors += 1;
+    }
+    assert!(cursors >= 7 * default_cells().len(), "{cursors} cursors");
+}
+
+/// Under a word resolved from chain parameters (`with_chain_params` on the
+/// stepping and asynchronous readers, `verify_stream_two_pass_with_chain_params`)
+/// the rule is the node's, not the default mode's: with Chronicle active a
+/// script that is not push-only runs at a version above 1 read as the node's
+/// signed number (so refused at 0, 1, 2^31 and 2^32 - 1), and with Genesis
+/// alone active it is refused at every version; the push-only script is
+/// valid in every cell. The grid's cells under the reference's explicit
+/// flags agree where it recorded them (versions 1 and 2).
+#[tokio::test]
+async fn a_word_through_chain_params_judges_push_only_as_the_node_does_816() {
+    let chronicle = ChainParams::regtest()
+        .with_activation_heights(1, 2)
+        .unwrap();
+    let genesis_alone = ChainParams::regtest()
+        .with_activation_heights(1, 2_000_000)
+        .unwrap();
+    for (era, chain, recorded) in [
+        ("Chronicle", &chronicle, "SIGPUSHONLY,CHRONICLE"),
+        ("Genesis", &genesis_alone, "SIGPUSHONLY"),
+    ] {
+        for c in default_cells() {
+            let (_, child, tracker) = parent_and_child(c.version, &c.unlock);
+            let tracker = tracker.with_mining_tip(Some(ChainTip::new(900_000, 1_700_000_000)));
+            let bytes = child.to_beef(false).unwrap();
+            let runs = c.push_only || (era == "Chronicle" && (c.version as i32) > 1);
+            if let Some(flagged) = cases(recorded)
+                .iter()
+                .find(|r| r.version == c.version && r.unlock_name == c.unlock_name)
+            {
+                assert_eq!(flagged.reference() == Ok(true), runs, "the recording");
+            }
+            let mut asynchronous = AsyncStreamVerifier::new(None).with_chain_params(chain.clone());
+            let mut source = Chunks {
+                bytes: bytes.clone(),
+                at: 0,
+                size: 7,
+            };
+            let verdicts = [
+                (
+                    "stepping",
+                    StreamVerifier::new(bytes.as_slice(), &tracker, None)
+                        .with_chain_params(chain.clone())
+                        .run()
+                        .unwrap(),
+                ),
+                (
+                    "two-pass",
+                    verify_stream_two_pass_with_chain_params(
+                        std::io::Cursor::new(&bytes),
+                        &tracker,
+                        None,
+                        chain,
+                    )
+                    .unwrap(),
+                ),
+                (
+                    "async",
+                    asynchronous.run(&mut source, &tracker).await.unwrap(),
+                ),
+            ];
+            for (door, v) in verdicts {
+                let label = format!("{era} {door} v{} {}", c.version, c.unlock_name);
+                match v {
+                    Verdict::Valid { .. } if runs => {}
+                    Verdict::SpendRefused {
+                        txid,
+                        input: Some(0),
+                        why: SpendRefusal::Script(words),
+                        ..
+                    } if !runs => {
+                        assert_eq!(txid, child.hash(), "{label}");
+                        assert_eq!(words, REFUSAL, "{label}");
+                    }
+                    other => panic!("{label}: runs {runs}: {other:?}"),
+                }
+            }
         }
     }
 }

@@ -38,6 +38,8 @@ mod tx_valid;
 mod endpoint_constructors;
 // `fuzz_totp_validate`'s seeds (#1168).
 mod totp;
+// `fuzz_pushdrop_lock_with_wallet`'s seeds (#816).
+mod pushdrop_lock_with_wallet;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -871,6 +873,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     cursor_corpus(base);
     endpoint_constructors::endpoint_constructors_corpus(base);
     totp::totp_corpus(base);
+    pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
