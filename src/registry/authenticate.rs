@@ -15,7 +15,7 @@ use crate::registry::types::{
 };
 use crate::registry::{token, REGISTRANT_TOKEN_AMOUNT};
 use crate::script::LockingScript;
-use crate::transaction::{Beef, BeefTx, Transaction};
+use crate::transaction::{Beef, BeefTx, Transaction, Txid};
 use crate::{Error, Result};
 
 /// The reference's `MAX_REGISTRY_BEEF_BYTES` (`RegistryClient.ts:32`).
@@ -42,10 +42,17 @@ fn registry_bytes(beef: Option<&[u8]>) -> Result<&[u8]> {
 /// `Transaction.fromBEEF(beef, txid)` (`Transaction.ts:330-355`): the
 /// subject alone is read, its ancestry unused (no link, #749).
 fn subject<'a>(beef: &'a Beef, txid: &str) -> Result<&'a Transaction> {
-    if beef.txs.is_empty() {
+    if beef.txs().is_empty() {
         return Err(refused("beef must include at least one transaction."));
     }
-    let transaction = beef.find_txid(txid).and_then(BeefTx::tx).ok_or_else(|| {
+    // The BEEF's doors take a `Txid` (#843b). The text names an entry only as
+    // its 64 lower-case hex digits, as the text key it was compared with
+    // until then did.
+    let named = Txid::from_hex(txid)
+        .ok()
+        .filter(|_| !txid.bytes().any(|b| b.is_ascii_uppercase()));
+    let held = named.and_then(|named| beef.find_txid(named));
+    let transaction = held.and_then(BeefTx::tx).ok_or_else(|| {
         Error::RegistryError(format!(
             "Transaction with TXID {txid} not found in BEEF data."
         ))

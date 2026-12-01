@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::transaction::merkle_path::MerklePath;
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
-use crate::transaction::Transaction;
+use crate::transaction::{Transaction, Txid};
 use crate::Result;
 
 use super::link_budget::{LinkMeter, SharedReservation};
@@ -232,7 +232,7 @@ impl Beef {
     // carry it as a patch (bsv-rs #749 fold, ruling 1), so both lines drop it;
     // the local allow silences the pedantic lint without touching the public API.
     #[allow(clippy::must_use_candidate)]
-    pub fn find_atomic_transaction(&self, txid: &str) -> Option<Transaction> {
+    pub fn find_atomic_transaction(&self, txid: Txid) -> Option<Transaction> {
         self.find_atomic_transaction_limited(txid, &BeefLinkLimits::default())
             .ok()
             .flatten()
@@ -253,7 +253,7 @@ impl Beef {
     /// allow (bsv-rs #749).
     pub fn find_atomic_transaction_limited(
         &self,
-        txid: &str,
+        txid: Txid,
         limits: &BeefLinkLimits,
     ) -> Result<Option<Transaction>> {
         let Some(beef_tx) = self.find_txid(txid) else {
@@ -286,7 +286,7 @@ impl Beef {
     /// (per link, or across the shared pool) allows (bsv-rs #749).
     pub fn find_atomic_transaction_with_budget(
         &self,
-        txid: &str,
+        txid: Txid,
         budget: &BeefLinkBudget,
     ) -> Result<Option<LinkedTransaction>> {
         let Some(beef_tx) = self.find_txid(txid) else {
@@ -412,7 +412,7 @@ impl Beef {
         // (`Beef.ts:576-585` at `ts-stack@edf6e03`, `Map.set` over the bumps
         // in order; the earliest until #732).
         let mut bump_by_txid: HashMap<&str, &MerklePath> = HashMap::new();
-        for bump in &self.bumps {
+        for bump in self.bumps() {
             for leaf in bump.path.first().into_iter().flatten() {
                 if let Some(hash) = leaf.hash.as_deref() {
                     bump_by_txid.insert(hash, bump);
@@ -477,7 +477,7 @@ impl Beef {
         // heap the opt-in `max_linked_form_heap_bytes` meters (zero when that
         // bound is unset). Presence also means "this txid has been linked in full
         // once".
-        let mut stubs: HashMap<String, (Transaction, u64, u64, u64)> = HashMap::new();
+        let mut stubs: HashMap<Txid, (Transaction, u64, u64, u64)> = HashMap::new();
         let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
 
         while let Some(top) = stack.last_mut() {
@@ -504,11 +504,11 @@ impl Beef {
             top.next_input += 1;
             let input = &top.tx.inputs()[i];
             // Keyed by what the input links, its own source's id, named or not (#869's
-            // fourth fold), else its `source_txid` as lower-case text (`Beef.ts:649-679`
-            // at `ts-stack@edf6e03`).
-            let src_txid = match (&input.source_transaction, &input.source_txid) {
-                (Some(own), _) => own.id(),
-                (None, Some(txid)) => txid.to_string(),
+            // fourth fold), else its `source_txid` (`Beef.ts:649-679` at
+            // `ts-stack@edf6e03`).
+            let src_txid = match (&input.source_transaction, input.source_txid) {
+                (Some(own), _) => own.txid(),
+                (None, Some(txid)) => txid,
                 (None, None) => continue, // links and names nothing: left as it is
             };
             if let Some((stub, stub_wire, stub_heap, stub_form)) = stubs.get(&src_txid) {
@@ -532,7 +532,7 @@ impl Beef {
             };
             let src = match own {
                 Some(own) => *own,
-                None => match self.find_txid(&src_txid).and_then(|b| b.tx().cloned()) {
+                None => match self.find_txid(src_txid).and_then(|b| b.tx().cloned()) {
                     Some(found) => found,
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
@@ -546,7 +546,7 @@ impl Beef {
             // BUMP goes on its stub and its inputs are descended, as for any
             // unproven entry (honest bundles never fire the guard; `path_weight`
             // unchanged).
-            let bump = match find_bump(&src_txid) {
+            let bump = match find_bump(&src_txid.to_string()) {
                 Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
                 _ => None,
             };
@@ -629,16 +629,16 @@ impl Transaction {
     /// [`from_beef`](Transaction::from_beef) does.
     pub fn from_beef_with_budget(
         beef: &[u8],
-        txid: Option<&str>,
+        txid: Option<Txid>,
         budget: &BeefLinkBudget,
     ) -> Result<LinkedTransaction> {
         let parsed = Beef::from_binary(beef)?;
         let target = match txid {
-            Some(id) => id.to_string(),
-            None => match parsed.atomic_txid.clone() {
+            Some(id) => id,
+            None => match parsed.atomic_txid {
                 Some(atomic) => atomic,
                 None => parsed
-                    .txs
+                    .txs()
                     .last()
                     .map(crate::transaction::beef_tx::BeefTx::txid)
                     .ok_or_else(|| {
@@ -647,7 +647,7 @@ impl Transaction {
             },
         };
         parsed
-            .find_atomic_transaction_with_budget(&target, budget)?
+            .find_atomic_transaction_with_budget(target, budget)?
             .ok_or_else(|| {
                 crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
             })

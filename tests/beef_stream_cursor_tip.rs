@@ -14,6 +14,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
 use std::collections::HashMap;
 use std::io::Read;
 
@@ -42,7 +45,9 @@ fn fixture_headers() -> HashMap<u64, Hash32> {
 /// is `BeefTx::bump_index`, the word a caller gets from the bytes today.
 fn in_memory_bump_index(bytes: &[u8], txid: &Hash32) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
-    beef.find_txid(&display_hex(txid)).unwrap().bump_index()
+    beef.find_txid(display_hex(txid).parse().unwrap())
+        .unwrap()
+        .bump_index()
 }
 
 /// The earliest BUMP of the bundle that carries `txid` at its lowest level, or
@@ -51,7 +56,7 @@ fn in_memory_bump_index(bytes: &[u8], txid: &Hash32) -> Option<usize> {
 fn earliest_carrying(bytes: &[u8], txid: &Hash32) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
     let display = display_hex(txid);
-    beef.bumps.iter().position(|b| b.contains(&display))
+    beef.bumps().iter().position(|b| b.contains(&display))
 }
 
 /// The tip's proof word as a comparable place: `Some(place)` vouched, `None`
@@ -450,10 +455,10 @@ fn read_whole_tip(bytes: &[u8], headers: &HashMap<u64, Hash32>) -> CursorTip {
 
 mod cursor_tip_fixtures {
     use super::Hash32;
-    use bsv_rs::primitives::{from_hex, Writer};
+    use bsv_rs::primitives::from_hex;
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
-        Beef, BeefTx, MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V1,
+        BeefTx, MerklePath, Transaction, TransactionInput, TransactionOutput, BEEF_V1,
     };
     use std::collections::HashMap;
 
@@ -497,17 +502,11 @@ mod cursor_tip_fixtures {
     }
 
     pub fn beef(bumps: &[MerklePath], entries: &[(&Transaction, Option<usize>)]) -> Vec<u8> {
-        let mut beef = Beef::with_version(BEEF_V1);
-        for bump in bumps {
-            beef.bumps.push(bump.clone());
-        }
-        for (t, claim) in entries {
-            beef.txs
-                .push(BeefTx::from_raw_tx(t.to_binary(), *claim).expect("one transaction"));
-        }
-        let mut w = Writer::new();
-        beef.to_writer(&mut w).expect("writable");
-        w.into_bytes()
+        let entries: Vec<BeefTx> = entries
+            .iter()
+            .map(|(t, claim)| BeefTx::from_raw_tx(t.to_binary(), *claim).expect("one transaction"))
+            .collect();
+        crate::beef_frame::frame(BEEF_V1, bumps, &entries)
     }
 }
 

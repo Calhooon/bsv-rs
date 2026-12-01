@@ -88,11 +88,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("kvstore/interpreter.rs", "verify_signature", DERIVES),
     ("kvstore/local.rs", "get get_entry set remove has batch_get batch_set batch_remove", SENDS),
     ("messages/signed_wallet.rs", "sign_with_wallet", SENDS),
-    (
-        "overlay/historian.rs",
-        "build_history_from_beef build_history_from_beef",
-        KEYS,
-    ),
     ("overlay/host_reputation_tracker.rs", "record_success record_failure snapshot", KEYS),
     ("overlay/lookup_resolver/discovery.rs", "find_competent_hosts", SENDS),
     (
@@ -111,18 +106,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("script/templates/pushdrop_wallet_unlock.rs", "unlock_with_wallet", SENDS),
     ("storage/downloader.rs", "resolve download download", URLS),
     ("storage/uploader.rs", "find_file find_file renew_file renew_file", URLS),
-    (
-        "transaction/beef.rs",
-        "find_transaction_for_signing make_txid_only",
-        KEYS,
-    ),
-    (
-        "transaction/beef/link.rs",
-        "find_atomic_transaction find_atomic_transaction_limited find_atomic_transaction_with_budget from_beef_with_budget",
-        KEYS,
-    ),
-    ("transaction/beef/index.rs", "find_txid_mut edit_tx", KEYS),
-    ("transaction/beef_atomic.rs", "to_binary_atomic", KEYS),
     ("transaction/broadcasters/arc.rs", "new", URLS),
     ("transaction/broadcasters/teranode.rs", "new", URLS),
     ("transaction/broadcasters/whatsonchain.rs", "with_base_url", URLS),
@@ -131,7 +114,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("transaction/fee_models/live_policy.rs", "with_url", URLS),
     ("transaction/merkle_path.rs", "contains_and_mark", KEYS),
     ("transaction/merkle_path_verify.rs", "verify", KEYS),
-    ("transaction/transaction.rs", "from_beef from_beef_subject from_beef_with_limits add_input_from update_metadata", KEYS),
+    ("transaction/transaction.rs", "add_input_from update_metadata", KEYS),
     (
         "wallet/key_deriver.rs",
         "derive_public_key derive_private_key derive_private_key_raw derive_symmetric_key reveal_specific_secret",

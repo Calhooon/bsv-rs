@@ -143,7 +143,7 @@ fn the_refusal_is_a_resource_limit_not_an_absent_or_invalid_beef() {
 
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let trip = beef
-        .find_atomic_transaction_limited(&child, &small)
+        .find_atomic_transaction_limited(child.parse().unwrap(), &small)
         .unwrap_err();
     assert!(
         matches!(trip, Error::BeefResourceLimit(_)),
@@ -151,7 +151,7 @@ fn the_refusal_is_a_resource_limit_not_an_absent_or_invalid_beef() {
     );
     // An absent txid is a told-apart Ok(None), never the resource error.
     assert!(beef
-        .find_atomic_transaction_limited("ab".repeat(32).as_str(), &small)
+        .find_atomic_transaction_limited("ab".repeat(32).parse().unwrap(), &small)
         .expect("an absent txid is Ok(None), not an error")
         .is_none());
 }

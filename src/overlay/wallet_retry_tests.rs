@@ -166,7 +166,7 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
     // The chain top is the BEEF's own subject, so the refusal below is the
     // ceiling's and not a txid the BEEF does not hold (#843, W1).
     assert_eq!(
-        Transaction::from_beef_subject(&beef, Some(&top.to_string()))
+        Transaction::from_beef_subject(&beef, Some(top))
             .unwrap()
             .txid(),
         top
@@ -210,5 +210,49 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
             "Wallet returned malformed competing transaction evidence.".into()
         )),
         "the form ceiling refuses the competing chain's link before broadcast"
+    );
+}
+
+/// The competing txid names an entry as its 64 lower-case hex digits alone
+/// (#843b): the same txid in upper case, its BEEF holding the transaction, is
+/// refused as malformed evidence before any broadcast, never read through the
+/// typed door and then found to differ from its own text.
+#[tokio::test]
+async fn an_upper_case_competing_txid_is_malformed_evidence_843b() {
+    let (beef, top) = competing_chain(1);
+    let upper = top.to_string().to_ascii_uppercase();
+    assert_ne!(upper, top.to_string(), "the text is changed by its case");
+    let evidence = [Evidence {
+        beef: &beef,
+        txids: vec![upper],
+    }];
+    // A broadcaster with no host: a broadcast, if one were asked, fails in
+    // other words than the two this test tells apart.
+    let resolver = LookupResolver::new(LookupResolverConfig {
+        host_overrides: Some([("ls_ship".into(), vec![])].into()),
+        slap_trackers: Some(vec![]),
+        ..Default::default()
+    })
+    .unwrap();
+    let broadcaster = TopicBroadcaster::new(
+        vec!["tm_test".into()],
+        crate::overlay::TopicBroadcasterConfig {
+            resolver: Some(Arc::new(resolver)),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let result = synchronize(
+        &evidence,
+        &broadcaster,
+        Error::OverlayError,
+        &BeefLinkLimits::default(),
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(Error::OverlayError(
+            "Wallet returned malformed competing transaction evidence.".into()
+        ))
     );
 }

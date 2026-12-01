@@ -335,8 +335,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let key = &key;
     let public = key.public_key();
     let public = &public;
-    let beef = transaction::Beef::new();
-    let beef = &beef;
     let path = transaction::MerklePath::from_coinbase_txid(&"11".repeat(32), 1);
     let path = &path;
     type Door<'a> = (&'static str, Box<dyn Fn(&str) + 'a>);
@@ -413,12 +411,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/merkle_path.rs contains", |s| path.contains(s)),
         door!("transaction/beef.rs from_hex", |s| {
             transaction::Beef::from_hex(s)
-        }),
-        door!("transaction/beef.rs find_bump", |s| beef
-            .find_bump(s)
-            .is_some()),
-        door!("transaction/beef/index.rs find_txid", |s| {
-            beef.find_txid(s).is_some()
         }),
         door!("primitives/encoding.rs from_hex", |s| primitives::from_hex(
             s
@@ -742,4 +734,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 113;
+const DOORS: usize = 111;

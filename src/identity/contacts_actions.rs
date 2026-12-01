@@ -117,11 +117,11 @@ impl<W: WalletInterface> ContactsManager<W> {
             .as_deref()
             .ok_or_else(|| refused("Contact output is missing source BEEF"))?;
         let beef = spend::bounded_beef(beef, "contact source BEEF")?;
-        let txid = output.outpoint.txid.to_string();
+        let txid = output.outpoint.txid;
         // Only the listed output's own id and output are read, never the input
         // ancestry, so the subject door links nothing (bsv-rs #749).
-        let tx = Transaction::from_beef_subject(beef, Some(&txid))?;
-        if tx.id() != txid {
+        let tx = Transaction::from_beef_subject(beef, Some(txid))?;
+        if tx.txid() != txid {
             return Err(refused("Contact source transaction ID mismatch"));
         }
         let source = tx

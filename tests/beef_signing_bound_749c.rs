@@ -63,7 +63,8 @@ fn find_transaction_for_signing_refuses_a_shared_parent_re_materialization_749c(
     let (bytes, child) = signing_beef(700, 700);
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     assert!(
-        beef.find_transaction_for_signing(&child).is_none(),
+        beef.find_transaction_for_signing(child.parse().unwrap())
+            .is_none(),
         "the signing door bounds the shared-parent re-materialization"
     );
 }
@@ -75,7 +76,7 @@ fn find_transaction_for_signing_still_links_an_honest_small_signing_beef_749c() 
     let (bytes, child) = signing_beef(2, 2);
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let linked = beef
-        .find_transaction_for_signing(&child)
+        .find_transaction_for_signing(child.parse().unwrap())
         .expect("an honest small signing BEEF still links its sources");
     assert_eq!(linked.id(), child);
     assert!(

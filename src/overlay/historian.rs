@@ -7,7 +7,7 @@
 //! This is useful for protocols that track state changes over time, such as
 //! token transfers or key-value stores.
 
-use crate::transaction::{BeefLinkLimits, Transaction};
+use crate::transaction::{BeefLinkLimits, Transaction, Txid};
 use crate::Result;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -253,7 +253,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
     pub async fn build_history_from_beef(
         &self,
         beef: &[u8],
-        txid: Option<&str>,
+        txid: Option<Txid>,
         context: Option<&C>,
     ) -> Result<Vec<T>> {
         let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
@@ -412,7 +412,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     pub fn build_history_from_beef(
         &self,
         beef: &[u8],
-        txid: Option<&str>,
+        txid: Option<Txid>,
         context: Option<&C>,
     ) -> Result<Vec<T>> {
         let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;

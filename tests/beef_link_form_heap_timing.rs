@@ -70,7 +70,7 @@ fn a_refused_fan_in_link_holds_near_the_form_ceiling_749() {
     let (bytes, subject) = fanin_beef(300, 300);
 
     // Warm one-time initializers before any profiler.
-    let _ = Transaction::from_beef(&bytes, Some(&subject));
+    let _ = Transaction::from_beef(&bytes, Some(subject.parse().unwrap()));
 
     let parsed = Beef::from_binary(&bytes).expect("parses");
 
@@ -80,7 +80,7 @@ fn a_refused_fan_in_link_holds_near_the_form_ceiling_749() {
     let p1 = dhat::Profiler::builder().testing().build();
     let base1 = dhat::HeapStats::get().curr_bytes as u64;
     let full = parsed
-        .find_atomic_transaction_limited(&subject, &unbounded)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &unbounded)
         .expect("links unbounded")
         .expect("subject present");
     let unbounded_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base1);
@@ -93,7 +93,7 @@ fn a_refused_fan_in_link_holds_near_the_form_ceiling_749() {
     let limits = BeefLinkLimits::unbounded().with_max_linked_form_heap_bytes(Some(CEILING));
     let p2 = dhat::Profiler::builder().testing().build();
     let base2 = dhat::HeapStats::get().curr_bytes as u64;
-    let refused = parsed.find_atomic_transaction_limited(&subject, &limits);
+    let refused = parsed.find_atomic_transaction_limited(subject.parse().unwrap(), &limits);
     let refused_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base2);
     drop(parsed);
     drop(p2);

@@ -32,6 +32,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
 use bsv_rs::transaction::{
     verify_stream, Beef, BeefTx, ChainTracker, Cursor, Element, MerklePath, MerklePathLeaf,
     MockChainTracker, Progress, StreamVerifier, Transaction, Verdict,
@@ -160,11 +163,13 @@ fn beef_parent_and_child(
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, f_bump_index));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, f_bump_index),
+        ],
+    );
     (beef, tracker, f_txid, parent_txid)
 }
 
@@ -257,9 +262,7 @@ fn a_forged_standalone_sixty_four_byte_entry_with_a_false_claim_is_refused() {
     // by the false-claim check (the claim is judged before the set-aside).
     let f = tx_from_hex(SIXTYFOUR_BYTE_TX);
     let (bump, _root) = proof_of(&"cd".repeat(32), 800_000); // carries a stranger, not F
-    let mut beef = Beef::new();
-    beef.bumps.push(bump);
-    beef.txs.push(BeefTx::from_tx(f, Some(0)));
+    let mut beef = beef_frame::beef_of(vec![bump], vec![BeefTx::from_tx(f, Some(0))]);
     assert!(
         !beef.verify_valid(false).valid,
         "a forged 64-byte entry with a non-carrying bump claim must be refused"
@@ -294,7 +297,7 @@ fn the_proof_words_tell_the_truth_for_a_set_aside_sixty_four_byte_entry() {
         "the bundle is valid (F set aside)"
     );
 
-    let f = beef.find_txid(&f_txid).expect("F present");
+    let f = beef.find_txid(f_txid.parse().unwrap()).expect("F present");
     assert!(
         !f.has_proof(),
         "has_proof() answers no proof for a set-aside entry"
@@ -305,12 +308,14 @@ fn the_proof_words_tell_the_truth_for_a_set_aside_sixty_four_byte_entry() {
         "bump_index() answers None for a set-aside entry"
     );
     assert!(
-        beef.find_bump(&f_txid).is_none(),
+        beef.find_bump(f_txid.parse().unwrap()).is_none(),
         "find_bump() answers None for a set-aside entry's txid"
     );
 
     // The genuine proven parent still answers yes through every word.
-    let p = beef.find_txid(&parent_txid).expect("parent present");
+    let p = beef
+        .find_txid(parent_txid.parse().unwrap())
+        .expect("parent present");
     assert!(p.has_proof(), "a genuine proof still has_proof()");
     assert_eq!(
         p.bump_index(),
@@ -318,7 +323,7 @@ fn the_proof_words_tell_the_truth_for_a_set_aside_sixty_four_byte_entry() {
         "a genuine proof still reports its bump index"
     );
     assert!(
-        beef.find_bump(&parent_txid).is_some(),
+        beef.find_bump(parent_txid.parse().unwrap()).is_some(),
         "find_bump() answers a genuine proof"
     );
 }
@@ -341,11 +346,13 @@ fn beef_set_aside_named_root_at(f_height: u32) -> (Beef, String, (u32, String), 
     let f = child_spending(&parent);
     let f_txid = f.id();
     let (fp, froot) = proof_of(&f.id(), f_height);
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
     (beef, f_txid, (700_000, proot), (f_height, froot))
 }
 
@@ -467,7 +474,7 @@ fn the_same_bundle_with_the_root_carried_is_valid_and_the_entry_unproven() {
     let (mut beef, f_txid, (p_h, p_r), (f_h, f_r)) = beef_set_aside_named_root();
     let result = beef.verify_valid(false);
     assert!(result.valid, "valid when F's bump root is carried");
-    let f = beef.find_txid(&f_txid).expect("F present");
+    let f = beef.find_txid(f_txid.parse().unwrap()).expect("F present");
     assert!(
         !f.has_proof(),
         "has_proof() answers no proof for the set-aside entry"
@@ -478,7 +485,7 @@ fn the_same_bundle_with_the_root_carried_is_valid_and_the_entry_unproven() {
         "bump_index() answers None for the set-aside entry"
     );
     assert!(
-        beef.find_bump(&f_txid).is_none(),
+        beef.find_bump(f_txid.parse().unwrap()).is_none(),
         "find_bump() answers None for the set-aside entry's txid"
     );
 
@@ -644,12 +651,14 @@ fn beef_sixty_four_ancestor() -> (Beef, MockChainTracker) {
     let mut tracker = MockChainTracker::new(900_000);
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
-    beef.txs.push(BeefTx::from_tx(child, None));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+            BeefTx::from_tx(child, None),
+        ],
+    );
     (beef, tracker)
 }
 

@@ -10,6 +10,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
 use std::collections::HashMap;
 
 use bsv_rs::transaction::beef_stream::{Progress, TipProof};
@@ -26,7 +29,9 @@ use cursor_graph::{internal, write_atomic, Graph, Hash32, Node};
 /// when a proof vouches by this crate's rule, else `None`.
 fn in_memory_bump_index(bytes: &[u8], txid_display: &str) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
-    beef.find_txid(txid_display).unwrap().bump_index()
+    beef.find_txid(txid_display.parse().unwrap())
+        .unwrap()
+        .bump_index()
 }
 
 /// The earliest bump that carries `txid` at level 0, or `None`: the place a
@@ -34,7 +39,7 @@ fn in_memory_bump_index(bytes: &[u8], txid_display: &str) -> Option<usize> {
 /// decision.
 fn earliest_carrying(bytes: &[u8], txid_display: &str) -> Option<usize> {
     let beef = Beef::from_binary(bytes).unwrap();
-    beef.bumps.iter().position(|b| b.contains(txid_display))
+    beef.bumps().iter().position(|b| b.contains(txid_display))
 }
 
 /// Reads `bytes` (its atomic prefix names the subject) to a verdict, returning
@@ -107,15 +112,14 @@ fn a_bundle_with_no_subject_has_no_cursor_subject() {
     let g = Graph::build();
     // A plain BEEF (not atomic) of one proven transaction, read with no subject.
     let node = g.node("Z");
-    let mut beef = Beef::with_version(bsv_rs::transaction::BEEF_V1);
-    beef.bumps.push(g.bumps[0].clone());
-    beef.txs.push(
-        bsv_rs::transaction::BeefTx::from_raw_tx(node.raw.clone(), Some(0))
-            .expect("one transaction"),
+    let bytes = beef_frame::frame(
+        bsv_rs::transaction::BEEF_V1,
+        &[g.bumps[0].clone()],
+        &[
+            bsv_rs::transaction::BeefTx::from_raw_tx(node.raw.clone(), Some(0))
+                .expect("one transaction"),
+        ],
     );
-    let mut w = bsv_rs::primitives::Writer::new();
-    beef.to_writer(&mut w).unwrap();
-    let bytes = w.into_bytes();
     let roots = g.roots();
     let mut reader = StreamVerifier::new(bytes.as_slice(), &roots, None);
     loop {
@@ -614,7 +618,7 @@ fn a_subject_written_raw_then_txid_only_names_the_raw_copy() {
     // txid-only entry there), while the proof words agree (no proof vouches
     // here, no bump index there) and so do the verdicts.
     let beef = Beef::from_binary(&bytes).unwrap();
-    let entry = beef.find_txid(&s_txid).expect("held");
+    let entry = beef.find_txid(s_txid.parse().unwrap()).expect("held");
     assert!(
         entry.is_txid_only(),
         "the in-memory index keeps the later entry"

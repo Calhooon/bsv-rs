@@ -28,6 +28,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
 use bsv_rs::transaction::{
     verify_stream, Beef, BeefTx, MerklePath, MerklePathLeaf, MockChainTracker, Transaction, Verdict,
 };
@@ -137,11 +140,13 @@ fn beef_parent_and_child() -> (Beef, MockChainTracker, String, String) {
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
     (beef, tracker, f_txid, parent_txid)
 }
 
@@ -163,12 +168,14 @@ fn beef_ancestor() -> (Beef, MockChainTracker, String, String, String) {
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
-    beef.txs.push(BeefTx::from_tx(child, None));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+            BeefTx::from_tx(child, None),
+        ],
+    );
     (beef, tracker, child_txid, f_txid, parent_txid)
 }
 
@@ -185,7 +192,7 @@ fn to_binary_keeps_a_carrying_sixty_four_byte_entrys_source() {
     let bytes = beef.to_binary().expect("serialize");
     let mut re = Beef::from_binary(&bytes).expect("re-parse");
     assert!(
-        re.find_txid(&parent_txid).is_some(),
+        re.find_txid(parent_txid.parse().unwrap()).is_some(),
         "to_binary keeps the 64-byte entry's proven source"
     );
     assert_eq!(re.verify_valid(false).valid, pre, "verdict preserved");
@@ -199,7 +206,7 @@ fn to_hex_keeps_a_carrying_sixty_four_byte_entrys_source() {
     let bytes = hex_bytes(&hex);
     let mut re = Beef::from_binary(&bytes).expect("re-parse");
     assert!(
-        re.find_txid(&parent_txid).is_some(),
+        re.find_txid(parent_txid.parse().unwrap()).is_some(),
         "to_hex keeps the source"
     );
     assert!(
@@ -218,7 +225,9 @@ fn to_hex_keeps_a_carrying_sixty_four_byte_entrys_source() {
 fn to_binary_atomic_of_a_carrying_sixty_four_byte_subject_writes_its_source_by_the_rule() {
     let (mut beef, tracker, f_txid, parent_txid) = beef_parent_and_child();
     assert!(beef.verify_valid(false).valid);
-    let atomic = beef.to_binary_atomic(&f_txid).expect("atomic writes");
+    let atomic = beef
+        .to_binary_atomic(f_txid.parse().unwrap())
+        .expect("atomic writes");
 
     // Reader: the streaming reader. Valid before the write; valid after.
     let v = verify_stream(&atomic[..], &tracker, None).expect("a slice reads");
@@ -245,7 +254,9 @@ fn to_binary_atomic_of_a_carrying_sixty_four_byte_subject_writes_its_source_by_t
 fn to_binary_atomic_descends_through_a_sixty_four_byte_ancestor_to_its_source() {
     let (mut beef, tracker, child_txid, f_txid, parent_txid) = beef_ancestor();
     assert!(beef.verify_valid(false).valid);
-    let atomic = beef.to_binary_atomic(&child_txid).expect("atomic writes");
+    let atomic = beef
+        .to_binary_atomic(child_txid.parse().unwrap())
+        .expect("atomic writes");
 
     let v = verify_stream(&atomic[..], &tracker, None).expect("reads");
     assert!(
@@ -286,7 +297,7 @@ fn trim_known_proven_keeps_a_carrying_sixty_four_byte_entrys_source() {
     let bytes = beef.to_binary().expect("serialize");
     let mut re = Beef::from_binary(&bytes).expect("re-parse");
     assert!(
-        re.find_txid(&parent_txid).is_some(),
+        re.find_txid(parent_txid.parse().unwrap()).is_some(),
         "trim keeps the 64-byte entry's proven source"
     );
     assert_eq!(
@@ -302,7 +313,7 @@ fn trim_known_proven_keeps_a_carrying_sixty_four_byte_entrys_source() {
         "the streaming reader accepts the trimmed bundle, got {v:?}"
     );
 
-    let subject = Transaction::from_beef(&bytes, Some(&child_txid)).expect("links");
+    let subject = Transaction::from_beef(&bytes, Some(child_txid.parse().unwrap())).expect("links");
     let f_node = subject.inputs()[0]
         .source_transaction
         .as_ref()
@@ -338,7 +349,7 @@ fn merge_transaction_keeps_a_carrying_sixty_four_byte_entrys_source() {
     let bytes = beef.to_binary().expect("serialize");
     let mut re = Beef::from_binary(&bytes).expect("re-parse");
     assert!(
-        re.find_txid(&parent_txid).is_some(),
+        re.find_txid(parent_txid.parse().unwrap()).is_some(),
         "merge_transaction keeps the 64-byte entry's source"
     );
     assert!(
@@ -346,7 +357,7 @@ fn merge_transaction_keeps_a_carrying_sixty_four_byte_entrys_source() {
         "the merged and written bundle verifies by its source"
     );
     // The merged 64-byte entry reports no proof through the rule.
-    let f_entry = re.find_txid(&f_txid).expect("F present");
+    let f_entry = re.find_txid(f_txid.parse().unwrap()).expect("F present");
     assert!(!f_entry.has_proof(), "the 64-byte entry reports no proof");
 }
 
@@ -366,7 +377,8 @@ fn transaction_writers_on_a_link_door_sixty_four_byte_subject_keep_its_source() 
     let (mut beef, _t, f_txid, parent_txid) = beef_parent_and_child();
     assert!(beef.verify_valid(false).valid);
     let bytes = beef.to_binary().expect("serialize");
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("subject links");
+    let subject =
+        Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("subject links");
 
     for written in [
         subject.to_beef(false).expect("to_beef"),
@@ -378,7 +390,7 @@ fn transaction_writers_on_a_link_door_sixty_four_byte_subject_keep_its_source() 
             "the written bundle verifies by its source"
         );
         assert!(
-            re.find_txid(&parent_txid).is_some(),
+            re.find_txid(parent_txid.parse().unwrap()).is_some(),
             "the proven source is written along the 64-byte subject"
         );
     }
@@ -412,10 +424,10 @@ fn honest_parent_and_child() -> (Beef, String, String) {
     let parent_txid = parent.id();
     let s = spender(&parent, "5152535455"); // 65 bytes
     let s_txid = s.id();
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(s, None));
+    let beef = beef_frame::beef_of(
+        vec![pp],
+        vec![BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
+    );
     (beef, s_txid, parent_txid)
 }
 
@@ -427,11 +439,14 @@ fn honest_shared_parent() -> (Beef, String) {
     let a = spender(&parent, "5152535455"); // 65 bytes
     let b = spender(&parent, "515253545556"); // 66 bytes
     let a_txid = a.id();
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(a, None));
-    beef.txs.push(BeefTx::from_tx(b, None));
+    let beef = beef_frame::beef_of(
+        vec![pp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(a, None),
+            BeefTx::from_tx(b, None),
+        ],
+    );
     (beef, a_txid)
 }
 
@@ -447,7 +462,7 @@ fn honest_bundles_round_trip_and_print_door_hashes() {
     let b = beef.to_binary().expect("to_binary");
     println!("HONEST parent_child to_binary {}", to_hex(&b));
     let (mut beef2, s2, _) = honest_parent_and_child();
-    let a = beef2.to_binary_atomic(&s2).expect("atomic");
+    let a = beef2.to_binary_atomic(s2.parse().unwrap()).expect("atomic");
     println!("HONEST parent_child to_binary_atomic {}", to_hex(&a));
     let (mut beef3, _s3, _p3) = honest_parent_and_child();
     beef3.trim_known_proven();
@@ -462,7 +477,9 @@ fn honest_bundles_round_trip_and_print_door_hashes() {
     let shb = sh.to_binary().expect("shared to_binary");
     println!("HONEST shared_parent to_binary {}", to_hex(&shb));
     let (mut sh2, a2) = honest_shared_parent();
-    let sha = sh2.to_binary_atomic(&a2).expect("shared atomic");
+    let sha = sh2
+        .to_binary_atomic(a2.parse().unwrap())
+        .expect("shared atomic");
     println!("HONEST shared_parent to_binary_atomic {}", to_hex(&sha));
     let _ = a_txid;
 
@@ -527,7 +544,7 @@ fn transaction_writers_on_a_hand_attached_sixty_four_byte_subject_keep_its_sourc
     ] {
         let mut re = Beef::from_binary(&written).expect("re-parse");
         assert!(
-            re.find_txid(&parent_txid).is_some(),
+            re.find_txid(parent_txid.parse().unwrap()).is_some(),
             "the hand-attached 64-byte subject's proven source is written"
         );
         assert!(
@@ -579,7 +596,8 @@ fn transaction_writers_descend_a_hand_attached_sixty_four_byte_ancestor() {
     ] {
         let mut re = Beef::from_binary(&written).expect("re-parse");
         assert!(
-            re.find_txid(&f_txid).is_some() && re.find_txid(&parent_txid).is_some(),
+            re.find_txid(f_txid.parse().unwrap()).is_some()
+                && re.find_txid(parent_txid.parse().unwrap()).is_some(),
             "the walk descends the 64-byte ancestor and keeps its proven source"
         );
         assert!(re.verify_valid(false).valid, "the written bundle verifies");
@@ -667,10 +685,10 @@ fn a_hand_attached_sixty_four_byte_shared_parent_is_kept_once_by_each_childs_wri
         child.inputs_mut()[0].source_transaction = Some(Box::new(f.clone()));
         let bytes = child.to_beef(false).expect("to_beef");
         let mut re = Beef::from_binary(&bytes).expect("re-parse");
-        let f_count = re.txs.iter().filter(|t| t.txid() == f_txid).count();
+        let f_count = re.txs().iter().filter(|t| t.txid() == f_txid).count();
         assert_eq!(f_count, 1, "the 64-byte shared parent is written once");
         assert!(
-            re.find_txid(&parent_txid).is_some(),
+            re.find_txid(parent_txid.parse().unwrap()).is_some(),
             "the 64-byte shared parent's proven source is kept"
         );
         assert!(re.verify_valid(false).valid, "the written bundle verifies");
@@ -696,16 +714,18 @@ fn a_false_claim_hand_attached_to_a_sixty_four_byte_transaction_is_written_with_
     ] {
         let mut re = Beef::from_binary(&written).expect("re-parse");
         assert_eq!(
-            re.find_txid(&f_txid).expect("F is written").bump_index(),
+            re.find_txid(f_txid.parse().unwrap())
+                .expect("F is written")
+                .bump_index(),
             None,
             "the false claim gives F no index"
         );
         assert!(
-            re.bumps.iter().any(|b| b.contains(&"cd".repeat(32))),
+            re.bumps().iter().any(|b| b.contains(&"cd".repeat(32))),
             "the claimed path is merged as a BUMP"
         );
         assert!(
-            re.find_txid(&parent_txid).is_some(),
+            re.find_txid(parent_txid.parse().unwrap()).is_some(),
             "the 64-byte transaction's proven source is written"
         );
         assert!(
@@ -753,11 +773,16 @@ fn a_false_claim_on_a_sixty_four_byte_entry_keeps_the_source_and_the_reader_refu
         let f = child_64(&parent);
         let f_txid = f.id();
         let (stranger, _r2) = proof_of(&"cd".repeat(32), 800_000); // carries a stranger
-        let mut beef = Beef::new();
-        beef.bumps.push(pp); // bump 0 carries P
-        beef.bumps.push(stranger); // bump 1 carries a stranger, not F
-        beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-        beef.txs.push(BeefTx::from_tx(f, Some(1))); // F claims bump 1 (false)
+        let beef = beef_frame::beef_of(
+            vec![
+                pp,       // bump 0 carries P
+                stranger, // bump 1 carries a stranger, not F
+            ],
+            vec![
+                BeefTx::from_tx(parent, Some(0)),
+                BeefTx::from_tx(f, Some(1)), // F claims bump 1 (false)
+            ],
+        );
         (beef, parent_txid, f_txid)
     };
 
@@ -772,7 +797,7 @@ fn a_false_claim_on_a_sixty_four_byte_entry_keeps_the_source_and_the_reader_refu
     let bytes = beef.to_binary().expect("to_binary");
     let mut re = Beef::from_binary(&bytes).expect("re-parse");
     assert!(
-        re.find_txid(&parent_txid).is_some(),
+        re.find_txid(parent_txid.parse().unwrap()).is_some(),
         "to_binary keeps the 64-byte false-claim entry's source"
     );
     assert!(
@@ -786,16 +811,18 @@ fn a_false_claim_on_a_sixty_four_byte_entry_keeps_the_source_and_the_reader_refu
     let bytes2 = beef2.to_binary().expect("to_binary");
     let re2 = Beef::from_binary(&bytes2).expect("re-parse");
     assert!(
-        re2.find_txid(&parent_txid2).is_some(),
+        re2.find_txid(parent_txid2.parse().unwrap()).is_some(),
         "trim keeps the 64-byte false-claim entry's source"
     );
 
     // to_binary_atomic descends F (its proof does not vouch) and writes P.
     let (mut beef3, parent_txid3, f_txid3) = build();
-    let atomic = beef3.to_binary_atomic(&f_txid3).expect("atomic writes");
+    let atomic = beef3
+        .to_binary_atomic(f_txid3.parse().unwrap())
+        .expect("atomic writes");
     let re3 = Beef::from_binary(&atomic).expect("re-parse atomic");
     assert!(
-        re3.find_txid(&parent_txid3).is_some(),
+        re3.find_txid(parent_txid3.parse().unwrap()).is_some(),
         "atomic keeps the 64-byte false-claim entry's source"
     );
 }
@@ -826,12 +853,12 @@ fn boundary_case(label: &str, parent: &Transaction, mut f: Transaction) {
     // subject), its source NOT descended (unchanged by the fix).
     let re = Beef::from_binary(&beef).expect("re-parse");
     assert_eq!(
-        re.txs.len(),
+        re.txs().len(),
         1,
         "{label}: a proven subject is written alone, its source not descended"
     );
     assert!(
-        re.find_txid(&f.id()).is_some(),
+        re.find_txid(f.id().parse().unwrap()).is_some(),
         "{label}: the proven subject is present"
     );
 }

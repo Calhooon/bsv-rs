@@ -142,6 +142,8 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
         "src/transaction/beef/in_memory.rs",
         "src/transaction/beef/index.rs",
         "src/transaction/beef/merge_graph.rs",
+        // The rows re-point every entry's index as written (#843b).
+        "src/transaction/beef/rows.rs",
     ];
 
     let allowed = |path: &Path, list: &[&str]| {
