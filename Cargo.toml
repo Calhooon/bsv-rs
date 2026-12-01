@@ -203,6 +203,14 @@ websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 # all already required by `auth`), so enabling it cannot break a wasm32
 # `auth` build.
 socketio = ["auth"]
+# UNSTABLE, off by default and NOT in `full` (#601): the interpreter's in-place
+# script cursor, built one step at a time behind its own flag. With the feature
+# off nothing it adds is compiled into the default build; with it on the
+# cursor and its equivalence property are built but nothing live reads them yet
+# (the interpreter is wired onto the cursor in a later step). It carries no
+# semver guarantee and may change or be removed until the interpreter's default
+# changes, which is a separate, measured decision.
+a8-read-in-place = ["script"]
 dhat-profiling = ["dep:dhat"]
 # A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.
 tracing = ["dep:tracing"]

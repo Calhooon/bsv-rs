@@ -56,8 +56,19 @@ fn attribute(lines: &[&str], at: usize) -> (String, usize) {
 }
 
 /// The crate's test doors: `(file, function)`, each `pub`, `#[doc(hidden)]`
-/// and built under `cfg(any(test, feature = "internal-test-doors"))` alone.
+/// and built under `cfg(any(test, feature = "internal-test-doors"))` alone;
+/// an item that is no function (a type, a re-export) is named by its line as
+/// `doors` reads it. The cursor's walk of #601 (`fuzz_script_cursor`'s door)
+/// is four rows: its type, its two functions and their re-export from
+/// `src/script/mod.rs`, built beside the `a8-read-in-place` flag.
 const DOORS: &[(&str, &str)] = &[
+    (
+        "src/script/cursor.rs",
+        "pub type StepForTest = (u8, Option<Range<usize>>, bool, usize);",
+    ),
+    ("src/script/cursor.rs", "push_only_for_test"),
+    ("src/script/cursor.rs", "walk_for_test"),
+    ("src/script/mod.rs", "pub use cursor::{"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),
     ("src/transaction/beef_writable.rs", "merge_snapshot_oracle"),
     (

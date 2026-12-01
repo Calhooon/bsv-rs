@@ -1,17 +1,20 @@
 # #601: an interpreter that reads a script in place (the design)
 
-Written from `origin/beta` (#1129 landed), on top of pull request #1151 (open,
-editing the same files). No line of `src/` lands
-with this document. It is the design followed step by step behind a flag, the
-agreement of a spike that ran the design's core against the current path, and the bar
-the build must clear before the flag is turned on, on measured numbers. The build
-rebases on the landed shapes and re-reads row 23 as #1151 lands.
+Written from `origin/beta` (#1129 landed) when pull request #1151 was open and
+editing the same files; #1151 (the script-to-chunks materialisation charged to
+the memory budget) and #1080's corpus re-pin have since landed, and this document
+is re-read against `beta`'s tip `49e2e4d1`, row by row, below. Step 1 (the walker
+and its equivalence property) is built; the step-1 row of the build plan is marked
+so. It is the design followed step by step behind a flag, the agreement of a spike
+that ran the design's core against the current path, and the bar the build must
+clear before the flag is turned on, on measured numbers. The build rebased on the
+landed shapes and re-read row 23 against #1151 as landed.
 
 ## The goal, in one paragraph
 
 A `Script` is parsed into one `ScriptChunk` for each instruction before `Spend`
 runs it, and the verify path holds a per-instruction chunk list rather than walking
-the bytes in place (`src/script/spend/mod.rs:434-435` at the base). The node builds
+the bytes in place (`materialise_chunks`, built at `src/script/spend/mod.rs:443`). The node builds
 no such list: its interpreter walks the script's bytes with a cursor, one `GetOp`
 per instruction (bitcoin-sv v1.2.3 `6504a3aff`, `src/script/script.h:140-198`
 `GetOp`/`GetOp2`, `src/script/interpreter.cpp:405-450` `EvalScript`'s `pc`,
@@ -73,12 +76,19 @@ the "flag silently off" risk.
 
 ## 1. The table of uses
 
-Every place that reads `chunks` or a `ScriptChunk` at the base: on the verify path
+Every place that reads `chunks` or a `ScriptChunk`: on the verify path
 (rows 1 to 29 and 33) and beside it (rows 30 to 32, which stay on the chunk path),
-with the file and line of each as `beta` has them (`src/script/` is the same at the
-base and at `beta`'s tip, `7bcd30c1`; a bare `:n` is a line of
-the file named before it in its row, of `src/script/spend/mod.rs` where the row
-names none). For each: what it needs, whether a cursor over the bytes gives it at the same or lower cost,
+with the file and line of each as `beta` has them at its tip `49e2e4d1`. Since the
+doc's earlier tip `7bcd30c1`, #1151 has landed, which moved `src/script/script.rs`
+and `src/script/spend/mod.rs`, added `src/script/chunk_budget.rs` (the chunk walk
+now lives there, `Script::parse_chunks` delegating to it) and `materialise_chunks`
+in `src/script/spend/limits.rs`; the cites below are re-read against `49e2e4d1` row
+by row. #843d1 has landed since too: `Script`'s caches are `OnceLock`s in
+`src/script/script_cache.rs` and `Script::chunks` lends a slice, which moved
+`src/script/script.rs` again. The `spend/` opcode-group files and `src/transaction/spending.rs` are
+unchanged from the earlier tip. A bare `:n` is a line of the file named before it
+in its row, of `src/script/spend/mod.rs` where the row names none. For each: what
+it needs, whether a cursor over the bytes gives it at the same or lower cost,
 and what must stay identical. "Identical" always includes the verdict, the error
 class and its words, `program_counter` (an instruction index, reported by
 `ScriptEvaluationError::program_counter` and inside messages as `pc=`), the work
@@ -86,18 +96,18 @@ spent, and the moment of any decline.
 
 | # | Site | Needs | Cursor gives it | Must stay identical |
 |---|---|---|---|---|
-| 1 | `Spend::from_parts` builds both chunk lists (`mod.rs:434-435`: `Script::chunks`, `script.rs:498-501`, clones the parsed list; on #1151, not on `beta`, `materialise_chunks`, `limits.rs`) and both truncated indexes (`mod.rs:436-437`: `Script::truncated_push`, `script.rs:122-124`, walks a copy of the bytes) | nothing per step; a per-instruction chunk list, built before the walk | the scripts' bytes, moved out of a never-parsed `Script` (no copy) | construction never fails where it does not today; #1151's decline (row 23) |
-| 2 | `step` switches from the unlocking to the locking script at `program_counter >= unlocking_chunks.len()` (`:550`) | the end of the script | byte position `>= len` | the switch at the same instruction: the walk ends exactly when the chunk list does (a cut push is clamped to the end, the folded `OP_RETURN` takes the rest) |
-| 3 | `validate`'s loop break at the locking script's end (`:484`) | the end | byte position | as row 2 |
-| 4 | the instruction fetch `chunks[program_counter]` (`:578-583`) | opcode, the push's bytes | `next_op`: opcode, a data range, the next position; one pass over each byte | the same opcode and data for every instruction (the equivalence property of build step 1) |
+| 1 | `Spend::from_parts` calls `materialise_chunks` (`spend/limits.rs:198`) at `mod.rs:443`, which builds both chunk lists (`Script::chunks_within`, `script.rs:144-180`, the bounded sibling of `Script::chunks`, `script.rs:356-358`) and records both truncated indexes (`Script::truncated_push`, `script.rs:104-106`, at `limits.rs:235-236`) | nothing per step; a per-instruction chunk list, built before the walk | the scripts' bytes, moved out of a never-parsed `Script` (no copy) | construction never fails where it does not today; #1151's decline (row 23) |
+| 2 | `step` switches from the unlocking to the locking script at `program_counter >= unlocking_chunks.len()` (`:563-564`) | the end of the script | byte position `>= len` | the switch at the same instruction: the walk ends exactly when the chunk list does (a cut push is clamped to the end, the folded `OP_RETURN` takes the rest) |
+| 3 | `validate`'s loop break at the locking script's end (`:494-495`) | the end | byte position | as row 2 |
+| 4 | the instruction fetch `chunks[program_counter]` (`:592-597`) | opcode, the push's bytes | `next_op`: opcode, a data range, the next position; one pass over each byte | the same opcode and data for every instruction (the equivalence property of build step 1) |
 | 5 | `program_counter` in every error (`stack.rs:14-27`) and message | the instruction index | an instruction counter kept beside the byte position | the same number at every error |
-| 6 | the truncated push (`:588-597`; the index from `Script::truncated_push`, `script.rs:122-124`, over `truncated_push_index`, `script.rs:687-741`) | which instruction is cut short | a bit on the instruction the walk yields, by the same arithmetic (`push_bounds`) | refused when reached, executed or not, same words, same `pc` |
-| 7 | the top-level `OP_RETURN` fold (`Script::parse_chunks`, `script.rs:132-222`: a lexical IF depth with no floor, `OP_RETURN` at depth 0 takes the rest as data; #634) | the lexical depth, the rest's range | the walker carries the lexical depth; the folded instruction's data is the rest's range | the instruction count, the data length every check below sees |
-| 8 | the push size check `data.len() > MAX_SCRIPT_ELEMENT_SIZE` before execution, executed or not, the folded `OP_RETURN`'s rest included (`:600-608`) | the data length | the range's length | the same refusal at the same `pc` |
-| 9 | the minimal-push rule `is_chunk_minimal_push` (`push.rs:28-60`, called at `mod.rs:625`) | opcode and data | the same rule over `(op, Option<&[u8]>)` | `OP_0` carries no data (true), every other case byte for byte |
-| 10 | an executed push copies `chunk.data` to the stack (`:631`) | the data | a slice of the held bytes | one element allocation, charged as today |
-| 11 | `execute_opcode` takes the chunk (`mod.rs:649-653`) for its push arms (`:662`, `op_push_data(chunk)`, `push.rs:79-87`) | the data | the slice | as row 10 |
-| 12 | `OP_IF`/`OP_NOTIF`/`OP_ELSE`/`OP_ENDIF` nesting, skipped branches (`flow.rs:72-98`, `:140-165`, `if_stack`, `else_stack`; the executing test at `mod.rs:611`, the dispatch of a skipped conditional at `:633-636`) | the runtime conditional state | unchanged; skipped instructions are still fetched one by one | each skipped instruction still charged one unit of work |
+| 6 | the truncated push (`:599-611`; the index from `Script::truncated_push`, `script.rs:104-106`, over `truncated_push_index`, `script.rs:593-651`) | which instruction is cut short | a bit on the instruction the walk yields, by the same arithmetic (`push_bounds`) | refused when reached, executed or not, same words, same `pc` |
+| 7 | the top-level `OP_RETURN` fold (`Script::parse_chunks`, `script.rs:108-129`, delegates to `chunk_budget::parse_chunks_within`, `chunk_budget.rs:87-219`: a lexical IF depth with no floor, `OP_RETURN` at depth 0 takes the rest as data; the fold at `chunk_budget.rs:104-118`; #634) | the lexical depth, the rest's range | the walker carries the lexical depth; the folded instruction's data is the rest's range | the instruction count, the data length every check below sees |
+| 8 | the push size check `data.len() > MAX_SCRIPT_ELEMENT_SIZE` before execution, executed or not, the folded `OP_RETURN`'s rest included (`:615-621`) | the data length | the range's length | the same refusal at the same `pc` |
+| 9 | the minimal-push rule `is_chunk_minimal_push` (`push.rs:28-60`, called at `mod.rs:639`) | opcode and data | the same rule over `(op, Option<&[u8]>)` | `OP_0` carries no data (true), every other case byte for byte |
+| 10 | an executed push copies `chunk.data` to the stack (`:645-646`) | the data | a slice of the held bytes | one element allocation, charged as today |
+| 11 | `execute_opcode` takes the chunk (`mod.rs:663`) for its push arms (`:649`, `op_push_data(chunk)`, `push.rs:79-87`) | the data | the slice | as row 10 |
+| 12 | `OP_IF`/`OP_NOTIF`/`OP_ELSE`/`OP_ENDIF` nesting, skipped branches (`flow.rs:72-98`, `:140-165`, `if_stack`, `else_stack`; the executing test at `mod.rs:625`, the dispatch of a skipped conditional at `:647`) | the runtime conditional state | unchanged; skipped instructions are still fetched one by one | each skipped instruction still charged one unit of work |
 | 13 | `OP_VERIF`/`OP_VERNOTIF`: counted by the lexical depth, a runtime push only with the Chronicle opcodes (`flow.rs:106-138`) | both | the walker counts them as `parse_chunks` does | the fold's position (row 7) |
 | 14 | an executed `OP_RETURN` at the top level sets `program_counter` to the chunk count (`flow.rs:179-199`) | the number of instructions after it | the position set to the end; the counter advanced by a count walk of the rest (`count_from`, no allocation, at most once per script) | the `pc` of every later error (the clean-stack and truthy refusals) |
 | 15 | an `OP_RETURN` inside a conditional (`returning = true`, `flow.rs:195-197`, the walk continues) | nothing new | unchanged | the parse of every later instruction |
@@ -105,20 +115,20 @@ spent, and the moment of any decline.
 | 17 | `script_code` (`script_code.rs:34-59`): the offset is `compute_serialized_length(chunks[..start])` over the held chunks (`:43-44`), the bytes `to_binary()` (`:45`, `:51`); the locking script appended inside the unlocking script under `CHRONICLE` and in the default mode; `FindAndDelete` of each non-FORKID signature's push (#654) | a byte offset, the bytes | the recorded byte offset; the held bytes | the same bytes signed for every signature check (the stepwise differential compares these bytes over valid signatures, section 4 item 2) |
 | 18 | a FORKID signature's push stays in the scriptCode (`script_code.rs:53-57`, 0.3.27) | nothing new | unchanged | unchanged |
 | 19 | the scriptCode becomes a `Script` (`Script::from_binary(&code)`, `script_code.rs:58`) and the sighash serializes it again (`crypto.rs:409`) | bytes | `script_code` may return the bytes; optional, build step 7 | the digest |
-| 20 | the push-only check (`validate`, `mod.rs:474`: `Script::is_push_only`, `script.rs:491-495`, parses the script's chunk cache; on #1151 the materialized chunks) | every opcode `<= OP_16` | `push_only`, a walk over the bytes, no allocation; covered by the equivalence property (section 4 item 1) | the folded `OP_RETURN` (`0x6a`) not push-only, as today |
-| 21 | the work budget, one unit per instruction reached (`charge_work(1)`, `:577`) | the instruction sequence | the same sequence | the same charges and the same declining instruction |
+| 20 | the push-only check (`validate`, `mod.rs:485`, over the materialised chunks `chunk.op <= OP_16`, the same answer as `Script::is_push_only`, `script.rs:348-350`) | every opcode `<= OP_16` | `push_only`, a walk over the bytes, no allocation; covered by the equivalence property (section 4 item 1) | the folded `OP_RETURN` (`0x6a`) not push-only, as today |
+| 21 | the work budget, one unit per instruction reached (`charge_work(1)`, `:591`) | the instruction sequence | the same sequence | the same charges and the same declining instruction |
 | 22 | the stack budgets, the node's count, the allocator declines (`limits.rs`, `stack.rs`, `arithmetic_room.rs`) | nothing from the chunks | untouched | untouched |
-| 23 | #1151's chunk-header charge (pull request #1151, open: no line of `beta` yet): `memory_limit: Some(n)` charges both scripts' chunk headers against a shared budget, declined at construction, reported by `validate` and `step` (`resource_declined_error`) | the instruction count of each script | an incremental count walk (no allocation) that charges the unlocking script then the locking script and stops at the crossing instruction, so `attempted` and `limit` equal `chunks_within`'s crossing-point values | identical behind the flag; open question 1 for after it is turned on |
+| 23 | #1151's chunk-header charge (landed on `beta`): `memory_limit: Some(n)` charges both scripts' chunk headers against a shared budget in `materialise_chunks` (`spend/limits.rs:198`), declined at construction (the `resource_declined` field, `mod.rs:311`) and reported by `validate` (`mod.rs:472-473`) and `step` (`mod.rs:536-537`) through `resource_declined_error` | the instruction count of each script | an incremental count walk (no allocation) that charges the unlocking script then the locking script and stops at the crossing instruction, so `attempted` and `limit` equal `chunks_within`'s crossing-point values | identical behind the flag; open question 1 for after it is turned on |
 | 24 | the error snapshot (`stack.rs:14-27`: context, `pc`, both stacks, `if_stack`, the memory figures) | nothing from the chunks | untouched | taken where it is taken today |
-| 25 | a step that errs leaves `program_counter` where it was (`:639` runs on success alone) | the position committed with the counter | the byte position and the lexical depth committed at the end of a successful step alone | a caller that steps again after an `Err` meets the same instruction, as today |
-| 26 | `reset` (`:443-457`) | nothing from the chunks | clears the position, the depth and the scriptCode offset | as today |
+| 25 | a step that errs leaves `program_counter` where it was (`:653`, the increment, runs on success alone) | the position committed with the counter | the byte position and the lexical depth committed at the end of a successful step alone | a caller that steps again after an `Err` meets the same instruction, as today |
+| 26 | `reset` (`:449-463`) | nothing from the chunks | clears the position, the depth and the scriptCode offset | as today |
 | 27 | the pay-to-script-hash step (`p2sh_redeem.rs`: `Redeem::of`, `:62-84`, walks the unlocking script's bytes; the step's `Spend` built from bytes, `:112-115`) | bytes | already bytes; the step's `Spend` takes the bytes path | unchanged (the stepwise differential runs through `judge_input`, so the step is exercised on the Bytes path, section 4 item 2) |
-| 28 | the pre-Genesis second judgment (`pre_genesis.rs`: the 10,000-byte script check on bytes, `:256`; its own `Spend` built from bytes, `:261-273`; `pre_genesis_before(opcode, data)` per instruction, `:88-118`, called at `mod.rs:599`; the count restarted at `pc == 0`, `pre_genesis.rs:96-98`) | opcode, data length | the same values from the walk | unchanged (the differential runs under a `ChainTip` below the genesis height, section 4 item 2) |
+| 28 | the pre-Genesis second judgment (`pre_genesis.rs`: the 10,000-byte script check on bytes, `:256`; its own `Spend` built from bytes, `:261-273`; `pre_genesis_before(opcode, data)` per instruction, `:88-118`, called at `mod.rs:613`; the count restarted at `pc == 0`, `pre_genesis.rs:96-98`) | opcode, data length | the same values from the walk | unchanged (the differential runs under a `ChainTip` below the genesis height, section 4 item 2) |
 | 29 | the streaming reader (`src/transaction/beef_stream/spends.rs:175` to `judge_input`, `src/transaction/spending.rs:677-712`, both scripts `from_binary` at `:689-690`), `Transaction::verify`, the one-input door | scripts from bytes | all through `judge_input`, so all on the bytes path | unchanged |
-| 30 | `Spend::new` (`mod.rs:311`) and `Spend::with_transaction` (`:347`) given a script built by hand (`from_chunks`, a writer door, or a script an accessor has parsed) | the chunks as held | **not given**: a held chunk list need not be its bytes' parse (#661) | stays on the chunk path, unchanged (reading such a script in place changes its verdict, section 3); the safety pin keeps it there (section 4 item 2, the differential door, and build step 3) |
+| 30 | `Spend::new` (`mod.rs:318`) and `Spend::with_transaction` (`:354`) given a script built by hand (`from_chunks`, a writer door, or a script an accessor has parsed) | the chunks as held | **not given**: a held chunk list need not be its bytes' parse (#661) | stays on the chunk path, unchanged (reading such a script in place changes its verdict, section 3); the safety pin keeps it there (section 4 item 2, the differential door, and build step 3) |
 | 31 | the templates and `PushDrop` on the read side (`decode`, `decode_before`, the four answer-token doors; the classifiers `is_p2pkh` and the rest through `template_push.rs`) | chunks; the classifiers already read bytes | not on the verify path | unchanged, #1151's ceiling kept |
 | 32 | `Script::chunks()`, `len()`, `to_asm()`, `is_push_only()` and every mutating door (`script.rs`) | chunks | not on the verify path | built on demand and cached, as today |
-| 33 | `step`'s end of the executing script: the chunk count read again (`:568-571`), `Ok(false)` once the counter reaches it (`:573-575`), ahead of the work charge | the end of the script | byte position `>= len`, as rows 2 and 3 | `Ok(false)` at the same call, no work charged for it; a caller that steps by hand reads this answer |
+| 33 | `step`'s end of the executing script: the chunk count read again (`:582-585`), `Ok(false)` once the counter reaches it (`:587-589`), ahead of the work charge | the end of the script | byte position `>= len`, as rows 2 and 3 | `Ok(false)` at the same call, no work charged for it; a caller that steps by hand reads this answer |
 
 Rows: 33 (30 on the verify path, three beside it).
 
@@ -183,8 +193,8 @@ either program for the differential (section 4); that force door is built under
 doors are (`tests/arch_test_doors_869.rs`), is no part of the API, and is named in
 that feature's line of the root `CLAUDE.md`.
 
-**Ordering.** `from_parts` today calls `.chunks()` at `mod.rs:434-435`, which flips
-`parsed = true`. On the `Bytes` path `into_source_bytes` must be attempted before
+**Ordering.** `from_parts` today calls `materialise_chunks` at `mod.rs:443`, which
+parses both scripts (filling each script's chunk cache, `script_cache.rs`). On the `Bytes` path `into_source_bytes` must be attempted before
 anything parses the script, or every verify script falls to the `Chunks` path and the
 flag is a silent no-op. The build step states the ordering, and the marker
 (section 4 items 2 and 6) proves the `Bytes` program ran.
@@ -215,7 +225,7 @@ as today), the conditional stacks (one byte per open conditional), and for the
 duration of one signature check its scriptCode (at most the two scripts' bytes, plus
 `FindAndDelete`'s output of the same bound). No figure grows with the number of
 instructions beyond the bytes they occupy. `Spend::new` (not the verify path) still
-copies the unlocking script once into its own input list (`mod.rs:315`), as today.
+copies the unlocking script once into its own input list (`mod.rs:322`), as today.
 Outside the `Spend`, as today, sit the transaction's bytes the scripts are read from
 and, for a coin of the pay-to-script-hash shape, the step's copies of both scripts
 (`p2sh_redeem.rs:71-74`).
@@ -349,9 +359,9 @@ seed corpus confirmed twice on a dedicated benchmark host past the 5 percent gat
 ## 5. Build plan (one step at a time, each green, the oracle untouched)
 
 Before any step: #1151 on `beta` (it rewrites `parse_chunks`, adds the chunk-header
-charge and edits `spend/mod.rs` and `limits.rs`); #1129 is there already (the base);
-#1080's re-pinned totals are on `beta` (item 4 above). The build rebases
-on the landed shapes and re-reads row 23 against #1151 as landed.
+charge and edits `spend/mod.rs` and `limits.rs`) is landed; #1129 is there already
+(the base); #1080's re-pinned totals are on `beta` (item 4 above). The build rebased
+on the landed shapes and re-read row 23 against #1151 as landed.
 
 Step 1 is split: the walker and its equivalence property land as their own
 purely-additive step; the rewrite of the live `parse_chunks`/`parse_chunks_within`/
@@ -362,10 +372,10 @@ property of step 1 is the standing anti-drift binding while the two walks coexis
 
 | Step | Files | The test RED before it | Size |
 |---|---|---|---|
-| 1. The walker (`cursor.rs`) and its equivalence property, purely additive; nothing live rebuilt on it | `src/script/cursor.rs` (new) | `src/script/cursor_tests.rs`: the equivalence property over `next_op`, `count_from`, `push_only` (compile-RED: the walker does not exist) | about 180 lines |
+| 1. BUILT. The walker (`cursor.rs`) and its equivalence property, purely additive; nothing live rebuilt on it; behind the `a8-read-in-place` feature (off by default, not in `full`). The cursor's own fuzz target came with this step: `fuzz_script_cursor`, the same property on any bytes through the door `script::cursor_walk_for_test` (built only with `internal-test-doors` beside the flag), its seeds by `fuzz/corpus-gen` and its row in the nightly's matrix | `src/script/cursor.rs` (new), `src/script/cursor_tests.rs` (new), `Cargo.toml`, `src/script/mod.rs`; `fuzz/fuzz_targets/fuzz_script_cursor.rs` (new), `fuzz/Cargo.toml`, `fuzz/corpus-gen`, the nightly's matrix | `src/script/cursor_tests.rs`: the equivalence property over `next_op`, `count_from`, `push_only` (compile-RED: the walker does not exist); each family RED on a fault planted in the reader; `tests/arch_fuzz_targets_dispatched.rs` and `tests/fuzz_corpus_regenerates_802.rs` RED until the matrix and the corpus name the target | about 180 lines, and about 100 for the target |
 | 2. `Script::into_source_bytes` (crate-private, the selector primitive) | `script.rs` | a unit test: a `from_binary` script gives its bytes with no new allocation (dhat), a parsed or hand-built one is handed back unchanged (compile-RED) | about 60 lines |
 | 3. The flag and the selector: a feature off by default and outside `full`; `Program` in `Spend`; the step loop, the push-only walk, the `OP_RETURN` count walk, the scriptCode offset, the error position and the incremental count-walk form of #1151's decline on the `Bytes` path; the `internal-test-doors` force door scoped to the test and fuzz feature; the Bytes-path marker | `Cargo.toml`, `spend/mod.rs`, `flow.rs`, `crypto.rs`, `script_code.rs`, `push.rs`, `limits.rs`, the two test helpers; `CLAUDE.md` (the Features block: the new flag's line; the force door in `internal-test-doors`' line), `README.md` (the features paragraph), `CHANGELOG.md` (the entry under `[Unreleased]`), `tests/CLAUDE.md` (a row for each new test file) | `tests/script_read_in_place_differential_601.rs` (compile-RED: the door does not exist), the selector-safety pin, and the dhat pins (RED on the `Chunks` path) | about 450 lines |
-| 4. The fuzz target and its corpus | `fuzz/fuzz_targets/fuzz_script_read_in_place.rs`, `fuzz/Cargo.toml`, `fuzz/corpus-gen`, the nightly's matrix | `tests/arch_fuzz_targets_dispatched.rs` and `tests/fuzz_corpus_regenerates_802.rs` RED until the matrix and the corpus name it | about 150 lines |
+| 4. The interpreter's fuzz target and its corpus (the cursor's came with step 1) | `fuzz/fuzz_targets/fuzz_script_read_in_place.rs`, `fuzz/Cargo.toml`, `fuzz/corpus-gen`, the nightly's matrix | `tests/arch_fuzz_targets_dispatched.rs` and `tests/fuzz_corpus_regenerates_802.rs` RED until the matrix and the corpus name it | about 150 lines |
 | 5. CI: the test suite and the wasm32 slice of rule 6 built with the flag; `features.yml` | `.github/workflows/ci.yml`, `features.yml` | the architecture tests over `ci.yml` that pin the job's steps | about 40 lines |
 | 6. The deferred unification: `parse_chunks`/`parse_chunks_within`/`truncated_push_index` rebuilt on the cursor (rule 11), guarded by step 1's equivalence property; flag-off behaviour byte-identical, bisectable | `script.rs`, `chunk_budget.rs` | a test that the live parse equals the cursor's output (the equivalence property already green) | about 120 lines |
 | 7. Optional: `script_code` returns bytes (rows 17 and 19), behind the same flag | `script_code.rs`, `crypto.rs` | the differential (green), a dhat pin on a script of many signature checks (RED before) | about 60 lines |

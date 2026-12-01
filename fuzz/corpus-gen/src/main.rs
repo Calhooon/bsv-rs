@@ -948,6 +948,25 @@ fn parser_corpora(base: &Path) {
     script.add("template-framed-p2pkh", &framed);
     script.report("fuzz_script_parser");
 
+    // The in-place cursor (#601): each shape its walk reads apart from a plain
+    // opcode run, a complete and a cut-short push of each form, the top-level
+    // OP_RETURN fold and the conditional depth around it.
+    let mut cursor = Corpus::new(base, "fuzz_script_cursor");
+    cursor.add("p2pkh-framed", &framed);
+    cursor.add("direct-push", &[0x51, 0x02, 0xaa, 0xbb, 0x60]);
+    cursor.add("direct-push-cut", &[0x51, 0x05, 0xaa]);
+    cursor.add("pushdata1-cut-length", &[0x4c]);
+    cursor.add("pushdata2-cut-data", &[0x4d, 0x05, 0x00, 0xcc]);
+    cursor.add(
+        "pushdata4-high-bytes",
+        &[0x4e, 0x01, 0x00, 0x00, 0x80, 0xdd],
+    );
+    cursor.add("return-fold", &[0x51, 0x6a, 0xde, 0xad]);
+    cursor.add("return-in-if", &[0x63, 0x6a, 0x68, 0x6a, 0x51]);
+    cursor.add("stray-endif-return", &[0x68, 0x6a, 0x51]);
+    cursor.add("codeseparator", &[0xab, 0x51, 0xab]);
+    cursor.report("fuzz_script_cursor");
+
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {
         let bytes = hex::decode(value["wire"].as_str().unwrap()).unwrap();
