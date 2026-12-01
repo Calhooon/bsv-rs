@@ -156,10 +156,10 @@ pub fn beef_copies_keep_the_law(beef: &Beef) {
             if let Some(tx) = entry.tx() {
                 law_reach(tx, at);
                 let id = entry.txid();
-                if let Some(signing) = beef.find_transaction_for_signing(id) {
+                if let Ok(Some(signing)) = beef.find_transaction_for_signing(id) {
                     assert_eq!(signing.txid(), id, "{at}: the id for signing (#869)");
                 }
-                if let Some(linked) = beef.find_atomic_transaction(id) {
+                if let Ok(Some(linked)) = beef.find_atomic_transaction(id) {
                     assert_eq!(linked.txid(), id, "{at}: the id linked (#869)");
                     law_reach(&linked, at);
                     // Merged back: every ancestor stored as a copy.
@@ -196,13 +196,17 @@ pub fn merged_hands_back_what_it_took(tx: &Transaction, at: &str) {
     beef.merge_transaction(tx.clone());
     let signing = beef
         .find_transaction_for_signing(tx.txid())
+        .expect("within the default link bounds")
         .expect("merged");
     assert_eq!(
         signing.id(),
         id,
         "{at}: find_transaction_for_signing's id (#869)"
     );
-    let linked = beef.find_atomic_transaction(tx.txid()).expect("merged");
+    let linked = beef
+        .find_atomic_transaction(tx.txid())
+        .expect("within the link bound")
+        .expect("merged");
     assert_eq!(linked.id(), id, "{at}: find_atomic_transaction's id (#869)");
     let mut stack = vec![(tx, &linked)];
     while let Some((g, l)) = stack.pop() {

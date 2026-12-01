@@ -74,6 +74,7 @@ fn the_subject_door_builds_none_of_the_linked_form_749() {
     let base1 = dhat::HeapStats::get().curr_bytes as u64;
     let linked = parsed
         .find_atomic_transaction(subject.parse().unwrap())
+        .expect("within the link bound")
         .expect("links");
     let linked_add = (dhat::HeapStats::get().max_bytes as u64).saturating_sub(base1);
     let linked_id = linked.id();

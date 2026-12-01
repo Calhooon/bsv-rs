@@ -217,6 +217,7 @@ fn a_beef_door_lending_a_transaction_keeps_its_law_869() {
     law(&held, "the edited entry's transaction");
     let mut signing = beef
         .find_transaction_for_signing(seen.parse().unwrap())
+        .unwrap()
         .unwrap();
     law(&signing, "find_transaction_for_signing's copy");
     signing.inputs_mut()[0]

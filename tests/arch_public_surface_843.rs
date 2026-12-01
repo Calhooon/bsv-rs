@@ -162,7 +162,7 @@ fn the_snapshot_is_the_sources_public_surface_843() {
     for item in [
         "pub fn from_binary(bin: &[u8]) -> Result<Self>",
         "pub fn merge_bump(&mut self, bump: MerklePath) -> usize",
-        "pub fn find_transaction_for_signing(&self, txid: Txid) -> Option<Transaction>",
+        "pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>",
     ] {
         assert!(
             lines(&snapshot).iter().any(|cells| cells[3] == item),

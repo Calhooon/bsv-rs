@@ -172,6 +172,7 @@ fn find_transaction_for_signing_links_each_source_wire_beef_023() {
     let beef = read("beef-023");
     let tx = beef
         .find_transaction_for_signing(text(&expected["txid"]).parse().unwrap())
+        .unwrap()
         .unwrap();
     assert_eq!(tx.id(), text(&expected["found"]));
     let sources: Vec<Option<String>> = tx
@@ -189,6 +190,7 @@ fn find_transaction_for_signing_links_each_source_wire_beef_023() {
     assert!(expected["absent"].as_bool().unwrap());
     assert!(beef
         .find_transaction_for_signing("00".repeat(32).parse().unwrap())
+        .unwrap()
         .is_none());
 }
 
@@ -202,6 +204,7 @@ fn find_atomic_transaction_links_the_proven_source_wire_beef_023() {
     let beef = read("beef-023");
     let tx = beef
         .find_atomic_transaction(text(&expected["txid"]).parse().unwrap())
+        .unwrap()
         .unwrap();
     let source = tx.inputs()[0].source_transaction.as_ref().unwrap();
     assert_eq!(source.id(), text(&expected["source"]));

@@ -381,6 +381,7 @@ fn path_case_walk(v: &Value, name: &str) -> (Vec<Value>, Value) {
         .unwrap();
     let atomic = read
         .find_atomic_transaction(subject.parse().unwrap())
+        .unwrap()
         .unwrap();
     (walk(&atomic), case["walk"].clone())
 }

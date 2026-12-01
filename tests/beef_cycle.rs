@@ -366,6 +366,7 @@ fn a_ring_closed_through_an_edit_renames_the_entry_and_is_a_chain() {
                 linked_depth(
                     &beef
                         .find_atomic_transaction(renamed.parse().unwrap())
+                        .unwrap()
                         .unwrap(),
                 )
             }

@@ -82,6 +82,7 @@ fn find_transaction_for_signing_answers_a_copy_and_leaves_the_entry_as_held_stat
 
     let copy = beef
         .find_transaction_for_signing(child.parse().unwrap())
+        .unwrap()
         .unwrap();
     assert_eq!(copy.id(), child);
     let source = copy.inputs()[0]
@@ -114,6 +115,7 @@ fn a_signed_copy_returns_through_edit_tx_stated_817() {
     let mut beef = Beef::from_hex(&text(&s, "before")).unwrap();
     let signed = sign(
         beef.find_transaction_for_signing(child.parse().unwrap())
+            .unwrap()
             .unwrap(),
     );
     assert_eq!(signed.to_hex(), text(&s, "signed_child"));
@@ -143,6 +145,7 @@ fn a_signed_copy_merged_is_held_beside_the_unsigned_entry_843() {
     assert_eq!(beef.txs().len(), 2, "the parent and the child");
     let signed = sign(
         beef.find_transaction_for_signing(child.parse().unwrap())
+            .unwrap()
             .unwrap(),
     );
     assert_eq!(signed.id(), signed_txid);

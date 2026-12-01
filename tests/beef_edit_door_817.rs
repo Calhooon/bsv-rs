@@ -228,12 +228,18 @@ fn every_door_after_an_edit_holds_one_entry_and_writes_it_once_817() {
         }),
         ("find_transaction_for_signing", |b, v| {
             assert_eq!(
-                b.find_transaction_for_signing(v.txid()).unwrap().id(),
+                b.find_transaction_for_signing(v.txid())
+                    .unwrap()
+                    .unwrap()
+                    .id(),
                 v.id()
             );
         }),
         ("find_atomic_transaction", |b, v| {
-            assert_eq!(b.find_atomic_transaction(v.txid()).unwrap().id(), v.id());
+            assert_eq!(
+                b.find_atomic_transaction(v.txid()).unwrap().unwrap().id(),
+                v.id()
+            );
         }),
         ("make_txid_only", |b, v| {
             assert!(b.make_txid_only(v.txid()).unwrap().is_txid_only());

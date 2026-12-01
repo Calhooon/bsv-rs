@@ -61,6 +61,7 @@ use crate::primitives::{SeededHashMap, SeededHashSet};
 use collect::AfterFrame;
 pub use link::{BeefLinkBudget, LinkedTransaction};
 pub use link_limits::BeefLinkLimits;
+use link_weight::{heap_limit_error, wire_limit_error};
 
 /// Result of sorting transactions in a BEEF; each list holds [`Txid`]s
 /// since #843b (their display text until then).
@@ -257,41 +258,61 @@ impl Beef {
     /// held transaction is therefore three calls: this door, `sign` on the
     /// copy, then `edit_tx`.
     ///
-    /// `None` when the BEEF holds no transaction under `txid`, or when linking
-    /// the copy's inputs would pass the default link bounds.
-    pub fn find_transaction_for_signing(&self, txid: Txid) -> Option<Transaction> {
-        let mut tx = self.find_txid(txid)?.tx()?.clone();
-        // Each input that names a held parent is handed a FULL clone of that
-        // parent; a parent of many outputs spent by many inputs is cloned once
-        // per input, the #749 shared-parent re-materialization reached through
-        // this door too — a caller signing against an untrusted BEEF (bsv-rs
-        // #749 fold-c). Meter the wire and heap each clone holds under the
-        // default link bounds and yield `None` on a trip, exactly as
-        // `find_atomic_transaction` yields `None` when linking would overrun its
-        // default bound — so the signing door holds its memory inside the same
-        // isolate. A caller linking a large ancestry it trusts uses
-        // `find_atomic_transaction_limited`/`with_budget` with
+    /// `Ok(None)` when this BEEF holds no parsed transaction for `txid` (absent, a txid-only entry,
+    /// or an entry held as raw bytes under a BUMP index that vouches for it
+    /// ([`BeefTx::proof_vouches`]), for which [`BeefTx::tx`] answers `None` until a door parses
+    /// it); `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when the parents'
+    /// clones would pass the [default](BeefLinkLimits::default) link bounds (bsv-rs #749): every
+    /// clone is charged, the one for the first input naming a parent included, so an input naming
+    /// one parent past 16 MiB of wire is refused here where
+    /// [`find_atomic_transaction`](Self::find_atomic_transaction), which charges only the repeats,
+    /// links it; `Ok(Some(_))` with the linked copy otherwise. A refusal by the bound is never read
+    /// as absence (#101).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit) when the wire or heap the
+    /// parents' clones hold would pass [`BeefLinkLimits::DEFAULT_MAX_LINK_BYTES`] or
+    /// [`BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES`]; the check runs before the clone that would
+    /// pass them. This door takes no limits; the error's words name the linking doors' builders,
+    /// which do not reach it. A caller that trusts its BEEF links under its own limits with
+    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited) (under
+    /// [`BeefLinkLimits::unbounded`], for instance), whose answer also carries the BEEF's merkle
+    /// paths.
+    pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>> {
+        let Some(mut tx) = self.find_txid(txid).and_then(BeefTx::tx).cloned() else {
+            return Ok(None);
+        };
+        // Each input that names a held parent is handed a FULL clone of that parent; a parent of
+        // many outputs spent by many inputs is cloned once per input, the #749 shared-parent
+        // re-materialization reached through this door too: a caller signing against an untrusted
+        // BEEF (bsv-rs #749). Meter the wire and heap each clone holds under the default link
+        // bounds and answer `Err(BeefResourceLimit)` on a trip, as `find_atomic_transaction`
+        // answers an overrun of its own meter, which charges the repeats alone (#101); so the
+        // signing door holds its memory inside the same isolate. A caller linking a large ancestry
+        // it trusts uses `find_atomic_transaction_limited`/`with_budget` with
         // `BeefLinkLimits::unbounded`, which this convenience does not take.
-        let mut wire_used: u64 = 0;
-        let mut heap_used: u64 = 0;
+        let (mut wire_used, mut heap_used) = (0u64, 0u64);
         for i in 0..tx.inputs().len() {
-            let input = &tx.inputs()[i];
-            if input.source_transaction.is_none() {
-                let held = outpoint_txid_name(input).and_then(|t| self.find_txid(t));
+            if tx.inputs()[i].source_transaction.is_none() {
+                let held = outpoint_txid_name(&tx.inputs()[i]).and_then(|t| self.find_txid(t));
                 if let Some(found) = held.and_then(BeefTx::tx) {
                     let (wire, heap) = link_weight::clone_weight(found);
                     wire_used = wire_used.saturating_add(wire);
                     heap_used = heap_used.saturating_add(heap);
-                    if wire_used > BeefLinkLimits::DEFAULT_MAX_LINK_BYTES
-                        || heap_used > BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES
-                    {
-                        return None;
+                    if wire_used > BeefLinkLimits::DEFAULT_MAX_LINK_BYTES {
+                        return Err(wire_limit_error(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES));
+                    }
+                    if heap_used > BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES {
+                        return Err(heap_limit_error(
+                            BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES,
+                        ));
                     }
                     tx.replace_source(i, Some(Box::new(found.clone())));
                 }
             }
         }
-        Some(tx)
+        Ok(Some(tx))
     }
 
     /// Merges a MerklePath into this BEEF.
@@ -2865,7 +2886,7 @@ mod iterative_equivalence_tests {
                 beef.sort_txs();
             }
             for txid in txids(&beef) {
-                let new = beef.find_atomic_transaction(txid.parse().unwrap());
+                let new = beef.find_atomic_transaction(txid.parse().unwrap()).unwrap();
                 let old = legacy_find_atomic_transaction(&beef, &txid);
                 assert_eq!(
                     new.as_ref().map(shape),
@@ -2886,7 +2907,7 @@ mod iterative_equivalence_tests {
             let n = rng.gen_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
-                let Some(mut tx) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
+                let Ok(Some(mut tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
                     continue;
                 };
                 if rng.gen_bool(0.3) {
@@ -2923,7 +2944,7 @@ mod iterative_equivalence_tests {
             let n = rng.gen_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
-                let Some(tx) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
+                let Ok(Some(tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
                     continue;
                 };
                 let copy = tx.clone();
