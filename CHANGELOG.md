@@ -162,6 +162,84 @@ BREAKING: `wallet::RevealCounterpartyKeyLinkageArgs` and `wallet::RevealSpecific
 
 `cargo check --no-default-features --features full` (and `--features full,wasm` on wasm32) failed with `error[E0432]: unresolved import crate::wallet::validation::trim_js` at `src/storage/storage_host.rs:8`, and so did `--features storage` alone: #1121 put the storage uploader's URL reader on the ECMAScript trim helper, which `wallet::validation` re-exported under `http` alone, while `storage` builds without it. Broken on `beta` since #1121 (`32944c29`, 2026-11-30) and in no release (`git tag --contains 32944c29` names no tag). The re-export's gate is now the union of its users' (`http` for the wallet substrates' origin reader and the lookup answer reader, `storage` for the uploader's URL reader), so no slice gains a dead item; no public item changes. Every combination `cargo hack check --each-feature` runs (26) passes, two failing before (`storage`, `full`). The lint job's Clippy step now builds the `full` slice beside the others, the one slice that holds `storage`, `registry`, `kvstore` and `identity` without `http`, so a pull request sees such a break; `features.yml` and `msrv.yml`, which saw it, run on a dispatch and before a tag alone. Pinned by `tests/arch_ci_clippy_full_slice_1121.rs` (RED on `5a595f37`, the loop without `full`). The stable line takes emergency fixes only, and carries no such import.
 
+### Performance: the proofs of one block fold into a bundle in one pass (#1165)
+
+`Transaction::to_beef`, `to_beef_v1` and `to_atomic_beef`, and the key-value
+store's token merge (the BEEFs of the tokens a global `set` or `remove`
+spends), fold the proofs of one block into one compound BUMP in a single pass
+over their leaves (`MerklePath::combine_many`: every leaf unioned by offset,
+the first node at an offset kept and a held hash another proof flags as a
+txid flagged, each level sorted and trimmed once), where folding one
+proof at a time into the growing compound re-walked its root and re-sorted and
+re-trimmed it at each; and they place each entry by one map of the merged
+BUMPs' level-0 hashes rather than scanning a BUMP per entry. `MerklePath::trim`
+and `combine_verified` read each level by an offset map rather than a scan, so
+`Beef::merge_bump`, which still folds one proof at a time, pays time linear in
+the compound per proof rather than its square. `Beef::merge_transaction` still
+merges each path through `merge_bump` as its walk reaches it (its walk takes
+each path's index as it merges), so a sweep merged through it folds one proof
+at a time; `to_beef` is the batch door.
+
+The bytes written and the refusals do not change. Before either door folds a
+block's proofs in one pass it asks whether the one pass writes the per-proof
+fold's bytes (`one_pass_is_exact`): every proof whole, flagging a txid and
+keeping its root through its own trim, the proofs of a block agreeing at every
+node they share, each level-0 hash in the proofs of one block at one offset,
+and, for the token merge, every entry's txid that a proof holds at level 0
+flagged by some proof of its block. Where that does not hold (one transaction's
+txid in the proofs of two blocks, an unproven entry held only as a plain leaf,
+a proof whose own trim drops a plain pair under a node it does not carry, two
+proofs of a block disagreeing at a node, proofs that flag no txid, a target
+that already holds something) the door folds one proof at a time as before.
+The conditions are sufficient, not necessary: every honest bundle (each txid
+in one block, a block's proofs agreeing, each proof minimal) meets them. The
+test is itself one pass: the trim check is one trim and one shared walk of what
+it keeps, linear in a proof's leaves however many it flags.
+`merge_beefs` judges each source in order and, at the
+first it refuses, returns that refusal with the sources before it merged, as the
+loop of `merge_beef` does; the token merge reads its BEEFs in order and returns
+the earliest read error. Held by `src/transaction/beef/proof_fold_tests.rs`,
+`src/transaction/beef/proof_fold_trim_tests.rs` and
+`src/transaction/merkle_path_batch_tests.rs`: differentials over generated
+bundles that reach each of those cases and their neighbours (`merge_beefs`
+against the loop of `merge_beef`, its answer, the bytes after it, its entries
+with their BUMP indices and its BUMPs, into an empty target and into one that
+holds a BEEF; `to_beef` and `to_atomic_beef` against the recursive walk), on
+every BEEF of `tests/support/beef_seeds_817.rs` (the recorded vectors' BEEFs)
+that `Beef::from_binary` reads (`merge_beefs` of each alone and beside the
+next, and `to_beef` of up to three transactions each links), by directed cells
+(a path whose own trim loses its root among them, through both doors and in
+every order of its parents, and a path that is not whole whose own trim is,
+which the whole-path condition alone keeps from the one pass; the generated bundles reach that class too, a
+proof whole and not minimal, the trim check's own refusals counted), by a
+count of the pairs the test hashes for a compound proof whose every leaf is
+flagged (4 times the leaves, at most 5 times the pairs; no clock), by
+`combine_many` against a fold of `combine` on built block trees, by
+`fuzz_beef_parser` (`merge_beefs` against the loop on every input), and by
+timing pins of `to_beef`, the token merge, `trim` and `combine_verified` at two
+sizes. No public signature changes: `combine_many`, `merge_beefs` and the entry
+helpers are crate-internal, and `Beef::merge_beefs_for_fuzz` is a hidden door
+of the `internal-test-doors` feature, no part of the API. The fold reads the
+typed leaf (`MerkleNode`): a held hash another proof flags as a txid is
+flagged and a held duplicate stays one, as `combine_verified` keeps it. The
+stable line takes emergency fixes only, so this is on `beta` alone.
+
+### Notes: cross-SDK parity (#1165)
+
+Both references fold one proof into the growing compound at a time.
+`ts-stack@57c5f130` `MerklePath.ts:531-572`'s `combine` (called by
+`Beef.ts:791-810`'s `#findOrInsertBump`) finds each leaf by a scan, re-trims
+the whole compound (`trim`, `:579-629`) and re-walks its root at each proof;
+`go-sdk@2a6559f4` `transaction/merklepath.go:468-502`'s `combineVerified`
+(called by `beef.go:807-849`'s `MergeBump`, the compound's root cached,
+`:53-63`) rebuilds an offset map of the whole compound at each proof, keeps the
+later leaf at a shared offset, drops a node above level 0 whose two children it
+holds, and re-sorts every level. This crate folds the proofs of one block in
+one pass where that writes the bytes of its own per-proof fold, and one proof
+at a time elsewhere; the bytes on the wire are those it wrote before.
+
+Migration: none.
+
 ### Changed (breaking): the TOTP doors range-check their options and return a `Result` (#1168)
 
 BREAKING: `Totp::generate` returns `Result<String>` and `Totp::validate` returns `Result<bool>`; each answers `Err(Error::TotpError(..))` for a digit count outside 1 to 10, a period outside 1 to 86400 seconds or (for `validate`) a skew window outside 0 to 100.

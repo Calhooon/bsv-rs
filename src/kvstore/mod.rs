@@ -110,6 +110,8 @@ mod options;
 #[cfg(test)]
 mod tag_rule_1076_tests;
 mod token_derivation;
+#[cfg(test)]
+mod token_merge_1165_tests;
 mod token_spends;
 mod token_validation;
 pub mod types;

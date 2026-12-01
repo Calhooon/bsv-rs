@@ -82,6 +82,13 @@ impl Beef {
     pub fn merge_beef(&mut self, other: &Beef) -> Result<()> {
         let order = other.written_order();
         other.snapshot_verdict(&order)?;
+        self.merge_judged(other, &order);
+        Ok(())
+    }
+
+    /// [`merge_beef`](Self::merge_beef) after its verdict: `other` judged
+    /// mergeable, its entries met in `order` (its `written_order`).
+    pub(super) fn merge_judged(&mut self, other: &Beef, order: &[usize]) {
         // The target is keyed by its rows in every state (#843b): the
         // whole-target scan for entries edited through `tx_mut`
         // (`Beef.ts:976`, #621's fourth fold) is gone with `tx_mut`.
@@ -95,10 +102,9 @@ impl Beef {
             self.merge_bump(bump);
         }
 
-        for i in order {
+        for &i in order {
             self.merge_beef_entry(&other.txs()[i]);
         }
-        Ok(())
     }
 
     /// Serializes this BEEF to binary, sorted first when it needs a sort, as

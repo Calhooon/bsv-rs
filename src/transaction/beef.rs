@@ -51,6 +51,8 @@ mod link_limits;
 mod link_weight;
 mod merge_entry;
 mod merge_graph;
+// The one-pass fold of a block's proofs and its exactness test (#1165).
+mod proof_fold;
 // The rows and the doors to them, held by the compiler (#843b).
 mod rows;
 mod signing;
@@ -978,6 +980,12 @@ mod index_817_tests;
 mod merge_entry_621_tests;
 #[cfg(test)]
 mod prepass_621_tests;
+#[cfg(test)]
+mod proof_fold_tests;
+#[cfg(test)]
+mod proof_fold_trim_tests;
+#[cfg(test)]
+pub(crate) mod proof_merge_tests;
 #[cfg(test)]
 mod reference_603_tests;
 
@@ -2658,7 +2666,11 @@ mod iterative_equivalence_tests {
     /// collected order like the iterative one does — its atomic leg through
     /// the transaction door's form (`to_binary_atomic_subject_last`), the
     /// closure sorted and its subject moved last.
-    fn legacy_to_beef(tx: &Transaction, allow_partial: bool, atomic: bool) -> Result<Vec<u8>> {
+    pub(super) fn legacy_to_beef(
+        tx: &Transaction,
+        allow_partial: bool,
+        atomic: bool,
+    ) -> Result<Vec<u8>> {
         let mut beef = Beef::with_version(BEEF_V2);
         let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
@@ -2683,7 +2695,7 @@ mod iterative_equivalence_tests {
         if atomic {
             beef.to_binary_atomic_subject_last(tx.txid())
         } else {
-            Ok(beef.to_binary().expect("the BEEF is writable"))
+            beef.to_binary()
         }
     }
 

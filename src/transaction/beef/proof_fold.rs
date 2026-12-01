@@ -1,0 +1,347 @@
+//! The one-pass fold of a block's proofs (#1165): [`Beef::merge_beefs`], the
+//! batch form of a loop of [`Beef::merge_beef`], and the test both it and
+//! `Transaction::to_beef` ask before they fold a block's proofs in one pass
+//! ([`one_pass_is_exact`]). Where the test does not hold, each door folds the
+//! proofs one at a time, as it did before, so its bytes and its refusals are
+//! those of the per-proof fold on every input.
+
+use super::merge_entry::filed_txid;
+use super::Beef;
+use crate::primitives::{SeededHashMap, SeededHashSet};
+use crate::transaction::merkle_path::{MerkleHash, MerklePath};
+use crate::transaction::{Transaction, Txid};
+use crate::Result;
+
+impl Beef {
+    /// Merges many BEEFs into this one, the batch form of a loop of
+    /// [`merge_beef`](Self::merge_beef) over `sources` in order: the same
+    /// bytes, the same refusal and the same state after it, on every input.
+    ///
+    /// Each source is judged in order by `merge_beef`'s verdict; at the first
+    /// refusal the sources before it are merged and the refusal returned, as
+    /// the loop leaves them. When this BEEF is empty and
+    /// [`one_pass_is_exact`] holds for the sources' proofs, the proofs of each
+    /// block across every source are folded into one compound BUMP once
+    /// ([`MerklePath::combine_many`]) and each entry is placed with its BUMP
+    /// index resolved from one map built over the merged BUMPs, linear in the
+    /// leaves and entries, where the loop re-combines each proof into the
+    /// growing compound (re-trimming it per proof) and scans a BUMP's level 0
+    /// per entry. Otherwise (a proof that is not whole, flags no txid or loses
+    /// its root to its own trim, a txid at level 0 of two blocks' proofs, an
+    /// entry's txid that no proof of its block flags, two proofs disagreeing
+    /// at a node, a target that holds anything) the sources are merged by the
+    /// loop itself, so the result is the loop's by construction there. An
+    /// entry no merged BUMP holds still runs `try_to_validate_bump_index`'s
+    /// scan, so many unproven entries against one large compound cost their
+    /// product, and a bundle the test refuses (which the bytes of a source can
+    /// choose) costs the per-proof fold, quadratic in a block's proof count.
+    ///
+    /// # Errors
+    ///
+    /// What [`merge_beef`](Self::merge_beef) refuses, for the first source it
+    /// refuses, the sources before it merged.
+    // The key-value store's token merge is its only caller; off without it.
+    #[cfg_attr(not(feature = "kvstore"), allow(dead_code))]
+    pub(crate) fn merge_beefs(&mut self, sources: &[Beef]) -> Result<()> {
+        let mut orders: Vec<Vec<usize>> = Vec::with_capacity(sources.len());
+        for (r, src) in sources.iter().enumerate() {
+            let order = src.written_order();
+            if let Err(refusal) = src.snapshot_verdict(&order) {
+                self.merge_judged_sources(&sources[..r], &orders);
+                return Err(refusal);
+            }
+            orders.push(order);
+        }
+        self.merge_judged_sources(sources, &orders);
+        Ok(())
+    }
+
+    /// [`merge_beefs`](Self::merge_beefs) for this repository's fuzz crate:
+    /// `sources` merged into a new BEEF, that BEEF and the answer.
+    /// `fuzz_beef_parser` holds it to a loop of `merge_beef`. It lends no
+    /// BEEF of a caller's mutably, so it is no `&mut` door of `Beef`
+    /// (`tests/beef_rows_843b.rs` lists those). NO PART OF THE API: the
+    /// `internal-test-doors` feature alone builds it.
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    #[doc(hidden)]
+    pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>) {
+        let mut merged = Beef::new();
+        let answer = merged.merge_beefs(sources);
+        (merged, answer)
+    }
+
+    /// Sources each judged mergeable (their `written_order`s in `orders`),
+    /// merged in one pass where that is exact, else one at a time.
+    fn merge_judged_sources(&mut self, sources: &[Beef], orders: &[Vec<usize>]) {
+        let empty = self.bumps().is_empty() && self.txs().is_empty();
+        if sources.is_empty() || !empty {
+            for (src, order) in sources.iter().zip(orders) {
+                self.merge_judged(src, order);
+            }
+            return;
+        }
+        let groups = block_groups(sources);
+        let entry_txids: SeededHashSet<MerkleHash> = sources
+            .iter()
+            .flat_map(|src| src.txs().iter())
+            .filter_map(|tx| {
+                if tx.is_txid_only() {
+                    return Some(MerkleHash::of_txid(tx.txid()));
+                }
+                tx.written_tx_bytes()
+                    .map(|raw| MerkleHash::of_txid(filed_txid(tx, &raw)))
+            })
+            .collect();
+        if !one_pass_is_exact(&groups, &entry_txids) {
+            for (src, order) in sources.iter().zip(orders) {
+                self.merge_judged(src, order);
+            }
+            return;
+        }
+        self.mark_mutated();
+        for group in &groups {
+            self.merge_bump(MerklePath::combine_many(group));
+        }
+        let bump_of = self.resolved_bump_leaves();
+        for (src, order) in sources.iter().zip(orders) {
+            for &i in order {
+                self.merge_beef_entry_indexed(&src.txs()[i], &bump_of);
+            }
+        }
+    }
+
+    /// `Transaction::to_beef`'s merge of the ancestry it collected: `proofs`
+    /// (each path with the txid it proves, in the walk's order) as BUMPs, then
+    /// `ancestors` in dependency order, each entry alone (#764's fold) with the
+    /// index of the last BUMP holding its txid and that leaf flagged, as
+    /// `try_to_validate_bump_index` gives them. Where [`one_pass_is_exact`]
+    /// holds for the proofs grouped by block height and the root each computes
+    /// for its own txid, each group is folded in one pass and the entries are
+    /// placed by one map, linear; otherwise the proofs are folded one at a
+    /// time as before #1165 ([`fold_one_at_a_time`]) and each entry's BUMP is
+    /// found by the scan, so the bytes are the per-proof fold's on every input.
+    pub(in crate::transaction) fn merge_ancestry(
+        &mut self,
+        proofs: &[(Txid, MerklePath)],
+        ancestors: Vec<Transaction>,
+    ) {
+        if let Some(groups) = groups_by_proven_root(proofs) {
+            if one_pass_is_exact(&groups, &SeededHashSet::default()) {
+                for group in &groups {
+                    self.merge_bump(MerklePath::combine_many(group));
+                }
+                let bump_of = self.resolved_bump_leaves();
+                for ancestor in ancestors {
+                    let id = ancestor.txid();
+                    let placed = bump_of.get(&id).copied();
+                    self.push_transaction(id, ancestor, placed.map(|(i, _)| i));
+                    if let Some(leaf) = placed {
+                        self.flag_resolved_leaf(leaf);
+                    }
+                }
+                return;
+            }
+        }
+        for bump in fold_one_at_a_time(proofs) {
+            self.merge_bump(bump);
+        }
+        for ancestor in ancestors {
+            self.push_transaction(ancestor.txid(), ancestor, None);
+        }
+    }
+
+    /// The loop [`merge_beefs`](Self::merge_beefs) answers as, kept as the
+    /// oracle of its differentials.
+    #[cfg(test)]
+    pub(crate) fn merge_beefs_by_loop(&mut self, sources: &[Beef]) -> Result<()> {
+        sources.iter().try_for_each(|src| self.merge_beef(src))
+    }
+}
+
+/// Every source's BUMPs, each level sorted by offset as `merge_beef` sorts it,
+/// grouped by block height and computed root in the order first met, the
+/// groups `merge_bump` would combine; a BUMP whose root does not compute is a
+/// group of its own, as `merge_bump` appends it.
+pub(super) fn block_groups(sources: &[Beef]) -> Vec<Vec<MerklePath>> {
+    let mut groups: Vec<Vec<MerklePath>> = Vec::new();
+    let mut by_root: SeededHashMap<(u32, MerkleHash), usize> = SeededHashMap::default();
+    for bump in sources.iter().flat_map(|src| src.bumps().iter()) {
+        let mut bump = bump.clone();
+        for level in &mut bump.path {
+            level.sort_by_key(|leaf| leaf.offset);
+        }
+        match bump.compute_root(None) {
+            Ok(root) => {
+                let at = *by_root
+                    .entry((bump.block_height, root))
+                    .or_insert(groups.len());
+                if at == groups.len() {
+                    groups.push(Vec::new());
+                }
+                groups[at].push(bump);
+            }
+            Err(_) => groups.push(vec![bump]),
+        }
+    }
+    groups
+}
+
+/// The proofs grouped by block height and the root each computes for the
+/// txid it proves, in the order first met; `None` where a root does not
+/// compute (the per-proof fold then decides how such a path is kept).
+pub(super) fn groups_by_proven_root(proofs: &[(Txid, MerklePath)]) -> Option<Vec<Vec<MerklePath>>> {
+    let mut groups: Vec<Vec<MerklePath>> = Vec::new();
+    let mut by_root: SeededHashMap<(u32, MerkleHash), usize> = SeededHashMap::default();
+    for (txid, path) in proofs {
+        let root = path.compute_root(Some(*txid)).ok()?;
+        let at = *by_root
+            .entry((path.block_height, root))
+            .or_insert(groups.len());
+        if at == groups.len() {
+            groups.push(Vec::new());
+        }
+        groups[at].push(path.clone());
+    }
+    Some(groups)
+}
+
+/// The BUMPs `to_beef` built before #1165: each proof combined into the BUMP
+/// of its block height and proven root as it is met (`MerklePath::combine`,
+/// which re-walks both roots and trims), a proof that does not combine
+/// starting a BUMP of its own that later proofs of the key combine into, a
+/// root that does not compute keyed as none.
+fn fold_one_at_a_time(proofs: &[(Txid, MerklePath)]) -> Vec<MerklePath> {
+    let mut bumps: Vec<MerklePath> = Vec::new();
+    let mut at: SeededHashMap<(u32, Option<MerkleHash>), usize> = SeededHashMap::default();
+    for (txid, path) in proofs {
+        let key = (path.block_height, path.compute_root(Some(*txid)).ok());
+        let combined = at
+            .get(&key)
+            .is_some_and(|&i| bumps[i].combine(path).is_ok());
+        if !combined {
+            at.insert(key, bumps.len());
+            bumps.push(path.clone());
+        }
+    }
+    bumps
+}
+
+/// Whether folding each group of `groups` in one pass
+/// ([`MerklePath::combine_many`]) and placing every entry by one map gives the
+/// bytes the per-proof fold gives (each proof combined into the growing
+/// compound and trimmed, each entry placed and its leaf flagged as it comes).
+/// It holds when:
+///
+/// - every path is whole (`MerklePath::new_unchecked` accepts it: no repeated
+///   offset, every level-0 hash climbing to one root), flags a txid at level 0
+///   (a trim keeps that leaf), and the path trimmed alone is still whole, so
+///   it keeps its root for each txid it flags (a trim drops a plain level-0
+///   pair even where the node above it is not carried, so a whole path can
+///   lose its root to its own trim, and the per-proof fold then keeps the
+///   block's later proofs apart; the check is one trim and one shared walk,
+///   linear in the path's leaves); a whole path's root is its group's key in both
+///   groupings, so no per-proof `combine` refuses and no two groups'
+///   compounds are one block's;
+/// - the paths of a group agree at every node they share (its hash and its
+///   duplicate flag; the txid flag is OR-ed by both folds), so a node the
+///   per-proof fold drops and takes back from a later proof is the node the
+///   one pass keeps (defensive: the first leaf kept at a shared offset is the
+///   same in both folds, and no generated bundle parts without this check);
+/// - a level-0 hash sits at one offset of one group, so the last BUMP holding
+///   a txid is the only one, whenever the loop places it;
+/// - every level-0 hash that is an entry's txid (`entry_txids`) is flagged by
+///   some path of its group, so the leaf the per-proof fold flags when it
+///   places the entry is one the one pass holds flagged too, and no trim in
+///   between could drop it (an untrimmed BUMP holding an entry's txid as a
+///   plain pair parts without it; the transaction door passes no entry, its
+///   proofs each flagging the txid they prove).
+///
+/// Every honest bundle (each txid in one block, proofs of one block agreeing,
+/// each proof minimal) passes; a door falls back to the per-proof fold where
+/// it does not. The conditions are sufficient, not necessary.
+pub(in crate::transaction) fn one_pass_is_exact(
+    groups: &[Vec<MerklePath>],
+    entry_txids: &SeededHashSet<MerkleHash>,
+) -> bool {
+    exact(groups, entry_txids, true)
+}
+
+/// [`one_pass_is_exact`] with its trim check left out: true exactly where
+/// every other condition holds, so a test can count the bundles the trim
+/// check alone refuses.
+#[cfg(test)]
+pub(super) fn exact_but_for_the_trim_check(
+    groups: &[Vec<MerklePath>],
+    entry_txids: &SeededHashSet<MerkleHash>,
+) -> bool {
+    exact(groups, entry_txids, false)
+}
+
+/// [`one_pass_is_exact`]'s conditions, the trim check asked where
+/// `trim_check` (always, outside the tests).
+fn exact(
+    groups: &[Vec<MerklePath>],
+    entry_txids: &SeededHashSet<MerkleHash>,
+    trim_check: bool,
+) -> bool {
+    let mut placed: SeededHashMap<MerkleHash, (usize, u64)> = SeededHashMap::default();
+    let mut flagged: SeededHashSet<MerkleHash> = SeededHashSet::default();
+    for (g, group) in groups.iter().enumerate() {
+        let mut node: SeededHashMap<(usize, u64), Option<MerkleHash>> = SeededHashMap::default();
+        for path in group {
+            let whole = MerklePath::new_unchecked(path.block_height, path.path.clone());
+            // A path flagging no txid: once trimmed, its compound can hold no
+            // level-0 leaf, its root then computes from nothing and the
+            // per-proof fold keeps its group's next proof apart. Defensive
+            // beside the trim check below, which refuses such a path too: no
+            // generated bundle or directed cell parts without this clause.
+            let proves = path.level0().iter().any(|l| l.is_txid());
+            // The whole-path test keeps a path the reader would refuse (a
+            // plain level-0 leaf that climbs to another root) with the
+            // per-proof fold: its own trim can drop that leaf and pass the
+            // trim check below, while the per-proof fold reads its root from
+            // the leaf that stands ahead and keeps it apart.
+            if !proves || whole.is_err() {
+                return false;
+            }
+            // A trim drops a plain level-0 pair even where the node above it
+            // is not carried: a path that loses its root to its own trim is
+            // kept apart from its block's later proofs by the per-proof fold.
+            // One trim and one shared walk over what it keeps, linear in the
+            // path's leaves however many it flags: a trim only removes
+            // nodes, so every leaf it keeps climbing to one root is the
+            // path's root kept for each txid it flags.
+            if trim_check {
+                let mut trimmed = path.clone();
+                trimmed.trim();
+                if MerklePath::new_unchecked(trimmed.block_height, trimmed.path).is_err() {
+                    return false;
+                }
+            }
+            for (h, level) in path.path.iter().enumerate() {
+                for leaf in level {
+                    // A node's form is its hash, none for a duplicate; the
+                    // txid flag is OR-ed by both folds.
+                    let form = leaf.hash();
+                    if *node.entry((h, leaf.offset)).or_insert(form) != form {
+                        return false;
+                    }
+                    let Some(hash) = form.filter(|_| h == 0) else {
+                        continue;
+                    };
+                    if *placed.entry(hash).or_insert((g, leaf.offset)) != (g, leaf.offset) {
+                        return false;
+                    }
+                    if leaf.is_txid() {
+                        flagged.insert(hash);
+                    }
+                }
+            }
+        }
+    }
+    // A hash sits in one group alone, so the flags gathered over every group
+    // are its group's.
+    !placed
+        .keys()
+        .any(|hash| entry_txids.contains(hash) && !flagged.contains(hash))
+}

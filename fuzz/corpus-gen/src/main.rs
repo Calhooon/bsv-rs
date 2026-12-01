@@ -323,6 +323,37 @@ fn shared_text_edit_seed() -> Vec<u8> {
     data
 }
 
+/// A seed that reaches `fuzz_beef_parser`'s batch merge (#1165) where one pass
+/// would part from the loop of `merge_beef`: one transaction proven in two
+/// BUMPs of different heights (each the txid beside a sibling of its block),
+/// the entry naming the earlier. The target merges the BEEF beside itself and
+/// its hand states through `merge_beefs` and through the loop. Built by this
+/// crate's own writer.
+fn txid_in_two_blocks_seed() -> Vec<u8> {
+    let mut t = Transaction::new();
+    let mut input = TransactionInput::new("b1".repeat(32).parse().unwrap(), 0);
+    input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
+    t.inputs_mut().push(input);
+    t.outputs_mut().push(TransactionOutput::new(
+        1000,
+        LockingScript::from_binary(&[0x51]).unwrap(),
+    ));
+    let mut beef = Beef::new();
+    let mut first = None;
+    for (height, sibling) in [(700_000, "a1"), (700_001, "a2")] {
+        let path = vec![vec![
+            MerklePathLeaf::new_txid(0, t.txid()),
+            MerklePathLeaf::new(1, sibling.repeat(32).parse().unwrap()),
+        ]];
+        let at = beef.merge_bump(MerklePath::new(height, path).unwrap());
+        first.get_or_insert(at);
+    }
+    beef.merge_raw_tx(t.to_binary(), first).unwrap();
+    let data = beef.to_binary().unwrap();
+    assert_eq!(Beef::from_binary(&data).unwrap().bumps().len(), 2);
+    data
+}
+
 fn beef_corpora(base: &Path) {
     let mut beef = Corpus::new(base, "fuzz_beef_parser");
     let mut bump = Corpus::new(base, "fuzz_merkle_path");
@@ -349,6 +380,7 @@ fn beef_corpora(base: &Path) {
         beef.add(&format!("cross-sdk-{name}"), &from_hex(hex).unwrap());
     }
     beef.add("fold4-869-shared-text-edit", &shared_text_edit_seed());
+    beef.add("batch-1165-txid-in-two-blocks", &txid_in_two_blocks_seed());
     let atomic: Value =
         serde_json::from_str(&read("tests/transaction/vectors/atomic-beef.json")).unwrap();
     for v in atomic["vectors"].as_array().unwrap() {

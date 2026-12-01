@@ -135,6 +135,23 @@ fn the_pre_pass_is_the_round_trip(source: &Beef) {
     }
 }
 
+/// `Beef::merge_beefs` (the key-value store's token merge, reached through its
+/// door `merge_beefs_for_fuzz` under the `internal-test-doors` feature) answers
+/// as a loop of `merge_beef` over the same sources (#1165): the same refusal,
+/// and the same bytes after it, whether it folds a block's proofs in one pass
+/// or falls back to the loop.
+fn the_batch_merge_is_the_loop(sources: &[Beef]) {
+    let (mut batch, answer) = Beef::merge_beefs_for_fuzz(sources);
+    let mut fold = Beef::new();
+    let expected = sources.iter().try_for_each(|src| fold.merge_beef(src));
+    assert_eq!(answer, expected, "merge_beefs answers as the loop (#1165)");
+    assert_eq!(
+        batch.to_binary(),
+        fold.to_binary(),
+        "merge_beefs writes the loop's bytes (#1165)"
+    );
+}
+
 /// A copy of `beef` with its rows changed by hand, through the test door
 /// (`Beef::with_rows_for_test`, the `internal-test-doors` feature; #843b: a
 /// write of the public `txs` and `bumps` until then): a state no public
@@ -434,8 +451,10 @@ fuzz_target!(|data: &[u8]| {
         .merge_beef(&beef)
         .expect("a BEEF the parse returned merges (#817)");
     the_pre_pass_is_the_round_trip(&beef);
+    the_batch_merge_is_the_loop(&[beef.clone(), beef.clone()]);
     for state in hand_states(&beef, data) {
         the_pre_pass_is_the_round_trip(&state);
+        the_batch_merge_is_the_loop(&[beef.clone(), state.clone(), beef.clone()]);
     }
 
     // #843's law over every copy the BEEF stores, merged or not (#869's

@@ -14,7 +14,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `mod.rs` | Module root with re-exports and documentation | 123 |
+| `mod.rs` | Module root with re-exports and documentation | 130 |
 | `types.rs` | Core types (Config, Entry, Token, Query, KvProtocolFields, TTL encoding); `KVStoreConfig` `#[non_exhaustive]` since #843d8c (built by `new()`/`default()` and its six setters, as before) | 703 |
 | `options.rs` | `KVStoreGetOptions`, `KVStoreSetOptions`, `KVStoreRemoveOptions`, moved from `types.rs` by #843d8c for its line ceiling and re-exported there; each `#[non_exhaustive]`, built by `new()`/`default()` and the setters it had | 179 |
 | `local.rs` | LocalKVStore with single-attempt mutations; tests in local_tests.rs | 545 |
@@ -22,7 +22,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `bound.rs`, `bound/action.rs`, `bound/checks.rs` | Shared owned create/sign boundary: request and signer binding, result validation, carried options and abort (#341/#342) | 50 / 177 / 204 |
 | `global_actions.rs` | #343: exact authenticated namespace, merged token BEEF, reference writer; #340: one replacement script and fresh selection on each shared-rule retry; #816: the token locked through `PushDrop::lock_with_wallet`, the key asked and read before the signature (`GlobalKVStore.ts:298-304`) | 229 |
 | `local_actions.rs` | #343: replace/remove every listed token; #340: one attempt per removal batch; #478: reference descriptions and unique-token result; #479: refuse an empty page under a positive total; #483: cap at two rounds (at most three listings and two spends for any wallet), with the shrinking guard beneath (one current token per key plus one written during the first round); #479 and #483 both stated reference divergences | 199 |
-| `token_spends.rs` | #343: unique outpoint inputs and BEEF merge; source-specific wallet PushDrop signatures after binding | 141 |
+| `token_spends.rs` | #343: unique outpoint inputs and BEEF merge; source-specific wallet PushDrop signatures after binding; since #1165 the merge is `Beef::merge_beefs` over the sources read before the first that does not read, the answer of the loop of `merge_beef` it replaced | 173 |
 | `action_options.rs` | Private broadcast configuration, set by additive store builders; the reference's per-store createAction options (#342) | 20 |
 | `local_tests.rs` | Local store unit tests, separated from production code; writer-built wallet transactions | 730 |
 | `interpreter.rs` | PushDrop token interpreter, KVStoreFields; #344 separates the five/six-field forms, validates tags in reference order (no count cap since #1076), and authenticates the reference writer's JSON protocol/key-ID form; since #544 `interpret`/`interpret_script` read through `token_validation.rs` alone, the raw-protocol form no value there (`tests/kvstore_interpreter_envelope_544.rs`); `verify_signature` reads only the key-bound form through `token_derivation.rs`, the protocol field naming the protocol asked (GHSA-4mcm-g5xq-jv3r) | 800 |
@@ -32,6 +32,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `local_parser_words.rs` | Uses reference words only when the reference also refuses the input; accepted-reference keys keep native parser words (#489); the point and envelope words come from `script::templates::pushdrop_position` since #537, its point check `PublicKey::from_reference_der` (#498) | 58 |
 | `local_token.rs` | Signed local value envelopes, matching PushDrop.lock (#454); its `forSelf: false` request (#478); since #816 through `PushDrop::lock_with_wallet` (the same two requests, the key text judged before createSignature, as `PushDrop.ts:155-185` orders them; `tests/pushdrop_lock_key_order_816.rs`) | 29 |
 | `local_outpoint.rs` | Exactly one validated completed output with the requested amount and new script; reference refusal words; amount option is this crate's addition (#478) | 24 |
+| `token_merge_1165_tests.rs` | The token merge linear in the token count at 512 and 2,048 one-block tokens, the least of five timings (#1165; red on the loop of `merge_beef`) | 41 |
 | `tag_rule_1076_tests.rs` | The tag rule's refusal words past 32 tags: a repeat, an empty, a 257-byte (`é` written 128 times and one `a`) and a non-string tag after 33 good ones (#1076) | 36 |
 | `local_outpoint_tests.rs` | Recorded one-satoshi search: nonzero index, no match and two matches (#478) | 28 |
 | `local_list.rs` | Existing convenience listing, separated to keep functions below the size limit | 78 |

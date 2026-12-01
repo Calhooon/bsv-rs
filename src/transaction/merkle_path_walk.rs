@@ -188,6 +188,13 @@ impl<'a> RootWalker<'a> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The pairs [`hash_pair`] was asked on this thread: a count of work that
+    /// is no clock, read by the tests that hold a walk linear.
+    pub(super) static PAIRS_HASHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The parent of two nodes, `left` at the even offset: the double SHA-256 of
 /// their bytes in wire order, as the reference's `hashPair` hashes two
 /// 32-byte hashes (`ts-stack@edf6e03` `MerklePath.ts:30-32`). Until #843 the
@@ -195,6 +202,8 @@ impl<'a> RootWalker<'a> {
 /// one padded as the reference pads it (#817); a `MerkleHash` is 32 bytes, so
 /// neither state reaches the walk.
 pub(super) fn hash_pair(left: MerkleHash, right: MerkleHash) -> MerkleHash {
+    #[cfg(test)]
+    PAIRS_HASHED.with(|n| n.set(n.get() + 1));
     MerkleHash::from_wire_bytes(crate::block::merkle_parent(
         left.as_wire_bytes(),
         right.as_wire_bytes(),
