@@ -654,13 +654,15 @@ jobs:
 
       # Each published slice alone as well (#115): a function dead under one slice fails every
       # consumer that builds that slice with warnings denied, and --all-features never sees it.
+      # `full` is the one slice that builds storage, registry, kvstore and identity without
+      # `http` (#1121's import, gated on `http` alone, broke it on beta unseen).
       - name: Clippy
         id: clippy
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS Clippy"; else echo "FAIL Clippy"; fi' EXIT
           cargo clippy --all-targets --all-features -- -D warnings
-          for slice in primitives block compat totp script transaction wallet \
+          for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm"; do
             echo "::group::$slice"

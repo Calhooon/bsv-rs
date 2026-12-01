@@ -38,7 +38,9 @@ mod originator;
 mod raw;
 pub(crate) use internalize::remittance_error;
 pub use internalize::validate_internalize_action_args;
-#[cfg(feature = "http")]
+// The union of its users' gates: `wallet::substrates::origin` and
+// `overlay::facilitators::answer_body` (`http`), `storage::storage_host` (`storage`).
+#[cfg(any(feature = "http", feature = "storage"))]
 pub(crate) use originator::trim_js;
 pub use originator::validate_originator;
 pub use raw::{
