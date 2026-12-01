@@ -146,7 +146,7 @@ async fn every_reference_verdict_on_the_reveal_is_this_crates() {
     assert_eq!(witnesses.len(), 38);
     for w in witnesses {
         let mut wallet = Counting::new();
-        wallet.keyring = w.keyring.clone();
+        wallet.keyring = w.keyring.clone().map(|m| m.into_iter().collect());
         let result = reveal(&wallet, w.certificate.clone(), w.fields_to_reveal.clone()).await;
         match &w.refusal {
             Some(words) => {
@@ -230,7 +230,7 @@ async fn a_signed_master_certificate_is_published_as_before() {
 async fn keyring_witness(name: &str) -> (Witness, Counting, bsv_rs::Result<BroadcastResult>) {
     let w = witness(name);
     let mut wallet = Counting::new();
-    wallet.keyring = w.keyring.clone();
+    wallet.keyring = w.keyring.clone().map(|m| m.into_iter().collect());
     let result = reveal(&wallet, w.certificate.clone(), w.fields_to_reveal.clone()).await;
     (w, wallet, result)
 }
@@ -283,10 +283,14 @@ async fn a_keyring_value_is_published_trimmed_as_the_reference_publishes_it() {
 async fn a_keyring_for_another_field_is_refused_before_create_action() {
     let w = witness("signed");
     let mut wallet = Counting::new();
-    wallet.keyring = Some(indexmap::IndexMap::from([
-        ("email".to_string(), "AAAA".to_string()),
-        ("name".to_string(), "AAAA".to_string()),
-    ]));
+    wallet.keyring = Some(
+        [
+            ("email".to_string(), "AAAA".to_string()),
+            ("name".to_string(), "AAAA".to_string()),
+        ]
+        .into_iter()
+        .collect(),
+    );
     let result = reveal(&wallet, w.certificate, w.fields_to_reveal).await;
     match result {
         Err(Error::IdentityError(found)) => assert_eq!(

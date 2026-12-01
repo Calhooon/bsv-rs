@@ -145,7 +145,7 @@ fn admit(indexes: Vec<u32>) -> AdmittanceInstructions {
 /// The control: a STEAK of the topic sent, distinct indexes, is taken.
 #[tokio::test]
 async fn a_steak_of_the_sent_topic_is_taken_815() {
-    let (code, sent) = broadcast(Steak::from([(TOPIC.to_string(), admit(vec![0]))])).await;
+    let (code, sent) = broadcast(Steak::from_iter([(TOPIC.to_string(), admit(vec![0]))])).await;
     assert_eq!(code, None);
     assert_eq!(sent, vec![vec![TOPIC.to_string()]]);
 }
@@ -155,7 +155,7 @@ async fn a_steak_of_the_sent_topic_is_taken_815() {
 /// acknowledged, the other taken as given).
 #[tokio::test]
 async fn a_steak_acknowledging_an_unsent_topic_fails_its_host_815() {
-    let (code, sent) = broadcast(Steak::from([
+    let (code, sent) = broadcast(Steak::from_iter([
         (TOPIC.to_string(), admit(vec![0])),
         ("tm_other".to_string(), admit(vec![0])),
     ]))
@@ -167,27 +167,27 @@ async fn a_steak_acknowledging_an_unsent_topic_fails_its_host_815() {
 /// `:231`: an index seen twice in one list fails the host.
 #[tokio::test]
 async fn a_steak_with_a_repeated_index_fails_its_host_815() {
-    let (code, _) = broadcast(Steak::from([(TOPIC.to_string(), admit(vec![0, 0]))])).await;
+    let (code, _) = broadcast(Steak::from_iter([(TOPIC.to_string(), admit(vec![0, 0]))])).await;
     assert_eq!(code.as_deref(), Some("ERR_ALL_HOSTS_REJECTED"));
     let removed = AdmittanceInstructions {
         outputs_to_admit: vec![0],
         coins_to_retain: vec![],
         coins_removed: Some(vec![1, 1]),
     };
-    let (code, _) = broadcast(Steak::from([(TOPIC.to_string(), removed)])).await;
+    let (code, _) = broadcast(Steak::from_iter([(TOPIC.to_string(), removed)])).await;
     assert_eq!(code.as_deref(), Some("ERR_ALL_HOSTS_REJECTED"));
 }
 
 /// `:223`: a list of more than 4096 indexes fails the host; 4096 is taken.
 #[tokio::test]
 async fn a_steak_of_4097_indexes_fails_its_host_815() {
-    let (code, _) = broadcast(Steak::from([(
+    let (code, _) = broadcast(Steak::from_iter([(
         TOPIC.to_string(),
         admit((0..4096).collect()),
     )]))
     .await;
     assert_eq!(code, None);
-    let (code, _) = broadcast(Steak::from([(
+    let (code, _) = broadcast(Steak::from_iter([(
         TOPIC.to_string(),
         admit((0..4097).collect()),
     )]))

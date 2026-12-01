@@ -167,7 +167,7 @@ fn the_migration_lines_build_what_assignment_builds_843d8b() {
         .with_host_overrides(Some(overrides.clone()));
     let mut assigned = LookupResolverConfig::default();
     assigned.facilitator = Some(facilitator.clone());
-    assigned.host_overrides = Some(overrides.clone());
+    assigned.host_overrides = Some(overrides.clone().into_iter().collect());
     assert_eq!(lookup_fields(&built), lookup_fields(&assigned));
 
     // (b) `LookupResolverConfig { limits, ..base }`
@@ -200,7 +200,7 @@ fn the_migration_lines_build_what_assignment_builds_843d8b() {
     assigned.resolver = resolver;
     assigned.require_ack_from_all_hosts = RequireAck::None;
     assigned.require_ack_from_any_host = RequireAck::Any;
-    assigned.require_ack_from_specific_hosts = specific;
+    assigned.require_ack_from_specific_hosts = specific.into_iter().collect();
     assert_eq!(broadcaster_fields(&built), broadcaster_fields(&assigned));
 }
 

@@ -19,6 +19,7 @@
 //! body arrives.
 
 use super::byte_fields::byte_array;
+use crate::primitives::SeededHashSet;
 use crate::transaction::Beef;
 use crate::wallet::{
     CreateActionArgs, InternalizeActionArgs, Outpoint, ReviewActionResult,
@@ -27,7 +28,6 @@ use crate::wallet::{
 };
 use crate::Error;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 
 /// `MAXIMUM_SEND_WITH_TRANSACTIONS` (`validationHelpers.ts:69`).
 const MAXIMUM_SEND_WITH_TRANSACTIONS: usize = 1000;
@@ -154,7 +154,7 @@ fn read_members(
     }
     super::result_values::review(data, call, binding)?;
     let action = action_result(data, request)?;
-    let mut allowed: HashSet<String> = send_with.iter().map(Txid::to_string).collect();
+    let mut allowed: SeededHashSet<String> = send_with.iter().map(Txid::to_string).collect();
     allowed.extend(action.txid.map(|t| t.to_string()));
     let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
     Ok(ReviewActionsRefusal::with_members(
@@ -192,14 +192,14 @@ fn internalize_members(
         return Err(wrong_txid());
     }
     let sends = send_with_results(data.get("sendWithResults"), CALL)?;
-    let mut sent = HashSet::new();
+    let mut sent = SeededHashSet::default();
     if sends
         .iter()
         .any(|s| s.txid != subject || !sent.insert(s.txid))
     {
         return Err(refused("Invalid wallet error sendWithResults"));
     }
-    let allowed = HashSet::from([subject.to_string()]);
+    let allowed = SeededHashSet::from_iter([subject.to_string()]);
     let results = review_action_results(data.get("reviewActionResults"), &allowed)?;
     Ok(ReviewActionsRefusal::with_members(
         results,
@@ -363,14 +363,14 @@ fn send_with_results(value: Option<&Value>, call: &str) -> Result<Vec<SendWithRe
 /// `validateReviewActionResults` (`HTTPWalletJSON.ts:131-197`).
 fn review_action_results(
     value: Option<&Value>,
-    allowed: &HashSet<String>,
+    allowed: &SeededHashSet<String>,
 ) -> Result<Vec<ReviewActionResult>, Error> {
     let whole = || refused("Invalid wallet error reviewActionResults");
     let items = value.and_then(Value::as_array).ok_or_else(whole)?;
     if items.len() > MAXIMUM_SEND_WITH_TRANSACTIONS + 1 {
         return Err(whole());
     }
-    let mut reviewed = HashSet::new();
+    let mut reviewed = SeededHashSet::default();
     (items.iter().enumerate())
         .map(|(index, item)| review_action_result(index, item, allowed, &mut reviewed))
         .collect()
@@ -389,8 +389,8 @@ fn at(index: usize, member: &str) -> Error {
 fn review_action_result(
     index: usize,
     item: &Value,
-    allowed: &HashSet<String>,
-    reviewed: &mut HashSet<String>,
+    allowed: &SeededHashSet<String>,
+    reviewed: &mut SeededHashSet<String>,
 ) -> Result<ReviewActionResult, Error> {
     let result = item.as_object().ok_or_else(|| at(index, ""))?;
     let txid = (result.get("txid").and_then(Value::as_str))
@@ -429,7 +429,7 @@ fn competing_txs(index: usize, value: &Value, reviewed: &str) -> Result<Vec<Stri
     let list = (value.as_array())
         .filter(|l| l.len() <= MAXIMUM_SEND_WITH_TRANSACTIONS)
         .ok_or_else(|| at(index, ".competingTxs"))?;
-    let mut unique = HashSet::new();
+    let mut unique = SeededHashSet::default();
     let mut txids = Vec::with_capacity(list.len());
     for (j, competing) in list.iter().enumerate() {
         let normalized = (competing.as_str())

@@ -58,7 +58,7 @@ fn config() -> IdentityClientConfig {
 /// createAction arguments it received, as JSON, and the originator.
 async fn created(certificate: &WalletCertificate, w: &Witness) -> (Value, String) {
     let mut wallet = Counting::of_scalar(9);
-    wallet.keyring = Some(w.keyring.clone());
+    wallet.keyring = Some(w.keyring.clone().into_iter().collect());
     let client = IdentityClient::new(wallet.clone(), config());
     let _ = client
         .publicly_reveal_attributes(certificate.clone(), w.fields_to_reveal.clone())
@@ -161,7 +161,7 @@ async fn the_left_out_options_are_the_wallets_to_decide() {
         assert_eq!(read["labels"], serde_json::json!([]), "{}", w.name);
         assert_eq!(read["output_tags"], serde_json::json!([]), "{}", w.name);
         let mut wallet = Counting::of_scalar(9);
-        wallet.keyring = Some(w.keyring.clone());
+        wallet.keyring = Some(w.keyring.clone().into_iter().collect());
         let client = IdentityClient::new(wallet.clone(), config());
         let _ = client
             .publicly_reveal_attributes(v.certificate.clone(), w.fields_to_reveal.clone())

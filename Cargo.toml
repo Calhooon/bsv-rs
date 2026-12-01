@@ -158,6 +158,9 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
+# the default-hasher collections are refused in the library alone (`#![deny]` in `src/lib.rs`,
+# the list in `clippy.toml`, #1166); a test, a bench or an example keeps its own collections
+disallowed_types = "allow"
 
 [dev-dependencies]
 criterion = "0.5"

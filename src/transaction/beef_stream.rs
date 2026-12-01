@@ -101,7 +101,7 @@
 //! }
 //! ```
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
 use std::io::{Read, Seek};
@@ -146,6 +146,7 @@ mod reason;
 mod spends;
 mod stream_error;
 mod tip;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use budget::WorkSpent;
 use deferred::{read_held, write_held, Deferred, TxFields};
 pub use evaluation::verify_stream_two_pass_with_chain_params;
@@ -246,7 +247,7 @@ pub(crate) fn check_transaction(
         total += output.satoshis;
     }
     if !is_coinbase(inputs) {
-        let mut seen = HashSet::with_capacity(inputs.len());
+        let mut seen = SeededHashSet::with_capacity_and_hasher(inputs.len(), Default::default());
         for input in inputs {
             if input.prev == [0; 32] && input.vout == u32::MAX {
                 return Err(Refusal::new(input.at, Reason::NullOutpoint));
@@ -473,16 +474,19 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
     for (level, leaves) in levels.iter().enumerate() {
         let level = level as u8;
         // The level's leaves by offset, one at each (a second is refused before, `DuplicateOffset`).
-        let mut given: HashMap<u64, Node> = HashMap::with_capacity(leaves.len());
+        let mut given: SeededHashMap<u64, Node> =
+            SeededHashMap::with_capacity_and_hasher(leaves.len(), Default::default());
         for l in leaves {
             given.entry(l.offset).or_insert(l.node);
         }
         // The path nodes of this level by offset.
-        let mut computed: HashMap<u64, (Hash32, bool)> = HashMap::with_capacity(needed.len());
+        let mut computed: SeededHashMap<u64, (Hash32, bool)> =
+            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
         for n in &needed {
             computed.insert(n.offset, (n.hash, n.whole));
         }
-        let mut parents: HashMap<u64, Hash32> = HashMap::with_capacity(needed.len());
+        let mut parents: SeededHashMap<u64, Hash32> =
+            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
         let mut next: Vec<PathNode> = Vec::with_capacity(needed.len());
         for n in &needed {
             // A node the level carries is found, not computed.
@@ -710,7 +714,7 @@ struct BumpBuilder {
     leaf_at: u64,
     leaf_offset: u64,
     leaf_client: bool,
-    offsets_seen: HashSet<(u8, u64)>,
+    offsets_seen: SeededHashSet<(u8, u64)>,
 }
 
 /// The transaction under construction.
@@ -1003,7 +1007,7 @@ impl BeefDecoder {
                     leaf_at: 0,
                     leaf_offset: 0,
                     leaf_client: false,
-                    offsets_seen: HashSet::new(),
+                    offsets_seen: SeededHashSet::default(),
                 });
                 St::BumpHeight
             }
@@ -1493,8 +1497,9 @@ impl<H: Headers + ?Sized> Headers for &H {
     }
 }
 
-/// Roots by height, in wire order.
-impl Headers for HashMap<u64, Hash32> {
+/// Roots by height, in wire order, whatever the map's hasher.
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash32, S> {
     fn carries(&self, height: u64, root: &Hash32) -> bool {
         self.get(&height) == Some(root)
     }
@@ -1725,10 +1730,10 @@ pub struct BeefIndex {
     /// Height and root of each BUMP, by position.
     bumps: Vec<(u64, Hash32)>,
     /// Each level-0 txid and the earliest BUMP that carries it.
-    proven: HashMap<Hash32, u64>,
+    proven: SeededHashMap<Hash32, u64>,
     /// A txid carried again by a later BUMP.
-    proven_again: HashSet<(Hash32, u64)>,
-    txs: HashMap<Hash32, TxEntry>,
+    proven_again: SeededHashSet<(Hash32, u64)>,
+    txs: SeededHashMap<Hash32, TxEntry>,
     /// The last raw transaction: its txid, offset, serialized length and the
     /// verifier's fold-time proof decision (the one reading of the
     /// ambiguous-length rule), read back through [`Cursor::tip`].
@@ -1754,7 +1759,7 @@ pub struct BeefIndex {
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.
-    wanted: Option<HashSet<(Hash32, u32)>>,
+    wanted: Option<SeededHashSet<(Hash32, u32)>>,
     /// The transactions read ahead of a parent, held until it arrives
     /// (bsv-rs#240).
     deferred: Deferred,
@@ -1764,7 +1769,7 @@ pub struct BeefIndex {
 /// pass over the stream learns, so that the verifying pass keeps the outputs
 /// that will be spent and no others ([`referenced_outpoints`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Referenced(HashSet<(Hash32, u32)>);
+pub struct Referenced(SeededHashSet<(Hash32, u32)>);
 
 impl Referenced {
     /// The outpoints named.
@@ -1792,9 +1797,9 @@ impl BeefIndex {
     fn with_spend_checks(check_spends: bool) -> Self {
         Self {
             bumps: Vec::new(),
-            proven: HashMap::new(),
-            proven_again: HashSet::new(),
-            txs: HashMap::new(),
+            proven: SeededHashMap::default(),
+            proven_again: SeededHashSet::default(),
+            txs: SeededHashMap::default(),
             last_raw: None,
             subject_entry: None,
             subject: None,
@@ -2355,7 +2360,7 @@ impl Default for BeefIndex {
 /// a stated divergence; `Beef::to_binary_atomic` emits the cut closure.
 pub(crate) fn atomic_unreached<T: AtomicNode>(
     subject: &Hash32,
-    table: &mut HashMap<Hash32, T>,
+    table: &mut SeededHashMap<Hash32, T>,
 ) -> Result<Option<Hash32>, Kind> {
     if !table.get(subject).is_some_and(|e| e.raw()) {
         return Err(Kind::SubjectMissing);
@@ -2953,7 +2958,7 @@ impl Cursor {
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
-                let mut wanted = HashSet::new();
+                let mut wanted = SeededHashSet::default();
                 for _ in 0..r.read_var_int()? {
                     let txid = hash(&mut r)?;
                     wanted.insert((txid, r.read_u32_le()?));
@@ -3384,7 +3389,7 @@ pub fn verify_stream_structure<R: Read, H: Headers>(
 /// input). A refusal here is the refusal the verifying pass would give for
 /// the frame.
 pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError> {
-    let mut referenced = HashSet::new();
+    let mut referenced = SeededHashSet::default();
     for element in BeefStream::new(source) {
         if let Element::Tx {
             bump_index: None,

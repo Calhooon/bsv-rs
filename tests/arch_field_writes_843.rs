@@ -106,10 +106,10 @@ const ROWS_OWNER: &str = "src/transaction/beef.rs";
 /// The items of `rows.rs`' `sealed` module in order, read as
 /// [`SEALED_ITEMS`] is.
 const ROWS_ITEMS: &[&str] = &[
-    "use std :: collections :: HashMap ;",
     "use std :: sync :: OnceLock ;",
+    "use crate :: primitives :: SeededHashMap ;",
     "use crate :: transaction :: { BeefTx , MerklePath , Transaction , Txid } ;",
-    "struct Index { at : HashMap < Txid , usize > , twins : bool , }",
+    "struct Index { at : SeededHashMap < Txid , usize > , twins : bool , }",
     "pub ( in crate :: transaction :: beef ) struct Rows { txs : Vec < BeefTx > , bumps : Vec < MerklePath > , index : OnceLock < Index > , needs_sort : bool , wire_order : bool , }",
     "impl Rows",
     "impl Rows > pub ( super ) fn of ( txs : Vec < BeefTx > , bumps : Vec < MerklePath > , as_read : bool ) - > Self",
@@ -136,7 +136,7 @@ const ROWS_ITEMS: &[&str] = &[
 /// carry onto the line of the 64-byte rule (CVE-2017-12842): `retain_bumps`
 /// re-points each entry by its index as written (`bump_index_as_written`),
 /// every closure asked before any BUMP moves.
-const ROWS_DIGEST: u64 = 0x43e1_68d9_9c85_90aa;
+const ROWS_DIGEST: u64 = 0x13c9_c5b3_a744_0db2;
 
 /// The functions of `rows.rs`' `sealed` module that fill the index, each
 /// with its `OnceLock` method: `index` from the rows as they stand, `copy`

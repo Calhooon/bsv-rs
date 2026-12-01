@@ -8,9 +8,9 @@
 
 use super::Certificate;
 use crate::primitives::PublicKey;
+use crate::primitives::SeededIndexMap;
 use crate::wallet::types::Outpoint;
 use crate::Result;
-use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 impl Serialize for Certificate {
@@ -47,7 +47,7 @@ struct CertificateJson {
     revocation_outpoint: Option<Outpoint>,
 
     #[serde(default)]
-    fields: IndexMap<String, String>,
+    fields: SeededIndexMap<String, String>,
 
     #[serde(
         default,

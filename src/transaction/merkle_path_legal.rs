@@ -5,18 +5,17 @@
 //! listed in the order level 0's leaves first name them, as its `Set`
 //! iterates (#631).
 
-use std::collections::HashSet;
-
 use super::merkle_path::offset_at_height;
+use crate::primitives::SeededHashSet;
 use crate::Result;
 
 /// Per level, the legal offsets as a set and in the order first named.
-pub(super) struct LegalOffsets(Vec<(HashSet<u64>, Vec<u64>)>);
+pub(super) struct LegalOffsets(Vec<(SeededHashSet<u64>, Vec<u64>)>);
 
 impl LegalOffsets {
     /// No legal offset yet, on each of `levels` levels.
     pub(super) fn new(levels: usize) -> Self {
-        Self(vec![(HashSet::new(), Vec::new()); levels])
+        Self(vec![(SeededHashSet::default(), Vec::new()); levels])
     }
 
     /// A level-0 leaf at `offset` names its ancestors' siblings legal.

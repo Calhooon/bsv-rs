@@ -13,9 +13,9 @@ use crate::registry::types::RegistryRecord;
 use crate::registry::REGISTRANT_KEY_ID;
 use crate::transaction::Transaction;
 use crate::wallet::interface::WalletInterface;
+use crate::wallet::types::SpendsByInput;
 use crate::wallet::{Counterparty, Protocol, SecurityLevel, SignActionSpend};
 use crate::{Error, Result};
-use std::collections::HashMap;
 
 /// The signAction spends for `record`'s token in the wallet's signable
 /// transaction (`signable`, atomic BEEF): the token's input found by its
@@ -25,7 +25,7 @@ pub(super) async fn token_spends<W: WalletInterface + ?Sized>(
     signable: &[u8],
     record: &RegistryRecord,
     originator: Option<&str>,
-) -> Result<HashMap<u32, SignActionSpend>> {
+) -> Result<SpendsByInput> {
     let tx = Transaction::from_atomic_beef(signable)?;
     let txid = record.txid().to_ascii_lowercase();
     let index = tx
@@ -63,7 +63,7 @@ pub(super) async fn token_spends<W: WalletInterface + ?Sized>(
     .await?;
     let index = u32::try_from(index)
         .map_err(|_| Error::RegistryError("Signable transaction input is malformed".into()))?;
-    Ok(HashMap::from([(
+    Ok(SpendsByInput::from([(
         index,
         SignActionSpend {
             unlocking_script,

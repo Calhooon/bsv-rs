@@ -7,10 +7,10 @@ use crate::overlay::lookup_limits::{
     earliest_distinct, retained_bytes, LookupByteBudget, LookupQueryOptions,
 };
 use crate::overlay::types::{LookupAnswer, LookupQuestion, OutputListItem};
+use crate::primitives::SeededHashMap;
 use crate::{Error, Result};
 use serde::Serialize;
 use serde_json::value::RawValue;
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -187,7 +187,7 @@ impl LookupResolver {
         let mut all_outputs: Vec<Option<OutputListItem>> = Vec::new();
         // The key to the held copy's slot in `all_outputs` and whether its
         // hint disagrees with its subject (#796).
-        let mut seen_outputs: HashMap<String, (usize, bool)> = HashMap::new();
+        let mut seen_outputs: SeededHashMap<String, (usize, bool)> = SeededHashMap::default();
 
         // The query's byte budget, shared by its hosts (`:1624-1631`, #775)
         let budget = LookupByteBudget::new(self.limits.max_total_bytes);

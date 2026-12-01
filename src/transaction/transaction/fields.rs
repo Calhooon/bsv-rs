@@ -12,7 +12,7 @@
 //! where a cache is filled; a wrong value put into a cache through `&self`
 //! is what the identity property and the fuzz invariant catch.
 
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 
 use serde_json::Value;
 
@@ -224,7 +224,7 @@ pub struct TransactionParts {
     /// The lock time.
     pub lock_time: u32,
     /// The metadata ([`Transaction::metadata`]), not serialized.
-    pub metadata: HashMap<String, Value>,
+    pub metadata: SeededHashMap<String, Value>,
     /// The merkle path ([`Transaction::merkle_path`]), not serialized.
     pub merkle_path: Option<MerklePath>,
 }
@@ -237,7 +237,7 @@ impl Default for TransactionParts {
             inputs: Vec::new(),
             outputs: Vec::new(),
             lock_time: 0,
-            metadata: HashMap::new(),
+            metadata: SeededHashMap::default(),
             merkle_path: None,
         }
     }
@@ -257,7 +257,7 @@ pub struct TransactionPartsMut<'a> {
     /// The lock time.
     pub lock_time: &'a mut u32,
     /// The metadata, not serialized.
-    pub metadata: &'a mut HashMap<String, Value>,
+    pub metadata: &'a mut SeededHashMap<String, Value>,
     /// The merkle path, not serialized.
     pub merkle_path: &'a mut Option<MerklePath>,
 }

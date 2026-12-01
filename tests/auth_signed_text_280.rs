@@ -156,7 +156,7 @@ fn certificate(subject: &PublicKey, certifier: &PrivateKey) -> VerifiableCertifi
         .iter()
         .enumerate()
         .map(|(i, n)| (n.to_string(), to_base64(&[i as u8 + 0x40; 48])))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     VerifiableCertificate::new(certificate, keyring)
 }
 

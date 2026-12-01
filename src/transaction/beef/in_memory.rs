@@ -7,7 +7,6 @@
 //! alone.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 
 use super::super::beef_stream::{
     bump_root, check_transaction, display_hex, AtomicNode, BeefDecoder, Bump, Element, Hash32,
@@ -17,6 +16,7 @@ use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::{MerklePath, MerklePathLeaf};
 use super::super::txid::Txid;
 use super::super::Transaction;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Bump {
     /// The BUMP as the in-memory [`MerklePath`] (hashes as display hex). A
@@ -142,7 +142,7 @@ impl MerklePath {
 /// stream.
 pub(super) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
     for (level, leaves) in path.path.iter().enumerate() {
-        let mut seen = HashSet::with_capacity(leaves.len());
+        let mut seen = SeededHashSet::with_capacity_and_hasher(leaves.len(), Default::default());
         if let Some(repeated) = leaves.iter().find(|l| !seen.insert(l.offset)) {
             let level = u8::try_from(level).unwrap_or(u8::MAX);
             let reason = Reason::DuplicateOffset {
@@ -261,8 +261,8 @@ impl AtomicNode for AtomicEntry {
 
 /// The entries by txid (wire order): raw when any of its entries is, with
 /// the txids a raw entry's inputs name, proven or not.
-pub(super) fn atomic_table(txs: &[BeefTx]) -> HashMap<Hash32, AtomicEntry> {
-    let mut table: HashMap<Hash32, AtomicEntry> = HashMap::new();
+pub(super) fn atomic_table(txs: &[BeefTx]) -> SeededHashMap<Hash32, AtomicEntry> {
+    let mut table: SeededHashMap<Hash32, AtomicEntry> = SeededHashMap::default();
     for tx in txs {
         let entry = table.entry(*tx.txid().as_wire_bytes()).or_default();
         if !tx.is_txid_only() && !entry.raw {

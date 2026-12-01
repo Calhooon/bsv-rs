@@ -1,8 +1,8 @@
 //! Native HTTP adapter for `AuthFetch`'s unauthenticated fallback (#423).
 
 use crate::auth::clients::{AuthFetchOptions, Response};
+use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
-use indexmap::IndexMap;
 
 /// The native HTTP client of the fallback: the crate's own name for it since
 /// #843dforeign (a public alias until then; a caller names `reqwest::Client`).
@@ -84,7 +84,7 @@ async fn exchange(
         return Err(Error::AuthError("fetch failed".into()));
     }
     let status = response.status().as_u16();
-    let mut headers: IndexMap<String, String> = IndexMap::new();
+    let mut headers: SeededIndexMap<String, String> = SeededIndexMap::default();
     for (name, value) in response.headers() {
         let value: String = value
             .as_bytes()

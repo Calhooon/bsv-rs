@@ -287,8 +287,8 @@ fn a_door_without_the_judge_is_refused_815() {
         ),
         (
             TYPES,
-            "pub type Steak = HashMap<String, AdmittanceInstructions>;",
-            "pub type Steak = HashMap<String, AdmittanceInstructions>;\npub fn read(b: &[u8]) -> Option<Steak> { serde_json::from_slice::<Steak>(b).ok() }",
+            "pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;",
+            "pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;\npub fn read(b: &[u8]) -> Option<Steak> { serde_json::from_slice::<Steak>(b).ok() }",
             "`from_slice::<Steak>` reads a STEAK unjudged",
         ),
         (
@@ -300,8 +300,8 @@ fn a_door_without_the_judge_is_refused_815() {
         // A second implementor inside the crate
         (
             TYPES,
-            "pub type Steak = HashMap<String, AdmittanceInstructions>;",
-            "pub type Steak = HashMap<String, AdmittanceInstructions>;\nimpl OverlayBroadcastFacilitator for Other {}",
+            "pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;",
+            "pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;\nimpl OverlayBroadcastFacilitator for Other {}",
             "`Other` implements OverlayBroadcastFacilitator and is not in DOORS",
         ),
         // The broadcaster counting a STEAK it did not judge

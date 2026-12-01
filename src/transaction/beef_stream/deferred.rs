@@ -24,7 +24,7 @@
 //! are computed from the held fields when the scripts run, as for a
 //! transaction read in order.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::primitives::{bounded_capacity, Reader, Writer};
 use crate::transaction::chain_tracker::ChainTracker;
@@ -33,6 +33,7 @@ use super::{
     AsyncStreamVerifier, AsyncVerifyError, BeefIndex, ChainTip, Evaluation, Folded, Hash32,
     InputRef, Judge, Pending, RawProof, Stop, TxBody, Verdict, MAX_MONEY,
 };
+use crate::primitives::{SeededHashMap, SeededHashSet};
 /// An input of a held transaction: where it lies and the outpoint it spends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct HeldInput {
@@ -232,9 +233,9 @@ pub(super) struct Deferred {
     /// The transactions held, by stream offset.
     pub(super) held: BTreeMap<u64, HeldTx>,
     /// For each one held and not ready, the distinct txids it still waits on.
-    missing: HashMap<u64, usize>,
+    missing: SeededHashMap<u64, usize>,
     /// For each txid waited on, the offsets of the transactions waiting.
-    waiting: HashMap<Hash32, Vec<u64>>,
+    waiting: SeededHashMap<Hash32, Vec<u64>>,
     /// The held transactions that wait on nothing, by offset.
     ready: BTreeSet<u64>,
     /// The bytes held ([`HeldTx::held_bytes`]).
@@ -244,7 +245,7 @@ pub(super) struct Deferred {
 impl Deferred {
     /// Holds `tx` until each txid of `missing` is in the index (ready at
     /// once when there is none).
-    pub(super) fn hold(&mut self, tx: HeldTx, missing: HashSet<Hash32>) {
+    pub(super) fn hold(&mut self, tx: HeldTx, missing: SeededHashSet<Hash32>) {
         let at = tx.offset;
         if missing.is_empty() {
             self.ready.insert(at);
@@ -327,7 +328,7 @@ impl BeefIndex {
     /// Holds an unproven transaction an input of which names a txid the
     /// index does not hold yet, by its entry: true when it is held.
     pub(super) fn held_for_a_parent(&mut self, offset: u64, txid: &Hash32, body: &TxBody) -> bool {
-        let missing: HashSet<Hash32> = body
+        let missing: SeededHashSet<Hash32> = body
             .inputs
             .iter()
             .map(|input| input.prev)
@@ -600,7 +601,7 @@ pub(super) fn read_held(
             }
             _ => return Err("a held transaction's spends byte"),
         };
-        let missing: HashSet<Hash32> = inputs
+        let missing: SeededHashSet<Hash32> = inputs
             .iter()
             .map(|input| input.prev)
             .filter(|prev| !known(prev))

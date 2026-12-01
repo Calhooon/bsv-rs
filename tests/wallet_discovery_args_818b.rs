@@ -68,7 +68,7 @@ fn attribute_args(
     limit: Option<u32>,
 ) -> DiscoverByAttributesArgs {
     DiscoverByAttributesArgs {
-        attributes,
+        attributes: attributes.into_iter().collect(),
         limit,
         offset: None,
         seek_permission: None,

@@ -104,3 +104,41 @@ pub use utils::{
     get_hash_from_url, get_hash_hex_from_url, get_url_for_file, get_url_for_hash, is_valid_url,
     normalize_url, UHRP_PREFIX, WEB_UHRP_PREFIX,
 };
+
+/// An upload answer's `requiredHeaders` member, its JSON text, read as the
+/// uploader reads it and judged against a file of `expected_content_length`
+/// bytes: for this repository's fuzz crate alone, no part of the API
+/// (`internal-test-doors`, `tests/arch_test_doors_869.rs`; #1166's fuzz target,
+/// `fuzz_host_answer_maps`).
+#[cfg(all(feature = "http", any(test, feature = "internal-test-doors")))]
+#[doc(hidden)]
+pub fn upload_headers_for_test(
+    member: &[u8],
+    expected_content_length: usize,
+) -> crate::Result<Vec<(String, String)>> {
+    let headers: upload_headers::RequiredHeaders =
+        serde_json::from_slice(member).map_err(|e| crate::Error::OverlayError(e.to_string()))?;
+    upload_headers::validate(&headers, expected_content_length)
+}
+
+#[cfg(all(test, feature = "http"))]
+mod upload_headers_door_1166_tests {
+    use super::upload_headers_for_test;
+
+    const HEADERS: &[u8] = include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/headers");
+    const REPEATED: &[u8] =
+        include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/headers-repeated-name");
+
+    // The door answers what the uploader's reader answers on a corpus seed:
+    // the required headers of an 11-byte file, a refusal for a file of
+    // another size, and a refusal of an unsafe name.
+    #[test]
+    fn the_upload_headers_door_reads_a_seed_answer_1166() {
+        let headers = upload_headers_for_test(HEADERS, 11).unwrap();
+        assert!(headers.contains(&("x-amz-meta-uhrp".to_string(), "a".to_string())));
+        assert!(!headers.is_empty() && headers.len() <= 3);
+        assert!(upload_headers_for_test(HEADERS, 12).is_err());
+        assert!(upload_headers_for_test(REPEATED, 11).is_err());
+        assert!(upload_headers_for_test(b"{", 11).is_err());
+    }
+}

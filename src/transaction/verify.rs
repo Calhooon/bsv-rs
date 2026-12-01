@@ -1,6 +1,5 @@
 //! The whole-transaction SPV walk, with an optional chain-derived script word.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::block::ChainParams;
@@ -14,6 +13,7 @@ use super::source_link::source_named_otherwise;
 use super::spending::{judge_input, sighash_of, InputRules};
 use super::transaction::refuse_no_transaction;
 use super::{ChainTracker, FeeModel, Transaction, TransactionOutput, WorkBudget};
+use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Transaction {
     /// SPV verification with the node's standard word derived per input from
@@ -200,7 +200,7 @@ pub(super) async fn verify(
         genesis_height: genesis_height(chain, tracker, &by_txid).await,
         ..evaluation
     };
-    let mut verified = HashSet::new();
+    let mut verified = SeededHashSet::default();
     let mut queue = vec![root.id()];
     while let Some(txid) = queue.pop() {
         if !verified.insert(txid.clone()) {
@@ -227,7 +227,7 @@ pub(super) async fn verify(
 async fn genesis_height(
     chain: Option<&ChainParams>,
     tracker: &dyn ChainTracker,
-    reachable: &HashMap<String, &Transaction>,
+    reachable: &SeededHashMap<String, &Transaction>,
 ) -> u64 {
     let mainnet = u64::from(ChainParams::mainnet().genesis_height);
     if chain.is_some() || !reachable.values().any(|tx| tx.merkle_path.is_some()) {
@@ -297,7 +297,7 @@ fn output_total(tx: &Transaction) -> Result<u64> {
 
 fn sources<'a>(
     tx: &Transaction,
-    by_txid: &HashMap<String, &'a Transaction>,
+    by_txid: &SeededHashMap<String, &'a Transaction>,
 ) -> Result<(Vec<Source<'a>>, u64)> {
     let mut sources = Vec::with_capacity(tx.inputs().len());
     let mut total = 0u64;
@@ -363,8 +363,8 @@ impl Evaluation<'_> {
     fn unproven(
         &self,
         tx: &Transaction,
-        by_txid: &HashMap<String, &Transaction>,
-        verified: &HashSet<String>,
+        by_txid: &SeededHashMap<String, &Transaction>,
+        verified: &SeededHashSet<String>,
         queue: &mut Vec<String>,
     ) -> Result<bool> {
         let output_total = output_total(tx)?;

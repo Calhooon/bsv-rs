@@ -122,7 +122,7 @@ impl OverlayBroadcastFacilitator for Ship {
         assert_eq!(tagged.topics, ["tm_identity"]);
         let tx = Transaction::from_beef(&tagged.beef, None).unwrap();
         self.0.lock().unwrap().push(tx.id());
-        let mut steak = HashMap::new();
+        let mut steak = bsv_rs::overlay::Steak::default();
         steak.insert(
             "tm_identity".to_string(),
             AdmittanceInstructions {
@@ -174,7 +174,7 @@ async fn revoke_across(
         .map(|n| format!("http://identity-lookup-{n}.invalid"))
         .collect();
     let by_host: HashMap<String, LookupAnswer> = hosts.iter().cloned().zip(lookups).collect();
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert("ls_identity".to_string(), hosts);
     let resolver = Arc::new(
         LookupResolver::new(

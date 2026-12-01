@@ -1,11 +1,11 @@
 //! Transactions bound to their action requests, WalletResultValidation.ts:1036-1240.
 
 use super::{beef, invalid, scalars, Result};
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
 
 const MAX_MONEY: u64 = 2_100_000_000_000_000;
-type Sources = HashMap<String, u64>;
+type Sources = SeededHashMap<String, u64>;
 
 /// The client validates inputBEEF before sending, and retains only the
 /// requested source amounts for the result check. Parse the typed bytes once.
@@ -14,7 +14,7 @@ pub(crate) fn input_sources(
     inputs: &[crate::wallet::CreateActionInput],
 ) -> Result<Sources> {
     let envelope = beef::parse(bytes)?;
-    let mut sources = HashMap::new();
+    let mut sources = SeededHashMap::default();
     for input in inputs {
         let point = &input.outpoint;
         if let Some(output) = envelope
@@ -37,16 +37,16 @@ pub(super) fn sources(call: &str, request: &Value) -> Result<Sources> {
                 serde_json::from_value(v.clone())
                     .map_err(|e| crate::Error::WalletError(e.to_string()))
             })
-            .unwrap_or_else(|| Ok(HashMap::new()));
+            .unwrap_or_else(|| Ok(SeededHashMap::default()));
     }
-    Ok(HashMap::new())
+    Ok(SeededHashMap::default())
 }
 
 pub(super) fn capture_sources(
     raw: Option<&serde_json::value::RawValue>,
     request: &Value,
 ) -> Result<Sources> {
-    let mut sources = HashMap::new();
+    let mut sources = SeededHashMap::default();
     if let (Some(raw), Some(inputs)) = (raw, request["inputs"].as_array().filter(|a| !a.is_empty()))
     {
         let bytes = super::bytes::read(Some(raw), "createAction", "request.inputBEEF", None, None)?;
@@ -152,7 +152,7 @@ fn inputs(
     request: &Value,
     typed: Option<&crate::wallet::CreateActionArgs>,
 ) -> Result<()> {
-    let mut candidates = HashMap::new();
+    let mut candidates = SeededHashMap::default();
     for (i, input) in tx.inputs.iter().enumerate() {
         if candidates.insert(input.outpoint(), i).is_some() {
             return Err(invalid(
@@ -162,7 +162,7 @@ fn inputs(
             ));
         }
     }
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     for (i, input) in request["inputs"]
         .as_array()
         .into_iter()
@@ -266,7 +266,7 @@ fn outputs(
     typed: Option<&crate::wallet::CreateActionArgs>,
 ) -> Result<()> {
     let requested_count = request["outputs"].as_array().map_or(0, Vec::len);
-    let mut available = HashMap::new();
+    let mut available = SeededHashMap::default();
     for (i, output) in tx.outputs.iter().enumerate() {
         amount(output.satoshis, call, &format!("tx.outputs[{i}].satoshis"))?;
         // Zero requested outputs need no index; one needs only a slice match.
@@ -274,7 +274,7 @@ fn outputs(
         if requested_count > 1 {
             *available
                 .entry(output.satoshis)
-                .or_insert_with(HashMap::new)
+                .or_insert_with(SeededHashMap::default)
                 .entry(output.script.as_slice())
                 .or_insert(0usize) += 1;
         }
@@ -371,7 +371,7 @@ pub(super) fn conservation(
 ) -> Result<()> {
     let mut input_value = 0u64;
     let mut unknown = false;
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     for (i, input) in tx.inputs.iter().enumerate() {
         let outpoint = input.outpoint();
         if !seen.insert(outpoint.clone()) {

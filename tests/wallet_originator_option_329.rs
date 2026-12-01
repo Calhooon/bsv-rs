@@ -310,7 +310,6 @@ mod kvstore {
         LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, NetworkPreset,
         OverlayLookupFacilitator,
     };
-    use std::collections::HashMap;
 
     async fn local(config: KVStoreConfig) -> Option<String> {
         let wallet = Recording::new();
@@ -348,7 +347,7 @@ mod kvstore {
 
     async fn global(config: KVStoreConfig) -> Option<String> {
         let wallet = Recording::new();
-        let mut host_overrides = HashMap::new();
+        let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
         host_overrides.insert(
             "ls_kvstore".to_string(),
             vec!["https://overlay.invalid".to_string()],

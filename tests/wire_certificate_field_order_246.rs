@@ -65,7 +65,7 @@ fn signed_here(
     let fields = NAMES
         .iter()
         .map(|n| (n.to_string(), to_base64(format!("v-{n}").as_bytes())))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     let mut cert = Certificate::new(
         cert_type,
         serial,

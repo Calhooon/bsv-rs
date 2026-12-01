@@ -7,9 +7,9 @@
 //! This is useful for protocols that track state changes over time, such as
 //! token transfers or key-value stores.
 
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{BeefLinkLimits, Transaction, Txid};
 use crate::Result;
-use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -56,7 +56,7 @@ pub struct HistorianConfig<T, C> {
     /// Enable debug logging.
     pub debug: bool,
     /// Cache for history results.
-    pub history_cache: Option<HashMap<String, Vec<T>>>,
+    pub history_cache: Option<SeededHashMap<String, Vec<T>>>,
     /// Version string for cache key (bump when interpreter semantics change).
     pub interpreter_version: Option<String>,
     /// Function to generate cache key from context.
@@ -91,8 +91,12 @@ impl<T, C> HistorianConfig<T, C> {
 
     /// Sets `history_cache`.
     #[must_use]
-    pub fn with_history_cache(mut self, history_cache: Option<HashMap<String, Vec<T>>>) -> Self {
-        self.history_cache = history_cache;
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_history_cache(
+        mut self,
+        history_cache: Option<std::collections::HashMap<String, Vec<T>>>,
+    ) -> Self {
+        self.history_cache = history_cache.map(|m| m.into_iter().collect());
         self
     }
 
@@ -146,7 +150,7 @@ impl<T, C> HistorianConfig<T, C> {
 pub struct Historian<T, C> {
     interpreter: InterpreterFn<T, C>,
     debug: bool,
-    history_cache: Option<tokio::sync::RwLock<HashMap<String, Vec<T>>>>,
+    history_cache: Option<tokio::sync::RwLock<SeededHashMap<String, Vec<T>>>>,
     interpreter_version: String,
     ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
     link_limits: BeefLinkLimits,
@@ -217,7 +221,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             }
         }
 
-        let mut visited: HashSet<String> = HashSet::new();
+        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
         self.traverse(start_transaction, context, &mut visited, &mut results)
@@ -277,7 +281,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
         &self,
         start: &Transaction,
         context: Option<&C>,
-        visited: &mut HashSet<String>,
+        visited: &mut SeededHashSet<String>,
         results: &mut Vec<T>,
     ) -> Result<()> {
         let mut stack: Vec<&Transaction> = vec![start];
@@ -391,7 +395,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     ///
     /// Returns values in chronological order (oldest first).
     pub fn build_history(&self, start_transaction: &Transaction, context: Option<&C>) -> Vec<T> {
-        let mut visited: HashSet<String> = HashSet::new();
+        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
         self.traverse(start_transaction, context, &mut visited, &mut results);
@@ -433,7 +437,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
         &self,
         start: &Transaction,
         context: Option<&C>,
-        visited: &mut HashSet<String>,
+        visited: &mut SeededHashSet<String>,
         results: &mut Vec<T>,
     ) {
         let mut stack: Vec<&Transaction> = vec![start];
@@ -580,7 +584,7 @@ mod tests {
 
         let config = HistorianConfig {
             debug: false,
-            history_cache: Some(HashMap::new()),
+            history_cache: Some(SeededHashMap::default()),
             interpreter_version: Some("v1".to_string()),
             ctx_key_fn: None,
         };
@@ -597,7 +601,11 @@ mod tests {
 
     /// The 0.3.34 recursive traversal, verbatim but for being a free
     /// function: the reference order for the iterative walk (0.3.35).
-    fn legacy_traverse(tx: &Transaction, visited: &mut HashSet<String>, results: &mut Vec<String>) {
+    fn legacy_traverse(
+        tx: &Transaction,
+        visited: &mut SeededHashSet<String>,
+        results: &mut Vec<String>,
+    ) {
         let txid = tx.id();
         if visited.contains(&txid) {
             return;
@@ -652,7 +660,7 @@ mod tests {
         for round in 0..100 {
             let tx = random_ancestry(&mut rng, 12);
             let mut expected = Vec::new();
-            legacy_traverse(&tx, &mut HashSet::new(), &mut expected);
+            legacy_traverse(&tx, &mut SeededHashSet::default(), &mut expected);
             expected.reverse();
 
             let sync =

@@ -26,11 +26,10 @@ async fn an_unused_input_signer_is_refused_in_the_recorded_words_341() {
         labels: None,
         options: None,
     };
-    let signers = [(
+    let signers = crate::primitives::SeededHashMap::from_iter([(
         Outpoint::new(crate::transaction::Txid::from_display_bytes([2; 32]), 0),
         InputSigner::Bytes(vec![]),
-    )]
-    .into();
+    )]);
     assert_eq!(
         complete_with_signers(&wallet, args, signers, None)
             .await

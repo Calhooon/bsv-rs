@@ -1,11 +1,10 @@
 //! `merge_transaction`: a transaction and the graph it carries, merged as
 //! the reference's `mergeTransaction` merges it (#764).
 
-use std::collections::HashSet;
-
 use super::super::beef_tx::BeefTx;
 use super::super::transaction::Transaction;
 use super::Beef;
+use crate::primitives::SeededHashSet;
 
 impl Beef {
     /// Merges a transaction, its merkle path and the source transactions its
@@ -40,7 +39,7 @@ impl Beef {
     /// one-entry merge with `merge_raw_tx(tx.to_binary(), None)`.
     pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx {
         let root = tx.txid();
-        let mut visited = HashSet::new();
+        let mut visited = SeededHashSet::default();
         let mut stack = vec![&tx];
         while let Some(current) = stack.pop() {
             let txid = current.txid();

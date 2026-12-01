@@ -66,11 +66,11 @@
 //! whose subject is the hint.
 
 use crate::overlay::OutputListItem;
+use crate::primitives::SeededHashSet;
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::{Beef, BeefTx, Transaction, Txid};
 use crate::wallet::WalletInterface;
 use crate::Error;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The admitted outputs whose host's `txid` hint named another transaction
@@ -267,8 +267,8 @@ fn graph_script_bytes(tx: &Transaction) -> usize {
 /// `subject`, popped in the reference's stack order.
 fn assert_unconfirmed_graph(beef: &Beef, subject: &Transaction) -> Result<(), Refusal> {
     let mut pending = vec![subject];
-    let mut visited = HashSet::new();
-    let mut spent = HashSet::new();
+    let mut visited = SeededHashSet::default();
+    let mut spent = SeededHashSet::default();
     let (mut inputs, mut script_bytes) = (0usize, 0usize);
     while let Some(current) = pending.pop() {
         let id = current.txid();
@@ -308,7 +308,7 @@ fn enqueue_unconfirmed_parents<'a>(
     beef: &'a Beef,
     current: &Transaction,
     pending: &mut Vec<&'a Transaction>,
-    spent: &mut HashSet<(Txid, u32)>,
+    spent: &mut SeededHashSet<(Txid, u32)>,
 ) -> Result<(), Refusal> {
     for input in current.inputs() {
         let named = input.source_txid;

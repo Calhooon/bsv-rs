@@ -28,6 +28,7 @@
 //! ```
 
 use crate::error::{Error, Result};
+use crate::primitives::{SeededIndexMap, SeededState};
 use crate::transaction::Txid;
 use crate::wallet::types::{Outpoint, Protocol, SecurityLevel, TrustSelf, MAX_SATOSHIS};
 pub(crate) mod client;
@@ -854,10 +855,11 @@ pub struct ValidListActionsArgs {
 // =============================================================================
 
 /// Validates certificate field names (1-50 bytes each) in the order given (`Object.keys`, #385).
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
 pub fn validate_certificate_fields(
     fields: &indexmap::IndexMap<String, String>,
-) -> Result<indexmap::IndexMap<String, String>> {
-    let mut result = indexmap::IndexMap::new();
+) -> Result<SeededIndexMap<String, String>> {
+    let mut result = SeededIndexMap::with_capacity_and_hasher(fields.len(), SeededState::default());
     for (field_name, value) in fields {
         validate_string_length(field_name, "field name", Some(1), Some(50))?;
         result.insert(field_name.clone(), value.clone());

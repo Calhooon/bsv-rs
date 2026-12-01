@@ -6,7 +6,10 @@
 
 use super::{counterparty_codes, status_codes};
 use crate::primitives::encoding::{Reader, Writer};
-use crate::primitives::{bounded_capacity, from_base64, from_hex, to_base64, to_hex, PublicKey};
+use crate::primitives::{
+    bounded_capacity, from_base64, from_hex, to_base64, to_hex, PublicKey, SeededIndexMap,
+    SeededState,
+};
 use crate::transaction::Txid;
 use crate::wallet::types::{
     ActionStatus, BasketInsertion, Counterparty, IdentityCertificate, IdentityCertifier,
@@ -15,7 +18,10 @@ use crate::wallet::types::{
     WalletCertificate, WalletOutput, WalletPayment,
 };
 use crate::Error;
-use indexmap::IndexMap;
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
 use std::collections::HashMap;
 
 #[path = "reader.rs"]
@@ -245,14 +251,16 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads a string to string map (Go-compatible: VarInt(MaxUint64) = empty).
-    pub fn read_string_map(&mut self) -> Result<IndexMap<String, String>, Error> {
+    pub fn read_string_map(&mut self) -> Result<SeededIndexMap<String, String>, Error> {
         let count = self.read_optional_count()?;
         if count == NIL_SENTINEL {
-            return Ok(IndexMap::new());
+            return Ok(SeededIndexMap::default());
         }
 
-        let mut map =
-            IndexMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 2));
+        let mut map = SeededIndexMap::with_capacity_and_hasher(
+            bounded_capacity(count as usize, self.remaining(), 2),
+            SeededState::default(),
+        );
         for _ in 0..count {
             let key = self.read_string()?;
             let value = self.read_string()?;
@@ -262,14 +270,18 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads an optional string map.
-    pub fn read_optional_string_map(&mut self) -> Result<Option<IndexMap<String, String>>, Error> {
+    pub fn read_optional_string_map(
+        &mut self,
+    ) -> Result<Option<SeededIndexMap<String, String>>, Error> {
         let count = self.read_optional_count()?;
         if count == NIL_SENTINEL {
             return Ok(None);
         }
 
-        let mut map =
-            IndexMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 2));
+        let mut map = SeededIndexMap::with_capacity_and_hasher(
+            bounded_capacity(count as usize, self.remaining(), 2),
+            SeededState::default(),
+        );
         for _ in 0..count {
             let key = self.read_string()?;
             let value = self.read_string()?;
@@ -327,6 +339,10 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads a map of u32 to SignActionSpend.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error> {
         let count = self.read_request_count("signAction spends")?;
         let mut spends =
@@ -899,7 +915,11 @@ impl WireWriter {
 
     /// Writes a string to string map in its order, the reference's `Object.entries`
     /// (`WalletWireTransceiver.ts:1389`, `:1583`; #385; go-sdk sorts), VarInt count.
-    pub fn write_string_map(&mut self, map: &IndexMap<String, String>) -> &mut Self {
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn write_string_map<S: std::hash::BuildHasher>(
+        &mut self,
+        map: &indexmap::IndexMap<String, String, S>,
+    ) -> &mut Self {
         self.write_var_int(map.len() as u64);
         for (key, value) in map {
             self.write_string(key);
@@ -954,6 +974,10 @@ impl WireWriter {
     }
 
     /// Writes a map of u32 to SignActionSpend (Go-compatible: VarInt count).
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn write_sign_action_spends(
         &mut self,
         spends: &HashMap<u32, SignActionSpend>,
@@ -1259,7 +1283,10 @@ fn decoded_32_bytes(text: &str, what: &str) -> Result<Vec<u8>, Error> {
 /// order, as `snapshotCertificateFields` walks `Reflect.ownKeys` before `toBinary`
 /// sorts (`Certificate.ts:56-83`, `:281-282`): at most 100,000 fields, each name
 /// 1 to 50 bytes and safe, each value at most 1 MiB, in the readers' words (#246, #385).
-fn checked_field_names(fields: &IndexMap<String, String>) -> Result<Vec<&str>, Error> {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+fn checked_field_names<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+) -> Result<Vec<&str>, Error> {
     if fields.len() > super::MAX_CERTIFICATE_FIELDS {
         return Err(super::refused(format!(
             "Certificate field count exceeds the maximum of {}",
@@ -1535,7 +1562,7 @@ mod tests {
 
     #[test]
     fn test_string_map_roundtrip() {
-        let mut map = IndexMap::new();
+        let mut map = SeededIndexMap::<String, String>::default();
         map.insert("key1".to_string(), "value1".to_string());
         map.insert("key2".to_string(), "value2".to_string());
         map.insert("key3".to_string(), "value3".to_string());
@@ -1546,7 +1573,7 @@ mod tests {
         assert_eq!(reader.read_string_map().unwrap(), map);
 
         // Empty map
-        let empty_map = IndexMap::new();
+        let empty_map = SeededIndexMap::<String, String>::default();
         let mut writer = WireWriter::new();
         writer.write_string_map(&empty_map);
         let mut reader = WireReader::new(writer.as_bytes());
@@ -1556,7 +1583,7 @@ mod tests {
     #[test]
     fn test_optional_string_map_roundtrip() {
         // Some map: a count and its pairs
-        let mut map = IndexMap::new();
+        let mut map = SeededIndexMap::<String, String>::default();
         map.insert("a".to_string(), "b".to_string());
 
         let mut writer = WireWriter::new();
@@ -1712,7 +1739,7 @@ mod tests {
         // Use valid 33-byte hex strings (compressed pubkey format)
         let pubkey = PrivateKey::random().public_key();
         let certifier = PrivateKey::random().public_key();
-        let mut fields = IndexMap::new();
+        let mut fields = SeededIndexMap::<String, String>::default();
         fields.insert("name".to_string(), "encrypted_value_1".to_string());
         fields.insert("email".to_string(), "encrypted_value_2".to_string());
 
@@ -2199,7 +2226,7 @@ mod tests {
         assert!(arr.is_empty());
 
         // Empty string map
-        let empty_map: IndexMap<String, String> = IndexMap::new();
+        let empty_map: SeededIndexMap<String, String> = SeededIndexMap::default();
         let mut writer = WireWriter::new();
         writer.write_string_map(&empty_map);
         let mut reader = WireReader::new(writer.as_bytes());

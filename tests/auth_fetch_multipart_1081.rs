@@ -26,7 +26,7 @@ async fn a_multipart_request_is_signed_and_sent_with_its_boundary_1081() {
                 "multipart/form-data; boundary=b".to_string(),
             )]
             .into_iter()
-            .collect(),
+            .collect::<Vec<(String, String)>>(),
         )
         .with_body(Some(body.clone()));
     let response = env.client.fetch(&env.url(), options).await.unwrap();
@@ -61,7 +61,7 @@ fn post(content_type: &str, body: Vec<u8>) -> AuthFetchOptions {
         .with_headers(
             [("Content-Type".to_string(), content_type.to_string())]
                 .into_iter()
-                .collect(),
+                .collect::<Vec<(String, String)>>(),
         )
         .with_body(Some(body))
 }

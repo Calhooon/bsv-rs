@@ -29,7 +29,7 @@ mod record;
 #[path = "contacts_spend.rs"]
 mod spend;
 
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -53,7 +53,7 @@ struct ContactsCache {
     /// Cached contacts in the reference's order.
     contacts: Vec<Contact>,
     /// Each identity key's first position in `contacts`.
-    index: HashMap<String, usize>,
+    index: SeededHashMap<String, usize>,
     /// Whether the cache has been populated.
     initialized: bool,
     /// The identities whose 0.8 token the last load left unspent (beside

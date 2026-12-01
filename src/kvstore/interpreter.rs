@@ -338,7 +338,7 @@ impl KVStoreInterpreter {
             }
         }
         if let Some(tags) = &query.tags {
-            let present: std::collections::HashSet<&String> = entry.tags.iter().collect();
+            let present: crate::primitives::SeededHashSet<&String> = entry.tags.iter().collect();
             let all_mode = query.tag_query_mode.as_deref().unwrap_or("all") == "all";
             // `all`: drop if any queried tag is absent; `any`: drop if all are
             // absent (the reference's `some`/`every` over the presence flags).

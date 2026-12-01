@@ -13,6 +13,7 @@ use crate::Result;
 
 use super::transaction::Transaction;
 use super::txid::Txid;
+use crate::primitives::SeededHashSet;
 
 // The writer and its check (#817), in the nightly's `beef*.rs` mutation selection.
 #[path = "beef_tx_bump_index.rs"]
@@ -476,7 +477,7 @@ impl BeefTx {
 
 /// The txids `tx`'s inputs name, each once, in input order.
 fn input_txids_of(tx: &Transaction) -> Vec<Txid> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = SeededHashSet::default();
     let mut txids = Vec::new();
     for input in tx.inputs() {
         // The txid the outpoint names: the input's own, else its linked

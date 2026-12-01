@@ -70,7 +70,7 @@ async fn master(subject: u8, certifier: u8, cert_type: u8, field: &str) -> Maste
         &ProtoWallet::new(Some(key(certifier))),
         &key(certifier),
         key(subject).public_key(),
-        [(field.into(), "Alice".into())].into(),
+        [(field.into(), "Alice".into())],
         [cert_type; 32],
         Some([2; 32]),
         Some("test"),

@@ -57,7 +57,7 @@ async fn the_shared_certificate_validator_bounds_the_list_before_verifying() {
     let sender = PrivateKey::random().public_key();
     let unsigned = VerifiableCertificate::new(
         Certificate::new([1; 32], [2; 32], sender.clone(), sender.clone()),
-        Default::default(),
+        std::iter::empty(),
     );
     let mut message = AuthMessage::new(MessageType::CertificateResponse, sender);
     let refusal = |words: &str| Err(Error::AuthError(words.into()));

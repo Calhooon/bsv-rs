@@ -30,7 +30,7 @@
 //! U+F8FF, U+FDD0, U+FFF0), where U+FFFD sorts after them here and in ICU.
 
 use crate::identity::token_maps::TokenMaps;
-use indexmap::IndexMap;
+use crate::primitives::SeededIndexMap;
 use serde::de::{Deserialize, Deserializer, Error, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
@@ -67,7 +67,7 @@ impl<'de> Deserialize<'de> for Wtf8 {
 /// the token, as a record the reference skips (or one this crate cannot
 /// hold) is skipped.
 pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
-    let members: IndexMap<Wtf8, &RawValue> = serde_json::from_str(text).ok()?;
+    let members: SeededIndexMap<Wtf8, &RawValue> = serde_json::from_str(text).ok()?;
     let mut object = Map::new();
     let mut maps = TokenMaps::default();
     let (mut field_names, mut keyring_names) = (Vec::new(), Vec::new());
@@ -81,7 +81,7 @@ pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
             Some(b'{') => {
                 // An object of strings: a member that is not one is no
                 // certificate's (`Certificate.ts:63-72`, `identityUtils.ts:126-129`)
-                let entries: IndexMap<Wtf8, Wtf8> = serde_json::from_str(json).ok()?;
+                let entries: SeededIndexMap<Wtf8, Wtf8> = serde_json::from_str(json).ok()?;
                 // A keyring value with a lone unit is no base64: the
                 // reference's anyone decryption of it fails and skips the
                 // record (`:551-552`), whatever this crate's parsers decrypt
@@ -128,9 +128,9 @@ pub(super) fn read(text: &str) -> Option<(Map<String, Value>, TokenMaps)> {
 
 /// An object's entries held as `String`s, or `None` where two names become
 /// one.
-fn held_map(entries: IndexMap<Wtf8, Wtf8>) -> Option<IndexMap<String, String>> {
+fn held_map(entries: SeededIndexMap<Wtf8, Wtf8>) -> Option<SeededIndexMap<String, String>> {
     let count = entries.len();
-    let held: IndexMap<String, String> = entries
+    let held: SeededIndexMap<String, String> = entries
         .into_iter()
         .map(|(name, value)| Some((held(&name.0)?, held(&value.0)?)))
         .collect::<Option<_>>()?;

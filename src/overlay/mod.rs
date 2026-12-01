@@ -127,3 +127,34 @@ pub use types::{
     DEFAULT_HOSTS_CACHE_MAX_ENTRIES, DEFAULT_HOSTS_CACHE_TTL_MS, DEFAULT_TX_MEMO_MAX_ENTRIES,
     DEFAULT_TX_MEMO_TTL_MS, MAX_SHIP_QUERY_TIMEOUT_MS, MAX_TRACKER_WAIT_TIME_MS,
 };
+
+/// A `/submit` answer's body read as the HTTPS facilitator reads it, over the
+/// topics `sent` (#815's fold): for this repository's fuzz crate alone, no
+/// part of the API (`internal-test-doors`, `tests/arch_test_doors_869.rs`;
+/// #1166's fuzz target, `fuzz_host_answer_maps`).
+#[cfg(all(feature = "http", any(test, feature = "internal-test-doors")))]
+#[doc(hidden)]
+pub fn steak_answer_for_test(body: &[u8], sent: &[String]) -> crate::Result<crate::overlay::Steak> {
+    facilitators::steak_body::read_steak(body, sent)
+}
+
+#[cfg(all(test, feature = "http"))]
+mod steak_door_1166_tests {
+    use super::steak_answer_for_test;
+
+    const STEAK: &[u8] = include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/steak");
+    const UNSENT: &[u8] =
+        include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/steak-unsent-topic");
+
+    // The door answers what the facilitator's reader answers on a corpus
+    // seed: the sent topic with its two admitted outputs, and a refusal of a
+    // topic that was not sent.
+    #[test]
+    fn the_steak_door_reads_a_seed_answer_1166() {
+        let sent = ["tm_a".to_string()];
+        let steak = steak_answer_for_test(STEAK, &sent).unwrap();
+        assert_eq!(steak.len(), 1);
+        assert_eq!(steak["tm_a"].outputs_to_admit, vec![0, 1]);
+        assert!(steak_answer_for_test(UNSENT, &sent).is_err());
+    }
+}

@@ -16,7 +16,6 @@
 use crate::primitives::PublicKey;
 use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // =============================================================================
 // Hex Serialization Helpers (crate-private since #843: no public contract)
@@ -1071,12 +1070,20 @@ pub struct SignActionOptions {
     pub send_with: Option<Vec<Txid>>,
 }
 
+/// The released shape of [`SignActionArgs::spends`], named once so the serde
+/// derive's expansion names it too (#1166).
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
+pub(crate) type SpendsByInput = std::collections::HashMap<u32, SignActionSpend>;
+
 /// Arguments for signing a previously created transaction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignActionArgs {
     /// Map of input indexes to their unlocking scripts.
-    pub spends: HashMap<u32, SignActionSpend>,
+    pub spends: SpendsByInput,
     /// Reference number from createAction.
     pub reference: String,
     /// Optional settings for signing behavior.
@@ -1337,7 +1344,7 @@ pub struct WalletCertificate {
     /// Signature (hex encoded).
     pub signature: String,
     /// Certificate fields.
-    pub fields: indexmap::IndexMap<String, String>,
+    pub fields: crate::primitives::SeededIndexMap<String, String>,
 }
 
 /// Arguments for acquiring a certificate.
@@ -1352,7 +1359,7 @@ pub struct AcquireCertificateArgs {
     /// Acquisition protocol ("direct" or "issuance").
     pub acquisition_protocol: AcquisitionProtocol,
     /// Certificate fields.
-    pub fields: indexmap::IndexMap<String, String>,
+    pub fields: crate::primitives::SeededIndexMap<String, String>,
     /// Serial number (required for direct acquisition).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub serial_number: Option<String>,
@@ -1370,7 +1377,7 @@ pub struct AcquireCertificateArgs {
     pub keyring_revealer: Option<KeyringRevealer>,
     /// Keyring for subject (required for direct acquisition).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyring_for_subject: Option<indexmap::IndexMap<String, String>>,
+    pub keyring_for_subject: Option<crate::primitives::SeededIndexMap<String, String>>,
     /// Whether this is a privileged request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privileged: Option<bool>,
@@ -1410,7 +1417,7 @@ pub struct CertificateResult {
     pub certificate: WalletCertificate,
     /// Optional keyring for field decryption.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyring: Option<indexmap::IndexMap<String, String>>,
+    pub keyring: Option<crate::primitives::SeededIndexMap<String, String>>,
     /// Optional verifier (for prove operations).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verifier: Option<String>,
@@ -1449,7 +1456,7 @@ pub struct ProveCertificateArgs {
 #[serde(rename_all = "camelCase")]
 pub struct ProveCertificateResult {
     /// Keyring for the verifier to decrypt revealed fields.
-    pub keyring_for_verifier: indexmap::IndexMap<String, String>,
+    pub keyring_for_verifier: crate::primitives::SeededIndexMap<String, String>,
     /// The certificate (if requested).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<WalletCertificate>,
@@ -1508,9 +1515,9 @@ pub struct IdentityCertificate {
     pub certifier_info: IdentityCertifier,
     /// Publicly revealed keyring for field decryption (base64 values); an
     /// empty map when nothing is revealed.
-    pub publicly_revealed_keyring: indexmap::IndexMap<String, String>,
+    pub publicly_revealed_keyring: crate::primitives::SeededIndexMap<String, String>,
     /// Decrypted field values; an empty map when none.
-    pub decrypted_fields: indexmap::IndexMap<String, String>,
+    pub decrypted_fields: crate::primitives::SeededIndexMap<String, String>,
 }
 
 /// Arguments for discovering certificates by identity key.
@@ -1535,7 +1542,7 @@ pub struct DiscoverByIdentityKeyArgs {
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverByAttributesArgs {
     /// Attributes to search for.
-    pub attributes: indexmap::IndexMap<String, String>,
+    pub attributes: crate::primitives::SeededIndexMap<String, String>,
     /// Maximum number of certificates to return.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,

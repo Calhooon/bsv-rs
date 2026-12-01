@@ -2,8 +2,9 @@
 
 use super::SessionManager;
 use crate::auth::types::current_time_ms;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::{Error, Result};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 const IDLE_MS: u64 = 30 * 60 * 1000;
 const MAX_MESSAGE_NONCES: usize = 100_000;
@@ -12,11 +13,11 @@ const MAX_INITIAL_PER_IDENTITY: usize = 256;
 
 #[derive(Debug, Default)]
 pub(super) struct NonceClaims {
-    messages: HashMap<String, HashSet<String>>,
-    initial: HashMap<(String, String), u64>,
+    messages: SeededHashMap<String, SeededHashSet<String>>,
+    initial: SeededHashMap<(String, String), u64>,
     // Ordered IDs preserve insertion order even when a clock repeats or goes backwards.
     initial_order: BTreeMap<u64, (String, String, u64)>,
-    initial_by_identity: HashMap<String, BTreeSet<u64>>,
+    initial_by_identity: SeededHashMap<String, BTreeSet<u64>>,
     next_id: u64,
 }
 

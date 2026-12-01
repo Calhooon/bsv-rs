@@ -6,7 +6,7 @@ use super::{
     boundary::{unsafe_key, MAX_BYTES},
     invalid, key_order, Result,
 };
-use indexmap::IndexMap;
+use crate::primitives::SeededIndexMap;
 #[cfg(feature = "http")]
 use num_traits::ToPrimitive;
 use serde_json::value::RawValue;
@@ -26,7 +26,7 @@ enum Kind<'a> {
         bytes: bool,
         children: Vec<usize>,
     },
-    Object(IndexMap<String, Member<'a>>),
+    Object(SeededIndexMap<String, Member<'a>>),
 }
 
 struct Node<'a> {
@@ -57,7 +57,7 @@ impl<'a> Frame<'a> {
             #[cfg(feature = "http")]
             start: _start,
             kind: if opener == b'{' {
-                Kind::Object(IndexMap::new())
+                Kind::Object(SeededIndexMap::default())
             } else {
                 Kind::Array {
                     length: 0,
@@ -355,7 +355,10 @@ impl<'a> Snapshot<'a> {
     }
 
     #[cfg(feature = "http")]
-    fn object_parts<'b>(fields: &'b IndexMap<String, Member<'a>>, pending: &mut Vec<Part<'b>>) {
+    fn object_parts<'b>(
+        fields: &'b SeededIndexMap<String, Member<'a>>,
+        pending: &mut Vec<Part<'b>>,
+    ) {
         pending.push(Part::Text("}"));
         // The final value stays in the original key slot, as in JSON.parse.
         for (position, (key, value)) in fields.iter().enumerate().rev() {

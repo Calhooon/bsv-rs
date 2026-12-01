@@ -25,7 +25,7 @@ use bsv_rs::transaction::{
     Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
 };
 use bsv_rs::Error;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A BRC-207 per-asset name: the prefix, `color`, a txid in lower-case hex
@@ -206,8 +206,8 @@ async fn a_ship_discovery_admits_a_per_asset_advertisement_1077() {
     )
     .unwrap();
     let hosts = broadcaster.find_interested_hosts().await.unwrap();
-    assert_eq!(
-        hosts,
-        HashMap::from([(domain.to_string(), HashSet::from([topic]))])
-    );
+    let mut expected: bsv_rs::SeededHashMap<String, bsv_rs::SeededHashSet<String>> =
+        bsv_rs::SeededHashMap::default();
+    expected.insert(domain.to_string(), [topic].into_iter().collect());
+    assert_eq!(hosts, expected);
 }

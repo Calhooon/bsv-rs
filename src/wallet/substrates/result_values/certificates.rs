@@ -2,8 +2,8 @@
 
 use super::identity;
 use super::{certificate, invalid, lists, member, record, scalars as s, Object, Result};
+use crate::primitives::SeededHashSet;
 use serde_json::{value::RawValue, Value};
-use std::collections::HashSet;
 
 fn text(object: &Object<'_>, key: &str) -> String {
     member(object, key)
@@ -244,7 +244,7 @@ pub(super) fn proof(result: &Object<'_>, call: &str, request: &Value) -> Result<
         "keyringForVerifier",
         true,
     )?;
-    let expected: HashSet<_> = request["fieldsToReveal"]
+    let expected: SeededHashSet<_> = request["fieldsToReveal"]
         .as_array()
         .into_iter()
         .flatten()

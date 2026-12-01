@@ -208,7 +208,7 @@ pub struct RequestedCertificateSet {
     pub types: RequestedCertificateTypes,    // type_id -> field_names, insertion order (#288)
 }
 
-pub type RequestedCertificateTypes = indexmap::IndexMap<String, Vec<String>>;
+pub type RequestedCertificateTypes = crate::primitives::SeededIndexMap<String, Vec<String>>;
 
 impl RequestedCertificateSet {
     pub fn new() -> Self
@@ -221,7 +221,7 @@ impl RequestedCertificateSet {
 }
 ```
 
-`types` keeps insertion order, as the reference's `Record` does (`ts-stack@edf6e03` `types.ts:21-23`; #288): a JSON read keeps the text's order, `add_type` appends a new type (one present keeps its place), and the JSON written, the bytes a certificateRequest signs (`Peer.ts:451-453`), is that order, so a set's JSON is a fixed point and the reference's `JSON.stringify(policy)` byte for byte. `indexmap` is a dependency of `auth` for it. A literal builds `types` with `.into_iter().collect()` or `RequestedCertificateTypes::from([...])`.
+`types` keeps insertion order, as the reference's `Record` does (`ts-stack@edf6e03` `types.ts:21-23`; #288): a JSON read keeps the text's order, `add_type` appends a new type (one present keeps its place), and the JSON written, the bytes a certificateRequest signs (`Peer.ts:451-453`), is that order, so a set's JSON is a fixed point and the reference's `JSON.stringify(policy)` byte for byte. `indexmap` is a dependency of `auth` for it. A literal builds `types` with `.into_iter().collect()` or `RequestedCertificateTypes::from_iter([...])` (`IndexMap::new` and `From<[_; N]>` are the standard hasher's alone).
 
 **current_time_ms** - Utility function:
 ```rust

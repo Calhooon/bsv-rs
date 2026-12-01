@@ -1,8 +1,8 @@
 //! Action-result order and member bindings, WalletResultValidation.ts:1242-1374.
 
 use super::{action_binding, array, beef, bytes, invalid, member, record, scalars, Object, Result};
+use crate::primitives::SeededHashSet;
 use serde_json::{value::RawValue, Value};
-use std::collections::HashSet;
 
 struct Action {
     txid: Option<String>,
@@ -206,7 +206,8 @@ fn bind(action: &Action, result: &Object<'_>, call: &str, request: &Value) -> Re
             }
         }
     }
-    let mut allowed: HashSet<String> = subject.map(str::to_ascii_lowercase).into_iter().collect();
+    let mut allowed: SeededHashSet<String> =
+        subject.map(str::to_ascii_lowercase).into_iter().collect();
     if let Some(sends) = request["options"]["sendWith"].as_array() {
         allowed.extend(
             sends
@@ -215,7 +216,7 @@ fn bind(action: &Action, result: &Object<'_>, call: &str, request: &Value) -> Re
                 .map(str::to_ascii_lowercase),
         );
     }
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     for (i, id) in action.sends.iter().flatten().enumerate() {
         let field = format!("sendWithResults[{i}].txid");
         if !seen.insert(id) {

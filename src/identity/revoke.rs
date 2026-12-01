@@ -25,13 +25,13 @@ use crate::primitives::bsv::sighash::{
 use crate::primitives::{to_base64, to_hex};
 use crate::script::templates::PushDrop;
 use crate::transaction::{Transaction, TransactionOutput};
+use crate::wallet::types::SpendsByInput;
 use crate::wallet::{
     AbortActionArgs, Counterparty, CreateActionArgs, CreateActionInput, CreateActionOptions,
     GetPublicKeyArgs, Outpoint, Protocol, SignActionArgs, SignActionOptions, SignActionSpend,
     SignableTransaction, VerifySignatureArgs, WalletInterface,
 };
 use crate::{Error, Result};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The most outputs a lookup answer may carry (`MAX_IDENTITY_RESULTS`,
@@ -400,7 +400,7 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
     ) -> Result<(Vec<u8>, Option<String>)> {
         let index = u32::try_from(input_index)
             .map_err(|_| refused("Revelation transaction input is malformed"))?;
-        let mut spends = HashMap::new();
+        let mut spends = SpendsByInput::new();
         spends.insert(
             index,
             SignActionSpend {

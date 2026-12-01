@@ -7,19 +7,19 @@
 
 use std::{fmt::Write as _, iter::Peekable, str::Chars};
 
-use indexmap::IndexMap;
+use crate::primitives::SeededIndexMap;
 use serde_json::value::RawValue;
 
 // Child indexes make both parsing and dropping deeply nested data iterative.
 enum Node {
     Scalar(String),
     Array(Vec<usize>),
-    Object(IndexMap<Vec<u16>, usize>),
+    Object(SeededIndexMap<Vec<u16>, usize>),
 }
 
 enum Frame {
     Array(Vec<usize>),
-    Object(IndexMap<Vec<u16>, usize>, Option<Vec<u16>>),
+    Object(SeededIndexMap<Vec<u16>, usize>, Option<Vec<u16>>),
 }
 
 impl Frame {
@@ -82,7 +82,7 @@ fn stringify_nodes(nodes: &[Node], capacity: usize) -> Option<String> {
     Some(output)
 }
 
-fn enqueue_object<'a>(values: &'a IndexMap<Vec<u16>, usize>, pending: &mut Vec<Write<'a>>) {
+fn enqueue_object<'a>(values: &'a SeededIndexMap<Vec<u16>, usize>, pending: &mut Vec<Write<'a>>) {
     let mut entries: Vec<_> = values.iter().collect();
     // Stable sorting leaves non-index names in their insertion order.
     entries.sort_by_cached_key(|(key, _)| array_index(key).map_or((1, 0), |index| (0, index)));
@@ -119,7 +119,7 @@ pub(super) fn stringify_certificates(raw: &RawValue) -> Vec<u8> {
     if let Some(Node::Array(certificates)) = nodes.last() {
         for certificate in certificates.clone() {
             if let Some(Node::Object(properties)) = nodes.get_mut(certificate) {
-                let mut ordered = IndexMap::new();
+                let mut ordered = SeededIndexMap::default();
                 for name in [
                     "type",
                     "serialNumber",
@@ -152,7 +152,7 @@ fn parse(text: &str) -> Option<Vec<Node>> {
     while let Some(ch) = chars.next() {
         let value = match ch {
             '{' => {
-                frames.push(Frame::Object(IndexMap::new(), None));
+                frames.push(Frame::Object(SeededIndexMap::default(), None));
                 continue;
             }
             '[' => {

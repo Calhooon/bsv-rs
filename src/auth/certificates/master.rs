@@ -8,13 +8,13 @@ use super::bounds::{
     MASTER_FIELD_DECRYPT_FAILED, MAX_DECRYPTED_FIELD_BYTES, MAX_KEYRING_VALUE_BYTES,
 };
 use super::{Certificate, CERTIFICATE_FIELD_ENCRYPTION_PROTOCOL};
+use crate::primitives::SeededIndexMap;
 use crate::primitives::{to_base64, PublicKey, SymmetricKey};
 use crate::wallet::wire::MAX_CERTIFICATE_FIELD_VALUE_BYTES;
 use crate::wallet::{
     Counterparty, DecryptArgs, EncryptArgs, Protocol, SecurityLevel, WalletInterface,
 };
 use crate::{Error, Result};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Certificate with master keyring for field encryption.
@@ -36,7 +36,7 @@ pub struct MasterCertificate {
     /// `auth/certificates/master.go:34`) hold it, and written so in JSON;
     /// decoded only where the wallet decrypts (#268).
     #[serde(default)]
-    pub master_keyring: IndexMap<String, String>,
+    pub master_keyring: SeededIndexMap<String, String>,
 }
 
 impl MasterCertificate {
@@ -51,7 +51,11 @@ impl MasterCertificate {
     /// oversized, or non-canonical`). `Result` since bsv-rs#297; go-sdk's
     /// `NewMasterCertificate` refuses an empty keyring and a missing entry
     /// alone (`go-sdk@2ca481c` `auth/certificates/master.go:39-60`).
-    pub fn new(certificate: Certificate, master_keyring: IndexMap<String, String>) -> Result<Self> {
+    pub fn new(
+        certificate: Certificate,
+        master_keyring: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self> {
+        let master_keyring: SeededIndexMap<String, String> = master_keyring.into_iter().collect();
         bounds::require_master_certificate(&certificate.fields, &master_keyring)?;
         Ok(Self {
             certificate,
@@ -92,14 +96,18 @@ impl MasterCertificate {
     pub async fn create_certificate_fields<W: WalletInterface>(
         creator_wallet: &W,
         subject: &PublicKey,
-        fields: IndexMap<String, String>,
+        fields: impl IntoIterator<Item = (String, String)>,
         privileged: Option<bool>,
         privileged_reason: Option<&str>,
         originator: Option<&str>,
-    ) -> Result<(IndexMap<String, String>, IndexMap<String, String>)> {
+    ) -> Result<(
+        SeededIndexMap<String, String>,
+        SeededIndexMap<String, String>,
+    )> {
+        let fields: SeededIndexMap<String, String> = fields.into_iter().collect();
         bounds::snapshot_record(&fields, "Certificate plaintext fields")?;
-        let mut encrypted_fields = IndexMap::new();
-        let mut master_keyring = IndexMap::new();
+        let mut encrypted_fields = SeededIndexMap::default();
+        let mut master_keyring = SeededIndexMap::default();
 
         for (field_name, plain_value) in fields {
             if plain_value.len() > MAX_DECRYPTED_FIELD_BYTES {
@@ -180,20 +188,21 @@ impl MasterCertificate {
     /// Keyring for the verifier: field_name -> the base64 text of the
     /// encrypted revelation key (`:405`; #268)
     #[allow(clippy::too_many_arguments)]
-    pub async fn create_keyring_for_verifier<W: WalletInterface>(
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub async fn create_keyring_for_verifier<W: WalletInterface, S: std::hash::BuildHasher>(
         subject_wallet: &W,
         certifier: &PublicKey,
         verifier: &PublicKey,
-        fields: &IndexMap<String, String>,
+        fields: &indexmap::IndexMap<String, String, S>,
         fields_to_reveal: &[String],
-        master_keyring: &IndexMap<String, String>,
+        master_keyring: &indexmap::IndexMap<String, String, S>,
         serial_number: &[u8; 32],
         privileged: Option<bool>,
         privileged_reason: Option<&str>,
         originator: Option<&str>,
-    ) -> Result<IndexMap<String, String>> {
+    ) -> Result<SeededIndexMap<String, String>> {
         bounds::require_keyring_for_verifier_inputs(fields, fields_to_reveal, master_keyring)?;
-        let mut keyring = IndexMap::new();
+        let mut keyring = SeededIndexMap::default();
 
         for field_name in fields_to_reveal {
             let field_value = bounds::field_to_reveal(fields, field_name)?;
@@ -245,9 +254,10 @@ impl MasterCertificate {
     /// does not carry, refused under the wrapper as the reference's
     /// `canonicalBase64` refuses an absent value.
     #[allow(clippy::too_many_arguments)]
-    async fn decrypt_field_wrapped<W: WalletInterface>(
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    async fn decrypt_field_wrapped<W: WalletInterface, S: std::hash::BuildHasher>(
         wallet: &W,
-        master_keyring: &IndexMap<String, String>,
+        master_keyring: &indexmap::IndexMap<String, String, S>,
         counterparty: &PublicKey,
         field_name: &str,
         field_value: Option<&String>,
@@ -281,9 +291,10 @@ impl MasterCertificate {
     /// here, for the wallet's decrypt, and nowhere earlier (#268). Returns
     /// the revelation key, 32 bytes, and the plaintext.
     #[allow(clippy::too_many_arguments)]
-    async fn decrypt_with_master_keyring<W: WalletInterface>(
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    async fn decrypt_with_master_keyring<W: WalletInterface, S: std::hash::BuildHasher>(
         wallet: &W,
-        master_keyring: &IndexMap<String, String>,
+        master_keyring: &indexmap::IndexMap<String, String, S>,
         counterparty: &PublicKey,
         field_name: &str,
         field_value: &str,
@@ -346,7 +357,7 @@ impl MasterCertificate {
         certifier_wallet: &W,
         certifier_key: &crate::primitives::PrivateKey,
         subject: PublicKey,
-        plain_fields: IndexMap<String, String>,
+        plain_fields: impl IntoIterator<Item = (String, String)>,
         cert_type: [u8; 32],
         serial_number: Option<[u8; 32]>,
         originator: Option<&str>,
@@ -444,7 +455,7 @@ impl MasterCertificate {
         privileged: Option<bool>,
         privileged_reason: Option<&str>,
         originator: Option<&str>,
-    ) -> Result<IndexMap<String, String>> {
+    ) -> Result<SeededIndexMap<String, String>> {
         let fields = &self.certificate.fields;
         bounds::snapshot_record(&self.master_keyring, "Master certificate keyring")?;
         bounds::snapshot_record(fields, "Certificate fields")?;
@@ -461,7 +472,7 @@ impl MasterCertificate {
         for (field_name, field_value) in fields {
             field_ciphertext(field_name, field_value).map_err(all_failed)?;
         }
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         for field_name in fields.keys() {
             let value = self
                 .decrypt_field(
@@ -520,7 +531,7 @@ mod tests {
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
         cert.sign(&certifier).unwrap();
 
-        let master_keyring = IndexMap::new();
+        let master_keyring = SeededIndexMap::default();
         let master_cert = MasterCertificate::new(cert, master_keyring).unwrap();
 
         assert!(master_cert.verify().unwrap());
@@ -539,7 +550,7 @@ mod tests {
         );
         cert.sign(&certifier).unwrap();
 
-        let master_cert = MasterCertificate::new(cert, IndexMap::new()).unwrap();
+        let master_cert = MasterCertificate::new(cert, SeededIndexMap::default()).unwrap();
 
         // Should be able to access Certificate fields via Deref
         assert_eq!(master_cert.subject, subject);

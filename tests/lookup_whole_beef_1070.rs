@@ -358,7 +358,10 @@ fn validate_steak_is_public_and_judges_as_the_broadcaster_does_1070() {
     };
     let refused = |s: &Steak, t: &[String]| validate_steak(s, t).unwrap_err().to_string();
 
-    assert_eq!(validate_steak(&Steak::new(), &topics(&["tm_a"])), Ok(()));
+    assert_eq!(
+        validate_steak(&Steak::default(), &topics(&["tm_a"])),
+        Ok(())
+    );
     assert_eq!(
         validate_steak(
             &steak(vec![

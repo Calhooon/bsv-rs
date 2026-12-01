@@ -49,7 +49,6 @@ use bsv_rs::wallet::{
     WalletRevealCounterpartyArgs, WalletRevealSpecificArgs,
 };
 use bsv_rs::{Error, Result};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// Base64 of 32 bytes, as the reference's `#readKeyID` demands
@@ -551,7 +550,7 @@ async fn an_identity_revocation_signature_verifies_under_the_node_word() {
     let source = source_transaction(&lock);
     wallet.set_source(source.clone());
 
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["http://token-lookup.invalid".to_string()],

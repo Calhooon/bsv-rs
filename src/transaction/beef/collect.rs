@@ -26,8 +26,6 @@
 //! refusal of the reading, which is an element's when one before the bad
 //! bytes was refused already, as the stream stops there.
 
-use std::collections::HashMap;
-
 use crate::primitives::Writer;
 use crate::Result;
 
@@ -39,6 +37,7 @@ use super::super::merkle_path::MerklePath;
 use super::super::txid::Txid;
 use super::super::Transaction;
 use super::Beef;
+use crate::primitives::SeededHashMap;
 
 /// A byte after the frame: refused ([`Beef::from_binary`]), or left to the
 /// caller ([`Beef::from_reader`]).
@@ -52,7 +51,7 @@ pub(super) enum AfterFrame {
 /// of the leading BUMP at each height, and the earliest refusal.
 struct Judge {
     index: BeefIndex,
-    leading_roots: HashMap<u64, Hash32>,
+    leading_roots: SeededHashMap<u64, Hash32>,
     refused: Option<Refusal>,
 }
 
@@ -60,7 +59,7 @@ impl Judge {
     fn new() -> Self {
         Self {
             index: BeefIndex::structure_only(),
-            leading_roots: HashMap::new(),
+            leading_roots: SeededHashMap::default(),
             refused: None,
         }
     }

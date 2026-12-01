@@ -25,13 +25,13 @@
 //! The clock is `crate::util`'s wall clock (rule 6), behind a seam the
 //! unit tests move.
 
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::Result;
 use futures::lock::Mutex;
-use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 /// The interested hosts: each host's origin and the topics it takes.
-pub(super) type InterestedHosts = HashMap<String, HashSet<String>>;
+pub(super) type InterestedHosts = SeededHashMap<String, SeededHashSet<String>>;
 
 /// `#interestedHostsTtlMs` (`:445`): five minutes.
 pub(super) const INTERESTED_HOSTS_TTL_MS: u64 = 5 * 60 * 1000;
@@ -96,7 +96,14 @@ mod tests {
     }
 
     fn hosts(name: &str) -> InterestedHosts {
-        HashMap::from([(name.to_string(), HashSet::from(["tm_a".to_string()]))])
+        [(
+            name.to_string(),
+            ["tm_a".to_string()]
+                .into_iter()
+                .collect::<SeededHashSet<String>>(),
+        )]
+        .into_iter()
+        .collect()
     }
 
     #[tokio::test]
@@ -148,9 +155,11 @@ mod tests {
             .get_or_fetch(|| async { Err(Error::OverlayError("down".into())) })
             .await;
         assert_eq!(refused, Err(Error::OverlayError("down".into())));
-        let empty = cache.get_or_fetch(|| async { Ok(HashMap::new()) }).await;
-        assert_eq!(empty, Ok(HashMap::new()));
+        let empty = cache
+            .get_or_fetch(|| async { Ok(InterestedHosts::default()) })
+            .await;
+        assert_eq!(empty, Ok(InterestedHosts::default()));
         let again = cache.get_or_fetch(|| async { Ok(hosts("late")) }).await;
-        assert_eq!(again, Ok(HashMap::new()));
+        assert_eq!(again, Ok(InterestedHosts::default()));
     }
 }

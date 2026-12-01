@@ -12,12 +12,12 @@
 use super::*;
 use crate::auth::transports::MockTransport;
 use crate::primitives::PrivateKey;
+use crate::primitives::SeededIndexMap;
 use crate::wallet::ProtoWallet;
-use indexmap::IndexMap;
 
 /// The 402 a server answers, its identity key the case's.
 fn payment_required(identity_key: &str) -> Response {
-    let mut headers = IndexMap::new();
+    let mut headers = SeededIndexMap::<String, String>::default();
     for (name, value) in [
         ("x-bsv-auth-identity-key", identity_key),
         ("x-bsv-payment-derivation-prefix", "cHJlZml4"),

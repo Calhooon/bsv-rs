@@ -7,8 +7,8 @@
 //! with its three failure codes (`:538-546`, `:555-622`).
 
 use super::{RequireAck, TopicBroadcaster};
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 /// `MAX_SHIP_TOPICS` (`:95`): the topics a broadcast, a requirement or a
 /// STEAK may name.
@@ -35,7 +35,7 @@ pub(super) fn canonical_topics(topics: &[String], label: &str, allow_empty: bool
             "{label} must be a bounded array of canonical topic names."
         )));
     }
-    let mut seen = HashSet::new();
+    let mut seen: SeededHashSet<&str> = SeededHashSet::default();
     for topic in topics {
         if !canonical_topic(topic) || !seen.insert(topic.as_str()) {
             return Err(Error::OverlayError(format!(
@@ -92,7 +92,7 @@ impl AckFailure {
 }
 
 /// `#topicsMatchRequirement` (`:624-634`).
-fn matches(acknowledged: &HashSet<String>, required: &[String], require_all: bool) -> bool {
+fn matches(acknowledged: &SeededHashSet<String>, required: &[String], require_all: bool) -> bool {
     if require_all {
         required.iter().all(|t| acknowledged.contains(t))
     } else {
@@ -106,11 +106,11 @@ fn matches(acknowledged: &HashSet<String>, required: &[String], require_all: boo
 /// nothing, stays an acknowledgment of nothing.
 pub(super) fn seeded<'a>(
     interested: impl IntoIterator<Item = &'a String>,
-    successful: HashMap<String, HashSet<String>>,
-) -> HashMap<String, HashSet<String>> {
-    let mut acks: HashMap<String, HashSet<String>> = interested
+    successful: SeededHashMap<String, SeededHashSet<String>>,
+) -> SeededHashMap<String, SeededHashSet<String>> {
+    let mut acks: SeededHashMap<String, SeededHashSet<String>> = interested
         .into_iter()
-        .map(|host| (host.clone(), HashSet::new()))
+        .map(|host| (host.clone(), SeededHashSet::default()))
         .collect();
     acks.extend(successful);
     acks
@@ -121,7 +121,7 @@ impl TopicBroadcaster {
     /// any host, specific hosts; the earliest failing one's.
     pub(super) fn check_acknowledgments(
         &self,
-        host_acks: &HashMap<String, HashSet<String>>,
+        host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
         self.check_all_hosts_requirement(host_acks)?;
         self.check_any_host_requirement(host_acks)?;
@@ -134,7 +134,7 @@ impl TopicBroadcaster {
     /// check; every host of the map judged (`:636-644`).
     pub(super) fn check_all_hosts_requirement(
         &self,
-        host_acks: &HashMap<String, HashSet<String>>,
+        host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
         let (required, require_all): (&[String], bool) = match &self.require_ack_from_all_hosts {
             RequireAck::None => return Ok(()),
@@ -161,7 +161,7 @@ impl TopicBroadcaster {
     /// 'all'`, `:584`); an empty list (or `None`) no check (`:646-654`).
     pub(super) fn check_any_host_requirement(
         &self,
-        host_acks: &HashMap<String, HashSet<String>>,
+        host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
         let (required, require_all): (&[String], bool) = match &self.require_ack_from_any_host {
             RequireAck::None => return Ok(()),
@@ -190,7 +190,7 @@ impl TopicBroadcaster {
     /// asks only that the host be in the map.
     pub(super) fn check_specific_hosts_requirement(
         &self,
-        host_acks: &HashMap<String, HashSet<String>>,
+        host_acks: &SeededHashMap<String, SeededHashSet<String>>,
     ) -> std::result::Result<(), AckFailure> {
         for (host, requirement) in &self.require_ack_from_specific_hosts {
             let Some(acked) = host_acks.get(host) else {

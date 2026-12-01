@@ -1032,6 +1032,38 @@ fn parser_corpora(base: &Path) {
     uhrp.add("bad-checksum", &bad);
     uhrp.report("fuzz_uhrp_url");
 
+    // #1166: the three readers of a host's answer whose maps and sets keep the
+    // per-process hasher, each fed its own shape.
+    let mut host = Corpus::new(base, "fuzz_host_answer_maps");
+    host.add(
+        "steak",
+        br#"{"tm_a":{"outputsToAdmit":[0,1],"coinsToRetain":[],"coinsRemoved":[]}}"#,
+    );
+    host.add(
+        "steak-bom",
+        "\u{feff}{\"tm_b\":{\"outputsToAdmit\":[],\"coinsToRetain\":[2]}}".as_bytes(),
+    );
+    host.add(
+        "steak-unsent-topic",
+        br#"{"tm_c":{"outputsToAdmit":[],"coinsToRetain":[]}}"#,
+    );
+    host.add(
+        "headers",
+        br#"{"content-length":"11","x-amz-meta-uhrp":"a","Content-Type":"text/plain"}"#,
+    );
+    host.add(
+        "headers-repeated-name",
+        br#"{"a":"1","A":"2","__proto__":"3"}"#,
+    );
+    host.add(
+        "record",
+        br#"{"type":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","serialNumber":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","subject":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","certifier":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","revocationOutpoint":"0000000000000000000000000000000000000000000000000000000000000000.0","signature":"3006020101020101","fields":{"email":"ZQ=="},"keyring":{"email":"ZQ=="}}"#,
+    );
+    host.add(
+        "record-lone-surrogate",
+        br#"{"type":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","serialNumber":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","subject":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","certifier":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","revocationOutpoint":"0000000000000000000000000000000000000000000000000000000000000000.0","signature":"3006020101020101","fields":{"e\ud800":"ZQ=="},"keyring":{"e\ud800":"ZQ=="}}"#,
+    );
+    host.report("fuzz_host_answer_maps");
     // The Socket.IO dispatch reader of relay frames (#1162): one Engine.IO
     // frame a line, as the target splits its input.
     let mut dispatch = Corpus::new(base, "fuzz_socketio_dispatch");

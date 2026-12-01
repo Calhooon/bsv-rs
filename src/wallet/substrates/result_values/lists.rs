@@ -1,8 +1,8 @@
 //! List totals, fields and request echoes, WalletResultValidation.ts:1919-2162.
 
 use super::{array, beef, bytes, invalid, member, record, scalars as s, Object, Result};
+use crate::primitives::SeededHashSet;
 use serde_json::{value::RawValue, Value};
-use std::collections::HashSet;
 
 const UINT: i64 = u32::MAX as i64;
 const MONEY: i64 = 2_100_000_000_000_000;
@@ -345,7 +345,7 @@ pub(super) fn outputs(
             "the requested complete output transactions",
         ));
     }
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     for (i, raw) in outputs.iter().enumerate() {
         let field = format!("outputs[{i}]");
         let output = record(Some(raw), call, &field)?;

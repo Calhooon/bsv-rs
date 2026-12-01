@@ -20,7 +20,6 @@ use bsv_rs::primitives::to_base64;
 use bsv_rs::wallet::wire::{WalletWire, WalletWireTransceiver, WireWriter};
 use bsv_rs::wallet::*;
 use bsv_rs::Error;
-use indexmap::IndexMap;
 
 const G: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 const TWO_G: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
@@ -39,7 +38,7 @@ impl WalletWire for CannedWire {
     }
 }
 
-fn map(entries: &[(&str, &str)]) -> IndexMap<String, String> {
+fn map(entries: &[(&str, &str)]) -> bsv_rs::SeededIndexMap<String, String> {
     entries
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -161,7 +160,7 @@ fn the_shared_discovery_vector_entry_is_the_writers_bytes() {
     assert_eq!(&wire[..2], &[0, 1], "a success frame of one entry");
     let e = &v["json"]["certificates"][0];
     let s = |key: &str| e[key].as_str().unwrap().to_string();
-    let strings = |value: &serde_json::Value| -> IndexMap<String, String> {
+    let strings = |value: &serde_json::Value| -> bsv_rs::SeededIndexMap<String, String> {
         serde_json::from_value(value.clone()).unwrap()
     };
     let cert = IdentityCertificate {
@@ -197,8 +196,8 @@ async fn an_identity_certificate_with_empty_members_writes_empty_strings_and_cou
     let cert = IdentityCertificate {
         certificate: certificate(),
         certifier_info: certifier.clone(),
-        publicly_revealed_keyring: IndexMap::new(),
-        decrypted_fields: IndexMap::new(),
+        publicly_revealed_keyring: bsv_rs::SeededIndexMap::default(),
+        decrypted_fields: bsv_rs::SeededIndexMap::default(),
     };
     let bytes = written(&cert);
     let mut certificate_bytes = WireWriter::new();

@@ -33,8 +33,8 @@ use super::types::{
 };
 use crate::wallet::{IdentityCertificate, IdentityCertifier};
 
-use indexmap::IndexMap;
-use std::collections::HashMap;
+use crate::primitives::{SeededHashMap, SeededIndexMap};
+use std::iter::once;
 use std::sync::Arc;
 
 /// Client for identity discovery and management.
@@ -102,7 +102,7 @@ impl<W: WalletInterface> IdentityClient<W> {
     fn displayable(
         type_id: &str,
         subject: &str,
-        decrypted: &IndexMap<String, String>,
+        decrypted: &SeededIndexMap<String, String>,
         certifier_info: &IdentityCertifier,
     ) -> DisplayableIdentity {
         let known_type = KnownCertificateType::from_type_id(type_id);
@@ -280,7 +280,7 @@ impl<W: WalletInterface> IdentityClient<W> {
 
     /// Try to parse identity information from unknown certificate types.
     fn try_parse_generic_identity(
-        decrypted: &IndexMap<String, String>,
+        decrypted: &SeededIndexMap<String, String>,
         certifier_info: &IdentityCertifier,
     ) -> (String, String, String, String, String) {
         // Try to find a name from common field patterns
@@ -721,13 +721,14 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// Refuses, before the contacts load and any host is asked, a map the wallet's `validateDiscoverByAttributesArgs` refuses (`validationHelpers.ts:1555-1587` at `ts-stack@edf6e03`: at most 100000 names, none unsafe, 1 to 32, each name 1 to 50 bytes and value 1 to 500 in `Object.keys` order; `Error::WalletRefusal`, class `InvalidParameter`, in its words; #818b).
     pub async fn resolve_by_attributes(
         &self,
-        attributes: IndexMap<String, String>,
+        attributes: impl IntoIterator<Item = (String, String)>,
         override_with_contacts: bool,
     ) -> Result<Vec<DisplayableIdentity>> {
+        let attributes: SeededIndexMap<String, String> = attributes.into_iter().collect();
         // The wallet door's check on the map as given, before anything (#818b)
         door_args::attributes(&attributes)?;
         // Load contacts in parallel if override is enabled
-        let contacts_map: HashMap<String, Contact> = if override_with_contacts {
+        let contacts_map: SeededHashMap<String, Contact> = if override_with_contacts {
             self.contacts_manager
                 .list_contacts()
                 .await
@@ -736,17 +737,17 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
                 .map(|c| (c.identity_key.clone(), c))
                 .collect()
         } else {
-            HashMap::new()
+            SeededHashMap::default()
         };
 
         // A single attribute uses the "any" matcher; several are sent in insertion order (#394)
         let attributes = match attributes.values().next() {
-            Some(value) if attributes.len() == 1 => IndexMap::from([("any".into(), value.clone())]),
+            Some(value) if attributes.len() == 1 => once(("any".into(), value.clone())).collect(),
             _ => attributes,
         };
         #[derive(serde::Serialize)]
         struct Query<'a> {
-            attributes: &'a IndexMap<String, String>,
+            attributes: &'a SeededIndexMap<String, String>,
             certifiers: [&'static str; 1],
         }
         let query = Query {
@@ -936,7 +937,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         #[serde(rename_all = "camelCase")]
         struct Question<'a> {
             #[serde(skip_serializing_if = "Option::is_none")]
-            attributes: Option<&'a IndexMap<String, String>>,
+            attributes: Option<&'a SeededIndexMap<String, String>>,
             #[serde(skip_serializing_if = "Option::is_none")]
             certificate_types: Option<[&'a str; 1]>,
             certifiers: [&'a str; 1],
@@ -1100,7 +1101,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
         let anyone_wallet = ProtoWallet::anyone();
         let originator = self.originator();
 
-        let decrypted_fields: IndexMap<String, String> = verifiable_cert
+        let decrypted_fields: SeededIndexMap<String, String> = verifiable_cert
             .decrypt_fields(&anyone_wallet, None, None, originator)
             .await
             .unwrap_or_default();
@@ -1203,7 +1204,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_x_cert() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("userName".to_string(), "alice_x".to_string());
         decrypted.insert(
             "profilePhoto".to_string(),
@@ -1232,7 +1233,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_generic_fallback() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("firstName".to_string(), "Alice".to_string());
         decrypted.insert("lastName".to_string(), "Smith".to_string());
 
@@ -1257,7 +1258,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_no_fields() {
-        let decrypted = IndexMap::new();
+        let decrypted = SeededIndexMap::default();
         let certifier_info = crate::identity::types::unknown_certifier();
 
         let (name, avatar, badge, icon, click_url) =
@@ -1304,7 +1305,7 @@ mod tests {
             certifier: "".to_string(),
             revocation_outpoint: "".to_string(),
             signature: "".to_string(),
-            fields: indexmap::IndexMap::new(),
+            fields: SeededIndexMap::default(),
         };
 
         let result = client
@@ -1313,7 +1314,7 @@ mod tests {
         assert!(matches!(result, Err(Error::IdentityError(_))));
 
         // Certificate with fields but empty fields_to_reveal should be rejected
-        let mut fields = indexmap::IndexMap::new();
+        let mut fields = SeededIndexMap::default();
         fields.insert("name".to_string(), "Alice".to_string());
         let cert_with_fields = WalletCertificate {
             certificate_type: "test".to_string(),
@@ -1358,7 +1359,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_email_cert() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("email".to_string(), "alice@example.com".to_string());
 
         let certifier_info = IdentityCertifier {
@@ -1385,7 +1386,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_phone_cert() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("phoneNumber".to_string(), "+1-555-123-4567".to_string());
 
         let certifier_info = IdentityCertifier {
@@ -1408,7 +1409,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_identicert() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("firstName".to_string(), "John".to_string());
         decrypted.insert("lastName".to_string(), "Doe".to_string());
         decrypted.insert(
@@ -1439,7 +1440,7 @@ mod tests {
 
     #[test]
     fn test_parse_identity_registrant_cert() {
-        let mut decrypted = IndexMap::new();
+        let mut decrypted = SeededIndexMap::default();
         decrypted.insert("name".to_string(), "Example Organization".to_string());
         decrypted.insert(
             "icon".to_string(),
@@ -1658,7 +1659,7 @@ mod tests {
     fn test_identity_query_by_multiple_attributes() {
         use crate::identity::IdentityQuery;
 
-        let mut attrs = IndexMap::new();
+        let mut attrs = SeededIndexMap::default();
         attrs.insert("firstName".to_string(), "John".to_string());
         attrs.insert("lastName".to_string(), "Doe".to_string());
 
@@ -1750,7 +1751,7 @@ mod tests {
     #[test]
     fn test_wallet_certificate_validation() {
         // Test the WalletCertificate structure used in publiclyRevealAttributes
-        let mut fields = indexmap::IndexMap::new();
+        let mut fields = SeededIndexMap::default();
         fields.insert("name".to_string(), "Alice".to_string());
         fields.insert("email".to_string(), "alice@example.com".to_string());
 
@@ -1783,7 +1784,7 @@ mod token;
 mod decode_token_744_tests;
 
 #[path = "client_record.rs"]
-mod record;
+pub(super) mod record;
 
 #[path = "client_trust.rs"]
 mod trust;

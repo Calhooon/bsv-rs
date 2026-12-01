@@ -2,8 +2,8 @@
 //! Borrow JSON fields so a present null never becomes an absent optional field.
 //! Checks run in reference order before the public types decode the result.
 
+use crate::primitives::SeededIndexMap;
 use crate::Error;
-use indexmap::IndexMap;
 use serde_json::value::RawValue;
 
 mod action_binding;
@@ -40,7 +40,7 @@ pub(crate) use boundary::{request, wire_request_length, wire_response_length};
 pub(super) use review_projection::body as review_body;
 pub(crate) use wire::{signature as wire_signature, WireResult};
 
-type Object<'a> = IndexMap<String, &'a RawValue>;
+type Object<'a> = SeededIndexMap<String, &'a RawValue>;
 type Result<T> = std::result::Result<T, Error>;
 
 fn invalid(call: &str, field: &str, expected: &str) -> Error {

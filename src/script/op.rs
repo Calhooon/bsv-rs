@@ -3,7 +3,7 @@
 //! This module defines all Bitcoin Script opcodes as constants, matching the
 //! TypeScript SDK's `OP.ts` for cross-SDK compatibility.
 
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 use std::sync::LazyLock;
 
 // Push value
@@ -551,8 +551,8 @@ pub const OP_PUBKEY: u8 = 0xfe;
 pub const OP_INVALIDOPCODE: u8 = 0xff;
 
 /// Maps opcode names to their values.
-static OP_NAME_TO_VALUE: LazyLock<HashMap<&'static str, u8>> = LazyLock::new(|| {
-    let mut m = HashMap::new();
+static OP_NAME_TO_VALUE: LazyLock<SeededHashMap<&'static str, u8>> = LazyLock::new(|| {
+    let mut m = SeededHashMap::default();
     // Push value
     m.insert("OP_FALSE", OP_FALSE);
     m.insert("OP_0", OP_0);
@@ -839,8 +839,8 @@ static OP_NAME_TO_VALUE: LazyLock<HashMap<&'static str, u8>> = LazyLock::new(|| 
 });
 
 /// Maps opcode values to their names.
-static OP_VALUE_TO_NAME: LazyLock<HashMap<u8, &'static str>> = LazyLock::new(|| {
-    let mut m = HashMap::new();
+static OP_VALUE_TO_NAME: LazyLock<SeededHashMap<u8, &'static str>> = LazyLock::new(|| {
+    let mut m = SeededHashMap::default();
     m.insert(OP_FALSE, "OP_0");
     m.insert(OP_PUSHDATA1, "OP_PUSHDATA1");
     m.insert(OP_PUSHDATA2, "OP_PUSHDATA2");

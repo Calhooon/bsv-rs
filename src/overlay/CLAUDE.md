@@ -105,7 +105,7 @@ pub use facilitators::{
 - **`LookupFormula`** - Outpoint string + history function name (`historyFn`)
 - **`TaggedBEEF`** - BEEF bytes + topic list + optional off-chain values; `new()` and `with_off_chain_values()` constructors
 - **`AdmittanceInstructions`** - Outputs admitted, coins retained, coins removed; `has_activity()`
-- **`Steak`** - `HashMap<String, AdmittanceInstructions>` (Submitted Transaction Execution AcKnowledgment)
+- **`Steak`** - `SeededHashMap<String, AdmittanceInstructions>` (Submitted Transaction Execution AcKnowledgment)
 - **`HostResponse`** - Host URL + success/failure + optional Steak or error; `success()` and `failure()` constructors
 - **`ServiceMetadata`** - Name, description, icon URL, version, info URL (all optional except name)
 
@@ -138,8 +138,8 @@ pub struct LookupResolverConfig {
     pub network_preset: NetworkPreset,
     pub facilitator: Option<Arc<dyn OverlayLookupFacilitator>>,
     pub slap_trackers: Option<Vec<String>>,
-    pub host_overrides: Option<HashMap<String, Vec<String>>>,
-    pub additional_hosts: Option<HashMap<String, Vec<String>>>,
+    pub host_overrides: Option<SeededHashMap<String, Vec<String>>>,
+    pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>,
     pub hosts_cache_ttl_ms: u64,
     pub hosts_cache_max_entries: usize,
     pub tx_memo_ttl_ms: u64,            // Default 10 min
@@ -202,7 +202,7 @@ pub struct TopicBroadcasterConfig {
     pub resolver: Option<Arc<LookupResolver>>,
     pub require_ack_from_all_hosts: RequireAck,       // Default: None
     pub require_ack_from_any_host: RequireAck,         // Default: All
-    pub require_ack_from_specific_hosts: HashMap<String, RequireAck>,
+    pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
 }
 
 impl TopicBroadcasterConfig {
@@ -212,7 +212,7 @@ impl TopicBroadcasterConfig {
     pub fn with_resolver(self, value: Option<Arc<LookupResolver>>) -> Self
     pub fn with_require_ack_from_all_hosts(self, value: RequireAck) -> Self
     pub fn with_require_ack_from_any_host(self, value: RequireAck) -> Self
-    pub fn with_require_ack_from_specific_hosts(self, value: HashMap<String, RequireAck>) -> Self
+    pub fn with_require_ack_from_specific_hosts(self, value: impl IntoIterator<Item = (String, RequireAck)>) -> Self
 }
 
 pub enum RequireAck { None, Any, Some(Vec<String>), All }
@@ -220,7 +220,7 @@ pub enum RequireAck { None, Any, Some(Vec<String>), All }
 impl TopicBroadcaster {
     pub fn new(topics: Vec<String>, config: TopicBroadcasterConfig) -> Result<Self>
     pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult
-    pub async fn find_interested_hosts(&self) -> Result<HashMap<String, HashSet<String>>>
+    pub async fn find_interested_hosts(&self) -> Result<SeededHashMap<String, SeededHashSet<String>>>
 }
 
 // Type aliases: SHIPBroadcaster, SHIPCast
@@ -302,7 +302,7 @@ Traverses transaction ancestry to build chronological history. Follows `input.so
 ```rust
 pub struct HistorianConfig<T, C> {
     pub debug: bool,
-    pub history_cache: Option<HashMap<String, Vec<T>>>,
+    pub history_cache: Option<SeededHashMap<String, Vec<T>>>,
     pub interpreter_version: Option<String>,       // Default: "v1"
     pub ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
 }

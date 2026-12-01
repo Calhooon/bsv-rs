@@ -169,7 +169,8 @@ impl OverlayBroadcastFacilitator for Ship {
                 coins_removed: Some(vec![0]),
             },
         )]
-        .into())
+        .into_iter()
+        .collect())
     }
 }
 

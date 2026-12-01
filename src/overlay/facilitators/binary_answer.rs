@@ -15,9 +15,9 @@
 
 use crate::overlay::lookup_limits::resource_limit;
 use crate::overlay::types::OutputListItem;
+use crate::primitives::SeededHashMap;
 use crate::transaction::{Beef, Txid};
 use crate::{Error, Result};
-use std::collections::HashMap;
 
 /// The reference's bound on the Atomic BEEF bytes generated for one binary
 /// aggregated answer, each distinct txid's counted once
@@ -83,7 +83,7 @@ fn atomic_outputs_within(
     // call's did.
     let extract = |e: Error| Error::OverlayError(format!("Failed to extract BEEF: {e}"));
     let batch = beef.atomic_batch().map_err(extract)?;
-    let mut by_txid: HashMap<Txid, Vec<u8>> = HashMap::new();
+    let mut by_txid: SeededHashMap<Txid, Vec<u8>> = SeededHashMap::default();
     let mut generated = 0usize;
     let mut extracted = 0usize;
     let mut outputs = Vec::with_capacity(outpoints.len());

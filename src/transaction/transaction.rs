@@ -3,8 +3,6 @@
 //! Represents a complete Bitcoin transaction with inputs, outputs, and metadata.
 //! Provides parsing, serialization, signing, and fee computation functionality.
 
-use std::collections::{HashMap, HashSet};
-
 use serde_json::Value;
 
 use super::amount::{read_amount, unnamed_source_amounts, written_amount, AmountRule};
@@ -14,7 +12,10 @@ use super::input::TransactionInput;
 use super::merkle_path::MerklePath;
 use super::output::TransactionOutput;
 use super::Txid;
-use crate::primitives::{bounded_capacity, from_hex, sha256d, to_hex, Reader, Writer};
+use crate::primitives::SeededHashSet;
+use crate::primitives::{
+    bounded_capacity, from_hex, sha256d, to_hex, Reader, SeededHashMap, Writer,
+};
 use crate::script::{LockingScript, SigningContext, UnlockingScript};
 use crate::Result;
 
@@ -96,7 +97,7 @@ pub struct Transaction {
     /// Metadata for attaching additional data to the transaction.
     ///
     /// This is not included in the serialized transaction.
-    pub metadata: HashMap<String, Value>,
+    pub metadata: SeededHashMap<String, Value>,
 
     /// Merkle path (BRC-74 BUMP) proving this transaction is in a block.
     ///
@@ -175,7 +176,7 @@ impl Transaction {
             inputs,
             outputs,
             lock_time,
-            metadata: HashMap::new(),
+            metadata: SeededHashMap::default(),
             merkle_path: None,
         })
     }
@@ -671,10 +672,10 @@ impl Transaction {
         let mut beef = Beef::with_version(version);
 
         // Collect all ancestors in dependency order
-        let mut seen_txids: HashSet<String> = HashSet::new();
+        let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
         let mut bumps: Vec<MerklePath> = Vec::new();
-        let mut bump_index_by_root: HashMap<String, usize> = HashMap::new();
+        let mut bump_index_by_root: SeededHashMap<String, usize> = SeededHashMap::default();
 
         self.collect_ancestors(
             allow_partial,
@@ -729,10 +730,10 @@ impl Transaction {
     fn collect_ancestors(
         &self,
         allow_partial: bool,
-        seen_txids: &mut HashSet<String>,
+        seen_txids: &mut SeededHashSet<String>,
         ancestors: &mut Vec<Transaction>,
         bumps: &mut Vec<MerklePath>,
-        bump_index_by_root: &mut HashMap<String, usize>,
+        bump_index_by_root: &mut SeededHashMap<String, usize>,
     ) -> Result<()> {
         /// An unproven or set-aside (64-byte) transaction whose sources are
         /// being collected, and how many of its inputs (counted from the last)
@@ -1689,7 +1690,7 @@ impl Transaction {
     /// links each distinct parent once and hands later inputs a bare stub),
     /// and keeps the work linear even on a graph linked by an older,
     /// duplicating walk.
-    pub(super) fn reachable_by_txid(&self) -> HashMap<String, &Transaction> {
+    pub(super) fn reachable_by_txid(&self) -> SeededHashMap<String, &Transaction> {
         /// How much ancestry a copy carries: a proof beats every link count.
         fn linkage(tx: &Transaction) -> usize {
             if tx.merkle_path.is_some() {
@@ -1702,7 +1703,7 @@ impl Transaction {
             }
         }
 
-        let mut by_txid: HashMap<String, &Transaction> = HashMap::new();
+        let mut by_txid: SeededHashMap<String, &Transaction> = SeededHashMap::default();
         let mut stack: Vec<&Transaction> = vec![self];
         while let Some(tx) = stack.pop() {
             match by_txid.entry(tx.id()) {

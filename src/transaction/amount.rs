@@ -15,6 +15,7 @@
 //! and so does this crate's.
 
 use crate::primitives::Reader;
+use crate::primitives::SeededHashSet;
 use crate::Result;
 
 /// The reference's words for an amount it cannot hold (`BigNumber.ts:628`).
@@ -88,7 +89,7 @@ pub(crate) fn written_amount(value: u64) -> Result<u64> {
 /// recursion (the crate's rule for walks over `source_transaction`).
 pub(crate) fn unnamed_source_amounts(source: &super::Transaction) -> Result<()> {
     let mut stack = vec![source];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = SeededHashSet::default();
     while let Some(tx) = stack.pop() {
         if !seen.insert(std::ptr::from_ref(tx)) {
             continue;

@@ -2,6 +2,7 @@
 //! content type as `authenticatedContentType` at ts-stack@57c5f130 signs it (#1081).
 
 use super::{auth_fetch::AuthFetchOptions, response::words};
+use crate::primitives::SeededHashMap;
 use crate::{primitives::Writer, Result};
 use rand::RngCore;
 
@@ -65,7 +66,7 @@ fn included_headers(options: &AuthFetchOptions) -> Result<Vec<(String, String)>>
     }
     let mut names: Vec<_> = headers.iter().map(|(key, _)| key.as_str()).collect();
     crate::wallet::collation::sort_field_names(&mut names);
-    let positions: std::collections::HashMap<_, _> =
+    let positions: SeededHashMap<_, _> =
         names.iter().enumerate().map(|(n, key)| (*key, n)).collect();
     let mut indices: Vec<_> = (0..headers.len()).collect();
     indices.sort_by_key(|i| positions[headers[*i].0.as_str()]);

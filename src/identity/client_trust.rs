@@ -24,8 +24,8 @@
 //! additive, grouping by the key's bytes; the row closes when it lands there).
 
 use crate::identity::types::RevealedCertificate;
+use crate::primitives::SeededHashSet;
 use std::cmp::Reverse;
-use std::collections::HashSet;
 
 /// The reference's `MAX_IDENTITY_RESULTS` in `identityUtils.ts:22`.
 const MAX_IDENTITY_RESULTS: usize = 256;
@@ -34,7 +34,7 @@ const MAX_IDENTITY_RESULTS: usize = 256;
 /// leading 256, a repeat of a type, serial number and certifier dropped, then
 /// the most trusted certifier's ahead, ties in the answer's order.
 pub(super) fn ordered_by_trust(certificates: Vec<RevealedCertificate>) -> Vec<RevealedCertificate> {
-    let mut seen = HashSet::new();
+    let mut seen = SeededHashSet::default();
     let mut kept: Vec<RevealedCertificate> = certificates
         .into_iter()
         .take(MAX_IDENTITY_RESULTS)
@@ -59,8 +59,8 @@ mod tests {
     use crate::auth::certificates::Certificate;
     use crate::auth::VerifiableCertificate;
     use crate::primitives::PrivateKey;
+    use crate::primitives::SeededIndexMap;
     use crate::wallet::IdentityCertifier;
-    use indexmap::IndexMap;
 
     fn cert(serial: u8, certifier: u8, trust: u8) -> RevealedCertificate {
         let key = |n: u8| {
@@ -70,12 +70,15 @@ mod tests {
         };
         let certificate = Certificate::new([1; 32], [serial; 32], key(9), key(certifier));
         RevealedCertificate {
-            certificate: VerifiableCertificate::new(certificate, IndexMap::new()),
+            certificate: VerifiableCertificate::new(
+                certificate,
+                SeededIndexMap::<String, String>::default(),
+            ),
             certifier_info: IdentityCertifier {
                 trust,
                 ..crate::identity::types::unknown_certifier()
             },
-            decrypted_fields: IndexMap::new(),
+            decrypted_fields: SeededIndexMap::default(),
         }
     }
 

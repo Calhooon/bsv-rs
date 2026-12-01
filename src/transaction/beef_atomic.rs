@@ -14,13 +14,12 @@
 //! ancestry, so the move changes no other entry's place: the bytes are the
 //! sorted closure's wherever its subject was already last.
 
-use std::collections::{HashMap, HashSet};
-
 use super::super::beef_tx::{BeefTx, ATOMIC_BEEF};
 use super::super::txid::Txid;
 use super::in_memory;
 use super::Beef;
 use crate::primitives::Writer;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::Result;
 
 impl Beef {
@@ -128,7 +127,7 @@ impl Beef {
     /// was visited twice a closure until then). An entry is found by the
     /// rows' index, the last position of a txid held twice (#843b).
     fn atomic_closure(&self, subject: Txid, subject_last: bool) -> Beef {
-        let mut included: HashSet<usize> = HashSet::new();
+        let mut included: SeededHashSet<usize> = SeededHashSet::default();
         let mut stack: Vec<usize> = self.position(&subject).into_iter().collect();
         while let Some(i) = stack.pop() {
             if !included.insert(i) {
@@ -152,7 +151,7 @@ impl Beef {
         let mut kept: Vec<usize> = included.into_iter().collect();
         kept.sort_unstable();
         let mut bumps = Vec::new();
-        let mut renumbered: HashMap<usize, usize> = HashMap::new();
+        let mut renumbered: SeededHashMap<usize, usize> = SeededHashMap::default();
         for tx in kept.iter().map(|&i| &self.txs()[i]) {
             #[cfg(test)]
             cost::bump_loop();

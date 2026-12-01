@@ -68,7 +68,7 @@ fn recorded(entries: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-fn held(map: &IndexMap<String, String>) -> Vec<(String, String)> {
+fn held<S: std::hash::BuildHasher>(map: &IndexMap<String, String, S>) -> Vec<(String, String)> {
     map.iter()
         .map(|(k, v)| (to_hex(k.as_bytes()), to_hex(v.as_bytes())))
         .collect()

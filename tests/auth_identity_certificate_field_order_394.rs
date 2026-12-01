@@ -144,7 +144,7 @@ fn a_frame_read_keeps_the_order_its_issuer_wrote() {
 #[test]
 fn a_verifiable_certificate_keeps_its_keyring_in_insertion_order_through_its_json() {
     let (cert, _) = signed_certificate();
-    let mut verifiable = VerifiableCertificate::new(cert, Default::default());
+    let mut verifiable = VerifiableCertificate::new(cert, std::iter::empty::<(String, String)>());
     for name in NAMES {
         verifiable
             .keyring
@@ -169,7 +169,7 @@ async fn issuance_and_selective_disclosure_keep_the_order_given() {
     let plain = NAMES
         .iter()
         .map(|name| (name.to_string(), format!("{name} value")))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     let master = MasterCertificate::issue_for_subject(
         &ProtoWallet::new(Some(certifier.clone())),
         &certifier,
@@ -261,7 +261,7 @@ fn a_master_certificate_names_the_first_field_without_a_keyring_entry_in_inserti
     cert.set_field("zeta", "QQ==");
     cert.set_field("alpha", "QQ==");
     assert_eq!(
-        refusal(MasterCertificate::new(cert, Default::default()).unwrap_err()),
+        refusal(MasterCertificate::new(cert, std::iter::empty::<(String, String)>()).unwrap_err()),
         "Master keyring must contain a value for every field. Missing or empty key for field: \"zeta\"."
     );
 }
@@ -272,7 +272,7 @@ async fn a_keyring_for_a_verifier_names_the_first_non_canonical_field_in_inserti
     let fields = [("zeta", "not base64"), ("alpha", "not base64")]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
-        .collect();
+        .collect::<indexmap::IndexMap<String, String>>();
     let error = MasterCertificate::create_keyring_for_verifier(
         &ProtoWallet::new(Some(subject.clone())),
         &subject.public_key(),
@@ -296,7 +296,7 @@ async fn a_keyring_for_a_verifier_names_the_first_non_canonical_field_in_inserti
 #[tokio::test]
 async fn a_verifier_names_the_first_bad_keyring_entry_in_the_keyring_order() {
     let (cert, _) = signed_certificate();
-    let mut verifiable = VerifiableCertificate::new(cert, Default::default());
+    let mut verifiable = VerifiableCertificate::new(cert, std::iter::empty::<(String, String)>());
     verifiable
         .keyring
         .insert("zeta".to_string(), "!!".to_string());
@@ -320,7 +320,7 @@ async fn certificate_fields_name_the_first_oversized_plaintext_in_insertion_orde
     let plain = [("zeta", &oversized), ("alpha", &oversized)]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.clone()))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     let error = MasterCertificate::create_certificate_fields(
         &ProtoWallet::new(Some(certifier.clone())),
         &certifier.public_key(),
@@ -430,7 +430,7 @@ async fn a_published_token_keeps_its_fields_and_keyring_in_the_order_of_its_text
         to_hex(cert.signature.as_ref().unwrap()),
         object("Qg=="),
     );
-    let mut host_overrides = std::collections::HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["https://identity-lookup.invalid".to_string()],
@@ -461,7 +461,7 @@ fn an_identity_query_writes_its_attributes_in_insertion_order() {
     let attributes = NAMES
         .iter()
         .map(|name| (name.to_string(), "x".to_string()))
-        .collect();
+        .collect::<Vec<(String, String)>>();
     let text = serde_json::to_string(&IdentityQuery::by_attributes(attributes)).unwrap();
     assert_eq!(keys_in_text(&text, "attributes"), NAMES);
 }

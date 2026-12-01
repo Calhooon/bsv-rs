@@ -1021,6 +1021,7 @@ jobs:
           - fuzz_cursor_resume
           - fuzz_ecies
           - fuzz_endpoint_constructors
+          - fuzz_host_answer_maps
           - fuzz_http_json_responses
           - fuzz_lookup_answer
           - fuzz_merkle_path

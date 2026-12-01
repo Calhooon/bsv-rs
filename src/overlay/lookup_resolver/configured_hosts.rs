@@ -6,8 +6,8 @@
 //! its origin.
 
 use crate::overlay::topic_broadcaster::discovery::ship_origin;
+use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 
 /// `MAX_QUERY_HOSTS` (`LookupResolver.ts:290`): the hosts one list may hold.
 const MAX_QUERY_HOSTS: usize = 32;
@@ -45,7 +45,7 @@ pub(super) fn configured_hosts(
             "{label} must be an array of at most {MAX_QUERY_HOSTS} hosts."
         )));
     }
-    let mut seen = HashSet::new();
+    let mut seen: SeededHashSet<String> = SeededHashSet::default();
     let mut held = Vec::with_capacity(hosts.len());
     for host in hosts {
         let origin = canonical_origin(host, allow_http)?;
@@ -74,16 +74,16 @@ fn bounded_ls_identifier(service: &str) -> bool {
 /// object's insertion order), so of several refused the one named is the
 /// first in that order.
 pub(super) fn configured_host_map(
-    map: &HashMap<String, Vec<String>>,
+    map: &SeededHashMap<String, Vec<String>>,
     label: &str,
     allow_http: bool,
-) -> Result<HashMap<String, Vec<String>>> {
+) -> Result<SeededHashMap<String, Vec<String>>> {
     if map.len() > MAX_SERVICES {
         return Err(refused(format!("{label} contains too many services.")));
     }
     let mut services: Vec<&String> = map.keys().collect();
     services.sort();
-    let mut held = HashMap::with_capacity(map.len());
+    let mut held = SeededHashMap::with_capacity_and_hasher(map.len(), SeededState::default());
     for service in services {
         if !bounded_ls_identifier(service) {
             return Err(refused(format!(

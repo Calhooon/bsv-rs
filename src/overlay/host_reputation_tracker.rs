@@ -23,11 +23,11 @@
 //! let tracker = HostReputationTracker::with_storage(storage);
 //! ```
 
-pub use super::reputation_config::ReputationConfig;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 // a lock poisoned by a panic elsewhere still holds whole entries (#134): read on, never panic again
 use super::rank_change_receiver::RankChangeReceiver;
+pub use super::reputation_config::ReputationConfig;
+use crate::primitives::SeededHashMap;
+use serde::{Deserialize, Serialize};
 use std::sync::{PoisonError, RwLock};
 use tokio::sync::broadcast;
 
@@ -110,7 +110,7 @@ pub struct RankedHost {
 ///
 /// Supports optional persistence via the `ReputationStorage` trait.
 pub struct HostReputationTracker {
-    entries: RwLock<HashMap<String, HostReputationEntry>>,
+    entries: RwLock<SeededHashMap<String, HostReputationEntry>>,
     config: ReputationConfig,
     storage: Option<Box<dyn ReputationStorage>>,
     rank_change_tx: broadcast::Sender<RankChangeEvent>,
@@ -127,7 +127,7 @@ impl HostReputationTracker {
     pub fn new() -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
-            entries: RwLock::new(HashMap::new()),
+            entries: RwLock::new(SeededHashMap::default()),
             config: ReputationConfig::default(),
             storage: None,
             rank_change_tx,
@@ -138,7 +138,7 @@ impl HostReputationTracker {
     pub fn with_config(config: ReputationConfig) -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
-            entries: RwLock::new(HashMap::new()),
+            entries: RwLock::new(SeededHashMap::default()),
             config,
             storage: None,
             rank_change_tx,
@@ -177,7 +177,9 @@ impl HostReputationTracker {
     }
 
     /// Load entries from storage.
-    fn load_from_storage(storage: &dyn ReputationStorage) -> HashMap<String, HostReputationEntry> {
+    fn load_from_storage(
+        storage: &dyn ReputationStorage,
+    ) -> SeededHashMap<String, HostReputationEntry> {
         storage
             .get(REPUTATION_STORAGE_KEY)
             .and_then(|json| serde_json::from_str(&json).ok())
@@ -330,7 +332,7 @@ impl HostReputationTracker {
         let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
 
         // Deduplicate hosts while preserving order
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = SeededHashSet::default();
         let unique_hosts: Vec<_> = hosts
             .iter()
             .filter(|h| !h.is_empty() && seen.insert(h.as_str()))
@@ -453,7 +455,9 @@ impl HostReputationTracker {
     ///
     /// Replaces all existing entries with the imported data.
     pub fn from_json(&self, json: &str) -> bool {
-        if let Ok(entries) = serde_json::from_str::<HashMap<String, HostReputationEntry>>(json) {
+        if let Ok(entries) =
+            serde_json::from_str::<SeededHashMap<String, HostReputationEntry>>(json)
+        {
             let mut current = self.entries.write().unwrap_or_else(PoisonError::into_inner);
             *current = entries;
             drop(current);
@@ -493,6 +497,7 @@ fn now_ms() -> u64 {
 }
 
 // Global singleton
+use crate::primitives::SeededHashSet;
 use std::sync::OnceLock;
 static GLOBAL_TRACKER: OnceLock<HostReputationTracker> = OnceLock::new();
 
@@ -726,13 +731,13 @@ mod tests {
 
     /// Mock storage for testing persistence
     struct MockStorage {
-        data: std::sync::Mutex<HashMap<String, String>>,
+        data: std::sync::Mutex<SeededHashMap<String, String>>,
     }
 
     impl MockStorage {
         fn new() -> Self {
             Self {
-                data: std::sync::Mutex::new(HashMap::new()),
+                data: std::sync::Mutex::new(SeededHashMap::default()),
             }
         }
     }

@@ -1,7 +1,7 @@
 //! Bounded response decoding, in AuthFetch.ts:428-495,1246-1300's words.
 
+use crate::primitives::SeededIndexMap;
 use crate::{Error, Result};
-use indexmap::IndexMap;
 
 pub(super) const OVERHEAD: usize = 512 * 1024;
 pub(super) const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -33,7 +33,7 @@ pub struct Response {
     pub status: u16,
     /// Response headers in Fetch's sorted name order, with case-insensitive
     /// access through [`Self::header`].
-    pub headers: IndexMap<String, String>,
+    pub headers: SeededIndexMap<String, String>,
     /// Complete response body.
     pub body: Vec<u8>,
 }
@@ -118,9 +118,12 @@ impl Response {
     }
 }
 
-fn read_headers(reader: &mut ResponseReader<'_>, sender: &str) -> Result<IndexMap<String, String>> {
+fn read_headers(
+    reader: &mut ResponseReader<'_>,
+    sender: &str,
+) -> Result<SeededIndexMap<String, String>> {
     let count = reader.bounded(512, 0, "response header count")?;
-    let mut headers = IndexMap::new();
+    let mut headers = SeededIndexMap::default();
     let mut total = 0;
     for _ in 0..count {
         let key_length = reader.bounded(1024, 1, "response header name length")?;

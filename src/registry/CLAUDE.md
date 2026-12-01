@@ -210,7 +210,7 @@ pub struct CertificateDefinitionData {
     pub description: String,
     #[serde(rename = "documentationURL")]
     pub documentation_url: String,
-    pub fields: HashMap<String, CertificateFieldDescriptor>,
+    pub fields: SeededHashMap<String, CertificateFieldDescriptor>,
     #[serde(rename = "registryOperator")]
     pub registry_operator: String,   // Operator pubkey (auto-set)
 }

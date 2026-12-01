@@ -135,7 +135,7 @@ async fn certificate() -> VerifiableCertificate {
         &wallet,
         &signer,
         signer.public_key(),
-        [("name".into(), "Alice".into())].into(),
+        [("name".into(), "Alice".into())],
         [1; 32],
         Some([2; 32]),
         Some("test"),

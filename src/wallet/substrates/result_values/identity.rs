@@ -129,7 +129,7 @@ pub(super) fn bind(fields: &Object<'_>, request: &Value, call: &str, field: &str
     let Some(attributes) = request["attributes"].as_object() else {
         return Ok(());
     };
-    let actual: indexmap::IndexMap<String, String> = fields
+    let actual: crate::primitives::SeededIndexMap<String, String> = fields
         .iter()
         .filter_map(|(k, v)| serde_json::from_str(v.get()).ok().map(|v| (k.clone(), v)))
         .collect();
@@ -177,7 +177,11 @@ pub(super) fn bind(fields: &Object<'_>, request: &Value, call: &str, field: &str
     Ok(())
 }
 
-fn any_matches(fields: &indexmap::IndexMap<String, String>, expected: &Value) -> Result<bool> {
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+fn any_matches<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+    expected: &Value,
+) -> Result<bool> {
     let Some(expected) = expected.as_str() else {
         return Ok(false);
     };

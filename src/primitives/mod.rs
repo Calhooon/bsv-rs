@@ -18,6 +18,7 @@ pub mod drbg;
 pub mod ec;
 pub mod encoding;
 pub mod hash;
+pub mod hash_state;
 pub mod p256;
 pub mod symmetric;
 pub mod u256;
@@ -45,4 +46,7 @@ pub use hash::{
     hkdf_sha512_extract, pbkdf2_sha512, ripemd160, sha1, sha1_hmac, sha256, sha256_hmac, sha256d,
     sha512, sha512_hmac, HKDF_SHA256_MAX_OKM, HKDF_SHA512_MAX_OKM,
 };
+#[cfg(feature = "wallet")]
+pub use hash_state::SeededIndexMap;
+pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
 pub use symmetric::SymmetricKey;

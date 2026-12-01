@@ -3,9 +3,8 @@
 //! `hash_pair`: the walk the constructors' root check and `compute_root`
 //! share, moved out of `merkle_path.rs` unchanged (#93 P0).
 
-use std::collections::HashMap;
-
 use super::merkle_path::{offset_at_height, MerklePathLeaf};
+use crate::primitives::SeededHashMap;
 use crate::primitives::{from_hex, sha256d, to_hex};
 use crate::Result;
 
@@ -30,11 +29,11 @@ pub(super) struct RootWalker<'a> {
     path: &'a [Vec<MerklePathLeaf>],
     /// Each level's offsets, to the first leaf at that offset; `None` for a
     /// level short enough to scan (a scan finds the same first leaf).
-    index: Vec<Option<HashMap<u64, usize>>>,
+    index: Vec<Option<SeededHashMap<u64, usize>>>,
     /// Every sibling found or computed, keyed by (height, offset).
-    nodes: HashMap<(usize, u64), std::result::Result<Node, String>>,
+    nodes: SeededHashMap<(usize, u64), std::result::Result<Node, String>>,
     /// The working hash a finished walk carried through (height, offset).
-    walked: HashMap<(usize, u64), String>,
+    walked: SeededHashMap<(usize, u64), String>,
     /// The root of the first finished walk.
     root: Option<String>,
     /// Whether walks meet: false for a single `compute_root`.
@@ -49,7 +48,8 @@ impl<'a> RootWalker<'a> {
                 if level.len() <= SCAN_MAX {
                     return None;
                 }
-                let mut at = HashMap::with_capacity(level.len());
+                let mut at =
+                    SeededHashMap::with_capacity_and_hasher(level.len(), Default::default());
                 for (i, leaf) in level.iter().enumerate() {
                     at.entry(leaf.offset).or_insert(i);
                 }
@@ -59,8 +59,8 @@ impl<'a> RootWalker<'a> {
         Self {
             path,
             index,
-            nodes: HashMap::new(),
-            walked: HashMap::new(),
+            nodes: SeededHashMap::default(),
+            walked: SeededHashMap::default(),
             root: None,
             shared: false,
         }

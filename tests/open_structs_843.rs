@@ -216,7 +216,7 @@ fn the_overlay_and_auth_records_are_built_by_their_doors_843() {
         ("https://host.invalid", 1.5, 2.5, "failure")
     );
 
-    let ok = HostResponse::success("h".to_string(), HashMap::new());
+    let ok = HostResponse::success("h".to_string(), Default::default());
     assert!(ok.success && ok.steak.is_some() && ok.error.is_none());
     let failed = HostResponse::failure("h".to_string(), "words".to_string());
     assert!(!failed.success && failed.steak.is_none());
@@ -229,8 +229,10 @@ fn the_overlay_and_auth_records_are_built_by_their_doors_843() {
         (&sender, "ping", &serde_json::json!({ "n": 1 }))
     );
 
-    let headers =
-        indexmap::IndexMap::from([("content-type".to_string(), "text/plain".to_string())]);
+    let headers: bsv_rs::SeededIndexMap<String, String> =
+        [("content-type".to_string(), "text/plain".to_string())]
+            .into_iter()
+            .collect();
     let response = Response::new(200, headers.clone(), b"ok".to_vec());
     assert_eq!(
         (response.status, &response.headers, response.body.as_slice()),

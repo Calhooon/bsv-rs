@@ -124,9 +124,9 @@ pub(super) use sealed::Rows;
 /// change a row. No macro, no derive and no attribute but doc comments
 /// inside, so nothing expands into it.
 mod sealed {
-    use std::collections::HashMap;
     use std::sync::OnceLock;
 
+    use crate::primitives::SeededHashMap;
     use crate::transaction::{BeefTx, MerklePath, Transaction, Txid};
 
     /// The txid index: the LAST position of each txid an entry holds, as the
@@ -134,7 +134,7 @@ mod sealed {
     /// `ts-stack@edf6e03`), and whether two entries have shared a txid since
     /// it was filled.
     struct Index {
-        at: HashMap<Txid, usize>,
+        at: SeededHashMap<Txid, usize>,
         twins: bool,
     }
 
@@ -205,7 +205,8 @@ mod sealed {
         /// `&self`, so never while an exclusive borrow of the rows lives.
         fn index(&self) -> &Index {
             self.index.get_or_init(|| {
-                let mut at = HashMap::with_capacity(self.txs.len());
+                let mut at =
+                    SeededHashMap::with_capacity_and_hasher(self.txs.len(), Default::default());
                 let mut twins = false;
                 for (position, entry) in self.txs.iter().enumerate() {
                     twins |= at.insert(entry.txid(), position).is_some();

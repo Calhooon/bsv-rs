@@ -3,3 +3,17 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# The hashed collections on the standard hasher (#1166): in `src/` a hashed map or set is one of
+# the aliases `SeededHashMap`, `SeededHashSet` and `SeededIndexMap` (`src/primitives/hash_state.rs`),
+# keyed once per process from the crate's randomness, unless the site carries
+# `#[allow(clippy::disallowed_types, reason = "...")]` with one of the reasons
+# `tests/arch_seeded_collection_hashers.rs` lists. The lint is denied in `src/lib.rs` alone and
+# allowed for the other targets in `Cargo.toml`, so it holds the library and not a test's own
+# collections.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "a map in `src/` is a `SeededHashMap`, or a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)" },
+    { path = "std::collections::HashSet", reason = "a set in `src/` is a `SeededHashSet`, or a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)" },
+    { path = "indexmap::IndexMap", reason = "an insertion-ordered map in `src/` is a `SeededIndexMap`, or a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)", allow-invalid = true },
+    { path = "indexmap::IndexSet", reason = "an insertion-ordered set in `src/` keys through `SeededState`, or is a site carrying an allowance with a reason tests/arch_seeded_collection_hashers.rs lists (#1166)", allow-invalid = true },
+]
