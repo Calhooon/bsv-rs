@@ -1901,13 +1901,18 @@ impl Spend {
         let n_sigs_bn = self.read_count(&n_sigs_bytes)?;
         let n_sigs = n_sigs_bn.to_i64().unwrap_or(-1);
 
-        if n_sigs < 0 || n_sigs as usize > n_keys {
-            return Err(self.error(&format!(
-                "{} requires the number of signatures to be no greater than the number of keys.",
-                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
-            )));
-        }
-        let n_sigs = n_sigs as usize;
+        // The signature count is judged against the key count at full width
+        // before it is narrowed, so a count that does not fit the platform's
+        // index is refused, never folded to a shorter one.
+        let n_sigs = usize::try_from(n_sigs)
+            .ok()
+            .filter(|&n_sigs| n_sigs <= n_keys)
+            .ok_or_else(|| {
+                self.error(&format!(
+                    "{} requires the number of signatures to be no greater than the number of keys.",
+                    opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
+                ))
+            })?;
 
         // Get signatures
         if self.stack.len() < n_sigs {
@@ -2225,7 +2230,7 @@ impl Spend {
                         let current = ScriptNum::to_bytes(&x).len() as u64;
                         match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
                             Some(size) if size <= max as u64 => {}
-                            Some(size) => return Err(self.overflow_error(size as usize, max)),
+                            Some(size) => return Err(self.overflow_error(size, max)),
                             None => {
                                 return Err(self.error(&format!(
                                     "Script number overflow: a shift by {} bits, the limit is {max} bytes.",
@@ -2262,7 +2267,7 @@ impl Spend {
                         let bits = (x.bit_length() as u64).saturating_add(n);
                         let len = bits / 8 + 1;
                         if len > max as u64 {
-                            return Err(self.overflow_error(len as usize, max));
+                            return Err(self.overflow_error(len, max));
                         }
                         self.check_node_budget(
                             self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64,
