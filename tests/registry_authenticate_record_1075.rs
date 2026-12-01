@@ -217,6 +217,7 @@ async fn the_spend_reads_the_definition_from_the_beef_not_the_record_1075() {
             DefinitionData::Basket(d) => d.basket_id = "planted_item".into(),
             DefinitionData::Protocol(d) => d.name = "planted item".into(),
             DefinitionData::Certificate(d) => d.name = "planted item".into(),
+            other => panic!("unknown variant: {other:?}"),
         }
         stranger.set_registry_operator(
             "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5".into(),
