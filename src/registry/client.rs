@@ -15,15 +15,13 @@ use crate::overlay::{
     LookupAnswer, LookupQuestion, LookupResolver, NetworkPreset, OutputListItem, TopicBroadcaster,
     TopicBroadcasterConfig,
 };
-use crate::primitives::{from_hex, to_base64};
+use crate::primitives::to_base64;
 use crate::registry::types::{
-    BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
-    CertificateDefinitionData, CertificateQuery, DefinitionData, DefinitionType,
-    ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult, RegistryRecord,
-    RevokeDefinitionResult, UpdateDefinitionResult,
+    BasketDefinitionData, BasketQuery, CertificateDefinitionData, CertificateQuery, DefinitionData,
+    DefinitionType, ProtocolDefinitionData, ProtocolQuery, RegistryRecord,
 };
 use crate::registry::{authenticate, definition_checks, token, unlock, REGISTRANT_TOKEN_AMOUNT};
-use crate::transaction::{Transaction, Txid};
+use crate::transaction::{BroadcastResult, Transaction};
 use crate::wallet::interface::WalletInterface;
 use crate::wallet::{
     CreateActionArgs, CreateActionInput, CreateActionOutput, GetPublicKeyArgs, ListOutputsArgs,
@@ -148,6 +146,8 @@ pub struct RegistryClient<W: WalletInterface> {
     wallet: W,
     config: RegistryClientConfig,
     resolver: Arc<LookupResolver>,
+    /// `None` outside this crate's tests: the HTTP facilitator.
+    broadcast_facilitator: Option<Arc<dyn crate::overlay::OverlayBroadcastFacilitator>>,
 }
 
 impl<W: WalletInterface> RegistryClient<W> {
@@ -162,6 +162,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             wallet,
             config,
             resolver,
+            broadcast_facilitator: None,
         }
     }
 
@@ -205,21 +206,25 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// # Returns
     ///
-    /// A `RegisterDefinitionResult` with success or failure information.
+    /// The overlay broadcaster's own answer, the transaction module's
+    /// [`BroadcastResult`] (#843): `Ok(Ok(response))` a broadcast the overlay
+    /// took, `Ok(Err(failure))` one it refused, a returned value with the
+    /// broadcaster's code and description, as the reference returns
+    /// `BroadcastResponse | BroadcastFailure` (`RegistryClient.ts:308,343-352`
+    /// at `ts-stack@edf6e03`). Until #843 this door returned this module's
+    /// own `RegisterDefinitionResult`.
     ///
     /// # Example
     ///
     /// ```rust,ignore
     /// let basket_data = BasketDefinitionData::new("my_basket", "My Basket");
     /// let result = client.register_definition(basket_data.into()).await?;
-    /// if result.is_success() {
-    ///     println!("Registered at txid: {}", result.success.unwrap().txid);
+    /// match result {
+    ///     Ok(response) => println!("Registered at txid: {}", response.txid),
+    ///     Err(failure) => println!("Refused: {} ({})", failure.description, failure.code),
     /// }
     /// ```
-    pub async fn register_definition(
-        &self,
-        mut data: DefinitionData,
-    ) -> Result<RegisterDefinitionResult> {
+    pub async fn register_definition(&self, mut data: DefinitionData) -> Result<BroadcastResult> {
         // Get identity key and set as registry operator
         let registry_operator = self.get_identity_key_hex().await?;
         data.set_registry_operator(registry_operator.clone());
@@ -257,68 +262,66 @@ impl<W: WalletInterface> RegistryClient<W> {
             .await?;
 
         // Check for transaction creation failure
-        if create_result.tx.is_none() {
+        let Some(tx_bytes) = create_result.tx else {
             return Err(Error::RegistryError(format!(
                 "Failed to create {} registration transaction",
                 def_type.as_str()
             )));
-        }
+        };
 
-        // Extract transaction details
-        let txid = create_result.txid.ok_or_else(|| {
+        // The wallet's answer names its transaction (as before #843)
+        create_result.txid.ok_or_else(|| {
             Error::RegistryError("No transaction ID in create result".to_string())
         })?;
 
-        // Broadcast to the appropriate topic
-        let topic = def_type.broadcast_topic().to_string();
-        let mut broadcast_success = None;
-        let mut broadcast_failure = None;
+        // Broadcast to the type's topic; the broadcaster's answer is returned
+        self.broadcast_definition(def_type, &tx_bytes).await
+    }
 
-        if let Some(ref tx_bytes) = create_result.tx {
-            if let Ok(tx) = Transaction::from_beef(tx_bytes, None) {
-                match TopicBroadcaster::new(
-                    vec![topic],
-                    TopicBroadcasterConfig {
-                        network_preset: self.config.network_preset,
-                        ..Default::default()
-                    },
-                ) {
-                    Ok(broadcaster) => {
-                        let result = broadcaster.broadcast_tx(&tx).await;
-                        if result.is_ok() {
-                            broadcast_success = Some(BroadcastSuccess {
-                                txid: txid.to_string(),
-                                message: "success".to_string(),
-                            });
-                        } else {
-                            broadcast_failure = Some(BroadcastFailure {
-                                code: "BROADCAST_ERROR".to_string(),
-                                description: "Failed to broadcast to overlay".to_string(),
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        broadcast_failure = Some(BroadcastFailure {
-                            code: "BROADCASTER_ERROR".to_string(),
-                            description: e.to_string(),
-                        });
-                    }
-                }
-            }
-        }
+    /// Broadcasts a definition's transaction (the wallet's Atomic BEEF) to
+    /// the type's topic and answers the broadcaster's own answer, as the
+    /// reference's three doors return `await broadcaster.broadcast(tx)`
+    /// (`ts-stack@edf6e03` `RegistryClient.ts:343-352`, `:570-579`,
+    /// `:669-677`): a failure the overlay answers is `Ok(Err(failure))`, a
+    /// returned value with the broadcaster's code and description. The
+    /// broadcaster asks this client's resolver for the topic's hosts, as the
+    /// reference passes `resolver: this.resolver` (`:346-349`). Bytes that
+    /// are no transaction and a broadcaster that cannot be built are `Err`,
+    /// as the reference's `Transaction.fromAtomicBEEF` and constructor throw
+    /// and go-sdk@2ca481c returns its error (`registry/methods.go:103-116`).
+    async fn broadcast_definition(
+        &self,
+        def_type: DefinitionType,
+        tx_bytes: &[u8],
+    ) -> Result<BroadcastResult> {
+        let tx = Transaction::from_beef(tx_bytes, None).map_err(|e| {
+            Error::RegistryError(format!(
+                "Failed to read the {} transaction from BEEF: {}",
+                def_type.as_str(),
+                e
+            ))
+        })?;
+        let broadcaster = TopicBroadcaster::new(
+            vec![def_type.broadcast_topic().to_string()],
+            TopicBroadcasterConfig {
+                network_preset: self.config.network_preset,
+                resolver: Some(Arc::clone(&self.resolver)),
+                facilitator: self.broadcast_facilitator.clone(),
+                ..Default::default()
+            },
+        )?;
+        Ok(broadcaster.broadcast_tx(&tx).await)
+    }
 
-        // Default to success if we got a txid
-        if broadcast_success.is_none() && broadcast_failure.is_none() {
-            broadcast_success = Some(BroadcastSuccess {
-                txid: txid.to_string(),
-                message: "created".to_string(),
-            });
-        }
-
-        Ok(RegisterDefinitionResult {
-            success: broadcast_success,
-            failure: broadcast_failure,
-        })
+    /// The facilitator the definitions' broadcasts go through, in place of
+    /// the HTTP one: this crate's tests alone.
+    #[cfg(test)]
+    pub(crate) fn with_broadcast_facilitator(
+        mut self,
+        facilitator: Arc<dyn crate::overlay::OverlayBroadcastFacilitator>,
+    ) -> Self {
+        self.broadcast_facilitator = Some(facilitator);
+        self
     }
 
     // =========================================================================
@@ -473,7 +476,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             .filter_map(|output| {
                 listed.record(
                     definition_type,
-                    output.outpoint.txid.to_string(),
+                    output.outpoint.txid,
                     output.outpoint.vout,
                     output.satoshis,
                 )
@@ -504,13 +507,18 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// # Returns
     ///
-    /// A `RevokeDefinitionResult` with success or failure information.
+    /// The overlay broadcaster's own answer, the transaction module's
+    /// [`BroadcastResult`] (#843; this module's `RevokeDefinitionResult`
+    /// until then): a failure the overlay answers is `Ok(Err(failure))`, as
+    /// the reference returns it (`RegistryClient.ts:521-523,570-579`).
     pub async fn revoke_own_registry_entry(
         &self,
         record: &RegistryRecord,
-    ) -> Result<RevokeDefinitionResult> {
+    ) -> Result<BroadcastResult> {
         // Validate record
-        if record.txid().is_empty() || record.token.locking_script.is_empty() {
+        // The words are kept (a caller may match them): a record's txid is a
+        // `Txid` since #843, so only the locking script can be missing.
+        if record.token.locking_script.is_empty() {
             return Err(Error::RegistryError(
                 "Invalid registry record - missing txid or lockingScript".to_string(),
             ));
@@ -540,13 +548,7 @@ impl<W: WalletInterface> RegistryClient<W> {
         };
 
         // Parse outpoint
-        let txid_bytes = from_hex(record.txid())
-            .map_err(|e| Error::RegistryError(format!("Invalid txid: {}", e)))?;
-        if txid_bytes.len() != 32 {
-            return Err(Error::RegistryError("Invalid txid length".to_string()));
-        }
-        let txid = Txid::from_hex(record.txid())
-            .map_err(|_| Error::RegistryError("Invalid txid length".to_string()))?;
+        let txid = record.txid();
 
         // Create the revocation transaction (spend with no outputs)
         let create_result = self
@@ -605,62 +607,14 @@ impl<W: WalletInterface> RegistryClient<W> {
                 )
                 .await?;
 
-            if sign_result.tx.is_none() {
+            let Some(tx_bytes) = sign_result.tx else {
                 return Err(Error::RegistryError(
                     "Failed to get signed transaction".to_string(),
                 ));
-            }
+            };
 
-            // Broadcast the revocation to the appropriate topic
-            let topic = def_type.broadcast_topic().to_string();
-            let mut broadcast_success = None;
-            let mut broadcast_failure = None;
-
-            if let Some(ref tx_bytes) = sign_result.tx {
-                if let Ok(tx) = Transaction::from_beef(tx_bytes, None) {
-                    match TopicBroadcaster::new(
-                        vec![topic],
-                        TopicBroadcasterConfig {
-                            network_preset: self.config.network_preset,
-                            ..Default::default()
-                        },
-                    ) {
-                        Ok(broadcaster) => {
-                            let result = broadcaster.broadcast_tx(&tx).await;
-                            if result.is_ok() {
-                                broadcast_success = Some(BroadcastSuccess {
-                                    txid: tx.id(),
-                                    message: "success".to_string(),
-                                });
-                            } else {
-                                broadcast_failure = Some(BroadcastFailure {
-                                    code: "BROADCAST_ERROR".to_string(),
-                                    description: "Failed to broadcast revocation".to_string(),
-                                });
-                            }
-                        }
-                        Err(e) => {
-                            broadcast_failure = Some(BroadcastFailure {
-                                code: "BROADCASTER_ERROR".to_string(),
-                                description: e.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-
-            // Default to success if we got signed tx
-            if broadcast_success.is_none() && broadcast_failure.is_none() {
-                broadcast_success = Some(BroadcastSuccess {
-                    txid: "signed".to_string(),
-                    message: "created".to_string(),
-                });
-            }
-
-            return Ok(RevokeDefinitionResult {
-                success: broadcast_success,
-                failure: broadcast_failure,
-            });
+            // Broadcast the revocation to the type's topic; the broadcaster's answer is returned
+            return self.broadcast_definition(def_type, &tx_bytes).await;
         }
 
         Err(Error::RegistryError(
@@ -690,7 +644,10 @@ impl<W: WalletInterface> RegistryClient<W> {
     ///
     /// # Returns
     ///
-    /// An `UpdateDefinitionResult` with success or failure information.
+    /// The overlay broadcaster's own answer, the transaction module's
+    /// [`BroadcastResult`] (#843; this module's `UpdateDefinitionResult`
+    /// until then): a failure the overlay answers is `Ok(Err(failure))`, as
+    /// the reference returns it (`RegistryClient.ts:589-592,669-677`).
     ///
     /// # Example
     ///
@@ -710,9 +667,11 @@ impl<W: WalletInterface> RegistryClient<W> {
         &self,
         record: &RegistryRecord,
         mut updated_data: DefinitionData,
-    ) -> Result<UpdateDefinitionResult> {
+    ) -> Result<BroadcastResult> {
         // Validate record has required fields
-        if record.txid().is_empty() || record.token.locking_script.is_empty() {
+        // The words are kept (a caller may match them): a record's txid is a
+        // `Txid` since #843, so only the locking script can be missing.
+        if record.token.locking_script.is_empty() {
             return Err(Error::RegistryError(
                 "Invalid registry record - missing txid or lockingScript".to_string(),
             ));
@@ -759,13 +718,7 @@ impl<W: WalletInterface> RegistryClient<W> {
             token::lock_definition(&self.wallet, def_type, fields, self.originator()).await?;
 
         // Parse outpoint
-        let txid_bytes = from_hex(record.txid())
-            .map_err(|e| Error::RegistryError(format!("Invalid txid: {}", e)))?;
-        if txid_bytes.len() != 32 {
-            return Err(Error::RegistryError("Invalid txid length".to_string()));
-        }
-        let txid = Txid::from_hex(record.txid())
-            .map_err(|_| Error::RegistryError("Invalid txid length".to_string()))?;
+        let txid = record.txid();
 
         // Create the update transaction (spend old UTXO, create new one)
         let create_result = self
@@ -834,62 +787,14 @@ impl<W: WalletInterface> RegistryClient<W> {
                 )
                 .await?;
 
-            if sign_result.tx.is_none() {
+            let Some(tx_bytes) = sign_result.tx else {
                 return Err(Error::RegistryError(
                     "Failed to get signed transaction".to_string(),
                 ));
-            }
+            };
 
-            // Broadcast the update to the appropriate topic
-            let topic = def_type.broadcast_topic().to_string();
-            let mut broadcast_success = None;
-            let mut broadcast_failure = None;
-
-            if let Some(ref tx_bytes) = sign_result.tx {
-                if let Ok(tx) = Transaction::from_beef(tx_bytes, None) {
-                    match TopicBroadcaster::new(
-                        vec![topic],
-                        TopicBroadcasterConfig {
-                            network_preset: self.config.network_preset,
-                            ..Default::default()
-                        },
-                    ) {
-                        Ok(broadcaster) => {
-                            let result = broadcaster.broadcast_tx(&tx).await;
-                            if result.is_ok() {
-                                broadcast_success = Some(BroadcastSuccess {
-                                    txid: tx.id(),
-                                    message: "success".to_string(),
-                                });
-                            } else {
-                                broadcast_failure = Some(BroadcastFailure {
-                                    code: "BROADCAST_ERROR".to_string(),
-                                    description: "Failed to broadcast update".to_string(),
-                                });
-                            }
-                        }
-                        Err(e) => {
-                            broadcast_failure = Some(BroadcastFailure {
-                                code: "BROADCASTER_ERROR".to_string(),
-                                description: e.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-
-            // Default to success if we got signed tx
-            if broadcast_success.is_none() && broadcast_failure.is_none() {
-                broadcast_success = Some(BroadcastSuccess {
-                    txid: "signed".to_string(),
-                    message: "created".to_string(),
-                });
-            }
-
-            return Ok(UpdateDefinitionResult {
-                success: broadcast_success,
-                failure: broadcast_failure,
-            });
+            // Broadcast the update to the type's topic; the broadcaster's answer is returned
+            return self.broadcast_definition(def_type, &tx_bytes).await;
         }
 
         Err(Error::RegistryError(

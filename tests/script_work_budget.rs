@@ -405,7 +405,7 @@ async fn whole_transaction_charges_the_existing_signature_work_378() {
         tx.verify_with_work_budget(&tracker, None, None, Some(10_000))
             .await,
         Err(Error::TransactionNotJudged {
-            txid: tx.id(),
+            txid: Box::new(tx.txid()),
             input_index: 0,
             cause: NotJudgedCause::WorkBudgetExceeded {
                 input: 0,

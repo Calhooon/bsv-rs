@@ -16,7 +16,7 @@ use reqwest::{Response, StatusCode};
 use serde_json::json;
 
 use crate::error::TransportFault;
-use crate::transaction::{BroadcastFailure, BroadcastStatus, ChainTrackerError};
+use crate::transaction::{BroadcastFailure, BroadcastStatus, ChainTrackerError, Txid};
 
 /// Whether the connection was refused, reset or not made before any byte of
 /// the request left. On wasm32 the fetch API does not say, so it is never
@@ -228,34 +228,34 @@ pub(crate) fn wallet_error(e: &reqwest::Error, detail: String) -> crate::Error {
 
 fn broadcast_fault(
     fault: TransportFault,
-    txid: &str,
+    txid: Txid,
     description: String,
     more: Option<serde_json::Value>,
 ) -> BroadcastFailure {
     BroadcastFailure {
         status: BroadcastStatus::Error,
         code: fault.code().to_string(),
-        txid: Some(txid.to_string()),
+        txid: Some(txid),
         description,
         more,
     }
 }
 
 /// A broadcaster's failure to send: `NEVER_SENT` or `MAY_HAVE_BEEN_RECEIVED`.
-pub(crate) fn send_failure(e: &reqwest::Error, txid: &str) -> BroadcastFailure {
+pub(crate) fn send_failure(e: &reqwest::Error, txid: Txid) -> BroadcastFailure {
     broadcast_fault(delivery(e), txid, format!("Network error: {}", e), None)
 }
 
 /// A broadcaster's failure to read the answer's body: the fault when the
 /// way failed, else `PARSE_ERROR` with `context`.
-pub(crate) fn body_failure(e: &reqwest::Error, txid: &str, context: &str) -> BroadcastFailure {
+pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> BroadcastFailure {
     let description = format!("{}: {}", context, e);
     match error_fault(e) {
         Some(fault) => broadcast_fault(fault, txid, description, None),
         None => BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "PARSE_ERROR".to_string(),
-            txid: Some(txid.to_string()),
+            txid: Some(txid),
             description,
             more: None,
         },
@@ -267,7 +267,7 @@ pub(crate) fn body_failure(e: &reqwest::Error, txid: &str, context: &str) -> Bro
 /// `more` `{"status", "retry_after_ms"}` (`null` when unknown), or
 /// `MAY_HAVE_BEEN_RECEIVED` with `more` `{"status"}`. The body, read after
 /// the status, is the description (the status line when it is empty).
-pub(crate) async fn answered(response: Response, txid: &str) -> Result<Response, BroadcastFailure> {
+pub(crate) async fn answered(response: Response, txid: Txid) -> Result<Response, BroadcastFailure> {
     let status = response.status();
     let Some(fault) = status_fault(status, response.headers()) else {
         return Ok(response);

@@ -78,10 +78,6 @@ pub use types::{
     CertificateFieldNameUnder50Bytes,
     OriginatorDomainNameStringUnder250Bytes,
     PubKeyHex,
-    // Broadcast types
-    BroadcastFailure,
-    BroadcastResult,
-    BroadcastSuccess,
     // Core types
     Contact,
     ContactsManagerConfig,
@@ -270,17 +266,19 @@ let result = client.publicly_reveal_attributes(
     vec!["userName".to_string(), "profilePhoto".to_string()]
 ).await?;
 
+// The answer is the transaction module's `BroadcastResult` (#843): the
+// overlay broadcaster's own `Result<BroadcastResponse, BroadcastFailure>`
 match result {
-    BroadcastResult::Success(s) => println!("TXID: {}", s.txid),
-    BroadcastResult::Failure(f) => println!("Failed: {}", f.description),
+    Ok(response) => println!("TXID: {}", response.txid), // a `Txid`
+    Err(failure) => println!("Failed: {} ({})", failure.description, failure.code),
 }
 // A certificate whose signature does not verify, or a name it does not
 // carry, is refused before the wallet is called (`reveal.rs`, #307)
 // The token is the subject's signed PushDrop, the reference's bytes; a
 // createAction with no transaction is `Err(IdentityError("Public reveal
-// failed: failed to create action!"))`, a refused broadcast a `Failure` (#310)
+// failed: failed to create action!"))`, a refused broadcast `Ok(Err(failure))` (#310, #843)
 
-// Simplified version returning just txid
+// Simplified version returning just the txid (a `Txid` since #843)
 let txid = client.publicly_reveal_attributes_simple(certificate, fields).await?;
 
 // Revoke a previous revelation by spending the identity token: the lookup's
@@ -433,29 +431,9 @@ pub struct ContactsManagerConfig {
 let config = ContactsManagerConfig::default().with_originator("myapp.com");
 ```
 
-## Broadcast Result Types
+## The broadcast answer (#843)
 
-```rust
-pub enum BroadcastResult {
-    Success(BroadcastSuccess),
-    Failure(BroadcastFailure),
-}
-
-pub struct BroadcastSuccess {
-    pub txid: String,
-    pub message: Option<String>,
-}
-
-pub struct BroadcastFailure {
-    pub code: String,
-    pub description: String,
-}
-
-// Helper methods
-result.is_success();
-result.txid();  // Option<&str>
-result.into_result();  // Result<BroadcastSuccess, BroadcastFailure>
-```
+`publicly_reveal_attributes` returns `Result<transaction::BroadcastResult>`, the overlay broadcaster's own answer: `Ok(Ok(BroadcastResponse))` a broadcast the overlay took (its `txid` a `Txid`, its `message` the broadcaster's), `Ok(Err(BroadcastFailure))` one it refused (a returned value with the broadcaster's `code`, `description` and the transaction's `txid`), as the reference returns `BroadcastResponse | BroadcastFailure` (`IdentityClient.ts:416-419,532-535` at `ts-stack@edf6e03`); `Err` a call that did not reach its broadcast. `publicly_reveal_attributes_simple` returns the `Txid`. This module's own `BroadcastResult` enum and its `BroadcastSuccess` and `BroadcastFailure` records are removed, not re-pointed (no `identity::` path names an answer type): `result.is_success()` is `result.is_ok()`, `result.txid()` is `result.as_ref().ok().map(|r| r.txid)`, `result.into_result()` is the value itself. The revelation's broadcast goes through the facilitator of `with_broadcast_facilitator` when one is set, as the revocation's does. Pinned by `tests/broadcast_answer_one_type_843.rs` and `tests/arch_txid_text_holders_843.rs`.
 
 ## Constants
 
@@ -557,8 +535,8 @@ Key compatibility points:
 
 ## Open enums (#843d9)
 
-`KnownCertificateType`: `#[non_exhaustive]` since #843d9 (#843's row 9), each defined inside `crate::util::non_exhaustive::non_exhaustive_enum!` under its public path, which writes into its doc the every-variant `compile_fail` match and its wildcard twin from the definition (`tests/arch_non_exhaustive_pins_819.rs` holds the pin, `tests/arch_non_exhaustive_843d.rs` that every `pub enum` is open or a row of `CLOSED_ENUMS`). A later variant is additive: a `match` outside the crate ends in a wildcard arm, and at a door that arm refuses, it never skips. Inside the crate the attribute binds nothing: every match under `src/` stays exhaustive, and no wildcard arm is added for it. Building a variant and serde are unchanged. `KnownCertificateType::all()` is held against the definition by `all_holds_every_known_certificate_type_and_each_id_reads_back_843d9` (`types_tests.rs`). `BroadcastResult` waits on #843's row 4.
+`KnownCertificateType`: `#[non_exhaustive]` since #843d9 (#843's row 9), each defined inside `crate::util::non_exhaustive::non_exhaustive_enum!` under its public path, which writes into its doc the every-variant `compile_fail` match and its wildcard twin from the definition (`tests/arch_non_exhaustive_pins_819.rs` holds the pin, `tests/arch_non_exhaustive_843d.rs` that every `pub enum` is open or a row of `CLOSED_ENUMS`). A later variant is additive: a `match` outside the crate ends in a wildcard arm, and at a door that arm refuses, it never skips. Inside the crate the attribute binds nothing: every match under `src/` stays exhaustive, and no wildcard arm is added for it. Building a variant and serde are unchanged. `KnownCertificateType::all()` is held against the definition by `all_holds_every_known_certificate_type_and_each_id_reads_back_843d9` (`types_tests.rs`).
 
 ## Open structs and the unified record (#843's structs change)
 
-`IdentityResolutionResult` is `#[non_exhaustive]` (a record this crate produces; `IdentityResolutionResult::new(identity, certificates)`), pinned by its `compile_fail` doc test and `assert_no_drop!`. `IdentityClient::parse_identity` takes `&wallet::IdentityCertificate` (the decision (f) of 2026-11-17 recorded on #843), its body the same reading (the type's known fields, the certifier's name and icon), its abbreviation cut by character since the subject is a wallet's text (the root list's row records the reading). Pinned by `tests/identity_parse_identity_843.rs`, the door `tests/identity_tests.rs` could not reach before. The two `BroadcastSuccess` records and `BroadcastResult` wait on the one broadcast answer type (#843's row 4); the two configurations on row 8c.
+`IdentityResolutionResult` is `#[non_exhaustive]` (a record this crate produces; `IdentityResolutionResult::new(identity, certificates)`), pinned by its `compile_fail` doc test and `assert_no_drop!`. `IdentityClient::parse_identity` takes `&wallet::IdentityCertificate` (the decision (f) of 2026-11-17 recorded on #843), its body the same reading (the type's known fields, the certifier's name and icon), its abbreviation cut by character since the subject is a wallet's text (the root list's row records the reading). Pinned by `tests/identity_parse_identity_843.rs`, the door `tests/identity_tests.rs` could not reach before. The two configurations waited on row 8c (built, #843d8c).

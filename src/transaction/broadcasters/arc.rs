@@ -102,7 +102,7 @@ mod verdict {
         bounded_text, safe_integer, snapshot_competing_txs, MAX_ARC_STATUS_BYTES,
     };
     use crate::transaction::{
-        BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus,
+        BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Txid,
     };
 
     /// The `txStatus` words the reference maps to a failure even on an HTTP 2xx
@@ -179,11 +179,11 @@ mod verdict {
         }
     }
 
-    fn failure(code: &str, txid: &str, description: &str) -> BroadcastFailure {
+    fn failure(code: &str, txid: Txid, description: &str) -> BroadcastFailure {
         BroadcastFailure {
             status: BroadcastStatus::Error,
             code: code.to_string(),
-            txid: Some(txid.to_string()),
+            txid: Some(txid),
             description: description.to_string(),
             more: None,
         }
@@ -191,7 +191,7 @@ mod verdict {
 
     /// The verdict on an HTTP 2xx answer from ARC: the body's `txStatus` decides,
     /// never the HTTP code (`ts-stack@edf6e03 ARC.ts:110-180`; the module docs).
-    pub(crate) fn arc_success_verdict(body: ArcTxResponse, expected_txid: &str) -> BroadcastResult {
+    pub(crate) fn arc_success_verdict(body: ArcTxResponse, expected_txid: Txid) -> BroadcastResult {
         let invalid =
             |description: &str| failure("ERR_INVALID_RESPONSE", expected_txid, description);
 
@@ -228,9 +228,11 @@ mod verdict {
                 .as_deref()
                 .is_some_and(|info| info.to_uppercase().contains("ORPHAN"));
         if ARC_FAILURE_STATUSES.contains(&upper_status.as_str()) || is_orphan {
-            if body.txid.as_deref().is_some_and(|echoed| {
-                is_txid(echoed) && !echoed.eq_ignore_ascii_case(expected_txid)
-            }) {
+            if body
+                .txid
+                .as_deref()
+                .is_some_and(|echoed| is_txid(echoed) && expected_txid != echoed)
+            {
                 return Err(failure(
                     "ERR_TXID_MISMATCH",
                     expected_txid,
@@ -259,7 +261,7 @@ mod verdict {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: tx_status,
-                txid: Some(expected_txid.to_string()),
+                txid: Some(expected_txid),
                 description,
                 more: if more.is_empty() {
                     None
@@ -444,7 +446,7 @@ impl Broadcaster for ArcBroadcaster {
 
         let url = format!("{}/v1/tx", self.config.url);
         let raw_tx = tx.to_hex();
-        let txid = tx.id();
+        let txid = tx.txid();
 
         let mut request = self
             .client
@@ -460,18 +462,18 @@ impl Broadcaster for ArcBroadcaster {
             .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| fault::send_failure(&e, &txid))?;
+            .map_err(|e| fault::send_failure(&e, txid))?;
 
         // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, &txid).await?;
+        let response = fault::answered(response, txid).await?;
         let status_code = response.status();
         let body: verdict::ArcTxResponse = response
             .json()
             .await
-            .map_err(|e| fault::body_failure(&e, &txid, "Failed to parse response"))?;
+            .map_err(|e| fault::body_failure(&e, txid, "Failed to parse response"))?;
 
         if status_code.is_success() {
-            verdict::arc_success_verdict(body, &txid)
+            verdict::arc_success_verdict(body, txid)
         } else {
             Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
@@ -491,7 +493,7 @@ impl Broadcaster for ArcBroadcaster {
         Err(BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "NO_HTTP".to_string(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
             more: None,
         })
@@ -500,8 +502,14 @@ impl Broadcaster for ArcBroadcaster {
 
 #[cfg(test)]
 mod tests {
-    use super::verdict::{arc_success_verdict, ArcTxResponse};
+    use super::verdict::ArcTxResponse;
     use super::*;
+    use crate::transaction::Txid;
+
+    /// The verdict for the transaction whose id is `expected`'s text.
+    fn arc_success_verdict(body: ArcTxResponse, expected: &str) -> BroadcastResult {
+        super::verdict::arc_success_verdict(body, Txid::from_hex(expected).unwrap())
+    }
     use serde_json::Value;
 
     const TXID: &str = "4d76b00f29e480e0a933cef9d9ffe303d6ab919e2cdb265dd2cea41089baa85a";
@@ -575,7 +583,7 @@ mod tests {
         assert_eq!(failure.status, BroadcastStatus::Error);
         assert_eq!(failure.code, "REJECTED");
         assert_eq!(failure.description, "REJECTED insufficient fee");
-        assert_eq!(failure.txid.as_deref(), Some(TXID));
+        assert_eq!(failure.txid, Some(Txid::from_hex(TXID).unwrap()));
         assert_eq!(
             failure.more,
             Some(serde_json::json!({"extraInfo": "insufficient fee"}))
@@ -737,7 +745,7 @@ mod tests {
                     };
                     if Some(failure.code.as_str()) != expect["code"].as_str()
                         || Some(failure.description.as_str()) != expect["description"].as_str()
-                        || failure.txid.as_deref() != Some(txid)
+                        || failure.txid.map(|id| id.to_string()).as_deref() != Some(txid)
                         || failure.more != more
                     {
                         Some(format!("failure differs: {:?}", failure))

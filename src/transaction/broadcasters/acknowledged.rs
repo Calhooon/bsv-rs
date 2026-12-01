@@ -3,14 +3,15 @@
 //! A service that accepts a transaction may name the id it accepted (the
 //! WhatsOnChain body, ARC's `txid` field). [`acknowledged_txid`] is the one
 //! rule every broadcaster that reads such a name asks: a name that is the
-//! submitted transaction's id (either case) answers as the service wrote it,
+//! submitted transaction's id (either case) answers that id (a `Txid` since
+//! #843, so the case the service wrote is not kept),
 //! a service that names no id answers the submitted id, and any other name
 //! (another transaction's id, or text that is no transaction id) is not a
 //! success but `ERR_TXID_MISMATCH`, carrying the submitted id. So a success's
 //! `txid` is always the id of the transaction the caller handed over
 //! (`tests/broadcaster_acknowledged_txid.rs`).
 
-use crate::transaction::{BroadcastFailure, BroadcastStatus};
+use crate::transaction::{BroadcastFailure, BroadcastStatus, Txid};
 
 /// The code of a success that names another transaction.
 pub(crate) const ERR_TXID_MISMATCH: &str = "ERR_TXID_MISMATCH";
@@ -25,16 +26,18 @@ pub(crate) fn is_txid(value: &str) -> bool {
 /// when the name is not `expected`.
 pub(crate) fn acknowledged_txid(
     named: Option<&str>,
-    expected: &str,
+    expected: Txid,
     description: &str,
-) -> Result<String, BroadcastFailure> {
+) -> Result<Txid, BroadcastFailure> {
     match named {
-        None => Ok(expected.to_string()),
-        Some(name) if is_txid(name) && name.eq_ignore_ascii_case(expected) => Ok(name.to_string()),
+        None => Ok(expected),
+        // A name that is the submitted id in either case; any other text,
+        // another id or no id at all, is no acknowledgment of this transaction.
+        Some(name) if Txid::from_hex(name).is_ok_and(|id| id == expected) => Ok(expected),
         Some(_) => Err(BroadcastFailure {
             status: BroadcastStatus::Error,
             code: ERR_TXID_MISMATCH.to_string(),
-            txid: Some(expected.to_string()),
+            txid: Some(expected),
             description: description.to_string(),
             more: None,
         }),
@@ -59,13 +62,14 @@ mod tests {
 
     #[test]
     fn a_name_of_another_length_is_a_mismatch_carrying_the_submitted_id() {
+        let id = Txid::from_hex(ID).unwrap();
         for name in [&ID[..63], &format!("{ID}0")[..]] {
-            let failure = acknowledged_txid(Some(name), ID, "d").unwrap_err();
+            let failure = acknowledged_txid(Some(name), id, "d").unwrap_err();
             assert_eq!(failure.code, ERR_TXID_MISMATCH);
-            assert_eq!(failure.txid.as_deref(), Some(ID));
+            assert_eq!(failure.txid, Some(id));
         }
-        assert_eq!(acknowledged_txid(None, ID, "d").unwrap(), ID);
+        assert_eq!(acknowledged_txid(None, id, "d").unwrap(), id);
         let upper = ID.to_ascii_uppercase();
-        assert_eq!(acknowledged_txid(Some(&upper), ID, "d").unwrap(), upper);
+        assert_eq!(acknowledged_txid(Some(&upper), id, "d").unwrap(), id);
     }
 }

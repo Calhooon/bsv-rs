@@ -8,6 +8,7 @@ use crate::kvstore::types::encode_value_with_ttl;
 use crate::kvstore::{KVStoreRemoveOptions, KVStoreSetOptions};
 use crate::primitives::SeededHashSet;
 use crate::script::LockingScript;
+use crate::transaction::Txid;
 use crate::wallet::{Counterparty, CreateActionArgs, CreateActionOutput, WalletInterface};
 use crate::{Error, Result};
 
@@ -92,7 +93,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         &self,
         key: &str,
         options: &KVStoreRemoveOptions,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Txid>> {
         let mut txids = Vec::new();
         let mut consumed = SeededHashSet::default();
         let mut rounds_completed = 0;
@@ -139,7 +140,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
                     .await
                     .map_err(|error| unlock_error(listed.total_outputs, key, error))?;
                 if let Some(txid) = result.txid {
-                    txids.push(txid.to_string());
+                    txids.push(txid);
                 }
                 rounds_completed += 1;
             }

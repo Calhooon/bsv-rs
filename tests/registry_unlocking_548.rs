@@ -42,7 +42,7 @@ fn record(case: &Value, operator: &str) -> RegistryRecord {
     let mut beef = Beef::new();
     beef.merge_transaction(source);
     let token = TokenData::with_beef(
-        case["txid"].as_str().unwrap().to_string(),
+        case["txid"].as_str().unwrap().parse().unwrap(),
         0,
         1,
         case["locking_script"].as_str().unwrap().to_string(),

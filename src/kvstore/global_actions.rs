@@ -8,6 +8,7 @@ use crate::overlay::{with_wallet_double_spend_retry, LookupQuestion};
 use crate::primitives::from_hex;
 use crate::script::templates::pushdrop_key_bytes::wallet_key_lock;
 use crate::script::LockingScript;
+use crate::transaction::Txid;
 use crate::wallet::{
     Counterparty, CreateActionArgs, CreateActionOutput, CreateActionResult, CreateSignatureArgs,
     GetPublicKeyArgs, Protocol, SecurityLevel, WalletInterface,
@@ -85,7 +86,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         key: &str,
         controller: &str,
         options: &KVStoreRemoveOptions,
-    ) -> Result<String> {
+    ) -> Result<Txid> {
         let protocol_id = options
             .protocol_id
             .as_deref()
@@ -195,13 +196,12 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         wallet_key_lock(&public_key.public_key, fields)
     }
 
-    async fn finish_action(&self, result: CreateActionResult) -> Result<String> {
+    async fn finish_action(&self, result: CreateActionResult) -> Result<Txid> {
         if let Some(bytes) = result.tx {
             self.broadcast_to_overlay(&bytes).await?;
         }
         result
             .txid
-            .map(|id| id.to_string())
             .ok_or_else(|| Error::KvStoreError("No txid in result".into()))
     }
 }

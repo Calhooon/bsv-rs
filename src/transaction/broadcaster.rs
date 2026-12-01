@@ -24,6 +24,7 @@
 //! ```
 
 use super::transaction::Transaction;
+use super::txid::Txid;
 use crate::error::TransportFault;
 use async_trait::async_trait;
 use serde_json::Value;
@@ -33,11 +34,15 @@ use serde_json::Value;
 pub struct BroadcastResponse {
     /// The status of the response, indicating success.
     pub status: BroadcastStatus,
-    /// The transaction ID of the broadcasted transaction.
-    pub txid: String,
+    /// The id of the broadcast transaction: the submitted transaction's own
+    /// id, a [`Txid`] since #843 (text until then). A service that names
+    /// another id, or text that is no id, is answered as a failure
+    /// (`ERR_TXID_MISMATCH`), never held here.
+    pub txid: Txid,
     /// A human-readable success message.
     pub message: String,
-    /// TXIDs of competing transactions, if any.
+    /// TXIDs of competing transactions, if any: text, as the service wrote
+    /// them (#843 keeps them text; they are not this transaction's id).
     pub competing_txs: Option<Vec<String>>,
     /// The service's transaction status word, as it wrote it, when it
     /// reported one (the reference's `txStatus`, `Broadcaster.ts:118-131` at
@@ -57,7 +62,7 @@ pub struct BroadcastResponse {
 
 impl BroadcastResponse {
     /// Creates a new successful broadcast response.
-    pub fn success(txid: String, message: String) -> Self {
+    pub fn success(txid: Txid, message: String) -> Self {
         Self {
             status: BroadcastStatus::Success,
             txid,
@@ -69,11 +74,7 @@ impl BroadcastResponse {
     }
 
     /// Creates a new successful broadcast response with competing transactions.
-    pub fn success_with_competing(
-        txid: String,
-        message: String,
-        competing_txs: Vec<String>,
-    ) -> Self {
+    pub fn success_with_competing(txid: Txid, message: String, competing_txs: Vec<String>) -> Self {
         Self {
             status: BroadcastStatus::Success,
             txid,
@@ -92,8 +93,9 @@ pub struct BroadcastFailure {
     pub status: BroadcastStatus,
     /// A machine-readable error code representing the type of error encountered.
     pub code: String,
-    /// The transaction ID, if available.
-    pub txid: Option<String>,
+    /// The submitted transaction's id, if available: a [`Txid`] since #843
+    /// (text until then).
+    pub txid: Option<Txid>,
     /// A detailed description of the error.
     pub description: String,
     /// Additional details from the broadcast service.
@@ -113,7 +115,7 @@ impl BroadcastFailure {
     }
 
     /// Creates a new broadcast failure with a transaction ID.
-    pub fn with_txid(code: String, txid: String, description: String) -> Self {
+    pub fn with_txid(code: String, txid: Txid, description: String) -> Self {
         Self {
             status: BroadcastStatus::Error,
             code,
@@ -164,6 +166,55 @@ pub enum BroadcastStatus {
 }
 
 /// Result type for broadcast operations.
+///
+/// The one broadcast answer of the crate (#843): every broadcaster returns
+/// it, and so do the doors that broadcast for a caller,
+/// `IdentityClient::publicly_reveal_attributes` and the registry client's
+/// `register_definition`, `revoke_own_registry_entry` and
+/// `update_definition`, each as `crate::Result<BroadcastResult>`: `Ok(Ok(_))`
+/// a broadcast the service took, `Ok(Err(_))` one it refused (a returned
+/// value, as the reference returns `BroadcastResponse | BroadcastFailure`),
+/// `Err(_)` a call that did not reach its broadcast. The identity and
+/// registry modules' own answer types are removed, not re-pointed:
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::identity::BroadcastResult;
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::identity::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::registry::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::registry::{RegisterDefinitionResult, RevokeDefinitionResult, UpdateDefinitionResult};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// The id an answer carries is a [`Txid`], never text:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::transaction::BroadcastResponse;
+/// let _ = BroadcastResponse::success("ab".repeat(32), "ok".to_string());
+/// ```
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::transaction::BroadcastFailure;
+/// let _ = BroadcastFailure::with_txid("CODE".to_string(), "ab".repeat(32), "words".to_string());
+/// ```
+///
+/// ```
+/// use bsv_rs::transaction::{BroadcastResponse, BroadcastResult, Txid};
+/// let id: Txid = "ab".repeat(32).parse().unwrap();
+/// let answer: BroadcastResult = Ok(BroadcastResponse::success(id, "ok".to_string()));
+/// assert_eq!(answer.unwrap().txid, id);
+/// ```
 pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 
 /// Represents the interface for a transaction broadcaster.
@@ -257,10 +308,10 @@ mod tests {
 
     #[test]
     fn test_broadcast_response_success() {
-        let response =
-            BroadcastResponse::success("abc123".to_string(), "Transaction accepted".to_string());
+        let id = Txid::from_hex(&"ab".repeat(32)).unwrap();
+        let response = BroadcastResponse::success(id, "Transaction accepted".to_string());
         assert_eq!(response.status, BroadcastStatus::Success);
-        assert_eq!(response.txid, "abc123");
+        assert_eq!(response.txid, id);
         assert!(response.competing_txs.is_none());
     }
 
@@ -278,7 +329,7 @@ mod tests {
     #[test]
     fn test_is_broadcast_success() {
         let success: BroadcastResult = Ok(BroadcastResponse::success(
-            "abc".to_string(),
+            Txid::from_hex(&"ab".repeat(32)).unwrap(),
             "ok".to_string(),
         ));
         let failure: BroadcastResult = Err(BroadcastFailure::new(

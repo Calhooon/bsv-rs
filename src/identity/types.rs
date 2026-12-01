@@ -822,63 +822,6 @@ impl StaticAvatarUrls {
 pub const DEFAULT_SOCIALCERT_CERTIFIER: &str =
     "02cf6cdf466951d8dfc9e7c9367511d0007ed6fba35ed42d425cc412fd6cfd4a17";
 
-// ============================================================================
-// Broadcast Result Types
-// ============================================================================
-
-/// Result of a successful broadcast to the overlay network.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BroadcastSuccess {
-    /// Transaction ID of the broadcast transaction.
-    pub txid: String,
-    /// Optional message from the overlay node.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
-
-/// Result of a failed broadcast to the overlay network.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BroadcastFailure {
-    /// Error code.
-    pub code: String,
-    /// Human-readable description of the failure.
-    pub description: String,
-}
-
-/// Result of a broadcast operation - either success or failure.
-#[derive(Debug, Clone)]
-pub enum BroadcastResult {
-    /// Successful broadcast.
-    Success(BroadcastSuccess),
-    /// Failed broadcast.
-    Failure(BroadcastFailure),
-}
-
-impl BroadcastResult {
-    /// Returns true if the broadcast was successful.
-    pub fn is_success(&self) -> bool {
-        matches!(self, Self::Success(_))
-    }
-
-    /// Returns the transaction ID if successful.
-    pub fn txid(&self) -> Option<&str> {
-        match self {
-            Self::Success(s) => Some(&s.txid),
-            Self::Failure(_) => None,
-        }
-    }
-
-    /// Converts to Result, returning an error for broadcast failures.
-    pub fn into_result(self) -> Result<BroadcastSuccess, BroadcastFailure> {
-        match self {
-            Self::Success(s) => Ok(s),
-            Self::Failure(f) => Err(f),
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "types_tests.rs"]
 mod tests;

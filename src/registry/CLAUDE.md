@@ -38,14 +38,8 @@ pub use types::{
     RegistryRecord,              // Definition + token combined
 };
 
-// Result types (matching Go SDK transaction types)
-pub use types::{
-    RegisterDefinitionResult,    // Result from register_definition()
-    RevokeDefinitionResult,      // Result from revoke_own_registry_entry()
-    UpdateDefinitionResult,      // Result from update_definition()
-    BroadcastSuccess,            // Success info with txid and message
-    BroadcastFailure,            // Failure info with code and description
-};
+// No result type of this module since #843: the three doors return
+// `Result<transaction::BroadcastResult>` (the section "The broadcast answer")
 
 // Query types
 pub use types::{
@@ -233,25 +227,13 @@ impl CertificateDefinitionData {
 
 Schema descriptor for certificate fields with `friendly_name`, `description`, `field_type` ("text", "imageURL", "other"), and `field_icon`. Builder methods: `text()`, `image_url()`, `new()`, `with_description()`, `with_icon()`.
 
-### Result Types
+### The broadcast answer (#843)
 
-All operation results (`RegisterDefinitionResult`, `RevokeDefinitionResult`, `UpdateDefinitionResult`) share the same structure:
-
-```rust
-pub struct RegisterDefinitionResult {
-    pub success: Option<BroadcastSuccess>,  // txid, message
-    pub failure: Option<BroadcastFailure>,  // code, description
-}
-
-impl RegisterDefinitionResult {
-    pub fn is_success(&self) -> bool
-    pub fn is_failure(&self) -> bool
-}
-```
+`register_definition`, `revoke_own_registry_entry` and `update_definition` return `Result<transaction::BroadcastResult>`: the overlay broadcaster's own answer, as the reference's three doors return `await broadcaster.broadcast(transaction)` (`RegistryClient.ts:308,343-352`, `:521-523,570-579`, `:589-592,669-677` at `ts-stack@edf6e03`) and go-sdk@2ca481c answers the transaction package's success and failure (`registry/interfaces.go:147-157`, `registry/methods.go:118-122,486`). `Ok(Ok(response))` is a broadcast the overlay took (`response.txid` the transaction's `Txid`), `Ok(Err(failure))` one it refused, a returned value carrying the broadcaster's own `code` and `description` (until #843 the code was `BROADCAST_ERROR` and the broadcaster's words were dropped), `Err` a call that did not reach its broadcast. The three share one private tail, `broadcast_definition`: the wallet's transaction read from its BEEF (bytes that are no transaction an `Err(RegistryError)`, as the reference's `Transaction.fromAtomicBEEF` throws; until #843 answered as a success naming the txid `signed`, a text no `Txid` holds), a `TopicBroadcaster` of the type's topic over this client's resolver (as the reference passes `resolver: this.resolver`, `:346-349`; a default resolver of the preset until #843), its answer returned. `RegisterDefinitionResult`, `RevokeDefinitionResult`, `UpdateDefinitionResult` and this module's `BroadcastSuccess` and `BroadcastFailure` are removed, not re-pointed: `result.is_success()` is `result.is_ok()`, `result.success` is `result.ok()`, `result.failure` is `result.err()`. Pinned by `tests/broadcast_answer_one_type_843.rs`, the unit module `broadcast_843` of `client_tests.rs` and `tests/arch_txid_text_holders_843.rs`.
 
 ### TokenData
 
-On-chain UTXO reference with `txid`, `output_index`, `satoshis`, `locking_script`, and optional `beef` for SPV. `beef` is an `Option<Arc<[u8]>>` (a shared, immutable buffer): a listing's records hold handles to one buffer rather than a copy each, and the field serializes byte for byte as the former `Option<Vec<u8>>` did. Constructors: `new()`, `with_beef()` (its `beef` is `Arc<[u8]>`; a caller with a `Vec<u8>` passes `bytes.into()`). Method: `outpoint()` returns "txid.outputIndex".
+On-chain UTXO reference with `txid` (a `Txid` since #843, text until then; its JSON the same 64 lower-case hex digits through `wallet::types::hex_txid`, either case read and any other text refused at the read, so the reference's refusal of a record whose txid is not 64 hex digits is the type's), `output_index`, `satoshis`, `locking_script`, and optional `beef` for SPV. `beef` is an `Option<Arc<[u8]>>` (a shared, immutable buffer): a listing's records hold handles to one buffer rather than a copy each, and the field serializes byte for byte as the former `Option<Vec<u8>>` did. Constructors: `new()`, `with_beef()` (its `beef` is `Arc<[u8]>`; a caller with a `Vec<u8>` passes `bytes.into()`). Method: `outpoint()` returns "txid.outputIndex".
 
 ### RegistryRecord
 
@@ -274,7 +256,7 @@ impl RegistryRecord {
     pub fn get_definition_type(&self) -> DefinitionType
     pub fn get_registry_operator(&self) -> &str
     pub fn identifier(&self) -> String
-    pub fn txid(&self) -> &str
+    pub fn txid(&self) -> Txid                 // `&str` until #843
     pub fn output_index(&self) -> u32
     pub fn outpoint(&self) -> String
 
@@ -301,7 +283,7 @@ impl<W: WalletInterface> RegistryClient<W> {
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self
 
     // Single registration method (Go SDK: RegisterDefinition)
-    pub async fn register_definition(&self, data: DefinitionData) -> Result<RegisterDefinitionResult>
+    pub async fn register_definition(&self, data: DefinitionData) -> Result<BroadcastResult>   // transaction::BroadcastResult (#843)
 
     // Resolution methods (typed returns)
     pub async fn resolve_basket(&self, query: BasketQuery) -> Result<Vec<BasketDefinitionData>>
@@ -310,10 +292,10 @@ impl<W: WalletInterface> RegistryClient<W> {
 
     // Management methods (Go SDK compatible signatures)
     pub async fn list_own_registry_entries(&self, definition_type: DefinitionType) -> Result<Vec<RegistryRecord>>
-    pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<RevokeDefinitionResult>
+    pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<BroadcastResult>
 
     // Update method (TypeScript SDK compatible)
-    pub async fn update_definition(&self, record: &RegistryRecord, updated_data: DefinitionData) -> Result<UpdateDefinitionResult>
+    pub async fn update_definition(&self, record: &RegistryRecord, updated_data: DefinitionData) -> Result<BroadcastResult>
 
     // Network configuration
     pub fn set_network(&mut self, network: NetworkPreset)

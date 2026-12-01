@@ -638,11 +638,20 @@ fn test_kvstore_entry_with_tags() {
 
 #[test]
 fn test_kvstore_entry_with_token() {
-    let token = KVStoreToken::new("abc123def456", 0, 1000);
+    let token = KVStoreToken::new(
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1000,
+    );
     let entry = KVStoreEntry::new("key", "value", "controller", "proto").with_token(token);
     assert!(entry.token.is_some());
     let t = entry.token.unwrap();
-    assert_eq!(t.txid, "abc123def456");
+    assert_eq!(
+        t.txid,
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+    );
     assert_eq!(t.output_index, 0);
     assert_eq!(t.satoshis, 1000);
 }
@@ -680,8 +689,17 @@ fn test_kvstore_entry_json_roundtrip() {
 
 #[test]
 fn test_kvstore_token_creation() {
-    let token = KVStoreToken::new("abc123def456789", 2, 500);
-    assert_eq!(token.txid, "abc123def456789");
+    let token = KVStoreToken::new(
+        "abc123def456789abc123def456789abc123def456789abc123def456789abc1"
+            .parse()
+            .unwrap(),
+        2,
+        500,
+    );
+    assert_eq!(
+        token.txid,
+        "abc123def456789abc123def456789abc123def456789abc123def456789abc1"
+    );
     assert_eq!(token.output_index, 2);
     assert_eq!(token.satoshis, 500);
     assert!(token.beef.is_none());
@@ -690,26 +708,51 @@ fn test_kvstore_token_creation() {
 #[test]
 fn test_kvstore_token_with_beef() {
     let beef_data = vec![0xbe, 0xef, 0x01, 0x02, 0x03];
-    let token = KVStoreToken::new("txid", 0, 1).with_beef(beef_data.clone());
+    let token = KVStoreToken::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    )
+    .with_beef(beef_data.clone());
     assert_eq!(token.beef, Some(beef_data));
 }
 
 #[test]
 fn test_kvstore_token_outpoint_string() {
-    let token = KVStoreToken::new("abc123", 5, 100);
-    assert_eq!(token.outpoint_string(), "abc123.5");
+    let token = KVStoreToken::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        5,
+        100,
+    );
+    assert_eq!(
+        token.outpoint_string(),
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1.5"
+    );
 }
 
 #[test]
 fn test_kvstore_token_json_roundtrip() {
-    let token = KVStoreToken::new("abc123def456", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let json = serde_json::to_string(&token).unwrap();
 
-    assert!(json.contains("abc123def456"));
+    assert!(json.contains("abc123def456abc123def456abc123def456abc123def456abc123def456abc1"));
     assert!(json.contains("outputIndex")); // camelCase
 
     let decoded: KVStoreToken = serde_json::from_str(&json).unwrap();
-    assert_eq!(decoded.txid, "abc123def456");
+    assert_eq!(
+        decoded.txid,
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+    );
     assert_eq!(decoded.output_index, 0);
     assert_eq!(decoded.satoshis, 1);
 }
@@ -1546,7 +1589,7 @@ fn test_kvstore_query_with_large_limit() {
 #[test]
 fn test_kvstore_token_with_large_values() {
     let large_txid = "a".repeat(64); // 64 hex chars = 32 bytes
-    let token = KVStoreToken::new(&large_txid, u32::MAX, u64::MAX);
+    let token = KVStoreToken::new(large_txid.parse().unwrap(), u32::MAX, u64::MAX);
 
     assert_eq!(token.txid, large_txid);
     assert_eq!(token.output_index, u32::MAX);

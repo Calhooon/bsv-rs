@@ -33,7 +33,7 @@ use crate::transaction::endpoint_text::bounded_endpoint_text;
 #[cfg(feature = "http")]
 use crate::transaction::BroadcastResponse;
 use crate::transaction::{
-    BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
+    BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction, Txid,
 };
 
 /// The refusal of a Teranode URL that is empty, longer than 2048 UTF-8 bytes
@@ -84,7 +84,7 @@ fn teranode_rejection(
     status_word: &str,
     arc_status: Option<i64>,
     competing_txs: Option<&[String]>,
-    expected_txid: &str,
+    expected_txid: Txid,
 ) -> Option<BroadcastFailure> {
     use crate::transaction::broadcasters::acknowledged::is_txid;
     use crate::transaction::broadcasters::status_word::bounded_text;
@@ -93,7 +93,7 @@ fn teranode_rejection(
     // Teranode.ts:107-115: a well-formed echoed txid naming another
     // transaction is a mismatch, read before the failure set.
     if let Some(echoed) = members.get("txid").and_then(Value::as_str) {
-        if is_txid(echoed) && !echoed.eq_ignore_ascii_case(expected_txid) {
+        if is_txid(echoed) && expected_txid != echoed {
             return Some(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: "ERR_TXID_MISMATCH".to_string(),
@@ -142,7 +142,7 @@ fn teranode_rejection(
     Some(BroadcastFailure {
         status: BroadcastStatus::Error,
         code: status_word.to_string(),
-        txid: Some(expected_txid.to_string()),
+        txid: Some(expected_txid),
         description,
         more: Some(Value::Object(more)),
     })
@@ -281,13 +281,13 @@ impl TeranodeBroadcaster {
 impl Broadcaster for TeranodeBroadcaster {
     #[cfg(feature = "http")]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
-        let txid = tx.id();
+        let txid = tx.txid();
 
         // Serialize to Extended Format (EF) binary
         let ef_bytes = tx.to_ef().map_err(|e| BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "EF_SERIALIZATION_ERROR".to_string(),
-            txid: Some(txid.clone()),
+            txid: Some(txid),
             description: format!("Failed to serialize transaction to EF format: {}", e),
             more: None,
         })?;
@@ -308,15 +308,15 @@ impl Broadcaster for TeranodeBroadcaster {
             .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| fault::send_failure(&e, &txid))?;
+            .map_err(|e| fault::send_failure(&e, txid))?;
 
         // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, &txid).await?;
+        let response = fault::answered(response, txid).await?;
         let status_code = response.status();
         let body = response
             .text()
             .await
-            .map_err(|e| fault::body_failure(&e, &txid, "Failed to read response"))?;
+            .map_err(|e| fault::body_failure(&e, txid, "Failed to read response"))?;
 
         if status_code.is_success() {
             // Teranode.ts:100-121 at ts-stack@57c5f13: an ARC-style body's
@@ -331,7 +331,7 @@ impl Broadcaster for TeranodeBroadcaster {
             // unknown or unreadable body stays a success.
             if let (Some(members), Some(word)) = (members.as_ref(), tx_status.as_deref()) {
                 if let Some(failure) =
-                    teranode_rejection(members, word, arc_status, competing_txs.as_deref(), &txid)
+                    teranode_rejection(members, word, arc_status, competing_txs.as_deref(), txid)
                 {
                     return Err(failure);
                 }
@@ -368,7 +368,7 @@ impl Broadcaster for TeranodeBroadcaster {
         Err(BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "NO_HTTP".to_string(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
             more: None,
         })
@@ -442,7 +442,13 @@ mod tests {
         expected_txid: &str,
     ) -> Option<BroadcastFailure> {
         let members = crate::transaction::broadcasters::status_word::teranode_status_members(body)?;
-        teranode_rejection(&members, word, arc_status, competing_txs, expected_txid)
+        teranode_rejection(
+            &members,
+            word,
+            arc_status,
+            competing_txs,
+            Txid::from_hex(expected_txid).unwrap(),
+        )
     }
 
     #[test]
@@ -453,7 +459,7 @@ mod tests {
         assert_eq!(failure.status, BroadcastStatus::Error);
         assert_eq!(failure.code, "REJECTED");
         assert_eq!(failure.description, "REJECTED insufficient fee");
-        assert_eq!(failure.txid.as_deref(), Some(TXID));
+        assert_eq!(failure.txid, Some(Txid::from_hex(TXID).unwrap()));
         assert_eq!(
             failure.more,
             Some(serde_json::json!({"txStatus": "REJECTED", "arcStatus": 200}))

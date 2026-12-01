@@ -116,7 +116,7 @@ struct Counting(AtomicUsize);
 impl Broadcaster for Counting {
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(BroadcastResponse::success(tx.id(), "taken".to_string()))
+        Ok(BroadcastResponse::success(tx.txid(), "taken".to_string()))
     }
 }
 

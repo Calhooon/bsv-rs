@@ -18,10 +18,11 @@
 
 use bsv_rs::auth::certificates::Certificate;
 use bsv_rs::error::WalletRefusalClass;
-use bsv_rs::identity::{BroadcastResult, IdentityClient, IdentityClientConfig};
+use bsv_rs::identity::{IdentityClient, IdentityClientConfig};
 use bsv_rs::primitives::{to_hex, PrivateKey};
 use bsv_rs::script::templates::PushDrop;
 use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::BroadcastResult;
 use bsv_rs::wallet::*;
 use bsv_rs::Error;
 use serde::Deserialize;

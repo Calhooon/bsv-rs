@@ -270,7 +270,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             None => self.config.network.broadcast_url(),
         };
         let raw_tx = tx.to_hex();
-        let txid = tx.id();
+        let txid = tx.txid();
 
         let mut request = self
             .client
@@ -286,15 +286,15 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| fault::send_failure(&e, &txid))?;
+            .map_err(|e| fault::send_failure(&e, txid))?;
 
         // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, &txid).await?;
+        let response = fault::answered(response, txid).await?;
         let status_code = response.status();
         let body = response
             .text()
             .await
-            .map_err(|e| fault::body_failure(&e, &txid, "Failed to read response"))?;
+            .map_err(|e| fault::body_failure(&e, txid, "Failed to read response"))?;
 
         if status_code.is_success() {
             // WhatsOnChain names the txid it accepted; a success answers the
@@ -302,7 +302,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             let named = body.trim().trim_matches('"');
             let txid = acknowledged_txid(
                 (!named.is_empty()).then_some(named),
-                &txid,
+                txid,
                 "Broadcaster acknowledged a transaction other than the submitted transaction",
             )?;
             Ok(BroadcastResponse {
@@ -329,7 +329,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
         Err(BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "NO_HTTP".to_string(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
             more: None,
         })

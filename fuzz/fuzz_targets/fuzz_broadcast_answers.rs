@@ -171,7 +171,14 @@ fuzz_target!(|data: &[u8]| {
         if door & 1 == 0 {
             #[allow(deprecated)] // ARC's wire (#350)
             let arc = ArcBroadcaster::new(&harness.url, None).expect("a bounded URL");
-            if let Ok(response) = arc.broadcast(&tx).await {
+            let answered = arc.broadcast(&tx).await;
+            // The id an answer carries is the submitted transaction's (#843):
+            // whatever the service wrote, never another id, never a zero one.
+            if let Err(failure) = &answered {
+                assert!(failure.txid.is_none_or(|id| id == tx.txid()));
+            }
+            if let Ok(response) = answered {
+                assert_eq!(response.txid, tx.txid());
                 check_fields(&response);
                 // `ARC.ts:121`: `${txStatus} ${extraInfo ?? ''}` trimmed (#1161).
                 let word = response
@@ -193,6 +200,7 @@ fuzz_target!(|data: &[u8]| {
             let response = match teranode.broadcast(&tx).await {
                 Ok(response) => response,
                 Err(failure) => {
+                    assert!(failure.txid.is_none_or(|id| id == tx.txid()));
                     if (200..300).contains(&status) && failure.transport_fault().is_none() {
                         let word = failure
                             .more
@@ -210,6 +218,7 @@ fuzz_target!(|data: &[u8]| {
                     return;
                 }
             };
+            assert_eq!(response.txid, tx.txid());
             check_fields(&response);
             if let Some(word) = &response.tx_status {
                 assert!(

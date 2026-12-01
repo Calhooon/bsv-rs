@@ -32,7 +32,6 @@ pub(super) async fn token_spends<W: WalletInterface + ?Sized>(
         .inputs()
         .iter()
         .position(|input| {
-            // A `Txid` against the record's text reads either case (#843).
             let source = input.get_source_txid().ok();
             input.source_output_index == record.output_index()
                 && source.is_some_and(|source| source == txid)

@@ -176,7 +176,7 @@ async fn reveal(
     wallet: &Counting,
     certificate: WalletCertificate,
     fields: &[&str],
-) -> bsv_rs::Result<bsv_rs::identity::BroadcastResult> {
+) -> bsv_rs::Result<bsv_rs::transaction::BroadcastResult> {
     let client = IdentityClient::new(wallet.clone(), IdentityClientConfig::default());
     let fields = fields.iter().map(|f| f.to_string()).collect();
     client.publicly_reveal_attributes(certificate, fields).await

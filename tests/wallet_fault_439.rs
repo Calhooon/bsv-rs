@@ -104,7 +104,7 @@ fn abort_acceptance_text_and_record_agree_without_changing_the_refusal_class() {
         ),
         (
             WalletRefusalClass::InvalidOperation,
-            Some("aa"),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             Some("sending"),
             Some("tracker word 'seen'"),
             "Invalid transaction status: cannot abort action: transaction aa has a recorded acceptance (tracker word 'seen'); only a transaction never accepted can be retired",
@@ -112,7 +112,7 @@ fn abort_acceptance_text_and_record_agree_without_changing_the_refusal_class() {
     ] {
         let mut record = Box::new(AbortAcceptance::new("reference/\0é", class, message));
         assert_eq!((&record.txid, &record.status, &record.accepting_word), (&None, &None, &None));
-        record.txid = txid.map(Into::into);
+        record.txid = txid.map(|text: &str| text.parse().unwrap());
         record.status = status.map(Into::into);
         record.accepting_word = accepting_word.map(Into::into);
         assert_eq!(record.to_string().as_bytes(), message.as_bytes());
@@ -127,7 +127,7 @@ fn abort_acceptance_text_and_record_agree_without_changing_the_refusal_class() {
         match &error {
             Error::AbortAccepted(actual) => {
                 assert_eq!(actual.reference, "reference/\0é");
-                assert_eq!(actual.txid.as_deref(), txid);
+                assert_eq!(actual.txid.map(|id| id.to_string()).as_deref(), txid);
                 assert_eq!(actual.status.as_deref(), status);
                 assert_eq!(actual.accepting_word.as_deref(), accepting_word);
                 assert_eq!(actual.class, class);
@@ -137,7 +137,7 @@ fn abort_acceptance_text_and_record_agree_without_changing_the_refusal_class() {
         }
         for change in [
             |r: &mut AbortAcceptance| r.reference.push('!'),
-            |r: &mut AbortAcceptance| r.txid = Some("different txid".into()),
+            |r: &mut AbortAcceptance| r.txid = Some("bb".repeat(32).parse().unwrap()),
             |r: &mut AbortAcceptance| r.status = Some("different status".into()),
             |r: &mut AbortAcceptance| r.accepting_word = Some("different word".into()),
             |r: &mut AbortAcceptance| r.class = WalletRefusalClass::Internal,

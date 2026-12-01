@@ -4,6 +4,7 @@
 //! including configuration, entries, tokens, queries, and operation options.
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
+use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -113,8 +114,11 @@ impl KVStoreConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KVStoreToken {
-    /// Transaction ID (hex string).
-    pub txid: String,
+    /// The transaction's id: a [`Txid`] since #843 (text until then), written
+    /// and read in JSON as the same 64 hex digits (lower case; either case
+    /// read, any other text refused).
+    #[serde(with = "crate::wallet::types::hex_txid")]
+    pub txid: Txid,
     /// Output index within the transaction.
     pub output_index: u32,
     /// Satoshi value of the output.
@@ -126,9 +130,9 @@ pub struct KVStoreToken {
 
 impl KVStoreToken {
     /// Creates a new token.
-    pub fn new(txid: impl Into<String>, output_index: u32, satoshis: u64) -> Self {
+    pub fn new(txid: Txid, output_index: u32, satoshis: u64) -> Self {
         Self {
-            txid: txid.into(),
+            txid,
             output_index,
             satoshis,
             beef: None,
@@ -229,8 +233,8 @@ impl KVStoreEntry {
 /// Contains raw output data from an overlay query.
 #[derive(Debug, Clone)]
 pub struct KVStoreLookupResult {
-    /// Transaction ID (hex).
-    pub txid: String,
+    /// The transaction's id (a [`Txid`] since #843, text until then).
+    pub txid: Txid,
     /// Output index within the transaction.
     pub output_index: u32,
     /// Output script (hex).
@@ -244,13 +248,13 @@ pub struct KVStoreLookupResult {
 impl KVStoreLookupResult {
     /// Creates a new lookup result.
     pub fn new(
-        txid: impl Into<String>,
+        txid: Txid,
         output_index: u32,
         output_script: impl Into<String>,
         satoshis: u64,
     ) -> Self {
         Self {
-            txid: txid.into(),
+            txid,
             output_index,
             output_script: output_script.into(),
             satoshis,
@@ -503,28 +507,30 @@ mod tests {
 
     #[test]
     fn test_kvstore_token_serialization() {
-        let token = KVStoreToken::new("abc123def456", 0, 1);
+        let id = "abc123def456".repeat(6)[..64].to_string();
+        let token = KVStoreToken::new(id.parse().unwrap(), 0, 1);
 
         let json = serde_json::to_string(&token).unwrap();
-        assert!(json.contains("abc123def456"));
+        assert!(json.contains(&format!("\"txid\":\"{id}\"")));
         assert!(json.contains("outputIndex"));
 
         let decoded: KVStoreToken = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.txid, "abc123def456");
+        assert_eq!(decoded.txid, id);
         assert_eq!(decoded.output_index, 0);
         assert_eq!(decoded.satoshis, 1);
     }
 
     #[test]
     fn test_kvstore_token_with_beef() {
-        let token = KVStoreToken::new("abc123", 0, 1).with_beef(vec![1, 2, 3, 4]);
+        let token =
+            KVStoreToken::new("ab".repeat(32).parse().unwrap(), 0, 1).with_beef(vec![1, 2, 3, 4]);
         assert_eq!(token.beef, Some(vec![1, 2, 3, 4]));
     }
 
     #[test]
     fn test_kvstore_token_outpoint_string() {
-        let token = KVStoreToken::new("abc123", 5, 1);
-        assert_eq!(token.outpoint_string(), "abc123.5");
+        let token = KVStoreToken::new("ab".repeat(32).parse().unwrap(), 5, 1);
+        assert_eq!(token.outpoint_string(), format!("{}.5", "ab".repeat(32)));
     }
 
     #[test]

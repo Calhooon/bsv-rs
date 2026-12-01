@@ -184,27 +184,125 @@ fn test_definition_data_conversion() {
     assert_eq!(data.get_definition_type(), DefinitionType::Protocol);
 }
 
-#[test]
-fn test_update_definition_result() {
-    use crate::registry::UpdateDefinitionResult;
-
-    let success_result = UpdateDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "success".to_string(),
-        }),
-        failure: None,
+/// The three doors' shared tail (#843): the broadcaster's own answer is
+/// returned. Under the local preset the one host is never dialled: the
+/// facilitator is this test's.
+mod broadcast_843 {
+    use super::*;
+    use crate::overlay::{
+        AdmittanceInstructions, NetworkPreset, OverlayBroadcastFacilitator, Steak, TaggedBEEF,
     };
-    assert!(success_result.is_success());
-    assert!(!success_result.is_failure());
+    use crate::primitives::PrivateKey;
+    use crate::script::{LockingScript, UnlockingScript};
+    use crate::transaction::{Transaction, TransactionInput, TransactionOutput, Txid};
+    use crate::wallet::ProtoWallet;
+    use std::sync::Mutex;
 
-    let failure_result = UpdateDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "ERR".to_string(),
-            description: "Failed".to_string(),
-        }),
-    };
-    assert!(!failure_result.is_success());
-    assert!(failure_result.is_failure());
+    /// Admits output 0 on the topics sent, or refuses; keeps the topics and
+    /// the id of each transaction sent.
+    #[derive(Default)]
+    struct Ship {
+        refuse: bool,
+        sent: Mutex<Vec<(Vec<String>, Txid)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl OverlayBroadcastFacilitator for Ship {
+        async fn send(&self, _url: &str, tagged: &TaggedBEEF) -> Result<Steak> {
+            let tx = Transaction::from_beef(&tagged.beef, None).expect("a BEEF");
+            self.sent
+                .lock()
+                .expect("the lock")
+                .push((tagged.topics.clone(), tx.txid()));
+            if self.refuse {
+                return Err(Error::OverlayError("the host refuses".into()));
+            }
+            Ok(tagged
+                .topics
+                .iter()
+                .map(|topic| {
+                    (
+                        topic.clone(),
+                        AdmittanceInstructions {
+                            outputs_to_admit: vec![0],
+                            coins_to_retain: vec![],
+                            coins_removed: None,
+                        },
+                    )
+                })
+                .collect())
+        }
+    }
+
+    fn client(ship: &Arc<Ship>) -> RegistryClient<ProtoWallet> {
+        RegistryClient::new(
+            ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).expect("a key"))),
+            RegistryClientConfig::new().with_network(NetworkPreset::Local),
+        )
+        .with_broadcast_facilitator(ship.clone())
+    }
+
+    /// A finished transaction as a wallet answers it: its Atomic BEEF.
+    fn atomic() -> (Vec<u8>, Txid) {
+        let mut tx = Transaction::new();
+        let mut input = TransactionInput::new("11".repeat(32).parse().expect("a txid"), 0);
+        input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).expect("a script"));
+        tx.add_input(input).expect("an input");
+        tx.add_output(TransactionOutput::new(
+            1,
+            LockingScript::from_binary(&[0x51]).expect("a script"),
+        ))
+        .expect("an output");
+        (tx.to_atomic_beef(true).expect("an Atomic BEEF"), tx.txid())
+    }
+
+    #[tokio::test]
+    async fn a_broadcast_the_overlay_takes_is_the_broadcasters_response_843() {
+        for (definition_type, topic) in [
+            (DefinitionType::Basket, "tm_basketmap"),
+            (DefinitionType::Protocol, "tm_protomap"),
+            (DefinitionType::Certificate, "tm_certmap"),
+        ] {
+            let ship = Arc::new(Ship::default());
+            let (bytes, txid) = atomic();
+            let answer: BroadcastResult = client(&ship)
+                .broadcast_definition(definition_type, &bytes)
+                .await
+                .expect("the broadcast is reached");
+            let response = answer.expect("the overlay took it");
+            assert_eq!(response.txid, txid);
+            assert_eq!(response.message, "Sent to 1 Overlay Services host.");
+            let sent = ship.sent.lock().expect("the lock").clone();
+            assert_eq!(sent, vec![(vec![topic.to_string()], txid)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_broadcast_the_overlay_refuses_is_a_returned_failure_843() {
+        let ship = Arc::new(Ship {
+            refuse: true,
+            ..Default::default()
+        });
+        let (bytes, txid) = atomic();
+        let failure = client(&ship)
+            .broadcast_definition(DefinitionType::Basket, &bytes)
+            .await
+            .expect("a refused broadcast is no thrown error")
+            .expect_err("the overlay refused it");
+        assert_eq!(failure.code, "ERR_ALL_HOSTS_REJECTED");
+        assert_eq!(failure.txid, Some(txid));
+    }
+
+    #[tokio::test]
+    async fn bytes_that_are_no_transaction_are_an_error_843() {
+        let ship = Arc::new(Ship::default());
+        let answer = client(&ship)
+            .broadcast_definition(DefinitionType::Basket, &[0xde, 0xad])
+            .await;
+        assert!(
+            matches!(&answer, Err(Error::RegistryError(words)) if words.starts_with("Failed to read the basket transaction from BEEF: ")),
+            "{answer:?}"
+        );
+        assert!(ship.sent.lock().expect("the lock").is_empty());
+    }
 }

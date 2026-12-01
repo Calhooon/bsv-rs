@@ -106,10 +106,13 @@ async fn a_bare_2xx_success_leaves_both_none_1065() {
 
 #[test]
 fn the_constructors_leave_both_none_1065() {
-    let plain = BroadcastResponse::success("ab".repeat(32), "ok".into());
+    let plain = BroadcastResponse::success("ab".repeat(32).parse().unwrap(), "ok".into());
     assert_eq!((plain.tx_status, plain.arc_status), (None, None));
-    let competing =
-        BroadcastResponse::success_with_competing("ab".repeat(32), "ok".into(), Vec::new());
+    let competing = BroadcastResponse::success_with_competing(
+        "ab".repeat(32).parse().unwrap(),
+        "ok".into(),
+        Vec::new(),
+    );
     assert_eq!((competing.tx_status, competing.arc_status), (None, None));
 }
 
@@ -363,7 +366,7 @@ async fn a_teranode_rejection_carries_its_extra_info_and_status_1161() {
             .await;
     assert_eq!(failure.code, "REJECTED");
     assert_eq!(failure.description, "REJECTED insufficient fee");
-    assert_eq!(failure.txid.as_deref(), Some(tx().id().as_str()));
+    assert_eq!(failure.txid, Some(tx().txid()));
     assert_eq!(
         failure.more,
         Some(serde_json::json!({"txStatus": "REJECTED", "arcStatus": 200}))

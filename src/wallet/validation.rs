@@ -819,8 +819,8 @@ pub struct ValidListOutputsArgs {
     pub offset: i32,
     /// Whether to seek permission.
     pub seek_permission: bool,
-    /// Known transaction IDs.
-    pub known_txids: Vec<String>,
+    /// Known transaction IDs (each a `Txid` since #843, text until then).
+    pub known_txids: Vec<Txid>,
 }
 
 /// Validated list actions arguments.

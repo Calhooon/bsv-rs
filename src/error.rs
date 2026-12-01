@@ -590,8 +590,12 @@ pub enum Error {
     #[cfg(feature = "transaction")]
     #[error("transaction {txid} input {input_index} not judged: {cause}")]
     TransactionNotJudged {
-        /// The display txid of the unproven transaction being checked.
-        txid: String,
+        /// The id of the unproven transaction being checked, the verifier's
+        /// own (`Transaction::txid()`), never a peer's: a boxed
+        /// [`Txid`](crate::transaction::Txid) since #843, so the unified
+        /// `Error` keeps its pinned 56 bytes (its display text until then;
+        /// the message reads the same 64 lower-case hex digits).
+        txid: Box<crate::transaction::Txid>,
         /// The index of the input whose verification stopped.
         input_index: usize,
         /// The typed scope, configuration or resource refusal.

@@ -121,7 +121,7 @@ async fn store(totals: &[u64], empty_from: Option<usize>) -> (LocalKVStore<Fresh
     )
 }
 
-async fn remove(store: &LocalKVStore<FreshWallet>) -> bsv_rs::Result<Vec<String>> {
+async fn remove(store: &LocalKVStore<FreshWallet>) -> bsv_rs::Result<Vec<bsv_rs::Txid>> {
     tokio::time::timeout(Duration::from_secs(1), store.remove("alpha", None))
         .await
         .expect("RED #483: remove timed out after 1 s on fresh authenticated outputs")

@@ -116,7 +116,7 @@ fn assert_whole(case: Case, error: Error, tx: &Transaction) {
             input_index,
             cause,
         } => {
-            assert_eq!(txid, &tx.id());
+            assert_eq!(**txid, tx.txid());
             assert_eq!(*input_index, case.input() as usize);
             assert_cause(case, *cause);
         }

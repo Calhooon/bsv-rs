@@ -2,6 +2,7 @@
 //! ended in an `Err` (bsv-rs#38).
 
 use crate::script::{NotJudgedCause, ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
+use crate::transaction::Txid;
 use crate::Error;
 
 /// A decline ([`ScriptEvaluationError::resource_limit`] `Some`: the evaluator
@@ -16,7 +17,7 @@ use crate::Error;
 /// `TransactionNotJudged` with `WorkBudgetExceeded` (#378); the memory class
 /// and the interpreter's own errors are unchanged.
 pub(super) fn script_refusal(
-    txid: &str,
+    txid: Txid,
     input_index: usize,
     error: ScriptEvaluationError,
 ) -> Error {
@@ -25,7 +26,7 @@ pub(super) fn script_refusal(
         .and_then(|limit| work_budget_cause(input_index as u32, limit))
     {
         return Error::TransactionNotJudged {
-            txid: txid.to_owned(),
+            txid: Box::new(txid),
             input_index,
             cause,
         };

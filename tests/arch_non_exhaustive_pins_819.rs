@@ -755,7 +755,7 @@ fn macro_file_refusals(text: &str) -> Vec<String> {
 /// is the pins found under `src/` (the test below holds it so), and each
 /// entry must have exactly one `compile fail ... ok` line and at least one
 /// plain `... ok` line in the doc suite's log.
-const DOC_PINS: [&str; 102] = [
+const DOC_PINS: [&str; 99] = [
     "src/auth/certificates/certificate.rs - auth::certificates::certificate::Certificate",
     "src/auth/clients/auth_fetch.rs - auth::clients::auth_fetch::AuthFetchOptions",
     "src/auth/clients/response.rs - auth::clients::response::Response",
@@ -804,9 +804,6 @@ const DOC_PINS: [&str; 102] = [
     "src/registry/client.rs - registry::client::RegistryClientConfig",
     "src/registry/types.rs - registry::types::DefinitionData",
     "src/registry/types.rs - registry::types::DefinitionType",
-    "src/registry/types.rs - registry::types::RegisterDefinitionResult",
-    "src/registry/types.rs - registry::types::RevokeDefinitionResult",
-    "src/registry/types.rs - registry::types::UpdateDefinitionResult",
     "src/script/evaluation_error.rs - script::evaluation_error::ScriptEvaluationError",
     "src/script/evaluation_error.rs - script::evaluation_error::ScriptResource",
     "src/script/evaluation_error.rs - script::evaluation_error::ScriptResourceLimit",

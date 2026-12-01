@@ -54,7 +54,7 @@ The crate root re-exports commonly used types for ergonomic imports:
 | `websocket` | `WebSocketTransport`, `WebSocketTransportOptions` (requires `websocket` feature flag) |
 | `overlay` | `LookupAnswer`, `LookupQuestion`, `LookupResolver`, `NetworkPreset`, `Steak`, `TaggedBEEF`, `TopicBroadcaster` |
 | `storage` | `get_hash_from_url`, `get_url_for_file`, `is_valid_url`, `DownloadResult`, `StorageDownloader`, `StorageUploader`, `UploadFileResult`, `UploadableFile` |
-| `registry` | `BasketDefinitionData`, `BasketQuery`, `BroadcastFailure`, `BroadcastSuccess`, `CertificateDefinitionData`, `CertificateFieldDescriptor`, `CertificateQuery`, `DefinitionData`, `DefinitionType`, `ProtocolDefinitionData`, `ProtocolQuery`, `RegisterDefinitionResult`, `RegistryClient`, `RegistryClientConfig`, `RegistryRecord`, `RevokeDefinitionResult`, `TokenData` |
+| `registry` | `BasketDefinitionData`, `BasketQuery`, `CertificateDefinitionData`, `CertificateFieldDescriptor`, `CertificateQuery`, `DefinitionData`, `DefinitionType`, `ProtocolDefinitionData`, `ProtocolQuery`, `RegistryClient`, `RegistryClientConfig`, `RegistryRecord`, `TokenData` (the two broadcast records and the two result structs left with #843's one broadcast answer type, `transaction::BroadcastResult`) |
 | `kvstore` | `GlobalKVStore`, `KVStoreConfig`, `KVStoreEntry`, `KVStoreGetOptions`, `KVStoreQuery`, `KVStoreRemoveOptions`, `KVStoreSetOptions`, `KVStoreToken`, `LocalKVStore` |
 | `identity` | `Contact`, `ContactsManager`, `ContactsManagerConfig`, `DisplayableIdentity`, `IdentityClient`, `IdentityClientConfig`, `IdentityQuery`, `KnownCertificateType` |
 

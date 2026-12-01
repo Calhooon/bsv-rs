@@ -9,6 +9,7 @@ use crate::overlay::{
 };
 use crate::transaction::Broadcaster;
 use crate::transaction::Transaction;
+use crate::transaction::Txid;
 use crate::wallet::{GetPublicKeyArgs, WalletInterface};
 use crate::{Error, Result};
 
@@ -227,8 +228,9 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     ///
     /// # Returns
     ///
-    /// The transaction ID of the removal.
-    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<String> {
+    /// The transaction ID of the removal (a [`Txid`]
+    /// since #843, its text until then).
+    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Txid> {
         if key.is_empty() {
             return Err(Error::KvStoreError("Key cannot be empty".to_string()));
         }
@@ -492,9 +494,8 @@ impl<W: WalletInterface> GlobalKVStore<W> {
                         }
                         // Add token data if requested
                         if options.include_token {
-                            let txid = tx.id();
                             let token = KVStoreToken::new(
-                                &txid,
+                                tx.txid(),
                                 output.output_index,
                                 tx.outputs()[output.output_index as usize]
                                     .satoshis

@@ -167,8 +167,9 @@ pub enum AbortKind {
 pub struct AbortAcceptance {
     /// The action reference supplied to the abort call, unchanged.
     pub reference: String,
-    /// The transaction ID, when the guard knows one.
-    pub txid: Option<Box<str>>,
+    /// The transaction ID, when the guard knows one (a `Txid` since #843,
+    /// text until then).
+    pub txid: Option<crate::transaction::Txid>,
     /// The stored action status, when known (for example, `unproven`).
     pub status: Option<Box<str>>,
     /// The stored accepting word, when known, for diagnostics rather than parsing.
@@ -211,10 +212,10 @@ impl AbortAcceptance {
 /// A setter per optional member (#843), each as an assignment to the public
 /// field: set on the record when known.
 impl AbortAcceptance {
-    /// This record with the action's transaction id as the wallet names it.
+    /// This record with the action's transaction id (a `Txid` since #843).
     #[must_use]
-    pub fn with_txid(mut self, txid: impl Into<Box<str>>) -> Self {
-        self.txid = Some(txid.into());
+    pub fn with_txid(mut self, txid: crate::transaction::Txid) -> Self {
+        self.txid = Some(txid);
         self
     }
 

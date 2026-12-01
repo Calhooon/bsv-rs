@@ -429,7 +429,7 @@ async fn a_failed_broadcast_carries_the_txid_the_reference_leaves_out_stated_815
         .unwrap();
         let failure = b.broadcast_tx(&subject).await.unwrap_err();
         assert_eq!(failure.code, code, "{name}");
-        assert_eq!(failure.txid, Some(subject.id()), "{name}");
+        assert_eq!(failure.txid, Some(subject.txid()), "{name}");
     }
     let rejected = broadcasts()
         .iter()
@@ -447,7 +447,7 @@ async fn a_failed_broadcast_carries_the_txid_the_reference_leaves_out_stated_815
     .unwrap();
     let failure = b.broadcast_tx(&subject).await.unwrap_err();
     assert_eq!(failure.code, "ERR_ALL_HOSTS_REJECTED");
-    assert_eq!(failure.txid, Some(subject.id()));
+    assert_eq!(failure.txid, Some(subject.txid()));
 
     // No host interested: the `ls_ship` host answers an empty list, asked
     // once. The words name the broadcaster's network preset (the local
@@ -474,7 +474,7 @@ async fn a_failed_broadcast_carries_the_txid_the_reference_leaves_out_stated_815
             failure.description,
             format!("No {word} hosts are interested in receiving this transaction.")
         );
-        assert_eq!(failure.txid, Some(subject.id()), "{word}");
+        assert_eq!(failure.txid, Some(subject.txid()), "{word}");
         assert_eq!(lookup.1.load(Ordering::SeqCst), 1, "{word}");
         assert_eq!(
             facilitator.sent.lock().unwrap().clone(),
@@ -509,7 +509,7 @@ async fn a_failed_broadcast_carries_the_txid_the_reference_leaves_out_stated_815
         "{}",
         failure.description
     );
-    assert_eq!(failure.txid, Some(unwritable.id()));
+    assert_eq!(failure.txid, Some(unwritable.txid()));
     assert_eq!(
         facilitator.sent.lock().unwrap().clone(),
         Vec::<String>::new()

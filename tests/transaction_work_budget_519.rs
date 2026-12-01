@@ -175,7 +175,7 @@ fn assert_whole(f: &Fixture, error: Error) {
     assert_eq!(
         error,
         Error::TransactionNotJudged {
-            txid: f.tx.id(),
+            txid: Box::new(f.tx.txid()),
             input_index: 1,
             cause: cause(),
         }
@@ -282,7 +282,7 @@ async fn the_per_input_refusal_keeps_its_cause_when_both_limits_are_exceeded_519
         assert_eq!(
             f.whole(budget(Some(65), Some(1)), word).await.unwrap_err(),
             Error::TransactionNotJudged {
-                txid: f.tx.id(),
+                txid: Box::new(f.tx.txid()),
                 input_index: 0,
                 cause: expected
             }
@@ -400,7 +400,7 @@ async fn each_transaction_gets_its_own_total_including_unproven_ancestors_519() 
         assert_eq!(
             f.whole(budget(Some(68), Some(70)), word).await.unwrap_err(),
             Error::TransactionNotJudged {
-                txid: ancestor.id(),
+                txid: Box::new(ancestor.txid()),
                 input_index: 1,
                 cause: cause()
             }

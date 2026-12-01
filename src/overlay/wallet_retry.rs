@@ -114,12 +114,10 @@ async fn synchronize(
                 ));
             }
             let failure = match broadcaster.broadcast_tx(&competing).await {
-                Ok(success) if success.txid.eq_ignore_ascii_case(txid) => None,
-                Ok(_) => Some((
-                    "ERR_INVALID_RESPONSE".to_string(),
-                    "Broadcaster returned a malformed or transaction-mismatched response."
-                        .to_string(),
-                )),
+                // A `TopicBroadcaster`'s success names the transaction it was
+                // handed (`topic_broadcaster.rs`, a `Txid` since #843): no
+                // other id can come back to refuse.
+                Ok(_) => None,
                 Err(failure) => Some((failure.code, failure.description)),
             };
             if let Some((code, description)) = failure {
