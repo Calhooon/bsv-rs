@@ -239,13 +239,18 @@ impl Spend {
         let n_sigs_bn = self.read_count(&n_sigs_bytes)?;
         let n_sigs = n_sigs_bn.to_i64().unwrap_or(-1);
 
-        if n_sigs < 0 || n_sigs as usize > n_keys {
-            return Err(self.error(&format!(
-                "{} requires the number of signatures to be no greater than the number of keys.",
-                opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
-            )));
-        }
-        let n_sigs = n_sigs as usize;
+        // The signature count is judged against the key count at full width
+        // before it is narrowed, so a count that does not fit the platform's
+        // index is refused, never folded to a shorter one.
+        let n_sigs = usize::try_from(n_sigs)
+            .ok()
+            .filter(|&n_sigs| n_sigs <= n_keys)
+            .ok_or_else(|| {
+                self.error(&format!(
+                    "{} requires the number of signatures to be no greater than the number of keys.",
+                    opcode_to_name(opcode).unwrap_or("OP_CHECKMULTISIG")
+                ))
+            })?;
 
         // Get signatures
         if self.stack.len() < n_sigs {

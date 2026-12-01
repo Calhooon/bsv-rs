@@ -93,10 +93,10 @@ exclude_re = [
   # by txid). Three reads: the cold read (accepts, 0.97), the adversarial read with a transaction
   # carried twice raw and txid-only, in two BUMPs, merged from two BEEFs, a subject repeated and
   # every feed split of a streamed BEEF probed (EQUIVALENT, 0.98), the rule read (EQUIVALENT,
-  # 0.98). At :2355:55 since the seed fold (#645), :2388:55 since the cursor accessors: the
-  # comparison walks the unreached txids in a `BTreeSet`, still one per map key, so the reason
-  # stands.
-  '^src/transaction/beef_stream\.rs:2388:55: replace < with <= in atomic_unreached$',
+  # 0.98). At :2355:55 since the seed fold (#645), :2388:55 since the cursor accessors, :2391:55
+  # since the full-width reading: the comparison walks the unreached txids in a `BTreeSet`, still
+  # one per map key, so the reason stands.
+  '^src/transaction/beef_stream\.rs:2391:55: replace < with <= in atomic_unreached$',
   # src/script/chunk_budget.rs:165:26, 198:27, 198:39, 198:52, `|` to `^` in parse_chunks_within (#603,
   # shard B; the size assembly moved from Script::parse_chunks into parse_chunks_within).
   # The size of OP_PUSHDATA2 and OP_PUSHDATA4 is the little-endian sum of its size

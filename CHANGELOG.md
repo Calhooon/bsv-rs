@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: a number read from outside is judged at full width before it is narrowed (#9999)
+
+A count, index or length a reader takes from outside is measured against its bound as a 64-bit value before it is narrowed to the platform's index, and where a narrowing remains it is a checked conversion that refuses or saturates in the place's own words rather than casting the value down. The places: `OP_CHECKMULTISIG`'s signature count in the default evaluation mode (`src/script/spend/crypto.rs`); the streaming BEEF reader's proof index (`src/transaction/beef_stream.rs`, now reading it as the in-memory reader at `src/transaction/beef/collect.rs` already does); the numeric shift count of `OP_LSHIFT` / `OP_RSHIFT` (`src/script/spend/bitwise.rs`); the byte figure named in a script-number overflow refusal (`src/script/spend/splice.rs`, through `overflow_error`, which now takes a `u64`); and `BigNumber::bit_length` (`src/primitives/bignum.rs`). On a target whose index is 64 bits wide no answer and no text changes; on a narrower one each place now answers as the 64-bit target does.
+
+No public item changes (`overflow_error` is crate-private). Pinned by `tests/count_width_9999.rs` (the multisig count and the overflow figure) and `tests/beef_index_width_9999.rs` (the streaming proof index), each read on a 32-bit target under the interpreter as well as natively.
+
+### Notes: cross-SDK parity (#9999)
+
+The reference reads each of these as a big integer and bounds it before it is used, so bringing a narrower target in line with the 64-bit one is parity on every width: bitcoin-sv v1.2.2 `src/script/interpreter.cpp:1519-1552` (the multisig counts, `CScriptNum`), `src/script/script_num.cpp:305-308` (a left shift's result-size test); `@bsv/sdk@2.1.4` `Spend.ts` reads the counts and the shift operands as JavaScript numbers, which do not narrow. No wire byte moves. Migration: none.
+
 ### Changed (breaking): the input's three doors that carried a transaction id as text take or give a `Txid`: `Utxo::txid`, `Transaction::add_input_from` and `TransactionInput::get_source_txid` (#843)
 
 - **What changed (BREAKING).** `transaction::Utxo::txid` is a `Txid` (a `String` until now); `Transaction::add_input_from` takes `prev_txid: Txid` (a `&str` until now); `TransactionInput::get_source_txid` answers `Result<Txid>` (`Result<String>` until now: the same id, its text 64 lower-case hex digits). `add_inputs_from_utxos` reads each `Utxo`'s `Txid` as held. `Utxo` stays a struct a caller builds by a literal, its other fields unchanged. The decision of 2026-11-17 recorded on #843 (its second item's sub-answers); the census rows 66, 67 and 69.

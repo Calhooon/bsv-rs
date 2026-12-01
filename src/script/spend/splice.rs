@@ -289,7 +289,7 @@ impl Spend {
                         let current = ScriptNum::to_bytes(&x).len() as u64;
                         match n_bn.to_u64().and_then(|n| current.checked_add(n / 8)) {
                             Some(size) if size <= max as u64 => {}
-                            Some(size) => return Err(self.overflow_error(size as usize, max)),
+                            Some(size) => return Err(self.overflow_error(size, max)),
                             None => {
                                 return Err(self.error(&format!(
                                     "Script number overflow: a shift by {} bits, the limit is {max} bytes.",
@@ -326,7 +326,7 @@ impl Spend {
                         let bits = (x.bit_length() as u64).saturating_add(n);
                         let len = bits / 8 + 1;
                         if len > max as u64 {
-                            return Err(self.overflow_error(len as usize, max));
+                            return Err(self.overflow_error(len, max));
                         }
                         self.check_node_budget(
                             self.node_mem + len + STACK_ELEMENT_OVERHEAD as u64,
