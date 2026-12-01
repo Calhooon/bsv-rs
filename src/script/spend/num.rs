@@ -55,7 +55,7 @@ impl Spend {
     ) -> Result<BigNumber, ScriptEvaluationError> {
         if let Some(max) = limit {
             if bytes.len() > max {
-                return Err(self.overflow_error(bytes.len(), max));
+                return Err(self.overflow_error(bytes.len() as u64, max));
             }
         }
         self.check_reference_read(bytes)?;
@@ -87,7 +87,7 @@ impl Spend {
         }
         self.check_reference_read(bytes)?;
         match self.max_script_num_length() {
-            Some(max) if bytes.len() > max => Err(self.overflow_error(bytes.len(), max)),
+            Some(max) if bytes.len() > max => Err(self.overflow_error(bytes.len() as u64, max)),
             _ => Ok(()),
         }
     }
@@ -154,13 +154,13 @@ impl Spend {
     ) -> Result<(), ScriptEvaluationError> {
         if let Some(max) = self.max_script_num_length().filter(|_| !self.pre_genesis()) {
             if bytes.len() > max {
-                return Err(self.overflow_error(bytes.len(), max));
+                return Err(self.overflow_error(bytes.len() as u64, max));
             }
         }
         self.push_stack(bytes)
     }
 
-    pub(super) fn overflow_error(&self, len: usize, max: usize) -> ScriptEvaluationError {
+    pub(super) fn overflow_error(&self, len: u64, max: usize) -> ScriptEvaluationError {
         self.error(&format!(
             "Script number overflow: {len} bytes, the limit is {max} bytes."
         ))

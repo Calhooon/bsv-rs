@@ -546,7 +546,7 @@ impl BigNumber {
     ///
     /// Returns 0 for zero.
     pub fn bit_length(&self) -> usize {
-        self.inner.bits() as usize
+        usize::try_from(self.inner.bits()).unwrap_or(usize::MAX)
     }
 
     /// Returns the number of bytes required to represent this number.

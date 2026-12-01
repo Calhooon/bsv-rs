@@ -103,8 +103,12 @@ impl Spend {
 fn shift_into(buf: &[u8], n: i64, opcode: u8, out: &mut [u8]) {
     let len = buf.len();
     if (n as u128) < (len as u128) * 8 {
-        let byte_shift = (n as usize) / 8;
-        let bit_shift = (n as usize) % 8;
+        // `n` is non-negative and below `len * 8` by the test above, so the
+        // byte shift is derived from the full-width value and narrowed with a
+        // checked conversion: it is not folded to a shorter shift on a 32-bit
+        // target. The bit shift is `0..8`.
+        let byte_shift = usize::try_from(n / 8).unwrap_or(usize::MAX);
+        let bit_shift = (n % 8) as usize;
         #[allow(clippy::needless_range_loop)]
         for i in 0..len {
             if opcode == OP_LSHIFT {
