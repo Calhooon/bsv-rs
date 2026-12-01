@@ -60,6 +60,19 @@ pub mod address;
 pub mod bip276;
 pub mod chunk;
 mod chunk_budget;
+// The in-place instruction cursor (#601 step 1), behind the unstable
+// `a8-read-in-place` feature: purely additive and read by nothing live yet, so
+// with the feature off it is not compiled. `push_bounds`' tests hold this line.
+#[cfg(feature = "a8-read-in-place")]
+pub(crate) mod cursor;
+// The cursor's walk for this repository's fuzz crate alone (`fuzz_script_cursor`):
+// no part of the API, built only with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use cursor::{
+    push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test,
+    StepForTest as CursorStepForTest,
+};
 pub mod evaluation_error;
 pub mod flags;
 #[cfg(feature = "block")]

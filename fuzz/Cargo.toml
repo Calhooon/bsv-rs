@@ -19,7 +19,8 @@ tokio = { version = "1", features = ["rt", "net", "time"] }
 [dependencies.bsv-rs]
 path = ".."
 # `internal-test-doors`: the crate's test doors, no part of its API (#869's fold).
-features = ["full", "http", "internal-test-doors"]
+# `a8-read-in-place`: the unstable in-place cursor `fuzz_script_cursor` reaches (#601).
+features = ["full", "http", "internal-test-doors", "a8-read-in-place"]
 
 [[bin]]
 name = "fuzz_script_parser"
@@ -192,5 +193,11 @@ doc = false
 [[bin]]
 name = "fuzz_endpoint_constructors"
 path = "fuzz_targets/fuzz_endpoint_constructors.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_cursor"
+path = "fuzz_targets/fuzz_script_cursor.rs"
 test = false
 doc = false

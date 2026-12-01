@@ -162,7 +162,11 @@ COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_
 # kills are `tests/wire_tracing_sink.rs`, run apart by the Test Suite (`APART`), which the
 # selection keeps out: `selection` keys by module and the wire and substrates surfaces are
 # both `wallet`'s, so the sink rides on the surface here, never in a file's set.
-SURFACE_FEATURES = {"wire": "full,http,tracing"}
+# #601: the script surface builds `a8-read-in-place` (outside `full`): `src/script/cursor.rs`
+# is `mod cursor;` under `#[cfg(feature = "a8-read-in-place")]`, so under `full,http` its
+# mutants rewrote unbuilt text and read `missed` (the probe of its pull request: 0 caught of
+# 106). Its kills are the library's own tests (`cursor_tests.rs`), which `--lib` runs.
+SURFACE_FEATURES = {"wire": "full,http,tracing", "script": "full,http,a8-read-in-place"}
 SURFACE_TESTS = {"wire": ["wire_tracing_sink"]}
 
 

@@ -390,7 +390,11 @@ selection", #685). The wire surface's word is `full,http,tracing`
 under `tracing`, which is outside `full`, so under `full,http` its two mutants
 rewrote unbuilt text and read `missed` in the complete run of 2026-11-04; the
 wire surface also runs `wire_tracing_sink` beside its selection
-(`SURFACE_TESTS`), where its kills live. The other four surfaces keep
+(`SURFACE_TESTS`), where its kills live. The script surface's word is
+`full,http,a8-read-in-place` (#601): `src/script/cursor.rs` is compiled only
+under that unstable feature, outside `full`, so under `full,http` its mutants
+read `missed` (0 caught of 106 on its pull request's probe); its kills are the
+library's own tests, which `--lib` runs. The other three surfaces keep
 `full,http`. The same target selection
 applies to `cargo test --no-run`. The library commits no `Cargo.lock`, so each
 mutation job runs `cargo generate-lockfile` in its checkout before cargo-mutants

@@ -210,7 +210,12 @@ class ScoreTests(unittest.TestCase):
                      nightly.mutation_args("wire", "0/1", diagnostics, [])):
             self.assertEqual(word(args).split(","), ["full", "http", "tracing"])
             self.assertEqual(args.count("--cargo-arg=--test=wire_tracing_sink"), 1)
-        for surface in ("substrates", "script", "beef", "merkle"):
+        # #601: the script surface builds the cursor's feature, nothing else.
+        self.assertEqual(word(nightly.mutation_args("script", "0/4")),
+                         "full,http,a8-read-in-place")
+        self.assertNotIn("--cargo-arg=--test=wire_tracing_sink",
+                         nightly.mutation_args("script", "0/4"))
+        for surface in ("substrates", "beef", "merkle"):
             args = nightly.mutation_args(surface, "0/4")
             self.assertEqual(word(args), "full,http", surface)
             self.assertNotIn("--cargo-arg=--test=wire_tracing_sink", args, surface)
