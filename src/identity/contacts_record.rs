@@ -9,8 +9,8 @@
 //! are `Contact`'s own, written and read as held (#552).
 
 use super::Contact;
-use crate::identity::reveal::is_js_whitespace;
 use crate::primitives::PublicKey;
+use crate::util::is_js_whitespace;
 use crate::{Error, Result};
 use serde_json::{Map, Value};
 

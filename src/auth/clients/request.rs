@@ -77,7 +77,7 @@ fn included_headers(options: &AuthFetchOptions) -> Result<Vec<(String, String)>>
 /// value whole, its boundary and parameters bound; any other its media type
 /// alone, as before (#1081).
 fn authenticated_content_type(value: &str) -> String {
-    let media_type = super::labels::trim(value.split(';').next().unwrap_or(""));
+    let media_type = crate::util::js_trim(value.split(';').next().unwrap_or(""));
     if media_type.to_lowercase() == "multipart/form-data" {
         value.to_owned()
     } else {

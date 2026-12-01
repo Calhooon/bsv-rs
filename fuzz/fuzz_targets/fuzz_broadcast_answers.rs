@@ -8,11 +8,15 @@
 //! The input: byte 0's low bit picks the broadcaster (0 ARC, 1 Teranode),
 //! byte 1 the status; the rest is the body. The assertions: each call
 //! returns; a success's `tx_status` is a status word the reference's
-//! `boundedText` admits (1 to 128 bytes, no control character), ARC's the
-//! success's `message`; an `arc_status` is a safe integer and comes only with
+//! `boundedText` admits (1 to 128 bytes, no control character), ARC's
+//! `message` that word and the body's `extraInfo` trimmed (#1161); an `arc_status` is a safe integer and comes only with
 //! a `tx_status`; Teranode's `message` is the body as answered (none at a 204),
 //! and its `competing_txs` comes only with a `tx_status`, each a lower-case
-//! transaction id.
+//! transaction id; a Teranode success never carries a rejection word (#1161:
+//! the ARC failure set or an orphan, after ECMAScript's trim and upper-casing),
+//! and a Teranode 2xx failure that is no transport fault is a mismatch, a body
+//! the client could not read, or a rejection whose `code` is its word and whose
+//! `more` carries that word.
 use bsv_rs::script::{LockingScript, UnlockingScript};
 #[allow(deprecated)] // ARC's wire: the deprecated broadcaster's own reading (#350)
 use bsv_rs::transaction::ArcBroadcaster;
@@ -27,6 +31,28 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 const STATUSES: [u16; 6] = [200, 200, 201, 202, 204, 400];
+
+/// The words the reference's Teranode reads as a rejection on a 2xx
+/// (`BroadcasterValidation.ts:7-13`, `Teranode.ts:123-131` at `ts-stack@57c5f13`).
+const FAILURE_SET: [&str; 5] = [
+    "DOUBLE_SPEND_ATTEMPTED",
+    "REJECTED",
+    "INVALID",
+    "MALFORMED",
+    "MINED_IN_STALE_BLOCK",
+];
+
+/// ECMAScript's `trim`: U+FEFF trimmed, U+0085 kept.
+fn js_trim(text: &str) -> &str {
+    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+
+/// Whether a status word names a rejection: ECMAScript's `trim`, upper-cased,
+/// in the set or naming an orphan.
+fn names_a_rejection(word: &str) -> bool {
+    let upper = js_trim(word).to_uppercase();
+    FAILURE_SET.contains(&upper.as_str()) || upper.contains("ORPHAN")
+}
 
 /// The response the listener writes next, whole (status line to body).
 static ANSWER: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -147,26 +173,60 @@ fuzz_target!(|data: &[u8]| {
             let arc = ArcBroadcaster::new(&harness.url, None).expect("a bounded URL");
             if let Ok(response) = arc.broadcast(&tx).await {
                 check_fields(&response);
-                assert_eq!(
-                    response.tx_status.as_deref(),
-                    Some(response.message.as_str())
-                );
+                // `ARC.ts:121`: `${txStatus} ${extraInfo ?? ''}` trimmed (#1161).
+                let word = response
+                    .tx_status
+                    .as_deref()
+                    .expect("ARC's success has a word");
+                let extra = serde_json::from_slice::<serde_json::Value>(body)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("extraInfo")
+                            .and_then(|e| e.as_str())
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_default();
+                assert_eq!(response.message, js_trim(&format!("{word} {extra}")));
             }
         } else {
             let teranode = TeranodeBroadcaster::new(&harness.url, None).expect("a bounded URL");
-            if let Ok(response) = teranode.broadcast(&tx).await {
-                check_fields(&response);
-                if let Some(list) = &response.competing_txs {
-                    assert!(response.tx_status.is_some(), "a list without a word");
-                    assert!(list.iter().all(|id| id.len() == 64
-                        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))));
+            let response = match teranode.broadcast(&tx).await {
+                Ok(response) => response,
+                Err(failure) => {
+                    if (200..300).contains(&status) && failure.transport_fault().is_none() {
+                        let word = failure
+                            .more
+                            .as_ref()
+                            .and_then(|more| more.get("txStatus"))
+                            .and_then(|word| word.as_str());
+                        assert!(
+                            matches!(failure.code.as_str(), "ERR_TXID_MISMATCH" | "PARSE_ERROR")
+                                || (word == Some(failure.code.as_str())
+                                    && names_a_rejection(&failure.code)),
+                            "a 2xx failure naming no rejection {:?}",
+                            failure.code
+                        );
+                    }
+                    return;
                 }
-                // A 204 carries no body (RFC 9110 15.3.5): the client reads none.
-                if let (false, Ok(text)) = (status == 204, std::str::from_utf8(body)) {
-                    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-                    let expected = if text.is_empty() { "Success" } else { text };
-                    assert_eq!(response.message, expected);
-                }
+            };
+            check_fields(&response);
+            if let Some(word) = &response.tx_status {
+                assert!(
+                    !names_a_rejection(word),
+                    "a rejection answered as a success {word:?}"
+                );
+            }
+            if let Some(list) = &response.competing_txs {
+                assert!(response.tx_status.is_some(), "a list without a word");
+                assert!(list.iter().all(|id| id.len() == 64
+                    && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))));
+            }
+            // A 204 carries no body (RFC 9110 15.3.5): the client reads none.
+            if let (false, Ok(text)) = (status == 204, std::str::from_utf8(body)) {
+                let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+                let expected = if text.is_empty() { "Success" } else { text };
+                assert_eq!(response.message, expected);
             }
         }
     });

@@ -3,11 +3,6 @@
 use super::{auth_fetch::AuthFetchOptions, response::words};
 use crate::Result;
 
-/// ECMAScript String.trim, including BOM and excluding NEL.
-pub(super) fn trim(text: &str) -> &str {
-    text.trim_matches(|c| matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'))
-}
-
 impl AuthFetchOptions {
     /// Builds the BRC-105 wallet labels, preserving caller labels unchanged.
     /// Base64 normalization and refusal words match the reference's label helper;
@@ -31,7 +26,7 @@ impl AuthFetchOptions {
 }
 
 fn label_hex(text: &str) -> Result<String> {
-    let normalized: String = trim(text)
+    let normalized: String = crate::util::js_trim(text)
         .chars()
         .filter(|c| !matches!(c, '\r' | '\n' | '\t' | '\u{000c}' | '\u{000b}' | ' '))
         .map(|c| match c {
@@ -70,4 +65,22 @@ fn label_hex(text: &str) -> Result<String> {
         }
     }
     Ok(hex::encode(output))
+}
+
+#[cfg(test)]
+mod js_trim_caller_tests {
+    use super::label_hex;
+
+    #[test]
+    fn a_payment_label_trims_u_feff_and_keeps_u_0085_1161() {
+        // The two code points where ECMAScript's `trim` and `str::trim` part:
+        // the answers the hand-listed set gave, read through `util::js_trim`.
+        assert_eq!(
+            label_hex("\u{feff}AAAA\u{feff}").ok(),
+            label_hex("AAAA").ok()
+        );
+        assert!(label_hex("AAAA").is_ok());
+        assert!(label_hex("\u{85}AAAA").is_err());
+        assert!(label_hex("AAAA\u{85}").is_err());
+    }
 }

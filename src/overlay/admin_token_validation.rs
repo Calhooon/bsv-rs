@@ -109,14 +109,9 @@ fn credential_free(url: &url::Url) -> bool {
         && url.fragment().is_none_or(str::is_empty)
 }
 
-/// The JavaScript `trim` set: Unicode white space but U+0085, and U+FEFF.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
-
 /// `parsePositiveMeasurement` (`:66-70`).
 fn positive_measurement(value: &str) -> bool {
-    let value = js_trim(value);
+    let value = crate::util::js_trim(value);
     let digits = value
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(value.len());

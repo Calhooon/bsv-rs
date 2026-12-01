@@ -189,6 +189,13 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         ".is_some_and(|info| info.to_uppercase().contains(\"ORPHAN\"));",
         1,
     ),
+    // #1161: the Teranode 2xx verdict reads the orphan rule on the status word
+    // alone (where ARC reads `extraInfo` too); the word, not an error's text.
+    (
+        "src/transaction/broadcasters/teranode.rs",
+        "if !ARC_FAILURE_STATUSES.contains(&upper.as_str()) && !upper.contains(\"ORPHAN\") {",
+        1,
+    ),
 ];
 
 fn literal_rhs(tokens: &[arch_support::Token<'_>]) -> bool {

@@ -237,10 +237,15 @@ mod verdict {
                     "ARC returned a failure for another transaction.",
                 ));
             }
-            let description = match extra_info.as_deref() {
-                Some(info) => format!("{} {}", tx_status, info).trim().to_string(),
-                None => tx_status.clone(),
-            };
+            // ARC.ts:95 (ts-stack@57c5f130): `${txStatus} ${extraInfo ?? ''}`
+            // .trim(), so the word is trimmed by ECMAScript's `trim` with
+            // `extraInfo` absent too.
+            let description = crate::util::js_trim(&format!(
+                "{} {}",
+                tx_status,
+                extra_info.as_deref().unwrap_or("")
+            ))
+            .to_string();
             let mut more = serde_json::Map::new();
             if let Some(info) = extra_info.filter(|info| !info.is_empty()) {
                 more.insert("extraInfo".to_string(), Value::String(info));
@@ -276,11 +281,19 @@ mod verdict {
             "ARC acknowledged a transaction other than the submitted transaction.",
         )?;
         // ARC.ts:118-125 at ts-stack@57c5f13: the success carries the status
-        // word as ARC wrote it and the body's numeric `status` (#1065).
+        // word as ARC wrote it and the body's numeric `status` (#1065); its
+        // `message` is `${txStatus} ${extraInfo ?? ''}` trimmed by ECMAScript's
+        // `trim` (ARC.ts:121), as the failure's description is (#1161).
+        let message = crate::util::js_trim(&format!(
+            "{} {}",
+            tx_status,
+            extra_info.as_deref().unwrap_or("")
+        ))
+        .to_string();
         Ok(BroadcastResponse {
             status: BroadcastStatus::Success,
             txid,
-            message: tx_status.clone(),
+            message,
             competing_txs,
             tx_status: Some(tx_status),
             arc_status: body.status.as_ref().and_then(safe_integer),
@@ -555,6 +568,38 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_description_is_trimmed_of_a_byte_order_mark_1161() {
+        // `ARC.ts:95`: `${txStatus} ${extraInfo}`.trim(), ECMAScript's trim,
+        // which removes U+FEFF where `str::trim` keeps it.
+        let verdict = arc_success_verdict(
+            body(
+                serde_json::json!({"txid": TXID, "txStatus": "REJECTED", "extraInfo": "\u{feff}"}),
+            ),
+            TXID,
+        );
+        let failure = verdict.expect_err("REJECTED on HTTP 200 is a failure");
+        assert_eq!(failure.description, "REJECTED");
+    }
+
+    #[test]
+    fn a_failure_description_without_extra_info_is_trimmed_1161() {
+        // `ARC.ts:95`: `${txStatus} ${extraInfo ?? ''}`.trim() trims the word
+        // itself when `extraInfo` is absent; the `code` is the word as written.
+        for word in [
+            "\u{feff}SEEN_IN_ORPHAN_MEMPOOL",
+            " SEEN_IN_ORPHAN_MEMPOOL\u{feff}",
+        ] {
+            let verdict = arc_success_verdict(
+                body(serde_json::json!({"txid": TXID, "txStatus": word})),
+                TXID,
+            );
+            let failure = verdict.expect_err("an orphan word on HTTP 200 is a failure");
+            assert_eq!(failure.code, word);
+            assert_eq!(failure.description, "SEEN_IN_ORPHAN_MEMPOOL");
+        }
+    }
+
+    #[test]
     fn a_2xx_with_no_tx_status_is_a_failure_not_a_success() {
         let verdict = arc_success_verdict(
             body(serde_json::json!({"txid": TXID, "status": 200, "title": "OK"})),
@@ -588,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn an_accepted_tx_status_is_a_success_whose_message_is_the_status_word() {
+    fn an_accepted_tx_status_is_a_success_whose_message_is_the_status_word_and_extra_info() {
         let verdict = arc_success_verdict(
             body(serde_json::json!({
                 "txid": TXID, "txStatus": "SEEN_ON_NETWORK", "extraInfo": "extra info",
@@ -599,8 +644,34 @@ mod tests {
         let response = verdict.expect("SEEN_ON_NETWORK is a success");
         assert_eq!(response.status, BroadcastStatus::Success);
         assert_eq!(response.txid, TXID);
-        assert_eq!(response.message, "SEEN_ON_NETWORK");
+        assert_eq!(response.message, "SEEN_ON_NETWORK extra info");
         assert!(response.competing_txs.is_none());
+    }
+
+    /// `ARC.ts:121` at ts-stack@57c5f13: the success's `message` is
+    /// `${txStatus} ${extraInfo ?? ''}` trimmed by ECMAScript's `trim`, so a
+    /// U+FEFF or other white space ending the `extraInfo` is trimmed (a U+0085,
+    /// the one character the two trims part on, is a control character the
+    /// bound refuses first), and with no `extraInfo` the word alone (the word itself is matched
+    /// untrimmed, `ARC.ts:78`, so only an exact word reaches it; #1161).
+    #[test]
+    fn an_accepted_success_message_is_trimmed_as_ecmascript_trims_it_1161() {
+        for (status, extra, message) in [
+            ("MINED", None, "MINED"),
+            ("MINED", Some("\u{feff}"), "MINED"),
+            ("MINED", Some(" \u{3000}"), "MINED"),
+            ("SEEN_ON_NETWORK", Some(""), "SEEN_ON_NETWORK"),
+            ("STORED", Some("queued \u{feff}"), "STORED queued"),
+            ("STORED", Some("queued\u{2028}"), "STORED queued"),
+        ] {
+            let mut json = serde_json::json!({"txid": TXID, "txStatus": status});
+            if let Some(extra) = extra {
+                json["extraInfo"] = Value::String(extra.to_string());
+            }
+            let response = arc_success_verdict(body(json), TXID).expect("an accepted word");
+            assert_eq!(response.message, message, "{status:?} {extra:?}");
+            assert_eq!(response.tx_status.as_deref(), Some(status));
+        }
     }
 
     /// Every recorded body of `tests/vectors/arc_tx_status_verdicts.json`, the

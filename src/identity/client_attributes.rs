@@ -90,7 +90,7 @@ fn attribute_matches(name: &str, actual: &str, expected: &str) -> bool {
 
 /// JavaScript's `WhiteSpace` and `LineTerminator`, its `\s` and `trim`.
 fn is_js_space(c: char) -> bool {
-    super::reveal::is_js_whitespace(c)
+    crate::util::is_js_whitespace(c)
 }
 
 /// `normalizeIdentitySearch` (`identityUtils.ts:140-142`): trimmed, each run

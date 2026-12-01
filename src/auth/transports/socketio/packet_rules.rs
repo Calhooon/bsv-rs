@@ -31,19 +31,11 @@ const RESERVED_EVENTS: [&str; 6] = [
 /// A character JavaScript's `Number` trims as white space (`WhiteSpace` and
 /// `LineTerminator`): the code units besides the digits for which the
 /// reference's `Number(c) == c` holds, recorded under Node v22.18.0 in
-/// `tests/vectors/socketio_packet_validity_110.json` (`id_run_units`).
+/// `tests/vectors/socketio_packet_validity_110.json` (`id_run_units`). The
+/// set is ECMAScript's `trim` set, so this reads
+/// [`crate::util::is_js_whitespace`], the crate's one definition of it.
 pub(crate) fn is_js_white_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
+    crate::util::is_js_whitespace(c)
 }
 
 /// Split the text after the namespace into the id run and the payload.
@@ -128,6 +120,33 @@ mod tests {
         assert_eq!(read_id("18446744073709551615"), Ok(Some(u64::MAX)));
         assert!(read_id("18446744073709551616").is_err());
         assert!(read_id("1 2").is_err());
+    }
+
+    /// The set this file listed by hand before it read the crate's one
+    /// definition (#1161): the same answer at every scalar value.
+    #[test]
+    fn the_white_space_is_the_set_listed_here_before_at_every_scalar_1161() {
+        fn listed_here_before(c: char) -> bool {
+            matches!(
+                c,
+                '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+                    ..='\u{200a}'
+                        | '\u{2028}'
+                        | '\u{2029}'
+                        | '\u{202f}'
+                        | '\u{205f}'
+                        | '\u{3000}'
+                        | '\u{feff}'
+            )
+        }
+        for c in (0..=0x10_ffff_u32).filter_map(char::from_u32) {
+            assert_eq!(
+                is_js_white_space(c),
+                listed_here_before(c),
+                "U+{:04X}",
+                c as u32
+            );
+        }
     }
 
     #[test]
