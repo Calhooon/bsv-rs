@@ -77,27 +77,6 @@ const TEXT: &[(&str, &str, usize)] = &[
         "field txid",
         2,
     ),
-    // Another change's rows of #843 (the merkle leaf: `MerklePath`); the
-    // typed input doors (`Utxo.txid`, `add_input_from`, `get_source_txid`)
-    // left this list with their own change.
-    (
-        "src/transaction/merkle_path.rs",
-        "fn from_coinbase_txid(txid)",
-        1,
-    ),
-    ("src/transaction/merkle_path.rs", "fn compute_root(txid)", 1),
-    ("src/transaction/merkle_path.rs", "fn contains(txid)", 1),
-    (
-        "src/transaction/merkle_path.rs",
-        "fn contains_and_mark(txid)",
-        1,
-    ),
-    ("src/transaction/merkle_path.rs", "fn txids -> text", 1),
-    (
-        "src/transaction/merkle_path_verify.rs",
-        "fn verify(txid)",
-        1,
-    ),
 ];
 
 fn names_txid(name: &str) -> bool {

@@ -144,10 +144,10 @@ async fn run_cell(v: &Value, cell: &Value) -> (Value, Value) {
     let (parent, child) = build(v, cell);
     let path = parent.merkle_path.clone().unwrap();
     let txid = parent.id();
-    let root = path.compute_root(Some(&txid)).unwrap();
-    let t = tracker_of(cell, &root);
+    let root = path.compute_root(Some(txid.parse().unwrap())).unwrap();
+    let t = tracker_of(cell, &root.to_string());
     let got = match cell["door"].as_str().unwrap() {
-        "merklePath" => answer(path.verify(&txid, &t).await),
+        "merklePath" => answer(path.verify(txid.parse().unwrap(), &t).await),
         "child" => answer(child.verify(&t, None, None).await),
         "parent" => answer(parent.verify(&t, None, None).await),
         "beef" => {
@@ -342,9 +342,9 @@ fn the_stream_keeps_its_verdict_on_the_same_beef_at_the_four_tips_734() {
     }) {
         let (parent, child) = build(&v, cell);
         let path = parent.merkle_path.clone().unwrap();
-        let root = path.compute_root(Some(&parent.id())).unwrap();
+        let root = path.compute_root(Some(parent.txid())).unwrap();
         let mut tracker = MockChainTracker::new(cell["tip"].as_u64().unwrap() as u32);
-        tracker.add_root(path.block_height, root);
+        tracker.add_root(path.block_height, root.to_string());
         let bytes = child.to_beef_v1(false).unwrap();
         let verdict = verify_stream(bytes.as_slice(), &tracker, None).unwrap();
         assert!(

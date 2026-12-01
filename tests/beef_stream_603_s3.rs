@@ -113,21 +113,11 @@ fn raw_tx(inputs: &[(Hash32, u32)], n_out: usize) -> Vec<u8> {
 
 /// A level-0 leaf carrying a client txid, or the duplicate marker.
 fn txid_leaf(offset: u64, txid: &Hash32) -> MerklePathLeaf {
-    MerklePathLeaf {
-        offset,
-        hash: Some(display(txid)),
-        txid: true,
-        duplicate: false,
-    }
+    MerklePathLeaf::new_txid(offset, (display(txid)).parse().unwrap())
 }
 
 fn duplicate_leaf(offset: u64) -> MerklePathLeaf {
-    MerklePathLeaf {
-        offset,
-        hash: None,
-        txid: false,
-        duplicate: true,
-    }
+    MerklePathLeaf::new_duplicate(offset)
 }
 
 // ---------------------------------------------------------------------------
@@ -209,8 +199,18 @@ fn two_bumps_one_txid() -> TwoBumps {
         vec![vec![txid_leaf(0, &anchor_txid), duplicate_leaf(1)]],
     )
     .unwrap();
-    let root_a = wire(&bump_a.compute_root(Some(&display(&anchor_txid))).unwrap());
-    let root_b = wire(&bump_b.compute_root(Some(&display(&anchor_txid))).unwrap());
+    let root_a = wire(
+        &bump_a
+            .compute_root(Some(display(&anchor_txid).parse().unwrap()))
+            .unwrap()
+            .to_string(),
+    );
+    let root_b = wire(
+        &bump_b
+            .compute_root(Some(display(&anchor_txid).parse().unwrap()))
+            .unwrap()
+            .to_string(),
+    );
     let subject = raw_tx(&[(anchor_txid, 0), (anchor_txid, 1)], 1);
     let subject_txid = sha256d(&subject);
 
@@ -308,7 +308,12 @@ fn lean_chain_atomic(n: usize) -> (Vec<u8>, HashMap<u64, Hash32>) {
         vec![vec![txid_leaf(0, &anchor_txid), duplicate_leaf(1)]],
     )
     .unwrap();
-    let root = wire(&bump.compute_root(Some(&display(&anchor_txid))).unwrap());
+    let root = wire(
+        &bump
+            .compute_root(Some(display(&anchor_txid).parse().unwrap()))
+            .unwrap()
+            .to_string(),
+    );
     let mut links = Vec::with_capacity(n);
     let mut prev = anchor_txid;
     for _ in 0..n {

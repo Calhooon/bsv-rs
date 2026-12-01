@@ -64,14 +64,17 @@ fn child(parent: &str) -> Transaction {
 /// The recorder's BUMPs by name, each holding `txid` at level 0.
 fn bump(name: &str, txid: &str, sibling: &str) -> MerklePath {
     let level = match name {
-        "alone_800000" => vec![MerklePathLeaf::new_txid(0, txid.to_string())],
+        "alone_800000" => vec![MerklePathLeaf::new_txid(
+            0,
+            txid.to_string().parse().unwrap(),
+        )],
         "left_800001" => vec![
-            MerklePathLeaf::new_txid(0, txid.to_string()),
-            MerklePathLeaf::new(1, sibling.to_string()),
+            MerklePathLeaf::new_txid(0, txid.to_string().parse().unwrap()),
+            MerklePathLeaf::new(1, sibling.to_string().parse().unwrap()),
         ],
         "right_800000" => vec![
-            MerklePathLeaf::new(0, sibling.to_string()),
-            MerklePathLeaf::new_txid(1, txid.to_string()),
+            MerklePathLeaf::new(0, sibling.to_string().parse().unwrap()),
+            MerklePathLeaf::new_txid(1, txid.to_string().parse().unwrap()),
         ],
         other => panic!("no BUMP named {other}"),
     };
@@ -92,7 +95,10 @@ fn recorded(path: &Value) -> (u32, String) {
 }
 
 fn held(path: &MerklePath) -> (u32, String) {
-    (path.block_height, path.compute_root(None).unwrap())
+    (
+        path.block_height,
+        path.compute_root(None).unwrap().to_string(),
+    )
 }
 
 /// Each case's BEEF, built by this crate's writer, and the case.

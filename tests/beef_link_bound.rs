@@ -85,7 +85,10 @@ fn shared_parent_beef_wire(
     let parent_txid = parent.id();
     let parent_wire = parent.to_binary().len() as u64;
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(parent.to_binary(), Some(bump))
         .expect("the parent is one transaction");
     let outpoints: Vec<(String, u32)> = (0..spends)

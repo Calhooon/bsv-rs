@@ -90,7 +90,7 @@ fn witness_bytes() -> Vec<(&'static str, Vec<u8>)> {
     parent
         .add_output(TransactionOutput::new(1000, op_1()))
         .unwrap();
-    let proof = MerklePath::from_coinbase_txid(&parent.id(), 800_000);
+    let proof = MerklePath::from_coinbase_txid(parent.txid(), 800_000);
     let with_parent = || {
         let mut beef = Beef::new();
         beef.merge_bump(proof.clone());

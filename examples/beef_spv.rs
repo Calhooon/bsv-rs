@@ -32,7 +32,7 @@ fn main() {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    let proof = MerklePath::from_coinbase_txid(&funding_txid, 800_000);
+    let proof = MerklePath::from_coinbase_txid(funding.txid(), 800_000);
     funding.merkle_path = Some(proof.clone());
     let mut spend = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(funding.clone(), 0);

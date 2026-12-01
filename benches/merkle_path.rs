@@ -3,7 +3,9 @@
 #![allow(missing_docs)] // #135: Criterion entry point
 
 use bsv_rs::primitives::sha256d;
-use bsv_rs::transaction::{ChainTracker, MerklePath, MerklePathLeaf, MockChainTracker};
+use bsv_rs::transaction::{
+    ChainTracker, MerkleHash, MerklePath, MerklePathLeaf, MockChainTracker, Txid,
+};
 use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
 
 fn display(mut hash: [u8; 32]) -> String {
@@ -34,16 +36,19 @@ fn bench(c: &mut Criterion) {
     let paths: Vec<_> = (0..10_000)
         .map(|i| {
             let offset = i * 97; // distinct leaves, spread across the block
-            let txid = display(levels[0][offset]);
+            let txid = Txid::from_wire_bytes(levels[0][offset]);
             let mut path = vec![vec![
-                MerklePathLeaf::new_txid(offset as u64, txid.clone()),
-                MerklePathLeaf::new((offset ^ 1) as u64, display(levels[0][offset ^ 1])),
+                MerklePathLeaf::new_txid(offset as u64, txid),
+                MerklePathLeaf::new(
+                    (offset ^ 1) as u64,
+                    MerkleHash::from_wire_bytes(levels[0][offset ^ 1]),
+                ),
             ]];
             for (depth, level) in levels.iter().enumerate().take(20).skip(1) {
                 let sibling = (offset >> depth) ^ 1;
                 path.push(vec![MerklePathLeaf::new(
                     sibling as u64,
-                    display(level[sibling]),
+                    MerkleHash::from_wire_bytes(level[sibling]),
                 )]);
             }
             (
@@ -59,7 +64,10 @@ fn bench(c: &mut Criterion) {
     let matches = futures::executor::block_on(async {
         let mut matches = 0;
         for (txid, path) in &paths {
-            let root = path.compute_root(Some(txid)).expect("path root");
+            let root = path
+                .compute_root(Some(*txid))
+                .expect("path root")
+                .to_string();
             matches +=
                 usize::from(tracker.is_valid_root_for_height(&root, 800_000).await == Ok(true));
         }
@@ -73,7 +81,10 @@ fn bench(c: &mut Criterion) {
         b.iter(|| {
             futures::executor::block_on(async {
                 for (txid, path) in &paths {
-                    let root = path.compute_root(Some(black_box(txid))).expect("path root");
+                    let root = path
+                        .compute_root(Some(black_box(*txid)))
+                        .expect("path root")
+                        .to_string();
                     let _ = black_box(tracker.is_valid_root_for_height(&root, 800_000).await);
                 }
             });

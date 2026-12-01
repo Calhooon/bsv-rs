@@ -325,7 +325,7 @@ fn advertisement_at(
         .unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(
-        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap(),
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap(),
     );
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
     bsv_rs::overlay::OutputListItem::new(beef.to_binary().unwrap(), 0)

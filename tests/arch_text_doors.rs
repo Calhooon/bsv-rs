@@ -112,8 +112,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("transaction/chain_trackers/block_headers_service.rs", "with_url", URLS),
     ("transaction/chain_trackers/whatsonchain.rs", "with_base_url", URLS),
     ("transaction/fee_models/live_policy.rs", "with_url", URLS),
-    ("transaction/merkle_path.rs", "contains_and_mark", KEYS),
-    ("transaction/merkle_path_verify.rs", "verify", KEYS),
     ("transaction/transaction.rs", "update_metadata", KEYS),
     (
         "wallet/key_deriver.rs",

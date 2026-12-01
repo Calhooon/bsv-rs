@@ -336,10 +336,10 @@ mod transaction_tests {
     #[test]
     fn test_merkle_path_from_coinbase() {
         let txid = "a".repeat(64);
-        let bump = MerklePath::from_coinbase_txid(&txid, 100);
+        let bump = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 100);
         assert_eq!(bump.block_height, 100);
         assert!(!bump.path.is_empty());
-        assert!(bump.contains(&txid));
+        assert!(bump.contains(txid.parse().unwrap()));
     }
 
     #[test]
@@ -349,9 +349,9 @@ mod transaction_tests {
 
         if !txids.is_empty() {
             let root = bump
-                .compute_root(Some(&txids[0]))
+                .compute_root(Some(txids[0]))
                 .expect("Should compute root");
-            assert_eq!(root.len(), 64); // 32 bytes = 64 hex chars
+            assert_eq!(root.to_string().len(), 64); // 32 bytes = 64 hex chars
         }
     }
 
@@ -417,7 +417,7 @@ mod transaction_tests {
     #[test]
     fn test_beef_merge_bump() {
         let mut beef = Beef::new();
-        let bump = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
+        let bump = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
         let idx = beef.merge_bump(bump);
 
         assert_eq!(idx, 0);
@@ -676,9 +676,9 @@ mod transaction_tests {
             let mut beef = Beef::new();
 
             // Add multiple merkle paths
-            let bump1 = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
-            let bump2 = MerklePath::from_coinbase_txid(&"b".repeat(64), 200);
-            let bump3 = MerklePath::from_coinbase_txid(&"c".repeat(64), 300);
+            let bump1 = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
+            let bump2 = MerklePath::from_coinbase_txid("b".repeat(64).parse().unwrap(), 200);
+            let bump3 = MerklePath::from_coinbase_txid("c".repeat(64).parse().unwrap(), 300);
 
             let idx1 = beef.merge_bump(bump1);
             let idx2 = beef.merge_bump(bump2);
@@ -793,7 +793,10 @@ mod transaction_tests {
 
             // Add bumps at different heights
             for height in [100u32, 1000, 10000, 100000, 1000000] {
-                let bump = MerklePath::from_coinbase_txid(&format!("{:064x}", height), height);
+                let bump = MerklePath::from_coinbase_txid(
+                    (format!("{:064x}", height)).parse().unwrap(),
+                    height,
+                );
                 beef.merge_bump(bump);
             }
 
@@ -863,7 +866,10 @@ mod transaction_tests {
         fn create_proven_tx(version: u32, block_height: u32) -> Transaction {
             let mut tx = create_test_tx(version);
             let txid = tx.id();
-            tx.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, block_height));
+            tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                txid.parse().unwrap(),
+                block_height,
+            ));
             tx
         }
 
@@ -1050,7 +1056,10 @@ mod transaction_tests {
             // D should only include A once despite A being ancestor of both B and C
             let mut a = Transaction::new();
             a.set_version(1);
-            a.merkle_path = Some(MerklePath::from_coinbase_txid(&"a".repeat(64), 100));
+            a.merkle_path = Some(MerklePath::from_coinbase_txid(
+                "a".repeat(64).parse().unwrap(),
+                100,
+            ));
             // A needs two outputs so B and C can each spend different ones
             a.add_output(TransactionOutput::new(1000, LockingScript::new()))
                 .unwrap();
@@ -1058,7 +1067,7 @@ mod transaction_tests {
                 .unwrap();
             // Update merkle path with actual txid
             let a_txid = a.id();
-            a.merkle_path = Some(MerklePath::from_coinbase_txid(&a_txid, 100));
+            a.merkle_path = Some(MerklePath::from_coinbase_txid(a_txid.parse().unwrap(), 100));
 
             let b = create_child_tx(&a, 0); // B spends A's output 0
             let c = create_child_tx(&a, 1); // C spends A's output 1
@@ -1161,7 +1170,7 @@ mod transaction_tests {
             );
 
             let txid = tx.id();
-            tx.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, 12345));
+            tx.merkle_path = Some(MerklePath::from_coinbase_txid(txid.parse().unwrap(), 12345));
             assert!(
                 tx.merkle_path.is_some(),
                 "Should have merkle_path after setting"
@@ -1404,37 +1413,40 @@ mod transaction_tests {
         fn test_brc74_compute_root_txid1() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root for TXID1");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_brc74_compute_root_txid2() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID2))
+                .compute_root(Some(BRC74_TXID2.parse().unwrap()))
                 .expect("Should compute root for TXID2");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_brc74_compute_root_txid3() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID3))
+                .compute_root(Some(BRC74_TXID3.parse().unwrap()))
                 .expect("Should compute root for TXID3");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_single_tx_block_merkle_path() {
             let mp = MerklePath::from_hex(SINGLE_TX_BUMP_HEX).expect("Should parse single-tx BUMP");
             let root = mp
-                .compute_root(Some(SINGLE_TX_COINBASE_TXID))
+                .compute_root(Some(SINGLE_TX_COINBASE_TXID.parse().unwrap()))
                 .expect("Should compute root");
             // For single-tx block, root equals txid
-            assert_eq!(root.to_lowercase(), SINGLE_TX_COINBASE_TXID.to_lowercase());
+            assert_eq!(
+                root.to_string().to_lowercase(),
+                SINGLE_TX_COINBASE_TXID.to_lowercase()
+            );
         }
 
         #[test]
@@ -1679,7 +1691,7 @@ mod transaction_tests {
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
             source_tx.merkle_path = Some(bsv_rs::transaction::MerklePath::from_coinbase_txid(
-                &source_txid,
+                source_txid.parse().unwrap(),
                 800_000,
             ));
 
@@ -1726,7 +1738,10 @@ mod transaction_tests {
             // Build source tx with a merkle_path so verify() treats it as mined/proven
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
-            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(&source_txid, 800_000));
+            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                source_txid.parse().unwrap(),
+                800_000,
+            ));
 
             let mut spend_tx = Transaction::new();
             let unlock_template = P2PKH::unlock(&private_key, SignOutputs::All, false);
@@ -1769,7 +1784,10 @@ mod transaction_tests {
             // Source tx needs a merkle_path so verify() doesn't fail on IT
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
-            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(&source_txid, 800_000));
+            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                source_txid.parse().unwrap(),
+                800_000,
+            ));
 
             let mut spend_tx = Transaction::new();
             let unlock_template = P2PKH::unlock(&private_key, SignOutputs::All, false);
@@ -2244,12 +2262,12 @@ mod transaction_tests {
 
             // Compute the root and verify against tracker
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
 
             // Verify the computed root matches what we expect
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2269,12 +2287,12 @@ mod transaction_tests {
 
             // Compute the root and verify against tracker with wrong root
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
 
             // Verification should fail - computed root doesn't match wrong tracker root
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2294,10 +2312,10 @@ mod transaction_tests {
 
             // Compute the root and verify - should fail because root is at wrong height
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2308,10 +2326,10 @@ mod transaction_tests {
         fn test_merkle_path_contains() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
 
-            assert!(mp.contains(BRC74_TXID1));
-            assert!(mp.contains(BRC74_TXID2));
-            assert!(mp.contains(BRC74_TXID3));
-            assert!(!mp.contains(&"f".repeat(64)));
+            assert!(mp.contains(BRC74_TXID1.parse().unwrap()));
+            assert!(mp.contains(BRC74_TXID2.parse().unwrap()));
+            assert!(mp.contains(BRC74_TXID3.parse().unwrap()));
+            assert!(!mp.contains("f".repeat(64).parse().unwrap()));
         }
 
         #[test]
@@ -2330,7 +2348,10 @@ mod transaction_tests {
             // Compute root without specifying txid (uses first found)
             let root = mp.compute_root(None);
             assert!(root.is_ok());
-            assert_eq!(root.unwrap().to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(
+                root.unwrap().to_string().to_lowercase(),
+                BRC74_ROOT.to_lowercase()
+            );
         }
 
         #[test]

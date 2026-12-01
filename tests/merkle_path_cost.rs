@@ -105,7 +105,7 @@ fn flat_probe(k: u32) -> (Vec<u8>, String) {
     path[0] = tree[0]
         .iter()
         .enumerate()
-        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h)))
+        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h).parse().unwrap()))
         .collect();
     let bump = MerklePath {
         block_height: 800_000,
@@ -141,9 +141,9 @@ fn compound_bump(k: u32, count: usize) -> (Vec<u8>, Vec<String>, String) {
         for o in nodes.union(&needed) {
             let hash = display(&level_hashes[*o as usize]);
             if h == 0 && nodes.contains(o) {
-                level.push(MerklePathLeaf::new_txid(*o, hash));
+                level.push(MerklePathLeaf::new_txid(*o, hash.parse().unwrap()));
             } else if !nodes.contains(o) {
-                level.push(MerklePathLeaf::new(*o, hash));
+                level.push(MerklePathLeaf::new(*o, hash.parse().unwrap()));
             }
         }
         path.push(level);
@@ -220,7 +220,10 @@ fn a_compound_bump_from_a_block_parses_in_under_the_bound() {
         let bump = &beef.bumps()[0];
         for k in 0..=8 {
             let txid = &txids[k * (txids.len() - 1) / 8];
-            assert_eq!(bump.compute_root(Some(txid)).unwrap(), root);
+            assert_eq!(
+                bump.compute_root(Some(txid.parse().unwrap())).unwrap(),
+                root
+            );
         }
         if count == 8192 {
             assert!(
@@ -279,7 +282,7 @@ fn a_tree_height_of_64_parses() {
     let path = MerklePath::from_binary(&bump_of_height(64, 64)).expect("64 levels parse");
     assert_eq!(path.path.len(), 64);
     let root = path.compute_root(None).unwrap();
-    assert_eq!(root.len(), 64);
+    assert_eq!(root.to_string().len(), 64);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +341,10 @@ fn linked_chain(n: usize) -> (Transaction, String) {
         let funding = spend(&[("aa".repeat(32), 0)], 2);
         let mut prev = funding.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&prev, 800_000));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+            prev.parse().unwrap(),
+            800_000,
+        ));
         beef.merge_raw_tx(funding.to_binary(), Some(bump))
             .expect("the bytes are one transaction");
         let mut parent = prev.clone();

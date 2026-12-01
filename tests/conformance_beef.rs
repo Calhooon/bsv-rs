@@ -253,7 +253,9 @@ fn conformance_merkle_path() {
             "mp-computeroot-001" | "mp-computeroot-002" | "mp-computeroot-003"
             | "mp-single-tx-001" => {
                 let mp = MerklePath::from_hex(s(input, "bump_hex")).expect(id);
-                let root = mp.compute_root(Some(s(input, "txid"))).expect(id);
+                let root = mp
+                    .compute_root(Some(s(input, "txid").parse().unwrap()))
+                    .expect(id);
                 let height_ok = expected.get("block_height").is_none()
                     || mp.block_height as i64 == n(expected, "block_height");
                 suite.check(
@@ -279,7 +281,7 @@ fn conformance_merkle_path() {
                             .collect();
                         for (i, txid) in txids.iter().enumerate() {
                             let want = s(expected, &format!("merkle_root_for_tx{}", i));
-                            match mp.compute_root(Some(txid)) {
+                            match mp.compute_root(Some(txid.parse().unwrap())) {
                                 Ok(root) if root == want => {}
                                 Ok(root) => {
                                     ok = false;
@@ -309,9 +311,13 @@ fn conformance_merkle_path() {
                 }
             }
             "mp-coinbase-001" => {
-                let mp =
-                    MerklePath::from_coinbase_txid(s(input, "txid"), n(input, "height") as u32);
-                let root = mp.compute_root(Some(s(input, "txid"))).expect(id);
+                let mp = MerklePath::from_coinbase_txid(
+                    s(input, "txid").parse().unwrap(),
+                    n(input, "height") as u32,
+                );
+                let root = mp
+                    .compute_root(Some(s(input, "txid").parse().unwrap()))
+                    .expect(id);
                 suite.check(
                     id,
                     mp.to_hex()
@@ -379,7 +385,7 @@ fn conformance_merkle_path() {
                         .expect("the path holds only states a BUMP writes (#817)")
                 );
                 for key in ["txid_tx2", "txid_tx5", "txid_tx8"] {
-                    match mp.compute_root(Some(s(input, key))) {
+                    match mp.compute_root(Some(s(input, key).parse().unwrap())) {
                         Ok(root) if root == s(expected, "merkle_root") => {}
                         Ok(root) => {
                             ok = false;

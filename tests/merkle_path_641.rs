@@ -16,6 +16,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
+#[path = "support/merkle_leaf_843.rs"]
+mod merkle_leaf_843;
+
 use bsv_rs::primitives::from_hex;
 use bsv_rs::transaction::{
     verify_stream_structure, Beef, Headers, Kind, MerklePath, MerklePathLeaf, Verdict,
@@ -79,12 +82,7 @@ fn path_of(shape: &Shape) -> Vec<Vec<MerklePathLeaf>> {
         .map(|level| {
             level
                 .iter()
-                .map(|l| MerklePathLeaf {
-                    offset: l.offset,
-                    hash: l.hash.clone(),
-                    txid: l.txid,
-                    duplicate: l.duplicate,
-                })
+                .map(|l| merkle_leaf_843::leaf(l.offset, l.hash.as_deref(), l.txid, l.duplicate))
                 .collect()
         })
         .collect()
@@ -234,7 +232,7 @@ fn a_level_zero_of_duplicates_alone_held_unchecked_is_refused_by_compute_root() 
         );
         let txid = "00".repeat(32);
         assert_eq!(
-            path.compute_root(Some(&txid)).err(),
+            path.compute_root(Some(txid.parse().unwrap())).err(),
             Some(Error::MerklePathError(format!(
                 "Transaction ID {txid} not found in the Merkle Path"
             ))),

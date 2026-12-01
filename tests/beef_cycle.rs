@@ -142,7 +142,7 @@ fn write(subject: Option<&str>, bumps: &[MerklePath], entries: &[&[u8]]) -> Vec<
 /// A BUMP that proves none of the ring: a one-transaction block of a txid
 /// no entry has.
 fn unrelated_bump() -> MerklePath {
-    MerklePath::from_coinbase_txid(&"d4".repeat(32), 900_000)
+    MerklePath::from_coinbase_txid("d4".repeat(32).parse().unwrap(), 900_000)
 }
 
 /// The headers for `bumps`: each root at its height.
@@ -152,7 +152,7 @@ fn roots(bumps: &[MerklePath]) -> HashMap<u64, [u8; 32]> {
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect()

@@ -610,10 +610,10 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
         let height = 980_000 + t as u32;
-        let bump = MerklePath::from_coinbase_txid(&tx.id(), height);
+        let bump = MerklePath::from_coinbase_txid(tx.txid(), height);
         headers.insert(
             u64::from(height),
-            internal(&bump.compute_root(None).unwrap()),
+            internal(&bump.compute_root(None).unwrap().to_string()),
         );
         bumps.push(bump);
         raws.push(tx.to_binary());
@@ -1159,7 +1159,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
             .push(TransactionOutput::new(1_000, big));
         let ptxid = parent.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&ptxid, 800_000));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
         beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {
@@ -1223,7 +1223,7 @@ fn test_749_shared_budget_caps_concurrent_peak() {
             .push(TransactionOutput::new(1_000, big));
         let ptxid = parent.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&ptxid, 800_000));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
         beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {

@@ -137,7 +137,10 @@ fn competing_chain(n: u32) -> (Vec<u8>, crate::transaction::Txid) {
         .unwrap();
     let src_id = source.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&src_id, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        src_id.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(source.to_binary(), Some(bump)).unwrap();
     let mut prev = src_id;
     let mut top = prev.clone();

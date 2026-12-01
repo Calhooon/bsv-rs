@@ -1231,7 +1231,7 @@ mod action_tests {
                 LockingScript::from_binary(&[0x51]).unwrap(),
             ))
             .unwrap();
-        source.merkle_path = Some(MerklePath::from_coinbase_txid(&source.id(), 800_000));
+        source.merkle_path = Some(MerklePath::from_coinbase_txid(source.txid(), 800_000));
         let source_id = source.txid();
         let transceiver = create_loopback();
         let result = transceiver

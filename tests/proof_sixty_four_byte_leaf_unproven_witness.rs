@@ -99,10 +99,10 @@ fn tx_from_hex(hex: &str) -> Transaction {
 }
 
 fn leaf_txid(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new_txid(offset, hash.to_string())
+    MerklePathLeaf::new_txid(offset, hash.to_string().parse().unwrap())
 }
 fn leaf_hash(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new(offset, hash.to_string())
+    MerklePathLeaf::new(offset, hash.to_string().parse().unwrap())
 }
 fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
     MerklePath::new(bh, levels.clone())
@@ -115,9 +115,9 @@ fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
 fn short_proof(leaf: &str, bh: u32) -> (MerklePath, MockChainTracker) {
     let m = "ab".repeat(32);
     let p = path(bh, vec![vec![leaf_txid(0, leaf), leaf_hash(1, &m)]]);
-    let root = p.compute_root(Some(leaf)).expect("root");
+    let root = p.compute_root(Some(leaf.parse().unwrap())).expect("root");
     let mut tracker = MockChainTracker::new(bh + 100_000);
-    tracker.add_root(bh, root);
+    tracker.add_root(bh, root.to_string());
     (p, tracker)
 }
 
@@ -160,7 +160,7 @@ fn a_sixty_four_byte_transaction_id_equals_a_merkle_inner_node() {
     b.reverse();
     let b = b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     let parent = path(800_000, vec![vec![leaf_txid(0, &a), leaf_hash(1, &b)]])
-        .compute_root(Some(&a))
+        .compute_root(Some(a.parse().unwrap()))
         .expect("parent");
     assert_eq!(
         parent,

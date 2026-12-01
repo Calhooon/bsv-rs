@@ -55,7 +55,7 @@ pub fn source_of(script: LockingScript) -> Transaction {
 /// (#730, `TransactionEvidence.ts:173`).
 pub fn output_of(script: LockingScript) -> OutputListItem {
     let tx = source_of(script);
-    let leaf = MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let mut beef = Beef::new();
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index))

@@ -268,12 +268,12 @@ fn parent_and_child(version: u32, unlock: &str) -> (Transaction, Transaction, Mo
             LockingScript::from_hex(&lock).unwrap(),
         ))
         .unwrap();
-    let path = MerklePath::from_coinbase_txid(&parent.id(), 800_000);
-    let root = path.compute_root(Some(&parent.id())).unwrap();
+    let path = MerklePath::from_coinbase_txid(parent.txid(), 800_000);
+    let root = path.compute_root(Some(parent.txid())).unwrap();
     parent.merkle_path = Some(path);
     // Past the offset-0 depth rule (#734).
     let mut tracker = MockChainTracker::new(900_000);
-    tracker.add_root(800_000, root);
+    tracker.add_root(800_000, root.to_string());
     let mut child = Transaction::new();
     child.set_version(version);
     let mut input = TransactionInput::with_source_transaction(parent.clone(), 0);

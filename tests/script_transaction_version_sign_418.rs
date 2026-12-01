@@ -355,7 +355,7 @@ fn chronicle_child(version: u32) -> Result<bool, String> {
     source
         .add_output(TransactionOutput::new(1_000, lock.clone()))
         .unwrap();
-    source.merkle_path = Some(MerklePath::from_coinbase_txid(&source.id(), 900_000));
+    source.merkle_path = Some(MerklePath::from_coinbase_txid(source.txid(), 900_000));
 
     // `to_binary` caches its bytes, so each form is built afresh.
     let build = |unlocking: UnlockingScript| {

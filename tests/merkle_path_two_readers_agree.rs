@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use bsv_rs::primitives::{from_hex, to_hex, Reader};
-use bsv_rs::transaction::{Beef, BeefStream, Element, Kind, MerklePath, MerklePathLeaf};
+use bsv_rs::transaction::{Beef, BeefStream, Element, Kind, MerklePath, MerklePathLeaf, Txid};
 
 /// The BEEF header the BUMP is wrapped in: the V1 word and a count of one.
 const HEADER: [u8; 5] = [0x01, 0x00, 0xbe, 0xef, 0x01];
@@ -99,8 +99,13 @@ fn valid(path: &MerklePath, used: usize, roots: BTreeSet<Option<String>>) -> Ans
 fn roots_of(path: &MerklePath) -> BTreeSet<Option<String>> {
     path.path[0]
         .iter()
-        .filter_map(|l| l.hash.as_deref())
-        .map(|txid| path.compute_root(Some(txid)).ok())
+        .filter_map(MerklePathLeaf::hash)
+        .map(|hash| {
+            let txid = Txid::from_wire_bytes(*hash.as_wire_bytes());
+            path.compute_root(Some(txid))
+                .ok()
+                .map(|root| root.to_string())
+        })
         .collect()
 }
 
@@ -390,7 +395,10 @@ fn lone_leaves(seeds: &mut Vec<(String, Vec<u8>)>) {
     ] {
         let path = MerklePath {
             block_height: 800_005,
-            path: vec![vec![MerklePathLeaf::new_txid(offset, TXID.into())]],
+            path: vec![vec![MerklePathLeaf::new_txid(
+                offset,
+                TXID.parse().unwrap(),
+            )]],
         };
         seeds.push((
             format!("lone leaf at {offset}"),
@@ -658,7 +666,11 @@ fn an_even_offset_duplicate_is_read_by_both_readers_as_the_reference_reads_it() 
         );
     }
     let path = MerklePath::from_binary(&level_0).unwrap();
-    assert_eq!(path.compute_root(Some(&display(1))).unwrap(), to_hex(&root));
+    assert_eq!(
+        path.compute_root(Some(display(1).parse().unwrap()))
+            .unwrap(),
+        to_hex(&root)
+    );
 
     let bytes = even_offset_duplicate();
     assert_eq!(bytes[EVEN_DUPLICATE_FLAG_AT as usize], 1);
@@ -765,18 +777,18 @@ fn a_byte_after_the_bump_is_refused_by_the_slice_and_left_by_the_reader() {
 fn an_even_offset_duplicate_held_in_memory_is_read_as_the_reference_reads_it() {
     let path = vec![
         vec![
-            MerklePathLeaf::new_txid(4, display(4)),
-            MerklePathLeaf::new(5, display(5)),
-            MerklePathLeaf::new_txid(8, display(8)),
-            MerklePathLeaf::new(9, display(9)),
+            MerklePathLeaf::new_txid(4, display(4).parse().unwrap()),
+            MerklePathLeaf::new(5, display(5).parse().unwrap()),
+            MerklePathLeaf::new_txid(8, display(8).parse().unwrap()),
+            MerklePathLeaf::new(9, display(9).parse().unwrap()),
         ],
         vec![
-            MerklePathLeaf::new(3, display(13)),
-            MerklePathLeaf::new(5, display(15)),
+            MerklePathLeaf::new(3, display(13).parse().unwrap()),
+            MerklePathLeaf::new(5, display(15).parse().unwrap()),
         ],
         vec![
             MerklePathLeaf::new_duplicate(0),
-            MerklePathLeaf::new(3, display(23)),
+            MerklePathLeaf::new(3, display(23).parse().unwrap()),
         ],
         vec![],
     ];
@@ -794,9 +806,9 @@ fn an_even_offset_duplicate_held_in_memory_is_read_as_the_reference_reads_it() {
     });
     assert_eq!(beef.verify_structure(), Err(Kind::LeftDuplicateBelow));
     let held = &beef.bumps()[0];
-    assert!(held.compute_root(Some(&display(4))).is_ok());
+    assert!(held.compute_root(Some(display(4).parse().unwrap())).is_ok());
     assert_eq!(
-        held.compute_root(Some(&display(8)))
+        held.compute_root(Some(display(8).parse().unwrap()))
             .unwrap_err()
             .to_string(),
         refusal

@@ -68,7 +68,7 @@ fn publish_by(json: &serde_json::Value, subject: &PrivateKey) -> OutputListItem 
 /// the evidence the reference's check admits without its made-up parent
 /// (#730, `TransactionEvidence.ts:173`).
 fn proven(tx: &Transaction) -> Vec<u8> {
-    let leaf = crate::transaction::MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = crate::transaction::MerklePathLeaf::new_txid(0, tx.txid());
     let path = crate::transaction::MerklePath::new(900, vec![vec![leaf]]).unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(path);

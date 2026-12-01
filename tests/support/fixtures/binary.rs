@@ -34,7 +34,10 @@ fn readme_chain() -> (Transaction, Transaction) {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+    funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+        funding_txid.parse().unwrap(),
+        800_000,
+    ));
     let mut spend = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(funding.clone(), 0);
     input.set_unlocking_script_template(P2PKH::unlock(&key, SignOutputs::All, false));
@@ -81,7 +84,7 @@ fn merkle_entry(name: &str, input: Value, merkle: &MerklePath) -> Value {
         "{name}: hex round trip"
     );
     json!({"name": name, "input": input, "expected": {"binary_hex": hex::encode(bytes),
-        "hex": merkle.to_hex().expect("the path holds only states a BUMP writes (#817)"), "block_height": merkle.block_height, "root": merkle.compute_root(None).unwrap()}})
+        "hex": merkle.to_hex().expect("the path holds only states a BUMP writes (#817)"), "block_height": merkle.block_height, "root": merkle.compute_root(None).unwrap().to_string()}})
 }
 
 struct Chunks<'a> {
@@ -182,11 +185,11 @@ pub fn record(suite: &mut Suite) {
     for (source, expected) in [
         (
             "examples/transaction.rs",
-            "3e238a3edece1abcbdf84f00ba6e9f7edc10de18a901090b75cda5568f5731e3",
+            "623b7a1126e6f10d95f2231970ae35194255a7decb5a57f8be7f736193e961ba",
         ),
         (
             "examples/beef_spv.rs",
-            "37f36d2bddcc6fffb3965c23e35a15b6a0707402decf09d7d2a584ab343c56b5",
+            "ed262939aeea4f4fc5cf69085adcc2cbc81310fbc04a8d4955e88daf5c8712d3",
         ),
         (
             "examples/overlay.rs",

@@ -56,7 +56,12 @@ fn the_bump_index_proof_doors_judge_a_claim_through_the_shared_helper() {
     ]
     .iter()
     .filter_map(|p| src(p))
-    .any(|t| t.contains("compute_root(Some(txid))") || t.contains("compute_root(Some(&txid))"));
+    .any(|t| {
+        // `compute_root(Some(tx.txid()))` since #843's typed doors.
+        t.contains("compute_root(Some(tx.txid()))")
+            || t.contains("compute_root(Some(txid))")
+            || t.contains("compute_root(Some(&txid))")
+    });
     assert!(
         guarded,
         "the transaction door refuses a non-binding 64-byte path before the set-aside"

@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bsv_rs::primitives::Writer;
-use bsv_rs::transaction::{Beef, BeefTx, Transaction, Txid};
+use bsv_rs::transaction::{Beef, BeefTx, MerkleHash, MerklePathLeaf, Transaction, Txid};
 
 /// One row as the law compares it: its txid, whether it is a txid alone,
 /// the BUMP position it names and the bytes it writes.
@@ -207,7 +207,18 @@ pub fn edits_keep_the_rows_law(beef: &Beef, data: &[u8]) {
                 let index = arg % (beef.bumps().len() + 1);
                 let _ = beef.edit_bump(index, |bump| {
                     if let Some(leaf) = bump.path.first_mut().and_then(|l| l.last_mut()) {
-                        leaf.txid = !leaf.txid;
+                        // The txid flag flipped: the root does not move.
+                        *leaf = match (leaf.txid(), leaf.hash()) {
+                            (Some(txid), _) => MerklePathLeaf::new(
+                                leaf.offset,
+                                MerkleHash::from_wire_bytes(*txid.as_wire_bytes()),
+                            ),
+                            (None, Some(hash)) => MerklePathLeaf::new_txid(
+                                leaf.offset,
+                                Txid::from_wire_bytes(*hash.as_wire_bytes()),
+                            ),
+                            (None, None) => leaf.clone(),
+                        };
                     }
                 });
             }

@@ -400,7 +400,7 @@ fn published(json: &str) -> OutputListItem {
     tx.add_output(TransactionOutput::new(1, locking)).unwrap();
     // Proven by a block of its own, the evidence the identity parsers'
     // check admits without the made-up parent (#730)
-    let leaf = MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let mut beef = Beef::new();
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index))

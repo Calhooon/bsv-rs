@@ -104,7 +104,10 @@ fn funded_beef() -> (Beef, String) {
     let funding = spend(&[("aa".repeat(32), 0)], 2);
     let txid = funding.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(funding.to_binary(), Some(bump))
         .expect("the bytes are one transaction");
     (beef, txid)
@@ -433,15 +436,10 @@ const LINEAR_MIN_SMALL: usize = 1_000;
 fn reversed_chain(n: usize) -> (std::sync::Arc<Vec<u8>>, [u8; 32]) {
     let (mut beef, _) = chain_beef(n);
     beef.sort_txs();
-    let root = beef.bumps()[0].path[0][0]
-        .hash
-        .clone()
-        .expect("the funding txid");
-    let mut root: [u8; 32] = bsv_rs::primitives::from_hex(&root)
-        .unwrap()
-        .try_into()
-        .unwrap();
-    root.reverse();
+    let root: [u8; 32] = *beef.bumps()[0].path[0][0]
+        .hash()
+        .expect("the funding txid")
+        .as_wire_bytes();
     // The frame written from the newest entry to the oldest, entry by
     // entry with the crate's own writers: no door reorders the entries a
     // `Beef` holds (#843b; until then `txs` was reversed by hand and

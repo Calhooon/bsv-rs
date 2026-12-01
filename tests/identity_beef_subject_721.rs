@@ -59,7 +59,7 @@ fn spending(txid: String, unlocking: &str, output: LockingScript) -> Transaction
 
 /// A block of `tx` alone at height 900: its BUMP a lone leaf at offset 0.
 fn lone_leaf(tx: &Transaction) -> MerklePath {
-    MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap()
+    MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap()
 }
 
 /// The BEEF of `entries` (raw, proven by `bump`) in the order given, never

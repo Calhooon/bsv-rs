@@ -43,19 +43,17 @@ pub(super) fn form_limit_error(budget: u64) -> crate::Error {
 /// stub byte-meter did not weigh the BUMP: a BEEF of K parents sharing one
 /// K-leaf BUMP holds ~2K copies of that O(K) path, uncounted, the DoS sibling
 /// of the shared-parent output amplification (bsv-rs #749 fold). A
-/// `MerklePathLeaf` holds far more heap than the ~34 wire bytes it serializes to:
-/// its struct, and a hash kept as a 64-character hex `String` whose buffer
-/// `size_of` does not see, so the charge is the struct size plus that buffer
-/// per leaf, an upper bound (a duplicate leaf owns no hash) that brings the
-/// proof's clone within the budget the heap it costs on native and wasm32 alike
-/// (bsv-rs #749 fold-c). Charging this at each BUMP clone brings the proof under
-/// the [`max_link_heap_bytes`](crate::transaction::BeefLinkLimits::max_link_heap_bytes) bound.
+/// `MerklePathLeaf` holds more heap than the ~34 wire bytes it serializes to:
+/// its struct in the level's `Vec`, the offset as a `u64` beside the node.
+/// Since #843 the leaf owns no buffer of its own (its 32 bytes sit in the
+/// struct; until then its hash was a 64-character hex `String`, charged 64
+/// bytes a leaf beside the struct), so the charge is the struct size per
+/// leaf, which brings the proof's clone within the budget the heap it costs
+/// on native and wasm32 alike (bsv-rs #749 fold-c). Charging this at each BUMP
+/// clone brings the proof under the
+/// [`max_link_heap_bytes`](crate::transaction::BeefLinkLimits::max_link_heap_bytes) bound.
 pub(super) fn bump_heap(mp: &MerklePath) -> u64 {
-    // The hex hash a hash-bearing leaf owns on the heap, beyond its struct: 32
-    // bytes rendered as 64 hex characters.
-    const LEAF_HASH_HEAP: u64 = 64;
-    let per_leaf = core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() as u64
-        + LEAF_HASH_HEAP;
+    let per_leaf = core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() as u64;
     let leaves: u64 = mp.path.iter().map(|level| level.len() as u64).sum();
     leaves.saturating_mul(per_leaf)
 }
@@ -146,3 +144,19 @@ const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionInput>
 const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionOutput>() <= 512);
 const _: () =
     assert!(core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() <= 256);
+
+#[cfg(test)]
+mod bump_heap_843_tests {
+    use crate::transaction::{MerklePath, MerklePathLeaf, Txid};
+
+    /// A leaf owns no buffer since #843, so a BUMP's clone is charged its
+    /// leaf structs alone (64 bytes a leaf beside the struct until then).
+    #[test]
+    fn a_bump_leaf_is_charged_its_struct_alone_843() {
+        let path = MerklePath::from_coinbase_txid(Txid::from_wire_bytes([7; 32]), 1);
+        assert_eq!(
+            super::bump_heap(&path),
+            core::mem::size_of::<MerklePathLeaf>() as u64
+        );
+    }
+}

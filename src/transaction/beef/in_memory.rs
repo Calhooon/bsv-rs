@@ -9,18 +9,19 @@
 use std::borrow::Cow;
 
 use super::super::beef_stream::{
-    bump_root, check_transaction, display_hex, AtomicNode, BeefDecoder, Bump, Element, Hash32,
-    InputRef, Kind, Leaf, Node, OutputRef, Reason, Refusal, Step,
+    bump_root, check_transaction, AtomicNode, BeefDecoder, Bump, Element, Hash32, InputRef, Kind,
+    Leaf, Node, OutputRef, Reason, Refusal, Step,
 };
 use super::super::beef_tx::BeefTx;
-use super::super::merkle_path::{MerklePath, MerklePathLeaf};
+use super::super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::super::txid::Txid;
 use super::super::Transaction;
 use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Bump {
-    /// The BUMP as the in-memory [`MerklePath`] (hashes as display hex). A
-    /// block height above `u32::MAX` has no in-memory form.
+    /// The BUMP as the in-memory [`MerklePath`] (each node a
+    /// [`MerkleNode`](crate::transaction::MerkleNode), 32 bytes in wire
+    /// order). A block height above `u32::MAX` has no in-memory form.
     pub fn to_merkle_path(&self) -> crate::Result<MerklePath> {
         let block_height = u32::try_from(self.block_height).map_err(|_| {
             crate::Error::MerklePathError(format!(
@@ -35,12 +36,12 @@ impl Bump {
                 level
                     .iter()
                     .map(|l| match &l.node {
-                        Node::Hash(h) => MerklePathLeaf {
-                            offset: l.offset,
-                            hash: Some(display_hex(h)),
-                            txid: l.client,
-                            duplicate: false,
-                        },
+                        Node::Hash(h) if l.client => {
+                            MerklePathLeaf::new_txid(l.offset, Txid::from_wire_bytes(*h))
+                        }
+                        Node::Hash(h) => {
+                            MerklePathLeaf::new(l.offset, MerkleHash::from_wire_bytes(*h))
+                        }
                         Node::Duplicate => MerklePathLeaf::new_duplicate(l.offset),
                     })
                     .collect()
@@ -133,8 +134,8 @@ impl MerklePath {
 /// The root of an in-memory BUMP by the same walk ([`bump_root`]): the one
 /// walker under the stream and under [`Beef::verify_valid`](super::Beef::verify_valid)
 /// (0.4.2; at 0.4.1 the whole path walked the BUMP once per leaf, NL-8 W1).
-/// The levels keep their in-memory order; a hash that is not 32 bytes of hex
-/// (only a BUMP built by hand holds one) is a node the BUMP does not carry.
+/// The levels keep their in-memory order (a leaf's hash is 32 bytes since
+/// #843; until then a text that was not, built by hand, was passed over).
 /// A second leaf at an offset of a level is refused ahead of the walk, as
 /// the decoder refuses it on the wire (`DuplicateOffset`, bsv-rs#86); a
 /// duplicate at an even offset is the walk's to read, as on the wire
@@ -158,32 +159,18 @@ pub(super) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
         .map(|level| {
             level
                 .iter()
-                .filter_map(|l| {
-                    let node = if l.duplicate {
-                        Node::Duplicate
-                    } else {
-                        Node::Hash(wire_hash(l.hash.as_deref()?)?)
-                    };
-                    Some(Leaf {
-                        at: 0,
-                        offset: l.offset,
-                        node,
-                        client: l.txid,
-                    })
+                .map(|l| Leaf {
+                    at: 0,
+                    offset: l.offset,
+                    node: l
+                        .hash()
+                        .map_or(Node::Duplicate, |h| Node::Hash(*h.as_wire_bytes())),
+                    client: l.is_txid(),
                 })
                 .collect()
         })
         .collect();
     bump_root(0, &levels)
-}
-
-/// A display-hex hash in wire order (a BUMP leaf's hash, which is text, as
-/// the stream's walk reads it), if it is 32 bytes of hex. A txid is a
-/// `Txid` and gives its wire bytes itself (#843b).
-fn wire_hash(display: &str) -> Option<Hash32> {
-    let mut h: Hash32 = crate::primitives::from_hex(display).ok()?.try_into().ok()?;
-    h.reverse();
-    Some(h)
 }
 
 /// The transaction of a raw entry: the parse it holds, or its bytes parsed.

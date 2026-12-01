@@ -106,7 +106,14 @@ pub fn binary_beef_spending(source: &str) -> BinaryBeef {
     ))
     .unwrap();
     let txid = tx.id();
-    let path = MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, txid.clone())]]).unwrap();
+    let path = MerklePath::new(
+        900,
+        vec![vec![MerklePathLeaf::new_txid(
+            0,
+            txid.clone().parse().unwrap(),
+        )]],
+    )
+    .unwrap();
     let mut beef = Beef::new();
     let index = beef.merge_bump(path);
     beef.merge_raw_tx(tx.to_binary(), Some(index))

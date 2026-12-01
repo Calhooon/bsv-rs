@@ -103,7 +103,7 @@ fn two_branches(p1: usize, p2: usize) -> Built {
         .expect("the bytes are one transaction");
     beef.merge_raw_tx(second.to_binary(), None)
         .expect("the bytes are one transaction");
-    let leaf = MerklePathLeaf::new_txid(0, g_txid.clone());
+    let leaf = MerklePathLeaf::new_txid(0, g_txid.clone().parse().unwrap());
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(g.to_binary(), Some(index))
         .expect("the bytes are one transaction");

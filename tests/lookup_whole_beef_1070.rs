@@ -72,7 +72,7 @@ fn whole_beef() -> (Vec<u8>, String) {
     let child = spend(&parent.id(), 1);
     let mut beef = Beef::new();
     let index = beef.merge_bump(
-        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, parent.id())]]).unwrap(),
+        MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, parent.txid())]]).unwrap(),
     );
     beef.merge_raw_tx(parent.to_binary(), Some(index)).unwrap();
     beef.merge_raw_tx(child.to_binary(), None).unwrap();

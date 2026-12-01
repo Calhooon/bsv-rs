@@ -335,8 +335,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let key = &key;
     let public = key.public_key();
     let public = &public;
-    let path = transaction::MerklePath::from_coinbase_txid(&"11".repeat(32), 1);
-    let path = &path;
     type Door<'a> = (&'static str, Box<dyn Fn(&str) + 'a>);
     macro_rules! door {
         ($name:expr, $f:expr) => {
@@ -405,10 +403,9 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/merkle_path.rs from_hex", |s| {
             transaction::MerklePath::from_hex(s)
         }),
-        door!("transaction/merkle_path.rs from_coinbase_txid", |s| {
-            transaction::MerklePath::from_coinbase_txid(s, 1)
+        door!("transaction/merkle_node.rs from_hex", |s| {
+            transaction::MerkleHash::from_hex(s)
         }),
-        door!("transaction/merkle_path.rs contains", |s| path.contains(s)),
         door!("transaction/beef.rs from_hex", |s| {
             transaction::Beef::from_hex(s)
         }),
@@ -630,9 +627,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("compat/ecies.rs decrypt_shared_base64", |s| {
             compat::ecies::decrypt_shared_base64(s, key, public)
         }),
-        door!("transaction/merkle_path.rs compute_root", |s| {
-            path.compute_root(Some(s))
-        }),
         door!("transaction/transaction.rs add_hash_puzzle_output", |s| {
             transaction::Transaction::new().add_hash_puzzle_output(s, s, 1)
         }),
@@ -734,4 +728,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 111;
+const DOORS: usize = 109;

@@ -212,7 +212,7 @@ mod streaming {
         if proven.is_some() && tx.to_binary().len() == 64 {
             tx.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_binary(&[0x00]).unwrap());
         }
-        tx.merkle_path = proven.map(|height| MerklePath::from_coinbase_txid(&tx.id(), height));
+        tx.merkle_path = proven.map(|height| MerklePath::from_coinbase_txid(tx.txid(), height));
         tx
     }
 

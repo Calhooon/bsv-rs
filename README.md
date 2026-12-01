@@ -411,7 +411,7 @@ fn main() {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+    funding.merkle_path = Some(MerklePath::from_coinbase_txid(funding.txid(), 800_000));
 
     // The spend: one input sourcing the funding output (the whole source
     // transaction rides along, which is what SPV-style verification needs),
@@ -636,7 +636,7 @@ fn main() {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    let proof = MerklePath::from_coinbase_txid(&funding_txid, 800_000);
+    let proof = MerklePath::from_coinbase_txid(funding.txid(), 800_000);
     funding.merkle_path = Some(proof.clone());
     let mut spend = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(funding.clone(), 0);

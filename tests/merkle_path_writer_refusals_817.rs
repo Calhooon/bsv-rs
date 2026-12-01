@@ -1,12 +1,17 @@
 //! #817: `MerklePath`'s writers (`to_binary`, `to_hex`, `to_writer`) return
-//! `Result` and refuse a path their bytes cannot carry faithfully: bytes that
-//! would not frame, or would read back as another path. Every other state,
-//! valid or not, is written as the reference writes it (`ts-stack@edf6e03`
-//! `MerklePath.ts:271-293`); validity is the readers' and `verify`'s. Where the
-//! reference refuses (a hash that is not hex, `Invalid hex string`), its words;
-//! where it writes bytes no reader reads back as written, this crate refuses
-//! in its own words, a stated row. The constructors and `compute_root` refuse
-//! a hash that is not hex where the reference's `hashPair` throws (`:30-32`).
+//! `Result` and refuse a path their bytes cannot carry faithfully. Every
+//! other state, valid or not, is written as the reference writes it
+//! (`ts-stack@edf6e03` `MerklePath.ts:271-293`); validity is the readers' and
+//! `verify`'s.
+//!
+//! Since #843 a leaf is an offset and one `MerkleNode` (a txid, a hash, a
+//! duplicate), so four of #817's five refusals have no state left to refuse:
+//! a leaf with no hash that is no duplicate, a hash that is not 64 hex digits
+//! (a non-hex text among them), a duplicate carrying a hash, a duplicate
+//! flagged as a txid. Eighteen of the thirty recorded cells hold such a leaf
+//! and are counted by name, each held against the recording (a leaf of it
+//! that no `MerklePathLeaf` can be); the twelve others are replayed. The one
+//! refusal left is more than 255 levels.
 //!
 //! The reference's side is recorded in
 //! `tests/vectors/merkle_path_writer_refusals_817.json` by
@@ -19,7 +24,10 @@
 use std::path::Path;
 
 use bsv_rs::primitives::{from_hex, to_hex, Writer};
-use bsv_rs::transaction::{Beef, MerklePath, MerklePathLeaf};
+#[path = "support/merkle_leaf_843.rs"]
+mod merkle_leaf_843;
+
+use bsv_rs::transaction::{Beef, MerkleHash, MerkleNode, MerklePath, MerklePathLeaf, Txid};
 use bsv_rs::Error;
 use serde_json::Value;
 
@@ -39,8 +47,9 @@ fn cell(name: &str) -> Value {
         .clone()
 }
 
-/// The cell's path held as a caller holds one: through the public fields.
-fn held(cell: &Value) -> MerklePath {
+/// The cell's path held as a caller holds one, through the public fields,
+/// or `None` where a leaf of it is a state no `MerklePathLeaf` holds (#843).
+fn typed(cell: &Value) -> Option<MerklePath> {
     let path = cell["path"]
         .as_array()
         .expect("path")
@@ -50,19 +59,25 @@ fn held(cell: &Value) -> MerklePath {
                 .as_array()
                 .expect("level")
                 .iter()
-                .map(|leaf| MerklePathLeaf {
-                    offset: leaf["offset"].as_u64().expect("offset"),
-                    hash: leaf["hash"].as_str().map(str::to_string),
-                    txid: leaf["txid"].as_bool().unwrap_or(false),
-                    duplicate: leaf["duplicate"].as_bool().unwrap_or(false),
+                .map(|leaf| {
+                    merkle_leaf_843::typed_leaf(
+                        leaf["offset"].as_u64().expect("offset"),
+                        leaf["hash"].as_str(),
+                        leaf["txid"].as_bool().unwrap_or(false),
+                        leaf["duplicate"].as_bool().unwrap_or(false),
+                    )
                 })
-                .collect()
+                .collect::<Option<Vec<MerklePathLeaf>>>()
         })
-        .collect();
-    MerklePath {
+        .collect::<Option<Vec<_>>>()?;
+    Some(MerklePath {
         block_height: vector()["block_height"].as_u64().expect("height") as u32,
         path,
-    }
+    })
+}
+
+fn held(cell: &Value) -> MerklePath {
+    typed(cell).unwrap_or_else(|| panic!("{}: a leaf no `MerklePathLeaf` holds", cell["name"]))
 }
 
 /// The three doors agree, and a refusal leaves the caller's writer as it was.
@@ -109,100 +124,111 @@ fn reference_write(name: &str) -> Result<String, String> {
     }
 }
 
-// ---- refused: the reference refuses too, in its words ----
+// ---- the states a leaf no longer holds (#843) ----
+
+/// The recorded cells that hold a leaf no `MerklePathLeaf` can be: until
+/// #843 the writer refused each (in the reference's `Invalid hex string`
+/// where its writer throws, in this crate's words where it writes bytes no
+/// reader reads back as written), save `constructor_*` and
+/// `computed_node_pairing_non_hex`, whose refusal was a walk's.
+const UNBUILDABLE_843: [&str; 18] = [
+    "non_hex_leaf_hash",
+    "non_hex_short_hash",
+    "hashless_leaf",
+    "hash_of_63_digits",
+    "hash_of_62_digits",
+    "hash_of_66_digits",
+    "empty_hash",
+    "duplicate_carrying_a_hash",
+    "duplicate_flagged_txid",
+    "constructor_non_hex_sibling",
+    "constructor_non_hex_txid",
+    "constructor_non_hex_hash_no_walk_reads",
+    "levels_256_with_non_hex_leaf",
+    "hashless_leaf_then_non_hex",
+    "hash_of_62_digits_then_non_hex",
+    "hashless_leaf_at_1_then_non_hex_above",
+    "duplicate_carrying_a_non_hex_hash",
+    "computed_node_pairing_non_hex",
+];
 
 #[test]
-fn a_non_hex_leaf_hash_is_refused_by_the_writer_817() {
-    assert_eq!(refused("non_hex_leaf_hash"), "Invalid hex string");
+fn the_four_leaf_states_the_writer_refused_are_held_by_no_leaf_843() {
+    let v = vector();
+    let unbuildable: Vec<&str> = v["cells"]
+        .as_array()
+        .expect("cells")
+        .iter()
+        .filter(|c| typed(c).is_none())
+        .map(|c| c["name"].as_str().expect("name"))
+        .collect();
     assert_eq!(
-        reference_write("non_hex_leaf_hash"),
-        Err("Invalid hex string".into())
-    );
-    // `from_coinbase_txid` reaches the state: it checks nothing.
-    let coinbase = MerklePath::from_coinbase_txid(&"zz".repeat(32), 1);
-    assert_eq!(
-        coinbase.to_hex(),
-        Err(Error::MerklePathError("Invalid hex string".into()))
+        unbuildable, UNBUILDABLE_843,
+        "each by name, in recorded order"
     );
 }
 
 #[test]
-fn a_non_hex_hash_of_another_length_is_refused_as_not_hex_first_817() {
-    // The reference's `assertValidHex` runs before any length is read.
-    assert_eq!(refused("non_hex_short_hash"), "Invalid hex string");
+fn a_text_that_is_no_hash_is_refused_where_it_is_parsed_843() {
+    // Until #843 `from_coinbase_txid` took any text and the writer refused
+    // it (`Invalid hex string`); the text is refused where it enters now.
+    for text in [
+        "zz".repeat(32),
+        "ab".repeat(31),
+        "ab".repeat(33),
+        String::new(),
+    ] {
+        assert_eq!(
+            text.parse::<Txid>(),
+            Err(Error::TransactionError(
+                "txid must be a 32-byte hexadecimal transaction ID.".into()
+            )),
+            "{text:?}"
+        );
+        assert_eq!(
+            text.parse::<MerkleHash>(),
+            Err(Error::MerklePathError(
+                "A merkle hash must be 64 hexadecimal digits.".into()
+            )),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn every_leaf_form_is_written_as_its_flag_byte_843() {
+    // The three forms and no other: `02` and 32 bytes, `00` and 32 bytes,
+    // `01` alone.
+    let txid: Txid = "11".repeat(32).parse().unwrap();
+    let hash: MerkleHash = "22".repeat(32).parse().unwrap();
+    let path = MerklePath {
+        block_height: 7,
+        path: vec![vec![
+            MerklePathLeaf::new_txid(0, txid),
+            MerklePathLeaf::new(1, hash),
+            MerklePathLeaf::new_duplicate(3),
+        ]],
+    };
+    let hex = path.to_hex().expect("every leaf form is written");
     assert_eq!(
-        reference_write("non_hex_short_hash"),
-        Err("Invalid hex string".into())
+        hex,
+        format!(
+            "070103{}{}{}",
+            format_args!("0002{}", "11".repeat(32)),
+            format_args!("0100{}", "22".repeat(32)),
+            "0301"
+        )
     );
+    for leaf in &path.path[0] {
+        // A match outside the crate ends in a wildcard arm.
+        match &leaf.node {
+            MerkleNode::Txid(_) | MerkleNode::Hash(_) | MerkleNode::Duplicate => {}
+            _ => unreachable!("a fourth leaf form"),
+        }
+    }
 }
 
 // ---- refused: the reference writes bytes no reader reads back (stated) ----
-
-#[test]
-fn a_hashless_leaf_not_flagged_duplicate_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("hashless_leaf"),
-        "Missing hash at height 0, offset 1"
-    );
-    // The reference writes the flag byte and nothing after it.
-    let theirs = reference_write("hashless_leaf").expect("the reference writes it");
-    assert!(theirs.ends_with("0100"), "{theirs}");
-}
-
-#[test]
-fn a_hash_of_63_hex_digits_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("hash_of_63_digits"),
-        "Invalid hash at height 0, offset 0: expected 64 hex digits, got 63"
-    );
-    // The reference pads it with a leading zero: 32 bytes that read back as
-    // another text, `0` and the 63 digits.
-    let theirs = reference_write("hash_of_63_digits").expect("the reference writes it");
-    let back = MerklePath::from_hex(&theirs).expect("its bytes read");
-    let h = cell("hash_of_63_digits")["path"][0][0]["hash"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(back.path[0][0].hash, Some(format!("0{h}")));
-}
-
-#[test]
-fn a_hash_of_62_hex_digits_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("hash_of_62_digits"),
-        "Invalid hash at height 0, offset 0: expected 64 hex digits, got 62"
-    );
-    let theirs = reference_write("hash_of_62_digits").expect("the reference writes it");
-    assert!(
-        MerklePath::from_hex(&theirs).is_err(),
-        "31 bytes do not frame"
-    );
-}
-
-#[test]
-fn a_hash_of_66_hex_digits_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("hash_of_66_digits"),
-        "Invalid hash at height 0, offset 0: expected 64 hex digits, got 66"
-    );
-    let theirs = reference_write("hash_of_66_digits").expect("the reference writes it");
-    assert!(
-        MerklePath::from_hex(&theirs).is_err(),
-        "33 bytes do not frame"
-    );
-}
-
-#[test]
-fn an_empty_hash_text_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("empty_hash"),
-        "Invalid hash at height 0, offset 0: expected 64 hex digits, got 0"
-    );
-    assert_eq!(
-        reference_write("empty_hash"),
-        Ok("fe00350c0001010002".into())
-    );
-}
 
 #[test]
 fn a_path_of_256_levels_is_refused_by_the_writer_817() {
@@ -213,17 +239,6 @@ fn a_path_of_256_levels_is_refused_by_the_writer_817() {
     // The reference cuts the height to its low byte, `00`.
     let theirs = reference_write("levels_256").expect("the reference writes it");
     assert!(theirs.starts_with("fe00350c0000"), "{}", &theirs[..12]);
-}
-
-#[test]
-fn a_duplicate_leaf_carrying_a_hash_is_refused_by_the_writer_817() {
-    assert_eq!(
-        refused("duplicate_carrying_a_hash"),
-        "Duplicate leaf at height 0, offset 1 carries a hash, which a BUMP's duplicate flag cannot write"
-    );
-    // The reference writes the flag alone: the hash is gone on the read.
-    let theirs = reference_write("duplicate_carrying_a_hash").expect("the reference writes it");
-    assert!(theirs.ends_with("0101"), "{theirs}");
 }
 
 // ---- written though invalid: the format carries the state ----
@@ -274,101 +289,23 @@ fn an_illegal_offset_and_a_mismatched_root_are_written_817() {
 }
 
 #[test]
-fn a_duplicate_flagged_txid_is_refused_by_the_writer_817() {
-    // The fold (the rule read, cell (a)): the reference writes `03` and reads
-    // it back as a plain duplicate, the txid flag lost (`MerklePath.ts:133-140`);
-    // this crate's reader refuses the flag. The same ground as a duplicate
-    // carrying a hash: a stated row.
-    assert_eq!(
-        refused("duplicate_flagged_txid"),
-        "Duplicate leaf at height 0, offset 1 is flagged txid, which a BUMP's duplicate flag cannot write"
-    );
-    let theirs = reference_write("duplicate_flagged_txid").expect("the reference writes it");
-    assert!(theirs.ends_with("0103"), "{theirs}");
-    assert!(MerklePath::from_hex(&theirs).is_err());
-}
-
-// ---- the fold: a non-hex hash beside another refused state ----
-
-/// The reference's writer throws at a non-hex hash wherever it sits, so its
-/// words come first whatever other state the path holds (the reads of
-/// 2026-11-09: the cold read's c1, c3, c4, the strength read's three).
-#[test]
-fn a_non_hex_hash_after_256_levels_is_refused_in_the_reference_words_817() {
-    assert_eq!(
-        reference_write("levels_256_with_non_hex_leaf"),
-        Err("Invalid hex string".into())
-    );
-    assert_eq!(
-        refused("levels_256_with_non_hex_leaf"),
-        "Invalid hex string"
-    );
-}
-
-#[test]
-fn a_non_hex_hash_after_a_hashless_leaf_is_refused_in_the_reference_words_817() {
-    for name in [
-        "hashless_leaf_then_non_hex",
-        "hashless_leaf_at_1_then_non_hex_above",
-    ] {
-        assert_eq!(
-            reference_write(name),
-            Err("Invalid hex string".into()),
-            "{name}"
-        );
-        assert_eq!(refused(name), "Invalid hex string", "{name}");
-    }
-}
-
-#[test]
-fn a_non_hex_hash_after_a_62_digit_hash_is_refused_in_the_reference_words_817() {
-    assert_eq!(
-        reference_write("hash_of_62_digits_then_non_hex"),
-        Err("Invalid hex string".into())
-    );
-    assert_eq!(
-        refused("hash_of_62_digits_then_non_hex"),
-        "Invalid hex string"
-    );
-}
-
-#[test]
-fn a_duplicate_carrying_a_non_hex_hash_is_refused_as_a_duplicate_carrying_a_hash_817() {
-    // The reference writes the duplicate's flag alone, its hash unread
-    // (`MerklePath.ts:288`): no throw, so the stated row's words here.
-    let theirs =
-        reference_write("duplicate_carrying_a_non_hex_hash").expect("the reference writes it");
-    assert!(theirs.ends_with("0101"), "{theirs}");
-    assert_eq!(
-        refused("duplicate_carrying_a_non_hex_hash"),
-        "Duplicate leaf at height 0, offset 1 carries a hash, which a BUMP's duplicate flag cannot write"
-    );
-}
-
-#[test]
-fn a_computed_node_pairing_a_non_hex_hash_is_refused_at_every_door_817() {
-    // Level 1's node at offset 1 is computed from level 0's 2 and 3, one of
-    // them not hex: the reference's `hashPair` throws there (`:30-32`).
-    constructed("computed_node_pairing_non_hex");
-    assert_eq!(
-        door("computed_node_pairing_non_hex", "compute_root"),
-        Err("Invalid hex string".into())
-    );
-    assert_eq!(
-        refused("computed_node_pairing_non_hex"),
-        "Invalid hex string"
-    );
-}
-
-#[test]
-fn an_upper_case_hash_is_written_and_reads_back_lower_case_817() {
+fn an_upper_case_hash_is_the_hash_its_lower_case_text_names_843() {
+    // Until #843 a leaf held its text as given: an upper-case hash was
+    // written, read back in lower case, and found by no lower-case lookup
+    // while held (a miss in memory, a hit after a round trip). A typed leaf
+    // holds the 32 bytes, so both cases name one leaf.
     let hex = written_as_the_reference("upper_case_hash");
     let back = MerklePath::from_hex(&hex).expect("reads");
     let held = held(&cell("upper_case_hash"));
-    assert_eq!(
-        back.path[0][0].hash,
-        held.path[0][0].hash.as_ref().map(|h| h.to_lowercase())
-    );
+    assert_eq!(back.path, held.path, "the round trip is the path held");
+    let text = cell("upper_case_hash")["path"][0][0]["hash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(text, text.to_lowercase(), "the recorded text is upper case");
+    let txid: Txid = text.to_lowercase().parse().unwrap();
+    assert_eq!(txid, text.parse::<Txid>().unwrap());
+    assert!(held.contains(txid) && back.contains(txid));
 }
 
 #[test]
@@ -393,7 +330,7 @@ fn a_lone_leaf_at_offset_1_is_written_817() {
 fn a_leaf_not_flagged_txid_is_written_00_where_the_reference_writes_02_817() {
     // Stated: the reference flags a txid when its member is present, `false`
     // included (`MerklePath.ts:284-286`), so its `{ txid: false }` reads back
-    // as a txid; this crate's `false` is written `00`.
+    // as a txid; this crate's hash leaf is written `00`.
     let ours = written("explicit_txid_false").expect("written");
     let theirs = reference_write("explicit_txid_false").expect("written");
     assert_eq!(&ours[..18], "fe00350c0001010000");
@@ -401,118 +338,44 @@ fn a_leaf_not_flagged_txid_is_written_00_where_the_reference_writes_02_817() {
     assert_eq!(ours[18..], theirs[18..]);
 }
 
-// ---- the constructors and compute_root ----
-
-fn door(name: &str, which: &str) -> Result<(), String> {
-    let d = &cell(name)[which];
-    if d["accepted"].as_bool().expect("accepted") {
-        Ok(())
-    } else {
-        Err(d["refusal"].as_str().expect("words").to_string())
-    }
-}
-
-fn ours<T>(r: bsv_rs::Result<T>) -> Result<(), String> {
-    r.map(|_| ()).map_err(|e| match e {
-        Error::MerklePathError(w) => w,
-        other => panic!("not a MerklePathError: {other:?}"),
-    })
-}
-
-fn constructed(name: &str) {
-    let path = held(&cell(name));
-    assert_eq!(
-        ours(MerklePath::new(path.block_height, path.path.clone())),
-        door(name, "checked"),
-        "{name}: new"
-    );
-    assert_eq!(
-        ours(MerklePath::new_unchecked(
-            path.block_height,
-            path.path.clone()
-        )),
-        door(name, "unchecked"),
-        "{name}: new_unchecked"
-    );
-    assert_eq!(
-        ours(path.compute_root(None)),
-        door(name, "compute_root"),
-        "{name}: compute_root"
-    );
-}
-
-#[test]
-fn a_non_hex_sibling_hash_is_refused_by_the_constructor_817() {
-    constructed("constructor_non_hex_sibling");
-    assert_eq!(
-        door("constructor_non_hex_sibling", "checked"),
-        Err("Invalid hex string".into())
-    );
-}
-
-#[test]
-fn a_non_hex_txid_is_refused_by_the_constructor_817() {
-    constructed("constructor_non_hex_txid");
-}
-
-#[test]
-fn a_non_hex_hash_no_walk_reads_is_not_refused_by_the_constructor_817() {
-    // Neither side reads it (the unchecked constructor); the writer refuses it.
-    constructed("constructor_non_hex_hash_no_walk_reads");
-    assert_eq!(
-        refused("constructor_non_hex_hash_no_walk_reads"),
-        "Invalid hex string"
-    );
-}
-
-#[test]
-fn a_lone_non_hex_leaf_is_returned_unread_by_the_constructor_817() {
-    // As the reference's: a one-leaf path's root is its txid, unread.
-    let path = held(&cell("non_hex_leaf_hash"));
-    assert!(MerklePath::new(path.block_height, path.path.clone()).is_ok());
-    assert_eq!(door("non_hex_leaf_hash", "checked"), Ok(()));
-}
-
 // ---- the recording, cell by cell ----
 
-/// The cells where this crate refuses and the reference writes bytes no
-/// reader reads back as written: the stated rows.
-const REFUSED_HERE_WRITTEN_THERE: [&str; 10] = [
-    "hashless_leaf",
-    "hash_of_63_digits",
-    "hash_of_62_digits",
-    "hash_of_66_digits",
-    "empty_hash",
-    "levels_256",
-    "duplicate_carrying_a_hash",
-    "duplicate_flagged_txid",
-    "duplicate_carrying_a_non_hex_hash",
+/// The replayed cells where this crate's bytes are not the reference's: the
+/// stated rows that still have a state.
+const STATED: [&str; 2] = [
+    "levels_256",          // refused here, the height byte cut there
     "explicit_txid_false", // written by both, other bytes (the reference's flag)
 ];
 
 #[test]
-fn every_recorded_cell_is_written_or_refused_as_the_reference_save_the_stated_rows_817() {
+fn every_recorded_cell_is_written_as_the_reference_or_stated_or_unbuildable_817() {
     let v = vector();
     assert_eq!(v["node"], "v22.18.0");
     let cells = v["cells"].as_array().expect("cells");
     assert_eq!(cells.len(), 30);
-    let mut stated = 0;
+    let (mut stated, mut unbuildable, mut equal) = (0, 0, 0);
     for c in cells {
         let name = c["name"].as_str().unwrap();
+        if UNBUILDABLE_843.contains(&name) {
+            assert!(typed(c).is_none(), "{name}");
+            unbuildable += 1;
+            continue;
+        }
         let ours = written(name).map_err(|e| match e {
             Error::MerklePathError(w) => w,
             other => panic!("{other:?}"),
         });
         let theirs = reference_write(name);
-        if REFUSED_HERE_WRITTEN_THERE.contains(&name) {
+        if STATED.contains(&name) {
             assert!(theirs.is_ok(), "{name}: the reference writes it");
             assert_ne!(ours, theirs, "{name}: stated");
             stated += 1;
         } else {
             assert_eq!(ours, theirs, "{name}");
+            equal += 1;
         }
     }
-    assert_eq!(stated, REFUSED_HERE_WRITTEN_THERE.len());
+    assert_eq!((equal, stated, unbuildable), (10, 2, 18));
 }
 
 // ---- the sweep: every merkle path the tree's vectors hold ----

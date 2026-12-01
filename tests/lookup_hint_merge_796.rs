@@ -83,7 +83,7 @@ fn beef_of(name: &str) -> (Vec<u8>, String) {
     ))
     .unwrap();
     let mut beef = Beef::new();
-    let leaf = MerklePathLeaf::new_txid(0, tx.id());
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
     let index = beef.merge_bump(MerklePath::new(900 + satoshis as u32, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index))
         .expect("the bytes are one transaction");

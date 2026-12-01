@@ -211,7 +211,7 @@ fn each_door_sets_the_marks_it_owes_843b() {
     }
 
     // The BUMP's doors and an entry's BUMP position: the wire mark alone.
-    let bump = crate::transaction::MerklePath::from_coinbase_txid(&x.id(), 7);
+    let bump = crate::transaction::MerklePath::from_coinbase_txid(x.txid(), 7);
     type BumpDoor = Box<dyn Fn(&mut Beef)>;
     let wire_only: [(&str, BumpDoor); 3] = [
         ("push_bump", {
@@ -261,7 +261,7 @@ fn each_door_sets_the_marks_it_owes_843b() {
 fn retain_bumps_re_points_every_entry_843b() {
     let (a, b, c, d) = (tx("a1", 1), tx("b2", 2), tx("c3", 3), tx("d4", 4));
     let path = |t: &Transaction, height| {
-        crate::transaction::MerklePath::from_coinbase_txid(&t.id(), height)
+        crate::transaction::MerklePath::from_coinbase_txid(t.txid(), height)
     };
     let mut beef = Beef::new();
     for (t, height) in [(&a, 10), (&b, 11), (&c, 12)] {
@@ -290,7 +290,7 @@ fn retain_bumps_re_points_every_entry_843b() {
     );
     assert_eq!(beef.txs()[1].input_txids().len(), 1, "read again");
     // Every entry that names a BUMP names the one that holds it.
-    assert!(beef.bumps()[1].contains(&c.id()));
+    assert!(beef.bumps()[1].contains(c.txid()));
     assert_law(&beef, &[]);
 }
 
@@ -303,7 +303,7 @@ fn a_panic_in_retain_bumps_keep_leaves_the_beef_as_it_was_843b() {
     let mut beef = Beef::new();
     for (t, height) in [(&a, 10), (&b, 11), (&c, 12)] {
         beef.merge_bump(crate::transaction::MerklePath::from_coinbase_txid(
-            &t.id(),
+            t.txid(),
             height,
         ));
     }
@@ -344,11 +344,11 @@ fn retain_bumps_re_points_a_sixty_four_byte_entry_by_its_index_as_written_843b()
     let x = tx("a7", 7);
     let mut built = Beef::new();
     built.merge_bump(crate::transaction::MerklePath::from_coinbase_txid(
-        &x.id(),
+        x.txid(),
         10,
     ));
     built.merge_bump(crate::transaction::MerklePath::from_coinbase_txid(
-        &f.id(),
+        f.txid(),
         11,
     ));
     built.merge_raw_tx(f.to_binary(), Some(1)).unwrap();

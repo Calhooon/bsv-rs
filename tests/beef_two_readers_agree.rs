@@ -38,7 +38,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bsv_rs::primitives::{from_hex, Writer};
-use bsv_rs::transaction::{verify_stream_structure, Beef, BeefStream, Element, Kind, Verdict};
+use bsv_rs::transaction::{
+    verify_stream_structure, Beef, BeefStream, Element, Kind, MerkleHash, MerklePathLeaf, Verdict,
+};
 
 #[path = "support/beef_chain.rs"]
 mod beef_chain;
@@ -619,8 +621,7 @@ fn a_repeated_leaf_offset_in_a_bump_held_in_memory_is_refused_by_verify_structur
     let (bytes, _) = bump_beef(&[vec![(0, 2, txid), (1, 0, SIBLING)], vec![(1, 0, OTHER)]]);
     let mut beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let leaf = beef.bumps()[0].path[1][0].clone();
-    let mut changed = leaf.clone();
-    changed.hash = Some(display(&SIBLING));
+    let changed = MerklePathLeaf::new(leaf.offset, MerkleHash::from_wire_bytes(SIBLING));
     beef.edit_bump(0, |bump| bump.path[1].push(changed))
         .unwrap();
     assert_eq!(beef.verify_structure(), Err(Kind::DuplicateOffset));

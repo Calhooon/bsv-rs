@@ -326,13 +326,16 @@ fn held_under_its_own_bump(source: &Beef) -> Option<(Beef, String)> {
         bump.path
             .first()?
             .iter()
-            .any(|leaf| leaf.hash.as_deref().is_some_and(|hash| txid == hash))
+            .any(|leaf| leaf.hash().is_some_and(|hash| txid == hash.to_string()))
             .then(|| (txid, raw.to_vec()))
     })?;
     let height = source.bumps().iter().map(|b| b.block_height).max()?;
     let own = MerklePath::new(
         height.checked_add(1)?,
-        vec![vec![MerklePathLeaf::new_txid(0, txid.to_string())]],
+        vec![vec![MerklePathLeaf::new_txid(
+            0,
+            txid.to_string().parse().unwrap(),
+        )]],
     )
     .ok()?;
     let mut target = Beef::new();
@@ -401,9 +404,10 @@ fn a_held_raw_entry_keeps_the_index_of_its_own_bump_on_every_beef_817() {
             .merge_beef(source)
             .expect("the source BEEF writes and reads back");
         let later = merged.bumps().iter().skip(1).any(|b| {
-            b.path
-                .first()
-                .is_some_and(|l| l.iter().any(|leaf| leaf.hash.as_deref() == Some(&txid)))
+            b.path.first().is_some_and(|l| {
+                l.iter()
+                    .any(|leaf| leaf.hash().is_some_and(|hash| hash == txid))
+            })
         });
         assert!(later, "{name}: a later BUMP holds the held txid");
         assert_eq!(

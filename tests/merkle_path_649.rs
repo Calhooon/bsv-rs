@@ -124,7 +124,7 @@ fn not_found(txid: &str) -> Error {
 
 /// A one-leaf path at the shape's height (`fromCoinbaseTxidAndHeight`).
 fn one_leaf(shape: &Shape) -> MerklePath {
-    MerklePath::from_coinbase_txid(&shape.txid, shape.block_height)
+    MerklePath::from_coinbase_txid(shape.txid.parse().unwrap(), shape.block_height)
 }
 
 /// A transaction of one input and one output, no proof attached.
@@ -252,7 +252,7 @@ fn an_empty_path_is_refused_at_compute_root() {
             shape.name
         );
         assert_eq!(
-            path.compute_root(Some(&shape.txid)).err(),
+            path.compute_root(Some(shape.txid.parse().unwrap())).err(),
             Some(not_found(&shape.txid)),
             "{}",
             shape.name
@@ -292,8 +292,16 @@ fn an_empty_path_does_not_panic_at_trim_or_the_leaf_queries() {
         let mut path = held(&shape);
         path.trim();
         assert!(path.path.is_empty(), "{}", shape.name);
-        assert!(!path.contains(&shape.txid), "{}", shape.name);
-        assert!(!path.contains_and_mark(&shape.txid), "{}", shape.name);
+        assert!(
+            !path.contains(shape.txid.parse().unwrap()),
+            "{}",
+            shape.name
+        );
+        assert!(
+            !path.contains_and_mark(shape.txid.parse().unwrap()),
+            "{}",
+            shape.name
+        );
         assert!(path.txids().is_empty(), "{}", shape.name);
         assert_eq!(
             path.to_hex()

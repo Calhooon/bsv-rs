@@ -13,7 +13,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::transaction::merkle_path::MerklePath;
+use crate::transaction::merkle_path::{MerkleHash, MerklePath};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::{Transaction, Txid};
 use crate::Result;
@@ -411,15 +411,15 @@ impl Beef {
         // leaf level carries it, as the reference's index keeps it
         // (`Beef.ts:576-585` at `ts-stack@edf6e03`, `Map.set` over the bumps
         // in order; the earliest until #732).
-        let mut bump_by_txid: SeededHashMap<&str, &MerklePath> = SeededHashMap::default();
+        let mut bump_by_txid: SeededHashMap<MerkleHash, &MerklePath> = SeededHashMap::default();
         for bump in self.bumps() {
             for leaf in bump.path.first().into_iter().flatten() {
-                if let Some(hash) = leaf.hash.as_deref() {
+                if let Some(hash) = leaf.hash() {
                     bump_by_txid.insert(hash, bump);
                 }
             }
         }
-        let find_bump = |txid: &str| bump_by_txid.get(txid).copied();
+        let find_bump = |txid: Txid| bump_by_txid.get(&MerkleHash::of_txid(txid)).copied();
 
         // This BEEF's proof replaces any path the transaction carries, and a
         // transaction it proves is not descended; one it does not prove is,
@@ -428,7 +428,7 @@ impl Beef {
         // transaction (CVE-2017-12842) is never linked as proven: no BUMP is
         // attached and its inputs descended (`is_ambiguous_merkle_leaf`).
         let enter = |mut tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
-            let proven = match find_bump(&tx.id()) {
+            let proven = match find_bump(tx.txid()) {
                 Some(mp) if !is_ambiguous_merkle_leaf(tx.to_binary().len()) => Some(mp),
                 _ => None,
             };
@@ -546,7 +546,7 @@ impl Beef {
             // BUMP goes on its stub and its inputs are descended, as for any
             // unproven entry (honest bundles never fire the guard; `path_weight`
             // unchanged).
-            let bump = match find_bump(&src_txid.to_string()) {
+            let bump = match find_bump(src_txid) {
                 Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
                 _ => None,
             };

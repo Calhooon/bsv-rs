@@ -30,7 +30,7 @@ fn stop_with_evaluation(evaluation: Evaluation, coin: u32, tip_height: u32) -> S
             LockingScript::from_hex("51").unwrap(),
         ))
         .unwrap();
-    parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), coin));
+    parent.merkle_path = Some(MerklePath::from_coinbase_txid(parent.txid(), coin));
     let mut tx = Transaction::new();
     let mut input = TransactionInput::with_source_transaction(parent, 0);
     input.set_unlocking_script(UnlockingScript::new());

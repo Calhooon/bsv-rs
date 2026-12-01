@@ -55,7 +55,7 @@ mod merge_graph;
 mod rows;
 #[path = "beef_writable.rs"]
 mod writable;
-use super::merkle_path::MerklePath;
+use super::merkle_path::{MerkleHash, MerklePath};
 use super::transaction::{outpoint_txid_name, Transaction};
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use collect::AfterFrame;
@@ -225,9 +225,9 @@ impl Beef {
     /// Finds a MerklePath that contains the given txid at level 0: the LAST
     /// such BUMP when several hold it, as the reference's `findBump` answers
     /// from its index (`Beef.ts:570-585` at `ts-stack@edf6e03`, a `Map.set`
-    /// over the BUMPs in order). Until #732 the earliest. A leaf's hash is
-    /// text (`MerklePath` is unchanged by #843b) and is compared with the
-    /// txid's display text, 64 lower-case hex digits, as held.
+    /// over the BUMPs in order). Until #732 the earliest. A leaf holds
+    /// its 32 bytes since #843 and is compared with the txid's, flagged as a
+    /// txid or not (a text compared as held until then).
     pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath> {
         // CVE-2017-12842: an entry the ambiguous-length rule sets aside answers
         // as one with no proof, so a caller reading this word to decide
@@ -238,8 +238,7 @@ impl Beef {
         {
             return None;
         }
-        let text = txid.to_string();
-        self.bumps().iter().rev().find(|b| b.contains(&text))
+        self.bumps().iter().rev().find(|b| b.contains(txid))
     }
 
     /// Finds a transaction and links each input that has no source
@@ -328,19 +327,19 @@ impl Beef {
     fn update_bump_indices(&mut self, bump_index: usize) {
         // The entries without an index as written, then each whose txid the
         // BUMP holds.
-        let unproven: Vec<(usize, String)> = self
+        let unproven: Vec<(usize, Txid)> = self
             .txs()
             .iter()
             .enumerate()
             .filter(|(_, tx)| tx.bump_index_as_written().is_none())
-            .map(|(position, tx)| (position, tx.id()))
+            .map(|(position, tx)| (position, tx.txid()))
             .collect();
         let Some(bump) = self.bump_mut(bump_index) else {
             return;
         };
         let proven: Vec<usize> = unproven
             .into_iter()
-            .filter(|(_, txid)| bump.contains_and_mark(txid))
+            .filter(|(_, txid)| bump.contains_and_mark(*txid))
             .map(|(position, _)| position)
             .collect();
         for position in proven {
@@ -424,10 +423,10 @@ impl Beef {
         if self.txs()[tx_idx].bump_index_as_written().is_some() {
             return;
         }
-        let txid = self.txs()[tx_idx].id();
+        let txid = self.txs()[tx_idx].txid();
         let holds = |beef: &mut Self, i: usize| {
             beef.bump_mut(i)
-                .is_some_and(|bump| bump.contains_and_mark(&txid))
+                .is_some_and(|bump| bump.contains_and_mark(txid))
         };
         if let Some(i) = (0..self.bumps().len()).rev().find(|&i| holds(self, i)) {
             self.point_entry(tx_idx, Some(i));
@@ -686,7 +685,7 @@ impl Beef {
     fn entries_as_folded(&self) -> std::result::Result<(), Kind> {
         // Every hash of each BUMP's level 0 is a txid that BUMP proves,
         // indexed once.
-        let carried: SeededHashSet<(usize, &str)> = self
+        let carried: SeededHashSet<(usize, MerkleHash)> = self
             .bumps()
             .iter()
             .enumerate()
@@ -695,19 +694,19 @@ impl Beef {
                     .first()
                     .into_iter()
                     .flatten()
-                    .filter_map(move |l| l.hash.as_deref().map(|h| (i, h)))
+                    .filter_map(move |l| l.hash().map(|h| (i, h)))
             })
             .collect();
-        let proven: SeededHashSet<&str> = carried.iter().map(|(_, h)| *h).collect();
+        let proven: SeededHashSet<MerkleHash> = carried.iter().map(|(_, h)| *h).collect();
         for tx in self.txs() {
             if let Some(kind) = in_memory::content_refused(tx) {
                 return Err(kind);
             }
-            // A raw entry's txid is a hash of its bytes: computed once. A
-            // leaf's hash is text, compared with the txid's display text.
-            let txid = tx.id();
+            // A raw entry's txid is a hash of its bytes: computed once, and
+            // compared with a leaf's 32 bytes, flagged or not.
+            let txid = MerkleHash::of_txid(tx.txid());
             let refused = if tx.is_txid_only() {
-                (!proven.contains(txid.as_str())).then_some(Kind::StubNotProven)
+                (!proven.contains(&txid)).then_some(Kind::StubNotProven)
             } else {
                 // The claim's consistency is judged through the one shared
                 // order (CVE-2017-12842): the as-written index, whatever the
@@ -719,7 +718,7 @@ impl Beef {
                     tx.bump_index_as_written(),
                     self.bumps().len(),
                     tx.serialized_len().unwrap_or(0),
-                    |index| carried.contains(&(index, txid.as_str())),
+                    |index| carried.contains(&(index, txid)),
                 ) {
                     ProofClaim::IndexOutOfRange => Some(Kind::BumpIndexNamesNoBump),
                     ProofClaim::NotCarried => Some(Kind::TxidNotInBump),
@@ -843,7 +842,7 @@ impl Beef {
             self.txs().len(),
             valid
         );
-        let listed = |txids: &[String]| {
+        let listed = |txids: &[Txid]| {
             let lines: Vec<String> = txids.iter().map(|t| format!("      '{t}'")).collect();
             lines.join(",\n")
         };
@@ -863,8 +862,10 @@ impl Beef {
                 log.push_str(&format!("    rawTx length={length}\n"));
             }
             if !tx.input_txids().is_empty() {
-                let inputs: Vec<String> = tx.input_txids().iter().map(Txid::to_string).collect();
-                log.push_str(&format!("    inputs: [\n{}\n    ]\n", listed(&inputs)));
+                log.push_str(&format!(
+                    "    inputs: [\n{}\n    ]\n",
+                    listed(tx.input_txids())
+                ));
             }
         }
         log
@@ -1084,7 +1085,7 @@ mod tests {
     #[test]
     fn test_merge_bump() {
         let mut beef = Beef::new();
-        let bump = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
+        let bump = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
         let idx = beef.merge_bump(bump);
         assert_eq!(idx, 0);
         assert_eq!(beef.bumps().len(), 1);
@@ -1132,7 +1133,7 @@ mod tests {
         };
 
         // Give TX_A a proof (BUMP)
-        let bump_a = MerklePath::from_coinbase_txid(&tx_a_id.to_string(), 100);
+        let bump_a = MerklePath::from_coinbase_txid(tx_a_id.to_string().parse().unwrap(), 100);
         let bump_idx_a = beef.merge_bump(bump_a);
         beef.set_bump_index(tx_a_id, Some(bump_idx_a)).unwrap();
 
@@ -1181,7 +1182,7 @@ mod tests {
         assert_eq!(beef.txs().len(), 3);
 
         // Now "prove" TX_B
-        let bump_b = MerklePath::from_coinbase_txid(&tx_b_id.to_string(), 101);
+        let bump_b = MerklePath::from_coinbase_txid(tx_b_id.to_string().parse().unwrap(), 101);
         let bump_idx_b = beef.merge_bump(bump_b);
         beef.set_bump_index(tx_b_id, Some(bump_idx_b)).unwrap();
 
@@ -1314,7 +1315,7 @@ mod tests {
     /// sets the bump index. Returns the txid.
     fn add_proven_tx(beef: &mut Beef, raw: Vec<u8>, block_height: u32) -> String {
         let txid = add_raw_tx(beef, raw, None);
-        let bump = MerklePath::from_coinbase_txid(&txid, block_height);
+        let bump = MerklePath::from_coinbase_txid(txid.parse().unwrap(), block_height);
         let bi = beef.merge_bump(bump);
         beef.set_bump_index(txid.parse().unwrap(), Some(bi))
             .unwrap();
@@ -1388,7 +1389,7 @@ mod tests {
         assert_eq!(beef.txs().len(), 5);
 
         // Now prove B.
-        let bump_b = MerklePath::from_coinbase_txid(&txid_b, 200);
+        let bump_b = MerklePath::from_coinbase_txid(txid_b.parse().unwrap(), 200);
         let bi = beef.merge_bump(bump_b);
         beef.set_bump_index(txid_b.parse().unwrap(), Some(bi))
             .unwrap();
@@ -1451,7 +1452,7 @@ mod tests {
 
         // Verify bump is preserved.
         assert_eq!(parsed_v1.bumps().len(), 1);
-        assert!(parsed_v1.bumps()[0].contains(&txid_1));
+        assert!(parsed_v1.bumps()[0].contains(txid_1.parse().unwrap()));
     }
 
     // ── Test 4: V1 serialization format (raw_tx BEFORE has_bump) ────────
@@ -1569,13 +1570,13 @@ mod tests {
         let btx_a = beef_a.find_txid(txid_a.parse().unwrap()).unwrap();
         let bump_a = btx_a.bump_index().unwrap();
         assert_eq!(beef_a.bumps()[bump_a].block_height, 100);
-        assert!(beef_a.bumps()[bump_a].contains(&txid_a));
+        assert!(beef_a.bumps()[bump_a].contains(txid_a.parse().unwrap()));
 
         // tx_b should reference the bump at block 200 (remapped index).
         let btx_b = beef_a.find_txid(txid_b.parse().unwrap()).unwrap();
         let bump_b = btx_b.bump_index().unwrap();
         assert_eq!(beef_a.bumps()[bump_b].block_height, 200);
-        assert!(beef_a.bumps()[bump_b].contains(&txid_b));
+        assert!(beef_a.bumps()[bump_b].contains(txid_b.parse().unwrap()));
 
         // The bump indices should be different.
         assert_ne!(bump_a, bump_b, "Bump indices should differ after merge");
@@ -1618,7 +1619,7 @@ mod tests {
         let size_before = beef.to_binary().expect("the BEEF is writable").len();
 
         // Prove A1.
-        let bump_a1 = MerklePath::from_coinbase_txid(&txid_a1, 11);
+        let bump_a1 = MerklePath::from_coinbase_txid(txid_a1.parse().unwrap(), 11);
         let bi = beef.merge_bump(bump_a1);
         beef.set_bump_index(txid_a1.parse().unwrap(), Some(bi))
             .unwrap();
@@ -1867,7 +1868,7 @@ mod tests {
             .merge_raw_tx(raw, None)
             .expect("the bytes are one transaction")
             .txid();
-        let bump = MerklePath::from_coinbase_txid(&txid.to_string(), 100);
+        let bump = MerklePath::from_coinbase_txid(txid.to_string().parse().unwrap(), 100);
         let bi = beef.merge_bump(bump);
         beef.set_bump_index(txid, Some(bi)).unwrap();
 
@@ -1901,18 +1902,9 @@ mod tests {
         let bump_a = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(tx_a_id.clone().to_string()),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_b_id.clone().to_string()), // TX_B appears as sibling!
-                    txid: false,                             // NOT a txid: just a sibling hash
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, tx_a_id),
+                // TX_B appears as sibling: NOT a txid, just a sibling hash.
+                MerklePathLeaf::new(1, MerkleHash::of_txid(tx_b_id)),
             ]],
         };
         let bi_a = beef1.merge_bump(bump_a);
@@ -1922,7 +1914,7 @@ mod tests {
         let mut beef2 = Beef::new();
         add_raw_tx(&mut beef2, tx_b_raw, None);
 
-        let bump_b = MerklePath::from_coinbase_txid(&tx_b_id.to_string(), 200);
+        let bump_b = MerklePath::from_coinbase_txid(tx_b_id.to_string().parse().unwrap(), 200);
         let bi_b = beef2.merge_bump(bump_b);
         beef2.set_bump_index(tx_b_id, Some(bi_b)).unwrap();
 
@@ -1967,18 +1959,9 @@ mod tests {
         let bump = MerklePath {
             block_height: 500,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(other_txid),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_id.clone().to_string()), // our tx, flagged `00`
-                    txid: false,
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, other_txid.parse().unwrap()),
+                // our tx, flagged `00`
+                MerklePathLeaf::new(1, MerkleHash::of_txid(tx_id)),
             ]],
         };
         beef.merge_bump(bump);
@@ -1990,7 +1973,7 @@ mod tests {
         let tx = beef.find_txid(tx_id).unwrap();
         assert_eq!(tx.bump_index(), Some(0), "the sibling leaf's BUMP");
         assert!(
-            beef.bumps()[0].path[0][1].txid,
+            beef.bumps()[0].path[0][1].is_txid(),
             "the leaf flagged on the way"
         );
     }
@@ -2011,18 +1994,9 @@ mod tests {
         let bump = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(other_txid),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_id.clone()),
-                    txid: false, // our tx, flagged `00`
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, other_txid.parse().unwrap()),
+                // our tx, flagged `00`
+                MerklePathLeaf::new(1, tx_id.parse().unwrap()),
             ]],
         };
 
@@ -2031,7 +2005,7 @@ mod tests {
         let tx = beef.find_txid(tx_id.parse().unwrap()).unwrap();
         assert_eq!(tx.bump_index(), Some(0), "the sibling leaf's BUMP");
         assert!(
-            beef.bumps()[0].path[0][1].txid,
+            beef.bumps()[0].path[0][1].is_txid(),
             "the leaf flagged on the way"
         );
     }
@@ -2065,12 +2039,12 @@ mod merkle_path_reattach_tests {
         // Attach a real single-leaf merkle path for this txid.
         let mp = crate::transaction::MerklePath {
             block_height: 800_000,
-            path: vec![vec![crate::transaction::merkle_path::MerklePathLeaf {
-                offset: 0,
-                hash: Some(txid.clone()),
-                txid: true,
-                duplicate: false,
-            }]],
+            path: vec![vec![
+                crate::transaction::merkle_path::MerklePathLeaf::new_txid(
+                    0,
+                    txid.clone().parse().unwrap(),
+                ),
+            ]],
         };
         tx.merkle_path = Some(mp);
         let beef = tx.to_beef(true).expect("fixture must serialize to BEEF");
@@ -2139,12 +2113,12 @@ mod merkle_path_reattach_tests {
         let funding_txid = funding.id();
         funding.merkle_path = Some(crate::transaction::MerklePath {
             block_height: 800_000,
-            path: vec![vec![crate::transaction::merkle_path::MerklePathLeaf {
-                offset: 0,
-                hash: Some(funding_txid.clone()),
-                txid: true,
-                duplicate: false,
-            }]],
+            path: vec![vec![
+                crate::transaction::merkle_path::MerklePathLeaf::new_txid(
+                    0,
+                    funding_txid.clone().parse().unwrap(),
+                ),
+            ]],
         });
         let mut middle = Transaction::new();
         middle
@@ -2322,7 +2296,10 @@ mod merkle_path_reattach_tests {
             .outputs_mut()
             .push(TransactionOutput::new(10_000, lock.clone()));
         let funding_txid = funding.id();
-        funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+        funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+            funding_txid.parse().unwrap(),
+            800_000,
+        ));
 
         let mut spend = Transaction::new();
         spend
@@ -2399,7 +2376,10 @@ mod merkle_path_reattach_tests {
             .outputs_mut()
             .push(TransactionOutput::new(sats, lock.clone()));
         let funding_txid = funding.id();
-        funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+        funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+            funding_txid.parse().unwrap(),
+            800_000,
+        ));
 
         let mut beef = Beef::new();
         let bump_index = beef.merge_bump(funding.merkle_path.clone().unwrap());
@@ -2639,7 +2619,10 @@ mod iterative_equivalence_tests {
             return Ok(());
         }
         if let Some(ref merkle_path) = tx.merkle_path {
-            let root = merkle_path.compute_root(Some(&txid)).unwrap_or_default();
+            let root = merkle_path
+                .compute_root(Some(tx.txid()))
+                .map(|root| root.to_string())
+                .unwrap_or_default();
             let key = format!("{}:{}", merkle_path.block_height, root);
             if let Some(&existing_idx) = bump_index_by_root.get(&key) {
                 if bumps[existing_idx].combine(merkle_path).is_err() {
@@ -2758,7 +2741,10 @@ mod iterative_equivalence_tests {
                 beef.merge_txid_only(txid.parse().unwrap());
             } else if rng.gen_bool(0.2) {
                 let height = rng.gen_range(800_000..800_003);
-                let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, height));
+                let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+                    txid.parse().unwrap(),
+                    height,
+                ));
                 beef.merge_raw_tx(tx.to_binary(), Some(bump))
                     .expect("the bytes are one transaction");
             } else {

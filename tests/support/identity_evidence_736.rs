@@ -65,7 +65,10 @@ fn op_true() -> LockingScript {
 fn lone_leaf(txid: &str, height: u32) -> MerklePath {
     MerklePath::new(
         height,
-        vec![vec![MerklePathLeaf::new_txid(0, txid.to_string())]],
+        vec![vec![MerklePathLeaf::new_txid(
+            0,
+            txid.to_string().parse().unwrap(),
+        )]],
     )
     .unwrap()
 }

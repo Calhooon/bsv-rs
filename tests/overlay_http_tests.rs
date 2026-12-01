@@ -1093,7 +1093,7 @@ fn two_transaction_beef() -> (Vec<u8>, String, String) {
             .unwrap();
         }
         let path =
-            MerklePath::new(height, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap();
+            MerklePath::new(height, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap();
         let index = beef.merge_bump(path);
         beef.merge_raw_tx(tx.to_binary(), Some(index))
             .expect("the bytes are one transaction");

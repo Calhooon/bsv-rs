@@ -36,8 +36,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bsv_rs::primitives::Writer;
 use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{
-    Beef, BeefTx, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
-    Txid, BEEF_V1, BEEF_V2,
+    Beef, BeefTx, MerkleHash, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
+    TransactionOutput, Txid, BEEF_V1, BEEF_V2,
 };
 
 const SEED: u64 = 0x0843_b000_5eed_0001;
@@ -139,8 +139,8 @@ impl Pool {
         MerklePath::new(
             Self::height(k),
             vec![vec![
-                MerklePathLeaf::new_txid(0, self.txs[k].id()),
-                MerklePathLeaf::new(1, format!("{:02x}", 0x10 + k).repeat(32)),
+                MerklePathLeaf::new_txid(0, self.txs[k].txid()),
+                MerklePathLeaf::new(1, (format!("{:02x}", 0x10 + k).repeat(32)).parse().unwrap()),
             ]],
         )
         .unwrap()
@@ -648,7 +648,17 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
             let edited = beef.edit_bump(index, |bump| {
                 // A flag of the sibling leaf: the root does not move.
                 if let Some(leaf) = bump.path[0].last_mut() {
-                    leaf.txid = !leaf.txid;
+                    *leaf = match (leaf.txid(), leaf.hash()) {
+                        (Some(txid), _) => MerklePathLeaf::new(
+                            leaf.offset,
+                            MerkleHash::from_wire_bytes(*txid.as_wire_bytes()),
+                        ),
+                        (None, Some(hash)) => MerklePathLeaf::new_txid(
+                            leaf.offset,
+                            Txid::from_wire_bytes(*hash.as_wire_bytes()),
+                        ),
+                        (None, None) => leaf.clone(),
+                    };
                 }
                 bump.block_height
             });
@@ -1056,7 +1066,7 @@ fn no_merge_txid_only_holds_a_text_that_is_no_txid_843b() {
 
     // Every door finds the entry by the upper-case text's `Txid`.
     let mut beef = Beef::new();
-    beef.merge_bump(MerklePath::from_coinbase_txid(&lower, 100));
+    beef.merge_bump(MerklePath::from_coinbase_txid(lower.parse().unwrap(), 100));
     beef.merge_raw_tx(tx.to_binary(), None).unwrap();
     assert_eq!(beef.find_txid(named).map(BeefTx::id), Some(lower.clone()));
     assert!(beef.find_bump(named).is_some());
@@ -1095,35 +1105,37 @@ fn no_merge_txid_only_holds_a_text_that_is_no_txid_843b() {
     assert_eq!(&written[7..], tx.txid().as_wire_bytes());
 }
 
-/// Stated, not closed (#843b): `MerklePath` compares a leaf's hash as the
-/// text held, and is unchanged by this cut. A BUMP built by hand whose
-/// level-0 hash is in upper case was found by the upper-case text until the
-/// doors took a `Txid`, and is found by no `Txid`, whose text is lower case:
-/// no entry is given its index, by either merge door.
+/// Closed by #843's typed leaf (stated by #843b, which left `MerklePath`
+/// comparing a leaf's hash as the text held): a BUMP leaf holds 32 bytes, so
+/// a leaf built from upper-case text is the leaf its lower-case text names.
+/// It is found by the transaction's `Txid`, and both merge doors give the
+/// entry its index; until #843 it was found by no `Txid` and no entry was
+/// given its index.
 #[test]
-fn a_bump_leaf_in_upper_case_is_found_by_no_txid_stated_843b() {
+fn a_bump_leaf_built_from_upper_case_text_is_found_by_its_txid_843() {
     let tx = spending(1);
     let upper = tx.id().to_uppercase();
+    assert_ne!(upper, tx.id(), "the text is in upper case");
     let bump = MerklePath::new(
         100,
         vec![vec![
-            MerklePathLeaf::new_txid(0, upper.clone()),
-            MerklePathLeaf::new(1, "22".repeat(32)),
+            MerklePathLeaf::new_txid(0, upper.parse().unwrap()),
+            MerklePathLeaf::new(1, "22".repeat(32).parse().unwrap()),
         ]],
     )
     .unwrap();
-    assert!(bump.contains(&upper) && !bump.contains(&tx.id()));
+    assert!(bump.contains(tx.txid()));
+    assert_eq!(bump.txids(), vec![tx.txid()]);
     let mut beef = Beef::new();
     beef.merge_bump(bump);
-    assert!(beef.find_bump(tx.txid()).is_none());
-    assert!(beef.find_bump(upper.parse().unwrap()).is_none());
+    assert!(beef.find_bump(tx.txid()).is_some());
     let raw = beef.merge_raw_tx(tx.to_binary(), None).unwrap();
-    assert_eq!(raw.bump_index(), None);
+    assert_eq!(raw.bump_index(), Some(0));
     let mut other = Beef::new();
     other.merge_bump(beef.bumps()[0].clone());
     assert_eq!(
         other.merge_txid_only(upper.parse().unwrap()).bump_index(),
-        None
+        Some(0)
     );
 }
 
@@ -1145,8 +1157,8 @@ fn set_bump_index_marks_a_beef_read_from_bytes_843b() {
     let bump = MerklePath::new(
         100,
         vec![vec![
-            MerklePathLeaf::new_txid(0, parent.id()),
-            MerklePathLeaf::new(1, "22".repeat(32)),
+            MerklePathLeaf::new_txid(0, parent.txid()),
+            MerklePathLeaf::new(1, "22".repeat(32).parse().unwrap()),
         ]],
     )
     .unwrap();
@@ -1194,8 +1206,8 @@ fn a_trim_keeps_the_parse_of_a_proven_entry_held_raw_843b() {
         MerklePath::new(
             100,
             vec![vec![
-                MerklePathLeaf::new_txid(0, proven.id()),
-                MerklePathLeaf::new(1, "22".repeat(32)),
+                MerklePathLeaf::new_txid(0, proven.txid()),
+                MerklePathLeaf::new(1, "22".repeat(32).parse().unwrap()),
             ]],
         )
         .unwrap(),

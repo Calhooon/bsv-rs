@@ -392,12 +392,15 @@ mod merkle_paths {
             let sibling = at ^ 1;
             let mut row = Vec::new();
             if rows.is_empty() {
-                row.push(MerklePathLeaf::new_txid(at as u64, display(&level[at])));
+                row.push(MerklePathLeaf::new_txid(
+                    at as u64,
+                    display(&level[at]).parse().unwrap(),
+                ));
             }
             if sibling < level.len() {
                 row.push(MerklePathLeaf::new(
                     sibling as u64,
-                    display(&level[sibling]),
+                    display(&level[sibling]).parse().unwrap(),
                 ));
             } else {
                 row.push(MerklePathLeaf::new_duplicate(sibling as u64));
@@ -457,7 +460,8 @@ mod merkle_paths {
                 for (index, leaf) in leaves.iter().enumerate() {
                     let path = path_for(&leaves, index);
                     assert_eq!(
-                        path.compute_root(Some(&display(leaf))).unwrap(),
+                        path.compute_root(Some(display(leaf).parse().unwrap()))
+                            .unwrap(),
                         display(&root.root)
                     );
                     let parsed = MerklePath::from_binary(
@@ -467,7 +471,9 @@ mod merkle_paths {
                     )
                     .unwrap();
                     assert_eq!(
-                        parsed.compute_root(Some(&display(leaf))).unwrap(),
+                        parsed
+                            .compute_root(Some(display(leaf).parse().unwrap()))
+                            .unwrap(),
                         display(&root.root)
                     );
                     paths += 1;

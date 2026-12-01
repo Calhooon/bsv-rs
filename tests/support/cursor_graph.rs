@@ -61,7 +61,7 @@ pub fn roots_of(bumps: &[MerklePath]) -> HashMap<u64, Hash32> {
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect()
@@ -91,7 +91,7 @@ impl Graph {
             let txid = t.id();
             let bump = proven.then(|| {
                 bumps.push(MerklePath::from_coinbase_txid(
-                    &txid,
+                    txid.parse().unwrap(),
                     900_000 + bumps.len() as u32,
                 ));
                 bumps.len() - 1
@@ -128,7 +128,7 @@ impl Graph {
             .map(|b| {
                 (
                     u64::from(b.block_height),
-                    internal(&b.compute_root(None).unwrap()),
+                    internal(&b.compute_root(None).unwrap().to_string()),
                 )
             })
             .collect()

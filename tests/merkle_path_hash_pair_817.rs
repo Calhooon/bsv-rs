@@ -1,12 +1,16 @@
-//! #817, line 11 of the bucket: a merkle walk pairs two hash texts as the
+//! #817, line 11 of the bucket: a merkle walk pairs two hashes as the
 //! reference's `hashPair` does (`ts-stack@edf6e03` `MerklePath.ts:30-32`):
 //! the two texts concatenated as text, one leading `0` when the total length
 //! is odd (`utils.ts:125-128`), the bytes decoded once, reversed whole and
-//! hashed. Until #817 this crate decoded each side alone and dropped a side of
-//! odd length, so a path holding such a hash (through `MerklePath::new`,
-//! `new_unchecked`, `from_coinbase_txid` or the public fields; no reader
-//! builds one, they read 32 bytes) computed another root than the reference's.
-//! No wire byte moves.
+//! hashed. From #817 until #843 a leaf's hash was a text of any length and
+//! this crate paired such a text as the reference does.
+//!
+//! Since #843 a leaf holds 32 bytes (`MerkleNode`), so a hash of another
+//! length is a state no leaf holds: of the fourteen recorded cells the two
+//! whose every hash is 64 hex digits are replayed against the reference's
+//! roots, and the twelve that hold a text of another length are counted by
+//! name, each held against the recording (a leaf of it that no
+//! `MerklePathLeaf` can be). No wire byte moves.
 //!
 //! The reference's side is recorded in `tests/vectors/transaction_fold_817.json`
 //! (group `hash_pair`) by `tests/support/transaction_fold_817.mjs` (Node 22,
@@ -15,6 +19,9 @@
 
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
+
+#[path = "support/merkle_leaf_843.rs"]
+mod merkle_leaf_843;
 
 use bsv_rs::transaction::{MerklePath, MerklePathLeaf};
 use serde_json::Value;
@@ -35,7 +42,9 @@ fn cell(name: &str) -> Value {
         .clone()
 }
 
-fn levels(cell: &Value) -> Vec<Vec<MerklePathLeaf>> {
+/// The cell's path, or `None` where a leaf of it is a state no
+/// `MerklePathLeaf` holds (#843).
+fn levels(cell: &Value) -> Option<Vec<Vec<MerklePathLeaf>>> {
     cell["path"]
         .as_array()
         .expect("path")
@@ -45,11 +54,13 @@ fn levels(cell: &Value) -> Vec<Vec<MerklePathLeaf>> {
                 .as_array()
                 .expect("level")
                 .iter()
-                .map(|leaf| MerklePathLeaf {
-                    offset: leaf["offset"].as_u64().expect("offset"),
-                    hash: leaf["hash"].as_str().map(str::to_string),
-                    txid: leaf["txid"].as_bool().unwrap_or(false),
-                    duplicate: leaf["duplicate"].as_bool().unwrap_or(false),
+                .map(|leaf| {
+                    merkle_leaf_843::typed_leaf(
+                        leaf["offset"].as_u64().expect("offset"),
+                        leaf["hash"].as_str(),
+                        leaf["txid"].as_bool().unwrap_or(false),
+                        leaf["duplicate"].as_bool().unwrap_or(false),
+                    )
                 })
                 .collect()
         })
@@ -73,17 +84,17 @@ fn agrees(name: &str) {
     let root = c["compute_root"]["result"].as_str().expect("root");
     let held = MerklePath {
         block_height: block_height(),
-        path: levels(&c),
+        path: levels(&c).expect("every leaf is typed"),
     };
     assert_eq!(
         held.compute_root(None).unwrap(),
         root,
         "{name}: compute_root"
     );
-    let checked = MerklePath::new(block_height(), levels(&c))
+    let checked = MerklePath::new(block_height(), levels(&c).expect("typed"))
         .unwrap_or_else(|e| panic!("{name}: new refused: {e:?}"));
     assert_eq!(checked.compute_root(None).unwrap(), root, "{name}: new");
-    let unchecked = MerklePath::new_unchecked(block_height(), levels(&c))
+    let unchecked = MerklePath::new_unchecked(block_height(), levels(&c).expect("typed"))
         .unwrap_or_else(|e| panic!("{name}: new_unchecked refused: {e:?}"));
     assert_eq!(
         unchecked.compute_root(None).unwrap(),
@@ -92,90 +103,54 @@ fn agrees(name: &str) {
     );
 }
 
-const ODD_SIBLING: [&str; 4] = [
+/// The cells whose every hash is 64 hex digits: a sibling, and a node
+/// computed from two such children.
+const TYPED: [&str; 2] = ["sibling_of_64_digits", "computed_node_of_64_digits"];
+
+/// The cells that hold a hash text of another length (63, 1, 65, 62, 66
+/// digits, the empty text), which a leaf held as written until #843 and no
+/// leaf holds since.
+const UNBUILDABLE_843: [&str; 12] = [
     "sibling_of_63_digits",
     "txid_of_63_digits",
     "sibling_of_1_digit",
     "sibling_of_65_digits",
-];
-const TWO_ODD: [&str; 2] = ["both_of_63_digits", "txid_of_63_digits_beside_a_duplicate"];
-const COMPUTED: [&str; 2] = [
+    "both_of_63_digits",
+    "txid_of_63_digits_beside_a_duplicate",
     "computed_node_leaf0_of_63_digits",
     "computed_node_leaf1_of_63_digits",
-];
-/// #817's pin: a 63-digit `leaf0` beside a duplicate, the node above them
-/// computed by pairing the odd-length text with itself.
-const COMPUTED_FROM_A_DUPLICATE: [&str; 1] =
-    ["computed_node_leaf0_of_63_digits_beside_a_duplicate"];
-const EVEN: [&str; 5] = [
+    "computed_node_leaf0_of_63_digits_beside_a_duplicate",
     "sibling_of_62_digits",
-    "sibling_of_64_digits",
     "sibling_of_66_digits",
     "empty_sibling",
-    "computed_node_of_64_digits",
 ];
 
-/// One odd-length side: dropped until #817, padded with the other side's
-/// text by the reference.
+/// 64-digit hashes pair as the reference pairs them: green before #817,
+/// after it, and on the typed leaf.
 #[test]
-fn an_odd_length_sibling_is_paired_as_the_reference_concatenates_it_817() {
-    for name in ODD_SIBLING {
+fn a_hash_of_64_digits_pairs_as_the_reference_pairs_it_817() {
+    for name in TYPED {
         agrees(name);
     }
 }
 
-/// Two odd-length sides (two texts of 63 digits, and a 63-digit txid paired
-/// with itself beside a duplicate): both dropped until #817, decoded across
-/// their boundary by the reference.
+/// A hash text of another length is a state no leaf holds (#843): each such
+/// recorded cell has a leaf the typed leaf cannot be, so the walk is never
+/// handed one.
 #[test]
-fn two_odd_length_hashes_are_read_across_their_boundary_817() {
-    for name in TWO_ODD {
-        agrees(name);
+fn a_hash_of_another_length_is_held_by_no_leaf_843() {
+    for name in UNBUILDABLE_843 {
+        assert!(
+            levels(&cell(name)).is_none(),
+            "{name}: every leaf of the cell is one a `MerklePathLeaf` holds"
+        );
     }
 }
 
-/// A node computed from level 0 (`findOrComputeLeaf`, `MerklePath.ts:455-459`,
-/// `hashPair(leaf1.hash, leaf0.hash)`) whose `leaf0` or `leaf1` has 63 digits.
-#[test]
-fn an_odd_length_child_of_a_computed_node_is_paired_as_the_reference_817() {
-    for name in COMPUTED {
-        agrees(name);
-    }
-}
-
-/// A node computed above level 0 from a 63-digit `leaf0` whose sibling is a
-/// duplicate (`findOrComputeLeaf`, `MerklePath.ts:442-443`,
-/// `hashPair(leaf0.hash, leaf0.hash)`): the odd-length text paired with
-/// itself, 126 digits decoded across their boundary with no padding. The
-/// level-0 twin (`txid_of_63_digits_beside_a_duplicate`) goes through the
-/// walk's own step; this cell through the computed node's.
-#[test]
-fn an_odd_length_child_duplicated_into_a_computed_node_is_paired_as_the_reference_817() {
-    for name in COMPUTED_FROM_A_DUPLICATE {
-        agrees(name);
-    }
-}
-
-/// Even lengths (62, 64, 66 digits, the empty text, a computed node of
-/// 64-digit children) pair as before: green before and after #817.
-#[test]
-fn an_even_length_hash_pairs_as_before_817() {
-    for name in EVEN {
-        agrees(name);
-    }
-}
-
-/// Every recorded cell is judged by exactly one test above.
+/// Every recorded cell is replayed or counted by name.
 #[test]
 fn every_recorded_hash_pair_cell_is_judged_817() {
-    let mut named: Vec<&str> = ODD_SIBLING
-        .iter()
-        .chain(&TWO_ODD)
-        .chain(&COMPUTED)
-        .chain(&COMPUTED_FROM_A_DUPLICATE)
-        .chain(&EVEN)
-        .copied()
-        .collect();
+    let mut named: Vec<&str> = TYPED.iter().chain(&UNBUILDABLE_843).copied().collect();
     named.sort_unstable();
     let mut recorded: Vec<String> = vector()["hash_pair"]
         .as_array()

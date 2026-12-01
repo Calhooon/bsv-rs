@@ -319,7 +319,10 @@ fn link(name: String, tx: &Transaction, parents: &HashMap<String, Transaction>) 
         }
         let height = 800_000 + vin as u32;
         tracker.add_root(height, txid.clone());
-        parent.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, height));
+        parent.merkle_path = Some(MerklePath::from_coinbase_txid(
+            txid.parse().unwrap(),
+            height,
+        ));
         linked.inputs_mut()[vin].source_transaction = Some(Box::new(parent));
     }
     Some(Linked {

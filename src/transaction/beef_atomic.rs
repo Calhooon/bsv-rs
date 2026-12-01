@@ -114,7 +114,7 @@ impl Beef {
     fn proves(&self, tx: &BeefTx) -> bool {
         tx.bump_index_as_written()
             .and_then(|i| self.bumps().get(i))
-            .is_some_and(|bump| bump.contains(&tx.id()))
+            .is_some_and(|bump| bump.contains(tx.txid()))
     }
 
     /// The BEEF of `subject`'s BRC-95 closure

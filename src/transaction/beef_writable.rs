@@ -12,8 +12,9 @@
 //!
 //! The order is the reference's (`ts-stack@edf6e03` `Beef.ts:360-373`,
 //! `#getSerializedBytes`): its writer's own throws in the order it meets them
-//! (a non-hex BUMP hash, the BUMPs before the
-//! transactions; then each entry's throw in written order; its throw for a
+//! (a non-hex BUMP hash, the BUMPs before the transactions, has no state
+//! here since #843: a leaf holds 32 bytes; then each entry's throw in
+//! written order; its throw for a
 //! txid-only entry with an empty txid, `#ensureSerializableState`, has no
 //! state here since #843b, the txid a `Txid`), then the version
 //! word its reader refuses at byte 0 (`:1251-1254`, what `mergeBeef`'s
@@ -155,15 +156,16 @@ impl Beef {
     ///   (unsafe)`, the reference's writer's (`BigNumber.ts:462`, its BEEF
     ///   writers serializing every held transaction first, `Beef.ts:360-362`;
     ///   #844's fold, recorded);
-    /// - a BUMP hash with a character that is not a hex digit:
-    ///   `Invalid hex string`, the reference's (`MerklePath.ts:289`);
+    /// - (until #843, a BUMP hash with a character that is not a hex digit,
+    ///   `Invalid hex string`: a state no leaf holds since)
     /// - in held order, a txid-only entry under a word other than V2:
     ///   `a valid serialized Transaction is expected`, the reference's
     ///   (`BeefTx.ts:253-258`);
     /// - a version word other than V1 or V2: `Serialized BEEF must start
     ///   with 4022206465 or 4022206466 but starts with N`, the reference
     ///   reader's (`Beef.ts:1251-1254`), whose writer writes the word;
-    /// - a BUMP [`MerklePath::to_writer`](crate::transaction::MerklePath::to_writer) refuses, in its words;
+    /// - a BUMP [`MerklePath::to_writer`](crate::transaction::MerklePath::to_writer) refuses
+    ///   (more than 255 levels), in its words;
     /// - in held order, an
     ///   entry whose written bytes are not exactly one transaction (held
     ///   raw, or a parsed transaction caching a transaction and more, as
@@ -205,9 +207,6 @@ impl Beef {
     /// `txs`), the order they would be written.
     pub(super) fn check_writable_in(&self, order: &[usize]) -> Result<()> {
         self.refuse_unsafe_amount()?;
-        if let Some(bump) = self.bumps().iter().find(|bump| bump.writes_non_hex()) {
-            return bump.check_writable(); // `Invalid hex string`, the refusal it checks ahead
-        }
         for &i in order {
             self.txs()[i].reference_refusal(self.version)?;
         }

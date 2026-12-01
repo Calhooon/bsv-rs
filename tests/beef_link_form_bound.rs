@@ -41,7 +41,10 @@ fn chain_beef(n: u32) -> (Vec<u8>, String) {
     let src_id = source.id();
 
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&src_id, 800_000));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        src_id.parse().unwrap(),
+        800_000,
+    ));
     beef.merge_raw_tx(source.to_binary(), Some(bump))
         .expect("the source is one transaction");
 
@@ -364,7 +367,10 @@ fn a_repeat_input_adds_its_stub_heap_to_the_form_figure() {
             .unwrap();
         let src_id = source.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&src_id, 800_000));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+            src_id.parse().unwrap(),
+            800_000,
+        ));
         beef.merge_raw_tx(source.to_binary(), Some(bump)).unwrap();
         let big = LockingScript::from_binary(&vec![0x51u8; 200_000]).unwrap();
         let mut parent = Transaction::new();
@@ -495,7 +501,7 @@ fn shared_parents_beef(parents: usize, proven: bool) -> (Vec<u8>, String) {
     let leaves: Vec<MerklePathLeaf> = parents
         .iter()
         .enumerate()
-        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.id()))
+        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.txid()))
         .collect();
     let height = parents.len().trailing_zeros() as usize;
     let mut path = vec![leaves];
@@ -539,11 +545,17 @@ fn a_shared_proof_form_is_refused_under_a_ceiling_below_it() {
         "the same subject over the same parents"
     );
     let unproven = figure(&Beef::from_binary(&plain_bytes).expect("parses"), &subject);
-    let leaf = (std::mem::size_of::<MerklePathLeaf>() + 64) as u64;
+    // A leaf's charge is its struct: since #843 it owns no buffer (its hash
+    // was a 64-character text on the heap until then).
+    let leaf = std::mem::size_of::<MerklePathLeaf>() as u64;
     assert!(
         f >= unproven + 8 * 8 * leaf,
         "each of the eight proven parents' form charge carries the eight-leaf shared BUMP: \
          f={f}, unproven={unproven}"
+    );
+    assert!(
+        f < unproven + 8 * 8 * leaf * 2,
+        "the charge is the struct per leaf, not twice it: f={f}, unproven={unproven}"
     );
     let ceiling = BeefLinkLimits::default().with_max_linked_form_heap_bytes(Some(f / 2));
     let err = beef

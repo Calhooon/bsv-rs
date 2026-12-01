@@ -3,21 +3,18 @@
 //! `hash_pair`: the walk the constructors' root check and `compute_root`
 //! share, moved out of `merkle_path.rs` unchanged (#93 P0).
 
-use super::merkle_path::{offset_at_height, MerklePathLeaf};
+use super::merkle_path::offset_at_height;
+use super::{MerkleHash, MerklePathLeaf, Txid};
 use crate::primitives::SeededHashMap;
-use crate::primitives::{from_hex, sha256d, to_hex};
 use crate::Result;
 
 /// A level of at most this many leaves is scanned, not indexed: a single
 /// `compute_root` over a typical BUMP stays as fast as the 0.3.34 scan.
 const SCAN_MAX: usize = 16;
 
-/// A node found at its offset or computed from the level below.
-#[derive(Clone)]
-struct Node {
-    hash: Option<String>,
-    duplicate: bool,
-}
+/// A node found at its offset or computed from the level below: its hash,
+/// or none for a duplicate (a leaf is one or the other since #843).
+type Node = Option<MerkleHash>;
 
 /// The walk from a level-0 leaf to the root, sharing every node it finds or
 /// computes with the walks after it (the reference's `computeRootCached`,
@@ -33,9 +30,9 @@ pub(super) struct RootWalker<'a> {
     /// Every sibling found or computed, keyed by (height, offset).
     nodes: SeededHashMap<(usize, u64), std::result::Result<Node, String>>,
     /// The working hash a finished walk carried through (height, offset).
-    walked: SeededHashMap<(usize, u64), String>,
+    walked: SeededHashMap<(usize, u64), MerkleHash>,
     /// The root of the first finished walk.
-    root: Option<String>,
+    root: Option<MerkleHash>,
     /// Whether walks meet: false for a single `compute_root`.
     shared: bool,
 }
@@ -78,8 +75,8 @@ impl<'a> RootWalker<'a> {
     /// The root computed from `txid` at level-0 offset `index`. Every walk on
     /// one walker must finish with the same root: a walk that differs from an
     /// earlier one where they meet is refused as `Mismatched roots`.
-    pub(super) fn root_from(&mut self, txid: &str, index: u64) -> Result<String> {
-        let mut working_hash = txid.to_string();
+    pub(super) fn root_from(&mut self, txid: Txid, index: u64) -> Result<MerkleHash> {
+        let mut working_hash = MerkleHash::of_txid(txid);
 
         // A block with one transaction has its lone leaf at offset 0.
         // Match the BEEF reader and the reference since @bsv/sdk 4.0.0
@@ -111,12 +108,12 @@ impl<'a> RootWalker<'a> {
                         "Mismatched roots".to_string(),
                     ));
                 }
-                let root = root.clone();
+                let root = *root;
                 self.walked.extend(passed);
                 return Ok(root);
             }
             if self.shared {
-                passed.push((node, working_hash.clone()));
+                passed.push((node, working_hash));
             }
 
             let offset = node.1 ^ 1;
@@ -124,21 +121,19 @@ impl<'a> RootWalker<'a> {
                 .find_or_compute(height, offset)
                 .map_err(crate::Error::MerklePathError)?;
 
-            let paired = if leaf.duplicate {
-                hash_pair(&working_hash, &working_hash)
-            } else if offset % 2 != 0 {
+            working_hash = match leaf {
+                // A duplicate: the working hash paired with itself.
+                None => hash_pair(working_hash, working_hash),
                 // Odd offset means sibling is on the RIGHT, working_hash is on the LEFT
-                hash_pair(&working_hash, leaf.hash.as_deref().unwrap_or(""))
-            } else {
+                Some(sibling) if offset % 2 != 0 => hash_pair(working_hash, sibling),
                 // Even offset means sibling is on the LEFT, working_hash is on the RIGHT
-                hash_pair(leaf.hash.as_deref().unwrap_or(""), &working_hash)
+                Some(sibling) => hash_pair(sibling, working_hash),
             };
-            working_hash = paired.map_err(crate::Error::MerklePathError)?;
         }
 
         // Only a finished walk that agrees with the first marks its nodes.
         match &self.root {
-            None => self.root = Some(working_hash.clone()),
+            None => self.root = Some(working_hash),
             Some(root) if *root != working_hash => return Ok(working_hash),
             Some(_) => {}
         }
@@ -155,11 +150,7 @@ impl<'a> RootWalker<'a> {
             None => self.path[height].iter().position(|l| l.offset == offset),
         };
         if let Some(i) = stored {
-            let leaf = &self.path[height][i];
-            return Ok(Node {
-                hash: leaf.hash.clone(),
-                duplicate: leaf.duplicate,
-            });
+            return Ok(self.path[height][i].hash());
         }
         if let Some(found) = self.nodes.get(&(height, offset)) {
             return found.clone();
@@ -186,82 +177,26 @@ impl<'a> RootWalker<'a> {
         // A duplicate on the left (an even offset) has no hash to pair, as
         // the reference's walk gives up there (`ts-stack@edf6e03`
         // `MerklePath.ts:437`); through 0.8.3 an empty hash stood in (#167).
-        let leaf0 = self.find_or_compute(h, l)?;
-        if leaf0.hash.is_none() {
+        let Some(left) = self.find_or_compute(h, l)? else {
             return Err(format!("Missing hash at height {}, offset {}", h, l));
-        }
-
-        let leaf1 = self.find_or_compute(h, l + 1)?;
-
-        let working_hash = if leaf1.duplicate {
-            let h0 = leaf0.hash.as_deref().unwrap_or("");
-            hash_pair(h0, h0)?
-        } else {
-            // h0 is at offset l (even, LEFT), h1 is at offset l+1 (odd, RIGHT)
-            let h0 = leaf0.hash.as_deref().unwrap_or("");
-            let h1 = leaf1.hash.as_deref().unwrap_or("");
-            hash_pair(h0, h1)?
         };
 
-        Ok(Node {
-            hash: Some(working_hash),
-            duplicate: false,
-        })
+        // The right child at offset l+1 (odd), or the left one again where it
+        // is a duplicate.
+        let right = self.find_or_compute(h, l + 1)?.unwrap_or(left);
+        Ok(Some(hash_pair(left, right)))
     }
 }
 
-/// The reference's refusal of a hash text that is not hex, `assertValidHex`'s
-/// words (`ts-stack@edf6e03` `primitives/hex.ts:6-17`, the pattern
-/// `/^[0-9a-fA-F]*$/`, the empty text allowed), thrown by its `hashPair`
-/// (`MerklePath.ts:30-32`) and by its writer (`:289`) (#817).
-pub(super) const INVALID_HEX: &str = "Invalid hex string";
-
-/// Whether `text` is hex as the reference's `assertValidHex` reads it: ASCII
-/// hex digits of either case, any length, the empty text included (#817).
-pub(super) fn is_reference_hex(text: &str) -> bool {
-    text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// Computes the double SHA-256 of concatenated hashes (for merkle tree).
-///
-/// A text with a character that is not a hex digit is refused in the
-/// reference's words, as its `hashPair` throws on the concatenation
-/// (`MerklePath.ts:30-32`, `utils.ts:113-118`); through #817 it was dropped and
-/// the rest hashed. Every other text is read as the reference's `hashPair`
-/// reads it: `hashPair(right, left)` there (the callers pass the sides in the
-/// other order), the two texts concatenated as text, one leading `0` when the
-/// total length is odd (`utils.ts:125-128`), decoded once and reversed whole.
-/// For two even-length texts that is each side's bytes reversed, `left` first;
-/// until #817 each side was decoded alone and a side of odd length dropped.
-pub(super) fn hash_pair(left: &str, right: &str) -> std::result::Result<String, String> {
-    if !is_reference_hex(left) || !is_reference_hex(right) {
-        return Err(INVALID_HEX.to_string());
-    }
-    let mut text = String::with_capacity(left.len() + right.len() + 1);
-    if !(left.len() + right.len()).is_multiple_of(2) {
-        text.push('0');
-    }
-    text.push_str(right);
-    text.push_str(left);
-    let mut data = from_hex(&text).map_err(|_| INVALID_HEX.to_string())?;
-    data.reverse();
-
-    // Two 32-byte hashes share the block primitive; bytes of any other
-    // length are hashed whole, as the reference's `hash256` hashes them.
-    let pair = data.split_at_checked(32).and_then(|(left, right)| {
-        Some((
-            <&[u8; 32]>::try_from(left).ok()?,
-            <&[u8; 32]>::try_from(right).ok()?,
-        ))
-    });
-    let hash = if let Some((left, right)) = pair {
-        crate::block::merkle_parent(left, right)
-    } else {
-        sha256d(&data)
-    };
-
-    // Reverse back to display format
-    let mut result = hash.to_vec();
-    result.reverse();
-    Ok(to_hex(&result))
+/// The parent of two nodes, `left` at the even offset: the double SHA-256 of
+/// their bytes in wire order, as the reference's `hashPair` hashes two
+/// 32-byte hashes (`ts-stack@edf6e03` `MerklePath.ts:30-32`). Until #843 the
+/// sides were texts of any length, a non-hex one refused and an odd-length
+/// one padded as the reference pads it (#817); a `MerkleHash` is 32 bytes, so
+/// neither state reaches the walk.
+pub(super) fn hash_pair(left: MerkleHash, right: MerkleHash) -> MerkleHash {
+    MerkleHash::from_wire_bytes(crate::block::merkle_parent(
+        left.as_wire_bytes(),
+        right.as_wire_bytes(),
+    ))
 }
