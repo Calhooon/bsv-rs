@@ -180,7 +180,8 @@ crate::util::non_exhaustive::assert_no_drop!(TeranodeConfig, bsv_rs::transaction
 
 impl TeranodeConfig {
     /// A configuration for the Teranode API at `url`: no API key and a
-    /// timeout of 30,000 ms, [`TeranodeBroadcaster::new`]'s figure.
+    /// timeout of 30,000 ms. The figure lives here alone:
+    /// [`TeranodeBroadcaster::new`] builds through this constructor (#1044).
     #[must_use]
     pub fn new(url: impl Into<String>) -> Self {
         Self {
@@ -247,11 +248,7 @@ impl TeranodeBroadcaster {
     /// as the reference holds it; the API key is held as given (the
     /// reference's constructor takes none).
     pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self> {
-        Self::with_config(TeranodeConfig {
-            url: url.to_string(),
-            api_key,
-            timeout_ms: 30_000,
-        })
+        Self::with_config(TeranodeConfig::new(url).with_api_key(api_key))
     }
 
     /// Create with full configuration.
@@ -401,6 +398,23 @@ mod tests {
         let broadcaster = TeranodeBroadcaster::with_config(config).unwrap();
         assert_eq!(broadcaster.url(), "https://test.teranode.com");
         assert_eq!(broadcaster.api_key(), Some("test-key"));
+    }
+
+    /// `new` builds through `TeranodeConfig::new`, so its timeout lives in one
+    /// place (#1044): `new` wrote its own 30,000 ms beside the config's.
+    #[test]
+    fn new_carries_the_configs_figures_1044() {
+        let expected = TeranodeConfig::new("https://teranode.example.invalid")
+            .with_api_key(Some("k".to_string()));
+        let broadcaster =
+            TeranodeBroadcaster::new("https://teranode.example.invalid", Some("k".to_string()))
+                .unwrap();
+        assert_eq!(broadcaster.config.url, expected.url);
+        assert_eq!(broadcaster.config.api_key, expected.api_key);
+        assert_eq!(broadcaster.config.timeout_ms, expected.timeout_ms);
+        let keyless = TeranodeBroadcaster::new("https://teranode.example.invalid", None).unwrap();
+        assert_eq!(keyless.config.api_key, None);
+        assert_eq!(keyless.config.timeout_ms, expected.timeout_ms);
     }
 
     #[test]
