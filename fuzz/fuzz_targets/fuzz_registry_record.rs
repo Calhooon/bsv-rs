@@ -86,6 +86,7 @@ fuzz_target!(|data: &[u8]| {
                 .into()
         }
         DefinitionType::Certificate => CertificateDefinitionData::new("AAAA", "n").into(),
+        other => panic!("unknown variant: {other:?}"),
     };
     let record = RegistryRecord::new(
         definition,

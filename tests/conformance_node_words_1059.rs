@@ -341,6 +341,7 @@ impl EraWord {
         let height = |era: ProtocolEra| match era {
             ProtocolEra::PostGenesis => ProtocolEra::MAINNET_GENESIS_HEIGHT,
             ProtocolEra::PostChronicle => ProtocolEra::MAINNET_CHRONICLE_HEIGHT,
+            other => panic!("unknown variant: {other:?}"),
         };
         ChainParams::mainnet()
             .word_for_input(self.word(), Some(height(self.era())), Some(height(coin)))

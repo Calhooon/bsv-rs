@@ -144,6 +144,7 @@ mod evaluation;
 mod not_judged_tests;
 mod reason;
 mod spends;
+mod stream_error;
 use budget::WorkSpent;
 use deferred::{read_held, write_held, Deferred, TxFields};
 pub use evaluation::verify_stream_two_pass_with_chain_params;
@@ -1370,36 +1371,17 @@ impl BeefDecoder {
 // The stream over a reader
 // ---------------------------------------------------------------------------
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::StreamError;
 /// What stops a [`BeefStream`]: the source failed, or the bytes are invalid.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum StreamError {
     /// The source returned an error. Nothing is said about the bytes.
     Io(std::io::Error),
     /// The bytes are invalid.
     Refused(Refusal),
 }
-
-impl fmt::Display for StreamError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            StreamError::Io(e) => write!(f, "the BEEF source failed: {e}"),
-            StreamError::Refused(r) => r.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for StreamError {}
-
-impl From<std::io::Error> for StreamError {
-    fn from(e: std::io::Error) -> Self {
-        StreamError::Io(e)
-    }
-}
-
-impl From<Refusal> for StreamError {
-    fn from(r: Refusal) -> Self {
-        StreamError::Refused(r)
-    }
 }
 
 /// The bytes a [`BeefStream`] reads from its source at a time.
@@ -1569,9 +1551,12 @@ fn live_of(outputs: &Option<Box<[Option<Retained>]>>) -> usize {
         .map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::SpendRefusal;
 /// Why a spend was refused: a transaction judgment or a verifier decline,
 /// never a rule about the BEEF's bytes or one of the twenty-six [`Kind`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpendRefusal {
     /// The parent is a txid-only entry: its output is not in the BEEF.
     ParentIsTxidOnly,
@@ -1611,6 +1596,7 @@ pub enum SpendRefusal {
         /// The typed scope, configuration or resource refusal.
         cause: crate::script::NotJudgedCause,
     },
+}
 }
 
 /// The refusal as one sentence (#213): the interpreter's words for a script,
@@ -1657,13 +1643,17 @@ impl fmt::Display for SpendRefusal {
     }
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::MiningCheck;
 /// A mining check that cannot be judged without header context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MiningCheck {
     /// Next-block transaction finality.
     Finality,
     /// Coinbase maturity at the next block's height.
     CoinbaseMaturity,
+}
 }
 
 /// What [`BeefIndex::fold_one`] came to.

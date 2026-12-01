@@ -123,7 +123,7 @@ const MACRO_FILE: &str = "src/util/non_exhaustive.rs";
 /// code tokens, since the macros' own doc tests are its comments). Whoever
 /// changes the file deliberately reads the change, then sets this to the
 /// digest the failure prints, in the same diff.
-const MACRO_FILE_DIGEST: u64 = 0x9dce_d5a1_36dd_693d;
+const MACRO_FILE_DIGEST: u64 = 0xecdd_d586_e4a4_7cf5;
 
 use arch_support::fnv;
 
@@ -247,9 +247,16 @@ const PRELUDE_NAMES: &[&str] = &[
 /// `file:Type` with no pin yet, each with its reason. The list only shrinks:
 /// an entry that is pinned, or names no type, is refused, and its contents
 /// are [`LISTED_KEYS`], so an entry added fails naming itself.
+/// One entry was added since, by the decision recorded on #843d9:
+/// `SubstrateType`, three of whose four variants stand under
+/// `cfg(feature = "http")`, in `Error`'s words.
 const LISTED: &[(&str, &str)] = &[
     (
         "src/error.rs:Error",
+        "no pin yet: variants under `cfg(feature)`, whose arms a doc test outside the crate cannot gate",
+    ),
+    (
+        "src/wallet/client.rs:SubstrateType",
         "no pin yet: variants under `cfg(feature)`, whose arms a doc test outside the crate cannot gate",
     ),
     (
@@ -276,8 +283,9 @@ const LISTED: &[(&str, &str)] = &[
 
 /// [`LISTED`]'s keys, exactly: the list only shrinks, so this pin moves with
 /// it by a removal alone.
-const LISTED_KEYS: [&str; 6] = [
+const LISTED_KEYS: [&str; 7] = [
     "src/error.rs:Error",
+    "src/wallet/client.rs:SubstrateType",
     "src/transaction/beef_stream.rs:Stop",
     "src/transaction/beef_stream.rs:Verdict",
     "src/transaction/beef_stream.rs:AsyncVerifyError",
@@ -744,15 +752,20 @@ fn macro_file_refusals(text: &str) -> Vec<String> {
 /// is the pins found under `src/` (the test below holds it so), and each
 /// entry must have exactly one `compile fail ... ok` line and at least one
 /// plain `... ok` line in the doc suite's log.
-const DOC_PINS: [&str; 47] = [
+const DOC_PINS: [&str; 77] = [
     "src/auth/certificates/certificate.rs - auth::certificates::certificate::Certificate",
     "src/auth/clients/auth_fetch.rs - auth::clients::auth_fetch::AuthFetchOptions",
     "src/auth/peer.rs - auth::peer::PeerOptions",
+    "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::CodecError",
+    "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::EngineIoPacket",
+    "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::SocketIoPacket",
     "src/auth/transports/websocket_transport.rs - auth::transports::websocket_transport::WebSocketTransportOptions",
+    "src/auth/types.rs - auth::types::MessageType",
     "src/block/activation.rs - block::activation::ActivationHeightsError",
     "src/block/difficulty.rs - block::difficulty::DifficultyError",
     "src/block/params.rs - block::params::ChainParams",
     "src/block/target.rs - block::target::PowError",
+    "src/compat/bip39/mnemonic.rs - compat::bip39::mnemonic::Language",
     "src/error.rs - error::TransportFault",
     "src/error/wallet_fault.rs - error::wallet_fault::AbortAcceptance",
     "src/error/wallet_fault.rs - error::wallet_fault::AbortKind",
@@ -762,6 +775,7 @@ const DOC_PINS: [&str; 47] = [
     "src/identity/types.rs - identity::types::Contact",
     "src/identity/types.rs - identity::types::ContactsManagerConfig",
     "src/identity/types.rs - identity::types::IdentityClientConfig",
+    "src/identity/types.rs - identity::types::KnownCertificateType",
     "src/kvstore/options.rs - kvstore::options::KVStoreGetOptions",
     "src/kvstore/options.rs - kvstore::options::KVStoreRemoveOptions",
     "src/kvstore/options.rs - kvstore::options::KVStoreSetOptions",
@@ -772,26 +786,50 @@ const DOC_PINS: [&str; 47] = [
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupRequestOptions",
     "src/overlay/lookup_resolver.rs - overlay::lookup_resolver::LookupResolverConfig",
     "src/overlay/reputation_config.rs - overlay::reputation_config::ReputationConfig",
+    "src/overlay/topic_broadcaster.rs - overlay::topic_broadcaster::RequireAck",
     "src/overlay/topic_broadcaster.rs - overlay::topic_broadcaster::TopicBroadcasterConfig",
+    "src/overlay/types.rs - overlay::types::LookupAnswer",
+    "src/overlay/types.rs - overlay::types::LookupAnswerType",
+    "src/overlay/types.rs - overlay::types::NetworkPreset",
     "src/registry/client.rs - registry::client::RegistryClientConfig",
+    "src/registry/types.rs - registry::types::DefinitionData",
+    "src/registry/types.rs - registry::types::DefinitionType",
+    "src/script/evaluation_error.rs - script::evaluation_error::ScriptResource",
+    "src/script/flags.rs - script::flags::ProtocolEra",
+    "src/script/flags.rs - script::flags::ScriptFlagsError",
     "src/script/not_judged.rs - script::not_judged::NotJudgedCause",
+    "src/script/templates/rpuzzle.rs - script::templates::rpuzzle::RPuzzleType",
     "src/storage/downloader.rs - storage::downloader::StorageDownloaderConfig",
     "src/storage/uploader.rs - storage::uploader::StorageUploaderConfig",
+    "src/totp/core.rs - totp::core::Algorithm",
     "src/totp/options.rs - totp::options::TotpOptions",
     "src/totp/options.rs - totp::options::TotpValidateOptions",
     "src/transaction/beef/link_limits.rs - transaction::beef::link_limits::BeefLinkLimits",
+    "src/transaction/beef_stream.rs - transaction::beef_stream::MiningCheck",
+    "src/transaction/beef_stream.rs - transaction::beef_stream::SpendRefusal",
+    "src/transaction/beef_stream.rs - transaction::beef_stream::StreamError",
     "src/transaction/beef_stream/cursor_tip.rs - transaction::beef_stream::cursor_tip::TipProof",
     "src/transaction/beef_stream/reason.rs - transaction::beef_stream::reason::Kind",
     "src/transaction/beef_stream/reason.rs - transaction::beef_stream::reason::Reason",
     "src/transaction/broadcasters/teranode.rs - transaction::broadcasters::teranode::TeranodeConfig",
     "src/transaction/broadcasters/whatsonchain.rs - transaction::broadcasters::whatsonchain::WocBroadcastConfig",
+    "src/transaction/broadcasters/whatsonchain.rs - transaction::broadcasters::whatsonchain::WocBroadcastNetwork",
     "src/transaction/chain_tracker.rs - transaction::chain_tracker::ChainTrackerError",
     "src/transaction/chain_trackers/block_headers_service.rs - transaction::chain_trackers::block_headers_service::BlockHeadersServiceConfig",
+    "src/transaction/chain_trackers/whatsonchain.rs - transaction::chain_trackers::whatsonchain::WocNetwork",
     "src/transaction/fee_models/live_policy.rs - transaction::fee_models::live_policy::LivePolicyConfig",
+    "src/transaction/transaction.rs - transaction::transaction::ChangeDistribution",
     "src/transaction/work_budget.rs - transaction::work_budget::WorkBudget",
     "src/wallet/cached_key_deriver.rs - wallet::cached_key_deriver::CacheConfig",
     "src/wallet/hmac_tag.rs - wallet::hmac_tag::HmacKeyEncoding",
     "src/wallet/hmac_tag.rs - wallet::hmac_tag::HmacVerifyPolicy",
+    "src/wallet/types.rs - wallet::types::AcquisitionProtocol",
+    "src/wallet/types.rs - wallet::types::ActionStatus",
+    "src/wallet/types.rs - wallet::types::OutputInclude",
+    "src/wallet/types.rs - wallet::types::ReviewActionResultStatus",
+    "src/wallet/types.rs - wallet::types::SendWithResultStatus",
+    "src/wallet/types.rs - wallet::types::TrustSelf",
+    "src/wallet/wire/calls.rs - wallet::wire::calls::WalletCall",
 ];
 
 /// The macros' own doc tests (item 2): the name, its `compile fail ... ok`
@@ -805,7 +843,7 @@ const MACRO_DOC_TESTS: [(&str, usize, usize); 4] = [
     (
         "src/util/non_exhaustive.rs - util::non_exhaustive::non_exhaustive_enum",
         1,
-        1,
+        2,
     ),
     (
         "src/util/non_exhaustive.rs - util::non_exhaustive::non_exhaustive_fail_block",

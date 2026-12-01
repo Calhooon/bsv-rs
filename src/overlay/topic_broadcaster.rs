@@ -64,8 +64,11 @@ pub fn validate_steak(steak: &Steak, topics: &[String]) -> Result<()> {
     steak::validate_steak(steak, &sent).map_err(crate::Error::OverlayError)
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::overlay::RequireAck;
 /// Acknowledgment requirement for broadcast success.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub enum RequireAck {
     /// No acknowledgment required.
     #[default]
@@ -76,6 +79,7 @@ pub enum RequireAck {
     Some(Vec<String>),
     /// Acknowledgment from all hosts.
     All,
+}
 }
 
 /// Configuration for the topic broadcaster.
