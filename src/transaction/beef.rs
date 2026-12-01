@@ -245,6 +245,20 @@ impl Beef {
     /// transaction to the one this BEEF holds under its txid, as
     /// `Beef.findTransactionForSigning` does (`Beef.ts:615-631` at
     /// `ts-stack@edf6e03`); until #603 the inputs were left unlinked.
+    ///
+    /// The answer is a detached copy: the BEEF keeps its own entry, and nothing
+    /// done to the copy reaches it. Unlocking script templates are set on the
+    /// copy and the copy is signed; until the signed transaction is put back
+    /// through [`Beef::edit_tx`] (`beef.edit_tx(txid, |tx| *tx = signed)?`),
+    /// every writer of this BEEF writes the entry's old bytes under its old
+    /// txid. A merge of the signed transaction ([`Beef::merge_transaction`])
+    /// is no way back: it adds the signed transaction under its new txid, and
+    /// the unsigned entry stays held beside it and is still written. Signing a
+    /// held transaction is therefore three calls: this door, `sign` on the
+    /// copy, then `edit_tx`.
+    ///
+    /// `None` when the BEEF holds no transaction under `txid`, or when linking
+    /// the copy's inputs would pass the default link bounds.
     pub fn find_transaction_for_signing(&self, txid: Txid) -> Option<Transaction> {
         let mut tx = self.find_txid(txid)?.tx()?.clone();
         // Each input that names a held parent is handed a FULL clone of that
@@ -283,6 +297,18 @@ impl Beef {
     /// Merges a MerklePath into this BEEF.
     ///
     /// If a path with the same block height and root already exists, combines them.
+    ///
+    /// This door judges nothing: a path whose root does not compute is
+    /// appended as given, and no tracker is asked whether its root is a
+    /// block's. The merge does change what the BEEF says is proven: every held
+    /// entry with no index whose txid the path holds at level 0 takes this
+    /// path's index, so a path merged unchecked makes those entries read as
+    /// proven until [`Beef::verify_valid`] judges them. A caller that takes the
+    /// path from outside checks it before the merge, with
+    /// [`MerklePath::verify`] (the root computed for the txid it claims, then
+    /// asked of the chain tracker at the path's height, an offset-0 proof
+    /// under 100 blocks deep not proven); the BEEF's own verdict on what it
+    /// holds is [`Beef::verify_valid`]'s.
     ///
     /// # Returns
     ///

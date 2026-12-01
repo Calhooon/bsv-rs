@@ -5,9 +5,11 @@
 //! entry's; go-sdk@2ca481c returns the held pointer too
 //! (`transaction/beef.go:655-671`). Here `&self` cannot lend the entry: the
 //! copy is linked, the entry is left as held, and a signature put on the copy
-//! reaches the BEEF through `Beef::edit_tx` (or a merge of the signed
-//! transaction). No code changes; both tests are statements, green before and
-//! after #817's fold.
+//! reaches the BEEF through `Beef::edit_tx` (a merge of the signed
+//! transaction adds it beside the unsigned entry, which stays held and
+//! written). No code changes; the tests are statements, the two of #817 green
+//! before and after its fold, the third a pin of the merge added with #843's
+//! checks.
 //!
 //! The reference's side is recorded in `tests/vectors/transaction_fold_817.json`
 //! (group `signing`) by `tests/support/transaction_fold_817.mjs` (Node 22, the
@@ -130,4 +132,34 @@ fn a_signed_copy_returns_through_edit_tx_stated_817() {
     assert!(beef
         .find_txid(text(&s, "signed_child_txid").parse().unwrap())
         .is_some());
+}
+
+#[test]
+fn a_signed_copy_merged_is_held_beside_the_unsigned_entry_843() {
+    let s = signing();
+    let child = text(&s, "child_txid");
+    let signed_txid = text(&s, "signed_child_txid");
+    let mut beef = Beef::from_hex(&text(&s, "before")).unwrap();
+    assert_eq!(beef.txs().len(), 2, "the parent and the child");
+    let signed = sign(
+        beef.find_transaction_for_signing(child.parse().unwrap())
+            .unwrap(),
+    );
+    assert_eq!(signed.id(), signed_txid);
+
+    // A merge is no way back: the signed transaction is added under its new
+    // txid and the unsigned entry stays held beside it, still written.
+    beef.merge_transaction(signed);
+    assert_eq!(
+        beef.txs().len(),
+        3,
+        "the parent, the unsigned child, the signed child"
+    );
+    assert!(beef.find_txid(child.parse().unwrap()).is_some());
+    assert!(beef.find_txid(signed_txid.parse().unwrap()).is_some());
+    assert_ne!(
+        beef.to_hex().unwrap(),
+        text(&s, "hex_after_signing_the_returned"),
+        "the merged BEEF is not the reference's after its in-place signing"
+    );
 }

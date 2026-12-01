@@ -32,7 +32,18 @@
 //! commit the pull request is tested on only at the event's merge ref). Each refusal is shown on a
 //! planted copy of the file's own text.
 //!
-//! What it cannot see, stated: another workflow file, a reusable workflow's inputs, and the
+//! Since #843's checks the step holds two more things, each with its named rules
+//! (`refusals_843`) beside the pin. The label is bound to the line that may break: it excuses
+//! a lint failure only while the manifest of the commit the pull request is tested on carries
+//! a prerelease of the step's one constant, `BREAKING_LINE` (`0.9.0`); at the release itself
+//! and on every line after it the label excuses nothing, until that constant is changed here
+//! and in the workflow by a change a reviewer reads. And the tool runs twice on either base, on
+//! the host target with every feature and on wasm32 with the slice a Worker builds, the worse
+//! of the two exits the step's.
+//!
+//! What it cannot see, stated: whether the shell does what its lines say (the step's own text
+//! was run under stubs for the table in `docs/lanes/cut-843k.md`; no test here runs a shell);
+//! another workflow file, a reusable workflow's inputs, and the
 //! workflow's own keys (a workflow-level `env:` or `defaults:`; the step's `env:` wins over them for
 //! the four names it sets); and within the job, the bodies of the six steps it pins by their
 //! opening line alone (the plan, the scratch directory, the toolchain, the cache, the install,
@@ -47,12 +58,16 @@ use std::path::PathBuf;
 /// fails the step under `set -euo pipefail`.
 const LABEL_READ: &str =
     r#"labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')"#;
+/// The wasm32 target for the second run (#843), added to the pinned toolchain before either branch.
+const TARGET: &str = "rustup target add wasm32-unknown-unknown";
 /// The branch a pull request into `beta` takes.
 const BETA_BRANCH: &str = r#"if [ "$BASE_REF" = beta ]; then"#;
 /// The commit the pull request is tested on: the merge ref's base parent.
 const BASELINE: &str = r#"baseline="$(git rev-parse HEAD^1)""#;
-/// The tool's one run on `beta`, its exit kept for the label's reading.
+/// The tool's run on the host target on `beta`, its exit kept for the label's reading.
 const CHECK: &str = r#""$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?"#;
+/// The tool's run on wasm32 on `beta` (#843), its exit kept beside the host run's.
+const WASM_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?"#;
 /// The label's reading: a lint failure (the tool's exit 100) and the label, matched whole.
 const LABEL_MATCH: &str = r#"if [ "$status" = 100 ] && [[ ",$labels," == *",api-break,"* ]]; then"#;
 /// The lines every other base keeps: the last tag, the release type inferred.
@@ -71,20 +86,36 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
           BASE_REF: ${{ github.base_ref }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          BREAKING_LINE: 0.9.0
+          WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm
         run: |
           set -euo pipefail
+          rustup target add wasm32-unknown-unknown
           if [ "$BASE_REF" = beta ]; then
             # read live before the check; a failed read fails the job, never a waived check
             labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
             echo "labels: ${labels:-none}"
             baseline="$(git rev-parse HEAD^1)"
-            echo "Checking the PR against $baseline, the commit it is tested on (base $BASE_REV), as a minor change"
+            # the base's own manifest, read whole; no version read is no line that may break
+            version="$(git show "$baseline:Cargo.toml" | awk -F'"' '/^version = "/ && !seen { print $2; seen = 1 }')"
+            echo "Checking the PR against $baseline, the commit it is tested on (base $BASE_REV, version ${version:-unread}), as a minor change"
             git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
             cd "$RUNNER_TEMP/semver-source"
             status=0
             "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?
-            # the tool's exit for a failed lint is 100; any other failure (a build, a bad
-            # baseline) stays red with or without the label
+            wasm=0
+            RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?
+            # the step's exit is the worse of the two: an exit that is neither 0 nor 100 (a build,
+            # a bad baseline) before a failed lint, a failed lint before a pass
+            if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then
+              status="$wasm"
+            fi
+            # the tool's exit for a failed lint is 100; any other failure stays red with or
+            # without the label, and so does a failed lint off the line that may break
+            if [ "$status" = 100 ] && [[ "$version" != "$BREAKING_LINE"-* ]]; then
+              echo "::error::The public API breaks above are not allowed: the api-break label excuses a break only while the base's version is a $BREAKING_LINE prerelease, and it is ${version:-unread} (#843)."
+              exit "$status"
+            fi
             if [ "$status" = 100 ] && [[ ",$labels," == *",api-break,"* ]]; then
               echo "::notice::The public API breaks above are allowed by the api-break label on this pull request (#886)."
               exit 0
@@ -98,7 +129,8 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
           # Off `beta` the release type is inferred from the version change between the baseline
           # tag and Cargo.toml (a 0.x minor bump is semver's major): a breaking change passes
           # only when the version says so, an additive one only when it says at least minor.
-          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features"##;
+          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES""##;
 const STEP_PINNED: &str = "the step that runs the tool is not SEMVER_STEP byte for byte";
 /// The job's id and its keys beside `steps:`, whole, comments aside.
 const JOB_HEAD: &str = "  semver:
@@ -417,7 +449,8 @@ fn refusals(ci: &str) -> Vec<String> {
     }
     if !beta
         .iter()
-        .any(|line| line.contains("--release-type minor"))
+        .filter(|line| line.contains("cargo-semver-checks"))
+        .all(|line| line.contains("--release-type minor"))
     {
         errors.push(
             "semver: the beta branch's check names no `--release-type minor`: at a prerelease version the tool infers a major change and judges nothing"
@@ -425,14 +458,19 @@ fn refusals(ci: &str) -> Vec<String> {
         );
     }
     let check = position(beta, CHECK);
+    let wasm = position(beta, WASM_CHECK);
     let runs = beta
         .iter()
         .filter(|line| line.contains("cargo-semver-checks"))
         .count();
-    match check {
-        Some(at) if runs == 1 && beta[at] == format!("  {CHECK}") => {}
+    match (check, wasm) {
+        (Some(at), Some(second))
+            if runs == 2
+                && at < second
+                && beta[at] == format!("  {CHECK}")
+                && beta[second] == format!("  {WASM_CHECK}") => {}
         _ => errors.push(format!(
-            "semver: the beta branch does not run the tool once, unconditionally, by the line `{CHECK}`"
+            "semver: the beta branch does not run the tool once on each target, unconditionally, by the lines `{CHECK}` and `{WASM_CHECK}`"
         )),
     }
     let matched = position(beta, LABEL_MATCH);
@@ -521,8 +559,8 @@ fn a_planted_semver_step_is_refused_886() {
     let plants: Vec<(&str, String, String, &str)> = vec![
         (
             "`minor` dropped",
-            " --release-type minor".to_owned(),
-            String::new(),
+            "--all-features --release-type minor".to_owned(),
+            "--all-features".to_owned(),
             "names no `--release-type minor`",
         ),
         (
@@ -547,7 +585,7 @@ fn a_planted_semver_step_is_refused_886() {
             "the tool inside the label's else",
             format!("            {CHECK}\n"),
             format!("            if [[ \",$labels,\" != *\",api-break,\"* ]]; then\n              {CHECK}\n            fi\n"),
-            "does not run the tool once, unconditionally",
+            "does not run the tool once on each target, unconditionally",
         ),
         (
             "the baseline back on `git describe`",
@@ -581,14 +619,14 @@ fn a_planted_semver_step_is_refused_886() {
         ),
         (
             "the label passing any failure",
-            "if [ \"$status\" = 100 ] && [[".to_owned(),
-            "if [[".to_owned(),
+            "if [ \"$status\" = 100 ] && [[ \",$labels,\"".to_owned(),
+            "if [[ \",$labels,\"".to_owned(),
             "after a lint failure",
         ),
         (
             "the tool's exit dropped",
-            "            exit \"$status\"\n".to_owned(),
-            "            exit 0\n".to_owned(),
+            "            fi\n            exit \"$status\"\n".to_owned(),
+            "            fi\n            exit 0\n".to_owned(),
             "without the label the tool's exit is the step's",
         ),
         (
@@ -599,8 +637,8 @@ fn a_planted_semver_step_is_refused_886() {
         ),
         (
             "`set -euo pipefail` dropped from the step",
-            format!("          set -euo pipefail\n          {BETA_BRANCH}\n"),
-            format!("          {BETA_BRANCH}\n"),
+            format!("          set -euo pipefail\n          {TARGET}\n"),
+            format!("          {TARGET}\n"),
             "does not open with `set -euo pipefail`",
         ),
         (
@@ -664,8 +702,8 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
     let baseline = format!("            {BASELINE}\n");
     let check = format!("            {CHECK}\n");
     let echo = "            echo \"labels: ${labels:-none}\"\n";
-    let open = format!("          set -euo pipefail\n          {BETA_BRANCH}\n");
-    let last = format!("          {TAG_CHECK}\n");
+    let open = format!("          {TARGET}\n          {BETA_BRANCH}\n");
+    let last = format!("          {TAG_WASM_CHECK}\n");
     let inserts: Vec<(&str, &str, String, &str)> = vec![
         (
             "S1 (the strength read): the label set after the read",
@@ -688,7 +726,7 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
         (
             "the cold read: the base line renamed before the branch",
             &open,
-            format!("          set -euo pipefail\n          BASE_REF=main\n          {BETA_BRANCH}\n"),
+            format!("          {TARGET}\n          BASE_REF=main\n          {BETA_BRANCH}\n"),
             "found `BASE_REF=main`",
         ),
         (
@@ -914,4 +952,233 @@ fn the_checkout_the_steps_and_the_job_keys_are_pinned_whole_886() {
             .any(|e| e.contains(&format!("ci.yml line {at}: found `          ref : main`"))),
         "{found:#?}"
     );
+}
+
+/// The line that may break, the step's one constant (#843): the label excuses a lint failure
+/// only while the base's manifest carries a prerelease of this version.
+const BREAKING_LINE: &str = "BREAKING_LINE: 0.9.0";
+/// The feature slice of the wasm32 run: the one a Worker builds (the root `CLAUDE.md`'s rule 6).
+const WASM_FEATURES: &str = "WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm";
+/// The base's own manifest, read from the commit the pull request is tested on.
+const VERSION_READ: &str = r#"version="$(git show "$baseline:Cargo.toml" | awk -F'"' '/^version = "/ && !seen { print $2; seen = 1 }')""#;
+/// The bound: a lint failure off the line that may break is the step's exit, whatever the label.
+const BOUND: &str = r#"if [ "$status" = 100 ] && [[ "$version" != "$BREAKING_LINE"-* ]]; then"#;
+/// The worse of the two runs' exits becomes the step's.
+const WORSE: &str = r#"if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then"#;
+/// The wasm32 run of every other base.
+const TAG_WASM_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES""#;
+
+/// The rules of #843 on the step, each saying why a change would matter; the pin
+/// (`SEMVER_STEP`) says that nothing else changed.
+fn refusals_843(ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some((start, end)) = job_range(ci, "semver") else {
+        return vec!["ci.yml: no `semver` job".to_owned()];
+    };
+    let job = &ci[start..end];
+    let Some((step, lines)) = check_step(job) else {
+        return vec!["semver: no step runs `check-release` in a `run: |` block".to_owned()];
+    };
+    for (line, why) in [
+        (BREAKING_LINE, "the line that may break, the label's bound"),
+        (
+            WASM_FEATURES,
+            "the wasm32 run's features, the slice a Worker builds",
+        ),
+    ] {
+        if !step.lines().any(|l| l.trim() == line) {
+            errors.push(format!("semver: the step's env lacks `{line}` ({why})"));
+        }
+    }
+    // the slice is the one the wasm32 build of the same file builds
+    let slice = WASM_FEATURES.trim_start_matches("WASM_FEATURES: ");
+    if !ci.contains(&format!("SLICE_FEATURES: {slice}\n")) {
+        errors.push(format!(
+            "ci.yml: the wasm32 build's `SLICE_FEATURES` is not `{slice}`: the semver check's wasm32 surface is no longer the slice that is built"
+        ));
+    }
+    let Some(open) = lines.iter().position(|line| *line == BETA_BRANCH) else {
+        return vec![format!("semver: no `{BETA_BRANCH}` branch")];
+    };
+    let Some(close) = lines[open..].iter().position(|line| *line == "fi") else {
+        return vec!["semver: the beta branch is not closed by a `fi` at its column".to_owned()];
+    };
+    let before = &lines[..open];
+    let beta = &lines[open + 1..open + close];
+    let rest = &lines[open + close + 1..];
+
+    if position(before, TARGET).is_none() {
+        errors.push(format!(
+            "semver: no `{TARGET}` before the branches: the wasm32 run has no target to build"
+        ));
+    }
+    let baseline = position(beta, BASELINE);
+    let version = position(beta, VERSION_READ);
+    let check = position(beta, CHECK);
+    let wasm = position(beta, WASM_CHECK);
+    let worse = position(beta, WORSE);
+    let bound = position(beta, BOUND);
+    let matched = position(beta, LABEL_MATCH);
+    let assigns = beta
+        .iter()
+        .filter(|line| {
+            let line = line.trim_start();
+            line.starts_with("version=") || line.starts_with("BREAKING_LINE=")
+        })
+        .count();
+    match (baseline, version, check) {
+        (Some(baseline), Some(version), Some(check))
+            if baseline < version && version < check && assigns == 1 => {}
+        _ => errors.push(format!(
+            "semver: the version is not read once, from the commit the pull request is tested on, by the line `{VERSION_READ}`: a version read from the pull request's own tree is the pull request's to write"
+        )),
+    }
+    match (wasm, worse, bound, matched) {
+        (Some(wasm), Some(worse), Some(bound), Some(matched))
+            if wasm < worse && worse < bound && bound < matched => {
+            let refused = beta.get(bound + 1).is_some_and(|line| {
+                line.trim_start().starts_with("echo \"::error::") && line.contains("$BREAKING_LINE")
+            }) && beta.get(bound + 2).map(|l| l.trim()) == Some(r#"exit "$status""#)
+                && beta.get(bound + 3).map(|l| l.trim()) == Some("fi");
+            if !refused {
+                errors.push(
+                    "semver: off the line that may break a lint failure does not end the step with one `::error::` line and the tool's exit"
+                        .to_owned(),
+                );
+            }
+            if beta.get(worse + 1).map(|l| l.trim()) != Some(r#"status="$wasm""#)
+                || beta.get(worse + 2).map(|l| l.trim()) != Some("fi")
+            {
+                errors.push(
+                    "semver: the wasm32 run's exit is not taken as the step's where it is the worse of the two"
+                        .to_owned(),
+                );
+            }
+        }
+        _ => errors.push(format!(
+            "semver: the label is not bound to the line that may break by the line `{BOUND}`, after both runs (`{WORSE}`) and before the label is matched: after the release the label would excuse a break"
+        )),
+    }
+    if position(rest, TAG_WASM_CHECK).is_none() {
+        errors
+            .push("semver: a base other than beta no longer checks the wasm32 surface".to_owned());
+    }
+    errors
+}
+
+/// #843: the `api-break` label excuses a break only on the line that may break, and the
+/// wasm32 surface is under the check.
+#[test]
+fn the_label_is_bound_to_the_breaking_line_and_wasm32_is_checked_843() {
+    let ci = ci();
+    assert_eq!(refusals_843(&ci), Vec::<String>::new());
+    assert_eq!(refusals(&ci), Vec::<String>::new());
+
+    let bound = format!("            {BOUND}\n");
+    let plants: Vec<(&str, String, String, &str)> = vec![
+        (
+            "the line that may break moved to the next minor",
+            format!("          {BREAKING_LINE}\n"),
+            "          BREAKING_LINE: 0.10.0\n".to_owned(),
+            "the step's env lacks `BREAKING_LINE: 0.9.0`",
+        ),
+        (
+            "the line that may break widened to every 0.9 version",
+            format!("          {BREAKING_LINE}\n"),
+            "          BREAKING_LINE: 0.9\n".to_owned(),
+            "the step's env lacks `BREAKING_LINE: 0.9.0`",
+        ),
+        (
+            "the bound removed",
+            format!("{bound}              echo \"::error::"),
+            "            if false; then\n              echo \"::error::".to_owned(),
+            "the label is not bound to the line that may break",
+        ),
+        (
+            "the bound matching the release itself",
+            "\"$BREAKING_LINE\"-* ]]; then".to_owned(),
+            "\"$BREAKING_LINE\"* ]]; then".to_owned(),
+            "the label is not bound to the line that may break",
+        ),
+        (
+            "the version read from the pull request's tree",
+            "git show \"$baseline:Cargo.toml\"".to_owned(),
+            "cat Cargo.toml".to_owned(),
+            "the version is not read once, from the commit the pull request is tested on",
+        ),
+        (
+            "the version read from the pull request's head",
+            "git show \"$baseline:Cargo.toml\"".to_owned(),
+            "git show \"HEAD:Cargo.toml\"".to_owned(),
+            "the version is not read once, from the commit the pull request is tested on",
+        ),
+        (
+            "the version set again after the read",
+            "            status=0\n".to_owned(),
+            "            version=0.9.0-forced\n            status=0\n".to_owned(),
+            "the version is not read once",
+        ),
+        (
+            "the bound's refusal ending green",
+            "(#843).\"\n              exit \"$status\"\n".to_owned(),
+            "(#843).\"\n              exit 0\n".to_owned(),
+            "does not end the step with one `::error::` line and the tool's exit",
+        ),
+        (
+            "the wasm32 run's exit dropped",
+            "              status=\"$wasm\"\n".to_owned(),
+            "              status=0\n".to_owned(),
+            "the wasm32 run's exit is not taken as the step's",
+        ),
+        (
+            "the wasm32 run removed from the beta branch",
+            format!("            {WASM_CHECK}\n"),
+            String::new(),
+            "after both runs",
+        ),
+        (
+            "the wasm32 run on another slice",
+            format!("          {WASM_FEATURES}\n"),
+            "          WASM_FEATURES: wallet,wasm\n".to_owned(),
+            "the step's env lacks `WASM_FEATURES",
+        ),
+        (
+            "the target not added",
+            format!("          {TARGET}\n"),
+            String::new(),
+            "the wasm32 run has no target to build",
+        ),
+        (
+            "the wasm32 run removed from the other bases",
+            format!("          {TAG_WASM_CHECK}\n"),
+            String::new(),
+            "a base other than beta no longer checks the wasm32 surface",
+        ),
+    ];
+    for (name, from, to, message) in &plants {
+        let planted = plant(&ci, from, to);
+        let found: Vec<String> = refusals_843(&planted)
+            .into_iter()
+            .chain(refusals(&planted))
+            .collect();
+        assert!(
+            found.iter().any(|e| e.contains(message)),
+            "{name}: not refused by `{message}`; found {found:#?}"
+        );
+        // and the pin refuses each, whatever the named rule read
+        assert!(
+            refusals(&planted).iter().any(|e| e.contains(STEP_PINNED)),
+            "{name}: the pin passed it"
+        );
+    }
+    // the slice built elsewhere in the file moving away from the slice checked here
+    let moved = ci.replacen(
+        "SLICE_FEATURES: auth,wallet,transaction,overlay,socketio,wasm\n",
+        "SLICE_FEATURES: auth,wallet,transaction,overlay,wasm\n",
+        1,
+    );
+    assert_ne!(moved, ci);
+    assert!(refusals_843(&moved)
+        .iter()
+        .any(|e| e.contains("no longer the slice that is built")));
 }

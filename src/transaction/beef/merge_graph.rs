@@ -29,6 +29,11 @@ impl Beef {
     /// `:531-540`), so an ancestor merged by hand before is one entry still
     /// and a graph merged again moves no entry.
     ///
+    /// The transaction's merkle path is merged through
+    /// [`merge_bump`](Self::merge_bump), which judges nothing; a caller that
+    /// takes the path from outside checks it before the merge, as that
+    /// door's documentation says.
+    ///
     /// The transaction given is stored as given; each ancestor is stored as
     /// a copy without its own source links (they are entries of this BEEF),
     /// so the walk is linear in the graph's size, where the reference holds

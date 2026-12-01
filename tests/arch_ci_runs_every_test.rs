@@ -520,6 +520,14 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'",
             "the rows' writer held to the identity on a copy of the tree, the rows lane",
         ),
+        (
+            "python3 -B .github/scripts/public_surface.py --check",
+            "the public surface's snapshot held to the sources, #843",
+        ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'",
+            "the surface script's own tests, the snapshot's writer held to the identity, #843",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
@@ -999,6 +1007,8 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'
           python3 -B .github/scripts/rows_from_sources.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          python3 -B .github/scripts/public_surface.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
           labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
           if [[ ",$labels," == *",full-suite,"* ]]; then
       - name: Check the reached set within the whole
@@ -1075,6 +1085,17 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
     assert_eq!(
         reached_refusals(&unheld, &table),
         ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'` (the rows' writer held to the identity on a copy of the tree, the rows lane)"]
+    );
+    // the public surface's snapshot left unchecked against the sources (#843)
+    let unpinned = REACHED_CI.replace("public_surface.py --check", "public_surface.py");
+    assert_eq!(
+        reached_refusals(&unpinned, &table),
+        ["ci.yml: no `python3 -B .github/scripts/public_surface.py --check` (the public surface's snapshot held to the sources, #843)"]
+    );
+    let untested = REACHED_CI.replace("'test_public_surface.py'", "'test_surface.py'");
+    assert_eq!(
+        reached_refusals(&untested, &table),
+        ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'` (the surface script's own tests, the snapshot's writer held to the identity, #843)"]
     );
     let unlabeled = REACHED_CI.replace("full-suite", "full");
     assert!(reached_refusals(&unlabeled, &table)

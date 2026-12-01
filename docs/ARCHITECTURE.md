@@ -207,7 +207,16 @@ patch. Into `beta`, whose versions are prereleases (the tool reads any
 prerelease step as a major one and would judge nothing): against the commit
 the pull request is tested on, as a minor change, so a removal fails unless
 the pull request carries the `api-break` label, read live before the check
-(#886, `tests/arch_ci_semver_holds_beta_886.rs`).
+(#886, `tests/arch_ci_semver_holds_beta_886.rs`). The label excuses a break
+only while the base's manifest carries a prerelease of the step's
+`BREAKING_LINE` (0.9.0); at the release and after it the label excuses
+nothing until that constant is changed in the workflow and its pin. The tool
+runs twice, on the host target with every feature and on wasm32 with the
+slice a Worker builds. What it has no lint for (a retyped parameter, field
+or return) moves a line of `docs/public-surface.txt`, every item the sources
+declare `pub` with its whole signature, written by
+`.github/scripts/public_surface.py` and held to the sources by the Test
+Suite's plan step and `tests/arch_public_surface_843.rs` (#843).
 [DEPENDENTS.md](DEPENDENTS.md).
 
 **The arch tests.** Five lexical guards over every file under `src/`:
