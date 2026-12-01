@@ -1218,7 +1218,20 @@ SLOT_LIMIT = 20
 # (about 40 s a mutant at 7 targets beside `--lib`, 234 mutants, 10 survivors and
 # timeouts) and its set the direct reading's 53 targets at the fold's tip, until a
 # hosted complete run records its own: it takes one shard and moves no other count.
-COMPLETE_SHARDS = {"script": 8, "beef": 3, "merkle": 1, "wire": 3, "substrates": 8,
+# #705's fold (2026-12-01): the BEEF surface takes four shards, one more than the method
+# gives over ESTIMATE_TARGETS. Its set has grown since the fold's tip (254 targets on
+# `beta` at fa0697ae, 256 at 49e2e4d1, 104 then), and over the set as it is the slope
+# estimates its complete run at 1,081 shard-minutes (1,088 at 49e2e4d1): 360 a shard at
+# three, the job's 360, so the estimate's own test refused shard 0/3 on every run; at
+# four, 272 (green to 349 targets). The script surface takes nine, one more than the
+# method gives, for the same reason before it fails: 261 targets on `beta` at 49e2e4d1
+# (136 then), its eight shards 359 minutes each by the slope, one minute under the job's
+# 360; at nine, 319 (green to 296 targets). Re-running the method over every surface's
+# set as it is gives 36 shards (12, 6, 1, 5, 11, 1, the two-part ceiling deciding), a
+# change of the run's cost left to a decision of its own; the record of 2026-11-04 ran
+# the BEEF shards in 127 to 147 minutes at three.
+SLOPE_RAISED = {"script": 9, "beef": 4}
+COMPLETE_SHARDS = {"script": 9, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
                    "identity": 1}
 ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134,
                     "identity": 53}

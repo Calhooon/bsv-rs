@@ -532,7 +532,7 @@ const GROUPS: [(&str, &str, &str); 26] = [
     ("msrv.yml", "concurrency/cancel-in-progress", "false"),
     ("msrv.yml", "concurrency/group", "msrv-${{ github.event_name }}-${{ github.ref }}"),
     ("nightly.yml", "concurrency/cancel-in-progress", "false"),
-    ("nightly.yml", "concurrency/group", "nightly-${{ github.ref }}"),
+    ("nightly.yml", "concurrency/group", "nightly-${{ github.ref }}${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}"),
     ("release.yml", "concurrency/cancel-in-progress", "false"),
     ("release.yml", "concurrency/group", "release-${{ github.ref }}"),
     ("sibling-judge.yml", "concurrency/cancel-in-progress", "false"),
@@ -964,7 +964,7 @@ const PERMISSIONS: [(&str, &str, &str); 72] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 441] = [
+static EXPRESSIONS: [(&str, &str, &str); 444] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1152,6 +1152,7 @@ static EXPRESSIONS: [(&str, &str, &str); 441] = [
     ("msrv.yml", "concurrency/group", "${{ github.event_name }}"),
     ("msrv.yml", "concurrency/group", "${{ github.ref }}"),
     ("nightly.yml", "concurrency/group", "${{ github.ref }}"),
+    ("nightly.yml", "concurrency/group", "${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}"),
     ("nightly.yml", "env/FUZZ_MINUTES", "${{ vars.NIGHTLY_FUZZ_MINUTES || '10' }}"),
     ("nightly.yml", "jobs/bench/if", "${{ !cancelled() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' }}"),
     ("nightly.yml", "jobs/bench/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1194,6 +1195,7 @@ static EXPRESSIONS: [(&str, &str, &str); 441] = [
     ("nightly.yml", "jobs/mutants-tail/env/SHARD", "${{ matrix.shard }}"),
     ("nightly.yml", "jobs/mutants-tail/env/SOURCE_COMMIT", "${{ needs.source.outputs.commit }}"),
     ("nightly.yml", "jobs/mutants-tail/env/SURFACE", "${{ matrix.surface }}"),
+    ("nightly.yml", "jobs/mutants-tail/timeout-minutes", "${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 360 }}"),
     ("nightly.yml", "jobs/mutants-tail/if", "${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}"),
     ("nightly.yml", "jobs/mutants-tail/name", "${{ matrix.shard }}"),
     ("nightly.yml", "jobs/mutants-tail/name", "${{ matrix.surface }}"),
@@ -1218,6 +1220,7 @@ static EXPRESSIONS: [(&str, &str, &str); 441] = [
     ("nightly.yml", "jobs/mutants/if", "${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}"),
     ("nightly.yml", "jobs/mutants/name", "${{ matrix.shard }}"),
     ("nightly.yml", "jobs/mutants/name", "${{ matrix.surface }}"),
+    ("nightly.yml", "jobs/mutants/timeout-minutes", "${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 360 }}"),
     ("nightly.yml", "jobs/mutants/steps/[0]/with/ref", "${{ needs.source.outputs.commit }}"),
     ("nightly.yml", "jobs/mutants/steps/[12]/env/MUTANTS_CEILING_MARKER", "${{ runner.temp }}"),
     ("nightly.yml", "jobs/mutants/steps/[14]/if", "always()"),

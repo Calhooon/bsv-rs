@@ -125,14 +125,21 @@ job, which files its crashes as issues, adds `issues: write`.
 --version 27.1.0 --locked`. Every action is pinned to a commit with its version
 beside it, following `ci.yml`. The mutation jobs' token has only `contents: read`.
 
-The shards are the plan's (cut 7, below): a complete run is twenty-four, eight
-script, three BEEF, one Merkle, three wire, eight substrates and one identity
-since #907 line 4 (twenty-three, without the identity shard, since #703's
+The shards are the plan's (cut 7, below): a complete run is twenty-six, nine
+script, four BEEF, one Merkle, three wire, eight substrates and one identity
+since #705's fold (`SLOPE_RAISED`: the BEEF surface's set had grown to 254
+targets, so the slope estimated its three shards at the job's 360 minutes each
+and the estimate's own test refused the run, four bringing them to 270, 272 at
+256 targets; the script surface's had grown to 261, its eight shards 359
+minutes each, one under the job's 360, nine bringing them to 319; the method
+re-run over every surface's set as it is would give thirty-six, a cost not
+taken here); twenty-four, with eight script and three BEEF, since #907 line 4 (twenty-three, without
+the identity shard, since #703's
 second fold; twenty before it: eleven, three, one, two and three until #685), at
 the plan's figure by window (below; at six, the fleet's cap of the keeper's line
-of 10:0xZ 2026-11-03 until #791, four waves, 6, 6, 6 and 6 (6, 6, 6 and 5 before the identity shard); the twenty of the
+of 10:0xZ 2026-11-03 until #791, five waves, 6, 6, 6, 6 and 2 since #705's fold (four, 6, 6, 6 and 6, before it; 6, 6, 6 and 5 before the identity shard); the twenty of the
 fixed lists replayed at about 3h07m from run 41579707627's shard times,
-`docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 10 (14 and 9 before it), the second the
+`docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 12 (14 and 10 before #705's fold, 14 and 9 before the identity shard), the second the
 tail at six when it is projected past 09:00Z, below); a night is as many as its
 files' estimated minutes need, at the same figure.
 
@@ -190,8 +197,8 @@ step's `matrix` output is the window's waves and `matrix_tail` the tail;
 2026-11-04 record (the two waves' longest shards 212.8 and 244.8 minutes, script
 0/8 and wire 2/3) a complete run runs whole at fourteen when dispatched by
 01:22Z; at 03:00Z its waves end at 06:32Z and 10:37Z, so 14 shards run at
-fourteen and the 9 after them (wire 2/3 and the eight substrates shards) are the
-tail; at 07:00Z the opening wave ends at 10:32Z and the whole run is at six. The
+fourteen and the 11 after them (the three wire shards and the eight substrates
+shards; 9 before #705's fold, wire 2/3 and the eight substrates) are the tail; at 07:00Z the opening wave ends at 10:32Z and the whole run is at six. The
 word's "by about 04:00Z" reads a shorter run than the record measures. The waves
 are a bound: GitHub starts a queued shard as soon as any slot frees, so the
 window's job ends no later than its projection. The mutant shards read
@@ -368,12 +375,28 @@ The full sets' and the bench's dispatches, whose runs read the repository's
 secrets (the dependents' read token, the bench's corpus token), skip under
 either probe.
 
-A probe holds one slot a surface its diff touches, at most six. The
-concurrency group is the dispatched ref's (`nightly-<ref>`): a probe dispatched
-on its own branch runs beside a night on `beta` (dispatch it with
-`-f heavy_max_parallel=1` while a night runs), and one dispatched on `beta`
-with `probe_head` waits for a running night, as GitHub keeps one run of a group
-pending and cancels it when a later run of the group is queued.
+A probe holds one slot a surface its diff touches, at most six. A full run's
+concurrency group is the dispatched ref's (`nightly-<ref>`), one run at a time,
+never cancelled in progress. A probe's group carries the head it measures and
+its file after a space (`nightly-<ref> probe <head> <file>`: its `probe_head`,
+else the commit it measures, `commit` or the dispatched sha, then its
+`probe_file`, empty for a diff probe), so two probes of different heads, or of
+different files at one head, dispatched at `beta` run side by side and beside a
+night (give each `-f heavy_max_parallel=1` while a night runs), and two of one
+head and file run one after the other. No ref name holds a space, so a probe's group is never a full
+run's. GitHub keeps one pending run per group and cancels it when a later run
+of the group is queued: until #705's fold every probe dispatched at `beta`
+shared the full run's group, so a third dispatch cancelled the second while
+both waited behind the first (run 46545563679, 2026-12-01). A third dispatch of
+one head and file still cancels that pair's pending second.
+
+A probe's shard and its tail are bounded at 60 minutes (`timeout-minutes`), a
+full run's at 360. The green probes of 2026-11-30 held their shard 8 to 15
+minutes (whole runs 12 to 18); one held its shard past ninety minutes on 49
+survivors of stage one, each running the whole set for about 222 seconds. Sixty
+is four times the longest green probe and ends such a probe inside the hour;
+a timed-out probe's evidence is what its upload step reached. A diff that needs
+longer is probed by its files (`probe_file`) or read by a complete run.
 
 The lone re-runs use copied source trees, with `--in-place` absent; the stages
 run in place (above). Both copies and build products are under the runner's
@@ -967,7 +990,8 @@ matrix's order at six slots, about 11h24m by the slope and 17h05m in two parts
 (10h12m and 15h53m if perfectly packed), past the 187-minute replay of the fixed
 lists (run 41579707627's shard times at six, 3h07m; 3h02m by the same model): the
 complete run does not fit the 07:00Z slot alone. `tests` pins the split (the
-method recomputed from the constants), the ceiling (every surface's two-part
+method recomputed from the constants, with `SLOPE_RAISED`'s raise over it since
+#705's fold), the ceiling (every surface's two-part
 minutes over its shards under 300) and every complete shard under `JOB_MINUTES`
 by the slope. The fold before kept the callers' level's nine, three, one, three
 and four, which the method does not give over 3,669: its substrates shards were
