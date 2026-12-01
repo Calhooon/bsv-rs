@@ -16,7 +16,7 @@ These utilities are used internally by the `Peer` implementation but are also ex
 |------|---------|-------|
 | `mod.rs` | Module root with re-exports and a runtime-independent certificate continuation turn; preserves Promise await boundaries for Peer validation and wallet decryption (#445) | 41 |
 | `nonce.rs` | Cryptographic nonce creation and verification | ~201 |
-| `validation.rs` | Public certificate validation and encoding checks; Peer uses its own shared validator | 839 |
+| `validation.rs` | Public certificate validation and encoding checks (the batch bounded at the reference's figure); Peer uses its own shared validator | 891 |
 | `verifiable.rs` | `get_verifiable_certificates`, the reference's `getVerifiableCertificates`: the subject (#582), the certifier's and type's requested-set membership before proveCertificate, the call refused outside it (#587) | 133 |
 | `requested_set.rs` | Requested-policy validation and canonical-base64 text/length checks | 292 |
 | `received_message.rs` | #445: received certificate bound and every required nonce, checked before handlers | 76 |
@@ -184,13 +184,12 @@ pub async fn validate_certificates<W: WalletInterface>(
 
 Validates all certificates in an authentication message.
 
-**Validation Steps:**
+**Validation Steps (the reference's per-certificate checks, `ts-stack@edf6e03` `validateCertificates.ts:82-134`):**
 1. Certificate subject matches message sender (`identity_key`)
 2. Certificate signature is valid (cryptographic verification)
-3. Certifiers are in the trusted set (if `certificates_requested` specifies certifiers)
-4. Certificate types match requested types (if specified)
-5. Required fields are present in keyring
-6. Field decryption succeeds with verifier's wallet
+3. Under a requested set, the certifier is requested and the type is requested
+4. The verifier's wallet decrypts the disclosed fields (an empty keyring is refused)
+5. Under a requested set, the disclosed fields are a non-empty subset of the requested fields
 
 **Parameters:**
 - `verifier_wallet` - Wallet for field decryption attempts
@@ -200,11 +199,12 @@ Validates all certificates in an authentication message.
 
 **Errors:**
 - `Error::AuthError("Required certificates not provided")` - Certificates requested but none in message
-- `Error::AuthError("Certificate subject does not match message sender")` - Subject mismatch
+- `Error::AuthError("The subject of one of your certificates (\"<subject>\") is not the same as the request sender (\"<sender>\").")` - Subject mismatch, in the reference's words (`validateCertificates.ts:82-86`)
 - `Error::AuthError("The signature for the certificate with serial number <serial base64> is invalid!")` - `verify` answered `false` (any failure under it, #299), the reference's words (`validateCertificates.ts:99-104`)
-- `Error::AuthError("Certificate from untrusted certifier: {hex}")` - Certifier not in trusted list
-- `Error::AuthError("Certificate type not in requested set: {type}")` - Type not requested
-- `Error::AuthError("Required field '{name}' not revealed in certificate")` - Missing keyring entry
+- `Error::AuthError("Certificate with serial number <serial> has an unrequested certifier: <hex>")` - Certifier not in the requested set (`validateCertificates.ts:112-117`)
+- `Error::AuthError("Certificate with type <type> was not requested")` - Type not in the requested set (`:119-122`)
+- `Error::CertificateValidationError("A keyring is required to decrypt certificate fields for the verifier.")` - An empty keyring reaches the decrypt step
+- `Error::AuthError("Certificate <serial> did not reveal a non-empty requested field set")` - The disclosed fields are empty or not a subset of the requested fields (`:11-43`, `:132-134`)
 
 **Example:**
 ```rust

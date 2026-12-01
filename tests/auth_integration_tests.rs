@@ -441,23 +441,24 @@ fn test_verifiable_certificate_creation() {
 fn test_requested_certificate_set_matching() {
     let mut req = RequestedCertificateSet::new();
 
-    // Empty request accepts anything
-    assert!(req.is_certifier_trusted("any-certifier"));
-    assert!(req.is_type_requested("any-type"));
+    // An empty set holds no certifier and no type (the reference's inline
+    // allowlist test reads membership from the fields).
+    assert!(req.certifiers.is_empty());
+    assert!(req.get_fields_for_type("any-type").is_none());
 
     // Add specific certifier
     let certifier_key = PrivateKey::random().public_key();
     req.add_certifier(certifier_key.to_hex());
 
-    assert!(req.is_certifier_trusted(&certifier_key.to_hex()));
-    assert!(!req.is_certifier_trusted("wrong-certifier"));
+    assert!(req.certifiers.contains(&certifier_key.to_hex()));
+    assert!(!req.certifiers.contains(&"wrong-certifier".to_string()));
 
     // Add specific type with fields
     let type_id = bsv_rs::primitives::to_base64(&[1u8; 32]);
     req.add_type(&type_id, vec!["name".to_string(), "email".to_string()]);
 
-    assert!(req.is_type_requested(&type_id));
-    assert!(!req.is_type_requested("wrong-type"));
+    assert!(req.get_fields_for_type(&type_id).is_some());
+    assert!(req.get_fields_for_type("wrong-type").is_none());
 
     let fields = req.get_fields_for_type(&type_id).unwrap();
     assert_eq!(fields.len(), 2);

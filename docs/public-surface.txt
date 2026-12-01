@@ -393,9 +393,7 @@ auth/types.rs	impl PeerSession		pub fn with_nonce(session_nonce: String) -> Self
 auth/types.rs	impl RequestedCertificateSet		pub fn add_certifier(&mut self, certifier_hex: impl Into<String>)
 auth/types.rs	impl RequestedCertificateSet		pub fn add_type(&mut self, type_id: impl Into<String>, fields: Vec<String>)
 auth/types.rs	impl RequestedCertificateSet		pub fn get_fields_for_type(&self, type_id: &str) -> Option<&Vec<String>>
-auth/types.rs	impl RequestedCertificateSet		pub fn is_certifier_trusted(&self, certifier_hex: &str) -> bool
 auth/types.rs	impl RequestedCertificateSet		pub fn is_empty(&self) -> bool
-auth/types.rs	impl RequestedCertificateSet		pub fn is_type_requested(&self, type_id: &str) -> bool
 auth/types.rs	impl RequestedCertificateSet		pub fn new() -> Self
 auth/types.rs	struct AuthMessage		pub certificates: Option<Vec<crate::auth::certificates::VerifiableCertificate>>
 auth/types.rs	struct AuthMessage		pub certificates_text: Option<Box<RawValue>>

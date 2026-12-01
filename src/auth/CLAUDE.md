@@ -216,8 +216,6 @@ impl RequestedCertificateSet {
     pub fn is_empty(&self) -> bool
     pub fn add_certifier(&mut self, certifier_hex: impl Into<String>)
     pub fn add_type(&mut self, type_id: impl Into<String>, fields: Vec<String>)
-    pub fn is_certifier_trusted(&self, certifier_hex: &str) -> bool
-    pub fn is_type_requested(&self, type_id: &str) -> bool
     pub fn get_fields_for_type(&self, type_id: &str) -> Option<&Vec<String>>
 }
 ```

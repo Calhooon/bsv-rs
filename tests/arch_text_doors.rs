@@ -64,7 +64,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("auth/transports/socketio/mod.rs", "build_envelope_payload", SENDS),
     (
         "auth/types.rs",
-        "get_key_id is_certifier_trusted is_type_requested get_fields_for_type",
+        "get_key_id get_fields_for_type",
         KEYS,
     ),
     ("auth/utils/nonce.rs", "create_nonce verify_nonce", DERIVES),
