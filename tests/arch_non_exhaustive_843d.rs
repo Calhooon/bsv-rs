@@ -15,14 +15,15 @@
 //! classed by this change by their rule, [`CLASSED_HERE`]). Each `pub` field of an attributed struct has a
 //! `with_<field>` method in an inherent `impl` of its name, or is a
 //! parameter of its `new`, or a setter [`NAMED_SETTERS`] names for it (the
-//! four that existed under another name before #843d8c), else the struct is a
-//! row of [`ASSIGNED`] with its reason. A setter is read by its signature
+//! four that existed under another name before #843d8c); no struct is excused
+//! (the list of the excused, seven structs and 26 fields, ended with #843's
+//! wallet shapes change: each field has its setter). A setter is read by its signature
 //! (#843's setter rule, 2026-11-17): its receiver is `self` or
 //! `mut self` and it returns `Self`, or its receiver is `&mut self` and it
 //! returns `&mut Self`. A function of a setter's name that takes no `self`
 //! is a constructor: as a field's only setter it is refused by name and
 //! place (after `Config::default().with_other(..)` that field could not be
-//! set in the chain), whatever [`ASSIGNED`] says. An associated constructor
+//! set in the chain). An associated constructor
 //! of a type the rule does not cover (not an attributed struct of `pub`
 //! fields: `with_capacity`, `with_config`, `with_client`, `with_resolver`)
 //! is Rust's ordinary constructor name and is not read; nor is one on an
@@ -48,8 +49,10 @@
 //! `pub enum` under `src/` carries `#[non_exhaustive]` or is a row of
 //! [`CLOSED_ENUMS`], `file:Name` with a reason opening `closed: ` (its set is
 //! fixed by what the thing is, or a caller's exhaustive match is the safety
-//! property) or `held for row 4: `; a row naming no enum, or an attributed
-//! one, fails. An attributed enum's pin is `arch_non_exhaustive_pins_819.rs`'s.
+//! property) or `held for row 4: ` (one left since #843's wallet shapes
+//! change decided four of the five: both `Network`s, `overlay::Protocol` and
+//! `wallet::QueryMode` closed, each with the reference's lines); a row
+//! naming no enum, or an attributed one, fails. An attributed enum's pin is `arch_non_exhaustive_pins_819.rs`'s.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -597,10 +600,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/wallet/key_args.rs:CreateSignatureResult", Class::Record, "`CreateSignatureResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:801` at `edf6e03`"),
     ("src/wallet/key_args.rs:VerifySignatureArgs", Class::Record, "`VerifySignatureArgs`, `packages/sdk/src/wallet/Wallet.interfaces.ts:811` at `edf6e03`"),
     ("src/wallet/key_args.rs:VerifySignatureResult", Class::Record, "`VerifySignatureResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:818` at `edf6e03`"),
-    ("src/wallet/proto_wallet.rs:RevealCounterpartyKeyLinkageArgs", Class::Record, "`RevealCounterpartyKeyLinkageArgs`, `packages/sdk/src/wallet/Wallet.interfaces.ts:693` at `edf6e03`"),
-    ("src/wallet/proto_wallet.rs:RevealCounterpartyKeyLinkageResult", Class::Record, "`RevealCounterpartyKeyLinkageResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:734` at `edf6e03`"),
-    ("src/wallet/proto_wallet.rs:RevealSpecificKeyLinkageArgs", Class::Record, "`RevealSpecificKeyLinkageArgs`, `packages/sdk/src/wallet/Wallet.interfaces.ts:708` at `edf6e03`"),
-    ("src/wallet/proto_wallet.rs:RevealSpecificKeyLinkageResult", Class::Record, "`RevealSpecificKeyLinkageResult`, `packages/sdk/src/wallet/Wallet.interfaces.ts:740` at `edf6e03`"),
     ("src/wallet/types.rs:CreateActionInput", Class::Record, "`CreateActionInput`, `packages/sdk/src/wallet/Wallet.interfaces.ts:261` at `edf6e03`"),
     ("src/wallet/types.rs:CreateActionOutput", Class::Record, "`CreateActionOutput`, `packages/sdk/src/wallet/Wallet.interfaces.ts:277` at `edf6e03`"),
     ("src/wallet/types.rs:CreateActionOptions", Class::Record, "`packages/sdk/src/wallet/Wallet.interfaces.ts:297-307` at `edf6e03`: `signAndProcess?`, `acceptDelayedBroadcast?`, `trustSelf?`, `knownTxids?`, `returnTXIDOnly?`, `noSend?`, `noSendChange?`, `sendWith?`, `randomizeOutputs?`"),
@@ -781,39 +780,6 @@ const PARAMETER_BLOCKS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// `file:Name` of an attributed struct with a `pub` field that has no
-/// `with_<field>` and is no parameter of its `new`, with the reason.
-const ASSIGNED: &[(&str, &str)] = &[
-    (
-        "src/auth/certificates/certificate.rs:Certificate",
-        "`received_unsigned` is the unsigned prefix `from_binary` and `sign` set and the `set_*` doors clear (#249), never a caller's input",
-    ),
-    (
-        "src/block/params.rs:ChainParams",
-        "built by `main`, `test`, `regtest` and `with_activation_heights`: the difficulty fields are the node's `consensus` constants, read and not chosen (#440)",
-    ),
-    (
-        "src/error/wallet_fault.rs:AbortAcceptance",
-        "built by `new(reference, class, message)`; `txid`, `status`, `accepting_word` and `kind` set on the record when known, as its docs say (#439, #604)",
-    ),
-    (
-        "src/overlay/types.rs:HostResponse",
-        "built by `success(host, steak)` and `failure(host, error)`, the two answers a host gives (#843)",
-    ),
-    (
-        "src/overlay/lookup_limits.rs:LookupLimits",
-        "built from `default()` and its fields set, as its doc example does (#775, #785)",
-    ),
-    (
-        "src/overlay/lookup_limits.rs:LookupRequestOptions",
-        "the bounds the resolver hands a facilitator, built from `default()` and set by the crate (#775)",
-    ),
-    (
-        "src/transaction/spending.rs:InputVerified",
-        "an answer the one-input door returns, never built by a caller (#855)",
-    ),
-];
-
 /// `file:Name`, the field, the setter: a field of an attributed struct whose
 /// setter was named otherwise before the rule (#843d8c). A row whose setter is
 /// gone, or whose field has a `with_<field>` too, fails.
@@ -921,7 +887,6 @@ fn errors(
     refused: &[String],
     impls: &Impls,
     rows: &[(&str, Class, &str)],
-    assigned: &[(&str, &str)],
 ) -> Vec<String> {
     let mut out: Vec<String> = refused.to_vec();
     let public: Vec<&Found> = found.iter().filter(|f| f.all_public()).collect();
@@ -960,16 +925,10 @@ fn errors(
                         .any(|(c, _, _)| c == field)
                 })
                 .collect();
-            let is_assigned = assigned.iter().any(|(r, _)| *r == row);
-            if !unset.is_empty() && !is_assigned {
+            if !unset.is_empty() {
                 out.push(format!(
                     "{row}: `pub` fields {unset:?} have no `with_<field>` and are no \
-                     parameter of `new`: add the setters, or list it in ASSIGNED with its reason"
-                ));
-            }
-            if unset_fields(f, impls).is_empty() && is_assigned {
-                out.push(format!(
-                    "{row}: every field has a setter: remove its ASSIGNED row"
+                     parameter of `new`: add the setters (#843: no struct is excused)"
                 ));
             }
         }
@@ -997,20 +956,13 @@ fn errors(
             ));
         }
     }
-    for (row, _) in assigned {
-        if !by_row.get(*row).is_some_and(|f| f.attributed) {
-            out.push(format!(
-                "{row}: an ASSIGNED row names no attributed struct: remove it"
-            ));
-        }
-    }
     out
 }
 
 #[test]
 fn every_all_public_struct_is_attributed_or_listed_843d8a() {
     let (found, refused, impls) = crate_scan();
-    let errors = errors(&found, &refused, &impls, ROWS, ASSIGNED);
+    let errors = errors(&found, &refused, &impls, ROWS);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
@@ -1159,7 +1111,7 @@ fn the_scan_reads_every_form_by_name_843d8a() {
         set(KEY_ARGS),
         "the key_args! structs"
     );
-    assert_eq!(public.len(), 216, "all-public structs under src/");
+    assert_eq!(public.len(), 212, "all-public structs under src/");
     assert_eq!(
         public.iter().filter(|f| f.attributed).count(),
         59,
@@ -1284,8 +1236,9 @@ fn the_scanner_reads_each_form_and_refuses_what_it_cannot_read_843d8a() {
 }
 
 /// The rule's refusals on sample texts: an unlisted struct, a row naming
-/// none, a row on an attributed struct, a field without a setter, a stale
-/// ASSIGNED row, a Record without its reference line.
+/// none, a row on an attributed struct, a field without a setter (no list
+/// excuses one since #843's wallet shapes change), a Record without its
+/// reference line.
 #[test]
 fn the_rule_refuses_each_case_on_a_probe_843d8a() {
     let text = r#"
@@ -1293,11 +1246,21 @@ fn the_rule_refuses_each_case_on_a_probe_843d8a() {
         #[non_exhaustive]
         pub struct Open { pub a: u8, pub b: u8 }
         impl Open { pub fn new(a: u8) -> Self { Self { a, b: 0 } } pub fn with_b(mut self, b: u8) -> Self { self.b = b; self } }
+        pub struct Listed { pub a: u8 }
+    "#;
+    let half = r#"
         #[non_exhaustive]
         pub struct Half { pub a: u8, pub b: u8 }
         impl Half { pub fn new(a: u8) -> Self { Self { a, b: 0 } } }
-        pub struct Listed { pub a: u8 }
     "#;
+    let tokens = arch_support::scan_tokens_with_attributes(half);
+    let (found, refused) = scan("probe.rs", &tokens);
+    let got = errors(&found, &refused, &methods("probe.rs", &tokens), &[]);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].starts_with("probe.rs:Half: `pub` fields [\"b\"] have no `with_<field>`"),
+        "{got:?}"
+    );
     let tokens = arch_support::scan_tokens_with_attributes(text);
     let (found, refused) = scan("probe.rs", &tokens);
     let impls = methods("probe.rs", &tokens);
@@ -1313,14 +1276,12 @@ fn the_rule_refuses_each_case_on_a_probe_843d8a() {
                 "`L`, `packages/sdk/src/L.ts:1` at `edf6e03`",
             ),
         ],
-        &[("probe.rs:Half", "a probe")],
     );
     assert!(clean.is_empty(), "{clean:?}");
-    type Case<'a> = (&'a [Row<'a>], &'a [(&'a str, &'a str)], &'a str);
-    let cases: [Case<'_>; 6] = [
+    type Case<'a> = (&'a [Row<'a>], &'a str);
+    let cases: [Case<'_>; 4] = [
         (
             &[("probe.rs:Listed", Class::Unruled, "a probe")],
-            &[("probe.rs:Half", "a probe")],
             "probe.rs:Planted (line 2): every field is `pub` and it has no #[non_exhaustive]",
         ),
         (
@@ -1329,7 +1290,6 @@ fn the_rule_refuses_each_case_on_a_probe_843d8a() {
                 ("probe.rs:Listed", Class::Unruled, "a probe"),
                 ("probe.rs:Gone", Class::Unruled, "a probe"),
             ],
-            &[("probe.rs:Half", "a probe")],
             "probe.rs:Gone: the row names no all-public struct",
         ),
         (
@@ -1338,36 +1298,18 @@ fn the_rule_refuses_each_case_on_a_probe_843d8a() {
                 ("probe.rs:Listed", Class::Unruled, "a probe"),
                 ("probe.rs:Open", Class::Unruled, "a probe"),
             ],
-            &[("probe.rs:Half", "a probe")],
             "probe.rs:Open: attributed and still a row",
-        ),
-        (
-            &[
-                ("probe.rs:Planted", Class::Unruled, "a probe"),
-                ("probe.rs:Listed", Class::Unruled, "a probe"),
-            ],
-            &[],
-            "probe.rs:Half: `pub` fields [\"b\"] have no `with_<field>`",
-        ),
-        (
-            &[
-                ("probe.rs:Planted", Class::Unruled, "a probe"),
-                ("probe.rs:Listed", Class::Unruled, "a probe"),
-            ],
-            &[("probe.rs:Half", "a probe"), ("probe.rs:Open", "a probe")],
-            "probe.rs:Open: every field has a setter: remove its ASSIGNED row",
         ),
         (
             &[
                 ("probe.rs:Planted", Class::Unruled, "a probe"),
                 ("probe.rs:Listed", Class::Record, "it looks like one"),
             ],
-            &[("probe.rs:Half", "a probe")],
             "probe.rs:Listed: a Record's reason is its reference record's `path:line`",
         ),
     ];
-    for (rows, assigned, words) in cases {
-        let got = errors(&found, &refused, &impls, rows, assigned);
+    for (rows, words) in cases {
+        let got = errors(&found, &refused, &impls, rows);
         assert_eq!(got.len(), 1, "{words}: {got:?}");
         assert!(got[0].starts_with(words), "{words}: {got:?}");
     }
@@ -1447,10 +1389,12 @@ fn scan_enums(path: &str, tokens: &[Token<'_>]) -> (Vec<FoundEnum>, Vec<String>)
 
 /// The rows of [`CLOSED_ENUMS`] whose reason opens `closed: `: a row joins
 /// by a recorded decision alone.
-const CLOSED_LEN: usize = 15;
+const CLOSED_LEN: usize = 19;
 /// The rows whose reason opens `held for row 4: `: only lowered, as row 4
-/// rules each.
-const HELD_LEN: usize = 5;
+/// rules each. One is left: `identity::BroadcastResult`, which leaves with
+/// the one broadcast answer type (another change of #843); the other four
+/// were decided closed by #843's wallet shapes change, each by the rule below.
+const HELD_LEN: usize = 1;
 
 /// `file:Name` and the reason: every `pub enum` under `src/` without
 /// `#[non_exhaustive]` (the decision of 2026-11-12 on three design reads,
@@ -1474,11 +1418,11 @@ const CLOSED_ENUMS: &[(&str, &str)] = &[
     ("src/wallet/types.rs:SecurityLevel", "closed: `SecurityLevel = 0 | 1 | 2`, `wallet/Wallet.interfaces.ts:225` at `edf6e03`; permission code matches it, and a wildcard arm would choose"),
     ("src/wallet/types.rs:Counterparty", "closed: permission code matches it, and a wildcard arm would choose"),
     ("src/wallet/types.rs:KeyringRevealer", "closed: the certifier or a key"),
-    ("src/compat/bip32.rs:Network", "held for row 4: #843's row 4 decides it; declared beside `wallet::Network` on purpose (#843): this one selects an extended key's version bytes under `compat`, which does not depend on `wallet`, and go-sdk keeps the two apart (`primitives/ec/privatekey.go:28`, `wallet/interfaces.go:641` at `2ca481c`)"),
-    ("src/wallet/types.rs:Network", "held for row 4: #843's row 4 decides it; declared beside `compat::bip32::Network` on purpose (#843): this one is the reference's `WalletNetwork`, a wallet's `getNetwork` answer, and `compat` does not depend on `wallet`"),
+    ("src/compat/bip32.rs:Network", "closed: BIP-32's two version-byte pairs (`xprv`/`xpub`, `tprv`/`tpub`); a third value is a version word no reader of the format reads (the reference's `HD` reads the mainnet pair alone, `packages/sdk/src/compat/HD.ts:43-44` at `edf6e03` and `57c5f130`), and a wildcard arm would choose a network for a key; declared beside `wallet::Network` on purpose (#843): this one selects an extended key's version bytes under `compat`, which does not depend on `wallet`, and go-sdk keeps the two apart (`primitives/ec/privatekey.go:28`, `wallet/interfaces.go:641` at `2ca481c`)"),
+    ("src/wallet/types.rs:Network", "closed: `WalletNetwork = 'mainnet' | 'testnet'`, `packages/sdk/src/wallet/Wallet.interfaces.ts:202` at `edf6e03` (`:219` at `57c5f130`), getNetwork's one byte on the wire (0 or 1, any other refused); a third value is a change of BRC-100 every reader refuses, and a wildcard arm would choose a chain; declared beside `compat::bip32::Network` on purpose (#843): this one is the reference's `WalletNetwork`, a wallet's `getNetwork` answer, and `compat` does not depend on `wallet`; not of `overlay::NetworkPreset`'s class (opened: a menu of service presets, the reference's `LookupNetworkPreset` has four, `packages/sdk/src/overlay-tools/LookupResolver.ts:278` at `57c5f130`): this is main or not main, the two values `WalletNetwork` has"),
     ("src/identity/types.rs:BroadcastResult", "held for row 4: #843's row 4 decides it"),
-    ("src/overlay/types.rs:Protocol", "held for row 4: #843's row 4 decides it; declared beside `wallet::Protocol` on purpose (#843): this one is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`, that one its `WalletProtocol` pair, and go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`)"),
-    ("src/wallet/types.rs:QueryMode", "held for row 4: #843's row 4 decides it"),
+    ("src/overlay/types.rs:Protocol", "closed: `OverlayDiscoveryProtocol = 'SHIP' | 'SLAP'`, `packages/sdk/src/overlay-tools/OverlayAdminTokenTemplate.ts:20` at `edf6e03` (`:21` at `57c5f130`), BRC-88's two advertisements; a token of a third is refused by every reader (`assertProtocol`, `:52-56`); declared beside `wallet::Protocol` on purpose (#843): this one is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`, that one its `WalletProtocol` pair, and go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`)"),
+    ("src/wallet/types.rs:QueryMode", "closed: any or all of the labels or tags, the two quantifiers (`'any' | 'all'`, `packages/sdk/src/wallet/Wallet.interfaces.ts:487,632` at `edf6e03`, `:507,652` at `57c5f130`; the wire's -1, 1 or 2, any other refused); one declaration since #843's `QueryMode` change"),
 ];
 
 /// The rule's refusals: the scan's, an enum with neither the attribute nor
@@ -1553,7 +1497,7 @@ fn every_pub_enum_is_open_or_closed_with_its_reason_843d9() {
     assert_eq!(
         count("held for row 4: "),
         HELD_LEN,
-        "the held rows take no new one; lower HELD_LEN as row 4 rules each"
+        "the held rows take no new one; lower HELD_LEN as each is decided"
     );
     let attributed = found.iter().filter(|item| item.attributed).count();
     assert_eq!(found.len(), attributed + CLOSED_ENUMS.len());
@@ -1691,7 +1635,7 @@ fn a_setter_is_a_chainable_self_method_the_receiver_read_843() {
         ["with_b", "with_c", "with_f"],
         "the chainable setters"
     );
-    let got = errors(&found, &refused, &impls, &[], &[]);
+    let got = errors(&found, &refused, &impls, &[]);
     assert_eq!(
         got,
         [

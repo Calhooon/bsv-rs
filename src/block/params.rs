@@ -82,6 +82,67 @@ pub struct ChainParams {
 
 crate::util::non_exhaustive::assert_no_drop!(ChainParams, bsv_rs::block::ChainParams);
 
+/// A setter per field (#843): a chain of a node's own, built from a network's
+/// parameters and changed field by field, as an assignment to the public
+/// field does. Nothing is judged here.
+impl ChainParams {
+    /// These parameters with `consensus.powLimit`.
+    #[must_use]
+    pub fn with_pow_limit(mut self, pow_limit: U256) -> Self {
+        self.pow_limit = pow_limit;
+        self
+    }
+
+    /// These parameters with `consensus.nPowTargetSpacing`, seconds.
+    #[must_use]
+    pub fn with_pow_target_spacing(mut self, pow_target_spacing: i64) -> Self {
+        self.pow_target_spacing = pow_target_spacing;
+        self
+    }
+
+    /// These parameters with `consensus.nPowTargetTimespan`, seconds.
+    #[must_use]
+    pub fn with_pow_target_timespan(mut self, pow_target_timespan: i64) -> Self {
+        self.pow_target_timespan = pow_target_timespan;
+        self
+    }
+
+    /// These parameters with `consensus.fPowAllowMinDifficultyBlocks`.
+    #[must_use]
+    pub fn with_allow_min_difficulty_blocks(mut self, allow_min_difficulty_blocks: bool) -> Self {
+        self.allow_min_difficulty_blocks = allow_min_difficulty_blocks;
+        self
+    }
+
+    /// These parameters with `consensus.fPowNoRetargeting`.
+    #[must_use]
+    pub fn with_no_retargeting(mut self, no_retargeting: bool) -> Self {
+        self.no_retargeting = no_retargeting;
+        self
+    }
+
+    /// These parameters with `consensus.daaHeight`.
+    #[must_use]
+    pub fn with_daa_height(mut self, daa_height: u32) -> Self {
+        self.daa_height = daa_height;
+        self
+    }
+
+    /// These parameters with the Genesis activation height, unjudged ([`Self::with_activation_heights`] refuses what the node refuses).
+    #[must_use]
+    pub fn with_genesis_height(mut self, genesis_height: u32) -> Self {
+        self.genesis_height = genesis_height;
+        self
+    }
+
+    /// These parameters with the Chronicle activation height, unjudged ([`Self::with_activation_heights`] refuses what the node refuses).
+    #[must_use]
+    pub fn with_chronicle_height(mut self, chronicle_height: u32) -> Self {
+        self.chronicle_height = chronicle_height;
+        self
+    }
+}
+
 impl ChainParams {
     /// `CMainParams` (src/chainparams.cpp:1047-1053, `daaHeight` 504031 at 1068).
     /// ```

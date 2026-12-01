@@ -8,14 +8,7 @@ use super::*;
 // WalletInterface Implementation
 // =============================================================================
 
-use super::super::interface::{
-    RevealCounterpartyKeyLinkageArgs as InterfaceRevealCounterpartyArgs,
-    RevealSpecificKeyLinkageArgs as InterfaceRevealSpecificArgs, WalletInterface,
-};
-use super::super::types::{
-    KeyLinkageResult, RevealCounterpartyKeyLinkageResult as TypesRevealCounterpartyResult,
-    RevealSpecificKeyLinkageResult as TypesRevealSpecificResult,
-};
+use super::super::interface::WalletInterface;
 use super::super::{
     AbortActionArgs, AbortActionResult, AcquireCertificateArgs, AuthenticatedResult,
     CreateActionArgs, CreateActionResult, DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs,
@@ -91,72 +84,18 @@ impl WalletInterface for ProtoWallet {
 
     async fn reveal_counterparty_key_linkage(
         &self,
-        args: InterfaceRevealCounterpartyArgs,
+        args: RevealCounterpartyKeyLinkageArgs,
         _: Option<&str>,
-    ) -> Result<TypesRevealCounterpartyResult> {
-        crypto::reveal_counterparty_args(
-            &args.counterparty.to_compressed(),
-            &args.verifier.to_compressed(),
-            args.privileged,
-            args.privileged_reason.as_deref(),
-        )?;
-        let result = self.reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs {
-            counterparty: args.counterparty.clone(),
-            verifier: args.verifier.clone(),
-        })?;
-
-        // Parse the hex strings back to PublicKeys
-        let prover = PublicKey::from_hex(&result.prover)?;
-        let counterparty_key = PublicKey::from_hex(&result.counterparty)?;
-
-        Ok(TypesRevealCounterpartyResult {
-            linkage: KeyLinkageResult {
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-                prover,
-                verifier: args.verifier,
-                counterparty: counterparty_key,
-            },
-            revelation_time: result.revelation_time,
-        })
+    ) -> Result<RevealCounterpartyKeyLinkageResult> {
+        self.reveal_counterparty_key_linkage(args)
     }
 
     async fn reveal_specific_key_linkage(
         &self,
-        args: InterfaceRevealSpecificArgs,
+        args: RevealSpecificKeyLinkageArgs,
         _: Option<&str>,
-    ) -> Result<TypesRevealSpecificResult> {
-        crypto::reveal_specific_args(
-            Some(&args.counterparty),
-            &args.verifier.to_compressed(),
-            &args.protocol_id,
-            &args.key_id,
-            args.privileged,
-            args.privileged_reason.as_deref(),
-        )?;
-        let result = self.reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs {
-            counterparty: args.counterparty.clone(),
-            verifier: args.verifier.clone(),
-            protocol_id: args.protocol_id.clone(),
-            key_id: args.key_id.clone(),
-        })?;
-
-        // Parse the hex strings back to PublicKeys
-        let prover = PublicKey::from_hex(&result.prover)?;
-        let counterparty_key = PublicKey::from_hex(&result.counterparty)?;
-
-        Ok(TypesRevealSpecificResult {
-            linkage: KeyLinkageResult {
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-                prover,
-                verifier: args.verifier,
-                counterparty: counterparty_key,
-            },
-            protocol: result.protocol_id,
-            key_id: result.key_id,
-            proof_type: result.proof_type,
-        })
+    ) -> Result<RevealSpecificKeyLinkageResult> {
+        self.reveal_specific_key_linkage(args)
     }
 
     // =========================================================================

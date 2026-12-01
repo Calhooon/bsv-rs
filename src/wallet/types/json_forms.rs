@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Serde helper for an optional transaction id as BRC-100's `TXIDHexString`.
 /// Use with `#[serde(with = "hex_txid_option", skip_serializing_if = "Option::is_none", default)]`.
-pub mod hex_txid_option {
+pub(crate) mod hex_txid_option {
     use super::super::hex_txid;
     use crate::transaction::Txid;
     use serde::{Deserialize, Deserializer, Serializer};
@@ -40,7 +40,7 @@ pub mod hex_txid_option {
 
 /// Serde helper for bytes as BRC-100's `Base64String`.
 /// Use with `#[serde(with = "base64_bytes")]` on `Vec<u8>` fields.
-pub mod base64_bytes {
+pub(crate) mod base64_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one base64 string.

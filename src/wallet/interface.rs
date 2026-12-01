@@ -32,7 +32,12 @@ use crate::wallet::{
 use crate::Result;
 use async_trait::async_trait;
 
-/// Arguments for revealing counterparty key linkage via WalletInterface.
+/// Arguments for revealing counterparty key linkage: the reference's
+/// `RevealCounterpartyKeyLinkageArgs` (`Wallet.interfaces.ts:693-698` at
+/// `ts-stack@edf6e03`, `:720-725` at `57c5f130`).
+///
+/// The one declaration of the name (#843): [`WalletInterface`] and
+/// [`ProtoWallet`](crate::wallet::ProtoWallet)'s own method take it.
 #[derive(Debug, Clone)]
 pub struct RevealCounterpartyKeyLinkageArgs {
     /// The public key of the counterparty.
@@ -45,7 +50,12 @@ pub struct RevealCounterpartyKeyLinkageArgs {
     pub privileged_reason: Option<String>,
 }
 
-/// Arguments for revealing specific key linkage via WalletInterface.
+/// Arguments for revealing specific key linkage: the reference's
+/// `RevealSpecificKeyLinkageArgs` (`Wallet.interfaces.ts:708-714` at
+/// `ts-stack@edf6e03`, `:735-741` at `57c5f130`).
+///
+/// The one declaration of the name (#843): [`WalletInterface`] and
+/// [`ProtoWallet`](crate::wallet::ProtoWallet)'s own method take it.
 #[derive(Debug, Clone)]
 pub struct RevealSpecificKeyLinkageArgs {
     /// The counterparty involved in the linkage.
@@ -60,6 +70,38 @@ pub struct RevealSpecificKeyLinkageArgs {
     pub privileged: Option<bool>,
     /// Reason for privileged access.
     pub privileged_reason: Option<String>,
+}
+
+impl RevealCounterpartyKeyLinkageArgs {
+    /// The arguments for a counterparty and a verifier, not privileged.
+    pub fn new(counterparty: PublicKey, verifier: PublicKey) -> Self {
+        Self {
+            counterparty,
+            verifier,
+            privileged: None,
+            privileged_reason: None,
+        }
+    }
+}
+
+impl RevealSpecificKeyLinkageArgs {
+    /// The arguments for a counterparty, a verifier, a protocol and a key
+    /// ID, not privileged.
+    pub fn new(
+        counterparty: Counterparty,
+        verifier: PublicKey,
+        protocol_id: Protocol,
+        key_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            counterparty,
+            verifier,
+            protocol_id,
+            key_id: key_id.into(),
+            privileged: None,
+            privileged_reason: None,
+        }
+    }
 }
 
 /// The WalletInterface trait defines all 28 wallet operations.

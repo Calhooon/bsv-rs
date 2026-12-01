@@ -147,6 +147,14 @@ impl Certificate {
         self
     }
 
+    /// Returns the certificate with the unsigned prefix as an issuer wrote
+    /// it, as an assignment to [`received_unsigned`](Self::received_unsigned)
+    /// does (#843): used only while it reads back to the current values.
+    pub fn with_received_unsigned(mut self, received_unsigned: Option<Vec<u8>>) -> Self {
+        self.received_unsigned = received_unsigned;
+        self
+    }
+
     /// Sets the revocation outpoint.
     pub fn set_revocation_outpoint(&mut self, revocation_outpoint: Option<Outpoint>) {
         self.received_unsigned = None;

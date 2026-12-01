@@ -194,32 +194,126 @@ fn every_named_field_holds_a_txid_and_writes_the_same_text_843w1() {
     assert_eq!(valid.known_txids, valid.send_with);
 }
 
-/// `wallet::types::hex_txid` and `hex_txid_vec_option` take and return `Txid`.
+/// A caller's own record writes a `Txid` through a helper of its own since
+/// #843 made `wallet::types`' serde helper modules crate-private (they were
+/// public here until then): the Migration line of that change, run. The text
+/// is the one the wallet's own records write and read.
 #[test]
-fn the_two_public_serde_helpers_take_and_return_a_txid_843w1() {
+fn a_callers_own_serde_helper_writes_a_txid_as_the_wallets_records_do_843() {
+    mod my_txid {
+        use bsv_rs::transaction::Txid;
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_str(txid)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Txid, D::Error> {
+            String::deserialize(deserializer)?
+                .parse()
+                .map_err(serde::de::Error::custom)
+        }
+    }
+    // The three other helpers, each a caller's own: bytes as hex text, and
+    // the two optional forms over the same two readings.
+    mod my_hex {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_str(&hex::encode(bytes))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Vec<u8>, D::Error> {
+            hex::decode(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        }
+    }
+    mod my_hex_option {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            bytes: &Option<Vec<u8>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match bytes {
+                Some(bytes) => serializer.serialize_str(&hex::encode(bytes)),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<u8>>, D::Error> {
+            Option::<String>::deserialize(deserializer)?
+                .map(|text| hex::decode(text).map_err(serde::de::Error::custom))
+                .transpose()
+        }
+    }
+    mod my_txids_option {
+        use bsv_rs::transaction::Txid;
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            txids: &Option<Vec<Txid>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match txids {
+                Some(txids) => serializer.collect_seq(txids.iter().map(Txid::to_string)),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<Txid>>, D::Error> {
+            Option::<Vec<String>>::deserialize(deserializer)?
+                .map(|texts| texts.iter().map(|text| text.parse()).collect())
+                .transpose()
+                .map_err(serde::de::Error::custom)
+        }
+    }
     #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
     struct Mine {
-        #[serde(with = "bsv_rs::wallet::types::hex_txid")]
+        #[serde(with = "my_txid")]
         one: Txid,
-        #[serde(with = "bsv_rs::wallet::types::hex_txid_vec_option", default)]
+        #[serde(with = "my_txids_option", default)]
         many: Option<Vec<Txid>>,
+        #[serde(with = "my_hex")]
+        script: Vec<u8>,
+        #[serde(with = "my_hex_option", default)]
+        other: Option<Vec<u8>>,
     }
     let id = Txid::from_display_bytes(old());
     let mine = Mine {
         one: id,
         many: Some(vec![id, id]),
+        script: vec![0x76, 0xa9, 0x14],
+        other: Some(vec![0x51]),
     };
     let text = serde_json::to_string(&mine).unwrap();
     assert_eq!(
         text,
-        format!("{{\"one\":\"{TEXT}\",\"many\":[\"{TEXT}\",\"{TEXT}\"]}}")
+        format!(
+            "{{\"one\":\"{TEXT}\",\"many\":[\"{TEXT}\",\"{TEXT}\"],\"script\":\"76a914\",\"other\":\"51\"}}"
+        )
     );
     assert_eq!(serde_json::from_str::<Mine>(&text).unwrap(), mine);
     let upper = text.replace(TEXT, &TEXT.to_uppercase());
     assert_eq!(serde_json::from_str::<Mine>(&upper).unwrap(), mine);
-    // The refusal is the helpers' sentence, as before the type.
-    let short = format!("{{\"one\":\"{}\"}}", &TEXT[..62]);
-    let error = serde_json::from_str::<Mine>(&short)
+    let bare: Mine =
+        serde_json::from_str(&format!("{{\"one\":\"{TEXT}\",\"script\":\"\"}}")).unwrap();
+    assert_eq!((bare.many, bare.other), (None, None));
+    // The wallet's own record writes the same text for the same id.
+    let theirs = serde_json::to_value(SendWithResult {
+        txid: id,
+        status: SendWithResultStatus::Unproven,
+    })
+    .unwrap();
+    assert_eq!(theirs["txid"], TEXT);
+    // The crate's helper keeps its sentence on the crate's own records.
+    let short = format!("{{\"txid\":\"{}\",\"status\":\"unproven\"}}", &TEXT[..62]);
+    let error = serde_json::from_str::<SendWithResult>(&short)
         .unwrap_err()
         .to_string();
     assert!(

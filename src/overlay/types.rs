@@ -376,6 +376,39 @@ impl HostResponse {
     }
 }
 
+/// A setter per field (#843), each as an assignment to the public field:
+/// nothing keeps `success`, `steak` and `error` in agreement but
+/// [`success`](Self::success) and [`failure`](Self::failure).
+impl HostResponse {
+    /// This response with its host named `host`.
+    #[must_use]
+    pub fn with_host(mut self, host: impl Into<String>) -> Self {
+        self.host = host.into();
+        self
+    }
+
+    /// This response with `success` as given.
+    #[must_use]
+    pub fn with_success(mut self, success: bool) -> Self {
+        self.success = success;
+        self
+    }
+
+    /// This response with the host's STEAK, or none.
+    #[must_use]
+    pub fn with_steak(mut self, steak: Option<Steak>) -> Self {
+        self.steak = steak;
+        self
+    }
+
+    /// This response with the host's error text, or none.
+    #[must_use]
+    pub fn with_error(mut self, error: Option<String>) -> Self {
+        self.error = error;
+        self
+    }
+}
+
 /// Metadata about an overlay service.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ServiceMetadata {

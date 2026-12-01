@@ -19,12 +19,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 // =============================================================================
-// Hex Serialization Helpers
+// Hex Serialization Helpers (crate-private since #843: no public contract)
 // =============================================================================
 
 /// Serde helper module for serializing `Vec<u8>` as hex strings.
 /// Use with `#[serde(with = "hex_bytes")]` on `Vec<u8>` fields.
-pub mod hex_bytes {
+pub(crate) mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string.
@@ -48,7 +48,7 @@ pub mod hex_bytes {
 /// Serde helper module for serializing `Option<Vec<u8>>` as optional hex strings.
 /// Use with `#[serde(with = "hex_bytes_option", skip_serializing_if = "Option::is_none")]`
 /// on `Option<Vec<u8>>` fields.
-pub mod hex_bytes_option {
+pub(crate) mod hex_bytes_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string, or none.
@@ -77,7 +77,7 @@ pub mod hex_bytes_option {
 
 /// Serde helper module for a [`Txid`] as its hex text.
 /// Use with `#[serde(with = "hex_txid")]` on `Txid` fields.
-pub mod hex_txid {
+pub(crate) mod hex_txid {
     use crate::transaction::Txid;
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -113,7 +113,7 @@ pub mod hex_txid {
 
 /// Serde helper module for serializing `Option<Vec<Txid>>` as optional array of hex strings.
 /// Use with `#[serde(with = "hex_txid_vec_option", skip_serializing_if = "Option::is_none", default)]`
-pub mod hex_txid_vec_option {
+pub(crate) mod hex_txid_vec_option {
     use crate::transaction::Txid;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

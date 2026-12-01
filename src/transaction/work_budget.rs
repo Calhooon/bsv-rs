@@ -118,6 +118,18 @@ impl WorkBudget {
     }
 }
 
+/// The setter of the one-input door's answer (#843; here beside the unit it
+/// counts in, `spending.rs` being at its line bound): an answer is built by
+/// the door alone, and a caller that holds one may restate its work.
+impl super::InputVerified {
+    /// This answer with its work restated as `work_spent`.
+    #[must_use]
+    pub const fn with_work_spent(mut self, work_spent: u64) -> Self {
+        self.work_spent = work_spent;
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
