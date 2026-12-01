@@ -188,6 +188,27 @@ impl Script {
             .map_err(crate::Error::ScriptResourceLimit)
     }
 
+    /// The script's own bytes when they are its source, moved out with no copy
+    /// (step 2 of #601, the selector primitive for the in-place interpreter,
+    /// `docs/a8/design-601-read-in-place.md`). A script built from bytes
+    /// (`from_binary`, or `from_hex` of a non-empty text: `from_hex("")` is
+    /// `Script::new()`, a from-chunks script) and never parsed is in exactly the state
+    /// where its chunks, if asked, would be the parse of those bytes, so the
+    /// bytes stand in for the chunks on the verify path: `Ok` with the owned
+    /// bytes. Any other script (one built from chunks, or one whose chunks have
+    /// been parsed or edited) keeps the chunk path, since a held chunk list
+    /// need not be its bytes' parse (#661, the `00 07` case); it is handed back
+    /// whole as `Err`, unchanged. The selector of step 3 routes the `Ok` arm to
+    /// the Bytes program and the `Err` arm to the Chunks program; until then
+    /// nothing reads it.
+    #[cfg(feature = "a8-read-in-place")]
+    #[allow(dead_code)] // The selector reads it at step 3 of #601; unread until then.
+    pub(crate) fn into_source_bytes(self) -> std::result::Result<Vec<u8>, Script> {
+        self.cache
+            .into_source_bytes()
+            .map_err(|cache| Script { cache })
+    }
+
     /// Serializes the script to a hexadecimal string.
     pub fn to_hex(&self) -> String {
         self.cache.hex().to_owned()
@@ -552,6 +573,20 @@ impl Default for Script {
     }
 }
 
+/// [`Script::into_source_bytes`] on a `from_binary` script of `bytes`, for this
+/// repository's fuzz crate alone (`fuzz_script_into_source_bytes`, #601 step 2,
+/// through `internal-test-doors`): no part of the API. `Some` with the bytes
+/// moved out (always, for a never-parsed `from_binary` script), or `None` if
+/// the selector ever routes such a script to the chunk path.
+#[cfg(all(
+    feature = "a8-read-in-place",
+    any(test, feature = "internal-test-doors")
+))]
+#[doc(hidden)]
+pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>> {
+    Script::from_binary(bytes).ok()?.into_source_bytes().ok()
+}
+
 /// Serializes chunks to raw bytes, as the reference's `#writeChunkData` writes them
 /// (`Script.ts:539-562`).
 fn serialize_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
@@ -657,6 +692,13 @@ impl PartialEq for Script {
 }
 
 impl Eq for Script {}
+
+// The selector primitive's agreement, no-copy and hand-back tests (step 2 of
+// #601), behind the unstable `a8-read-in-place` feature: test-only, so the
+// `into_source_bytes` doors they exercise are compiled only where they are read.
+#[cfg(all(test, feature = "a8-read-in-place"))]
+#[path = "into_source_bytes_tests.rs"]
+mod into_source_bytes_tests;
 
 #[cfg(test)]
 mod tests {

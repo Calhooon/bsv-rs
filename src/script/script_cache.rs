@@ -112,6 +112,25 @@ impl Cache {
             None => edit(&mut Vec::new()),
         }
     }
+
+    /// The source bytes of a script whose bytes are its source: a cache built
+    /// from bytes (`from_bytes`) and never parsed, whose chunks, if asked,
+    /// would be the parse of these very bytes (`chunks()` above parses them).
+    /// Moves the bytes out with no copy (step 2 of #601, the selector
+    /// primitive for the in-place interpreter): `Ok` with the owned `raw`
+    /// `Vec`. A cache already parsed, or built from chunks, keeps the chunk
+    /// path, since its chunks need not be its bytes' parse (#661); it is handed
+    /// back whole as `Err`, no field touched. A cache is built from chunks or
+    /// from bytes, so `raw` is set whenever `chunks` is not (`write` takes
+    /// `raw` only after it parses); `unwrap_or_default` keeps the arm total.
+    #[cfg(feature = "a8-read-in-place")]
+    #[allow(dead_code)] // The selector reads it at step 3 of #601; unread until then.
+    pub(super) fn into_source_bytes(self) -> Result<Vec<u8>, Self> {
+        if self.chunks.get().is_some() {
+            return Err(self);
+        }
+        Ok(self.raw.into_inner().unwrap_or_default())
+    }
 }
 
 impl Clone for Cache {

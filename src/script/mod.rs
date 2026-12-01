@@ -73,6 +73,12 @@ pub use cursor::{
     push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test,
     StepForTest as CursorStepForTest,
 };
+// The selector primitive's door for this repository's fuzz crate alone
+// (`fuzz_script_into_source_bytes`, #601 step 2): no part of the API, built only
+// with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use script::source_bytes_of_binary_for_test;
 pub mod evaluation_error;
 pub mod flags;
 #[cfg(feature = "block")]
