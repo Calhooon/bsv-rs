@@ -208,15 +208,11 @@ impl WhatsOnChainBroadcaster {
     /// * `network` - The network to broadcast to
     /// * `api_key` - Optional API key for higher rate limits
     pub fn new(network: WocBroadcastNetwork, api_key: Option<String>) -> Self {
-        Self {
-            config: WocBroadcastConfig {
-                network,
-                api_key,
-                ..Default::default()
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+        Self::with_config(WocBroadcastConfig {
+            network,
+            api_key,
+            ..Default::default()
+        })
     }
 
     /// Create with full configuration.
@@ -242,16 +238,12 @@ impl WhatsOnChainBroadcaster {
         network: WocBroadcastNetwork,
         api_key: Option<String>,
     ) -> Self {
-        Self {
-            config: WocBroadcastConfig {
-                network,
-                api_key,
-                timeout_ms: 30_000,
-                base_url: Some(base_url.to_string()),
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+        Self::with_config(WocBroadcastConfig {
+            network,
+            api_key,
+            base_url: Some(base_url.to_string()),
+            ..Default::default()
+        })
     }
 
     /// Get the configured network.
@@ -409,6 +401,63 @@ mod tests {
         assert_eq!(config.network, WocBroadcastNetwork::Mainnet);
         assert!(config.api_key.is_none());
         assert_eq!(config.timeout_ms, 30_000);
+    }
+
+    /// Every door that takes no timeout carries `WocBroadcastConfig::default`'s,
+    /// so the figure lives in one place (#1044): `with_base_url` wrote its own
+    /// 30,000 ms beside the default's.
+    #[test]
+    fn every_door_without_a_timeout_carries_the_configs_default_1044() {
+        let expected = WocBroadcastConfig::default().timeout_ms;
+        let doors = [
+            (
+                WhatsOnChainBroadcaster::default(),
+                WocBroadcastNetwork::Mainnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::mainnet(),
+                WocBroadcastNetwork::Mainnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::testnet(),
+                WocBroadcastNetwork::Testnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::stn(),
+                WocBroadcastNetwork::Stn,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::new(WocBroadcastNetwork::Testnet, Some("k".to_string())),
+                WocBroadcastNetwork::Testnet,
+                Some("k"),
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::with_base_url(
+                    "http://mock.invalid",
+                    WocBroadcastNetwork::Stn,
+                    Some("k".to_string()),
+                ),
+                WocBroadcastNetwork::Stn,
+                Some("k"),
+                Some("http://mock.invalid"),
+            ),
+        ];
+        for (broadcaster, network, api_key, base_url) in doors {
+            let config = &broadcaster.config;
+            assert_eq!(config.network, network);
+            assert_eq!(config.api_key.as_deref(), api_key);
+            assert_eq!(config.base_url.as_deref(), base_url);
+            assert_eq!(config.timeout_ms, expected, "{network:?} {base_url:?}");
+        }
     }
 
     #[test]

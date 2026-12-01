@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (internal): a broadcaster's `new` builds through its configuration, so a default figure lives in one place (#1044)
+
+- **What was wrong.** Two broadcaster doors wrote a default of their own beside their configuration's: `WhatsOnChainBroadcaster::with_base_url` wrote `timeout_ms: 30_000` where `WocBroadcastConfig::default` writes the same figure, and `TeranodeBroadcaster::new` wrote `timeout_ms: 30_000` where `TeranodeConfig::new` writes the same figure. Either copy could move without any test failing, and the doors would then part.
+- **What changed.** `WhatsOnChainBroadcaster::new` and `with_base_url` build through `with_config` over `WocBroadcastConfig { .., ..Default::default() }`; `TeranodeBroadcaster::new` builds through `with_config(TeranodeConfig::new(url).with_api_key(api_key))`. ARC's doors already build from `ArcConfig` since #1066 (`ArcBroadcaster::default` holds `ArcConfig::default()`, `new` goes through `with_config`); this change adds a test of them and no code. No figure, URL, request, refusal or verdict moves; no public item is added or changed.
+- **Pinned by.** Three unit tests: `every_door_without_a_timeout_carries_the_configs_default_1044` (`src/transaction/broadcasters/whatsonchain.rs`: `default`, `mainnet`, `testnet`, `stn`, `new` and `with_base_url` each carry the config default's timeout and their own network, key and base URL), `new_carries_the_configs_figures_1044` (`src/transaction/broadcasters/teranode.rs`: `new` carries `TeranodeConfig::new`'s URL, key and timeout) and `new_and_default_carry_the_configs_default_figures_1044` (`src/transaction/broadcasters/arc.rs`: `default` carries `ArcConfig::default`'s URL, key and timeout, `new` its timeout). RED before the change, on a scratch copy of the base with the tests overlaid and each configuration's figure moved (31,000 ms): the WhatsOnChain and Teranode tests fail; the same moves over the change: both pass. The ARC test passes on the base too, its doors having moved with #1066.
+- **Parity.** None: no wire byte, request or answer moves. The stable line takes emergency fixes only, so this is on `beta` alone.
+
+Migration: none.
+
 ### Changed (breaking): a field's setter is a chainable `self` method; `IdentityClientConfig::with_originator` and `ContactsManagerConfig::with_originator` take `self` (#843)
 
 **What changed (BREAKING).** `identity::IdentityClientConfig::with_originator` and `identity::ContactsManagerConfig::with_originator` were associated functions, `with_originator(originator: impl Into<String>) -> Self`, each building a default configuration with the originator set. Each is now a `#[must_use]` setter, `with_originator(mut self, originator: impl Into<String>) -> Self`, which sets `originator` on the value it is called on. No default value, other setter, wire byte, verdict or error text moves.

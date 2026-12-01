@@ -533,6 +533,21 @@ mod tests {
         assert!(broadcaster.api_key().is_none());
     }
 
+    /// `new` and `Default` carry `ArcConfig::default`'s figures, so each lives
+    /// in one place (#1044; both doors build from the config since #1066).
+    #[test]
+    fn new_and_default_carry_the_configs_default_figures_1044() {
+        let expected = ArcConfig::default();
+        let default = ArcBroadcaster::default();
+        assert_eq!(default.config.url, expected.url);
+        assert_eq!(default.config.api_key, expected.api_key);
+        assert_eq!(default.config.timeout_ms, expected.timeout_ms);
+        let new = ArcBroadcaster::new("https://custom.arc.invalid", Some("k".to_string())).unwrap();
+        assert_eq!(new.config.url, "https://custom.arc.invalid");
+        assert_eq!(new.config.api_key.as_deref(), Some("k"));
+        assert_eq!(new.config.timeout_ms, expected.timeout_ms);
+    }
+
     #[test]
     fn test_arc_broadcaster_with_config() {
         let config = ArcConfig {
