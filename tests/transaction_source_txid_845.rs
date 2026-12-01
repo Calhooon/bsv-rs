@@ -226,7 +226,10 @@ fn an_upper_case_text_names_the_same_input_and_finds_its_held_parent_845() {
     let mut beef = Beef::new();
     beef.merge_transaction(parent.clone());
     beef.merge_transaction(upper.clone());
-    let signing = beef.find_transaction_for_signing(upper.txid()).unwrap();
+    let signing = beef
+        .find_transaction_for_signing(upper.txid())
+        .unwrap()
+        .unwrap();
     assert_eq!(
         signing.inputs()[0]
             .source_transaction

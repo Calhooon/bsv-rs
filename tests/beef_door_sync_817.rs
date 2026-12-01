@@ -266,6 +266,7 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value, answers: &mut Vec<Value>) {
             })),
             "atomicpath" => Some(
                 beef.find_atomic_transaction(txid(v, arg).parse().unwrap())
+                    .expect("within the link bound")
                     .and_then(|t| t.merkle_path.as_ref().map(|mp| json!(mp.block_height))),
             ),
             "find" => Some(
@@ -286,10 +287,12 @@ fn apply(v: &Value, beef: &mut Beef, steps: &Value, answers: &mut Vec<Value>) {
             })),
             "sign" => Some(
                 beef.find_transaction_for_signing(txid(v, arg).parse().unwrap())
+                    .unwrap()
                     .map(|t| name_of(v, &t.id())),
             ),
             "atomic" => Some(
                 beef.find_atomic_transaction(txid(v, arg).parse().unwrap())
+                    .expect("within the link bound")
                     .map(|t| name_of(v, &t.id())),
             ),
             other => panic!("no step {other}"),

@@ -191,6 +191,7 @@ fn with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged() {
     let beef = Beef::from_binary(&bytes).expect("parses");
     let via_beef = beef
         .find_atomic_transaction(subject.parse().unwrap())
+        .expect("within the link bound")
         .expect("links");
     assert_eq!(via_beef.id(), plain.id());
     assert_eq!(depth(&via_beef), 61);

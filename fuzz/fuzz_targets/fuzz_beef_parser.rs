@@ -450,7 +450,13 @@ fuzz_target!(|data: &[u8]| {
     // Link every subject (the iterative walk), serialize, clone and drop it
     let txids: Vec<Txid> = beef.txs().iter().map(|t| t.txid()).collect();
     for txid in &txids {
-        if let Some(tx) = beef.find_atomic_transaction(*txid) {
+        let found = beef.find_atomic_transaction(*txid);
+        assert!(
+            !matches!(found, Err(ref e) if !matches!(e, bsv_rs::Error::BeefResourceLimit(_))),
+            "find_atomic_transaction refuses only by the link bound: {:?}",
+            found.as_ref().map(|tx| tx.as_ref().map(|t| t.id()))
+        );
+        if let Ok(Some(tx)) = found {
             let _ = tx.to_beef(true);
             let _ = tx.to_atomic_beef(true);
             let copy = tx.clone();

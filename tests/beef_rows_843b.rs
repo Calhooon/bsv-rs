@@ -1070,8 +1070,8 @@ fn no_merge_txid_only_holds_a_text_that_is_no_txid_843b() {
     beef.merge_raw_tx(tx.to_binary(), None).unwrap();
     assert_eq!(beef.find_txid(named).map(BeefTx::id), Some(lower.clone()));
     assert!(beef.find_bump(named).is_some());
-    assert!(beef.find_transaction_for_signing(named).is_some());
-    assert!(beef.find_atomic_transaction(named).is_some());
+    assert!(beef.find_transaction_for_signing(named).unwrap().is_some());
+    assert!(beef.find_atomic_transaction(named).unwrap().is_some());
     assert_eq!(beef.edit_tx(named, |tx| tx.lock_time()), Ok(0));
     let atomic = beef.to_binary_atomic(named).unwrap();
     assert_eq!(
@@ -1215,8 +1215,14 @@ fn a_trim_keeps_the_parse_of_a_proven_entry_held_raw_843b() {
     beef.merge_raw_tx(proven.to_binary(), Some(bump)).unwrap();
     let written = beef.to_binary().unwrap();
     assert!(beef.find_txid(proven.txid()).unwrap().tx().is_none());
-    assert!(beef.find_atomic_transaction(proven.txid()).is_none());
-    assert!(beef.find_transaction_for_signing(proven.txid()).is_none());
+    assert!(beef
+        .find_atomic_transaction(proven.txid())
+        .unwrap()
+        .is_none());
+    assert!(beef
+        .find_transaction_for_signing(proven.txid())
+        .unwrap()
+        .is_none());
 
     beef.trim_known_proven();
     let entry = beef.find_txid(proven.txid()).unwrap();
@@ -1227,11 +1233,15 @@ fn a_trim_keeps_the_parse_of_a_proven_entry_held_raw_843b() {
         "its bytes kept"
     );
     assert_eq!(entry.bump_index(), Some(bump));
-    let linked = beef.find_atomic_transaction(proven.txid()).unwrap();
+    let linked = beef
+        .find_atomic_transaction(proven.txid())
+        .unwrap()
+        .unwrap();
     assert_eq!(linked.txid(), proven.txid());
     assert!(linked.merkle_path.is_some(), "with the BEEF's BUMP");
     assert_eq!(
         beef.find_transaction_for_signing(proven.txid())
+            .unwrap()
             .map(|tx| tx.txid()),
         Some(proven.txid())
     );

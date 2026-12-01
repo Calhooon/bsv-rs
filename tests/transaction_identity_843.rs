@@ -349,7 +349,7 @@ fn beef_entries_law(beef: &Beef, g: Graph, at: &str) -> usize {
     for (k, entry) in beef.txs().iter().enumerate() {
         if let Some(t) = entry.tx() {
             judged += law_reach(t, &format!("{at}, entry {k}"));
-            if let Some(linked) = beef.find_transaction_for_signing(entry.txid()) {
+            if let Ok(Some(linked)) = beef.find_transaction_for_signing(entry.txid()) {
                 assert_eq!(
                     linked.txid(),
                     entry.txid(),
@@ -360,7 +360,7 @@ fn beef_entries_law(beef: &Beef, g: Graph, at: &str) -> usize {
         }
     }
     if let Some(subject) = beef.txs().last().filter(|e| e.tx().is_some()) {
-        if let Some(linked) = beef.find_atomic_transaction(subject.txid()) {
+        if let Ok(Some(linked)) = beef.find_atomic_transaction(subject.txid()) {
             assert_eq!(
                 linked.txid(),
                 subject.txid(),
@@ -404,6 +404,7 @@ fn beef_law(tx: &Transaction, at: &str) -> usize {
     let id = tx.id();
     let atomic = beef
         .find_atomic_transaction(id.parse().unwrap())
+        .expect("within the link bound")
         .expect("the transaction merged is held");
     assert_eq!(
         atomic.id(),
@@ -423,6 +424,7 @@ fn beef_law(tx: &Transaction, at: &str) -> usize {
     judged += atomic_judged;
     let signing = beef
         .find_transaction_for_signing(id.parse().unwrap())
+        .expect("within the default link bounds")
         .expect("held");
     assert_eq!(
         signing.id(),

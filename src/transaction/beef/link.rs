@@ -221,26 +221,48 @@ impl Deref for LinkedTransaction {
 
 impl Beef {
     /// Builds the proof tree rooted at a specific transaction, under the
-    /// [default](BeefLinkLimits::default) link bound: a BEEF whose linking
-    /// would re-materialize a shared parent far beyond the BEEF's own size
-    /// (bsv-rs #749) yields `None`, as a BEEF whose `txid` is absent does. Use
-    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited),
-    /// which returns `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
-    /// on a refusal, to tell the two apart or to raise the bound.
-    // No `#[must_use]`: a public attribute added to this pre-existing method is a
-    // semver MINOR (`inherent_method_must_use_added`); the stable line cannot
-    // carry it as a patch (bsv-rs #749 fold, ruling 1), so both lines drop it;
-    // the local allow silences the pedantic lint without touching the public API.
-    #[allow(clippy::must_use_candidate)]
-    pub fn find_atomic_transaction(&self, txid: Txid) -> Option<Transaction> {
+    /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
+    /// BEEF holds no parsed transaction for `txid` (absent, a txid-only entry,
+    /// or an entry held as raw bytes under a BUMP index that vouches for it
+    /// ([`BeefTx::proof_vouches`](crate::transaction::BeefTx::proof_vouches)),
+    /// for which [`BeefTx::tx`](crate::transaction::BeefTx::tx) answers `None`
+    /// until a door parses it),
+    /// `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when
+    /// linking would re-materialize a shared parent far beyond the BEEF's own
+    /// size (bsv-rs #749), and `Ok(Some(_))` with the linked transaction
+    /// otherwise. A refusal by the bound is never read as absence (#101).
+    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited)
+    /// takes the caller's [`BeefLinkLimits`] in place of the default; a caller
+    /// that reads only the subject's own outputs needs no link at all
+    /// ([`find_txid`](Self::find_txid), or
+    /// [`Transaction::from_beef_subject`](crate::transaction::Transaction::from_beef_subject)
+    /// on bytes).
+    ///
+    /// ```
+    /// use bsv_rs::transaction::{Beef, Txid};
+    /// # fn main() -> bsv_rs::Result<()> {
+    /// let beef = Beef::new();
+    /// let txid = Txid::from_hex(&"00".repeat(32))?;
+    /// // Absence is `Ok(None)`; a refusal by the link bound is an `Err`.
+    /// assert!(beef.find_atomic_transaction(txid)?.is_none());
+    /// // The 0.8 form, which reads a refusal as absence:
+    /// assert!(beef.find_atomic_transaction(txid).ok().flatten().is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when
+    /// linking `txid`'s ancestry would re-materialize more than the
+    /// [default](BeefLinkLimits::default) limits allow (bsv-rs #749).
+    pub fn find_atomic_transaction(&self, txid: Txid) -> Result<Option<Transaction>> {
         self.find_atomic_transaction_limited(txid, &BeefLinkLimits::default())
-            .ok()
-            .flatten()
     }
 
     /// As [`find_atomic_transaction`](Self::find_atomic_transaction), but with
-    /// an explicit [`BeefLinkLimits`]: `Ok(None)` when `txid` is not in this
-    /// BEEF, `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// the caller's [`BeefLinkLimits`]: `Ok(None)` when this BEEF holds no
+    /// parsed transaction for `txid` (the same three cases), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would re-materialize more bytes than the limits allow
     /// (bsv-rs #749) — a resource decline of its own class, told apart from an
     /// absent txid and from a malformed BEEF — and `Ok(Some(_))` with the
@@ -273,8 +295,9 @@ impl Beef {
 
     /// As [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited),
     /// but under a [`BeefLinkBudget`], which can be a budget SHARED across every
-    /// link given the same handle (bsv-rs #749 fold2, ruling 2). Returns
-    /// `Ok(None)` when `txid` is absent, `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// link given the same handle (bsv-rs #749). Returns `Ok(None)` when this
+    /// BEEF holds no parsed transaction for `txid` (the same three cases as
+    /// [`find_atomic_transaction`](Self::find_atomic_transaction)), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would overdraw the budget, and otherwise a
     /// [`LinkedTransaction`] that holds its share of a shared pool until it is
     /// dropped.

@@ -441,7 +441,15 @@ impl Transaction {
     // BEEF Format Methods
     // ===================
 
-    /// Parses a transaction from BEEF format.
+    /// Parses a transaction from BEEF format and links its input ancestry
+    /// under a budget, the default link bound
+    /// [`BeefLinkLimits::default`](crate::transaction::BeefLinkLimits::default)
+    /// ([`DEFAULT_MAX_LINK_BYTES`](crate::transaction::BeefLinkLimits::DEFAULT_MAX_LINK_BYTES)
+    /// and its heap twin); a BEEF whose linking passes it is refused with
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit). A caller that
+    /// reads the subject's own fields (its txid, its outputs) and no ancestry
+    /// takes [`from_beef_subject`](Self::from_beef_subject), which links
+    /// nothing and meets no budget (#101).
     ///
     /// # Arguments
     ///
@@ -508,7 +516,12 @@ impl Transaction {
             })
     }
 
-    /// Parses a transaction from Atomic BEEF format.
+    /// Parses a transaction from Atomic BEEF format and links its input
+    /// ancestry under a budget, the default link bound
+    /// [`BeefLinkLimits::default`](crate::transaction::BeefLinkLimits::default),
+    /// as [`from_beef`](Self::from_beef) does; a caller that reads the
+    /// subject alone takes [`from_beef_subject`](Self::from_beef_subject)
+    /// (#101).
     ///
     /// The atomic txid in the BEEF header identifies the transaction to return.
     ///

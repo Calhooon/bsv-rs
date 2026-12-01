@@ -2899,7 +2899,7 @@ transaction/beef.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct BeefVa
 transaction/beef.rs		#[derive(Debug, Clone, Default)] #[non_exhaustive]	pub struct SortResult
 transaction/beef.rs	impl Beef		pub fn clone_shallow(&self) -> Self
 transaction/beef.rs	impl Beef		pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath>
-transaction/beef.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Option<Transaction>
+transaction/beef.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef.rs	impl Beef		pub fn from_binary(bin: &[u8]) -> Result<Self>
 transaction/beef.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Self>
 transaction/beef.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
@@ -2939,7 +2939,7 @@ transaction/beef/link.rs			impl Default for BeefLinkBudget
 transaction/beef/link.rs			impl Deref for LinkedTransaction
 transaction/beef/link.rs		#[derive(Debug)]	pub struct LinkedTransaction
 transaction/beef/link.rs		#[derive(Debug, Clone)]	pub struct BeefLinkBudget(BudgetRepr)
-transaction/beef/link.rs	impl Beef		pub fn find_atomic_transaction(&self, txid: Txid) -> Option<Transaction>
+transaction/beef/link.rs	impl Beef		pub fn find_atomic_transaction(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef/link.rs	impl Beef		pub fn find_atomic_transaction_limited(&self, txid: Txid, limits: &BeefLinkLimits) -> Result<Option<Transaction>>
 transaction/beef/link.rs	impl Beef		pub fn find_atomic_transaction_with_budget(&self, txid: Txid, budget: &BeefLinkBudget) -> Result<Option<LinkedTransaction>>
 transaction/beef/link.rs	impl BeefLinkBudget		pub fn per_link() -> Self

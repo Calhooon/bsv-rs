@@ -69,6 +69,7 @@ fn judge(text: &str) {
     beef.merge_transaction(c.clone());
     let atomic = beef
         .find_atomic_transaction(cid.parse().unwrap())
+        .expect("within the link bound")
         .expect("held");
     assert_eq!(atomic.id(), cid, "[{text:?}] find_atomic_transaction's id");
     assert_eq!(
@@ -78,6 +79,7 @@ fn judge(text: &str) {
     );
     let signing = beef
         .find_transaction_for_signing(cid.parse().unwrap())
+        .expect("within the default link bounds")
         .expect("held");
     assert_eq!(
         signing.id(),
