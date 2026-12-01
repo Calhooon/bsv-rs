@@ -321,30 +321,5 @@ async fn a_wallet_error_under_the_reference_inputs_is_returned_as_it_came_1098()
     }
 }
 
-/// A 32-byte nonce (the 16 random bytes and the tag's leading 16) verifies
-/// under either set of inputs, and one whose tag bytes are not either tag's
-/// is refused.
-#[tokio::test]
-async fn a_32_byte_nonce_verifies_under_either_set_of_inputs_1098() {
-    for case in cases() {
-        for (nonce, accepted) in [
-            (&case.nonce, true),
-            (&case.older_nonce, true),
-            (
-                &to_base64(&flipped(&from_base64(&case.nonce).unwrap()[..32])),
-                false,
-            ),
-        ] {
-            let bytes = from_base64(nonce).unwrap();
-            let short = to_base64(&bytes[..32]);
-            assert_eq!(
-                verify_nonce(&short, &case.wallet, case.counterparty.as_ref(), None)
-                    .await
-                    .expect("no wallet error"),
-                accepted,
-                "{}",
-                case.name
-            );
-        }
-    }
-}
+// The 32-byte legacy length is no longer read by `verify_nonce`; its refusal
+// is pinned in `tests/auth_nonce_legacy_window_1244.rs`.

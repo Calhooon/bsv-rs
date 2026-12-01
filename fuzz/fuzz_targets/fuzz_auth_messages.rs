@@ -65,8 +65,8 @@ fn wallet() -> &'static bsv_rs::wallet::ProtoWallet {
 }
 
 /// `verify_nonce` under both sets of HMAC inputs (#1098): it returns on any
-/// text, and a nonce of either size it reads is a verdict, never an error,
-/// from a wallet that cannot fail.
+/// text without a panic. The 48-byte form it reads is a verdict from a wallet
+/// that cannot fail (#1244).
 fn nonce(text: &str) -> Result<bool, bsv_rs::Error> {
     futures::executor::block_on(verify_nonce(text, wallet(), None, None))
 }
@@ -124,12 +124,14 @@ fuzz_target!(|data: &[u8]| {
         certificate(&parsed);
     }
     let _ = parse_app_event_payload(data);
-    // A nonce of each size `verify_nonce` reads, from the input's bytes (#1098).
-    for size in [48, 32] {
-        if let Some(bytes) = data.get(..size) {
-            let text = bsv_rs::primitives::to_base64(bytes);
-            assert!(nonce(&text).is_ok(), "a {size}-byte nonce is a verdict");
-        }
+    // The 48-byte nonce `verify_nonce` reads is a verdict (#1098); a 32-byte
+    // one, and any other text, returns without a panic (#1244).
+    if let Some(bytes) = data.get(..48) {
+        let text = bsv_rs::primitives::to_base64(bytes);
+        assert!(nonce(&text).is_ok(), "a 48-byte nonce is a verdict");
+    }
+    if let Some(bytes) = data.get(..32) {
+        let _ = nonce(&bsv_rs::primitives::to_base64(bytes));
     }
 
     // JSON: the message as each transport reads it.
