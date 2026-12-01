@@ -6,12 +6,12 @@ use crate::kvstore::{
 };
 use crate::overlay::{with_wallet_double_spend_retry, LookupQuestion};
 use crate::primitives::from_hex;
-use crate::script::templates::pushdrop_key_bytes::wallet_key_lock;
+use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
 use crate::transaction::Txid;
 use crate::wallet::{
-    Counterparty, CreateActionArgs, CreateActionOutput, CreateActionResult, CreateSignatureArgs,
-    GetPublicKeyArgs, Protocol, SecurityLevel, WalletInterface,
+    Counterparty, CreateActionArgs, CreateActionOutput, CreateActionResult, Protocol,
+    SecurityLevel, WalletInterface,
 };
 use crate::{Error, Result};
 
@@ -166,34 +166,21 @@ impl<W: WalletInterface> GlobalKVStore<W> {
         if let Some(tags) = options.tags.as_ref().filter(|tags| !tags.is_empty()) {
             fields.push(serde_json::to_vec(tags).map_err(|e| Error::KvStoreError(e.to_string()))?);
         }
-        let signed = self
-            .wallet
-            .create_signature(
-                CreateSignatureArgs {
-                    data: Some(fields.concat()),
-                    protocol_id: signing.protocol.clone(),
-                    key_id: key.into(),
-                    counterparty: Some(Counterparty::Anyone),
-                    ..Default::default()
-                },
-                self.originator(),
-            )
-            .await?;
-        fields.push(signed.signature);
-        let public_key = self
-            .wallet
-            .get_public_key(
-                GetPublicKeyArgs {
-                    protocol_id: Some(signing.protocol),
-                    key_id: Some(key.into()),
-                    counterparty: Some(Counterparty::Anyone),
-                    for_self: Some(true),
-                    ..Default::default()
-                },
-                self.originator(),
-            )
-            .await?;
-        wallet_key_lock(&public_key.public_key, fields)
+        // The reference's global store locks through the one `PushDrop.lock`
+        // (`GlobalKVStore.ts:298-304` at `ts-stack@edf6e03`): the key, its
+        // text read, and only then the signature over the fields (#816).
+        PushDrop::lock_with_wallet(
+            &self.wallet,
+            self.originator(),
+            fields,
+            signing.protocol,
+            key,
+            Counterparty::Anyone,
+            true,
+            true,
+            LockPosition::Before,
+        )
+        .await
     }
 
     async fn finish_action(&self, result: CreateActionResult) -> Result<Txid> {

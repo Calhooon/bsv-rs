@@ -2734,6 +2734,7 @@ script/templates/pushdrop_wallet.rs	impl PushDrop		pub async fn lock_with_wallet
 script/templates/pushdrop_wallet_unlock.rs			impl<W: WalletInterface + ?Sized> std::fmt::Debug for PushDropWalletUnlock<'_, W>
 script/templates/pushdrop_wallet_unlock.rs			pub struct PushDropWalletUnlock<'a, W: WalletInterface + ?Sized>
 script/templates/pushdrop_wallet_unlock.rs	impl PushDrop		pub fn unlock_with_wallet<'a, W: WalletInterface + ?Sized>(wallet: &'a W, originator: Option<&'a str>, protocol_id: Protocol, key_id: &str, counterparty: Counterparty, sign_outputs: SignOutputs, anyone_can_pay: bool) -> PushDropWalletUnlock<'a, W>
+script/templates/pushdrop_wallet_unlock.rs	impl PushDrop		pub fn unlock_with_wallet_defaults<'a, W: WalletInterface + ?Sized>(wallet: &'a W, originator: Option<&'a str>, protocol_id: Protocol, key_id: &str, counterparty: Counterparty) -> PushDropWalletUnlock<'a, W>
 script/templates/pushdrop_wallet_unlock.rs	impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W>		pub fn estimate_length(&self) -> usize
 script/templates/pushdrop_wallet_unlock.rs	impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W>		pub fn sign(&self, context: SigningContext<'_>) -> impl Future<Output = Result<UnlockingScript>> + Send + '_
 script/templates/rpuzzle.rs			impl Default for RPuzzle

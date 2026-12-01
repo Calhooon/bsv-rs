@@ -127,6 +127,34 @@ impl PushDrop {
             scope: compute_sighash_scope(sign_outputs, anyone_can_pay),
         }
     }
+
+    /// [`unlock_with_wallet`](Self::unlock_with_wallet) with the reference's
+    /// defaults for its two optional arguments: `sign_outputs`
+    /// [`SignOutputs::All`] and `anyone_can_pay` false, the scope byte `0x41`
+    /// (`unlock(protocolID, keyID, counterparty, signOutputs = 'all',
+    /// anyoneCanPay = false)`, `PushDrop.ts:219-224` at the reference's head
+    /// `ts-stack@57c5f130`, `:217-222` at `edf6e03`). The reference's call
+    /// with three arguments.
+    ///
+    /// Nothing is asked of the wallet until
+    /// [`sign`](PushDropWalletUnlock::sign).
+    pub fn unlock_with_wallet_defaults<'a, W: WalletInterface + ?Sized>(
+        wallet: &'a W,
+        originator: Option<&'a str>,
+        protocol_id: Protocol,
+        key_id: &str,
+        counterparty: Counterparty,
+    ) -> PushDropWalletUnlock<'a, W> {
+        Self::unlock_with_wallet(
+            wallet,
+            originator,
+            protocol_id,
+            key_id,
+            counterparty,
+            SignOutputs::All,
+            false,
+        )
+    }
 }
 
 impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
