@@ -8,6 +8,10 @@ const HOMES: &[&str] = &[
     "src/auth/transports/",
     "src/transaction/broadcasters/",
     "src/transaction/chain_trackers/",
+    // The idle-gap bound of an HTTP exchange (#1162): the one piece of the
+    // storage uploader's and the auth fallback's I/O they share, so a home of
+    // its own (it holds no client; it sends what it is handed).
+    "src/util/idle_gap",
 ];
 
 // The overlay's concrete SHIP/SLAP adapters are a fifth home. Resolver,
@@ -27,16 +31,34 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         "client: reqwest::Client,",
         1,
     ),
+    // The downloader builds its client with a connect timeout and the
+    // caller's total, if any (#1162): one return type, one builder.
     (
         "src/storage/downloader.rs",
-        "let client = reqwest::Client::builder()",
+        ") -> Result<reqwest::Client> {",
+        1,
+    ),
+    (
+        "src/storage/downloader.rs",
+        "let builder = reqwest::Client::builder()",
         1,
     ),
     ("src/storage/downloader.rs", "client: &reqwest::Client,", 1),
     ("src/storage/uploader.rs", "client: reqwest::Client,", 1),
+    // The uploader builds its client with a connect timeout and the caller's
+    // total, if any (the outward-request bound, #1162), as the sibling
+    // downloader above; the fallback mirrors the auth transport's
+    // build-with-fallback. One builder, one fallback, one return type, each
+    // one ceiling. Its exchanges go through `src/util/idle_gap.rs`, a home.
     (
         "src/storage/uploader.rs",
-        "client: reqwest::Client::new(),",
+        "fn build_uploader_client(idle_timeout_ms: u64, timeout_ms: Option<u64>) -> reqwest::Client {",
+        1,
+    ),
+    ("src/storage/uploader.rs", "let builder = reqwest::Client::builder()", 1),
+    (
+        "src/storage/uploader.rs",
+        "builder.build().unwrap_or_else(|_| reqwest::Client::new())",
         1,
     ),
     (

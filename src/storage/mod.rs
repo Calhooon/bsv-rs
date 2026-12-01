@@ -90,10 +90,14 @@ pub use types::{
 };
 
 // Re-export downloader
-pub use downloader::{StorageDownloader, StorageDownloaderConfig};
+pub use downloader::{
+    StorageDownloader, StorageDownloaderConfig, DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS,
+};
 
 // Re-export uploader
-pub use uploader::{StorageUploader, StorageUploaderConfig};
+pub use uploader::{
+    StorageUploader, StorageUploaderConfig, DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS,
+};
 
 // Re-export utilities
 pub use utils::{

@@ -1464,7 +1464,7 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("nightly.yml", "jobs/bench", "7d2a46d2b9f034a1"),
     ("nightly.yml", "jobs/ci-full-beta", "f8bcaf1950b84c08"),
     ("nightly.yml", "jobs/ci-full-main", "9542e347c1735de9"),
-    ("nightly.yml", "jobs/fuzz", "0e8f071a477cf449"),
+    ("nightly.yml", "jobs/fuzz", "895d90026532703d"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "3d811e33fafd9fd7"),

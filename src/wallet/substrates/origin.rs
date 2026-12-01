@@ -80,9 +80,36 @@ fn has_scheme(value: &str) -> bool {
 
 /// The client `new` builds: no redirect followed, the reference's
 /// `redirect: 'error'`. A client handed to `with_client` is used as given.
+///
+/// Its connect phase is bounded ([`DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS`],
+/// 30 s), so a wallet host that never accepts the connection yields a bounded
+/// transport error. The request itself is not bounded by default: a wallet
+/// call can wait on its user (`waitForAuthentication` until the user signs in,
+/// `createAction` until the user approves), and the reference's
+/// `HTTPWalletJSON` and `HTTPWalletWire` (a plain `fetch`) and go-sdk's
+/// substrates (`http.DefaultClient`) leave it unbounded. A caller who wants a
+/// total bound supplies a client built with one through the substrates'
+/// `with_client`; that client should follow no redirect either
+/// (`reqwest::redirect::Policy::none()`), as one that follows a redirect
+/// reaches its target before this crate's refusal reads the status.
 pub(super) fn default_client() -> Result<Client, Error> {
+    default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)
+}
+
+/// The default client's connect timeout, in milliseconds (30 s). Nothing after
+/// the connection is bounded by default (the client's doc says why).
+pub(super) const DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS: u64 = 30_000;
+
+/// Builds the default wallet HTTP client with a connect timeout alone, so a
+/// new request site on it cannot forget the connect bound and no request on
+/// it is cut while it waits on its answer. Factored out so a test can build
+/// the same client with a small bound.
+pub(super) fn default_client_with_connect_timeout(
+    connect_timeout_ms: u64,
+) -> Result<Client, Error> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_millis(connect_timeout_ms))
         .build()
         .map_err(|e| Error::WalletError(format!("failed to build the HTTP client: {e}")))
 }
@@ -95,6 +122,7 @@ pub(super) fn redirect_refused(status: reqwest::StatusCode, call: &str) -> Error
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)] // test code
     use super::*;
 
     fn refused(words: &str) -> Result<String, Error> {
@@ -212,5 +240,57 @@ mod tests {
             to_origin_header("a b"),
             Err(Error::WalletError("Invalid originator value: a b".into()))
         );
+    }
+
+    #[test]
+    fn the_default_wallet_http_connect_timeout_is_thirty_seconds_1162() {
+        assert_eq!(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS, 30_000);
+        // The no-argument builder (used by both substrates' `new`) builds, and
+        // carries no total and no read timeout: reqwest's `Debug` names a set
+        // total by its type (`TotalTimeout`) and a read one as `read_timeout`;
+        // the connect timeout lives in its connector. The control shows the
+        // name is the one reqwest writes, so the check cannot pass vacuously.
+        let control = reqwest::ClientBuilder::new()
+            .timeout(std::time::Duration::from_secs(1))
+            .build()
+            .expect("control");
+        assert!(format!("{control:?}").contains("TotalTimeout"));
+        let client = format!("{:?}", default_client().expect("the default client builds"));
+        assert!(
+            !client.contains("TotalTimeout") && !client.contains("read_timeout"),
+            "the default wallet client must carry no total request timeout: {client}"
+        );
+    }
+
+    // A wallet host that answers after a wait longer than the client's connect
+    // bound (a user approving the call) is answered, not cut: the default
+    // client bounds the connect phase alone. The same builder with the small
+    // bound as a total cuts this answer at the bound.
+    #[tokio::test]
+    async fn the_default_wallet_client_waits_for_a_late_answer_1162() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                // The user takes a while to approve: three times the bound.
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let _ = s.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+                );
+                let _ = s.flush();
+            }
+        });
+        let client = default_client_with_connect_timeout(300).expect("build client");
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.get(format!("http://{addr}/x")).send(),
+        )
+        .await
+        .expect("a late answer must not hit the ceiling")
+        .expect("a late answer is a success, not a timeout");
+        assert!(resp.status().is_success());
     }
 }

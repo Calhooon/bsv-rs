@@ -14,9 +14,9 @@ This module provides decentralized file storage using content-addressed UHRP URL
 | `mod.rs` | 101 | Module root; re-exports public API |
 | `types.rs` | 252 | Core types (UploadableFile, DownloadResult, etc.); the crate-private `UploadInfo`'s `Debug` redacts its presigned URL's query and its header values (`crate::util::debug_redact`) |
 | `utils.rs` | 517 | UHRP URL generation, parsing, validation, and cross-SDK test vectors |
-| `downloader.rs` | 291 | Download files from UHRP URLs via overlay lookup; an advertisement decoded lock-before alone, as `UHRPAdvertisementValidation.ts:40` does, a lock-after one naming no host (#537, `tests/storage_lock_position_537.rs`); since #544 each output read through `advertisement.rs`, then bound to the file the URL names, unexpired, one host per location (`StorageDownloader.ts:116-121`; `tests/storage_advertisement_envelope_544.rs`) |
+| `downloader.rs` | 420 | Download files from UHRP URLs via overlay lookup; its file `GET`'s client bounds the connect phase and the `GET` runs under a 30 s idle gap (`DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS`, `crate::util::idle_gap`), no total unless the caller sets `StorageDownloaderConfig::timeout_ms`, as the reference's downloader on Node (#1162; its tests `downloader_tests.rs`); an advertisement decoded lock-before alone, as `UHRPAdvertisementValidation.ts:40` does, a lock-after one naming no host (#537, `tests/storage_lock_position_537.rs`); since #544 each output read through `advertisement.rs`, then bound to the file the URL names, unexpired, one host per location (`StorageDownloader.ts:116-121`; `tests/storage_advertisement_envelope_544.rs`) |
 | `advertisement.rs` | 189 | #544: `decodeAndVerifyUHRPAdvertisement` (`ts-stack@edf6e03` `UHRPAdvertisementValidation.ts:37-115`): the canonical six-field envelope and bounds, the host's canonical key, the 32-byte hash, a credential-free HTTPS location, positive canonical CompactSize expiry and size, a canonical DER signature of 8 to 80 bytes, the host-linked locking key, the host's signature over the five data fields, each refusal in the reference's words (crate-internal; its unit test replays the recorded words) |
-| `uploader.rs` | 465 | Upload files to storage services with retention management |
+| `uploader.rs` | 678 | Upload files to storage services with retention management; its client bounds the connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`: no byte sent or received for the bound ends it), no total unless the caller sets one, as the reference's uploader on Node (#1162; its loopback tests `uploader_timeout_1162_tests.rs`, through the crate-private `holding`) |
 | `upload_headers.rs` | 371 | The upload route's `requiredHeaders`, held as written (absent, not an object, its members in a JavaScript object's walk order, or past 1 MiB of JSON text, the reference's bound on the answer, then refused ahead of the answer's other checks and none kept), a name written twice kept once in one pass through a hash map (linear work, pinned by a count of hashes and comparisons) and validated as the reference's uploader validates them (`StorageUploader.ts:245-300` at `57c5f13`) before any is sent; crate-private, under `http`; its readings pinned by `upload_headers_tests.rs` and the door by `uploader_required_headers_tests.rs` (moved from `tests/` by #1066) |
 
 ## Key Exports
@@ -29,10 +29,12 @@ pub use types::{
 };
 
 // Downloader
-pub use downloader::{StorageDownloader, StorageDownloaderConfig};
+pub use downloader::{
+    StorageDownloader, StorageDownloaderConfig, DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS,
+};
 
 // Uploader
-pub use uploader::{StorageUploader, StorageUploaderConfig};
+pub use uploader::{StorageUploader, StorageUploaderConfig, DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS};
 
 // Utilities
 pub use utils::{
@@ -196,7 +198,7 @@ Downloads files from UHRP URLs via overlay network lookup. Uses the `ls_uhrp` lo
 pub struct StorageDownloaderConfig {
     pub network_preset: NetworkPreset,         // Mainnet/Testnet/Local
     pub resolver: Option<Arc<LookupResolver>>, // Custom resolver (optional)
-    pub timeout_ms: Option<u64>,               // Download timeout in ms
+    pub timeout_ms: Option<u64>,               // Opt-in total on the lookup and each GET (ms)
 }
 
 impl Default for StorageDownloaderConfig {
@@ -204,7 +206,7 @@ impl Default for StorageDownloaderConfig {
         Self {
             network_preset: NetworkPreset::Mainnet,
             resolver: None,
-            timeout_ms: Some(30000),  // 30 seconds
+            timeout_ms: None,  // no total; the lookup reads None as 30 s (#1162)
         }
     }
 }
@@ -216,6 +218,9 @@ impl Default for StorageDownloaderConfig {
 ```rust
 impl StorageDownloader {
     pub fn new(config: StorageDownloaderConfig) -> Self
+    pub fn with_idle_timeout_ms(self, idle_timeout_ms: u64) -> Self  // connect bound and idle gap, 30 s by default
+    pub fn idle_timeout_ms(&self) -> u64
+    pub fn timeout_ms(&self) -> Option<u64>
     pub async fn resolve(&self, uhrp_url: &str) -> Result<Vec<String>>
     pub async fn download(&self, uhrp_url: &str) -> Result<DownloadResult>  // requires 'http' feature
 }
@@ -284,6 +289,10 @@ impl StorageUploaderConfig {
 impl StorageUploader {
     pub fn new(config: StorageUploaderConfig) -> Result<Self>   // a public https: origin, held as its origin (#1066)
     pub fn base_url(&self) -> &str
+    pub fn with_idle_timeout_ms(self, idle_timeout_ms: u64) -> Self // connect + idle gap, DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS (30 s)
+    pub fn idle_timeout_ms(&self) -> u64
+    pub fn with_timeout_ms(self, timeout_ms: u64) -> Self   // a total bound, none by default
+    pub fn timeout_ms(&self) -> Option<u64>
 
     // All async methods require 'http' feature
     pub async fn publish_file(&self, file: &UploadableFile, retention_minutes: Option<u32>) -> Result<UploadFileResult>

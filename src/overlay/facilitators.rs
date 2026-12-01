@@ -314,10 +314,16 @@ pub struct HttpsOverlayBroadcastFacilitator {
     client: reqwest::Client,
     #[allow(dead_code)]
     allow_http: bool,
+    /// Per-request timeout, in milliseconds, for the `/submit` request.
+    timeout_ms: u64,
 }
 
 impl HttpsOverlayBroadcastFacilitator {
     /// Create a new facilitator.
+    ///
+    /// Every `/submit` request it makes is bounded by
+    /// [`DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS`](super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS);
+    /// change the bound with [`Self::with_timeout_ms`].
     ///
     /// # Arguments
     ///
@@ -327,7 +333,25 @@ impl HttpsOverlayBroadcastFacilitator {
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
             allow_http,
+            timeout_ms: super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS,
         }
+    }
+
+    /// Sets the per-request timeout, in milliseconds, for the `/submit`
+    /// request.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded. The default is
+    /// [`DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS`](super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS).
+    #[must_use]
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Returns the per-request timeout in milliseconds.
+    pub fn timeout_ms(&self) -> u64 {
+        self.timeout_ms
     }
 }
 
@@ -379,7 +403,8 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
                 .client
                 .post(&submit_url)
                 .header("Content-Type", "application/octet-stream")
-                .header("X-Topics", topics_header);
+                .header("X-Topics", topics_header)
+                .timeout(std::time::Duration::from_millis(self.timeout_ms));
 
             if has_off_chain {
                 request = request.header("x-includes-off-chain-values", "true");
@@ -715,86 +740,5 @@ fn varint_encode(n: u64) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_output_list() {
-        let json = serde_json::json!({
-            "type": "output-list",
-            "outputs": [
-                {
-                    "beef": [1, 2, 3, 4],
-                    "outputIndex": 0,
-                }
-            ]
-        });
-
-        let answer = parse_json_lookup_answer(json, 4096).unwrap();
-        match answer {
-            LookupAnswer::OutputList { outputs } => {
-                assert_eq!(outputs.len(), 1);
-                assert_eq!(outputs[0].beef, vec![1, 2, 3, 4]);
-                assert_eq!(outputs[0].output_index, 0);
-            }
-            _ => panic!("Expected OutputList"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_freeform() {
-        let json = serde_json::json!({
-            "type": "freeform",
-            "result": {"key": "value"}
-        });
-
-        let answer = parse_json_lookup_answer(json, 4096).unwrap();
-        match answer {
-            LookupAnswer::Freeform { result } => {
-                assert_eq!(result["key"], "value");
-            }
-            _ => panic!("Expected Freeform"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_missing_type_is_malformed() {
-        let json = serde_json::json!({
-            "outputs": []
-        });
-
-        let err = parse_json_lookup_answer(json, 4096).unwrap_err();
-        assert!(
-            err.to_string().contains("Malformed lookup response"),
-            "{err}"
-        );
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_varint_encode() {
-        assert_eq!(varint_encode(0), vec![0]);
-        assert_eq!(varint_encode(252), vec![252]);
-        assert_eq!(varint_encode(253), vec![0xfd, 253, 0]);
-        assert_eq!(varint_encode(0x1234), vec![0xfd, 0x34, 0x12]);
-        assert_eq!(
-            varint_encode(0x12345678),
-            vec![0xfe, 0x78, 0x56, 0x34, 0x12]
-        );
-    }
-
-    #[test]
-    fn test_https_lookup_facilitator_rejects_http() {
-        let facilitator = HttpsOverlayLookupFacilitator::new(false);
-        assert!(!facilitator.allow_http);
-    }
-
-    #[test]
-    fn test_https_lookup_facilitator_allows_http_when_configured() {
-        let facilitator = HttpsOverlayLookupFacilitator::new(true);
-        assert!(facilitator.allow_http);
-    }
-}
+#[path = "facilitators_tests.rs"]
+mod tests;

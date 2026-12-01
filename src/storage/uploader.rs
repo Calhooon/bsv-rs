@@ -62,6 +62,19 @@ impl StorageUploaderConfig {
     }
 }
 
+/// Default idle bound for every storage-upload HTTP request, in milliseconds
+/// (30 s): the uploader's client bounds its connect phase by it, and each
+/// exchange ends once no byte has been sent or received for it. Nothing bounds
+/// the total by default, so a large file uploaded steadily over a slow link is
+/// sent whole, as the reference's uploader sends it on Node (its presigned
+/// `PUT` and its other requests through `createPublicHTTPSFetch`, a 30 s socket
+/// inactivity timeout, `ts-stack@39c431636`
+/// `packages/sdk/src/storage/StorageUploader.ts:340,438`,
+/// `PublicHTTPSFetch.ts:47,361`). Change it with
+/// [`StorageUploader::with_idle_timeout_ms`]; a total bound is
+/// [`StorageUploader::with_timeout_ms`].
+pub const DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS: u64 = 30_000;
+
 /// Uploads files to UHRP storage hosts.
 ///
 /// The uploader communicates with a storage service to:
@@ -91,12 +104,38 @@ pub struct StorageUploader {
     base_url: String,
     #[allow(dead_code)]
     default_retention_minutes: u32,
+    idle_timeout_ms: u64,
+    timeout_ms: Option<u64>,
     #[cfg(feature = "http")]
     client: reqwest::Client,
 }
 
+/// Builds the uploader's HTTP client with a connect timeout (the idle bound)
+/// and, when the caller set one, a total timeout, so a new request site on it
+/// cannot forget the connect bound; the idle gap is [`StorageUploader`]'s
+/// exchange's.
+///
+/// Mirrors the auth transport's build-with-fallback: `reqwest::Client::new()`
+/// itself builds from the same builder and panics on a builder failure, so the
+/// `unwrap_or_else` fallback is not a reachable unbounded path.
+#[cfg(feature = "http")]
+fn build_uploader_client(idle_timeout_ms: u64, timeout_ms: Option<u64>) -> reqwest::Client {
+    let builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
+    let builder = match timeout_ms {
+        Some(total) => builder.timeout(std::time::Duration::from_millis(total)),
+        None => builder,
+    };
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
 impl StorageUploader {
     /// Create a new StorageUploader.
+    ///
+    /// Its connect phase and the idle gap of every exchange are bounded by
+    /// [`DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS`] (change it with
+    /// [`StorageUploader::with_idle_timeout_ms`]); no total bound unless
+    /// [`StorageUploader::with_timeout_ms`] sets one.
     ///
     /// # Errors
     ///
@@ -121,12 +160,56 @@ impl StorageUploader {
 
     /// The configuration held as given, its URL already read.
     fn holding(config: StorageUploaderConfig) -> Self {
+        let idle_timeout_ms = DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS;
         Self {
             base_url: config.storage_url,
             default_retention_minutes: config.default_retention_minutes,
+            idle_timeout_ms,
+            timeout_ms: None,
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: build_uploader_client(idle_timeout_ms, None),
         }
+    }
+
+    /// Sets the idle bound, in milliseconds: the connect phase's bound, and the
+    /// longest an exchange may go with no byte sent or received.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded. The default is [`DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS`].
+    #[must_use]
+    pub fn with_idle_timeout_ms(mut self, idle_timeout_ms: u64) -> Self {
+        self.idle_timeout_ms = idle_timeout_ms;
+        #[cfg(feature = "http")]
+        {
+            self.client = build_uploader_client(idle_timeout_ms, self.timeout_ms);
+        }
+        self
+    }
+
+    /// Returns the idle bound in milliseconds.
+    pub fn idle_timeout_ms(&self) -> u64 {
+        self.idle_timeout_ms
+    }
+
+    /// Sets a total bound, in milliseconds, on every request this uploader
+    /// makes, its whole body sent and its whole answer read: none by default,
+    /// so a caller who sets one chooses to cut a transfer still in progress.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded.
+    #[must_use]
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = Some(timeout_ms);
+        #[cfg(feature = "http")]
+        {
+            self.client = build_uploader_client(self.idle_timeout_ms, self.timeout_ms);
+        }
+        self
+    }
+
+    /// Returns the total bound in milliseconds, `None` when none was set.
+    pub fn timeout_ms(&self) -> Option<u64> {
+        self.timeout_ms
     }
 
     /// Get the base URL of the storage service.
@@ -189,17 +272,14 @@ impl StorageUploader {
             urlencoding::encode(uhrp_url)
         );
 
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("findFile request failed: {}", e)))?;
+        let (status, ok, body) = self
+            .exchange("findFile request failed", |_| self.client.get(&url))
+            .await?;
 
-        if !response.status().is_success() {
+        if !ok {
             return Err(Error::OverlayError(format!(
                 "findFile request failed: HTTP {}",
-                response.status()
+                status
             )));
         }
 
@@ -213,7 +293,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: FindResponse = response.json().await.map_err(|e| {
+        let resp: FindResponse = parse_json(body).map_err(|e| {
             Error::OverlayError(format!("Failed to parse findFile response: {}", e))
         })?;
 
@@ -247,17 +327,14 @@ impl StorageUploader {
     pub async fn list_uploads(&self) -> Result<serde_json::Value> {
         let url = format!("{}/list", self.base_url);
 
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("listUploads request failed: {}", e)))?;
+        let (status, ok, body) = self
+            .exchange("listUploads request failed", |_| self.client.get(&url))
+            .await?;
 
-        if !response.status().is_success() {
+        if !ok {
             return Err(Error::OverlayError(format!(
                 "listUploads request failed: HTTP {}",
-                response.status()
+                status
             )));
         }
 
@@ -271,7 +348,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: ListResponse = response.json().await.map_err(|e| {
+        let resp: ListResponse = parse_json(body).map_err(|e| {
             Error::OverlayError(format!("Failed to parse listUploads response: {}", e))
         })?;
 
@@ -319,18 +396,16 @@ impl StorageUploader {
             "additionalMinutes": additional_minutes,
         });
 
-        let response = self
-            .client
-            .post(&url)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("renewFile request failed: {}", e)))?;
+        let (status, ok, answer) = self
+            .exchange("renewFile request failed", |activity| {
+                crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
+            })
+            .await?;
 
-        if !response.status().is_success() {
+        if !ok {
             return Err(Error::OverlayError(format!(
                 "renewFile request failed: HTTP {}",
-                response.status()
+                status
             )));
         }
 
@@ -348,7 +423,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: RenewResponse = response.json().await.map_err(|e| {
+        let resp: RenewResponse = parse_json(answer).map_err(|e| {
             Error::OverlayError(format!("Failed to parse renewFile response: {}", e))
         })?;
 
@@ -382,6 +457,31 @@ impl StorageUploader {
         ))
     }
 
+    /// One exchange under the idle gap (`crate::util::idle_gap::exchange`): a
+    /// failure to send, or a gap that ran out, is `{what}: ..`; the answer's
+    /// status and its body (a failed read of it the body's `Err`).
+    #[cfg(feature = "http")]
+    async fn exchange(
+        &self,
+        what: &str,
+        build: impl FnOnce(&crate::util::idle_gap::Activity) -> crate::util::idle_gap::Request,
+    ) -> Result<(String, bool, std::result::Result<Vec<u8>, String>)> {
+        use crate::util::idle_gap::{exchange, Exchanged};
+        let idle = std::time::Duration::from_millis(self.idle_timeout_ms);
+        match exchange(build, Some(idle)).await {
+            Exchanged::Answered(answer) => Ok((
+                answer.status.to_string(),
+                answer.status.is_success(),
+                answer.body,
+            )),
+            Exchanged::NotSent(e) => Err(Error::OverlayError(format!("{what}: {e}"))),
+            Exchanged::Idle => Err(Error::OverlayError(format!(
+                "{what}: no byte sent or received for {} ms",
+                self.idle_timeout_ms
+            ))),
+        }
+    }
+
     #[cfg(feature = "http")]
     async fn get_upload_info(
         &self,
@@ -395,24 +495,20 @@ impl StorageUploader {
             "retentionPeriod": retention_minutes,
         });
 
-        let response = self
-            .client
-            .post(&url)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("Failed to get upload info: {}", e)))?;
+        let (status, ok, answer) = self
+            .exchange("Failed to get upload info", |activity| {
+                crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
+            })
+            .await?;
 
-        if !response.status().is_success() {
+        if !ok {
             return Err(Error::OverlayError(format!(
                 "Upload info request failed: HTTP {}",
-                response.status()
+                status
             )));
         }
 
-        let info: UploadInfo = response
-            .json()
-            .await
+        let info: UploadInfo = parse_json(answer)
             .map_err(|e| Error::OverlayError(format!("Failed to parse upload info: {}", e)))?;
 
         // A header set past the reference's bound on the answer is refused
@@ -444,7 +540,38 @@ impl StorageUploader {
         required_headers: &[(String, String)],
         file: &UploadableFile,
     ) -> Result<UploadFileResult> {
-        let mut request = self.client.put(upload_url).body(file.data.clone());
+        let (status, ok, answer) = self
+            .exchange("File upload failed", |activity| {
+                self.upload_request(upload_url, required_headers, file, activity)
+            })
+            .await?;
+
+        if !ok {
+            let body = answer
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+            return Err(Error::OverlayError(format!(
+                "File upload failed: HTTP {} - {}",
+                status, body
+            )));
+        }
+
+        // Generate UHRP URL for the uploaded file
+        let uhrp_url = get_url_for_file(&file.data)?;
+
+        Ok(UploadFileResult::new(uhrp_url, true))
+    }
+
+    /// The presigned `PUT` of the file, its body through the idle clock.
+    #[cfg(feature = "http")]
+    fn upload_request(
+        &self,
+        upload_url: &str,
+        required_headers: &[(String, String)],
+        file: &UploadableFile,
+        activity: &crate::util::idle_gap::Activity,
+    ) -> crate::util::idle_gap::Request {
+        let mut request = self.client.put(upload_url);
 
         // A provider's required content-type wins: the file's own is sent only
         // when no required header names one (the names are lowercased and
@@ -460,26 +587,21 @@ impl StorageUploader {
         for (name, value) in required_headers {
             request = request.header(name, value);
         }
-
-        let response = request
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("File upload failed: {}", e)))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(Error::OverlayError(format!(
-                "File upload failed: HTTP {} - {}",
-                status, body
-            )));
-        }
-
-        // Generate UHRP URL for the uploaded file
-        let uhrp_url = get_url_for_file(&file.data)?;
-
-        Ok(UploadFileResult::new(uhrp_url, true))
+        // The body through the idle clock, with its length unless a required
+        // header names it (validated equal to the file's size).
+        let length_named = required_headers
+            .iter()
+            .any(|(name, _)| name == "content-length");
+        crate::util::idle_gap::with_body(request, file.data.clone(), activity, length_named)
     }
+}
+
+/// An answer's body read as JSON; a failed read named as the read failed.
+#[cfg(feature = "http")]
+fn parse_json<T: serde::de::DeserializeOwned>(
+    body: std::result::Result<Vec<u8>, String>,
+) -> std::result::Result<T, String> {
+    serde_json::from_slice(&body?).map_err(|e| e.to_string())
 }
 
 #[cfg(all(test, feature = "http"))]
@@ -494,6 +616,9 @@ mod http_tests_b;
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_required_headers_tests.rs"]
 mod required_headers_tests;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_timeout_1162_tests.rs"]
+mod timeout_1162_tests;
 
 #[cfg(test)]
 mod tests {
@@ -518,5 +643,36 @@ mod tests {
         let config = StorageUploaderConfig::new("https://storage.example.com");
         let uploader = StorageUploader::new(config).expect("an https origin");
         assert_eq!(uploader.base_url(), "https://storage.example.com");
+    }
+
+    // `new`'s client carries no total, `with_timeout_ms` one, and the
+    // presigned `PUT` sends one Content-Length when a required header names it.
+    #[cfg(feature = "http")]
+    #[test]
+    fn the_default_client_has_no_total_and_one_length_is_sent_1162() {
+        let up = StorageUploader::new(StorageUploaderConfig::new("https://storage.example"))
+            .expect("an https origin");
+        assert_eq!(
+            up.idle_timeout_ms(),
+            DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS
+        );
+        assert_eq!(up.timeout_ms(), None);
+        assert!(!format!("{:?}", up.client).contains("TotalTimeout"));
+        let timed = StorageUploader::new(StorageUploaderConfig::new("https://storage.example"))
+            .expect("an https origin")
+            .with_timeout_ms(5);
+        assert!(format!("{:?}", timed.client).contains("TotalTimeout"));
+        let file = UploadableFile::new(b"hello".to_vec(), "text/plain");
+        let required = [("content-length".to_string(), "5".to_string())];
+        let req = up
+            .upload_request(
+                "https://storage.example/u",
+                &required,
+                &file,
+                &crate::util::idle_gap::Activity::new(),
+            )
+            .build()
+            .expect("request");
+        assert_eq!(req.headers().get_all("content-length").iter().count(), 1);
     }
 }

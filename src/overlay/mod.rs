@@ -75,6 +75,15 @@ pub use facilitators::{
     OverlayLookupFacilitator,
 };
 
+/// Default total bound on the broadcast facilitator's `/submit` request, in
+/// milliseconds (30 s): the reference's figure, which races
+/// `SHIP_REQUEST_TIMEOUT_MS` with an abort (`ts-stack@39c431636`
+/// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:102,458-490`), and
+/// go-sdk's `MAX_SHIP_QUERY_TIMEOUT`. A timed-out `/submit` is
+/// `Error::OverlayError` (its body may have been admitted). Change it per
+/// facilitator with [`HttpsOverlayBroadcastFacilitator::with_timeout_ms`].
+pub const DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS: u64 = 30_000;
+
 // Re-exports from historian
 pub use historian::{Historian, HistorianConfig, InterpreterFn, SyncHistorian};
 

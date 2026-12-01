@@ -162,8 +162,8 @@ fn verifiable<V: Values, W: WalletInterface>(v: &V) {
 mod socketio {
     use super::super::{send, Values};
     use crate::auth::transports::socketio::{
-        install_app_event_listener, run_dispatch, AppEventReceiver, SocketIoFrameSource,
-        SocketIoSink,
+        install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs,
+        AppEventReceiver, SocketIoFrameSource, SocketIoSink,
     };
     use crate::auth::transports::Transport;
     use crate::auth::Peer;
@@ -178,6 +178,16 @@ mod socketio {
     // src/auth/transports/socketio/mod.rs
     fn dispatch<V: Values, F: SocketIoFrameSource, S: SocketIoSink>(v: &V) {
         send(run_dispatch(v.any::<F>(), v.any::<S>(), v.any()));
+    }
+
+    // src/auth/transports/socketio/mod.rs
+    fn dispatch_with_idle_timeout<V: Values, F: SocketIoFrameSource, S: SocketIoSink>(v: &V) {
+        send(run_dispatch_with_idle_timeout_secs(
+            v.any::<F>(),
+            v.any::<S>(),
+            v.any(),
+            v.any(),
+        ));
     }
 
     // src/auth/transports/socketio/mod.rs

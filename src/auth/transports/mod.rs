@@ -54,10 +54,13 @@ pub use http::{
 };
 
 #[cfg(feature = "websocket")]
-pub use websocket_transport::{WebSocketTransport, WebSocketTransportOptions};
+pub use websocket_transport::{
+    WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
+};
 
 #[cfg(feature = "socketio")]
 pub use socketio::{
-    install_app_event_listener, run_dispatch, AppEvent, AppEventReceiver, SocketIoFrameSource,
-    SocketIoSink, SocketIoTransport,
+    install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent,
+    AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport,
+    DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS,
 };

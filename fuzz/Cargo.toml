@@ -201,3 +201,9 @@ name = "fuzz_script_cursor"
 path = "fuzz_targets/fuzz_script_cursor.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "fuzz_socketio_dispatch"
+path = "fuzz_targets/fuzz_socketio_dispatch.rs"
+test = false
+doc = false
