@@ -11,9 +11,11 @@ This module implements identity certificates for the BSV authentication system, 
 |------|---------|-------|
 | `mod.rs` | Module root, re-exports, protocol constants | ~45 |
 | `bounds.rs` | The reference's certificate bounds and decrypt wrappers in its words (#297): `canonical_base64`, `field_ciphertext` (1 byte to 1 MiB, #275), `keyring_ciphertext` (1 to 2048), `dense_bytes`, `snapshot_record` (100 entries, safe names), `snapshot_fields_to_reveal`, `require_master_certificate` (the constructor's), `require_keyring_for_verifier_inputs`, `checked_field_names` (`to_binary`'s), `require_field_count` and `require_field_name_length` (`from_binary`'s), the wrappers' words; the 16 MiB frame and 72-byte signature at `to_binary` and `from_binary` (`require_written_frame`, `require_read_frame`, `require_written_signature`, `require_read_signature`, #301), the texts the wire's; `der_signature`, the reference's `Signature.fromDER` then `toDER` (the wire's `reference_der`, one reading, in this type's class, #305) | 357 |
-| `certificate.rs` | Base `Certificate` type with signing and binary serialization | 750 |
+| `certificate.rs` | Base `Certificate` type with signing and binary serialization | 663 |
+| `certificate_binary.rs` | The binary form's reader (`BinaryReader`, `read_unsigned`, `Unsigned`) and the varint its writer writes, `pub(super)`, moved unchanged from `certificate.rs` with #843 (the file-size ratchet) | 205 |
+| `certificate_type.rs` | #843: `CertificateType`, a certificate's type as a value of 1 to 128 bytes (the reference's bound for an existing certificate at `ts-stack@11faa7d1`, `@bsv/sdk` 4.1.1, `wallet/CertificateType.ts:3-15`), exported at `auth::CertificateType`: `From<[u8; 32]>` (a BRC-52 type, no check), `from_bytes` (1 to 128 bytes, else `CertificateValidationError("Existing certificate type must encode 1 to 128 bytes")`), `from_base64` (`existingCertificateTypeBytes`: at most 172 characters of canonical base64, nothing trimmed, each refusal in its words), `as_bytes`, `as_array` (the 32 bytes of a BRC-52 type, else `None`), `to_base64`, `LEN` (32), `MAX_EXISTING_LEN` (128), `==` against a `[u8; 32]` either way round, `Debug` `CertificateType(<base64>)`; no serde of its own (the certificate's JSON is `certificate_json.rs`'s adapter), no `Deref`. Pinned by its units and `tests/auth_certificate_type_843.rs` | 287 |
 | `certificate_tests.rs` | `certificate.rs`'s unit tests (`#![cfg(test)]`, included by `#[path]`; the file-size ratchet) | 146 |
-| `certificate_json.rs` | `Certificate`'s JSON (#268): the serde impls (a remote derive over its fields), `base64_32_bytes`, `revocation_outpoint_from_str`, `revocation_outpoint_json` (the sentinel), `signature_hex` | 195 |
+| `certificate_json.rs` | `Certificate`'s JSON (#268): the serde impls (a remote derive over its fields), `certificate_type_base64` (#843: the type as the base64 of its bytes, 32 bytes read as before, any other text, one that is no base64 included, by `CertificateType::from_base64` in the reference's words), `base64_32_bytes` (the serial number), `revocation_outpoint_from_str`, `revocation_outpoint_json` (the sentinel), `signature_hex` | 239 |
 | `to_binary_key.rs` | #610: `certificate_key_bytes(text, field) -> Result<[u8; 33]>` (public, under `auth`), the 33 bytes `Certificate.toBinary` writes for a subject or certifier text (`ts-stack@edf6e03` `Certificate.ts:240-254`, `:136-143`): untrimmed, `/^(02|03)[0-9a-fA-F]{64}$/` else `Invalid certificate <field>: expected compressed public key hex`, then a key to `fromDER` (an x at or above p reduced, as `Point.fromX` does, and the bytes returned unreduced, as `toBinary` writes them) else `Invalid certificate <field>: expected a compressed secp256k1 public key`, both `CertificateValidationError`; pinned by `tests/auth_certificate_key_bytes_610.rs`. #585: `read_to_binary_key` (crate-private, under `identity`) is the helper then `PublicKey::from_bytes` in the second sentence, so an x at or above p stays #183's refusal there. Read by the identity parsers' `client_record.rs`; none of the #579 helpers' rules (the wallet's trims, the auth's refuses upper case, the result validator's words differ) | 83 |
 | `master.rs` | `MasterCertificate` with field encryption and keyring management | 549 |
 | `verifiable.rs` | `VerifiableCertificate` with verifier-specific keyring; wallet decryption retains the reference Promise continuation before consuming even an immediately ready result, so concurrent Peer refusals surface at the same stage (#445) | 385 |
@@ -45,7 +47,7 @@ The module implements a three-stage certificate lifecycle:
 **Certificate** - Base certificate structure (BRC-52), `#[non_exhaustive]` since #249 (build with `new()` and the `with_*` methods):
 ```rust
 pub struct Certificate {
-    pub cert_type: [u8; 32],           // Certificate schema identifier
+    pub cert_type: CertificateType,    // Certificate schema identifier: 32 bytes when signed or issued here, 1 to 128 for an existing certificate (#843)
     pub serial_number: [u8; 32],       // Unique certificate ID
     pub subject: PublicKey,            // Subject's identity key
     pub certifier: PublicKey,          // Certifier's public key
@@ -164,7 +166,7 @@ reference's words, `Decryption failed!` and `Ciphertext too short`; #297):
 | `verify()` | Verify underlying certificate signature; `Ok(false)` for every failure, as `Certificate::verify` (#299) |
 | `subject()` | Get subject's public key |
 | `certifier()` | Get certifier's public key |
-| `cert_type()` | Get certificate type |
+| `cert_type()` | Get certificate type (`&CertificateType` since #843, `&[u8; 32]` until then) |
 | `serial_number()` | Get serial number |
 
 ## Binary Format
@@ -259,6 +261,23 @@ assert!(decrypted.contains_key("name"));
 assert!(!decrypted.contains_key("email"));
 ```
 
+## The certificate type (#843)
+
+`cert_type` is a `CertificateType` of 1 to 128 bytes since #843 (a `[u8; 32]` until then), the shape the reference carries at its head (`ts-stack@11faa7d1`, `@bsv/sdk` 4.1.1; decided 2026-11-17 and recorded on #843: the public shape follows the head where following later would be a break).
+
+| Door | A 32-byte type | Another length (1 to 128 bytes) |
+|------|----------------|----------------------------------|
+| `Certificate::new` | `[u8; 32]` converts | a `CertificateType` |
+| `sign`, `signing_hash`, `to_binary` | as before | refused ahead of every other check, `Invalid certificate type length: expected 32 bytes, received N` (`Certificate.ts:239-242`, `:464-473`) |
+| `from_binary` | reads 32 bytes of type | no binary form (`Certificate.ts:341`) |
+| `verify` | as before (the issuer's bytes while they bind, #249) | the same members behind the type's own bytes, unpadded and with no length written, under the key ID of its base64 text (`Certificate.ts:437-456`); every failure `Ok(false)` |
+| JSON `type` | read and written as before | the canonical base64 of its bytes, refused in `existingCertificateTypeBytes`' words (`CertificateType.ts:6-15`) |
+| `MasterCertificate::issue_for_subject` | its `[u8; 32]` parameter | cannot be asked |
+| `VerifiableCertificate::cert_type()` | `&CertificateType` | `&CertificateType` |
+| `to_wallet_certificate`, `type_base64`, `signature_key_id` | the base64 text | the base64 text |
+
+Verification of another length is proven on the reference's own vectors (`tests/vectors/legacy_certificates_843.json`, its `specs/wallet/fixtures/legacy-certificates.json` byte for byte: seven certificates of 1, 16, 31, 32, 33, 39 and 128 bytes signed by `@bsv/sdk` 2.7.1), each verified over its recorded preimage by `tests/auth_certificate_type_843.rs`. The doors that hold the type as text (the requested set, the wallet's records and wire, `get_verifiable_certificates`, the identity parsers) keep 32 bytes: the root `CLAUDE.md`'s row.
+
 ## Deref and Trait Implementations
 
 Both `MasterCertificate` and `VerifiableCertificate` implement `Deref<Target = Certificate>`, allowing direct access to base certificate fields. `MasterCertificate` also implements `DerefMut` for mutable access.
@@ -284,7 +303,7 @@ All certificate types' JSON is the reference's (`ts-stack@edf6e03`
 `Certificate.ts:150-212`, `MasterCertificate.ts:164-237`,
 `VerifiableCertificate.ts:80-118`; go-sdk@2ca481c `auth/certificates/*.go`;
 #268), pinned by `tests/auth_certificate_json_268.rs`:
-- `type` (`cert_type`) and `serialNumber` base64; `subject` and `certifier` hex
+- `type` (`cert_type`) and `serialNumber` base64; `subject` and `certifier` hex; a `type` that is not 32 bytes is canonical base64 of 1 to 128 bytes, as the reference's `existingCertificateTypeBytes` reads it (#843)
 - `revocationOutpoint` `<txid>.<index>`; `None` written as the sentinel `"<64 zeros>.0"`, read from it, `null` or no key; the txid alone (the reference's default issuance) read as index 0 by `revocation_outpoint_from_str`, the one reader of the text here, the identity client's two parsers and `get_verifiable_certificates` (#268)
 - `fields` the plain map of strings (each the base64 text of a ciphertext), never re-encoded (#261)
 - `signature` the DER bytes in hex, omitted when `None`

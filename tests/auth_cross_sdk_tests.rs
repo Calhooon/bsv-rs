@@ -101,7 +101,7 @@ fn test_certificate_vector_parsing() {
 
         // Verify basic fields match
         assert_eq!(
-            to_base64(&cert.cert_type),
+            cert.type_base64(),
             v.cert_type,
             "Vector {}: cert_type mismatch",
             i

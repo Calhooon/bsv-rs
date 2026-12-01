@@ -669,12 +669,68 @@ pub enum ReviewActionResultStatus {
 }
 
 /// Result of reviewing an action.
+///
+/// `txid` is an `Option<Txid>` since #843, the reference's shape at its head
+/// (`ts-stack@11faa7d1`, `@bsv/sdk` 4.1.1, `Wallet.interfaces.ts:344-349`):
+/// `None` only for the answer a wallet gives when it finds an explicit input
+/// already spent before it constructs a transaction, so that there is no
+/// transaction to name; that answer's JSON carries the empty text
+/// (`txid: ''`, the reference wallet's
+/// `storage/methods/createAction.ts:588`), which this type reads as `None`
+/// and writes for it, whatever the status beside it (the type does not bind
+/// the answer to its status; a reader of a wallet's answer binds it). The
+/// member is required: a result without it is not read.
+///
+/// ```
+/// use bsv_rs::wallet::{ReviewActionResult, ReviewActionResultStatus, Txid};
+///
+/// let reviewed: ReviewActionResult = serde_json::from_str(
+///     r#"{"txid":"00000000000000000000000000000000000000000000000000000000000000aa","status":"success"}"#,
+/// ).unwrap();
+/// assert!(reviewed.txid.is_some());
+///
+/// // The answer made before any transaction: the empty text, both ways.
+/// let before: ReviewActionResult =
+///     serde_json::from_str(r#"{"txid":"","status":"doubleSpend"}"#).unwrap();
+/// assert_eq!(before.txid, None);
+/// assert_eq!(
+///     serde_json::to_string(&before).unwrap(),
+///     r#"{"txid":"","status":"doubleSpend"}"#
+/// );
+/// assert!(serde_json::from_str::<ReviewActionResult>(r#"{"status":"doubleSpend"}"#).is_err());
+///
+/// // Migration: a result that names its transaction holds `Some(txid)`.
+/// let txid: Txid = "00000000000000000000000000000000000000000000000000000000000000aa".parse().unwrap();
+/// let built = ReviewActionResult {
+///     txid: Some(txid),
+///     status: ReviewActionResultStatus::Success,
+///     competing_txs: None,
+///     competing_beef: None,
+/// };
+/// assert_eq!(built, reviewed);
+/// ```
+///
+/// A bare `Txid` no longer builds one:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::wallet::{ReviewActionResult, ReviewActionResultStatus, Txid};
+///
+/// fn built(txid: Txid) -> ReviewActionResult {
+///     ReviewActionResult {
+///         txid,
+///         status: ReviewActionResultStatus::Success,
+///         competing_txs: None,
+///         competing_beef: None,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewActionResult {
-    /// The transaction ID (hex encoded in JSON).
-    #[serde(with = "hex_txid")]
-    pub txid: Txid,
+    /// The transaction reviewed (hex in JSON); `None`, the empty text in
+    /// JSON, only where the wallet reviewed before it built one (#843).
+    #[serde(with = "review_txid")]
+    pub txid: Option<Txid>,
     /// The status of the review.
     pub status: ReviewActionResultStatus,
     /// Competing transaction IDs (hex encoded in JSON).
@@ -901,7 +957,7 @@ pub struct WalletOutput {
 // =============================================================================
 
 mod json_forms;
-use json_forms::{base64_bytes, hex_txid_option};
+use json_forms::{base64_bytes, hex_txid_option, review_txid};
 mod linkage;
 pub use linkage::{
     KeyLinkageResult, RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult,

@@ -416,7 +416,10 @@ fn review_action_result(
         .map(|v| competing_beef(index, v, competing_txs.as_deref()))
         .transpose()?;
     Ok(ReviewActionResult {
-        txid: txid_of(&txid).ok_or_else(|| at(index, ".txid"))?,
+        // Always a transaction's id here: a result whose txid is the empty
+        // text (the reference's answer made before construction, `None` in
+        // the type since #843) is refused above, as at the pin.
+        txid: Some(txid_of(&txid).ok_or_else(|| at(index, ".txid"))?),
         status,
         competing_txs: competing_txs.map(|t| t.iter().filter_map(|t| txid_of(t)).collect()),
         competing_beef,

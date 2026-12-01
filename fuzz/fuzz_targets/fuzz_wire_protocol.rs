@@ -11,6 +11,16 @@ fuzz_target!(|data: &[u8]| {
     bounds_473::exercise(data);
     // The JSON intake must also return on malformed or null remittances (#393).
     let _ = serde_json::from_slice::<bsv_rs::wallet::InternalizeOutput>(data);
+    // A review result's JSON reads back as it was written, its empty txid
+    // text as `None` (#843).
+    if let Ok(parsed) = serde_json::from_slice::<bsv_rs::wallet::ReviewActionResult>(data) {
+        let text = serde_json::to_string(&parsed).expect("a review result writes");
+        assert_eq!(
+            serde_json::from_str::<bsv_rs::wallet::ReviewActionResult>(&text)
+                .expect("it reads back"),
+            parsed
+        );
+    }
 
     // Fuzz wire protocol deserialization - should never panic
     let mut reader = bsv_rs::wallet::wire::WireReader::new(data);

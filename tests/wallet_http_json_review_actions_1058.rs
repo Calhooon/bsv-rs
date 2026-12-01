@@ -130,7 +130,7 @@ fn outcome(answer: Result<bool, Error>) -> Value {
         Err(Error::WalletReviewActions(r)) => json!({ "review": {
             "message": r.message,
             "reviewActionResults": r.review_action_results.iter().map(|x| json!({
-                "txid": x.txid.to_string(),
+                "txid": x.txid.map(|t| t.to_string()).unwrap_or_default(),
                 "status": serde_json::to_value(x.status).unwrap(),
             })).collect::<Vec<_>>(),
             "sendWithResults": serde_json::to_value(&r.send_with_results).unwrap(),

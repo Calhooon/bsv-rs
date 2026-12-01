@@ -4,15 +4,13 @@
 //! signed by a trusted certifier.
 
 use super::bounds::{self, checked_field_names};
+use super::certificate_binary::{read_unsigned, write_varint, BinaryReader};
 #[cfg(test)]
 use super::certificate_json::revocation_outpoint_from_str;
-use crate::primitives::{
-    bounded_capacity, sha256, to_hex, PrivateKey, PublicKey, SeededIndexMap, SeededState, Signature,
-};
+use super::CertificateType;
+use crate::primitives::{sha256, to_hex, PrivateKey, PublicKey, SeededIndexMap, Signature};
 use crate::wallet::types::Outpoint;
-use crate::wallet::wire::{
-    certificate_field_value_refusal, read_txid, write_txid, MAX_CERTIFICATE_FIELD_VALUE_BYTES,
-};
+use crate::wallet::wire::write_txid;
 use crate::wallet::{Counterparty, KeyDeriver, Protocol, SecurityLevel};
 use crate::{Error, Result};
 
@@ -28,6 +26,16 @@ use crate::{Error, Result};
 /// `<txid>.<index>`, `fields` the base64 strings, `signature` the DER bytes
 /// in hex (#268). A key the reader does not know is ignored, as the
 /// reference's `fromObject` ignores it.
+///
+/// The type is a [`CertificateType`] of 1 to 128 bytes (#843, the
+/// reference's shape at `ts-stack@11faa7d1`, `@bsv/sdk` 4.1.1): 32 bytes for
+/// every certificate signed, issued or written in binary here
+/// ([`sign`](Self::sign), [`to_binary`](Self::to_binary),
+/// [`signing_hash`](Self::signing_hash) refuse another length, as the
+/// reference's `toBinary` and `sign` do, `Certificate.ts:230-242`,
+/// `:464-473`), and any length of the range for an existing certificate,
+/// which [`verify`](Self::verify) judges as the reference's does and the
+/// JSON carries as the base64 of its bytes.
 ///
 /// The struct is `#[non_exhaustive]` (#249): build one with
 /// [`new`](Self::new) and the `with_*` methods, change one with the `set_*`
@@ -66,9 +74,11 @@ use crate::{Error, Result};
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Certificate {
-    /// Certificate type (32 bytes, identifies the certificate schema).
-    /// Base64 encoded in JSON, under the reference's key `type` (#268).
-    pub cert_type: [u8; 32],
+    /// Certificate type (identifies the certificate schema): 32 bytes for a
+    /// certificate signed or issued here, 1 to 128 for an existing one
+    /// (#843). Base64 encoded in JSON, under the reference's key `type`
+    /// (#268).
+    pub cert_type: CertificateType,
 
     /// Unique serial number (32 bytes).
     /// Base64 encoded in JSON.
@@ -111,15 +121,17 @@ pub struct Certificate {
 crate::util::non_exhaustive::assert_no_drop!(Certificate, bsv_rs::auth::Certificate);
 
 impl Certificate {
-    /// Creates a new unsigned certificate.
+    /// Creates a new unsigned certificate. The type is 32 bytes (`[u8; 32]`
+    /// converts) or, for an existing certificate, a [`CertificateType`] of
+    /// another length (#843).
     pub fn new(
-        cert_type: [u8; 32],
+        cert_type: impl Into<CertificateType>,
         serial_number: [u8; 32],
         subject: PublicKey,
         certifier: PublicKey,
     ) -> Self {
         Self {
-            cert_type,
+            cert_type: cert_type.into(),
             serial_number,
             subject,
             certifier,
@@ -177,7 +189,7 @@ impl Certificate {
 
     /// Returns the certificate type as a base64 string.
     pub fn type_base64(&self) -> String {
-        crate::primitives::to_base64(&self.cert_type)
+        self.cert_type.to_base64()
     }
 
     /// Returns the serial number as a base64 string.
@@ -204,6 +216,12 @@ impl Certificate {
     /// while those bytes read back to this certificate's values (the bytes
     /// the issuer signed, BRC-52 `0052.md:103`; #249), and the serializer's
     /// field order otherwise.
+    ///
+    /// A type that is not 32 bytes is refused before anything else, in the
+    /// reference's words, `Invalid certificate type length: expected 32
+    /// bytes, received N` (`ts-stack@11faa7d1` `Certificate.ts:239-242`,
+    /// `:129-135`): the binary form carries a 32-byte type alone, with or
+    /// without the signature (#843).
     ///
     /// A field value whose text is over 1 MiB of UTF-8 is refused before
     /// anything is written, in the reference's words, `Certificate field
@@ -278,7 +296,7 @@ impl Certificate {
         match read_unsigned(&mut reader) {
             Ok(u) => {
                 reader.remaining() == 0
-                    && u.cert_type == self.cert_type
+                    && self.cert_type == u.cert_type
                     && u.serial_number == self.serial_number
                     && u.subject == self.subject
                     && u.certifier == self.certifier
@@ -291,8 +309,40 @@ impl Certificate {
 
     /// The serializer's unsigned prefix, the field count, every name and
     /// every value's bound checked before the buffer is allocated
-    /// (`Certificate.ts:281`; bsv-rs#275, bsv-rs#297).
+    /// (`Certificate.ts:281`; bsv-rs#275, bsv-rs#297). A type that is not 32
+    /// bytes is refused ahead of them, as the reference's `toBinary` reads
+    /// the type before any other member (`ts-stack@11faa7d1`
+    /// `Certificate.ts:239-242`; #843).
     fn serialize_unsigned(&self) -> Result<Vec<u8>> {
+        let Some(cert_type) = self.cert_type.as_array() else {
+            return Err(Error::CertificateValidationError(format!(
+                "Invalid certificate type length: expected 32 bytes, received {}",
+                self.cert_type.as_bytes().len()
+            )));
+        };
+        self.serialize_with_type(cert_type)
+    }
+
+    /// What [`verify`](Self::verify) checks the signature over (#843), as
+    /// the reference's `verify` chooses it (`ts-stack@11faa7d1`
+    /// `Certificate.ts:437-442`): for a 32-byte type the unsigned prefix
+    /// ([`unsigned_bytes`](Self::unsigned_bytes), the issuer's bytes while
+    /// they bind, #249); for an existing certificate's type of another
+    /// length the same members behind the type's own bytes, unpadded and
+    /// with no length written (`#serialize(false, true)`, `:235-242`), the
+    /// frame bounded alike (`:322-327`).
+    fn verification_bytes(&self) -> Result<Vec<u8>> {
+        if self.cert_type.as_array().is_some() {
+            return self.unsigned_bytes();
+        }
+        let bytes = self.serialize_with_type(self.cert_type.as_bytes())?;
+        bounds::require_written_frame(bytes.len())?;
+        Ok(bytes)
+    }
+
+    /// The unsigned prefix behind `cert_type`'s bytes, in the serializer's
+    /// field order.
+    fn serialize_with_type(&self, cert_type: &[u8]) -> Result<Vec<u8>> {
         // Fields in the reference's order: `localeCompare` under Node's
         // default collation (`ts-stack@edf6e03` `Certificate.ts:282`), not
         // the bytes (#249; the residual is `collation.rs`'s), the wire
@@ -301,8 +351,8 @@ impl Certificate {
 
         let mut buf = Vec::new();
 
-        // Type (32 bytes)
-        buf.extend_from_slice(&self.cert_type);
+        // Type (32 bytes; an existing certificate's own length under `verify` alone)
+        buf.extend_from_slice(cert_type);
 
         // Serial number (32 bytes)
         buf.extend_from_slice(&self.serial_number);
@@ -391,7 +441,7 @@ impl Certificate {
         };
 
         Ok(Self {
-            cert_type: unsigned.cert_type,
+            cert_type: unsigned.cert_type.into(),
             serial_number: unsigned.serial_number,
             subject: unsigned.subject,
             certifier: unsigned.certifier,
@@ -404,7 +454,8 @@ impl Certificate {
 
     /// Gets the hash to sign (SHA-256 of binary without signature), a field
     /// value over the bound refused as [`to_binary`](Self::to_binary)
-    /// refuses it (bsv-rs#275).
+    /// refuses it (bsv-rs#275), and a type that is not 32 bytes with it: no
+    /// such certificate is signed (#843).
     pub fn signing_hash(&self) -> Result<[u8; 32]> {
         Ok(sha256(&self.unsigned_bytes()?))
     }
@@ -428,6 +479,11 @@ impl Certificate {
     /// A certificate already signed is refused in the reference's words
     /// (`Certificate.ts:450-453`); clear it with
     /// [`set_signature(None)`](Self::set_signature) to re-sign (#262).
+    /// A type that is not 32 bytes is refused, `Invalid certificate type
+    /// length: expected 32 bytes, received N`, as the reference's `sign`
+    /// refuses it through `toBinary` (`ts-stack@11faa7d1`
+    /// `Certificate.ts:464-473`, `:239-242`): new signing requires 32 bytes
+    /// (#843).
     pub fn sign(&mut self, certifier_key: &PrivateKey) -> Result<()> {
         if let Some(present) = self.signature.as_ref().filter(|s| !s.is_empty()) {
             return Err(Error::CertificateValidationError(format!(
@@ -474,11 +530,22 @@ impl Certificate {
     /// it refuses (an integer padded past its need, a long-form length, a
     /// byte after the sequence) is `false`, one it reads out of form (a
     /// zero byte missing before a high bit) verifies by its `(r, s)`.
+    ///
+    /// An existing certificate whose type is 1 to 128 bytes and not 32 is
+    /// verified as the reference verifies it (#843; `ts-stack@11faa7d1`
+    /// `Certificate.ts:437-456`): over the same members behind the type's
+    /// own bytes, unpadded, under the key ID
+    /// [`signature_key_id`](Self::signature_key_id) gives for its base64
+    /// text. That reading is for verification alone: no door of this type
+    /// signs or writes such a certificate. Proven on the reference's own
+    /// vectors (`specs/wallet/fixtures/legacy-certificates.json`, seven
+    /// certificates of 1 to 128 bytes signed by `@bsv/sdk` 2.7.1, each
+    /// preimage byte for byte): `tests/auth_certificate_type_843.rs`.
     pub fn verify(&self) -> Result<bool> {
         let Some(sig_bytes) = self.signature.as_ref() else {
             return Ok(false);
         };
-        let Ok(hash) = self.signing_hash() else {
+        let Ok(hash) = self.verification_bytes().map(|bytes| sha256(&bytes)) else {
             return Ok(false);
         };
         // The reference's parse, then its `(r, s)` (`Certificate.ts:434`;
@@ -589,200 +656,6 @@ fn signature_protocol() -> Protocol {
         SecurityLevel::Counterparty,
         super::CERTIFICATE_SIGNATURE_PROTOCOL,
     )
-}
-
-/// The values of a certificate's unsigned prefix.
-struct Unsigned {
-    cert_type: [u8; 32],
-    serial_number: [u8; 32],
-    subject: PublicKey,
-    certifier: PublicKey,
-    revocation_outpoint: Option<Outpoint>,
-    fields: SeededIndexMap<String, String>,
-}
-
-/// Reads a certificate's unsigned prefix, the reader left at the signature.
-fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
-    // Type (32 bytes)
-    let mut cert_type = [0u8; 32];
-    cert_type.copy_from_slice(reader.read_bytes(32)?);
-
-    // Serial number (32 bytes)
-    let mut serial_number = [0u8; 32];
-    serial_number.copy_from_slice(reader.read_bytes(32)?);
-
-    // Subject pubkey (33 bytes)
-    let subject = PublicKey::from_bytes(reader.read_bytes(33)?)?;
-
-    // Certifier pubkey (33 bytes)
-    let certifier = PublicKey::from_bytes(reader.read_bytes(33)?)?;
-
-    // Revocation outpoint: TXID (32 bytes) + index (varint)
-    // No marker byte - matches TypeScript SDK format
-    // All-zeros TXID with index 0 is treated as "no outpoint"
-    let txid = read_txid(reader.read_bytes(32)?).ok_or_else(|| {
-        Error::CertificateValidationError(crate::wallet::wire::certificate_binary_read_refusal())
-    })?;
-    let vout = reader.read_varint_index("revocation outpoint index")?;
-
-    // Treat all-zeros TXID with index 0 as "no outpoint"
-    let revocation_outpoint = if txid.is_null() && vout == 0 {
-        None
-    } else {
-        Some(Outpoint::new(txid, vout))
-    };
-
-    // Fields: at most 100,000 and a third of the bytes left, each name 1 to
-    // 50 bytes before it is read and safe after (`Certificate.ts:357-373`;
-    // bsv-rs#297)
-    let field_count = reader.read_len()?;
-    bounds::require_field_count(field_count, reader.remaining())?;
-    let mut fields: SeededIndexMap<String, String> = SeededIndexMap::with_capacity_and_hasher(
-        bounded_capacity(field_count, reader.remaining(), 3),
-        SeededState::default(),
-    );
-    for _ in 0..field_count {
-        let name_len = reader.read_len()?;
-        bounds::require_field_name_length(name_len)?;
-        let name = String::from_utf8(reader.read_bytes(name_len)?.to_vec())
-            .map_err(|e| Error::InvalidUtf8(e.to_string()))?;
-        bounds::require_safe_field_name(&name)?;
-        if fields.contains_key(&name) {
-            return Err(Error::CertificateValidationError(format!(
-                "Duplicate certificate field name: {}",
-                name
-            )));
-        }
-        let value_len = reader.read_len()?;
-        if value_len > MAX_CERTIFICATE_FIELD_VALUE_BYTES {
-            return Err(Error::CertificateValidationError(
-                certificate_field_value_refusal(&name),
-            ));
-        }
-        // UTF-8 or refused, as `toUTF8Strict` (`Certificate.ts:384`; BRC-52 `0052.md:103`; #261)
-        let value = std::str::from_utf8(reader.read_bytes(value_len)?).map_err(|e| {
-            Error::InvalidUtf8(format!(
-                "certificate field {name} is not UTF-8 base64 text: {e}"
-            ))
-        })?;
-        fields.insert(name, value.to_string());
-    }
-
-    Ok(Unsigned {
-        cert_type,
-        serial_number,
-        subject,
-        certifier,
-        revocation_outpoint,
-        fields,
-    })
-}
-
-/// Writes a Bitcoin-style varint.
-fn write_varint(buf: &mut Vec<u8>, n: u64) {
-    if n < 0xfd {
-        buf.push(n as u8);
-    } else if n <= 0xffff {
-        buf.push(0xfd);
-        buf.extend_from_slice(&(n as u16).to_le_bytes());
-    } else if n <= 0xffffffff {
-        buf.push(0xfe);
-        buf.extend_from_slice(&(n as u32).to_le_bytes());
-    } else {
-        buf.push(0xff);
-        buf.extend_from_slice(&n.to_le_bytes());
-    }
-}
-
-/// Simple binary reader for parsing.
-struct BinaryReader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> BinaryReader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
-
-    fn remaining(&self) -> usize {
-        self.data.len().saturating_sub(self.pos)
-    }
-
-    fn read_bytes(&mut self, n: usize) -> Result<&'a [u8]> {
-        // Compared to the bytes remaining, never `pos + n`: a length read
-        // from the input near `usize::MAX` wrapped that sum past the check
-        // (#108).
-        let underflow = Error::ReaderUnderflow {
-            needed: n,
-            available: self.remaining(),
-        };
-        if n > self.remaining() {
-            return Err(underflow);
-        }
-        let slice = self.data.get(self.pos..self.pos + n).ok_or(underflow)?;
-        self.pos += n;
-        Ok(slice)
-    }
-
-    /// Reads a varint length; one that does not fit `usize` (a 32-bit
-    /// target) is refused, never truncated to a shorter length.
-    fn read_len(&mut self) -> Result<usize> {
-        let n = self.read_varint()?;
-        usize::try_from(n).map_err(|_| Error::ReaderUnderflow {
-            needed: usize::MAX,
-            available: self.remaining(),
-        })
-    }
-
-    fn read_u8(&mut self) -> Result<u8> {
-        Ok(self.read_bytes(1)?[0])
-    }
-
-    fn read_remaining(&mut self) -> Vec<u8> {
-        let remaining = self.data.get(self.pos..).unwrap_or_default().to_vec();
-        self.pos = self.data.len();
-        remaining
-    }
-
-    /// Reads a varint carrying an output index; above `u32::MAX` is refused
-    /// with the field named, never truncated to another index (#122), in the
-    /// bound refusal's one form (`integer_refusal`). The reference's reader
-    /// has no words here: it reads the index with `readVarIntNumStrict(false)`
-    /// and no bound (`ts-stack@edf6e03` `Certificate.ts:353`), so the field's
-    /// name is this crate's (#258).
-    fn read_varint_index(&mut self, field: &str) -> Result<u32> {
-        let value = self.read_varint()?;
-        u32::try_from(value).map_err(|_| {
-            Error::CertificateValidationError(crate::wallet::wire::integer_refusal(
-                field,
-                value,
-                0,
-                u32::MAX.into(),
-            ))
-        })
-    }
-
-    fn read_varint(&mut self) -> Result<u64> {
-        let first = self.read_u8()?;
-        match first {
-            0..=0xfc => Ok(first as u64),
-            0xfd => {
-                let bytes = self.read_bytes(2)?;
-                Ok(u16::from_le_bytes([bytes[0], bytes[1]]) as u64)
-            }
-            0xfe => {
-                let bytes = self.read_bytes(4)?;
-                Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64)
-            }
-            0xff => {
-                let bytes = self.read_bytes(8)?;
-                Ok(u64::from_le_bytes([
-                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                ]))
-            }
-        }
-    }
 }
 
 #[cfg(test)]

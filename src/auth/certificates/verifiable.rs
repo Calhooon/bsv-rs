@@ -283,8 +283,9 @@ impl VerifiableCertificate {
         &self.certificate.certifier
     }
 
-    /// Returns the certificate type.
-    pub fn cert_type(&self) -> &[u8; 32] {
+    /// Returns the certificate type: 32 bytes, or an existing certificate's
+    /// 1 to 128 (a `&[u8; 32]` until #843; `as_array()` reads the 32).
+    pub fn cert_type(&self) -> &super::CertificateType {
         &self.certificate.cert_type
     }
 

@@ -92,7 +92,9 @@ pub async fn get_verifiable_certificates<W: WalletInterface>(
 }
 
 /// The wallet's certificate as a `Certificate`, `None` when its type or
-/// serial number is not 32 bytes.
+/// serial number is not 32 bytes (the type converts at this edge, a
+/// `CertificateType` of 32 bytes; a listed certificate of another length is
+/// skipped as before #843).
 fn base_certificate(
     certificate: &WalletCertificate,
     subject: PublicKey,

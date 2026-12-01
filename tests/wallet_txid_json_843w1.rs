@@ -17,6 +17,12 @@
 //! (its code under `src/` is `63e544c4`'s) by `wallet_txid_wires_843w1.rs`' recorder through the same text-only
 //! source (`support/wallet_txid_843w1.rs`). RED: the plants of the change's
 //! record (`docs/lanes/fix-843w1.md`).
+//!
+//! One recorded cell moved after the recording, by a later decision, and is
+//! stated by name ([`MOVED`]): `ReviewActionResult.txid` is an
+//! `Option<Txid>` since #843's review-txid change, so the empty text, the
+//! recording's refusal, is read as no txid and written back as the empty
+//! text (`wallet_review_txid_843.rs`). The vector is as recorded.
 
 #![cfg(all(feature = "wallet", feature = "auth"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
@@ -53,8 +59,18 @@ fn json_of(name: &str) {
     }
 }
 
+/// The cells whose answer moved after the recording, each by a decision
+/// recorded on #843: the reader, the cell, the recording's answer (still the
+/// vector's) and the answer since.
+const MOVED: [(&str, &str, &str, &str); 1] = [(
+    "hex_txid (ReviewActionResult.txid)",
+    "empty",
+    r#"{"err":"expected 32 bytes for txid, got 0"}"#,
+    r#"{"ok":"{\"txid\":\"\",\"status\":\"success\"}"}"#,
+)];
+
 /// One reader or door on every cell: the answer (the text written back, or
-/// the refusal's sentence) is the base's.
+/// the refusal's sentence) is the base's, save a cell [`MOVED`] states.
 fn cells_of(section: &str, name: &str, now: fn(&str) -> Value) {
     let base = recorded();
     let recorded_cells = base["cells"].as_array().unwrap();
@@ -65,7 +81,20 @@ fn cells_of(section: &str, name: &str, now: fn(&str) -> Value) {
         assert_eq!(base["cell"], *cell);
         assert_eq!(base["text"], *text);
         let answer = &now(text)[name];
-        assert_eq!(answer, &base[section][name], "{name}, cell {cell:?}");
+        match MOVED
+            .iter()
+            .find(|moved| moved.0 == name && moved.1 == *cell)
+        {
+            Some((_, _, recorded, since)) => {
+                assert_eq!(
+                    base[section][name].to_string(),
+                    *recorded,
+                    "{name}, {cell:?}"
+                );
+                assert_eq!(answer.to_string(), *since, "{name}, cell {cell:?}");
+            }
+            None => assert_eq!(answer, &base[section][name], "{name}, cell {cell:?}"),
+        }
         if answer.get("ok").is_some() {
             accepted += 1;
         } else {

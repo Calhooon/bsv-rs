@@ -38,6 +38,42 @@ pub(crate) mod hex_txid_option {
     }
 }
 
+/// Serde helper for a review result's transaction id (#843): the id's hex
+/// text, or the empty text where the wallet reviewed no transaction, the
+/// form the reference's wallet writes for the answer it gives before it
+/// constructs one (`ts-stack@11faa7d1` `Wallet.interfaces.ts:344-349`,
+/// `wallet-toolbox/src/storage/methods/createAction.ts:588`).
+/// Use with `#[serde(with = "review_txid")]`: the member is required.
+pub(crate) mod review_txid {
+    use super::super::hex_txid;
+    use crate::transaction::Txid;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    /// Serializes the id as one hex string, or the empty text for none.
+    pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match txid {
+            Some(txid) => hex_txid::serialize(txid, serializer),
+            None => serializer.serialize_str(""),
+        }
+    }
+
+    /// Deserializes one hex string of 32 bytes into the id, the empty text
+    /// into none; any other text is refused as `hex_txid` refuses it.
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        hex_txid::checked(&text).map(Some)
+    }
+}
+
 /// Serde helper for bytes as BRC-100's `Base64String`.
 /// Use with `#[serde(with = "base64_bytes")]` on `Vec<u8>` fields.
 pub(crate) mod base64_bytes {

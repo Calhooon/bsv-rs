@@ -7,7 +7,7 @@ auth/certificates/certificate.rs	impl Certificate		pub fn from_binary(data: &[u8
 auth/certificates/certificate.rs	impl Certificate		pub fn get_field(&self, name: &str) -> Option<&String>
 auth/certificates/certificate.rs	impl Certificate		pub fn get_field_encryption_key_id_master(field_name: &str) -> String
 auth/certificates/certificate.rs	impl Certificate		pub fn get_field_encryption_key_id_verifiable(field_name: &str, serial_number: &[u8; 32]) -> String
-auth/certificates/certificate.rs	impl Certificate		pub fn new(cert_type: [u8; 32], serial_number: [u8; 32], subject: PublicKey, certifier: PublicKey) -> Self
+auth/certificates/certificate.rs	impl Certificate		pub fn new(cert_type: impl Into<CertificateType>, serial_number: [u8; 32], subject: PublicKey, certifier: PublicKey) -> Self
 auth/certificates/certificate.rs	impl Certificate		pub fn serial_number_base64(&self) -> String
 auth/certificates/certificate.rs	impl Certificate		pub fn set_field(&mut self, name: impl Into<String>, value: impl Into<String>)
 auth/certificates/certificate.rs	impl Certificate		pub fn set_fields(&mut self, fields: impl IntoIterator<Item = (String, String)>)
@@ -24,7 +24,7 @@ auth/certificates/certificate.rs	impl Certificate		pub fn with_fields(mut self, 
 auth/certificates/certificate.rs	impl Certificate		pub fn with_received_unsigned(mut self, received_unsigned: Option<Vec<u8>>) -> Self
 auth/certificates/certificate.rs	impl Certificate		pub fn with_revocation_outpoint(mut self, revocation_outpoint: Option<Outpoint>) -> Self
 auth/certificates/certificate.rs	impl Certificate		pub fn with_signature(mut self, signature: Option<Vec<u8>>) -> Self
-auth/certificates/certificate.rs	struct Certificate		pub cert_type: [u8; 32]
+auth/certificates/certificate.rs	struct Certificate		pub cert_type: CertificateType
 auth/certificates/certificate.rs	struct Certificate		pub certifier: PublicKey
 auth/certificates/certificate.rs	struct Certificate		pub fields: SeededIndexMap<String, String>
 auth/certificates/certificate.rs	struct Certificate		pub received_unsigned: Option<Vec<u8>>
@@ -36,12 +36,27 @@ auth/certificates/certificate_json.rs			impl Serialize for Certificate
 auth/certificates/certificate_json.rs			impl<'de> Deserialize<'de> for Certificate
 auth/certificates/certificate_json.rs	mod base64_32_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error> where D: Deserializer<'de>,
 auth/certificates/certificate_json.rs	mod base64_32_bytes		pub fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
+auth/certificates/certificate_json.rs	mod certificate_type_base64		pub fn deserialize<'de, D>(deserializer: D) -> Result<CertificateType, D::Error> where D: Deserializer<'de>,
+auth/certificates/certificate_json.rs	mod certificate_type_base64		pub fn serialize<S>(cert_type: &CertificateType, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json		impl<'de> Visitor<'de> for Read
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Outpoint>, D::Error> where D: Deserializer<'de>,
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json		pub fn serialize<S>(outpoint: &Option<Outpoint>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json :: impl<'de> Visitor<'de> for Read		type Value = Option<Outpoint>
 auth/certificates/certificate_json.rs	mod signature_hex		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> where D: Deserializer<'de>,
 auth/certificates/certificate_json.rs	mod signature_hex		pub fn serialize<S>(signature: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
+auth/certificates/certificate_type.rs			impl AsRef<[u8]> for CertificateType
+auth/certificates/certificate_type.rs			impl From<[u8; CertificateType::LEN]> for CertificateType
+auth/certificates/certificate_type.rs			impl PartialEq<CertificateType> for [u8; CertificateType::LEN]
+auth/certificates/certificate_type.rs			impl PartialEq<[u8; CertificateType::LEN]> for CertificateType
+auth/certificates/certificate_type.rs			impl fmt::Debug for CertificateType
+auth/certificates/certificate_type.rs		#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]	pub struct CertificateType(Vec<u8>)
+auth/certificates/certificate_type.rs	impl CertificateType		pub const LEN: usize
+auth/certificates/certificate_type.rs	impl CertificateType		pub const MAX_EXISTING_LEN: usize
+auth/certificates/certificate_type.rs	impl CertificateType		pub fn as_array(&self) -> Option<&[u8; Self::LEN]>
+auth/certificates/certificate_type.rs	impl CertificateType		pub fn as_bytes(&self) -> &[u8]
+auth/certificates/certificate_type.rs	impl CertificateType		pub fn from_base64(text: &str) -> Result<Self>
+auth/certificates/certificate_type.rs	impl CertificateType		pub fn from_bytes(bytes: &[u8]) -> Result<Self>
+auth/certificates/certificate_type.rs	impl CertificateType		pub fn to_base64(&self) -> String
 auth/certificates/master.rs			impl std::ops::Deref for MasterCertificate
 auth/certificates/master.rs			impl std::ops::DerefMut for MasterCertificate
 auth/certificates/master.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct MasterCertificate
@@ -58,6 +73,7 @@ auth/certificates/master.rs	struct MasterCertificate		pub master_keyring: Seeded
 auth/certificates/mod.rs			pub const CERTIFICATE_FIELD_ENCRYPTION_PROTOCOL: &str
 auth/certificates/mod.rs			pub const CERTIFICATE_SIGNATURE_PROTOCOL: &str
 auth/certificates/mod.rs			pub use certificate::Certificate
+auth/certificates/mod.rs			pub use certificate_type::CertificateType
 auth/certificates/mod.rs			pub use master::MasterCertificate
 auth/certificates/mod.rs			pub use to_binary_key::certificate_key_bytes
 auth/certificates/mod.rs			pub use verifiable::VerifiableCertificate
@@ -67,7 +83,7 @@ auth/certificates/verifiable.rs			impl std::ops::Deref for VerifiableCertificate
 auth/certificates/verifiable.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct VerifiableCertificate
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub async fn decrypt_field<W: WalletInterface>(&self, verifier_wallet: &W, field_name: &str, privileged: Option<bool>, privileged_reason: Option<&str>, originator: Option<&str>) -> Result<String>
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub async fn decrypt_fields<W: WalletInterface>(&mut self, verifier_wallet: &W, privileged: Option<bool>, privileged_reason: Option<&str>, originator: Option<&str>) -> Result<SeededIndexMap<String, String>>
-auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn cert_type(&self) -> &[u8; 32]
+auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn cert_type(&self) -> &super::CertificateType
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn certifier(&self) -> &PublicKey
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn clear_decrypted_cache(&mut self)
 auth/certificates/verifiable.rs	impl VerifiableCertificate		pub fn from_certificate(certificate: Certificate) -> Self
@@ -141,7 +157,7 @@ auth/mod.rs			pub mod session_manager
 auth/mod.rs			pub mod transports
 auth/mod.rs			pub mod types
 auth/mod.rs			pub mod utils
-auth/mod.rs			pub use certificates::{Certificate, MasterCertificate, VerifiableCertificate}
+auth/mod.rs			pub use certificates::{Certificate, CertificateType, MasterCertificate, VerifiableCertificate}
 auth/mod.rs			pub use clients::{AuthFetch, AuthFetchOptions, Response}
 auth/mod.rs			pub use peer::{Peer, PeerOptions}
 auth/mod.rs			pub use session_handle::{SessionManagerHandle, SessionManagerReadGuard, SessionManagerWriteGuard}
@@ -4330,7 +4346,7 @@ wallet/types.rs	struct RelinquishOutputResult		pub relinquished: bool
 wallet/types.rs	struct ReviewActionResult		pub competing_beef: Option<Vec<u8>>
 wallet/types.rs	struct ReviewActionResult		pub competing_txs: Option<Vec<Txid>>
 wallet/types.rs	struct ReviewActionResult		pub status: ReviewActionResultStatus
-wallet/types.rs	struct ReviewActionResult		pub txid: Txid
+wallet/types.rs	struct ReviewActionResult		pub txid: Option<Txid>
 wallet/types.rs	struct SendWithResult		pub status: SendWithResultStatus
 wallet/types.rs	struct SendWithResult		pub txid: Txid
 wallet/types.rs	struct SignActionArgs		pub options: Option<SignActionOptions>
@@ -4400,6 +4416,8 @@ wallet/types/json_forms.rs	mod base64_bytes		pub fn deserialize<'de, D>(deserial
 wallet/types/json_forms.rs	mod base64_bytes		pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/json_forms.rs	mod hex_txid_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
 wallet/types/json_forms.rs	mod hex_txid_option		pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
+wallet/types/json_forms.rs	mod review_txid		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
+wallet/types/json_forms.rs	mod review_txid		pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct KeyLinkageResult
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RevealCounterpartyKeyLinkageResult
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RevealSpecificKeyLinkageResult

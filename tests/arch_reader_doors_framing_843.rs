@@ -99,6 +99,16 @@ const ROWS: &[(&str, &str, Class)] = &[
         AllValue(SERDE),
     ),
     (
+        "auth/certificates/certificate_type.rs",
+        "CertificateType::from_base64",
+        AllValue(DIGITS),
+    ),
+    (
+        "auth/certificates/certificate_type.rs",
+        "CertificateType::from_bytes",
+        AllValue("every byte is a byte of the type, 1 to 128 of them"),
+    ),
+    (
         "auth/certificates/master.rs",
         "MasterCertificate::issue_for_subject",
         NotAReader(TYPED),
@@ -1089,7 +1099,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [77, 3, 47, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [77, 3, 49, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

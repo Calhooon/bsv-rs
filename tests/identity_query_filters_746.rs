@@ -88,7 +88,7 @@ fn reissued(cert_type: [u8; 32], certifier: &PrivateKey) -> LockingScript {
         .expect("the reference record");
     let keyring = record.as_object_mut().unwrap().remove("keyring").unwrap();
     let mut certificate: Certificate = serde_json::from_value(record).unwrap();
-    certificate.cert_type = cert_type;
+    certificate.cert_type = cert_type.into();
     certificate.subject = subject.public_key();
     certificate.certifier = certifier.public_key();
     certificate.signature = None;

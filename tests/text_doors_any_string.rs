@@ -624,6 +624,9 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("auth/utils/identity_key.rs assert_auth_identity_key", |s| {
             auth::utils::assert_auth_identity_key(s)
         }),
+        door!("auth/certificates/certificate_type.rs from_base64", |s| {
+            auth::CertificateType::from_base64(s)
+        }),
         door!("compat/ecies.rs decrypt_shared_base64", |s| {
             compat::ecies::decrypt_shared_base64(s, key, public)
         }),
@@ -728,4 +731,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 109;
+const DOORS: usize = 110;

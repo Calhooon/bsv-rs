@@ -29,13 +29,16 @@
 
 mod bounds;
 mod certificate;
+mod certificate_binary;
 mod certificate_json;
+mod certificate_type;
 mod master;
 mod to_binary_key;
 mod verifiable;
 
 pub use certificate::Certificate;
 pub(crate) use certificate_json::revocation_outpoint_from_str;
+pub use certificate_type::CertificateType;
 pub use master::MasterCertificate;
 pub use to_binary_key::certificate_key_bytes;
 #[cfg(feature = "identity")]

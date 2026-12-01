@@ -390,7 +390,7 @@ async fn a_wallet_certificate_with_a_txid_alone_revocation_outpoint_verifies() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "totalCertificates": 1,
             "certificates": [{
-                "type": to_base64(&cert.cert_type),
+                "type": cert.type_base64(),
                 "serialNumber": to_base64(&cert.serial_number),
                 "subject": cert.subject.to_hex(),
                 "certifier": cert.certifier.to_hex(),
@@ -416,7 +416,7 @@ async fn a_wallet_certificate_with_a_txid_alone_revocation_outpoint_verifies() {
         .expect("the substrate is configured");
     let mut requested = RequestedCertificateSet::new();
     requested.add_certifier(certifier.public_key().to_hex());
-    requested.add_type(to_base64(&cert.cert_type), vec!["name".to_string()]);
+    requested.add_type(cert.type_base64(), vec!["name".to_string()]);
     let certs =
         get_verifiable_certificates(&wallet, &requested, &key(41).public_key(), Some("test"))
             .await

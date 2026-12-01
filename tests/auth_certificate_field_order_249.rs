@@ -138,7 +138,7 @@ fn a_certificate_signed_here_keeps_the_preimage_it_signed() {
     let w = witness("byte_order_signed_mixed_names");
     let read = Certificate::from_binary(&bytes(&w)).unwrap();
     let mut cert = Certificate::new(
-        read.cert_type,
+        read.cert_type.clone(),
         read.serial_number,
         read.subject.clone(),
         read.certifier.clone(),
@@ -276,7 +276,7 @@ fn the_serializer_orders_names_as_local_compare_does_on_the_latin_1_corpus() {
 fn the_six_witness_names_are_written_a_b_a0_age_ea_f_name() {
     let read = Certificate::from_binary(&bytes(&witness("byte_order_signed_mixed_names"))).unwrap();
     let rebuilt = Certificate::new(
-        read.cert_type,
+        read.cert_type.clone(),
         read.serial_number,
         read.subject.clone(),
         read.certifier.clone(),

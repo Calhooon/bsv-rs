@@ -215,7 +215,16 @@ pub fn certificates_match_request(
 /// validate_certificate_encoding(&cert)?;
 /// ```
 pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certificate) -> Result<()> {
-    // cert_type is always [u8; 32], so it's always valid by construction.
+    // The type is 32 bytes: by construction until #843, a check since (a
+    // `CertificateType` holds an existing certificate's 1 to 128, which can
+    // verify: this refuses its encoding as a new certificate, not its
+    // signature).
+    if cert.cert_type.as_array().is_none() {
+        return Err(Error::CertificateValidationError(format!(
+            "Certificate type must be 32 bytes, got {}",
+            cert.cert_type.as_bytes().len()
+        )));
+    }
     // serial_number is always [u8; 32], so it's always valid by construction.
 
     // Validate subject is a valid public key by checking it round-trips.
