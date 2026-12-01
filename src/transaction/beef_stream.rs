@@ -2,8 +2,10 @@
 //!
 //! A valid BEEF is never refused for its size or its counts. A refusal is for
 //! invalid bytes only, and names them: the offset of the byte and one of
-//! twenty-six kinds, none of which is a size or a count (a twenty-seventh, `ElementDisagrees`, is
-//! answered by the index's public fold doors alone, to an element built or changed by hand, #1033).
+//! twenty-six kinds, none of which is a size or a count (a twenty-seventh,
+//! `ElementDisagrees`, is answered by the index's public fold doors alone, to an
+//! element built or changed by hand, #1033; a twenty-eighth, `StepIsTransaction`,
+//! BRC-240 section 3.2, refuses a proven path's step that decodes as a transaction).
 //!
 //! The specification is the Lean definition `BeefOfAnySize` of bsv-stack-lean
 //! (`lean/BeefOfAnySize.lean`, its report `docs/p0/nl-1.md`), which states six
@@ -74,13 +76,14 @@
 //! # What is and is not the Lean's
 //!
 //! The twenty-six [`Kind`]s, the offsets and the order of the checks inside one
-//! element are the Lean's. Three things are outside it and say so in the type
-//! (the third [`Kind::ElementDisagrees`], which no bytes reach, bsv-rs#1033):
+//! element are the Lean's. Things are outside it and say so in the type
+//! ([`Kind::ElementDisagrees`], which no bytes reach, bsv-rs#1033; and
+//! [`Kind::StepIsTransaction`], BRC-240 section 3.2):
 //!
 //! - Script execution and the value rule are the interpreter's verdict on a
 //!   spend, not a rule about the BEEF's bytes (the Lean leaves them to the
 //!   node). A spend that fails is [`Verdict::SpendRefused`], never one of the
-//!   twenty-six kinds. [`StreamVerifier::structure_only`] turns the spend
+//!   twenty-eight kinds. [`StreamVerifier::structure_only`] turns the spend
 //!   checks off and leaves exactly the Lean's validity.
 //!   Chain facts outside the live verifier's scope, or work beyond the local
 //!   budget, yield [`Verdict::NotJudged`] with a typed cause and input index.
@@ -133,7 +136,9 @@ pub fn display_hex(hash: &Hash32) -> String {
 
 mod ambiguous_length;
 mod budget;
+mod bump_root;
 use ambiguous_length::element_through_rule;
+pub(crate) use bump_root::bump_root;
 mod cursor_ranges;
 #[cfg(test)]
 mod cursor_ranges_tests;
@@ -400,184 +405,6 @@ impl Element {
             Element::Tx { body, .. } => body.raw.len() as u64,
             Element::TxidOnly { .. } => 32,
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The root of a BUMP
-// ---------------------------------------------------------------------------
-
-/// The parent of two nodes: the double SHA-256 of left then right.
-fn pair(left: &Hash32, right: &Hash32) -> Hash32 {
-    crate::block::merkle_parent(left, right)
-}
-
-/// A node on a hashed leaf's path: its offset at the current level, its hash,
-/// the stream offset of the level-0 leaf whose path it is on, and whether the
-/// reference's walk can compute it as another path's sibling: not when it
-/// rests on a duplicate at an even offset (bsv-rs#167).
-struct PathNode {
-    offset: u64,
-    hash: Hash32,
-    at: u64,
-    whole: bool,
-}
-
-/// The root of a BUMP, bottom up, one level at a time (the Lean's `Bump.root`
-/// and `climb`). The path nodes of a level are the nodes the hashed leaves of
-/// level 0 climb through; each one's sibling is the leaf the level carries at
-/// `offset ^ 1` or, when the level carries none there, the path node computed
-/// at that offset from the level below; every path node agrees with whatever
-/// the level carries at its own offset. A duplicate sibling, at either
-/// offset, pairs the node with itself (`ts-stack@edf6e03` `MerklePath.ts:60`);
-/// a computed sibling that rests on a duplicate at an even offset, a left
-/// node with no hash, is `LeftDuplicateBelow`, where the reference's walk
-/// gives up (`:58`, `:628-631`; bsv-rs#167). Two map operations per leaf and
-/// a constant number per path node per level: linear in the BUMP.
-///
-/// The maps are keyed by offsets a stranger chose, so they keep the standard
-/// library's keyed hasher.
-pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Refusal> {
-    let Some(level0) = levels.first() else {
-        return Err(Refusal::new(offset, Reason::TreeHeightZero));
-    };
-    let mut needed: Vec<PathNode> = level0
-        .iter()
-        .filter_map(|l| match l.node {
-            Node::Hash(hash) => Some(PathNode {
-                offset: l.offset,
-                hash,
-                at: l.at,
-                whole: true,
-            }),
-            Node::Duplicate => None,
-        })
-        .collect();
-    let Some(first_at) = needed.first().map(|n| n.at) else {
-        return Err(Refusal::new(offset, Reason::NoTxidAtLevelZero));
-    };
-
-    // The Lean's Bump.lone?: a block with only one transaction. Its merkle root is that txid, so its
-    // BUMP is one level holding the one leaf at offset 0 and nothing to pair
-    // it with (the reference, `ts-stack@edf6e03 MerklePath.ts:345,390-391`;
-    // `MerklePath::from_coinbase_txid` writes this shape). Other lone-leaf
-    // shapes still require their sibling.
-    if let [only] = levels {
-        if let [Leaf {
-            offset: 0,
-            node: Node::Hash(txid),
-            ..
-        }] = only.as_slice()
-        {
-            return Ok(*txid);
-        }
-    }
-
-    for (level, leaves) in levels.iter().enumerate() {
-        let level = u8::try_from(level).unwrap_or(u8::MAX);
-        // The level's leaves by offset, one at each (a second is refused before, `DuplicateOffset`).
-        let mut given: SeededHashMap<u64, Node> =
-            SeededHashMap::with_capacity_and_hasher(leaves.len(), Default::default());
-        for l in leaves {
-            given.entry(l.offset).or_insert(l.node);
-        }
-        // The path nodes of this level by offset.
-        let mut computed: SeededHashMap<u64, (Hash32, bool)> =
-            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
-        for n in &needed {
-            computed.insert(n.offset, (n.hash, n.whole));
-        }
-        let mut parents: SeededHashMap<u64, Hash32> =
-            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
-        let mut next: Vec<PathNode> = Vec::with_capacity(needed.len());
-        for n in &needed {
-            // A node the level carries is found, not computed.
-            let mut whole = n.whole;
-            match given.get(&n.offset) {
-                Some(Node::Hash(g)) if *g == n.hash => whole = true,
-                Some(_) => {
-                    return Err(Refusal::new(
-                        n.at,
-                        Reason::MismatchedNode {
-                            level,
-                            offset: n.offset,
-                        },
-                    ))
-                }
-                None => {}
-            }
-            let s = n.offset ^ 1;
-            let sibling: Option<Hash32> = match given.get(&s) {
-                Some(Node::Hash(h)) => Some(*h),
-                Some(Node::Duplicate) => {
-                    // On the left it is no hash: the node above is not whole.
-                    whole &= s % 2 == 1;
-                    None
-                }
-                None => match computed.get(&s) {
-                    Some((h, true)) => Some(*h),
-                    Some((_, false)) => {
-                        return Err(Refusal::new(
-                            n.at,
-                            Reason::LeftDuplicateBelow { level, offset: s },
-                        ))
-                    }
-                    None => {
-                        return Err(Refusal::new(
-                            n.at,
-                            Reason::MissingSibling { level, offset: s },
-                        ))
-                    }
-                },
-            };
-            let parent = match sibling {
-                None => pair(&n.hash, &n.hash),
-                Some(h) if s % 2 == 1 => pair(&n.hash, &h),
-                Some(h) => pair(&h, &n.hash),
-            };
-            let up = n.offset / 2;
-            match parents.get(&up) {
-                Some(p) if *p == parent => {}
-                Some(_) => {
-                    return Err(Refusal::new(
-                        n.at,
-                        Reason::MismatchedNode {
-                            level: level + 1,
-                            offset: up,
-                        },
-                    ))
-                }
-                None => {
-                    parents.insert(up, parent);
-                    next.push(PathNode {
-                        offset: up,
-                        hash: parent,
-                        at: n.at,
-                        whole,
-                    });
-                }
-            }
-        }
-        needed = next;
-    }
-
-    let height = u8::try_from(levels.len()).unwrap_or(u8::MAX);
-    match needed.as_slice() {
-        [root] => Ok(root.hash),
-        [] => Err(Refusal::new(
-            first_at,
-            Reason::MissingSibling {
-                level: height,
-                offset: 0,
-            },
-        )),
-        [r, ..] => Err(Refusal::new(
-            r.at,
-            Reason::OffsetOutsideTree {
-                level: height,
-                offset: r.offset,
-            },
-        )),
     }
 }
 
@@ -1360,7 +1187,7 @@ impl BeefDecoder {
             return Ok(None);
         }
         let bump = self.bump.take().expect("a BUMP is in hand");
-        let root = bump_root(bump.offset, &bump.levels)?;
+        let root = bump_root(bump.offset, &bump.levels, false)?;
         self.frame.bumps_left -= 1;
         Ok(Some(Element::Bump(Bump {
             offset: bump.offset,
@@ -1561,7 +1388,7 @@ fn live_of(outputs: &Option<Box<[Option<Retained>]>>) -> usize {
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::beef_stream::SpendRefusal;
 /// Why a spend was refused: a transaction judgment or a verifier decline,
-/// never a rule about the BEEF's bytes or one of the twenty-six [`Kind`]s.
+/// never a rule about the BEEF's bytes or one of the twenty-eight [`Kind`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SpendRefusal {
@@ -1942,6 +1769,7 @@ impl BeefIndex {
             )
             .into());
         }
+        bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
         let position = self.bumps.len() as u64;
         self.bumps.push((bump.block_height, bump.root));
         let mut hashed = 0u64;
@@ -2450,7 +2278,7 @@ pub enum Verdict {
         /// order).
         roots: Vec<(u64, Hash32)>,
     },
-    /// The bytes are invalid: the offset of the byte and one of the twenty-six
+    /// The bytes are invalid: the offset of the byte and one of the twenty-eight
     /// kinds.
     Invalid {
         /// The stream offset of the byte the refusal names.
@@ -2461,7 +2289,7 @@ pub enum Verdict {
         reason: Reason,
     },
     /// The BEEF's bytes are well formed up to here and the interpreter
-    /// refused a spend. Not one of the twenty-six kinds: the verdict is the
+    /// refused a spend. Not one of the twenty-eight kinds: the verdict is the
     /// script's, on a transaction. `SpendRefusal::Resource` is a LOCAL
     /// evaluator decline: this spend was not judged invalid.
     SpendRefused {

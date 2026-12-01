@@ -165,7 +165,10 @@ impl MerklePath {
         let mut root: Option<MerkleHash> = None;
         for leaf in &merkle_path.path[0] {
             if let Some(hash) = leaf.hash() {
-                let computed = walker.root_from(hash.as_txid(), first_offset[&hash])?;
+                // The structural root check folds every level-0 leaf; a pair off
+                // a given transaction's own path is a pair the tree gives, so the
+                // step-decodes check (a named-subject proof's) stays off here.
+                let computed = walker.root_from(hash.as_txid(), first_offset[&hash], false)?;
                 if let Some(ref expected) = root {
                     if &computed != expected {
                         return Err(crate::Error::MerklePathError(
@@ -366,6 +369,7 @@ impl MerklePath {
     /// [`ChainTracker`](super::ChainTracker) is asked.
     pub fn compute_root(&self, txid: Option<Txid>) -> Result<MerkleHash> {
         // Get the txid to work with
+        let txid_given = txid.is_some();
         let txid = match txid {
             Some(t) => t,
             None => {
@@ -382,8 +386,12 @@ impl MerklePath {
             }
         };
 
+        // A named txid is a request to prove that transaction's inclusion, so
+        // its own path's steps are checked; an unnamed fold (combine, a plain
+        // root) does not prove a given transaction and leaves the check off.
+        let check_steps = txid_given;
         let index = self.index_of(txid)?;
-        RootWalker::new(&self.path).root_from(txid, index)
+        RootWalker::new(&self.path).root_from(txid, index, check_steps)
     }
 
     /// Combines this MerklePath with another to create a compound proof.

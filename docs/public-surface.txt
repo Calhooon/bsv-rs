@@ -3203,6 +3203,7 @@ transaction/beef_stream/reason.rs	enum Kind		NoTxidAtLevelZero
 transaction/beef_stream/reason.rs	enum Kind		NullOutpoint
 transaction/beef_stream/reason.rs	enum Kind		OffsetOutsideTree
 transaction/beef_stream/reason.rs	enum Kind		RootNotCarried
+transaction/beef_stream/reason.rs	enum Kind		StepIsTransaction
 transaction/beef_stream/reason.rs	enum Kind		StubNotProven
 transaction/beef_stream/reason.rs	enum Kind		SubjectMissing
 transaction/beef_stream/reason.rs	enum Kind		TrailingBytes
@@ -3230,6 +3231,7 @@ transaction/beef_stream/reason.rs	enum Reason		NoTxidAtLevelZero
 transaction/beef_stream/reason.rs	enum Reason		NullOutpoint
 transaction/beef_stream/reason.rs	enum Reason		OffsetOutsideTree { level: u8, offset: u64}
 transaction/beef_stream/reason.rs	enum Reason		RootNotCarried { height: u64, root: Hash32}
+transaction/beef_stream/reason.rs	enum Reason		StepIsTransaction
 transaction/beef_stream/reason.rs	enum Reason		StubNotProven { txid: Hash32}
 transaction/beef_stream/reason.rs	enum Reason		SubjectMissing { subject: Hash32}
 transaction/beef_stream/reason.rs	enum Reason		TrailingBytes
