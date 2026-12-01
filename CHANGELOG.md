@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: the crate builds under `full` without `http` again; the lint job builds that slice (#1121)
+
+`cargo check --no-default-features --features full` (and the same on wasm32 with `wasm`, the slice a Worker builds) failed with `error[E0432]: unresolved import crate::wallet::validation::trim_js` at `src/storage/storage_host.rs:8`, and so did `--features storage` alone: #1121 put the storage uploader's URL reader on the ECMAScript trim helper, which `wallet::validation` re-exported under `http` alone, while `storage` builds without it. Broken on `beta` since #1121 (`32944c29`, 2026-11-30) and in no release (`git tag --contains 32944c29` names no tag). The re-export's gate is now the union of its users' (`http` for the wallet substrates' origin reader and the lookup answer reader, `storage` for the uploader's URL reader), so no slice gains a dead item; no public item changes. Every combination `cargo hack check --each-feature` runs (26) passes, two failing before (`storage`, `full`). The lint job's Clippy step now builds the `full` slice beside the others, the one slice that holds `storage`, `registry`, `kvstore` and `identity` without `http`, so a pull request sees such a break; `features.yml` and `msrv.yml`, which saw it, run on a dispatch and before a tag alone. Pinned by `tests/arch_ci_clippy_full_slice_1121.rs` (RED on `5a595f37`, the loop without `full`). The stable line takes emergency fixes only, and carries no such import.
+
 ### Changed (breaking): the TOTP doors range-check their options and return a `Result` (#1168)
 
 BREAKING: `Totp::generate` returns `Result<String>` and `Totp::validate` returns `Result<bool>`; each answers `Err(Error::TotpError(..))` for a digit count outside 1 to 10, a period outside 1 to 86400 seconds or (for `validate`) a skew window outside 0 to 100.
