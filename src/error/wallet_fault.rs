@@ -207,3 +207,35 @@ impl AbortAcceptance {
         }
     }
 }
+
+/// A setter per optional member (#843), each as an assignment to the public
+/// field: set on the record when known.
+impl AbortAcceptance {
+    /// This record with the action's transaction id as the wallet names it.
+    #[must_use]
+    pub fn with_txid(mut self, txid: impl Into<Box<str>>) -> Self {
+        self.txid = Some(txid.into());
+        self
+    }
+
+    /// This record with the action's status as the wallet names it.
+    #[must_use]
+    pub fn with_status(mut self, status: impl Into<Box<str>>) -> Self {
+        self.status = Some(status.into());
+        self
+    }
+
+    /// This record with the word under which the action was accepted.
+    #[must_use]
+    pub fn with_accepting_word(mut self, accepting_word: impl Into<Box<str>>) -> Self {
+        self.accepting_word = Some(accepting_word.into());
+        self
+    }
+
+    /// This record with the fact its guard refused on.
+    #[must_use]
+    pub fn with_kind(mut self, kind: AbortKind) -> Self {
+        self.kind = kind;
+        self
+    }
+}

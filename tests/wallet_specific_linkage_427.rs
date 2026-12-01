@@ -29,18 +29,18 @@ fn assert_counterparty(name: &str) {
         PrivateKey::from_hex(&format!("{:064x}", fixture["key"].as_u64().unwrap())).unwrap(),
     ));
     let result = wallet
-        .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs {
+        .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs::new(
             counterparty,
-            verifier: PublicKey::from_hex(args["verifier"].as_str().unwrap()).unwrap(),
-            protocol_id: Protocol::new(
+            PublicKey::from_hex(args["verifier"].as_str().unwrap()).unwrap(),
+            Protocol::new(
                 SecurityLevel::from_u8(args["protocolID"][0].as_u64().unwrap() as u8).unwrap(),
                 args["protocolID"][1].as_str().unwrap(),
             ),
-            key_id: args["keyID"].as_str().unwrap().into(),
-        })
+            args["keyID"].as_str().unwrap(),
+        ))
         .unwrap();
     assert_eq!(
-        result.counterparty,
+        result.linkage.counterparty.to_hex(),
         case["expected"]["result"]["counterparty"]
     );
 

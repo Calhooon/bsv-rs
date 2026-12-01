@@ -103,6 +103,44 @@ pub struct LookupLimits {
 
 crate::util::non_exhaustive::assert_no_drop!(LookupLimits, bsv_rs::overlay::LookupLimits);
 
+/// A setter per limit (#843), each as an assignment to the public field.
+impl LookupLimits {
+    /// These limits with the hosts one query asks bounded at `max_hosts`.
+    #[must_use]
+    pub const fn with_max_hosts(mut self, max_hosts: usize) -> Self {
+        self.max_hosts = max_hosts;
+        self
+    }
+
+    /// These limits with the hosts one tracker's answer admits bounded at `max_hosts_per_tracker`.
+    #[must_use]
+    pub const fn with_max_hosts_per_tracker(mut self, max_hosts_per_tracker: usize) -> Self {
+        self.max_hosts_per_tracker = max_hosts_per_tracker;
+        self
+    }
+
+    /// These limits with the bytes of one host's answer bounded at `max_response_bytes`.
+    #[must_use]
+    pub const fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Self {
+        self.max_response_bytes = max_response_bytes;
+        self
+    }
+
+    /// These limits with the bytes of one query's answers together bounded at `max_total_bytes`.
+    #[must_use]
+    pub const fn with_max_total_bytes(mut self, max_total_bytes: usize) -> Self {
+        self.max_total_bytes = max_total_bytes;
+        self
+    }
+
+    /// These limits with the outputs of one answer bounded at `max_outputs`.
+    #[must_use]
+    pub const fn with_max_outputs(mut self, max_outputs: usize) -> Self {
+        self.max_outputs = max_outputs;
+        self
+    }
+}
+
 impl Default for LookupLimits {
     fn default() -> Self {
         Self {
@@ -320,6 +358,27 @@ impl LookupRequestOptions {
     #[must_use]
     pub fn with_whole_beef(mut self, whole_beef: bool) -> Self {
         self.whole_beef = whole_beef;
+        self
+    }
+
+    /// These options with one answer's bytes bounded at `max_response_bytes` (#843).
+    #[must_use]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Self {
+        self.max_response_bytes = max_response_bytes;
+        self
+    }
+
+    /// These options with one answer's outputs bounded at `max_outputs` (#843).
+    #[must_use]
+    pub fn with_max_outputs(mut self, max_outputs: usize) -> Self {
+        self.max_outputs = max_outputs;
+        self
+    }
+
+    /// These options charging their answer to `budget`, a query's shared total, or to none (#843).
+    #[must_use]
+    pub fn with_budget(mut self, budget: Option<Arc<LookupByteBudget>>) -> Self {
+        self.budget = budget;
         self
     }
 

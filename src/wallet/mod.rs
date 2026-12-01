@@ -90,6 +90,65 @@
 //! let key2 = deriver.derive_public_key(&protocol, "key-1", &Counterparty::Self_, true).unwrap(); // From cache
 //! ```
 //!
+//! # One name, one type
+//!
+//! Each key-linkage record is declared once (#843): the arguments in
+//! [`interface`], as the reference's `Wallet.interfaces.ts` names them, and
+//! the results in [`types`]. [`ProtoWallet`]'s own two methods and
+//! [`WalletInterface`]'s take the same arguments and answer the same
+//! results:
+//!
+//! ```rust
+//! use bsv_rs::primitives::PrivateKey;
+//! use bsv_rs::wallet::{ProtoWallet, RevealCounterpartyKeyLinkageArgs, WalletInterface};
+//!
+//! let wallet = ProtoWallet::new(Some(PrivateKey::random()));
+//! let counterparty = PrivateKey::random().public_key();
+//! let verifier = PrivateKey::random().public_key();
+//! let args = RevealCounterpartyKeyLinkageArgs::new(counterparty, verifier.clone());
+//! let own = wallet.reveal_counterparty_key_linkage(args.clone()).unwrap();
+//! let by_trait =
+//!     futures::executor::block_on(WalletInterface::reveal_counterparty_key_linkage(&wallet, args, None))
+//!         .unwrap();
+//! assert_eq!(own.linkage.prover, by_trait.linkage.prover);
+//! assert_eq!(own.linkage.verifier, verifier);
+//! ```
+//!
+//! The second result records left with their two aliases, so this does not
+//! compile:
+//!
+//! ```compile_fail,E0432
+//! use bsv_rs::wallet::ProtoWalletRevealCounterpartyResult;
+//! ```
+//!
+//! The serde helper modules of [`types`] are how this module's own records
+//! write a script or a transaction id as hex text, and are crate-private
+//! (#843): a caller's own record carries its own helper, as
+//! `tests/wallet_txid_migration_843w1.rs` writes one. This compiles:
+//!
+//! ```rust
+//! use bsv_rs::wallet::types::SendWithResult;
+//! # let _ = std::mem::size_of::<SendWithResult>();
+//! ```
+//!
+//! and each of these does not:
+//!
+//! ```compile_fail,E0603
+//! use bsv_rs::wallet::types::hex_txid;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! use bsv_rs::wallet::types::hex_bytes;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! use bsv_rs::wallet::types::hex_bytes_option;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! use bsv_rs::wallet::types::hex_txid_vec_option;
+//! ```
+//!
 //! # Security Levels
 //!
 //! The [`SecurityLevel`] enum defines the level of user interaction required:
@@ -129,7 +188,8 @@ pub mod wire;
 pub use cached_key_deriver::{CacheConfig, CachedKeyDeriver};
 pub use hmac_tag::{HmacKeyEncoding, HmacVerifyPolicy};
 pub use interface::{
-    CryptoWallet, FullWallet, RevealCounterpartyKeyLinkageArgs as WalletRevealCounterpartyArgs,
+    CryptoWallet, FullWallet, RevealCounterpartyKeyLinkageArgs,
+    RevealCounterpartyKeyLinkageArgs as WalletRevealCounterpartyArgs, RevealSpecificKeyLinkageArgs,
     RevealSpecificKeyLinkageArgs as WalletRevealSpecificArgs, WalletInterface,
 };
 pub use key_args::{
@@ -138,12 +198,7 @@ pub use key_args::{
     VerifyHmacArgs, VerifyHmacResult, VerifySignatureArgs, VerifySignatureResult,
 };
 pub use key_deriver::{KeyDeriver, KeyDeriverApi};
-pub use proto_wallet::{
-    ProtoWallet, RevealCounterpartyKeyLinkageArgs,
-    RevealCounterpartyKeyLinkageResult as ProtoWalletRevealCounterpartyResult,
-    RevealSpecificKeyLinkageArgs,
-    RevealSpecificKeyLinkageResult as ProtoWalletRevealSpecificResult,
-};
+pub use proto_wallet::ProtoWallet;
 pub use review_actions::ReviewActionsRefusal;
 pub use types::{
     // Validation helpers

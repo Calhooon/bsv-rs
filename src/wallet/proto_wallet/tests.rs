@@ -221,19 +221,22 @@ fn test_reveal_specific_key_linkage() {
     let protocol = Protocol::new(SecurityLevel::App, "linkage test");
 
     let result = wallet
-        .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs {
-            counterparty: Counterparty::Self_,
-            verifier: verifier.clone(),
-            protocol_id: protocol.clone(),
-            key_id: "linkage-1".to_string(),
-        })
+        .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs::new(
+            Counterparty::Self_,
+            verifier.clone(),
+            protocol.clone(),
+            "linkage-1",
+        ))
         .unwrap();
 
-    assert_eq!(result.prover, wallet.identity_key_hex());
-    assert_eq!(result.verifier, verifier.to_hex());
-    assert_eq!(result.counterparty, wallet.identity_key_hex());
+    assert_eq!(result.linkage.prover.to_hex(), wallet.identity_key_hex());
+    assert_eq!(result.linkage.verifier.to_hex(), verifier.to_hex());
+    assert_eq!(
+        result.linkage.counterparty.to_hex(),
+        wallet.identity_key_hex()
+    );
     assert_eq!(result.proof_type, 0);
-    assert!(!result.encrypted_linkage.is_empty());
+    assert!(!result.linkage.encrypted_linkage.is_empty());
 }
 
 #[test]
@@ -245,18 +248,18 @@ fn test_reveal_counterparty_key_linkage() {
     let verifier = verifier_key.public_key();
 
     let result = wallet
-        .reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs {
-            counterparty: counterparty.clone(),
-            verifier: verifier.clone(),
-        })
+        .reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs::new(
+            counterparty.clone(),
+            verifier.clone(),
+        ))
         .unwrap();
 
-    assert_eq!(result.prover, wallet.identity_key_hex());
-    assert_eq!(result.verifier, verifier.to_hex());
-    assert_eq!(result.counterparty, counterparty.to_hex());
+    assert_eq!(result.linkage.prover.to_hex(), wallet.identity_key_hex());
+    assert_eq!(result.linkage.verifier.to_hex(), verifier.to_hex());
+    assert_eq!(result.linkage.counterparty.to_hex(), counterparty.to_hex());
     assert!(!result.revelation_time.is_empty());
-    assert!(!result.encrypted_linkage.is_empty());
-    assert!(!result.encrypted_linkage_proof.is_empty());
+    assert!(!result.linkage.encrypted_linkage.is_empty());
+    assert!(!result.linkage.encrypted_linkage_proof.is_empty());
 
     verify_counterparty_proof(&wallet, &counterparty, verifier_key, result);
 }
@@ -277,7 +280,7 @@ fn verify_counterparty_proof(
     // Decrypt the linkage
     let decrypted_linkage = verifier_wallet
         .decrypt(DecryptArgs {
-            ciphertext: result.encrypted_linkage,
+            ciphertext: result.linkage.encrypted_linkage,
             protocol_id: protocol.clone(),
             key_id: result.revelation_time.clone(),
             counterparty: Some(Counterparty::Other(wallet.identity_key())),
@@ -289,7 +292,7 @@ fn verify_counterparty_proof(
     // Decrypt the proof
     let decrypted_proof = verifier_wallet
         .decrypt(DecryptArgs {
-            ciphertext: result.encrypted_linkage_proof,
+            ciphertext: result.linkage.encrypted_linkage_proof,
             protocol_id: protocol,
             key_id: result.revelation_time,
             counterparty: Some(Counterparty::Other(wallet.identity_key())),

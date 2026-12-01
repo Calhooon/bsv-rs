@@ -40,79 +40,19 @@ use crate::primitives::hash::sha256_hmac;
 use crate::primitives::{sha256, PrivateKey, PublicKey, Signature};
 
 use super::hmac_tag::HmacVerifier;
+use super::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
 use super::key_args::{
     CreateHmacArgs, CreateHmacResult, CreateSignatureArgs, CreateSignatureResult, DecryptArgs,
     DecryptResult, EncryptArgs, EncryptResult, GetPublicKeyArgs, GetPublicKeyResult,
     VerifyHmacArgs, VerifyHmacResult, VerifySignatureArgs, VerifySignatureResult,
 };
 use super::key_deriver::{KeyDeriver, KeyDeriverApi};
-use super::types::{Counterparty, Protocol, SecurityLevel};
+use super::types::{
+    Counterparty, KeyLinkageResult, Protocol, RevealCounterpartyKeyLinkageResult,
+    RevealSpecificKeyLinkageResult, SecurityLevel,
+};
 use super::validation::crypto;
 use super::CachedKeyDeriver;
-
-// =============================================================================
-// Argument and Result Types
-// =============================================================================
-
-/// Arguments for revealing counterparty key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealCounterpartyKeyLinkageArgs {
-    /// The counterparty whose linkage to reveal.
-    pub counterparty: PublicKey,
-    /// The verifier who will receive the encrypted linkage.
-    pub verifier: PublicKey,
-}
-
-/// Result of revealing counterparty key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealCounterpartyKeyLinkageResult {
-    /// The prover's identity public key (hex).
-    pub prover: String,
-    /// The verifier's public key (hex).
-    pub verifier: String,
-    /// The counterparty's public key (hex).
-    pub counterparty: String,
-    /// The time of revelation (ISO 8601 timestamp).
-    pub revelation_time: String,
-    /// Encrypted linkage data.
-    pub encrypted_linkage: Vec<u8>,
-    /// Encrypted linkage proof.
-    pub encrypted_linkage_proof: Vec<u8>,
-}
-
-/// Arguments for revealing specific key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealSpecificKeyLinkageArgs {
-    /// The counterparty.
-    pub counterparty: Counterparty,
-    /// The verifier who will receive the encrypted linkage.
-    pub verifier: PublicKey,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-}
-
-/// Result of revealing specific key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealSpecificKeyLinkageResult {
-    /// The prover's identity public key (hex).
-    pub prover: String,
-    /// The verifier's public key (hex).
-    pub verifier: String,
-    /// The counterparty's compressed public key (hex).
-    pub counterparty: String,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// Encrypted linkage data.
-    pub encrypted_linkage: Vec<u8>,
-    /// Encrypted linkage proof.
-    pub encrypted_linkage_proof: Vec<u8>,
-    /// The proof type (0 = no proof provided).
-    pub proof_type: u8,
-}
 
 // =============================================================================
 // ProtoWallet
@@ -126,8 +66,11 @@ pub struct RevealSpecificKeyLinkageResult {
 /// It has one keyring and asks no one. All nine cryptographic calls validate
 /// `privileged` and `privileged_reason`, as the reference's argument validators
 /// do (#415, #420); `seek_permission` is already a boolean. These fields do
-/// not change key derivation. The linkage trait adapters validate privilege
-/// before calling the inherent methods, whose arguments have no such fields.
+/// not change key derivation. The two linkage calls take the wallet interface's
+/// argument records and answer its result records (#843: each of the four is
+/// declared once, `wallet::interface`'s arguments and `wallet::types`'
+/// results), so the inherent methods validate privilege themselves and the
+/// trait adapters hand their arguments on.
 ///
 /// # Example
 ///
@@ -356,6 +299,14 @@ impl ProtoWallet {
     /// This reveals the ECDH shared secret between this wallet and the counterparty,
     /// encrypted for the verifier. This allows the verifier to confirm the relationship
     /// exists without exposing the secret to anyone else.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `InvalidParameter` for a key or argument the reference's validator
+    /// refuses, `privileged: Some(true)` without `privileged_reason` and a
+    /// reason outside 5 to 50 bytes among them; a privileged request is
+    /// answered from this wallet's one keyring, as the trait call answers it.
     pub fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
@@ -363,8 +314,8 @@ impl ProtoWallet {
         crypto::reveal_counterparty_args(
             &args.counterparty.to_compressed(),
             &args.verifier.to_compressed(),
-            None,
-            None,
+            args.privileged,
+            args.privileged_reason.as_deref(),
         )?;
         let identity_key = self.identity_key();
 
@@ -402,12 +353,14 @@ impl ProtoWallet {
             self.encrypt_for_verifier(proof_bin, &revelation_time, &args.verifier)?;
 
         Ok(RevealCounterpartyKeyLinkageResult {
-            prover: identity_key.to_hex(),
-            verifier: args.verifier.to_hex(),
-            counterparty: args.counterparty.to_hex(),
+            linkage: KeyLinkageResult {
+                encrypted_linkage,
+                encrypted_linkage_proof,
+                prover: identity_key,
+                verifier: args.verifier,
+                counterparty: args.counterparty,
+            },
             revelation_time,
-            encrypted_linkage,
-            encrypted_linkage_proof,
         })
     }
 
@@ -436,8 +389,17 @@ impl ProtoWallet {
     /// Reveals specific key linkage for a protocol and key ID.
     ///
     /// This reveals the specific HMAC linkage for a protocol/key combination,
-    /// encrypted for the verifier. The result identifies the counterparty by
-    /// compressed public-key hex, including for `Self_` and `Anyone`.
+    /// encrypted for the verifier. The result names the counterparty by its
+    /// key, `result.linkage.counterparty` (the prover's key for `Self_`, the
+    /// key of the scalar 1 for `Anyone`), written as compressed hex in JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `InvalidParameter` for a key or argument the reference's validator
+    /// refuses, `privileged: Some(true)` without `privileged_reason` and a
+    /// reason outside 5 to 50 bytes among them; a privileged request is
+    /// answered from this wallet's one keyring, as the trait call answers it.
     pub fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,
@@ -447,8 +409,8 @@ impl ProtoWallet {
             &args.verifier.to_compressed(),
             &args.protocol_id,
             &args.key_id,
-            None,
-            None,
+            args.privileged,
+            args.privileged_reason.as_deref(),
         )?;
         let identity_key = self.identity_key();
 
@@ -480,21 +442,23 @@ impl ProtoWallet {
         // Proof type 0: no proof provided
         let encrypted_linkage_proof = key.encrypt(&[0])?;
 
-        // Format counterparty for result
-        let counterparty_str = match &args.counterparty {
-            Counterparty::Self_ => identity_key.to_hex(),
-            Counterparty::Anyone => KeyDeriver::anyone_key().1.to_hex(),
-            Counterparty::Other(pk) => pk.to_hex(),
+        // The counterparty's key for the result
+        let counterparty = match &args.counterparty {
+            Counterparty::Self_ => identity_key.clone(),
+            Counterparty::Anyone => KeyDeriver::anyone_key().1,
+            Counterparty::Other(pk) => pk.clone(),
         };
 
         Ok(RevealSpecificKeyLinkageResult {
-            prover: identity_key.to_hex(),
-            verifier: args.verifier.to_hex(),
-            counterparty: counterparty_str,
-            protocol_id: args.protocol_id,
+            linkage: KeyLinkageResult {
+                encrypted_linkage,
+                encrypted_linkage_proof,
+                prover: identity_key,
+                verifier: args.verifier,
+                counterparty,
+            },
+            protocol: args.protocol_id,
             key_id: args.key_id,
-            encrypted_linkage,
-            encrypted_linkage_proof,
             proof_type: 0,
         })
     }

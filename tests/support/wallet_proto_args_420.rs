@@ -158,26 +158,17 @@ fn decrypt_key(
 }
 
 fn counterparty_linkage(wallet: &ProtoWallet, r: &Request, inherent: bool) -> Result<Value> {
-    use bsv_rs::wallet::interface::RevealCounterpartyKeyLinkageArgs;
     use bsv_rs::wallet::types::RevealCounterpartyKeyLinkageResult;
-    use bsv_rs::wallet::RevealCounterpartyKeyLinkageArgs as InherentArgs;
+    use bsv_rs::wallet::RevealCounterpartyKeyLinkageArgs;
     let counterparty = PublicKey::from_hex(r.counterparty.as_ref().unwrap()).unwrap();
     let verifier = PublicKey::from_hex(r.verifier.as_ref().unwrap()).unwrap();
+    // One argument record and one result record at both entry points (#843);
+    // the inherent call is the request's keys alone, as before.
     let result: RevealCounterpartyKeyLinkageResult = if inherent {
-        let result = wallet.reveal_counterparty_key_linkage(InherentArgs {
-            counterparty: counterparty.clone(),
-            verifier: verifier.clone(),
-        })?;
-        RevealCounterpartyKeyLinkageResult {
-            linkage: bsv_rs::wallet::KeyLinkageResult {
-                prover: PublicKey::from_hex(&result.prover)?,
-                verifier: PublicKey::from_hex(&result.verifier)?,
-                counterparty: PublicKey::from_hex(&result.counterparty)?,
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-            },
-            revelation_time: result.revelation_time,
-        }
+        wallet.reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs::new(
+            counterparty,
+            verifier,
+        ))?
     } else {
         futures::executor::block_on(WalletInterface::reveal_counterparty_key_linkage(
             wallet,
@@ -207,32 +198,18 @@ fn specific_result(
     r: &Request,
     inherent: bool,
 ) -> Result<bsv_rs::wallet::RevealSpecificKeyLinkageResult> {
-    use bsv_rs::wallet::interface::RevealSpecificKeyLinkageArgs;
-    use bsv_rs::wallet::types::RevealSpecificKeyLinkageResult;
-    use bsv_rs::wallet::RevealSpecificKeyLinkageArgs as InherentArgs;
+    use bsv_rs::wallet::RevealSpecificKeyLinkageArgs;
     let counterparty = r.counterparty()?.unwrap();
     let verifier = PublicKey::from_hex(r.verifier.as_ref().unwrap()).unwrap();
     let protocol = r.protocol().unwrap();
     let key_id = r.key_id.clone().unwrap();
     if inherent {
-        let result = wallet.reveal_specific_key_linkage(InherentArgs {
-            counterparty: counterparty.clone(),
-            verifier: verifier.clone(),
-            protocol_id: protocol.clone(),
-            key_id: key_id.clone(),
-        })?;
-        Ok(RevealSpecificKeyLinkageResult {
-            linkage: bsv_rs::wallet::KeyLinkageResult {
-                prover: PublicKey::from_hex(&result.prover)?,
-                verifier: PublicKey::from_hex(&result.verifier)?,
-                counterparty: PublicKey::from_hex(&result.counterparty)?,
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-            },
-            protocol: result.protocol_id,
-            key_id: result.key_id,
-            proof_type: result.proof_type,
-        })
+        wallet.reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs::new(
+            counterparty,
+            verifier,
+            protocol,
+            key_id,
+        ))
     } else {
         futures::executor::block_on(WalletInterface::reveal_specific_key_linkage(
             wallet,
