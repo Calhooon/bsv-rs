@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.17] - 2026-12-01
+
 ### Security: a number read from outside is judged at full width before it is narrowed (GHSA-r8hf-7x9j-pw25)
 
 - **What was affected.** Five readers took a 64-bit count, index or length from outside and narrowed it to the platform's index before, or instead of, measuring it against its bound. On a 32-bit target (`wasm32`, the production target, where `usize == u32`) such a reader could answer otherwise than on a 64-bit target; a 64-bit target never narrowed and was unaffected. The place that moved a verdict is `OP_CHECKMULTISIG`'s signature count in the default evaluation mode (`src/script/spend.rs`): on a 32-bit target a script that a 64-bit target refuses could be accepted. It is reached only on the default verify path (no feature flag), from a party that hands untrusted script or transaction bytes to a parse-and-evaluate method; under the node's consensus or policy word, or for a pre-Genesis coin, the count is bounded and the place is not reached. The place that moved a reader's answer is the streaming BEEF reader's proof index (`src/transaction/beef_stream.rs`): on a 32-bit target the streaming reader could take an entry as proven where the in-memory reader and a 64-bit target refuse it. Three further places narrowed a value with no verdict change: the numeric shift count of `OP_LSHIFT` / `OP_RSHIFT` (`src/script/spend/fallible.rs`, which also needs an element over a gigabyte), the byte figure named in a script-number overflow refusal (`src/script/spend.rs`, the figure in the text only), and `BigNumber::bit_length` (`src/primitives/bignum.rs`, a length reported past its true value for a number over half a gigabyte).
