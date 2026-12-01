@@ -53,15 +53,15 @@ mod merge_entry;
 mod merge_graph;
 // The rows and the doors to them, held by the compiler (#843b).
 mod rows;
+mod signing;
 #[path = "beef_writable.rs"]
 mod writable;
 use super::merkle_path::{MerkleHash, MerklePath};
-use super::transaction::{outpoint_txid_name, Transaction};
+use super::transaction::Transaction;
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use collect::AfterFrame;
 pub use link::{BeefLinkBudget, LinkedTransaction};
 pub use link_limits::BeefLinkLimits;
-use link_weight::{heap_limit_error, wire_limit_error};
 
 /// Result of sorting transactions in a BEEF; each list holds [`Txid`]s
 /// since #843b (their display text until then).
@@ -240,79 +240,6 @@ impl Beef {
             return None;
         }
         self.bumps().iter().rev().find(|b| b.contains(txid))
-    }
-
-    /// Finds a transaction and links each input that has no source
-    /// transaction to the one this BEEF holds under its txid, as
-    /// `Beef.findTransactionForSigning` does (`Beef.ts:615-631` at
-    /// `ts-stack@edf6e03`); until #603 the inputs were left unlinked.
-    ///
-    /// The answer is a detached copy: the BEEF keeps its own entry, and nothing
-    /// done to the copy reaches it. Unlocking script templates are set on the
-    /// copy and the copy is signed; until the signed transaction is put back
-    /// through [`Beef::edit_tx`] (`beef.edit_tx(txid, |tx| *tx = signed)?`),
-    /// every writer of this BEEF writes the entry's old bytes under its old
-    /// txid. A merge of the signed transaction ([`Beef::merge_transaction`])
-    /// is no way back: it adds the signed transaction under its new txid, and
-    /// the unsigned entry stays held beside it and is still written. Signing a
-    /// held transaction is therefore three calls: this door, `sign` on the
-    /// copy, then `edit_tx`.
-    ///
-    /// `Ok(None)` when this BEEF holds no parsed transaction for `txid` (absent, a txid-only entry,
-    /// or an entry held as raw bytes under a BUMP index that vouches for it
-    /// ([`BeefTx::proof_vouches`]), for which [`BeefTx::tx`] answers `None` until a door parses
-    /// it); `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when the parents'
-    /// clones would pass the [default](BeefLinkLimits::default) link bounds (bsv-rs #749): every
-    /// clone is charged, the one for the first input naming a parent included, so an input naming
-    /// one parent past 16 MiB of wire is refused here where
-    /// [`find_atomic_transaction`](Self::find_atomic_transaction), which charges only the repeats,
-    /// links it; `Ok(Some(_))` with the linked copy otherwise. A refusal by the bound is never read
-    /// as absence (#101).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit) when the wire or heap the
-    /// parents' clones hold would pass [`BeefLinkLimits::DEFAULT_MAX_LINK_BYTES`] or
-    /// [`BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES`]; the check runs before the clone that would
-    /// pass them. This door takes no limits; the error's words name the linking doors' builders,
-    /// which do not reach it. A caller that trusts its BEEF links under its own limits with
-    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited) (under
-    /// [`BeefLinkLimits::unbounded`], for instance), whose answer also carries the BEEF's merkle
-    /// paths.
-    pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>> {
-        let Some(mut tx) = self.find_txid(txid).and_then(BeefTx::tx).cloned() else {
-            return Ok(None);
-        };
-        // Each input that names a held parent is handed a FULL clone of that parent; a parent of
-        // many outputs spent by many inputs is cloned once per input, the #749 shared-parent
-        // re-materialization reached through this door too: a caller signing against an untrusted
-        // BEEF (bsv-rs #749). Meter the wire and heap each clone holds under the default link
-        // bounds and answer `Err(BeefResourceLimit)` on a trip, as `find_atomic_transaction`
-        // answers an overrun of its own meter, which charges the repeats alone (#101); so the
-        // signing door holds its memory inside the same isolate. A caller linking a large ancestry
-        // it trusts uses `find_atomic_transaction_limited`/`with_budget` with
-        // `BeefLinkLimits::unbounded`, which this convenience does not take.
-        let (mut wire_used, mut heap_used) = (0u64, 0u64);
-        for i in 0..tx.inputs().len() {
-            if tx.inputs()[i].source_transaction.is_none() {
-                let held = outpoint_txid_name(&tx.inputs()[i]).and_then(|t| self.find_txid(t));
-                if let Some(found) = held.and_then(BeefTx::tx) {
-                    let (wire, heap) = link_weight::clone_weight(found);
-                    wire_used = wire_used.saturating_add(wire);
-                    heap_used = heap_used.saturating_add(heap);
-                    if wire_used > BeefLinkLimits::DEFAULT_MAX_LINK_BYTES {
-                        return Err(wire_limit_error(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES));
-                    }
-                    if heap_used > BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES {
-                        return Err(heap_limit_error(
-                            BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES,
-                        ));
-                    }
-                    tx.replace_source(i, Some(Box::new(found.clone())));
-                }
-            }
-        }
-        Ok(Some(tx))
     }
 
     /// Merges a MerklePath into this BEEF.
@@ -500,9 +427,11 @@ impl Beef {
         let all_txids: SeededHashSet<Txid> = self.txs().iter().map(BeefTx::txid).collect();
 
         // An entry held raw with no input list (a proven one) is parsed here
-        // and keeps its parse, as it always has (`BeefTx::parsed` until
-        // #843b), so `tx()` and the lookups that hand a transaction back
-        // answer for it after a trim; the same bytes, so nothing else moves.
+        // and keeps its parse (a keeping parse of its own until #843b;
+        // `BeefTx::parsed` since #817 is a reading that keeps nothing), so
+        // `tx()` answers for it after a trim; the lookups that hand a
+        // transaction back answer for it before a trim too (#817); the same
+        // bytes, so nothing else moves.
         for position in 0..self.txs().len() {
             let entry = &self.txs()[position];
             if entry.input_txids().is_empty() && entry.tx().is_none() {
@@ -2303,8 +2232,11 @@ mod merkle_path_reattach_tests {
         let (beef, subject_txid) = diamond_chain_beef(12, Some(6)).await;
         let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap()))
             .expect("the corrupted chain still parses and links");
+        // The tip 100 blocks over the proofs' height (#817): the depth rule
+        // of #734 is no second reason for the refusal, whatever the walk's
+        // order.
         match parsed
-            .verify(&MockChainTracker::always_valid(800_010), None, None)
+            .verify(&MockChainTracker::always_valid(800_100), None, None)
             .await
         {
             Err(e) => assert!(
@@ -2361,8 +2293,9 @@ mod merkle_path_reattach_tests {
         let subject_txid = spend.id();
 
         let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap())).unwrap();
+        // The tip 100 blocks over the proof's height (#817), as above.
         let verified = parsed
-            .verify(&MockChainTracker::always_valid(800_010), None, None)
+            .verify(&MockChainTracker::always_valid(800_100), None, None)
             .await;
         assert!(
             matches!(verified, Ok(false)),
@@ -2528,9 +2461,13 @@ mod iterative_equivalence_tests {
             }
             let mut src = match input.source_transaction.take() {
                 Some(own) => *own,
+                // An entry read as the linker reads it since #817, a raw one
+                // parsed for the call: the oracle is the recursive shape,
+                // over the same reading of an entry.
                 None => match beef
                     .find_txid(src_txid.parse().unwrap())
-                    .and_then(|b| b.tx().cloned())
+                    .and_then(BeefTx::parsed)
+                    .map(std::borrow::Cow::into_owned)
                 {
                     Some(found) => found,
                     None => continue,
@@ -2544,7 +2481,10 @@ mod iterative_equivalence_tests {
     }
 
     fn legacy_find_atomic_transaction(beef: &Beef, txid: &str) -> Option<Transaction> {
-        let mut tx = beef.find_txid(txid.parse().unwrap())?.tx().cloned()?;
+        let mut tx = beef
+            .find_txid(txid.parse().unwrap())?
+            .parsed()?
+            .into_owned();
         let mut stubs: SeededHashMap<String, Transaction> = SeededHashMap::default();
         legacy_attach_proof_memoized(beef, &mut tx, &mut stubs);
         Some(tx)

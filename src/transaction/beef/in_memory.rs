@@ -6,8 +6,6 @@
 //! the same bytes; a refusal names the kind, its offset being the stream's
 //! alone.
 
-use std::borrow::Cow;
-
 use super::super::beef_stream::{
     bump_root, check_transaction, AtomicNode, BeefDecoder, Bump, Element, Hash32, InputRef, Kind,
     Leaf, Node, OutputRef, Reason, Refusal, Step,
@@ -15,7 +13,6 @@ use super::super::beef_stream::{
 use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
 use super::super::txid::Txid;
-use super::super::Transaction;
 use crate::primitives::{SeededHashMap, SeededHashSet};
 
 impl Bump {
@@ -173,17 +170,9 @@ pub(super) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
     bump_root(0, &levels)
 }
 
-/// The transaction of a raw entry: the parse it holds, or its bytes parsed.
-fn parsed(tx: &BeefTx) -> Option<Cow<'_, Transaction>> {
-    match tx.tx() {
-        Some(t) => Some(Cow::Borrowed(t)),
-        None => Transaction::from_binary(tx.raw_tx()?).ok().map(Cow::Owned),
-    }
-}
-
 /// The txids a raw transaction's inputs spend, proven or not.
 pub(super) fn spent_txids(tx: &BeefTx) -> Vec<Txid> {
-    parsed(tx).map_or_else(Vec::new, |t| {
+    tx.parsed().map_or_else(Vec::new, |t| {
         t.inputs()
             .iter()
             .filter_map(crate::transaction::transaction::outpoint_txid_name)
@@ -196,7 +185,7 @@ pub(super) fn spent_txids(tx: &BeefTx) -> Vec<Txid> {
 /// output, a value outside `MoneyRange`, a null outpoint, a repeated outpoint.
 /// A txid-only entry has no content to judge.
 pub(super) fn content_refused(tx: &BeefTx) -> Option<Kind> {
-    let t = parsed(tx)?;
+    let t = tx.parsed()?;
     let inputs: Vec<InputRef> = t
         .inputs()
         .iter()

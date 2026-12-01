@@ -8,6 +8,8 @@
 //! The BEEF format supports "known" transactions which are represented solely by their txid.
 //! This allows parties with shared history to exchange smaller proofs.
 
+use std::borrow::Cow;
+
 use crate::primitives::{sha256d, Reader};
 use crate::Result;
 
@@ -291,6 +293,24 @@ impl BeefTx {
     /// index set to none).
     pub fn tx(&self) -> Option<&Transaction> {
         self.tx.as_ref()
+    }
+
+    /// The entry's transaction: the parse it holds, borrowed, else its raw
+    /// bytes parsed for this call (the entry keeps nothing). The reference's
+    /// `tx` getter answers a raw entry too, parsing it at its first read and
+    /// keeping the parse (`BeefTx.ts:118-126` at `ts-stack@edf6e03`); here the
+    /// readers take `&self`, so each call parses again. `None` for a txid-only
+    /// entry and for bytes that do not parse. The one reading of an entry's
+    /// transaction for the lookups that hand a transaction back (#817, so a
+    /// proven entry held raw answers before a trim has parsed it) and for the
+    /// in-memory rules (`beef/in_memory.rs`).
+    pub(in crate::transaction) fn parsed(&self) -> Option<Cow<'_, Transaction>> {
+        match &self.tx {
+            Some(tx) => Some(Cow::Borrowed(tx)),
+            None => Transaction::from_binary(self.raw_tx.as_deref()?)
+                .ok()
+                .map(Cow::Owned),
+        }
     }
 
     /// Stores `tx` as this entry's parse, every other member kept: for

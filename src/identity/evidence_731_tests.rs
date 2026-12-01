@@ -177,3 +177,93 @@ fn an_unproven_atomic_subject_written_raw_then_txid_only_is_skipped_by_its_later
 fn an_unproven_atomic_subject_written_txid_only_then_raw_is_read_by_its_later_entry_731() {
     judged_as_recorded("unproven_subject_txid_only_then_raw");
 }
+
+/// Headers that carry every root, with no tip.
+struct EveryRoot;
+
+impl sdk::transaction::beef_stream::Headers for EveryRoot {
+    fn carries(&self, _height: u64, _root: &sdk::transaction::beef_stream::Hash32) -> bool {
+        true
+    }
+}
+
+/// #817: this crate's two readers of an Atomic subject written twice, side
+/// by side on the four recorded shapes: the streaming reader's verdict
+/// (with and without its scripts), the whole reader's (`verify_valid`), and
+/// the evidence door's. They are two readers with two rules, and on two of
+/// the four shapes they part, stated (the root list's row): the stream and
+/// `verify_valid` judge each entry where it is read, so a txid-only entry
+/// is valid when a BUMP of the BEEF proves its txid and `StubNotProven`
+/// when none does, whichever side of the raw entry it is written on; the
+/// evidence door reads the subject by the later entry alone, as the
+/// reference's index does (`Beef.ts:516-524`), a txid-only one skipped and
+/// a raw one read. So a proven subject written raw then txid-only is valid
+/// to the stream and skipped by the door, and an unproven subject written
+/// txid-only then raw is refused by the stream and read by the door. The
+/// reference's own `verifyValid` refuses all four as a txid held twice (the
+/// root list's row on a BEEF carrying one txid twice).
+#[test]
+fn the_stream_and_the_evidence_door_on_a_subject_written_twice_stated_817() {
+    use sdk::transaction::beef_stream::{verify_stream, verify_stream_structure, Verdict};
+    let mut seen = Vec::new();
+    for name in build::names() {
+        let (beef, _, case) = rebuilt(&name);
+        let words = |v: Verdict| match v {
+            Verdict::Valid { .. } => "valid".to_string(),
+            Verdict::Invalid { kind, .. } => format!("invalid: {kind:?}"),
+            other => format!("{other:?}"),
+        };
+        let stream = words(verify_stream(&beef[..], EveryRoot, None).unwrap());
+        let structure = words(verify_stream_structure(&beef[..], EveryRoot, None).unwrap());
+        let whole = sdk::transaction::Beef::from_binary(&beef)
+            .unwrap()
+            .verify_valid(false)
+            .valid;
+        let door = if parse_evidence(&beef, 0).is_ok() {
+            "read"
+        } else {
+            "skipped"
+        };
+        assert_eq!(door, case["outcome"].as_str().unwrap(), "{name}");
+        seen.push((name, stream, structure, whole, door));
+    }
+    let seen: Vec<(&str, &str, &str, bool, &str)> = seen
+        .iter()
+        .map(|(n, s, t, w, d)| (n.as_str(), s.as_str(), t.as_str(), *w, *d))
+        .collect();
+    const NOT_PROVEN: &str = "invalid: StubNotProven";
+    assert_eq!(
+        seen,
+        [
+            (
+                "proven_subject_raw_then_txid_only",
+                "valid",
+                "valid",
+                true,
+                "skipped"
+            ),
+            (
+                "proven_subject_txid_only_then_raw",
+                "valid",
+                "valid",
+                true,
+                "read"
+            ),
+            (
+                "unproven_subject_raw_then_txid_only",
+                NOT_PROVEN,
+                NOT_PROVEN,
+                false,
+                "skipped"
+            ),
+            (
+                "unproven_subject_txid_only_then_raw",
+                NOT_PROVEN,
+                NOT_PROVEN,
+                false,
+                "read"
+            ),
+        ],
+        "the readers part on two shapes: the one at the head and the one at the end"
+    );
+}

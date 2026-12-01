@@ -1215,14 +1215,17 @@ fn a_trim_keeps_the_parse_of_a_proven_entry_held_raw_843b() {
     beef.merge_raw_tx(proven.to_binary(), Some(bump)).unwrap();
     let written = beef.to_binary().unwrap();
     assert!(beef.find_txid(proven.txid()).unwrap().tx().is_none());
+    // Since #817 both lookups parse the bytes for the call and answer
+    // before the trim too (`None` until then); the entry keeps no parse.
     assert!(beef
         .find_atomic_transaction(proven.txid())
         .unwrap()
-        .is_none());
+        .is_some());
     assert!(beef
         .find_transaction_for_signing(proven.txid())
         .unwrap()
-        .is_none());
+        .is_some());
+    assert!(beef.find_txid(proven.txid()).unwrap().tx().is_none());
 
     beef.trim_known_proven();
     let entry = beef.find_txid(proven.txid()).unwrap();
