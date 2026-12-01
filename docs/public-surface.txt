@@ -3080,8 +3080,6 @@ transaction/beef_stream.rs	impl BeefDecoder		pub fn version(&self) -> Option<u32
 transaction/beef_stream.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
 transaction/beef_stream.rs	impl BeefIndex		pub fn entries(&self) -> u64
 transaction/beef_stream.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
-transaction/beef_stream.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
-transaction/beef_stream.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
 transaction/beef_stream.rs	impl BeefIndex		pub fn hold_to_subject(&mut self)
 transaction/beef_stream.rs	impl BeefIndex		pub fn model_work(&self) -> u64
 transaction/beef_stream.rs	impl BeefIndex		pub fn new() -> Self
@@ -3184,6 +3182,7 @@ transaction/beef_stream/reason.rs	enum Kind		BadVersion
 transaction/beef_stream/reason.rs	enum Kind		BumpIndexNamesNoBump
 transaction/beef_stream/reason.rs	enum Kind		DuplicateInput
 transaction/beef_stream/reason.rs	enum Kind		DuplicateOffset
+transaction/beef_stream/reason.rs	enum Kind		ElementDisagrees
 transaction/beef_stream/reason.rs	enum Kind		InputNamesNoElement
 transaction/beef_stream/reason.rs	enum Kind		LeftDuplicateBelow
 transaction/beef_stream/reason.rs	enum Kind		MismatchedNode
@@ -3210,6 +3209,7 @@ transaction/beef_stream/reason.rs	enum Reason		BadVersion { word: u32}
 transaction/beef_stream/reason.rs	enum Reason		BumpIndexNamesNoBump { index: u64}
 transaction/beef_stream/reason.rs	enum Reason		DuplicateInput
 transaction/beef_stream/reason.rs	enum Reason		DuplicateOffset { level: u8, offset: u64}
+transaction/beef_stream/reason.rs	enum Reason		ElementDisagrees
 transaction/beef_stream/reason.rs	enum Reason		InputNamesNoElement { txid: Hash32}
 transaction/beef_stream/reason.rs	enum Reason		LeftDuplicateBelow { level: u8, offset: u64}
 transaction/beef_stream/reason.rs	enum Reason		MismatchedNode { level: u8, offset: u64}
@@ -3232,6 +3232,8 @@ transaction/beef_stream/reason.rs	enum Reason		UnrelatedTransaction { txid: Hash
 transaction/beef_stream/reason.rs	enum Reason		ValueOutOfRange
 transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Kind]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
+transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
+transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
 transaction/beef_stream/stream_error.rs			impl From<Refusal> for StreamError
 transaction/beef_stream/stream_error.rs			impl From<std::io::Error> for StreamError
 transaction/beef_stream/stream_error.rs			impl fmt::Display for StreamError

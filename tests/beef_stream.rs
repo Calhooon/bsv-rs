@@ -24,6 +24,9 @@ use bsv_rs::transaction::{
     Reason, StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict,
 };
 
+#[path = "support/element_from_raw_1033.rs"]
+mod element_from_raw;
+
 // ---------------------------------------------------------------------------
 // The encoders (the Lean's `varintBytes`, `rawTx`, `bumpBytes`)
 // ---------------------------------------------------------------------------
@@ -298,9 +301,13 @@ fn chain(n: usize, atomic: bool) -> Chain {
 
 #[test]
 fn the_twenty_six_kinds_are_twenty_six_and_distinct() {
-    let all: std::collections::HashSet<Kind> = Kind::ALL.iter().copied().collect();
-    assert_eq!(Kind::ALL.len(), 26);
+    // The Lean's twenty-six lead; `ElementDisagrees` (#1033), which no bytes
+    // reach, follows them.
+    let (lean, own) = Kind::ALL.split_at(26);
+    assert_eq!(format!("{own:?}"), "[ElementDisagrees]");
+    let all: std::collections::HashSet<Kind> = lean.iter().copied().collect();
     assert_eq!(all.len(), 26);
+    assert!(!all.contains(&own[0]));
     assert!(all.contains(&Kind::DuplicateOffset));
     assert!(all.contains(&Kind::LeftDuplicateBelow));
 }
@@ -2647,6 +2654,7 @@ fn mining_row4b_coinbase_precedes_no_outputs() {
 fn mining_handmade_elements_obey_the_decoder_checks() {
     let (p, bump, roots) = funded(&[(1000, OP_TRUE)]);
     let c = tx_with(&[(txid(&p), 0, &[])], &[(1, OP_TRUE)]);
+    let funding = (txid(&p), 0, &[][..]);
     let (bytes, offsets) = wire(
         V1,
         None,
@@ -2654,35 +2662,28 @@ fn mining_handmade_elements_obey_the_decoder_checks() {
         &[Entry::Raw(p, Some(0)), Entry::Raw(c, None)],
     );
     let parsed = elements(&bytes).unwrap();
-    for (name, delta) in [
-        ("UnprovenCoinbase", 0),
-        ("NullOutpoint", 46),
-        ("DuplicateInput", 46),
-        ("ValueOutOfRange", 47),
+    // Each element is built by hand from bytes of its own, so it agrees with
+    // itself (#1033) and the decoder's check is the one that refuses it.
+    let null = ([0; 32], u32::MAX, &[][..]);
+    for (name, delta, raw) in [
+        ("UnprovenCoinbase", 0, raw_tx(&[([0; 32], u32::MAX)], 0)),
+        (
+            "NullOutpoint",
+            46,
+            tx_with(&[funding, null], &[(1, OP_TRUE)]),
+        ),
+        (
+            "DuplicateInput",
+            46,
+            tx_with(&[funding, funding], &[(1, OP_TRUE)]),
+        ),
+        (
+            "ValueOutOfRange",
+            47,
+            tx_with(&[funding], &[(2_100_000_000_000_001, OP_TRUE)]),
+        ),
     ] {
-        let mut child = parsed[2].clone();
-        if let Element::Tx { body, .. } = &mut child {
-            match name {
-                "UnprovenCoinbase" => {
-                    body.inputs[0].prev = [0; 32];
-                    body.inputs[0].vout = u32::MAX;
-                    body.outputs.clear();
-                }
-                "NullOutpoint" => {
-                    let mut second = body.inputs[0].clone();
-                    second.prev = [0; 32];
-                    second.vout = u32::MAX;
-                    second.at += 41;
-                    body.inputs.push(second);
-                }
-                "DuplicateInput" => {
-                    let mut second = body.inputs[0].clone();
-                    second.at += 41;
-                    body.inputs.push(second);
-                }
-                _ => body.outputs[0].satoshis = 2_100_000_000_000_001,
-            }
-        }
+        let child = element_from_raw::element_from_raw(offsets[1], &raw, None);
         let mut index = bsv_rs::transaction::beef_stream::BeefIndex::new();
         index.fold(&parsed[0], &roots).unwrap();
         index.fold(&parsed[1], &roots).unwrap();

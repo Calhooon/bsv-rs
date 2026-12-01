@@ -75,9 +75,9 @@ impl Judge {
                     .leading_roots
                     .entry(bump.block_height)
                     .or_insert(bump.root);
-                self.index.fold_bump(bump, root == bump.root)
+                self.index.fold_bump_decoded(bump, root == bump.root)
             }
-            other => self.index.fold(other, &self.leading_roots),
+            other => self.index.fold_decoded(other, &self.leading_roots),
         };
         // A structure-only index stops for invalid bytes alone.
         if let Err(Stop::Invalid(refusal)) = folded {

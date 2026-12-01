@@ -2,7 +2,8 @@
 //!
 //! A valid BEEF is never refused for its size or its counts. A refusal is for
 //! invalid bytes only, and names them: the offset of the byte and one of
-//! twenty-six kinds, none of which is a size or a count.
+//! twenty-six kinds, none of which is a size or a count (a twenty-seventh, `ElementDisagrees`, is
+//! answered by the index's public fold doors alone, to an element built or changed by hand, #1033).
 //!
 //! The specification is the Lean definition `BeefOfAnySize` of bsv-stack-lean
 //! (`lean/BeefOfAnySize.lean`, its report `docs/p0/nl-1.md`), which states six
@@ -73,7 +74,8 @@
 //! # What is and is not the Lean's
 //!
 //! The twenty-six [`Kind`]s, the offsets and the order of the checks inside one
-//! element are the Lean's. Two things are outside it and say so in the type:
+//! element are the Lean's. Three things are outside it and say so in the type
+//! (the third [`Kind::ElementDisagrees`], which no bytes reach, bsv-rs#1033):
 //!
 //! - Script execution and the value rule are the interpreter's verdict on a
 //!   spend, not a rule about the BEEF's bytes (the Lean leaves them to the
@@ -108,7 +110,7 @@ use std::io::{Read, Seek};
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::{to_hex, Reader, Writer};
+use crate::primitives::{to_hex, Reader, SeededHashMap, SeededHashSet, Writer};
 
 use super::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::chain_tracker::{ChainTracker, ChainTrackerError};
@@ -143,10 +145,10 @@ mod evaluation;
 #[cfg(test)]
 mod not_judged_tests;
 mod reason;
+mod rederive;
 mod spends;
 mod stream_error;
 mod tip;
-use crate::primitives::{SeededHashMap, SeededHashSet};
 use budget::WorkSpent;
 use deferred::{read_held, write_held, Deferred, TxFields};
 pub use evaluation::verify_stream_two_pass_with_chain_params;
@@ -1689,7 +1691,9 @@ pub enum Stop {
         /// Check whose context is absent.
         check: MiningCheck,
     },
-    /// The bytes are invalid.
+    /// The bytes are invalid; or, at the public [`BeefIndex::fold`] and
+    /// [`BeefIndex::fold_bump`] alone, the element handed to them disagrees
+    /// with itself ([`Kind::ElementDisagrees`]): the caller's own record, no bytes.
     Invalid(Refusal),
     /// A spend was refused.
     Spend {
@@ -1909,10 +1913,10 @@ impl BeefIndex {
         self.proven.get(txid) == Some(&index) || self.proven_again.contains(&(*txid, index))
     }
 
-    /// Folds one element in (the Lean's `fold`): the checks against the
-    /// index and the headers, then the index grown by what the element adds.
-    /// On a refusal the index is unchanged.
-    pub fn fold<H: Headers + ?Sized>(
+    /// [`fold`](Self::fold) for an element this crate's decoder yielded (the Lean's `fold`): its
+    /// root, its txid and its body trusted as computed while the bytes passed, where the public
+    /// door works them out again (#1033, `rederive.rs`). On a refusal the index is unchanged.
+    pub(crate) fn fold_decoded<H: Headers + ?Sized>(
         &mut self,
         element: &Element,
         headers: &H,
@@ -1920,15 +1924,14 @@ impl BeefIndex {
         match element {
             Element::Bump(bump) => {
                 let carried = headers.carries(bump.block_height, &bump.root);
-                self.fold_bump(bump, carried)
+                self.fold_bump_decoded(bump, carried)
             }
             other => self.fold_checked(other, headers.mining_tip()),
         }
     }
 
-    /// [`fold`](Self::fold) for a BUMP whose header answer the caller already
-    /// has (an asynchronous header lookup).
-    pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
+    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
+    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         if !carried {
             return Err(Refusal::new(
                 bump.offset,
@@ -1956,7 +1959,7 @@ impl BeefIndex {
         }
         let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
         let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
-        self.count_fold(bump.wire_len + walk + 1 + 2 * hashed);
+        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
         Ok(())
     }
 
@@ -3322,7 +3325,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             Element::Bump(_) => self
                 .judge
                 .index
-                .fold(&element, &self.headers)
+                .fold_decoded(&element, &self.headers)
                 .map(|()| None),
             other => self.judge.index.fold_checked_from(
                 other,
@@ -3551,7 +3554,7 @@ impl AsyncStreamVerifier {
                                 .map_err(AsyncVerifyError::Headers)?,
                             Err(_) => false,
                         };
-                        self.judge.index.fold_bump(&bump, carried)
+                        self.judge.index.fold_bump_decoded(&bump, carried)
                     }
                     Step::Element(other) => {
                         let from = self.judge.start_of(&other);

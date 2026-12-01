@@ -155,7 +155,7 @@ tests, every `test result:` line summed:
 
 The eight more: `all_constants_843dall.rs`' three
 (`wallet_refusal_class_all_is_a_static_slice_of_its_twenty_each_once_843dall`,
-`kind_all_is_a_static_slice_of_its_twenty_six_each_once_843dall`,
+`kind_all_is_a_static_slice_of_its_twenty_seven_each_once_843dall` (`..twenty_six..` until #1033 added a kind),
 `the_migration_forms_compile_and_agree_843dall`) and
 `arch_array_constants_843dall.rs`' five
 (`no_public_constant_static_or_return_is_an_array_of_an_open_set_843dall`,

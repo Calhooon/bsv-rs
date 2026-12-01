@@ -131,7 +131,7 @@ fn tip(height: u32, median_time_past: u32) -> ChainTip {
 /// proven` + 1 + `2 * proven`, a transaction's bytes + 5 + `2 * inputs`, a
 /// txid-only entry 32 + 3; `BeefOfAnySize.lean:920-926`) and index size 21.
 ///
-/// Kills: fold_bump 1942:20 (`hashed` not counted), 1954:22, 1954:31,
+/// Kills: fold_bump_decoded 1942:20 (`hashed` not counted), 1954:22, 1954:31,
 /// 1954:35, 1954:62, 1956:19, 1956:36, 1956:43, 1956:47, 1956:51 (the walk
 /// and the work: the combined BUMP's two txids and the lone BUMP's one tell
 /// `2 * hashed` from `2 + hashed`); fold_txid_only 2062:20, 2063:19, 2063:25
@@ -160,7 +160,7 @@ fn the_folds_count_the_leans_cost_two_bumps_combined_and_a_txid_only_entry_beef_
 /// Lean's index keeps a BUMP's txids as a set (`setOf`, `Index.size`:
 /// `BeefOfAnySize.lean:475,860-861`): size 5, the txid once for the BUMP.
 ///
-/// Kills: fold_bump 1947:35 guard `true` (the BUMP's second carrying of its
+/// Kills: fold_bump_decoded 1947:35 guard `true` (the BUMP's second carrying of its
 /// own txid recorded as a carrying by another BUMP).
 #[test]
 fn a_bump_carrying_one_txid_twice_holds_it_once_beef_003() {
@@ -184,7 +184,7 @@ fn a_bump_carrying_one_txid_twice_holds_it_once_beef_003() {
 /// carried by its own BUMP (block 100000) and by a later one (block 800000,
 /// beef-004's txid its sibling), and names the later. Valid for both.
 ///
-/// Kills: fold_bump 1947:35 guard `false`, 1947:45 `==` (the later BUMP's
+/// Kills: fold_bump_decoded 1947:35 guard `false`, 1947:45 `==` (the later BUMP's
 /// carrying not recorded: `TxidNotInBump { index: 1 }`).
 #[test]
 fn a_txid_two_bumps_carry_is_proven_by_the_later_it_names_beef_003_004() {

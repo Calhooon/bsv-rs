@@ -5,8 +5,9 @@ use super::Hash32;
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::Kind;
-/// The twenty-six kinds of refusal, the Lean's `Kind`. None is a size or a
-/// count: no byte is wrong by being one of many.
+/// The kinds of refusal: the Lean's twenty-six `Kind`s, which a BEEF's bytes
+/// are refused in, and `ElementDisagrees` (bsv-rs#1033), which no bytes reach.
+/// None is a size or a count: no byte is wrong by being one of many.
 ///
 /// Non-exhaustive (bsv-rs#86, #167, the owner's word of 2026-10-25): a
 /// later kind is not a break, so a `match` outside this crate ends in a
@@ -87,11 +88,17 @@ pub enum Kind {
     /// An output value or running total outside MoneyRange, at the value field.
     /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
     ValueOutOfRange,
+    /// An element handed to [`BeefIndex::fold`](super::BeefIndex::fold) or
+    /// [`fold_bump`](super::BeefIndex::fold_bump) whose derived value is not
+    /// its own fields' (bsv-rs#1033). No bytes reach it and the Lean has no
+    /// such kind: the decoder derives each value from the bytes it reads.
+    ElementDisagrees,
 }
 }
 
 impl Kind {
-    /// The twenty-six kinds, each once, in the Lean's order (`Kind.all`). A
+    /// The kinds, each once: the twenty-six in the Lean's order (`Kind.all`),
+    /// then `ElementDisagrees`, this crate's own (bsv-rs#1033). A
     /// slice, so a kind added later changes no public type (#843dall).
     pub const ALL: &'static [Kind] = &[
         Kind::BadVersion,
@@ -120,6 +127,7 @@ impl Kind {
         Kind::NullOutpoint,
         Kind::DuplicateInput,
         Kind::ValueOutOfRange,
+        Kind::ElementDisagrees,
     ];
 }
 
@@ -272,6 +280,14 @@ pub enum Reason {
     /// An output value or running total outside MoneyRange, at the value field.
     /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
     ValueOutOfRange,
+    /// An element changed or built by hand, at its offset (bsv-rs#1033): a
+    /// BUMP whose `root` is not the root its `levels` climb to, or a
+    /// transaction whose `txid` is not the double SHA-256 of its `body.raw`
+    /// or whose `body` fields are not the ones those bytes hold. Answered by
+    /// [`BeefIndex::fold`](super::BeefIndex::fold) and
+    /// [`fold_bump`](super::BeefIndex::fold_bump) alone; the decoder derives
+    /// each value from the bytes, so no element it yields disagrees.
+    ElementDisagrees,
 }
 }
 
@@ -305,6 +321,7 @@ impl Reason {
             Reason::DuplicateInput => Kind::DuplicateInput,
             Reason::NullOutpoint => Kind::NullOutpoint,
             Reason::UnprovenCoinbase => Kind::UnprovenCoinbase,
+            Reason::ElementDisagrees => Kind::ElementDisagrees,
         }
     }
 }
@@ -345,6 +362,7 @@ mod all_is_every_variant_819_tests {
             Kind::NullOutpoint => 23,
             Kind::DuplicateInput => 24,
             Kind::ValueOutOfRange => 25,
+            Kind::ElementDisagrees => 26,
         }
     }
 

@@ -3,7 +3,9 @@
 //! `#[non_exhaustive]` enum changes no public type. Until #843dall they were
 //! `[Self; 20]` and `[Kind; 26]`, and each variant added changed the
 //! constant's type (`Kind::ALL` was `[Kind; 18]` at v0.4.0, 19 at v0.4.1, 20
-//! at v0.4.3, 24 from v0.5.0, 25 at v0.9.0-beta.1 and 26 since beta.2).
+//! at v0.4.3, 24 from v0.5.0, 25 at v0.9.0-beta.1 and 26 since beta.2). The
+//! slice took its twenty-seventh, `ElementDisagrees`, with #1033, and no
+//! public type moved.
 //!
 //! The typed bindings are the witness: on the base each is E0308 (an array is
 //! no `&'static [T]`), so this file does not compile there. The entries and
@@ -51,7 +53,7 @@ fn wallet_refusal_class_all_is_a_static_slice_of_its_twenty_each_once_843dall() 
 }
 
 #[test]
-fn kind_all_is_a_static_slice_of_its_twenty_six_each_once_843dall() {
+fn kind_all_is_a_static_slice_of_its_twenty_seven_each_once_843dall() {
     let all: &'static [Kind] = Kind::ALL;
     let names: Vec<String> = all.iter().map(|kind| format!("{kind:?}")).collect();
     assert_eq!(
@@ -83,10 +85,11 @@ fn kind_all_is_a_static_slice_of_its_twenty_six_each_once_843dall() {
             "NullOutpoint",
             "DuplicateInput",
             "ValueOutOfRange",
+            "ElementDisagrees",
         ]
     );
     let distinct: HashSet<Kind> = all.iter().copied().collect();
-    assert_eq!(distinct.len(), 26);
+    assert_eq!(distinct.len(), 27);
 }
 
 /// The Migration lines of the CHANGELOG entry, each compiled: the forms a
@@ -106,10 +109,10 @@ fn the_migration_forms_compile_and_agree_843dall() {
     fn takes(kinds: &[Kind]) -> usize {
         kinds.len()
     }
-    assert_eq!(takes(Kind::ALL), 26);
+    assert_eq!(takes(Kind::ALL), 27);
     assert_eq!(Kind::ALL[0], Kind::BadVersion);
     assert!(matches!(
         Kind::ALL,
-        [Kind::BadVersion, .., Kind::ValueOutOfRange]
+        [Kind::BadVersion, .., Kind::ElementDisagrees]
     ));
 }
