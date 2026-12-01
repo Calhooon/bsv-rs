@@ -12,7 +12,9 @@ This module provides Time-based One-Time Password (TOTP) functionality following
 | File | Lines | Purpose |
 |------|-------|---------|
 | `mod.rs` | ~42 | Module root with documentation and re-exports |
-| `core.rs` | 227 | Core TOTP implementation; its unit tests in `core_tests.rs` since #843d9 |
+| `core.rs` | 298 | Core TOTP implementation and the option range checks; its unit tests in `core_tests.rs` since #843d9 |
+| `order_tests.rs` | 43 | The two tests of the reference's check order (#1168), beside `core_tests.rs` for its line ceiling |
+| `window_tests.rs` | 71 | The two tests of the skew window at the ends of the counter's range (#1168), beside `core_tests.rs` for its line ceiling |
 | `options.rs` | ~158 | `TotpOptions` and `TotpValidateOptions`, moved from `core.rs` by #843d8c for its line ceiling: both `#[non_exhaustive]`, built from `default()` and a `with_<field>` setter per field (`with_digits`, `with_algorithm`, `with_period`, `with_timestamp`; `with_options`, `with_skew`), the fields `pub`; a struct literal outside the crate does not compile (each one's `compile_fail,E0639` doc block) |
 
 ## Key Exports
@@ -43,13 +45,25 @@ pub struct TotpValidateOptions {
 pub struct Totp;
 
 impl Totp {
-    // Generate a TOTP code
-    pub fn generate(secret: &[u8], options: Option<TotpOptions>) -> String;
+    // Generate a TOTP code (Err for an out-of-range digit count or period)
+    pub fn generate(secret: &[u8], options: Option<TotpOptions>) -> Result<String>;
 
-    // Validate a TOTP code with skew window
-    pub fn validate(secret: &[u8], passcode: &str, options: Option<TotpValidateOptions>) -> bool;
+    // Validate a TOTP code with skew window (Err for an out-of-range option)
+    pub fn validate(secret: &[u8], passcode: &str, options: Option<TotpValidateOptions>) -> Result<bool>;
 }
 ```
+
+### Accepted ranges
+
+`generate` and `validate` answer `Err(Error::TotpError(..))` for an option outside the range the reference's `withDefaultOptions` and `withDefaultValidateOptions` accept:
+
+| Option | Range | Reference words |
+|--------|-------|-----------------|
+| `digits` | 1 to 10 | `TOTP digits must be an integer between 1 and 10.` |
+| `period` | 1 to 86400 seconds | `TOTP period must be an integer between 1 and 86400 seconds.` |
+| `skew` | 0 to 100 | `TOTP skew must be an integer between 0 and 100.` |
+
+The secret length and the timestamp upper bound the reference also checks are not enforced here: any byte length is a valid HMAC key and any `u64` timestamp is a valid second count (see the divergence list). Of two options out of range the reference's order names one: the skew before the digit count, the digit count before the period (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:140-191`).
 
 ## Usage Examples
 
@@ -62,14 +76,14 @@ use bsv_rs::totp::{Totp, TotpOptions, Algorithm};
 let secret = b"12345678901234567890";
 
 // Generate a 6-digit code with defaults
-let code = Totp::generate(secret, None);
+let code = Totp::generate(secret, None).unwrap();
 println!("Current TOTP: {}", code);
 
 // Validate the code
-assert!(Totp::validate(secret, &code, None));
+assert!(Totp::validate(secret, &code, None).unwrap());
 
 // Invalid codes are rejected
-assert!(!Totp::validate(secret, "000000", None));
+assert!(!Totp::validate(secret, "000000", None).unwrap());
 ```
 
 ### Using Different Algorithms
@@ -83,7 +97,7 @@ let secret = b"12345678901234567890123456789012"; // Longer secret for SHA-256
 let options = TotpOptions::default()
     .with_digits(8)
     .with_algorithm(Algorithm::Sha256);
-let code = Totp::generate(secret, Some(options));
+let code = Totp::generate(secret, Some(options)).unwrap();
 assert_eq!(code.len(), 8);
 ```
 
@@ -98,7 +112,7 @@ let secret = b"12345678901234567890";
 let options = TotpOptions::default()
     .with_digits(8)
     .with_timestamp(Some(59));
-let code = Totp::generate(secret, Some(options));
+let code = Totp::generate(secret, Some(options)).unwrap();
 assert_eq!(code, "94287082");
 ```
 
@@ -108,13 +122,13 @@ assert_eq!(code, "94287082");
 use bsv_rs::totp::{Totp, TotpOptions, TotpValidateOptions};
 
 let secret = b"12345678901234567890";
-let code = Totp::generate(secret, None);
+let code = Totp::generate(secret, None).unwrap();
 
 // Accept codes from 2 periods before/after (60 seconds of drift)
 let validate_options = TotpValidateOptions::default()
     .with_options(TotpOptions::default())
     .with_skew(2);
-assert!(Totp::validate(secret, &code, Some(validate_options)));
+assert!(Totp::validate(secret, &code, Some(validate_options)).unwrap());
 ```
 
 ## Algorithm Details
@@ -144,6 +158,8 @@ The `skew` parameter allows validation to accept codes from adjacent time period
 | 0 | current | 0 |
 | 1 | current +/- 1 | +/- 30 seconds |
 | 2 | current +/- 2 | +/- 60 seconds |
+
+A step that would pass either end of the counter's range (below 0, above `u64::MAX`) is skipped, never wrapped; the upward skip is reached only with a period of 1 second and a timestamp within the skew window of `u64::MAX`. The reference skips the step below 0 alike (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:91`) and never reaches the top of its counter, since it refuses a timestamp above 2^53 - 1 milliseconds before the window (`:170-177`; the root divergence list's row).
 
 ## RFC 6238 Test Vectors
 
@@ -176,6 +192,7 @@ Compatible with TypeScript SDK (`@bsv/sdk`):
 **Important differences**:
 - TypeScript uses milliseconds for timestamp, Rust uses seconds
 - TypeScript trims trailing digits with `.slice(-digits)`, Rust uses modulo
+- TypeScript's `generate` and `validate` do not zero-pad (its `generateSecure` and `validateSecure` do, `totp.ts:252` at `edf6e03`); Rust always zero-pads to `digits`
 
 Cross-SDK test vectors from TypeScript SDK pass:
 - `secret = 0x48656c6c6f21deadbeef`, `time = 0` => `"282760"`
@@ -222,6 +239,8 @@ cargo test --features totp totp
 cargo test --features full totp
 ```
 
+`fuzz_totp_validate` (`fuzz/fuzz_targets/`) runs both doors on any options, passcode and secret: an `Err` exactly for an option outside its range, never a panic, a generated code validated.
+
 ## Internal Functions
 
 The module includes private helper functions used internally:
@@ -231,6 +250,8 @@ The module includes private helper functions used internally:
 | `generate_hotp` | RFC 4226 HOTP algorithm implementation |
 | `current_unix_seconds` | Gets current Unix timestamp |
 | `constant_time_eq` | Timing-attack-resistant string comparison |
+| `check_options` | Refuses a digit count or period outside its range (#1168) |
+| `check_skew` | Refuses a skew window outside its range (#1168) |
 
 ## Related Documentation
 

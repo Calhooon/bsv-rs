@@ -1037,6 +1037,7 @@ jobs:
           - fuzz_shamir_backup
           - fuzz_signature_der
           - fuzz_socketio_dispatch
+          - fuzz_totp_validate
           - fuzz_transaction_parser
           - fuzz_uhrp_url
           - fuzz_verify_input

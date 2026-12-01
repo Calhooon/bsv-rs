@@ -16,17 +16,17 @@
 //! let secret = b"12345678901234567890";
 //!
 //! // Generate a 6-digit TOTP code
-//! let code = Totp::generate(secret, None);
+//! let code = Totp::generate(secret, None).unwrap();
 //! println!("Current TOTP: {}", code);
 //!
 //! // Validate a code (accepts codes from adjacent time windows)
-//! assert!(Totp::validate(secret, &code, None));
+//! assert!(Totp::validate(secret, &code, None).unwrap());
 //!
 //! // Use SHA-256 algorithm with 8 digits
 //! let options = TotpOptions::default()
 //!     .with_algorithm(Algorithm::Sha256)
 //!     .with_digits(8);
-//! let code_sha256 = Totp::generate(secret, Some(options));
+//! let code_sha256 = Totp::generate(secret, Some(options)).unwrap();
 //! ```
 //!
 //! ## RFC Compliance

@@ -441,6 +441,15 @@ pub enum Error {
     EciesHmacMismatch,
 
     // ===================
+    // TOTP errors
+    // ===================
+    /// A TOTP option (digit count, period or skew window) is outside its
+    /// accepted range.
+    #[cfg(feature = "totp")]
+    #[error("{0}")]
+    TotpError(String),
+
+    // ===================
     // Auth errors
     // ===================
     /// General authentication error.

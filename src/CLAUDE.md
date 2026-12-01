@@ -64,13 +64,13 @@ Note: `overlay::Protocol` is a separate type from `wallet::Protocol` and is not 
 
 The `Error` enum provides unified error handling across all modules using `thiserror`. It implements `Clone`, `PartialEq`, and `Eq` for easy comparison in tests.
 
-**Error categories by feature:**
+**Error categories by feature** (83 variants, counted by their `#[error(` attributes in `src/error.rs` on this landing's tree, 2026-12-01):
 
 | Feature | Error Variants |
 |---------|----------------|
-| (core) | `InvalidKeyLength`, `InvalidDataLength`, `InvalidHex`, `InvalidBase58`, `InvalidBase64`, `CryptoError`, `InvalidSignature`, `InvalidPublicKey`, `InvalidPrivateKey`, `PointAtInfinity`, `DecryptionFailed`, `InvalidNonce`, `InvalidTag`, `InvalidUtf8`, `ReaderUnderflow`, `InvalidChecksum` |
-| `script` | `ScriptParseError`, `ScriptExecutionError`, `InvalidOpcode`, `DisabledOpcode`, `StackUnderflow`, `StackOverflow`, `Bip276Error`, `InvalidAddress`, `InvalidAddressLength`, `UnsupportedAddress` |
-| `transaction` | `TransactionError`, `TransactionNotJudged` (typed scope refusal, #452), `ScriptEvaluationDeclined` (`Transaction::verify`'s decline, #38), `MerklePathError`, `BeefError`, `FeeModelError` |
+| (core) | `InvalidKeyLength`, `InvalidDataLength`, `InvalidHex`, `InvalidBase58`, `InvalidBase64`, `CryptoError`, `InvalidSignature`, `InvalidPublicKey`, `InvalidPrivateKey`, `PointAtInfinity`, `DecryptionFailed`, `InvalidNonce`, `InvalidTag`, `InvalidUtf8`, `ReaderUnderflow`, `InvalidChecksum`, `NonCanonicalVarInt`, `CompactSizeTooLarge` |
+| `script` | `ScriptParseError`, `ScriptExecutionError`, `InvalidOpcode`, `DisabledOpcode`, `StackUnderflow`, `StackOverflow`, `Bip276Error`, `InvalidAddress`, `InvalidAddressLength`, `UnsupportedAddress`, `ScriptResourceLimit` (an interpreter budget's decline, its own class) |
+| `transaction` | `TransactionError`, `TransactionNotJudged` (typed scope refusal, #452), `ScriptEvaluationDeclined` (`Transaction::verify`'s decline, #38), `MerklePathError`, `BeefError`, `BeefResourceLimit` (a BEEF link bound reached, #749), `FeeModelError` |
 | `wallet` | `WalletError`, `WalletFault`, `AbortAccepted` (the port extensions of #439; its record's `kind` an `AbortKind`, #604), `WalletRefusal`, `WalletReviewActions` (a `WERR_REVIEW_ACTIONS` with its results, #327), `WalletBusy`, `WalletTransport`, `TransportFault` (with the `TransportFault` class of `transaction`, #87), `HmacLegacyKey` (strict refusal, #379; `HmacMinimalLengthKey`, never emitted since #379, removed in 0.9.0, #843), `KeyDerivationError`, `ProtocolValidationError`, `InvalidCounterparty` |
 | `messages` | `MessageVersionMismatch`, `MessageError`, `MessageRecipientMismatch` |
 | `compat` | `InvalidMnemonic`, `InvalidEntropyLength`, `InvalidMnemonicWord`, `InvalidExtendedKey`, `HardenedFromPublic`, `InvalidDerivationPath`, `EciesInvalidPlaintext`, `EciesDecryptionFailed`, `EciesHmacMismatch` |
@@ -79,6 +79,7 @@ The `Error` enum provides unified error handling across all modules using `thise
 | `registry` | `RegistryError`, `DefinitionNotFound`, `InvalidDefinitionData` |
 | `kvstore` | `KvStoreError`, `KvStoreLocalError` (reference local lookup/action words, #454/#470), `KvStoreKeyNotFound`, `KvStoreCorruptedState`, `KvStoreEmptyContext`, `KvStoreInvalidKey`, `KvStoreInvalidValue` |
 | `identity` | `IdentityError`, `IdentityNotFound`, `ContactNotFound` |
+| `totp` | `TotpError` (an option outside its range, in the reference's words, #1168) |
 
 **Result alias**: `pub type Result<T> = std::result::Result<T, Error>;`
 
