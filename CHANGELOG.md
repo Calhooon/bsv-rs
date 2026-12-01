@@ -90,6 +90,20 @@ BRC-240 and BRC-237 state the rule for a verifier; this crate follows it at the 
 
 - The node keeps this as `conditional_tracker` (bitcoin-sv v1.2.3 `src/script/conditional_tracker.h`, `conditional_tracker.cpp:32-76`): `false_count_` the count, `conditions_` the active branch at each depth, `elses_` the seen-`OP_ELSE` flags, and `is_active()` the test `false_count_ == 0` (`:46-49`), read at `interpreter.cpp:459`. This crate now keeps the same count. No wire byte, verdict or text differs from any SDK.
 
+### Changed (breaking): a display record is built as the reference's `parseIdentity` builds it (#1244)
+
+**What changed (BREAKING).** `identity::IdentityClient::parse_identity` builds a display record as the reference's `parseIdentity` builds it, running the reference's display validation in its order and words (`ts-stack@edf6e03` `packages/sdk/src/identity/IdentityClient.ts:42-118`, `:1044-1232`, byte-identical at the head `11faa7d16`): the `type` and `subject` members bounded at 256 UTF-8 bytes; a decrypted field key of `__proto__`, `constructor` or `prototype` refused; more than 100 decrypted fields refused; the certifier name bounded at 500 bytes; each read field at 4096 bytes; and the certifier icon, the avatar, the badge icon and the badge click URL each a scheme-less value or an `http`/`https` URL that parses and carries no user name or password. A control character other than tab, line feed and carriage return, and a directional or zero-width mark, refuses; a record the reference refuses is refused here in its sentence (`Error::IdentityError`), and a record the reference builds is built unchanged. The door answers `Result<DisplayableIdentity>` where it answered `DisplayableIdentity`; `resolve_by_identity_key`, `resolve_by_attributes` and `query` keep their signatures and refuse the whole call for a record the reference's `#parseResults` throws on (`IdentityClient.ts:1001-1002`).
+
+**The door and the shared checks.** `parse_identity` is the one door outside `src/script/` that builds a display record from a certificate's fields. Its sibling `src/identity/reveal.rs` shares the control-character and unsafe-key predicates, moved to `src/identity/display_validation.rs` and read by both. The registry's resolved-definition checks (`src/registry/definition_checks.rs`, #543) are the same class, ported there.
+
+**Migration.** `IdentityClient::<W>::parse_identity(&cert)` becomes `IdentityClient::<W>::parse_identity(&cert)?`, or handle the `Result`. The resolve and query doors are unchanged in signature.
+
+**Pinned by.** `tests/identity_display_validation_1244.rs` (21): a safe record, a scheme-less resource, a resource at the byte bound, a value at each member, field and certifier-name bound, exactly one hundred fields, an allowed control and a leading U+0085 before a scheme build; an unsafe URL scheme, embedded credentials, an unparseable URL, a control character, an oversized member, an oversized field, more than one hundred fields and an unsafe field key each refuse in the reference's words. The existing `tests/identity_parse_identity_843.rs` and `tests/identity_certifier_anchor_1118s.rs` read the door's `Result` and pass.
+
+**Parity.** The reference's display validation at `IdentityClient.ts:42-118,1044-1232` (byte-identical at the head `11faa7d16`: `identityString`, `identityResource`, `hasUnsafeDisplayControl`, `isUnsafeRecordKey`), in its order and words; `identityResource`'s scheme read trims the white space the reference's `String.prototype.trim` trims, which keeps U+0085, so a resource whose only leading white space is a U+0085 names no scheme on either side. `url::Url` is the identity feature's own URL parser, read already in `src/identity/contacts_record.rs`. The subject abbreviation and the empty-certificate-member readings stay as the divergence list records them. The stable line takes emergency fixes only, so this is on `beta` alone.
+
+Migration: `parse_identity(&cert)` becomes `parse_identity(&cert)?`.
+
 ### Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
 
 - **What was wrong.** `RELEASING.md` step 16 still stated the gate of 2026-10-27 (every scoreboard row at target, every phase exited, every divergence row filed on the other SDK's repository), which the comment of 2026-11-15 on issue #101 replaced with five conditions; step 25 still said the node oracle's judge waited for a change of `beta`'s protection, where the comment of 2026-12-01 on issue #97 makes it a required check on `main` from the minor's merge and not on `beta`, and still said its two stages run for a pull request into `beta` with `beta`'s files, where the tree's judge follows the line since the three changes that made it so. Neither step said in what order the day of the minor's merge runs, so a protection requiring `sibling-judge` could be set before any check of that name exists for the merge. `tests/sibling/CLAUDE.md` still named a soak before the context is required. And the divergence row on the ASM text (`Script.fromASM`) named no filing, though `bsv-blockchain/ts-stack#1479` (open, read on 2026-12-02) is about that row's empty-text reading.
@@ -208,7 +222,7 @@ Migration: none.
 - On `beta` alone: the stable line takes emergency fixes only.
 <!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
 
-### Summary: the 0.9.0 line's 86 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
+### Summary: the 0.9.0 line's 87 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
 
 ### Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)
 
@@ -417,6 +431,10 @@ Migration: `create_signed_overlay_admin_token(&private_key, protocol, domain, na
 ### Changed (breaking): `RequestedCertificateSet::is_certifier_trusted`, `is_type_requested` (#1244)
 
 Migration: `req.certifiers.contains(&hex.to_string())`; `req.get_fields_for_type(id).is_some()`, and `req.get_fields_for_type(id)` for the fields to reveal. (From docs/MIGRATION-0.9.md: table 1, row 25.)
+
+### Changed (breaking): `identity::IdentityClient::parse_identity` (#1244)
+
+Migration: `client.parse_identity(&cert)?`, or handle the `Result`; the `resolve` and `query` doors keep their signatures. (From docs/MIGRATION-0.9.md: table 1, row 26.)
 
 ### Changed (breaking): `identity::{BroadcastResult, BroadcastSuccess, BroadcastFailure}`, `registry::{BroadcastSuccess, BroadcastFailure, RegisterDefinitionResult, RevokeDefinitionResult, UpdateDefinitionResult}` and their crate-root re-exports (#843)
 
