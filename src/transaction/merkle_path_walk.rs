@@ -75,7 +75,20 @@ impl<'a> RootWalker<'a> {
     /// The root computed from `txid` at level-0 offset `index`. Every walk on
     /// one walker must finish with the same root: a walk that differs from an
     /// earlier one where they meet is refused as `Mismatched roots`.
-    pub(super) fn root_from(&mut self, txid: Txid, index: u64) -> Result<MerkleHash> {
+    ///
+    /// When `check_steps` is set, the fold is proving a named transaction's own
+    /// path, and each step's two nodes, read in the order hashed, are refused
+    /// when they decode as a transaction (see [`pair_decodes_as_transaction`]):
+    /// a step that so decodes is not a step a block's tree produces for that
+    /// transaction. The structural root check of the constructors, which folds
+    /// every level-0 leaf, leaves it unset: there the pairs off a given
+    /// transaction's own path are pairs the tree gives, hashed plainly.
+    pub(super) fn root_from(
+        &mut self,
+        txid: Txid,
+        index: u64,
+        check_steps: bool,
+    ) -> Result<MerkleHash> {
         let mut working_hash = MerkleHash::of_txid(txid);
 
         // A block with one transaction has its lone leaf at offset 0.
@@ -121,14 +134,23 @@ impl<'a> RootWalker<'a> {
                 .find_or_compute(height, offset)
                 .map_err(crate::Error::MerklePathError)?;
 
-            working_hash = match leaf {
+            // The step's two nodes in the order hashed: the left node first.
+            let (left, right): (MerkleHash, MerkleHash) = match leaf {
                 // A duplicate: the working hash paired with itself.
-                None => hash_pair(working_hash, working_hash),
+                None => (working_hash, working_hash),
                 // Odd offset means sibling is on the RIGHT, working_hash is on the LEFT
-                Some(sibling) if offset % 2 != 0 => hash_pair(working_hash, sibling),
+                Some(sibling) if offset % 2 != 0 => (working_hash, sibling),
                 // Even offset means sibling is on the LEFT, working_hash is on the RIGHT
-                Some(sibling) => hash_pair(sibling, working_hash),
+                Some(sibling) => (sibling, working_hash),
             };
+            if check_steps
+                && pair_decodes_as_transaction(left.as_wire_bytes(), right.as_wire_bytes())
+            {
+                return Err(crate::Error::MerklePathError(
+                    "Merkle path step decodes as a transaction".to_string(),
+                ));
+            }
+            working_hash = hash_pair(left, right);
         }
 
         // Only a finished walk that agrees with the first marks its nodes.
@@ -208,4 +230,219 @@ pub(super) fn hash_pair(left: MerkleHash, right: MerkleHash) -> MerkleHash {
         left.as_wire_bytes(),
         right.as_wire_bytes(),
     ))
+}
+
+/// Whether two 32-byte nodes, `left` and `right` in wire (internal) byte
+/// order, read in the order hashed as 64 bytes that
+/// [decode as a transaction](decodes_as_transaction). The 64 bytes are
+/// `left` then `right`, the bytes [`crate::block::merkle_parent`] hashes, so
+/// the streaming BEEF fold ([`crate::transaction::beef_stream::bump_root`])
+/// and the named-subject fold ([`RootWalker::root_from`]) read the same step.
+///
+/// The streaming fold tests every pair it computes: every hashed level-0 leaf
+/// is a txid the BUMP proves, and every pair the fold computes is a step on
+/// such a leaf's own path, so BRC-240 section 3.2's rule holds at each (a pair
+/// off one leaf's own path is another proven leaf's step). A real block's node
+/// hashes do not decode as a transaction, so no block's proof is refused.
+pub(super) fn pair_decodes_as_transaction(left: &[u8; 32], right: &[u8; 32]) -> bool {
+    let mut pair = [0u8; 64];
+    pair[..32].copy_from_slice(left);
+    pair[32..].copy_from_slice(right);
+    decodes_as_transaction(&pair)
+}
+
+/// Whether 64 bytes read as a standard transaction serialization that ends
+/// exactly at byte 64, with at least one input and at least one output, every
+/// output value and the running sum of the values at or below the maximum, and
+/// counts and lengths read as CompactSize in any of their forms. This is the
+/// reading a transaction's bytes receive, bounded to the shape a mined
+/// transaction meets (no empty input set, no empty output set, no value or sum
+/// out of range).
+pub(super) fn decodes_as_transaction(bytes: &[u8; 64]) -> bool {
+    /// The highest value and running sum of values a transaction may carry.
+    const MAX_VALUE: u64 = 2_100_000_000_000_000;
+
+    fn take(bytes: &[u8], at: &mut usize, n: usize) -> Option<()> {
+        if n > bytes.len().saturating_sub(*at) {
+            return None;
+        }
+        *at += n;
+        Some(())
+    }
+
+    fn read_le8(bytes: &[u8], at: &mut usize) -> Option<u64> {
+        let slice = bytes.get(*at..*at + 8)?;
+        *at += 8;
+        Some(u64::from_le_bytes(slice.try_into().ok()?))
+    }
+
+    fn var_int(bytes: &[u8], at: &mut usize) -> Option<u64> {
+        let first = *bytes.get(*at)?;
+        *at += 1;
+        let value = match first {
+            0xff => read_le8(bytes, at)?,
+            0xfe => {
+                let slice = bytes.get(*at..*at + 4)?;
+                *at += 4;
+                u64::from(u32::from_le_bytes(slice.try_into().ok()?))
+            }
+            0xfd => {
+                let slice = bytes.get(*at..*at + 2)?;
+                *at += 2;
+                u64::from(u16::from_le_bytes(slice.try_into().ok()?))
+            }
+            n => u64::from(n),
+        };
+        Some(value)
+    }
+
+    fn parse(bytes: &[u8; 64]) -> Option<()> {
+        let b = &bytes[..];
+        let mut at = 0usize;
+        take(b, &mut at, 4)?; // version
+        let inputs = var_int(b, &mut at)?;
+        if inputs < 1 {
+            return None;
+        }
+        for _ in 0..inputs {
+            take(b, &mut at, 32)?; // source txid
+            take(b, &mut at, 4)?; // source index
+            let script_len = usize::try_from(var_int(b, &mut at)?).ok()?;
+            take(b, &mut at, script_len)?;
+            take(b, &mut at, 4)?; // sequence
+        }
+        let outputs = var_int(b, &mut at)?;
+        if outputs < 1 {
+            return None;
+        }
+        let mut sum: u64 = 0;
+        for _ in 0..outputs {
+            let value = read_le8(b, &mut at)?;
+            if value > MAX_VALUE {
+                return None;
+            }
+            sum = sum.checked_add(value)?;
+            if sum > MAX_VALUE {
+                return None;
+            }
+            let script_len = usize::try_from(var_int(b, &mut at)?).ok()?;
+            take(b, &mut at, script_len)?;
+        }
+        take(b, &mut at, 4)?; // lock time
+        (at == bytes.len()).then_some(())
+    }
+
+    parse(bytes).is_some()
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::decodes_as_transaction;
+    use crate::primitives::from_hex;
+
+    fn pair_of(sixty_four_hex: &str) -> [u8; 64] {
+        let bytes = from_hex(sixty_four_hex).expect("hex");
+        assert_eq!(bytes.len(), 64, "a step is 64 bytes");
+        let mut pair = [0u8; 64];
+        pair.copy_from_slice(&bytes);
+        pair
+    }
+
+    #[test]
+    fn the_two_halves_of_a_real_64_byte_transaction_decode() {
+        // T64 from BRC-240/BRC-237: one input (unlocking script 51515151), one
+        // output with an empty locking script; exactly 64 bytes.
+        let t64 = "40787e2b013ab07cad586de9433539ffc6c8d5710e46c423fe7a1dad88ad694fcb93d10fb7000000000451515151ffffffff01a0860100000000000000000000";
+        assert!(decodes_as_transaction(&pair_of(t64)));
+    }
+
+    #[test]
+    fn sixty_four_zero_bytes_do_not_decode() {
+        // Version zero, then an input count of zero: an empty input set is
+        // refused, as a mined transaction has at least one input.
+        assert!(!decodes_as_transaction(&[0u8; 64]));
+    }
+
+    #[test]
+    fn a_pair_that_does_not_end_at_byte_64_does_not_decode() {
+        // T64 with its last byte changed so the lock time overruns: the length
+        // no longer lands exactly at 64.
+        let short = "40787e2b013ab07cad586de9433539ffc6c8d5710e46c423fe7a1dad88ad694fcb93d10fb7000000000451515151ffffffff02a0860100000000000000000000";
+        assert!(!decodes_as_transaction(&pair_of(short)));
+    }
+
+    // T64's single output value is the eight bytes at offset 51 (little-endian).
+    const T64: &str = "40787e2b013ab07cad586de9433539ffc6c8d5710e46c423fe7a1dad88ad694fcb93d10fb7000000000451515151ffffffff01a0860100000000000000000000";
+    const VALUE_AT: usize = 51;
+    // The highest value and running total a transaction may carry (MoneyRange).
+    const MAX_VALUE: u64 = 2_100_000_000_000_000;
+
+    #[test]
+    fn an_output_value_at_the_maximum_decodes_and_over_it_does_not() {
+        // A 64-byte pair fits exactly one input and one output, so the running
+        // total is the one output's value: the boundary is the per-value
+        // check. At the maximum the pair decodes; one satoshi over, it does
+        // not (the running total over two or more outputs cannot arise in 64
+        // bytes, nor can a 0xff-form count or length).
+        let mut at_max = pair_of(T64);
+        at_max[VALUE_AT..VALUE_AT + 8].copy_from_slice(&MAX_VALUE.to_le_bytes());
+        assert!(
+            decodes_as_transaction(&at_max),
+            "value == MAX_VALUE decodes"
+        );
+        let mut over = pair_of(T64);
+        over[VALUE_AT..VALUE_AT + 8].copy_from_slice(&(MAX_VALUE + 1).to_le_bytes());
+        assert!(
+            !decodes_as_transaction(&over),
+            "value == MAX_VALUE + 1 does not decode"
+        );
+    }
+
+    #[test]
+    fn an_empty_output_set_does_not_decode() {
+        // T64's output count byte (offset 50) set to zero: an empty output set
+        // is refused, as a mined transaction has at least one output.
+        let mut pair = pair_of(T64);
+        pair[50] = 0x00;
+        assert!(!decodes_as_transaction(&pair));
+    }
+
+    /// A 64-byte transaction: version, one input (its script-length prefix the
+    /// `script_len_form` bytes, then a script to make the whole 64), one output
+    /// of value 100000 and an empty script, lock time. Panics unless it is 64.
+    fn one_input_one_output_64(script_len_form: &[u8], script: &[u8]) -> [u8; 64] {
+        let mut tx: Vec<u8> = Vec::new();
+        tx.extend_from_slice(&[0x40, 0x78, 0x7e, 0x2b]); // version
+        tx.push(0x01); // one input
+        tx.extend_from_slice(&[0x11u8; 32]); // previous txid
+        tx.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // previous index
+        tx.extend_from_slice(script_len_form); // the script length, any CompactSize form
+        tx.extend_from_slice(script); // the unlocking script
+        tx.extend_from_slice(&[0xff, 0xff, 0xff, 0xff]); // sequence
+        tx.push(0x01); // one output
+        tx.extend_from_slice(&100_000u64.to_le_bytes()); // value
+        tx.push(0x00); // empty locking script
+        tx.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // lock time
+        let mut pair = [0u8; 64];
+        assert_eq!(tx.len(), 64, "the crafted transaction is 64 bytes");
+        pair.copy_from_slice(&tx);
+        pair
+    }
+
+    #[test]
+    fn a_two_byte_compact_size_script_length_is_read() {
+        // An input script length encoded 0xfd 0x0002 (two bytes of value) with
+        // a two-byte script: the 2-byte CompactSize arm is read, the pair
+        // decodes.
+        let pair = one_input_one_output_64(&[0xfd, 0x02, 0x00], &[0x51, 0x51]);
+        assert!(decodes_as_transaction(&pair));
+    }
+
+    #[test]
+    fn a_four_byte_compact_size_script_length_is_read() {
+        // An input script length encoded 0xfe 0x00000000 (four bytes of value)
+        // with no script: the 4-byte CompactSize arm is read, the pair decodes.
+        let pair = one_input_one_output_64(&[0xfe, 0x00, 0x00, 0x00, 0x00], &[]);
+        assert!(decodes_as_transaction(&pair));
+    }
 }

@@ -159,8 +159,12 @@ fn a_sixty_four_byte_transaction_id_equals_a_merkle_inner_node() {
     let mut b = bytes[32..64].to_vec();
     b.reverse();
     let b = b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    // The merkle parent of the two halves, computed with no named subject:
+    // computing the root of a named transaction's own path now reads that
+    // path's steps (BRC-240 section 3.2) and refuses one that decodes as a
+    // transaction, which this path's single step (the two halves) does.
     let parent = path(800_000, vec![vec![leaf_txid(0, &a), leaf_hash(1, &b)]])
-        .compute_root(Some(a.parse().unwrap()))
+        .compute_root(None)
         .expect("parent");
     assert_eq!(
         parent,

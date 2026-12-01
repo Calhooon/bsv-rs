@@ -167,7 +167,9 @@ pub(super) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
                 .collect()
         })
         .collect();
-    bump_root(0, &levels)
+    // The in-memory verify proves every level-0 txid: the own-path step-decode
+    // check is on (BRC-240 section 3.2), as the stream's fold runs it.
+    bump_root(0, &levels, true)
 }
 
 /// The txids a raw transaction's inputs spend, proven or not.

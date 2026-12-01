@@ -300,16 +300,20 @@ fn chain(n: usize, atomic: bool) -> Chain {
 }
 
 #[test]
-fn the_twenty_six_kinds_are_twenty_six_and_distinct() {
-    // The Lean's twenty-six lead; `ElementDisagrees` (#1033), which no bytes
-    // reach, follows them.
+fn the_twenty_eight_kinds_are_twenty_eight_and_distinct() {
+    // The Lean's twenty-six lead; `ElementDisagrees` (#1033) and
+    // `StepIsTransaction` (BRC-240), this crate's own, follow them.
     let (lean, own) = Kind::ALL.split_at(26);
-    assert_eq!(format!("{own:?}"), "[ElementDisagrees]");
-    let all: std::collections::HashSet<Kind> = lean.iter().copied().collect();
-    assert_eq!(all.len(), 26);
-    assert!(!all.contains(&own[0]));
+    assert_eq!(format!("{own:?}"), "[ElementDisagrees, StepIsTransaction]");
+    let lean_set: std::collections::HashSet<Kind> = lean.iter().copied().collect();
+    assert_eq!(lean_set.len(), 26);
+    let all: std::collections::HashSet<Kind> = Kind::ALL.iter().copied().collect();
+    assert_eq!(Kind::ALL.len(), 28);
+    assert_eq!(all.len(), 28);
     assert!(all.contains(&Kind::DuplicateOffset));
     assert!(all.contains(&Kind::LeftDuplicateBelow));
+    assert!(all.contains(&Kind::StepIsTransaction));
+    assert!(all.contains(&Kind::ElementDisagrees));
 }
 
 #[test]

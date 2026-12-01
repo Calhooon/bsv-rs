@@ -6,8 +6,9 @@ use super::Hash32;
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::transaction::Kind;
 /// The kinds of refusal: the Lean's twenty-six `Kind`s, which a BEEF's bytes
-/// are refused in, and `ElementDisagrees` (bsv-rs#1033), which no bytes reach.
-/// None is a size or a count: no byte is wrong by being one of many.
+/// are refused in, `ElementDisagrees` (bsv-rs#1033), which no bytes reach, and
+/// `StepIsTransaction` (BRC-240 section 3.2), this crate's. None is a size or a
+/// count: no byte is wrong by being one of many.
 ///
 /// Non-exhaustive (bsv-rs#86, #167, the owner's word of 2026-10-25): a
 /// later kind is not a break, so a `match` outside this crate ends in a
@@ -93,13 +94,20 @@ pub enum Kind {
     /// its own fields' (bsv-rs#1033). No bytes reach it and the Lean has no
     /// such kind: the decoder derives each value from the bytes it reads.
     ElementDisagrees,
+    /// A step of a proven transaction's own merkle path hashes 64 bytes, the
+    /// two nodes in the order hashed, that decode as a transaction (BRC-240
+    /// section 3.2, the same rule as BRC-237 condition (e)): the pair is no
+    /// step a block's tree produces for that transaction. This crate's own
+    /// reading, not the Lean's.
+    StepIsTransaction,
 }
 }
 
 impl Kind {
     /// The kinds, each once: the twenty-six in the Lean's order (`Kind.all`),
-    /// then `ElementDisagrees`, this crate's own (bsv-rs#1033). A
-    /// slice, so a kind added later changes no public type (#843dall).
+    /// then `ElementDisagrees` (bsv-rs#1033) and `StepIsTransaction` (BRC-240
+    /// section 3.2), this crate's own. A slice, so a kind added later changes
+    /// no public type (#843dall).
     pub const ALL: &'static [Kind] = &[
         Kind::BadVersion,
         Kind::BadVarint,
@@ -128,6 +136,7 @@ impl Kind {
         Kind::DuplicateInput,
         Kind::ValueOutOfRange,
         Kind::ElementDisagrees,
+        Kind::StepIsTransaction,
     ];
 }
 
@@ -288,6 +297,11 @@ pub enum Reason {
     /// [`fold_bump`](super::BeefIndex::fold_bump) alone; the decoder derives
     /// each value from the bytes, so no element it yields disagrees.
     ElementDisagrees,
+    /// A step of a proven transaction's own merkle path hashes 64 bytes, the
+    /// two nodes in the order hashed, that decode as a transaction, at the
+    /// offset of the level-0 leaf whose path the step is on (BRC-240 section
+    /// 3.2, the same rule as BRC-237 condition (e)).
+    StepIsTransaction,
 }
 }
 
@@ -322,6 +336,7 @@ impl Reason {
             Reason::NullOutpoint => Kind::NullOutpoint,
             Reason::UnprovenCoinbase => Kind::UnprovenCoinbase,
             Reason::ElementDisagrees => Kind::ElementDisagrees,
+            Reason::StepIsTransaction => Kind::StepIsTransaction,
         }
     }
 }
@@ -363,6 +378,7 @@ mod all_is_every_variant_819_tests {
             Kind::DuplicateInput => 24,
             Kind::ValueOutOfRange => 25,
             Kind::ElementDisagrees => 26,
+            Kind::StepIsTransaction => 27,
         }
     }
 

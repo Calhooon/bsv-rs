@@ -81,7 +81,11 @@ fn follows(element: &Element) -> Result<(), Refusal> {
 /// are the walk's own refusal.
 fn bump_follows(bump: &Bump) -> Result<(), Refusal> {
     counted();
-    if bump_root(bump.offset, &bump.levels)? == bump.root {
+    // The #1033 identity check: does the hand-built root climb from the levels.
+    // The own-path step-decode rule (BRC-240 section 3.2) is a proof fold's, run
+    // at `merkle_path_root` and the stream's `fold_bump`, not here, so the step
+    // check stays off.
+    if bump_root(bump.offset, &bump.levels, false)? == bump.root {
         Ok(())
     } else {
         Err(Refusal::new(bump.offset, Reason::ElementDisagrees))
