@@ -122,6 +122,10 @@ pub struct AuthFetch<W: WalletInterface, T: Transport = SimplifiedFetchTransport
     pub(super) max_response_bytes: usize,
     #[cfg(feature = "http")]
     pub(super) http_client: crate::auth::transports::fetch_client::NativeFetchClient,
+    /// The fallback's idle gap: the default client's 30 s, none for a caller's
+    /// client (`with_client`), whose own bounds are used as given.
+    #[cfg(feature = "http")]
+    fallback_idle_gap: Option<std::time::Duration>,
 }
 
 impl<W: WalletInterface + 'static> AuthFetch<W> {
@@ -145,7 +149,11 @@ impl<W: WalletInterface + 'static> AuthFetch<W> {
     }
 
     /// Uses the caller's HTTP client for transport and unauthenticated fallback.
-    /// The caller owns its redirect policy, as with the transport's `with_client`.
+    /// The caller owns its redirect policy, as with the transport's `with_client`,
+    /// and its time bounds: the fallback through this client carries none of
+    /// its own, where the default client's fallback bounds its connect phase and
+    /// a 30 s idle gap (#1162); a client built with a total `timeout` bounds the
+    /// total.
     ///
     /// The client is named as `reqwest::Client` (the reference's `fetchClient`,
     /// `AuthFetch.ts:197` at `ts-stack@edf6e03`: the caller's own instance);
@@ -172,6 +180,7 @@ impl<W: WalletInterface + 'static> AuthFetch<W> {
             },
         );
         fetch.http_client = client;
+        fetch.fallback_idle_gap = None;
         fetch
     }
 }
@@ -214,7 +223,17 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             max_response_bytes: 16 * 1024 * 1024,
             #[cfg(feature = "http")]
             http_client: crate::auth::transports::fetch_client::default_client(),
+            #[cfg(feature = "http")]
+            fallback_idle_gap: Some(std::time::Duration::from_millis(
+                crate::auth::transports::fetch_client::DEFAULT_FETCH_IDLE_TIMEOUT_MS,
+            )),
         }
+    }
+
+    /// The fallback's idle gap: the default client's, none for a caller's.
+    #[cfg(feature = "http")]
+    pub(super) fn fallback_idle_gap(&self) -> Option<std::time::Duration> {
+        self.fallback_idle_gap
     }
 
     /// Sets the optional wallet originator before using the client.

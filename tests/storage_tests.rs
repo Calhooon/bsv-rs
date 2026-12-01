@@ -504,7 +504,9 @@ fn test_storage_downloader_config_default() {
         bsv_rs::overlay::NetworkPreset::Mainnet
     );
     assert!(config.resolver.is_none());
-    assert_eq!(config.timeout_ms, Some(30000));
+    // No total by default since #1162: the file `GET` is bounded by its
+    // connect phase and its idle gap; a total is the caller's to set.
+    assert_eq!(config.timeout_ms, None);
 }
 
 #[test]

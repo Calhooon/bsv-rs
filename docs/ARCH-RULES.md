@@ -46,6 +46,7 @@ lines until #323's fold removed them by hand; that is what this refuses.
 - `src/transaction/broadcasters/`
 - `src/transaction/chain_trackers/`
 - `src/overlay/facilitators.rs`
+- `src/util/idle_gap.rs` (and its tests): the idle-gap bound of an HTTP exchange the storage uploader, the storage downloader and the auth fallback share (#1162); it holds no client, it sends the request it is handed
 
 The overlay facilitator file is the fifth home: its concrete SHIP and SLAP
 adapters own the HTTP clients. The resolver, historian, retry logic and host
@@ -62,8 +63,8 @@ has a multiplicity ceiling, so another client in that file is refused.
 
 | File | Sites | Reason |
 | --- | ---: | --- |
-| `src/storage/downloader.rs` | 2 | Existing UHRP client construction and its parameter type |
-| `src/storage/uploader.rs` | 2 | Existing UHRP client field and construction |
+| `src/storage/downloader.rs` | 3 | Existing UHRP client parameter type; since #1162 its builder function's return type and its builder |
+| `src/storage/uploader.rs` | 4 | Existing UHRP client field; since #1162 its builder function, the builder and the builder's fallback |
 | `src/transaction/fee_models/live_policy.rs` | 2 | Existing policy endpoint client field and construction |
 | `src/auth/clients/auth_fetch.rs` | 1 | Since #843dforeign: `AuthFetch::with_client`'s parameter names the caller's own client by its type (the public alias `NativeFetchClient` named it until then); handed to the transport home as given, none built or used here |
 

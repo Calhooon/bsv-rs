@@ -25,6 +25,15 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::http::{Transport, TransportCallback};
 
+/// Default WebSocket connect-handshake timeout, in milliseconds (30 s), this
+/// crate's own bound: go-sdk's `websocket.Dial` carries none and the reference
+/// has no WebSocket auth transport. The handshake is bounded by this timeout,
+/// so a server that is slow to complete the WebSocket handshake, or does not
+/// complete it, yields `TransportError` at the limit. Change it per transport with
+/// [`WebSocketTransport::with_connect_timeout_ms`]. Native-only: the `websocket`
+/// feature does not build for `wasm32`.
+pub const DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS: u64 = 30_000;
+
 /// Configuration options for [`WebSocketTransport`].
 ///
 /// A record that grows (go-sdk's `WebSocketTransportOptions`,
@@ -77,6 +86,8 @@ type WsSink = futures_util::stream::SplitSink<
 /// - Background receive loop
 /// - JSON-serialized `AuthMessage` payloads
 /// - Connection dropped on send/receive errors
+/// - A read deadline (`read_deadline_secs`, 30 s by default, Go's figure),
+///   reset here by each inbound frame where Go's is set at each send
 pub struct WebSocketTransport {
     /// WebSocket URL.
     base_url: String,
@@ -86,6 +97,15 @@ pub struct WebSocketTransport {
     on_data_callbacks: Arc<RwLock<Vec<Box<TransportCallback>>>>,
     /// Read deadline in seconds.
     read_deadline_secs: u64,
+    /// Connect-handshake timeout in milliseconds (the outward-request bound).
+    /// Defaults to [`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`]; set it
+    /// with [`Self::with_connect_timeout_ms`].
+    connect_timeout_ms: u64,
+    /// The connection the stored sink belongs to: `connect` moves it on before
+    /// it stores a new sink, so a receive loop of an earlier connection, ending
+    /// at its deadline, its close or its error, clears no later connection's
+    /// sink.
+    generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl WebSocketTransportOptions {
@@ -120,6 +140,7 @@ impl std::fmt::Debug for WebSocketTransport {
         f.debug_struct("WebSocketTransport")
             .field("base_url", &crate::util::debug_redact::Url(&self.base_url))
             .field("read_deadline_secs", &self.read_deadline_secs)
+            .field("connect_timeout_ms", &self.connect_timeout_ms)
             .finish()
     }
 }
@@ -159,17 +180,39 @@ impl WebSocketTransport {
             sink: Arc::new(Mutex::new(None)),
             on_data_callbacks: Arc::new(RwLock::new(Vec::new())),
             read_deadline_secs,
+            connect_timeout_ms: DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
+            generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         })
     }
 
     /// Returns the base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
     /// Returns the read deadline in seconds.
+    #[must_use]
     pub fn read_deadline_secs(&self) -> u64 {
         self.read_deadline_secs
+    }
+
+    /// Sets the connect-handshake timeout, in milliseconds: the connect resolves
+    /// as a bounded transport error once a server is this slow to complete the
+    /// WebSocket handshake.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded. The default is [`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`].
+    #[must_use]
+    pub fn with_connect_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.connect_timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Returns the connect-handshake timeout in milliseconds.
+    #[must_use]
+    pub fn connect_timeout_ms(&self) -> u64 {
+        self.connect_timeout_ms
     }
 
     /// Establishes the WebSocket connection and starts the background receive loop.
@@ -177,28 +220,68 @@ impl WebSocketTransport {
     /// Returns the write-half sink for sending messages. The read-half stream is
     /// consumed by a spawned tokio task that dispatches incoming messages to callbacks.
     async fn connect(&self) -> Result<()> {
-        let (ws_stream, _response) = tokio_tungstenite::connect_async(&self.base_url)
-            .await
-            .map_err(|e| Error::TransportError(format!("failed to connect to WebSocket: {}", e)))?;
+        // Bound the handshake: the connect resolves as a bounded transport
+        // error once a server is this slow to complete the WebSocket upgrade.
+        // Native-only: the `websocket` feature does not build for wasm32, so
+        // `tokio::time` here never compiles for that target.
+        let (ws_stream, _response) = tokio::time::timeout(
+            std::time::Duration::from_millis(self.connect_timeout_ms),
+            tokio_tungstenite::connect_async(&self.base_url),
+        )
+        .await
+        .map_err(|_| {
+            Error::TransportError(format!(
+                "WebSocket connect timed out after {} ms",
+                self.connect_timeout_ms
+            ))
+        })?
+        .map_err(|e| Error::TransportError(format!("failed to connect to WebSocket: {e}")))?;
 
         let (sink, stream) = ws_stream.split();
 
-        // Store the write half
-        {
+        // Store the write half under a new generation, so the receive loop of
+        // an earlier connection cannot clear it.
+        let connection = {
             let mut sink_guard = self.sink.lock().await;
+            let connection = self
+                .generation
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                .wrapping_add(1);
             *sink_guard = Some(sink);
-        }
+            connection
+        };
 
         // Spawn background receive loop
+        let ends = ConnectionEnd {
+            sink: self.sink.clone(),
+            generation: self.generation.clone(),
+            connection,
+        };
         let callbacks = self.on_data_callbacks.clone();
-        let sink_ref = self.sink.clone();
         let deadline = self.read_deadline_secs;
 
         tokio::spawn(async move {
-            receive_loop(stream, callbacks, sink_ref, deadline).await;
+            receive_loop(stream, callbacks, ends, deadline).await;
         });
 
         Ok(())
+    }
+}
+
+/// What a receive loop clears when its connection ends: the stored sink, only
+/// while it is still this connection's.
+struct ConnectionEnd {
+    sink: Arc<Mutex<Option<WsSink>>>,
+    generation: Arc<std::sync::atomic::AtomicU64>,
+    connection: u64,
+}
+
+impl ConnectionEnd {
+    async fn drop_connection(&self) {
+        let mut sink_guard = self.sink.lock().await;
+        if self.generation.load(std::sync::atomic::Ordering::SeqCst) == self.connection {
+            *sink_guard = None;
+        }
     }
 }
 
@@ -211,11 +294,29 @@ async fn receive_loop(
         >,
     >,
     callbacks: Arc<RwLock<Vec<Box<TransportCallback>>>>,
-    sink: Arc<Mutex<Option<WsSink>>>,
-    _deadline: u64,
+    ends: ConnectionEnd,
+    deadline: u64,
 ) {
     loop {
-        match stream.next().await {
+        // Bound the inbound read: honour the documented read deadline
+        // (`read_deadline_secs`, default 30 s, the figure of Go's
+        // `WebSocketTransport` option, whose deadline is set at each send and
+        // is not moved by a received frame). The timer is reset each iteration, so any
+        // inbound frame (including an auto-handled Ping, which tungstenite
+        // surfaces to the stream) keeps the connection; the loop drops the
+        // connection once the deadline elapses with no frame. Native-only: the
+        // `websocket` feature does not build for wasm32, so `tokio::time` here
+        // never compiles for that target.
+        let Ok(frame) =
+            tokio::time::timeout(std::time::Duration::from_secs(deadline), stream.next()).await
+        else {
+            // Read deadline elapsed with no inbound frame: drop the connection
+            // (clear the stored sink, as the stream-end and error arms below
+            // do) and exit the loop.
+            ends.drop_connection().await;
+            return;
+        };
+        match frame {
             Some(Ok(msg)) => {
                 let text = match msg {
                     Message::Text(t) => t,
@@ -225,8 +326,7 @@ async fn receive_loop(
                     },
                     Message::Close(_) => {
                         // Connection closed by server
-                        let mut sink_guard = sink.lock().await;
-                        *sink_guard = None;
+                        ends.drop_connection().await;
                         return;
                     }
                     // Ping/Pong handled automatically by tungstenite
@@ -247,14 +347,12 @@ async fn receive_loop(
             }
             Some(Err(_)) => {
                 // Connection error - drop connection and exit
-                let mut sink_guard = sink.lock().await;
-                *sink_guard = None;
+                ends.drop_connection().await;
                 return;
             }
             None => {
                 // Stream ended
-                let mut sink_guard = sink.lock().await;
-                *sink_guard = None;
+                ends.drop_connection().await;
                 return;
             }
         }
@@ -304,7 +402,7 @@ impl Transport for WebSocketTransport {
 
         // Serialize the message to JSON
         let json_data = serde_json::to_string(message)
-            .map_err(|e| Error::TransportError(format!("failed to marshal auth message: {}", e)))?;
+            .map_err(|e| Error::TransportError(format!("failed to marshal auth message: {e}")))?;
 
         // Send the message
         let mut sink_guard = self.sink.lock().await;
@@ -313,8 +411,7 @@ impl Transport for WebSocketTransport {
                 // Drop connection on error (matches Go behavior)
                 *sink_guard = None;
                 return Err(Error::TransportError(format!(
-                    "failed to send WebSocket message: {}",
-                    e
+                    "failed to send WebSocket message: {e}"
                 )));
             }
             Ok(())
@@ -343,308 +440,5 @@ impl Transport for WebSocketTransport {
 }
 
 #[cfg(all(test, feature = "websocket"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_new_with_valid_ws_url() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: None,
-        });
-        assert!(transport.is_ok());
-        let t = transport.unwrap();
-        assert_eq!(t.base_url(), "ws://localhost:8080");
-    }
-
-    #[test]
-    fn test_new_with_valid_wss_url() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "wss://example.com/ws".to_string(),
-            read_deadline_secs: Some(60),
-        });
-        assert!(transport.is_ok());
-        let t = transport.unwrap();
-        assert_eq!(t.base_url(), "wss://example.com/ws");
-        assert_eq!(t.read_deadline_secs(), 60);
-    }
-
-    #[test]
-    fn test_new_with_empty_url_returns_error() {
-        let result = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: String::new(),
-            read_deadline_secs: None,
-        });
-        assert!(result.is_err());
-        match result.unwrap_err() {
-            Error::TransportError(msg) => {
-                assert!(msg.contains("base_url is required"));
-            }
-            other => panic!("expected TransportError, got: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn test_new_with_http_url_returns_error() {
-        let result = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "http://example.com".to_string(),
-            read_deadline_secs: None,
-        });
-        assert!(result.is_err());
-        match result.unwrap_err() {
-            Error::TransportError(msg) => {
-                assert!(msg.contains("ws://") || msg.contains("wss://"));
-            }
-            other => panic!("expected TransportError, got: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn test_new_with_https_url_returns_error() {
-        let result = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "https://example.com".to_string(),
-            read_deadline_secs: None,
-        });
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_new_with_invalid_scheme_returns_error() {
-        let result = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ftp://example.com".to_string(),
-            read_deadline_secs: None,
-        });
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_default_read_deadline() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-        assert_eq!(transport.read_deadline_secs(), 30);
-    }
-
-    #[test]
-    fn test_zero_read_deadline_defaults_to_30() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: Some(0),
-        })
-        .unwrap();
-        assert_eq!(transport.read_deadline_secs(), 30);
-    }
-
-    #[test]
-    fn test_custom_read_deadline() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: Some(120),
-        })
-        .unwrap();
-        assert_eq!(transport.read_deadline_secs(), 120);
-    }
-
-    #[test]
-    fn test_ws_url_without_host_returns_error() {
-        let result = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://".to_string(),
-            read_deadline_secs: None,
-        });
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn test_on_data_callback_registration() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:9999".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-
-        // Register a callback via set_callback
-        transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
-
-        // Wait for the spawned task to complete
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-        // Verify callback was registered
-        let cbs = transport.on_data_callbacks.read().await;
-        assert_eq!(cbs.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn test_clear_callback() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:9999".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-
-        // Register a callback
-        transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-        // Clear callbacks
-        transport.clear_callback();
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-
-        let cbs = transport.on_data_callbacks.read().await;
-        assert_eq!(cbs.len(), 0);
-    }
-
-    #[tokio::test]
-    async fn test_send_without_callback_returns_error() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:9999".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-
-        let msg = AuthMessage::new(
-            crate::auth::types::MessageType::InitialRequest,
-            crate::primitives::PrivateKey::random().public_key(),
-        );
-
-        let result = transport.send(&msg).await;
-        assert!(result.is_err());
-        match result.unwrap_err() {
-            Error::TransportError(msg) => {
-                assert!(msg.contains("no handler registered"));
-            }
-            other => panic!("expected TransportError, got: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn test_debug_format() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: Some(45),
-        })
-        .unwrap();
-
-        let debug = format!("{:?}", transport);
-        assert!(debug.contains("WebSocketTransport"));
-        assert!(debug.contains("ws://localhost:8080"));
-        assert!(debug.contains("45"));
-    }
-
-    #[test]
-    fn test_url_parse_check_valid() {
-        assert!(url_parse_check("ws://localhost:8080").is_ok());
-        assert!(url_parse_check("wss://example.com/path").is_ok());
-        assert!(url_parse_check("ws://192.168.1.1:3000/ws").is_ok());
-    }
-
-    #[test]
-    fn test_url_parse_check_empty_host() {
-        assert!(url_parse_check("ws://").is_err());
-        assert!(url_parse_check("wss://").is_err());
-    }
-
-    #[test]
-    fn test_url_parse_check_invalid_scheme() {
-        assert!(url_parse_check("http://example.com").is_err());
-    }
-
-    #[test]
-    fn test_url_with_trailing_slash() {
-        // WebSocket transport should accept URLs with trailing slashes
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080/".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-        // The URL is stored as-is (no trailing slash stripping for WebSocket)
-        assert_eq!(transport.base_url(), "ws://localhost:8080/");
-    }
-
-    #[test]
-    fn test_url_with_path_and_trailing_slash() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "wss://example.com/ws/auth/".to_string(),
-            read_deadline_secs: Some(45),
-        })
-        .unwrap();
-        assert_eq!(transport.base_url(), "wss://example.com/ws/auth/");
-        assert_eq!(transport.read_deadline_secs(), 45);
-    }
-
-    #[tokio::test]
-    async fn test_send_with_callback_but_no_connection_triggers_connect_error() {
-        // Register a callback so the "no handler" check passes, then send.
-        // This should attempt to connect to a non-existent server and fail.
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://127.0.0.1:1".to_string(), // Port 1 is almost certainly not listening
-            read_deadline_secs: Some(5),
-        })
-        .unwrap();
-
-        // Register a callback
-        transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
-
-        // Wait for the spawned task to register the callback
-        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-
-        let msg = AuthMessage::new(
-            crate::auth::types::MessageType::InitialRequest,
-            crate::primitives::PrivateKey::random().public_key(),
-        );
-
-        // Sending should trigger a connection attempt which fails
-        let result = transport.send(&msg).await;
-        assert!(result.is_err(), "Sending to unreachable server should fail");
-        match result.unwrap_err() {
-            Error::TransportError(msg) => {
-                assert!(
-                    msg.contains("failed to connect"),
-                    "Error should mention connection failure, got: {}",
-                    msg
-                );
-            }
-            other => panic!("Expected TransportError, got: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn test_read_deadline_one_second() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:8080".to_string(),
-            read_deadline_secs: Some(1),
-        })
-        .unwrap();
-        assert_eq!(transport.read_deadline_secs(), 1);
-    }
-
-    #[test]
-    fn test_constructor_with_port_and_path() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://192.168.1.100:3000/v1/ws".to_string(),
-            read_deadline_secs: Some(60),
-        })
-        .unwrap();
-        assert_eq!(transport.base_url(), "ws://192.168.1.100:3000/v1/ws");
-        assert_eq!(transport.read_deadline_secs(), 60);
-    }
-
-    #[tokio::test]
-    async fn test_multiple_callbacks_registered() {
-        let transport = WebSocketTransport::new(WebSocketTransportOptions {
-            base_url: "ws://localhost:9999".to_string(),
-            read_deadline_secs: None,
-        })
-        .unwrap();
-
-        // Register two callbacks
-        transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
-        transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
-
-        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-
-        let cbs = transport.on_data_callbacks.read().await;
-        assert_eq!(cbs.len(), 2, "Should support multiple concurrent callbacks");
-    }
-}
+#[path = "websocket_transport_tests.rs"]
+mod tests;

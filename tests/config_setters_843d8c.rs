@@ -115,7 +115,8 @@ fn every_new_setter_sets_its_field_and_no_other_843d8c() {
                 Box::new(move |c| c.with_resolver(Some(resolver.clone()))),
                 &held,
             ),
-            (Box::new(|c| c.with_timeout_ms(None)), "None"),
+            // The default carries no total since #1162, so a set one moves the field.
+            (Box::new(|c| c.with_timeout_ms(Some(30_000))), "Some(30000)"),
         ],
     );
     setters += each_sets_its_field_alone::<CacheConfig>(
@@ -385,7 +386,8 @@ fn every_default_keeps_its_values_843d8c() {
     let downloader = StorageDownloaderConfig::default();
     assert_eq!(downloader.network_preset, NetworkPreset::Mainnet);
     assert!(downloader.resolver.is_none());
-    assert_eq!(downloader.timeout_ms, Some(30000));
+    // No total by default since #1162 (the lookup reads `None` as 30 s).
+    assert_eq!(downloader.timeout_ms, None);
     assert_eq!(CacheConfig::default().max_size, 1000);
     let totp = TotpOptions::default();
     assert_eq!(

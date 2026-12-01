@@ -1007,6 +1007,37 @@ fn parser_corpora(base: &Path) {
     uhrp.add("bad-checksum", &bad);
     uhrp.report("fuzz_uhrp_url");
 
+    // The Socket.IO dispatch reader of relay frames (#1162): one Engine.IO
+    // frame a line, as the target splits its input.
+    let mut dispatch = Corpus::new(base, "fuzz_socketio_dispatch");
+    let key = bsv_rs::primitives::PrivateKey::from_hex(
+        "0000000000000000000000000000000000000000000000000000000000000001",
+    )
+    .unwrap()
+    .public_key();
+    let auth = serde_json::to_string(&bsv_rs::auth::AuthMessage::new(
+        bsv_rs::auth::MessageType::InitialRequest,
+        key,
+    ))
+    .unwrap();
+    dispatch.add("ping", b"2");
+    dispatch.add("ping-probe", b"2probe");
+    dispatch.add(
+        "open",
+        br#"0{"sid":"a","pingInterval":25000,"pingTimeout":20000}"#,
+    );
+    dispatch.add(
+        "auth-message",
+        format!(r#"42["authMessage",{auth}]"#).as_bytes(),
+    );
+    dispatch.add("other-event", br#"42["joinRoom","room"]"#);
+    dispatch.add(
+        "ping-then-message-then-close",
+        format!("2\n42[\"authMessage\",{auth}]\n1").as_bytes(),
+    );
+    dispatch.add("malformed-event", b"42[\"authMessage\",{");
+    dispatch.report("fuzz_socketio_dispatch");
+
     let mut chain = Corpus::new(base, "fuzz_chain_primitives");
     // The genesis header, by its fields.
     let genesis = "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c";

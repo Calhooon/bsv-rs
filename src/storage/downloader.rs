@@ -37,7 +37,13 @@ pub struct StorageDownloaderConfig {
     pub network_preset: NetworkPreset,
     /// Custom lookup resolver (uses default if None).
     pub resolver: Option<Arc<LookupResolver>>,
-    /// Timeout for download operations in milliseconds.
+    /// A total bound, in milliseconds, on the lookup and on each file `GET`,
+    /// its whole body read: `None` by default, so a large file read steadily
+    /// over a slow link is read whole (the `GET` bounded by its connect phase
+    /// and its idle gap, [`DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS`]); the
+    /// lookup reads `None` as 30 s. A caller who sets one chooses to cut a
+    /// download still in progress, as the reference's `timeoutMs` does
+    /// (`ts-stack@39c431636` `packages/sdk/src/storage/StorageDownloader.ts:108-117,219-220`).
     pub timeout_ms: Option<u64>,
 }
 
@@ -46,12 +52,29 @@ crate::util::non_exhaustive::assert_no_drop!(
     bsv_rs::storage::StorageDownloaderConfig
 );
 
+/// Default idle bound for every storage-download HTTP request, in milliseconds
+/// (30 s): the downloader's client bounds its connect phase by it, and each
+/// file `GET` ends once no byte has been sent or received for it. Nothing
+/// bounds the total by default, so a large file read steadily over a slow link
+/// is read whole, as the reference's downloader reads it on Node (its `GET`
+/// through `createPublicHTTPSFetch`, a 30 s socket inactivity timeout, and no
+/// total unless `timeoutMs` is given, `ts-stack@39c431636`
+/// `packages/sdk/src/storage/StorageDownloader.ts:108-117,219-220`,
+/// `PublicHTTPSFetch.ts:47,361`). Change it with
+/// [`StorageDownloader::with_idle_timeout_ms`]; a total bound is
+/// [`StorageDownloaderConfig::timeout_ms`].
+pub const DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS: u64 = 30_000;
+
+/// The lookup's bound when the caller sets no total (the downloader's figure
+/// before #1162).
+const DEFAULT_LOOKUP_TIMEOUT_MS: u64 = 30_000;
+
 impl Default for StorageDownloaderConfig {
     fn default() -> Self {
         Self {
             network_preset: NetworkPreset::Mainnet,
             resolver: None,
-            timeout_ms: Some(30000),
+            timeout_ms: None,
         }
     }
 }
@@ -95,12 +118,17 @@ impl StorageDownloaderConfig {
 /// ```
 pub struct StorageDownloader {
     resolver: Arc<LookupResolver>,
-    #[allow(dead_code)]
     timeout_ms: Option<u64>,
+    idle_timeout_ms: u64,
 }
 
 impl StorageDownloader {
     /// Create a new StorageDownloader with the given configuration.
+    ///
+    /// Each file `GET`'s connect phase and idle gap are bounded by
+    /// [`DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS`] (change it with
+    /// [`StorageDownloader::with_idle_timeout_ms`]); no total bound unless
+    /// [`StorageDownloaderConfig::timeout_ms`] sets one.
     pub fn new(config: StorageDownloaderConfig) -> Self {
         let resolver = config
             .resolver
@@ -109,7 +137,29 @@ impl StorageDownloader {
         Self {
             resolver,
             timeout_ms: config.timeout_ms,
+            idle_timeout_ms: DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS,
         }
+    }
+
+    /// Sets the idle bound, in milliseconds: the connect phase of each file
+    /// `GET`, and the longest it waits with no byte sent or received.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded.
+    #[must_use]
+    pub fn with_idle_timeout_ms(mut self, idle_timeout_ms: u64) -> Self {
+        self.idle_timeout_ms = idle_timeout_ms;
+        self
+    }
+
+    /// Returns the idle bound in milliseconds.
+    pub fn idle_timeout_ms(&self) -> u64 {
+        self.idle_timeout_ms
+    }
+
+    /// Returns the total bound in milliseconds, `None` when none was set.
+    pub fn timeout_ms(&self) -> Option<u64> {
+        self.timeout_ms
     }
 
     /// Resolve a UHRP URL to find storage hosts.
@@ -134,7 +184,13 @@ impl StorageDownloader {
             serde_json::json!({ "uhrpUrl": super::utils::normalize_url(uhrp_url) }),
         );
 
-        let answer = self.resolver.query(&question, self.timeout_ms).await?;
+        let answer = self
+            .resolver
+            .query(
+                &question,
+                Some(self.timeout_ms.unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)),
+            )
+            .await?;
 
         let outputs = match answer {
             LookupAnswer::OutputList { outputs } => outputs,
@@ -215,12 +271,7 @@ impl StorageDownloader {
             ));
         }
 
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_millis(
-                self.timeout_ms.unwrap_or(30000),
-            ))
-            .build()
-            .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {}", e)))?;
+        let client = build_downloader_client(self.idle_timeout_ms, self.timeout_ms)?;
 
         let mut last_error = None;
 
@@ -257,39 +308,52 @@ impl StorageDownloader {
     ) -> Result<DownloadResult> {
         use sha2::{Digest, Sha256};
 
-        let mut response = client
-            .get(host)
-            .send()
-            .await
-            .map_err(|e| Error::OverlayError(format!("HTTP request failed: {}", e)))?;
+        let activity = crate::util::idle_gap::Activity::new();
+        let idle = Some(std::time::Duration::from_millis(self.idle_timeout_ms));
+        let read =
+            crate::util::idle_gap::within_idle_gap(&activity, idle, async {
+                let mut response = client
+                    .get(host)
+                    .send()
+                    .await
+                    .map_err(|e| Error::OverlayError(format!("HTTP request failed: {}", e)))?;
+                activity.touch();
 
-        if !response.status().is_success() {
-            return Err(Error::OverlayError(format!(
-                "HTTP {} from {}",
-                response.status(),
-                host
-            )));
-        }
+                if !response.status().is_success() {
+                    return Err(Error::OverlayError(format!(
+                        "HTTP {} from {}",
+                        response.status(),
+                        host
+                    )));
+                }
 
-        let mime_type = response
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("application/octet-stream")
-            .to_string();
+                let mime_type = response
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("application/octet-stream")
+                    .to_string();
 
-        // Stream chunks with incremental SHA-256 hashing
-        let mut hasher = Sha256::new();
-        let mut data = Vec::new();
-
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| Error::OverlayError(format!("Failed to read response chunk: {}", e)))?
-        {
-            hasher.update(&chunk);
-            data.extend_from_slice(&chunk);
-        }
+                // Stream chunks with incremental SHA-256 hashing, each chunk
+                // moving the idle clock.
+                let mut hasher = Sha256::new();
+                let mut data = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(|e| {
+                    Error::OverlayError(format!("Failed to read response chunk: {}", e))
+                })? {
+                    activity.touch();
+                    hasher.update(&chunk);
+                    data.extend_from_slice(&chunk);
+                }
+                Ok((hasher, data, mime_type))
+            })
+            .await;
+        let (hasher, data, mime_type) = read.unwrap_or_else(|| {
+            Err(Error::OverlayError(format!(
+                "HTTP request to {} sent or received no byte for {} ms",
+                host, self.idle_timeout_ms
+            )))
+        })?;
 
         // Verify hash
         let content_hash: [u8; 32] = hasher.finalize().into();
@@ -302,6 +366,24 @@ impl StorageDownloader {
 
         Ok(DownloadResult::new(data, mime_type))
     }
+}
+
+/// The downloader's client: its connect phase bounded by the idle bound, and a
+/// total only when the caller set one.
+#[cfg(feature = "http")]
+fn build_downloader_client(
+    idle_timeout_ms: u64,
+    timeout_ms: Option<u64>,
+) -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
+    let builder = match timeout_ms {
+        Some(total) => builder.timeout(std::time::Duration::from_millis(total)),
+        None => builder,
+    };
+    builder
+        .build()
+        .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {}", e)))
 }
 
 impl Default for StorageDownloader {
@@ -319,12 +401,20 @@ mod tests {
         let config = StorageDownloaderConfig::default();
         assert_eq!(config.network_preset, NetworkPreset::Mainnet);
         assert!(config.resolver.is_none());
-        assert_eq!(config.timeout_ms, Some(30000));
+        assert_eq!(config.timeout_ms, None);
     }
 
     #[test]
     fn test_downloader_creation() {
         let downloader = StorageDownloader::default();
-        assert!(downloader.timeout_ms.is_some());
+        assert_eq!(downloader.timeout_ms(), None);
+        assert_eq!(
+            downloader.idle_timeout_ms(),
+            DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS
+        );
     }
 }
+
+#[cfg(all(test, feature = "http"))]
+#[path = "downloader_tests.rs"]
+mod idle_gap_tests_1162;

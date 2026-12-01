@@ -77,12 +77,15 @@ pub use session_handle::{SessionManagerHandle, SessionManagerReadGuard, SessionM
 pub use session_manager::SessionManager;
 #[cfg(feature = "socketio")]
 pub use transports::{
-    install_app_event_listener, run_dispatch, AppEvent, AppEventReceiver, SocketIoFrameSource,
-    SocketIoSink, SocketIoTransport,
+    install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent,
+    AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport,
+    DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS,
 };
 pub use transports::{MockTransport, SimplifiedFetchTransport, Transport};
 #[cfg(feature = "websocket")]
-pub use transports::{WebSocketTransport, WebSocketTransportOptions};
+pub use transports::{
+    WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
+};
 pub use types::{
     current_time_ms, AuthMessage, MessageType, PeerSession, RequestedCertificateSet,
     RequestedCertificateTypes, AUTH_PROTOCOL_ID, AUTH_VERSION,

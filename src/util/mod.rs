@@ -9,6 +9,10 @@
 
 #[cfg(feature = "transaction")]
 pub(crate) mod debug_redact;
+/// An idle-gap bound for an HTTP exchange: no byte in either direction for
+/// the bound ends it, however long a steady transfer takes (#1162).
+#[cfg(all(feature = "http", any(feature = "auth", feature = "storage")))]
+pub(crate) mod idle_gap;
 /// `non_exhaustive_enum!`: an enum's `#[non_exhaustive]` pinned by a doc test
 /// written from the definition itself (#819's fold); `assert_no_drop!`, a
 /// pinned struct's `Drop` and its pin's path held by the compiler.

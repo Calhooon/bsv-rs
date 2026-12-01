@@ -42,6 +42,9 @@ use tokio::sync::{oneshot, RwLock};
 /// inside Cloudflare Workers, browser `wasm-bindgen-futures` executors, and
 /// other JS-async-style environments that do not provide a Tokio time driver.
 ///
+/// On `wasm32` a bound past 2^31 - 1 ms (about 24.8 days), which the host's
+/// timer cannot hold, is no bound (`crate::util::time::platform_timer_ms`).
+///
 /// A timeout is reported as `Error::AuthError("Handshake timeout".into())` so
 /// the existing call-site error semantics are preserved.
 #[cfg(not(all(target_arch = "wasm32", feature = "wasm")))]
@@ -62,6 +65,11 @@ where
     use futures::future::{select, Either};
     use futures::pin_mut;
 
+    // A bound the host's timer cannot hold is no bound (`setTimeout` fires at
+    // once past 2^31 - 1 ms): `crate::util::time::platform_timer_ms`.
+    let Some(timeout_ms) = crate::util::time::platform_timer_ms(timeout_ms) else {
+        return Ok(future.await);
+    };
     let delay = futures_timer::Delay::new(Duration::from_millis(timeout_ms));
     pin_mut!(future);
     pin_mut!(delay);

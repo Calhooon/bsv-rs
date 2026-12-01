@@ -10,7 +10,7 @@ This module provides transport layer implementations for sending and receiving a
 | File | Purpose | Lines |
 |------|---------|-------|
 | `mod.rs` | Module root with exports and usage examples | ~49 |
-| `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering | 91 |
+| `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering; the default client bounds its connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`), no total, a caller's client (`AuthFetch::with_client`) under its own bounds alone (#1162); its tests `fetch_client_tests.rs` | 132 |
 | `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | 1061 |
 | `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` | 85 |
 | `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) | 92 |
@@ -123,17 +123,21 @@ pub struct WebSocketTransportOptions {
 }
 ```
 
+The connect handshake (`connect_async`) is wrapped in a time bound set on the transport (`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`, 30 s default; raised with `WebSocketTransport::with_connect_timeout_ms` and read with `WebSocketTransport::connect_timeout_ms`), so the connect resolves as a bounded transport error once a server is this slow to complete the upgrade (the outward-request class). The bound lives on the transport, not on the options record.
+
 Features:
 - Lazy connection: WebSocket connection established on first `send()` call
 - Background receive loop: spawns a tokio task that reads incoming messages and dispatches to all registered callbacks
 - JSON-serialized `AuthMessage` payloads over WebSocket text frames (also accepts binary frames); written with `to_string` and read with `from_str`, so the signed certificate texts pass through as transmitted (#280)
-- Connection dropped on send/receive errors (matches Go SDK behavior)
+- Connection dropped on send/receive errors (matches Go SDK behavior); a receive loop clears the stored sink only while it is still its own connection's, so an earlier connection's loop, ending at its deadline, its close or its error, leaves a later connection's sink in place (#1162)
+- Read deadline (`read_deadline_secs`, 30 s by default, Go's figure): the receive loop drops the connection once no frame arrives for it, the timer reset by each inbound frame, where Go's deadline is set at each send (#1162)
+- The Socket.IO dispatch (`socketio/mod.rs`, `run_dispatch`): an idle read bound, `DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS` (45 s) by default and `run_dispatch_with_idle_timeout_secs` to change it, reset by each frame, through `crate::auth::peer::wait_with_timeout` (a Tokio timer on native, so it runs inside a Tokio runtime with time enabled; `futures_timer` under `wasm`, a bound past 2^31 - 1 ms no bound there) (#1162)
 - Requires at least one callback registered before sending (returns `TransportError` otherwise)
 - URL validation: rejects non-`ws://`/`wss://` schemes and empty hosts
 - Supports multiple callbacks (unlike HTTP transport which stores a single callback)
 - Ping/Pong handled automatically by tungstenite
 - Malformed incoming JSON messages silently skipped (matches Go SDK behavior)
-- Implements `Debug` trait with base_url and read_deadline_secs
+- Implements `Debug` trait with base_url and read_deadline_secs (the transport's Debug also shows connect_timeout_ms)
 
 ### MockTransport
 
