@@ -92,8 +92,7 @@ impl Spend {
                 f_value = !f_value;
             }
         }
-        self.if_stack.push(f_value);
-        self.else_stack.push(false);
+        self.conditionals.op_if(f_value);
         Ok(())
     }
 
@@ -132,35 +131,29 @@ impl Spend {
                 f_value = !f_value;
             }
         }
-        self.if_stack.push(f_value);
-        self.else_stack.push(false);
+        self.conditionals.op_if(f_value);
         Ok(())
     }
 
     pub(super) fn op_else(&mut self) -> Result<(), ScriptEvaluationError> {
-        if self.if_stack.is_empty() {
+        if self.conditionals.is_empty() {
             return Err(self.error("OP_ELSE requires a preceeding OP_IF."));
         }
         // One OP_ELSE per OP_IF after Genesis (conditional_tracker.cpp:51-55,
         // interpreter.cpp:829-831); every UTXO here is post-Genesis.
-        if self.else_stack.last() == Some(&true) {
+        if self.conditionals.has_else() {
             return Err(self
                 .error("OP_ELSE may only be used once for each OP_IF or OP_NOTIF after Genesis."));
         }
-        if let Some(seen) = self.else_stack.last_mut() {
-            *seen = true;
-        }
-        let last = self.if_stack.len() - 1;
-        self.if_stack[last] = !self.if_stack[last];
+        self.conditionals.op_else();
         Ok(())
     }
 
     pub(super) fn op_endif(&mut self) -> Result<(), ScriptEvaluationError> {
-        if self.if_stack.is_empty() {
+        if self.conditionals.is_empty() {
             return Err(self.error("OP_ENDIF requires a preceeding OP_IF."));
         }
-        self.if_stack.pop();
-        self.else_stack.pop();
+        self.conditionals.op_endif();
         Ok(())
     }
 
@@ -182,7 +175,7 @@ impl Spend {
         // script ends successfully, whatever follows; inside a conditional,
         // execution stops but the walk continues, so the conditionals must
         // still balance and every later opcode must still parse (`482`).
-        if self.if_stack.is_empty() {
+        if self.conditionals.is_empty() {
             // On the Bytes program the rest is counted with the cursor from the
             // OP_RETURN and the byte position set to the script's end (design
             // row 14); on the Chunks program (and every feature-off build) the

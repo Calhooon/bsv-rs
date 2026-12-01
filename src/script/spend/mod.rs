@@ -102,6 +102,7 @@ use std::sync::Arc;
 mod arithmetic;
 mod arithmetic_room;
 mod bitwise;
+mod conditional;
 mod crypto;
 // The in-process differential of the Bytes and Chunks programs (#601 step 3),
 // built only beside the unstable feature and the test doors.
@@ -133,6 +134,7 @@ mod word;
 #[doc(hidden)]
 pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test};
 
+use conditional::ConditionalStack;
 use flow::is_opcode_disabled;
 use hash_type::relaxed_by_default;
 use limits::MAX_SCRIPT_ELEMENT_SIZE;
@@ -252,7 +254,11 @@ pub struct Spend {
     last_code_separator: Option<usize>,
     stack: Vec<Vec<u8>>,
     alt_stack: Vec<Vec<u8>>,
-    if_stack: Vec<bool>,
+    /// The open `OP_IF`/`OP_NOTIF` conditionals, whether each is executing and
+    /// whether each has seen its `OP_ELSE`: the node's `conditional_tracker`
+    /// (see the `conditional` module), the "am I executing" answer read from
+    /// its false-branch count.
+    conditionals: ConditionalStack,
     /// `SpendParams::memory_limit`; `None` the mode's ([`Spend::memory_limit`]).
     memory_limit: Option<usize>,
     work_limit: Option<u64>,
@@ -304,10 +310,6 @@ pub struct Spend {
     stack_memory_policy: usize,
     /// The node's `-maxstackmemoryusageconsensus`, 0 none ([`Spend::stack_memory_consensus`]).
     stack_memory_consensus: usize,
-    /// Whether an `OP_ELSE` was seen at each conditional depth (the
-    /// reference's `conditional_tracker`: a second `OP_ELSE` for one `OP_IF`
-    /// is unbalanced after Genesis, `interpreter.cpp:829-831`).
-    else_stack: Vec<bool>,
     /// A non-top-level `OP_RETURN` executed after Genesis: execution stops,
     /// the walk continues for the conditional balance and the parse
     /// (`interpreter.cpp:856-871` with `482`).
@@ -438,7 +440,7 @@ impl Spend {
             last_code_separator: None,
             stack: Vec::new(),
             alt_stack: Vec::new(),
-            if_stack: Vec::new(),
+            conditionals: ConditionalStack::new(),
             memory_limit,
             work_limit,
             work_spent: 0,
@@ -467,7 +469,6 @@ impl Spend {
             script_num_length_policy: DEFAULT_SCRIPT_NUM_LENGTH_POLICY,
             stack_memory_policy: DEFAULT_STACK_MEMORY_USAGE_POLICY,
             stack_memory_consensus: 0,
-            else_stack: Vec::new(),
             returning: false,
             #[cfg(feature = "a8-read-in-place")]
             byte_pos: 0,
@@ -502,8 +503,7 @@ impl Spend {
         }
         self.stack.clear();
         self.alt_stack.clear();
-        self.if_stack.clear();
-        self.else_stack.clear();
+        self.conditionals.clear();
         self.returning = false;
         self.stack_mem = 0;
         self.alt_stack_mem = 0;
@@ -546,8 +546,8 @@ impl Spend {
             }
         }
 
-        // Verify if_stack is empty (all conditionals closed)
-        if !self.if_stack.is_empty() {
+        // Verify every conditional is closed (all OP_IF matched by OP_ENDIF)
+        if !self.conditionals.is_empty() {
             return Err(self.error(
                 "Every OP_IF, OP_NOTIF, or OP_ELSE must be terminated with OP_ENDIF prior to the end of the script.",
             ));
@@ -609,7 +609,7 @@ impl Spend {
         // (`node_mem`): the reference drops the unlocking script's alt stack
         // without releasing it.
         if self.context == ExecutionContext::UnlockingScript && self.at_script_end() {
-            if !self.if_stack.is_empty() {
+            if !self.conditionals.is_empty() {
                 return Err(self.error(
                     "Every OP_IF, OP_NOTIF, or OP_ELSE must be terminated with OP_ENDIF prior to the end of the unlocking script.",
                 ));
@@ -617,7 +617,7 @@ impl Spend {
             self.alt_stack.clear();
             self.alt_stack_mem = 0;
             self.last_code_separator = None;
-            self.else_stack.clear();
+            self.conditionals.clear();
             self.returning = false;
             self.context = ExecutionContext::LockingScript;
             self.program_counter = 0;
@@ -713,8 +713,10 @@ impl Spend {
             }
         }
 
-        // Determine if we're currently executing (not in a false conditional branch)
-        let is_executing = !self.returning && !self.if_stack.contains(&false);
+        // Determine if we're currently executing (not in a false conditional
+        // branch): read from the conditional count, as the node reads it
+        // (`conditional_tracker::is_active`, interpreter.cpp:459).
+        let is_executing = !self.returning && self.conditionals.is_active();
 
         // Check for disabled opcodes when executing
         if is_executing && is_opcode_disabled(current_opcode, self.chronicle_opcodes) {
