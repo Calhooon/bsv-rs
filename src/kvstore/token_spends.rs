@@ -76,9 +76,28 @@ pub(super) fn inputs(
 }
 
 pub(super) fn merge_beef<'a>(beefs: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<u8>> {
-    let mut merged = Beef::new();
+    // The answer of a loop that reads a source and merges it with
+    // `merge_beef`, in order: the sources read before the first that does not
+    // read are merged as that loop merges them (`Beef::merge_beefs`, which
+    // folds a block's proofs across the tokens in one pass where that writes
+    // the loop's bytes), then the read error returned. A BEEF
+    // `Beef::from_binary` returns passes `merge_beef`'s verdict, so a refusal
+    // of `merge_beefs` ahead of a read error is not reached from bytes.
+    let mut sources: Vec<Beef> = Vec::new();
+    let mut unread = None;
     for bytes in beefs {
-        merged.merge_beef(&Beef::from_binary(bytes)?)?;
+        match Beef::from_binary(bytes) {
+            Ok(beef) => sources.push(beef),
+            Err(refusal) => {
+                unread = Some(refusal);
+                break;
+            }
+        }
+    }
+    let mut merged = Beef::new();
+    merged.merge_beefs(&sources)?;
+    if let Some(refusal) = unread {
+        return Err(refusal);
     }
     merged.to_binary()
 }

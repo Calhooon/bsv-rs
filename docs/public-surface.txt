@@ -2965,6 +2965,7 @@ transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_bytes: Optio
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_heap_bytes: Option<u64>
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_linked_form_heap_bytes: Option<u64>
 transaction/beef/merge_graph.rs	impl Beef		pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx
+transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>)
 transaction/beef/rows.rs			impl Clone for Beef
 transaction/beef/rows.rs			impl std::fmt::Debug for Beef
 transaction/beef/rows.rs	impl Beef		pub fn bumps(&self) -> &[MerklePath]

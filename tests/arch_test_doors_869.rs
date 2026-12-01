@@ -30,7 +30,8 @@
 //! unstable flag, the cursor's four and the selector primitive's two; and
 //! (#1166) the three readers of a host's answer that `fuzz_host_answer_maps`
 //! drives: a `/submit` answer's STEAK, an upload answer's `requiredHeaders`,
-//! an identity token's record.
+//! an identity token's record; and (#1165) the batch merge the fuzz target
+//! holds to a loop of `merge_beef`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -99,6 +100,7 @@ const DOORS: &[(&str, &str)] = &[
     ),
     ("src/script/script.rs", "source_bytes_of_binary_for_test"),
     ("src/storage/mod.rs", "upload_headers_for_test"),
+    ("src/transaction/beef/proof_fold.rs", "merge_beefs_for_fuzz"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),
     ("src/transaction/beef_writable.rs", "merge_snapshot_oracle"),
     (

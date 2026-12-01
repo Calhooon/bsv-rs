@@ -432,24 +432,34 @@ impl MerklePath {
             self.path.push(Vec::new());
         }
 
-        // Merge leaves from other
+        // Merge leaves from other, each level indexed by offset once so the
+        // lookup is O(1), where it was a linear `find` per leaf. The slots are
+        // stable through the union (leaves are only pushed, sorted after), and
+        // the first leaf at an offset wins its hash with the txid flag OR-ed,
+        // as the `find` did, so the written bytes do not change.
         for (h, other_level) in other.path.iter().enumerate() {
+            let mut at: SeededHashMap<u64, usize> = SeededHashMap::with_capacity_and_hasher(
+                self.path[h].len() + other_level.len(),
+                Default::default(),
+            );
+            for (i, leaf) in self.path[h].iter().enumerate() {
+                at.entry(leaf.offset).or_insert(i);
+            }
             for other_leaf in other_level {
-                let existing = self.path[h]
-                    .iter_mut()
-                    .find(|l| l.offset == other_leaf.offset);
-                match existing {
-                    Some(leaf) => {
+                match at.get(&other_leaf.offset) {
+                    Some(&i) => {
                         // Preserve the txid flag if set in either: a held
                         // hash the other path flags is flagged. A held
                         // duplicate stays one (it holds no bytes to flag;
                         // the roots agree, so the other's txid is its
                         // sibling's and level 0 still holds it).
+                        let leaf = &mut self.path[h][i];
                         if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
                             leaf.node = MerkleNode::Txid(hash.as_txid());
                         }
                     }
                     None => {
+                        at.insert(other_leaf.offset, self.path[h].len());
                         self.path[h].push(other_leaf.clone());
                     }
                 }
@@ -468,36 +478,45 @@ impl MerklePath {
     /// Removes all internal nodes that are not required by level zero txid nodes.
     ///
     /// After trimming, all levels are sorted by increasing offset.
+    ///
+    /// Linear in the node count: each level is indexed by offset once (a set),
+    /// so the level-0 peer lookup and the higher-level drop test are O(1), where
+    /// each was a linear scan (`drop_offsets.contains` over a `Vec`, a `find`
+    /// per non-txid leaf) and the whole walk quadratic in the compound's leaf
+    /// count. The nodes kept and dropped, and the sort, are those of the scan it
+    /// replaces, so the written bytes do not change (pinned by the recorded
+    /// cells of `merkle_path_603_tests.rs` and the `combine_many` differential).
     pub fn trim(&mut self) {
         // Sort all levels first
         for level in &mut self.path {
             level.sort_by_key(|l| l.offset);
         }
 
-        // Compute which offsets at each level can be computed from level 0
-        let mut computed_offsets: Vec<u64> = Vec::new();
-        let mut drop_offsets: Vec<u64> = Vec::new();
-
-        // Process level 0
-        for leaf in self.level0() {
-            if leaf.is_txid() {
-                // txid nodes enable computing their parent
-                let parent_offset = leaf.offset >> 1;
-                if computed_offsets.last() != Some(&parent_offset) {
-                    computed_offsets.push(parent_offset);
-                }
-            } else {
-                // Non-txid level 0 nodes without a txid peer can be dropped
-                let is_odd = leaf.offset % 2 == 1;
-                let peer_offset = if is_odd {
-                    leaf.offset - 1
+        // The parents that level-0 txid nodes make computable, and the non-txid
+        // level-0 nodes whose peer is also non-txid (a pair #649 drops).
+        let mut computed_offsets: SeededHashSet<u64> = SeededHashSet::default();
+        let mut drop_offsets: SeededHashSet<u64> = SeededHashSet::default();
+        {
+            let level0 = self.level0();
+            // The txid flag of the first leaf at each offset, the leaf the
+            // scan's `find` read where a hand-built level holds two.
+            let mut first_txid: SeededHashMap<u64, bool> =
+                SeededHashMap::with_capacity_and_hasher(level0.len(), Default::default());
+            for l in level0 {
+                first_txid.entry(l.offset).or_insert(l.is_txid());
+            }
+            for leaf in level0 {
+                if leaf.is_txid() {
+                    computed_offsets.insert(leaf.offset >> 1);
                 } else {
-                    leaf.offset + 1
-                };
-                let peer = self.level0().iter().find(|l| l.offset == peer_offset);
-                if let Some(p) = peer {
-                    if !p.is_txid() && drop_offsets.last() != Some(&p.offset) {
-                        drop_offsets.push(p.offset);
+                    let is_odd = leaf.offset % 2 == 1;
+                    let peer_offset = if is_odd {
+                        leaf.offset - 1
+                    } else {
+                        leaf.offset + 1
+                    };
+                    if first_txid.get(&peer_offset) == Some(&false) {
+                        drop_offsets.insert(peer_offset);
                     }
                 }
             }
@@ -508,11 +527,11 @@ impl MerklePath {
             level0.retain(|l| !drop_offsets.contains(&l.offset));
         }
 
-        // Process higher levels
+        // Process higher levels: a node computable from the level below is
+        // dropped, its parent computable in turn.
         for h in 1..self.path.len() {
-            drop_offsets = computed_offsets.clone();
+            drop_offsets = computed_offsets;
             computed_offsets = drop_offsets.iter().map(|o| o >> 1).collect();
-            computed_offsets.dedup();
 
             self.path[h].retain(|l| !drop_offsets.contains(&l.offset));
         }
