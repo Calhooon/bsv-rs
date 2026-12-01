@@ -424,6 +424,9 @@ impl<W: WalletInterface> RegistryClient<W> {
     /// output of a listing without a BEEF, is skipped. The listing's first
     /// 1000 outputs alone are read, as the reference reads them.
     ///
+    /// Every returned record's `token.beef` is a handle to the one buffer the
+    /// listing read (`Arc<[u8]>`), not a copy each.
+    ///
     /// # Arguments
     ///
     /// * `definition_type` - The type of definitions to list (Basket, Protocol, or Certificate)
@@ -459,7 +462,7 @@ impl<W: WalletInterface> RegistryClient<W> {
         // listOwnRegistryEntries (`RegistryClient.ts:407-450`): each listed
         // output re-derived from the listing's BEEF, read once, its locking
         // script and definition the BEEF's, an output that fails skipped (#1075)
-        let Some(listed) = authenticate::ListedBeef::read(list_result.beef.as_deref()) else {
+        let Some(listed) = authenticate::ListedBeef::read(list_result.beef) else {
             return Ok(Vec::new());
         };
         let records = list_result
@@ -561,7 +564,7 @@ impl<W: WalletInterface> RegistryClient<W> {
                         input_description: format!("Revoking {} token", def_type.as_str()),
                         sequence_number: None,
                     }]),
-                    input_beef: record.token.beef.clone(),
+                    input_beef: record.token.beef.as_deref().map(<[u8]>::to_vec),
                     outputs: None, // No outputs - just spending the token
                     lock_time: None,
                     version: None,
@@ -780,7 +783,7 @@ impl<W: WalletInterface> RegistryClient<W> {
                         input_description: format!("Updating {} token", def_type.as_str()),
                         sequence_number: None,
                     }]),
-                    input_beef: record.token.beef.clone(),
+                    input_beef: record.token.beef.as_deref().map(<[u8]>::to_vec),
                     outputs: Some(vec![CreateActionOutput {
                         locking_script: new_locking_script.to_binary(),
                         satoshis: REGISTRANT_TOKEN_AMOUNT,

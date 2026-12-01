@@ -1379,7 +1379,8 @@ fn registry_input(shape: u8, txid: &[u8; 32], index: u32, script: &[u8], beef: &
 /// `registry_unlocking_548.json` (three types, revoke and update) as an
 /// honest record over this crate's BEEF of its source, and the same record
 /// in upper case, at an output it lacks, under a txid of zeros, with another
-/// token's script and with no BEEF.
+/// token's script and with no BEEF; and the listing door (#1164, bit 6) over
+/// one token's honest listing.
 fn registry_corpus(base: &Path) {
     let mut corpus = Corpus::new(base, "fuzz_registry_record");
     let vector: Value =
@@ -1433,6 +1434,12 @@ fn registry_corpus(base: &Path) {
             &format!("{name}-no-beef"),
             &registry_input(shape | 0x20, &zeros, 0, &other, &[]),
         );
+        if i == 0 {
+            corpus.add(
+                &format!("{name}-listing"),
+                &registry_input(shape | 0x40, &zeros, 0, &[], &beef),
+            );
+        }
     }
     corpus.report("fuzz_registry_record");
 }

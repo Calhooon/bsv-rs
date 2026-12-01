@@ -429,11 +429,11 @@ fn test_token_data_with_beef() {
         1,
         500,
         "script".to_string(),
-        beef_data.clone(),
+        beef_data.clone().into(),
     );
 
     assert!(token.beef.is_some());
-    assert_eq!(token.beef.unwrap(), beef_data);
+    assert_eq!(token.beef.as_deref(), Some(beef_data.as_slice()));
 }
 
 #[test]

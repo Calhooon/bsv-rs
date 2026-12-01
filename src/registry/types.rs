@@ -149,9 +149,10 @@ pub struct TokenData {
     pub satoshis: u64,
     /// Locking script (hex string).
     pub locking_script: String,
-    /// BEEF data for SPV verification (optional).
+    /// BEEF for SPV (optional): one immutable buffer the records of one listing
+    /// share; serialized as a sequence of bytes, as a `Vec<u8>` is.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub beef: Option<Vec<u8>>,
+    pub beef: Option<std::sync::Arc<[u8]>>,
 }
 
 impl TokenData {
@@ -166,13 +167,13 @@ impl TokenData {
         }
     }
 
-    /// Creates a new TokenData instance with BEEF data.
+    /// Creates a new TokenData instance with BEEF data (a caller with an owned `Vec<u8>` passes `bytes.into()`).
     pub fn with_beef(
         txid: String,
         output_index: u32,
         satoshis: u64,
         locking_script: String,
-        beef: Vec<u8>,
+        beef: std::sync::Arc<[u8]>,
     ) -> Self {
         Self {
             txid,

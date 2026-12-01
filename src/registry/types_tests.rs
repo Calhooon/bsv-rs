@@ -97,7 +97,7 @@ fn test_token_data_with_beef() {
         1,
         500,
         "76a914...88ac".to_string(),
-        beef,
+        beef.into(),
     );
     assert_eq!(token.txid, "abc123");
     assert_eq!(token.output_index, 1);
