@@ -17,7 +17,7 @@ const CEILING: Duration = Duration::from_secs(10);
 const HONEST_TIMEOUT_MS: u64 = 5_000;
 
 fn uploader_at(url: String) -> StorageUploader {
-    StorageUploader::holding(StorageUploaderConfig::new(url))
+    StorageUploader::holding(StorageUploaderConfig::new(url).with_allow_http(true))
 }
 
 /// A loopback server that accepts the connection, reads the request and never

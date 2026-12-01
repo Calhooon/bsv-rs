@@ -207,7 +207,7 @@ const TOTALS: &[(&str, usize)] = &[
     ("k256", 0),
     ("p256", 0),
     ("tokio", 0),
-    ("reqwest", 4),
+    ("reqwest", 6),
     ("serde_json", 27),
     ("indexmap", 26),
 ];
@@ -291,6 +291,18 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "fn SimplifiedFetchTransport::with_client",
         "reqwest",
         "caller's instance: the reference's `fetchClient` hook (`SimplifiedFetchTransport.ts:66`, #320), the caller's own HTTP client; under `http` reqwest's next breaking release is this crate's",
+    ),
+    (
+        "src/outward_client.rs",
+        "impl Resolve for SystemResolver",
+        "reqwest",
+        "caller's instance: reqwest's `dns::Resolve` extension trait, implemented by this crate's own resolver and handed to reqwest's `dns_resolver` on the overlay doors' secure client (bsv-rs#1244); under `http` reqwest's next breaking release is this crate's",
+    ),
+    (
+        "src/outward_client.rs",
+        "impl Resolve for PublicAddressResolver",
+        "reqwest",
+        "caller's instance: reqwest's `dns::Resolve` extension trait, implemented by this crate's own resolver and handed to reqwest's `dns_resolver` on the overlay doors' secure client (bsv-rs#1244); under `http` reqwest's next breaking release is this crate's",
     ),
     (
         "src/auth/transports/socketio/codec.rs",
@@ -1493,8 +1505,8 @@ fn every_row_opens_with_a_class_its_crate_may_carry_843dforeign() {
     assert_eq!(count("serde_json", "untyped member: "), 22);
     assert_eq!(count("serde_json", "text as received: "), 5);
     assert_eq!(count("indexmap", "ordered record: "), 26);
-    assert_eq!(count("reqwest", "caller's instance: "), 4);
-    assert_eq!(ALLOWED.len(), 22 + 5 + 26 + 4);
+    assert_eq!(count("reqwest", "caller's instance: "), 6);
+    assert_eq!(ALLOWED.len(), 22 + 5 + 26 + 6);
     // A `caller's instance` row says whose break the crate's next one is
     for row in ALLOWED
         .iter()

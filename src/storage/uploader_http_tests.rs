@@ -52,7 +52,7 @@ async fn test_uploader_publish_file_success() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
@@ -106,7 +106,7 @@ async fn test_uploader_publish_file_with_custom_retention() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, Some(1440)).await;
@@ -152,7 +152,7 @@ async fn test_uploader_publish_file_with_required_headers() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
@@ -175,7 +175,7 @@ async fn test_uploader_publish_file_upload_info_400() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
@@ -207,7 +207,7 @@ async fn test_uploader_publish_file_upload_info_401() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
@@ -239,7 +239,7 @@ async fn test_uploader_publish_file_upload_info_413() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(vec![0u8; 1024], "application/octet-stream");
 
@@ -271,7 +271,7 @@ async fn test_uploader_publish_file_upload_info_500() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
@@ -308,7 +308,7 @@ async fn test_uploader_publish_file_upload_info_error_status_in_json() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
@@ -355,7 +355,7 @@ async fn test_uploader_publish_file_put_step_500() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
     let file = UploadableFile::new(b"test".to_vec(), "text/plain");
 
@@ -404,7 +404,7 @@ async fn test_uploader_publish_file_small_file() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;
@@ -447,7 +447,7 @@ async fn test_uploader_publish_file_empty_content() {
         .mount(&mock_server)
         .await;
 
-    let config = StorageUploaderConfig::new(mock_server.uri());
+    let config = StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true);
     let uploader = StorageUploader::holding(config);
 
     let result = uploader.publish_file(&file, None).await;

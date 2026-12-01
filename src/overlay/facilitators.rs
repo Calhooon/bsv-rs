@@ -125,11 +125,25 @@ impl HttpsOverlayLookupFacilitator {
     ///
     /// # Arguments
     ///
-    /// * `allow_http` - Whether to allow plain HTTP (not HTTPS) connections
+    /// * `allow_http` - Reach a host on an internal network: with it set, the
+    ///   facilitator uses the plain client and makes no fetch-time
+    ///   public-address check (it also allows a plain `http` URL); off by
+    ///   default, so a discovered host that is, or resolves to, a non-public
+    ///   address is refused before the request.
     pub fn new(allow_http: bool) -> Self {
         Self {
+            // The secure default resolves and checks every address of a
+            // discovered host and pins the approved answer, as the reference's
+            // `createPublicNetworkFetch` does; `allow_http` (the `local`
+            // preset) is the escape to a plain client that makes no address
+            // check, as the reference's `allowHTTP` path uses `defaultFetch`
+            // (`ts-stack@edf6e03` `LookupResolver.ts:729`; bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: if allow_http {
+                crate::outward_client::outward_client()
+            } else {
+                crate::outward_client::public_outward_client()
+            },
             allow_http,
         }
     }
@@ -197,6 +211,12 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
                 return Err(Error::OverlayError(
                     "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
                 ));
+            }
+            // The secure default refuses a non-public IP literal before the
+            // request; a named host is checked when `client` resolves it
+            // (bsv-rs#1244).
+            if !self.allow_http {
+                crate::public_address::refuse_non_public_literal(url)?;
             }
 
             let lookup_url = format!("{}/lookup", url.trim_end_matches('/'));
@@ -327,11 +347,25 @@ impl HttpsOverlayBroadcastFacilitator {
     ///
     /// # Arguments
     ///
-    /// * `allow_http` - Whether to allow plain HTTP connections
+    /// * `allow_http` - Reach a host on an internal network: with it set, the
+    ///   facilitator uses the plain client and makes no fetch-time
+    ///   public-address check (it also allows a plain `http` URL); off by
+    ///   default, so a discovered host that is, or resolves to, a non-public
+    ///   address is refused before the request.
     pub fn new(allow_http: bool) -> Self {
         Self {
+            // The secure default checks and pins the resolved address of a
+            // discovered host; `allow_http` (the `local` preset) is the escape
+            // to a plain client, as the reference's SHIP broadcaster uses
+            // `createPublicNetworkFetch` on its secure path and `fetch` on its
+            // `allowHTTP` path (`ts-stack@edf6e03` `SHIPBroadcaster.ts:330`;
+            // bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: if allow_http {
+                crate::outward_client::outward_client()
+            } else {
+                crate::outward_client::public_outward_client()
+            },
             allow_http,
             timeout_ms: super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS,
         }
@@ -380,6 +414,12 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
                 return Err(Error::OverlayError(
                     "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
                 ));
+            }
+            // The secure default refuses a non-public IP literal before the
+            // request; a named host is checked when `client` resolves it
+            // (bsv-rs#1244).
+            if !self.allow_http {
+                crate::public_address::refuse_non_public_literal(url)?;
             }
 
             let submit_url = format!("{}/submit", url.trim_end_matches('/'));

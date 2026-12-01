@@ -280,12 +280,12 @@ const ALLOWED: &[(&str, &str, usize)] = &[
         1,
     ),
     (
-        "src/storage/uploader.rs",
+        "src/storage/uploader_send.rs",
         ".any(|(name, _)| name == \"content-type\")",
         1,
     ),
     (
-        "src/storage/uploader.rs",
+        "src/storage/uploader_send.rs",
         ".any(|(name, _)| name == \"content-length\");",
         1,
     ),

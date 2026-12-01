@@ -68,6 +68,15 @@ pub struct StorageDownloaderConfig {
     /// download still in progress, as the reference's `timeoutMs` does
     /// (`ts-stack@39c431636` `packages/sdk/src/storage/StorageDownloader.ts:108-117,219-220`).
     pub timeout_ms: Option<u64>,
+    /// Reach a host on an internal network: with this set, the downloader uses
+    /// the plain outward client and makes no fetch-time public-address check,
+    /// the storage analog of the overlay doors' `allow_http` escape (the escape
+    /// the reference selects through a caller-supplied fetch client,
+    /// `ts-stack@edf6e03` `StorageDownloader.ts:57`; bsv-rs#1244). Off by
+    /// default, so a discovered host that is, or resolves to, a non-public
+    /// address is refused before the request. The `local` network preset
+    /// carries the escape too (`NetworkPreset::allow_http`).
+    pub allow_http: bool,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -98,6 +107,7 @@ impl Default for StorageDownloaderConfig {
             network_preset: NetworkPreset::Mainnet,
             resolver: None,
             timeout_ms: None,
+            allow_http: false,
         }
     }
 }
@@ -121,6 +131,13 @@ impl StorageDownloaderConfig {
     #[must_use]
     pub fn with_timeout_ms(mut self, timeout_ms: Option<u64>) -> Self {
         self.timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Sets `allow_http`.
+    #[must_use]
+    pub fn with_allow_http(mut self, allow_http: bool) -> Self {
+        self.allow_http = allow_http;
         self
     }
 }
@@ -147,6 +164,11 @@ pub struct StorageDownloader {
     /// (default 256 MiB); changed with [`Self::with_max_download_bytes`].
     #[cfg(feature = "http")]
     max_download_bytes: usize,
+    /// Whether this downloader reaches a host on an internal network (the
+    /// `allow_http` escape, or the `local` network preset): with it set the
+    /// fetch-time public-address check is skipped (bsv-rs#1244).
+    #[allow(dead_code)]
+    allow_http: bool,
 }
 
 impl StorageDownloader {
@@ -157,6 +179,7 @@ impl StorageDownloader {
     /// [`StorageDownloader::with_idle_timeout_ms`]); no total bound unless
     /// [`StorageDownloaderConfig::timeout_ms`] sets one.
     pub fn new(config: StorageDownloaderConfig) -> Self {
+        let allow_http = config.allow_http || config.network_preset.allow_http();
         let resolver = config
             .resolver
             .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
@@ -167,6 +190,7 @@ impl StorageDownloader {
             idle_timeout_ms: DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS,
             #[cfg(feature = "http")]
             max_download_bytes: DEFAULT_MAX_DOWNLOAD_BYTES,
+            allow_http,
         }
     }
 
@@ -333,12 +357,37 @@ impl StorageDownloader {
             ));
         }
 
-        let client = build_downloader_client(self.idle_timeout_ms, self.timeout_ms)?;
+        let client =
+            build_downloader_client(self.allow_http, self.idle_timeout_ms, self.timeout_ms)?;
+        self.try_hosts(&client, uhrp_url, &hosts, &expected_hash)
+            .await
+    }
 
+    /// Try each discovered host in turn, the reference's download loop
+    /// (`StorageDownloader.ts:139-150`). On the secure default each host is
+    /// checked by [`super::storage_host::refuse_insecure_host`] before the
+    /// request (a non-https scheme, a credential or a non-public IP literal
+    /// refused as the reference's `checkedTarget` refuses it); a refused host
+    /// is skipped, as a host that fails to answer is, and the next host is
+    /// tried.
+    #[cfg(feature = "http")]
+    async fn try_hosts(
+        &self,
+        client: &reqwest::Client,
+        uhrp_url: &str,
+        hosts: &[String],
+        expected_hash: &[u8; 32],
+    ) -> Result<DownloadResult> {
         let mut last_error = None;
 
-        for host in &hosts {
-            match self.try_download(&client, host, &expected_hash).await {
+        for host in hosts {
+            if !self.allow_http {
+                if let Err(e) = super::storage_host::refuse_insecure_host(host) {
+                    last_error = Some(e);
+                    continue;
+                }
+            }
+            match self.try_download(client, host, expected_hash).await {
                 Ok(result) => return Ok(result),
                 Err(e) => {
                     last_error = Some(e);
@@ -441,15 +490,22 @@ impl StorageDownloader {
     }
 }
 
-/// The downloader's client: its connect phase bounded by the idle bound, and a
-/// total only when the caller set one.
+/// The downloader's client: the secure address-checking client by default, or
+/// the plain client when the escape is on (`allow_http`); each follows no
+/// redirect and bounds its connect phase by the idle bound, with a total only
+/// when the caller set one (bsv-rs#1244, #1162).
 #[cfg(feature = "http")]
 fn build_downloader_client(
+    allow_http: bool,
     idle_timeout_ms: u64,
     timeout_ms: Option<u64>,
 ) -> Result<reqwest::Client> {
-    let builder = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
+    let builder = if allow_http {
+        crate::outward_client::outward_client_builder()
+    } else {
+        crate::outward_client::public_outward_client_builder()
+    }
+    .connect_timeout(std::time::Duration::from_millis(idle_timeout_ms));
     let builder = match timeout_ms {
         Some(total) => builder.timeout(std::time::Duration::from_millis(total)),
         None => builder,
@@ -482,27 +538,8 @@ impl Default for StorageDownloader {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_config_default() {
-        let config = StorageDownloaderConfig::default();
-        assert_eq!(config.network_preset, NetworkPreset::Mainnet);
-        assert!(config.resolver.is_none());
-        assert_eq!(config.timeout_ms, None);
-    }
-
-    #[test]
-    fn test_downloader_creation() {
-        let downloader = StorageDownloader::default();
-        assert_eq!(downloader.timeout_ms(), None);
-        assert_eq!(
-            downloader.idle_timeout_ms(),
-            DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS
-        );
-    }
-}
+#[path = "downloader_unit_tests.rs"]
+mod tests;
 
 #[cfg(all(test, feature = "http"))]
 #[path = "downloader_tests.rs"]

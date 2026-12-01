@@ -1172,6 +1172,8 @@ messages/signed.rs			pub fn sign(message: &[u8], signer: &PrivateKey, verifier: 
 messages/signed.rs			pub fn sign_with(message: &[u8], signer: &PrivateKey, verifier: Option<&PublicKey>, key_id: [u8; 32]) -> Result<Vec<u8>>
 messages/signed.rs			pub fn verify(message: &[u8], sig: &[u8], recipient: Option<&PrivateKey>) -> Result<bool>
 messages/signed_wallet.rs			pub async fn sign_with_wallet<W: WalletInterface + ?Sized>(message: &[u8], wallet: &W, verifier: Option<&PublicKey>, originator: Option<&str>) -> Result<Vec<u8>>
+outward_client.rs	#[cfg(feature = "overlay")] :: mod public		impl Resolve for PublicAddressResolver
+outward_client.rs	#[cfg(feature = "overlay")] :: mod public		impl Resolve for SystemResolver
 overlay/facilitators.rs			impl Default for HttpsOverlayBroadcastFacilitator
 overlay/facilitators.rs			impl Default for HttpsOverlayLookupFacilitator
 overlay/facilitators.rs		#[async_trait]	impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator
@@ -2791,9 +2793,11 @@ storage/downloader.rs	impl StorageDownloader		pub fn with_idle_timeout_ms(mut se
 storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub async fn download(&self, uhrp_url: &str) -> Result<DownloadResult>
 storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub fn with_max_download_bytes(mut self, max_download_bytes: usize) -> Result<Self>
 storage/downloader.rs	impl StorageDownloader	#[cfg(not(feature = "http"))]	pub async fn download(&self, _uhrp_url: &str) -> Result<DownloadResult>
+storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_allow_http(mut self, allow_http: bool) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_network_preset(mut self, network_preset: NetworkPreset) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_resolver(mut self, resolver: Option<Arc<LookupResolver>>) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_timeout_ms(mut self, timeout_ms: Option<u64>) -> Self
+storage/downloader.rs	struct StorageDownloaderConfig		pub allow_http: bool
 storage/downloader.rs	struct StorageDownloaderConfig		pub network_preset: NetworkPreset
 storage/downloader.rs	struct StorageDownloaderConfig		pub resolver: Option<Arc<LookupResolver>>
 storage/downloader.rs	struct StorageDownloaderConfig		pub timeout_ms: Option<u64>
@@ -2861,7 +2865,9 @@ storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async
 storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async fn publish_file(&self, _file: &UploadableFile, _retention_minutes: Option<u32>) -> Result<UploadFileResult>
 storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async fn renew_file(&self, _uhrp_url: &str, _additional_minutes: u32) -> Result<RenewFileResult>
 storage/uploader.rs	impl StorageUploaderConfig		pub fn new(storage_url: impl Into<String>) -> Self
+storage/uploader.rs	impl StorageUploaderConfig		pub fn with_allow_http(mut self, allow_http: bool) -> Self
 storage/uploader.rs	impl StorageUploaderConfig		pub fn with_retention_minutes(mut self, minutes: u32) -> Self
+storage/uploader.rs	struct StorageUploaderConfig		pub allow_http: bool
 storage/uploader.rs	struct StorageUploaderConfig		pub default_retention_minutes: u32
 storage/uploader.rs	struct StorageUploaderConfig		pub storage_url: String
 storage/utils.rs			pub const UHRP_PREFIX: &str

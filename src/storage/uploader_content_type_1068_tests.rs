@@ -41,7 +41,9 @@ async fn put_content_types(required_headers: serde_json::Value) -> Vec<String> {
         .mount(&mock_server)
         .await;
 
-    let uploader = StorageUploader::holding(StorageUploaderConfig::new(mock_server.uri()));
+    let uploader = StorageUploader::holding(
+        StorageUploaderConfig::new(mock_server.uri()).with_allow_http(true),
+    );
     let file = UploadableFile::new(b"data".to_vec(), "text/plain");
     uploader.publish_file(&file, None).await.unwrap();
 

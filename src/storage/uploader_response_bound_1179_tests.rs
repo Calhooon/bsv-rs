@@ -29,7 +29,11 @@ async fn server_answering(verb: &str, status: u16, body: String) -> MockServer {
 }
 
 fn capped(server: &MockServer) -> StorageUploader {
-    StorageUploader::holding(StorageUploaderConfig::new(server.uri()))
+    // The presigned PUT is checked by refuse_insecure_host (bsv-rs#1244), which
+    // refuses a plain-http loopback target; the local wiremock is such a target,
+    // so the test reaches it under the allow_http escape. The response bound the
+    // test exercises is unchanged by the escape.
+    StorageUploader::holding(StorageUploaderConfig::new(server.uri()).with_allow_http(true))
         .with_max_response_bytes(CAP)
         .unwrap()
 }

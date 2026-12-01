@@ -43,12 +43,12 @@ fn the_default_downloader_client_carries_no_total_1162() {
     assert_eq!(d.timeout_ms(), None);
     assert_eq!(d.idle_timeout_ms(), 30_000);
     assert_eq!(DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS, 30_000);
-    let untimed = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let untimed = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     assert!(
         !format!("{untimed:?}").contains("TotalTimeout"),
         "{untimed:?}"
     );
-    let timed = build_downloader_client(30_000, Some(5)).expect("client");
+    let timed = build_downloader_client(false, 30_000, Some(5)).expect("client");
     assert!(format!("{timed:?}").contains("TotalTimeout"), "{timed:?}");
 }
 
@@ -66,7 +66,7 @@ async fn a_slow_download_that_keeps_moving_is_read_whole_1162() {
         }
     });
     let d = downloader(300);
-    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let expected: [u8; 32] = Sha256::digest(b"aaaaaaaaaaaaaaa").into();
     let started = std::time::Instant::now();
     let got = tokio::time::timeout(
@@ -90,7 +90,7 @@ async fn a_stalled_download_is_cut_by_the_idle_gap_1162() {
         std::thread::sleep(Duration::from_secs(5));
     });
     let d = downloader(300);
-    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let started = std::time::Instant::now();
     let err = tokio::time::timeout(
         Duration::from_secs(2),
@@ -118,7 +118,7 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
         let _ = s.flush();
     });
     let d = downloader(400);
-    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let client = build_downloader_client(false, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let expected: [u8; 32] = Sha256::digest(b"abc").into();
     let started = std::time::Instant::now();
     let got = tokio::time::timeout(
@@ -156,7 +156,8 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
 async fn the_downloader_answers_the_one_class_for_every_fault_98() {
     use crate::TransportFault::{MayHaveBeenReceived, NeverSent, RateLimited};
     let d = downloader(300);
-    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let client =
+        build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let answer = |head: &'static str| {
         serve(move |mut s| {
             let _ = s.write_all(head.as_bytes());
@@ -229,7 +230,8 @@ async fn the_downloader_answers_the_one_class_for_every_fault_98() {
 #[tokio::test]
 async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
     let d = downloader(2_000);
-    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let client =
+        build_downloader_client(d.allow_http, d.idle_timeout_ms, d.timeout_ms).expect("client");
     let url = serve(|mut s| {
         let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
         let _ = s.flush();

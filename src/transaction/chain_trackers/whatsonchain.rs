@@ -123,7 +123,7 @@ impl WhatsOnChainTracker {
             base_url_override: None,
             timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: crate::outward_client::outward_client(),
             #[cfg(feature = "http")]
             max_response_bytes:
                 crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
@@ -137,7 +137,7 @@ impl WhatsOnChainTracker {
             base_url_override: Some(base_url.to_string()),
             timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: crate::outward_client::outward_client(),
             #[cfg(feature = "http")]
             max_response_bytes:
                 crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
