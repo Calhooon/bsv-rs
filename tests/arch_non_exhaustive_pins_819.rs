@@ -122,8 +122,11 @@ const MACRO_FILE: &str = "src/util/non_exhaustive.rs";
 /// (#819's fourth fold, as rule 14 pins `sealed`; the whole text, not its
 /// code tokens, since the macros' own doc tests are its comments). Whoever
 /// changes the file deliberately reads the change, then sets this to the
-/// digest the failure prints, in the same diff.
-const MACRO_FILE_DIGEST: u64 = 0xecdd_d586_e4a4_7cf5;
+/// digest the failure prints, in the same diff. Moved by #843's structs
+/// change: `assert_no_drop!` reads its name as a type (`$name:ty`, where an
+/// identifier and type arguments could name no lifetime), so
+/// `SigningContext<'static>` is pinned; one arm still.
+const MACRO_FILE_DIGEST: u64 = 0x018b_6d1b_bd53_69a6;
 
 use arch_support::fnv;
 
@@ -752,10 +755,12 @@ fn macro_file_refusals(text: &str) -> Vec<String> {
 /// is the pins found under `src/` (the test below holds it so), and each
 /// entry must have exactly one `compile fail ... ok` line and at least one
 /// plain `... ok` line in the doc suite's log.
-const DOC_PINS: [&str; 77] = [
+const DOC_PINS: [&str; 102] = [
     "src/auth/certificates/certificate.rs - auth::certificates::certificate::Certificate",
     "src/auth/clients/auth_fetch.rs - auth::clients::auth_fetch::AuthFetchOptions",
+    "src/auth/clients/response.rs - auth::clients::response::Response",
     "src/auth/peer.rs - auth::peer::PeerOptions",
+    "src/auth/transports/socketio/app_event.rs - auth::transports::socketio::app_event::AppEvent",
     "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::CodecError",
     "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::EngineIoPacket",
     "src/auth/transports/socketio/codec.rs - auth::transports::socketio::codec::SocketIoPacket",
@@ -775,7 +780,9 @@ const DOC_PINS: [&str; 77] = [
     "src/identity/types.rs - identity::types::Contact",
     "src/identity/types.rs - identity::types::ContactsManagerConfig",
     "src/identity/types.rs - identity::types::IdentityClientConfig",
+    "src/identity/types.rs - identity::types::IdentityResolutionResult",
     "src/identity/types.rs - identity::types::KnownCertificateType",
+    "src/kvstore/interpreter.rs - kvstore::interpreter::KVStoreContext",
     "src/kvstore/options.rs - kvstore::options::KVStoreGetOptions",
     "src/kvstore/options.rs - kvstore::options::KVStoreRemoveOptions",
     "src/kvstore/options.rs - kvstore::options::KVStoreSetOptions",
@@ -785,35 +792,50 @@ const DOC_PINS: [&str; 77] = [
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupQueryOptions",
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupRequestOptions",
     "src/overlay/lookup_resolver.rs - overlay::lookup_resolver::LookupResolverConfig",
+    "src/overlay/rank_change_receiver.rs - overlay::rank_change_receiver::RankChangeEvent",
     "src/overlay/reputation_config.rs - overlay::reputation_config::ReputationConfig",
     "src/overlay/topic_broadcaster.rs - overlay::topic_broadcaster::RequireAck",
     "src/overlay/topic_broadcaster.rs - overlay::topic_broadcaster::TopicBroadcasterConfig",
+    "src/overlay/types.rs - overlay::types::HostResponse",
     "src/overlay/types.rs - overlay::types::LookupAnswer",
     "src/overlay/types.rs - overlay::types::LookupAnswerType",
     "src/overlay/types.rs - overlay::types::NetworkPreset",
+    "src/overlay/types.rs - overlay::types::OutputListItem",
     "src/registry/client.rs - registry::client::RegistryClientConfig",
     "src/registry/types.rs - registry::types::DefinitionData",
     "src/registry/types.rs - registry::types::DefinitionType",
+    "src/registry/types.rs - registry::types::RegisterDefinitionResult",
+    "src/registry/types.rs - registry::types::RevokeDefinitionResult",
+    "src/registry/types.rs - registry::types::UpdateDefinitionResult",
+    "src/script/evaluation_error.rs - script::evaluation_error::ScriptEvaluationError",
     "src/script/evaluation_error.rs - script::evaluation_error::ScriptResource",
+    "src/script/evaluation_error.rs - script::evaluation_error::ScriptResourceLimit",
     "src/script/flags.rs - script::flags::ProtocolEra",
     "src/script/flags.rs - script::flags::ScriptFlagsError",
     "src/script/not_judged.rs - script::not_judged::NotJudgedCause",
+    "src/script/template.rs - script::template::SigningContext",
     "src/script/templates/rpuzzle.rs - script::templates::rpuzzle::RPuzzleType",
     "src/storage/downloader.rs - storage::downloader::StorageDownloaderConfig",
+    "src/storage/types.rs - storage::types::UploadMetadata",
     "src/storage/uploader.rs - storage::uploader::StorageUploaderConfig",
     "src/totp/core.rs - totp::core::Algorithm",
     "src/totp/options.rs - totp::options::TotpOptions",
     "src/totp/options.rs - totp::options::TotpValidateOptions",
+    "src/transaction/beef.rs - transaction::beef::BeefValidationResult",
+    "src/transaction/beef.rs - transaction::beef::SortResult",
     "src/transaction/beef/link_limits.rs - transaction::beef::link_limits::BeefLinkLimits",
     "src/transaction/beef_stream.rs - transaction::beef_stream::MiningCheck",
+    "src/transaction/beef_stream.rs - transaction::beef_stream::Refusal",
     "src/transaction/beef_stream.rs - transaction::beef_stream::SpendRefusal",
     "src/transaction/beef_stream.rs - transaction::beef_stream::StreamError",
     "src/transaction/beef_stream/cursor_tip.rs - transaction::beef_stream::cursor_tip::TipProof",
     "src/transaction/beef_stream/reason.rs - transaction::beef_stream::reason::Kind",
     "src/transaction/beef_stream/reason.rs - transaction::beef_stream::reason::Reason",
+    "src/transaction/beef_stream/tip.rs - transaction::beef_stream::tip::ChainTip",
     "src/transaction/broadcasters/teranode.rs - transaction::broadcasters::teranode::TeranodeConfig",
     "src/transaction/broadcasters/whatsonchain.rs - transaction::broadcasters::whatsonchain::WocBroadcastConfig",
     "src/transaction/broadcasters/whatsonchain.rs - transaction::broadcasters::whatsonchain::WocBroadcastNetwork",
+    "src/transaction/chain_tracker.rs - transaction::chain_tracker::AlwaysValidChainTracker",
     "src/transaction/chain_tracker.rs - transaction::chain_tracker::ChainTrackerError",
     "src/transaction/chain_trackers/block_headers_service.rs - transaction::chain_trackers::block_headers_service::BlockHeadersServiceConfig",
     "src/transaction/chain_trackers/whatsonchain.rs - transaction::chain_trackers::whatsonchain::WocNetwork",
@@ -823,12 +845,18 @@ const DOC_PINS: [&str; 77] = [
     "src/wallet/cached_key_deriver.rs - wallet::cached_key_deriver::CacheConfig",
     "src/wallet/hmac_tag.rs - wallet::hmac_tag::HmacKeyEncoding",
     "src/wallet/hmac_tag.rs - wallet::hmac_tag::HmacVerifyPolicy",
+    "src/wallet/review_actions.rs - wallet::review_actions::ReviewActionsRefusal",
     "src/wallet/types.rs - wallet::types::AcquisitionProtocol",
     "src/wallet/types.rs - wallet::types::ActionStatus",
     "src/wallet/types.rs - wallet::types::OutputInclude",
     "src/wallet/types.rs - wallet::types::ReviewActionResultStatus",
     "src/wallet/types.rs - wallet::types::SendWithResultStatus",
     "src/wallet/types.rs - wallet::types::TrustSelf",
+    "src/wallet/validation/raw.rs - wallet::validation::raw::CreateActionArgsRaw",
+    "src/wallet/validation/raw.rs - wallet::validation::raw::CreateActionInputRaw",
+    "src/wallet/validation/raw.rs - wallet::validation::raw::CreateActionOptionsRaw",
+    "src/wallet/validation/raw.rs - wallet::validation::raw::CreateActionOutputRaw",
+    "src/wallet/validation/raw.rs - wallet::validation::raw::SignActionSpendRaw",
     "src/wallet/wire/calls.rs - wallet::wire::calls::WalletCall",
 ];
 
@@ -1109,13 +1137,12 @@ fn a_pinned_structs_compile_fail_line_is_its_functional_updates_819() {
 fn the_macro_file_is_pinned_whole_and_each_macro_has_one_arm_819() {
     let text = arch_support::read(MACRO_FILE);
     assert_eq!(macro_file_pin_refusals(&text), Vec::<String>::new());
-    let general =
-        "macro_rules! assert_no_drop {\n    ($name:ident $(< $($arg:ty),+ >)?, $path:path) => {";
+    let general = "macro_rules! assert_no_drop {\n    ($name:ty, $path:path) => {";
     assert!(text.contains(general));
     // the third re-read's fault B: an arm for one type ahead of the general one
     let specialised = text.replacen(
         general,
-        "macro_rules! assert_no_drop {\n    (LookupRequestOptions, $path:path) => {};\n    ($name:ident $(< $($arg:ty),+ >)?, $path:path) => {",
+        "macro_rules! assert_no_drop {\n    (LookupRequestOptions, $path:path) => {};\n    ($name:ty, $path:path) => {",
         1,
     );
     // the second fold's two vacuous macros: the body emptied, a unit body

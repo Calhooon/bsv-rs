@@ -117,16 +117,6 @@ fn auth_certificate_json(outpoint: Value) -> Value {
     })
 }
 
-fn wallet_certificate_json(outpoint: Value) -> Value {
-    json!({
-        "certificateType": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
-        "serialNumber": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
-        "subject": KEY, "certifier": KEY,
-        "revocationOutpoint": outpoint,
-        "fields": { "email": "ZW1haWw=" }
-    })
-}
-
 /// Every wire door's bytes for one id.
 async fn wires(counter: u32) -> Value {
     let (id, other, n) = (id(counter), id(counter + 1000), vout(counter));
@@ -294,7 +284,6 @@ pub fn json_forms(text: &str, n: u32) -> Value {
         "SignActionOptions.sendWith": read::<SignActionOptions>(json!({ "sendWith": [text] })),
         "SignActionResult.txid": read::<SignActionResult>(json!({ "txid": text })),
         "CreateActionInput.outpoint": read::<CreateActionInput>(json!({ "outpoint": outpoint, "inputDescription": "an input" })),
-        "wallet Certificate.revocationOutpoint": read::<bsv_rs::wallet::types::Certificate>(wallet_certificate_json(outpoint.clone().into())),
         "WalletActionInput.sourceOutpoint": read::<WalletActionInput>(json!({ "sourceOutpoint": outpoint, "sourceSatoshis": 5, "inputDescription": "an input", "sequenceNumber": 7 })),
         "WalletOutput.outpoint": read::<WalletOutput>(output_json(text, n)),
         "RelinquishOutputArgs.output": read::<RelinquishOutputArgs>(json!({ "basket": "a basket", "output": outpoint })),
@@ -358,7 +347,6 @@ pub fn json_cells(text: &str) -> Value {
         "auth Certificate.revocationOutpoint": read::<AuthCertificate>(auth_certificate_json(outpoint.clone().into())),
         "auth Certificate.revocationOutpoint (txid alone)": read::<AuthCertificate>(auth_certificate_json(text.into())),
         "auth Certificate.revocationOutpoint (object)": read::<AuthCertificate>(auth_certificate_json(json!({ "txid": text, "vout": 3 }))),
-        "wallet Certificate.revocationOutpoint": read::<bsv_rs::wallet::types::Certificate>(wallet_certificate_json(outpoint.into())),
     })
 }
 
@@ -400,9 +388,9 @@ pub fn door_cells(text: &str) -> Value {
     json!({
         "Outpoint::from_string": said(Outpoint::from_string(&outpoint), |o| o.to_string()),
         "parse_wallet_outpoint": said(parse_wallet_outpoint(&outpoint), |o| o.to_string()),
-        "validate_create_action_options (knownTxids)": options(CreateActionOptionsRaw { known_txids: vec![text.to_string()], ..Default::default() }),
-        "validate_create_action_options (sendWith)": options(CreateActionOptionsRaw { send_with: vec![text.to_string()], ..Default::default() }),
-        "validate_create_action_options (noSendChange)": options(CreateActionOptionsRaw { no_send_change: vec![outpoint.clone()], ..Default::default() }),
+        "validate_create_action_options (knownTxids)": options(CreateActionOptionsRaw::new().with_known_txids(vec![text.to_string()])),
+        "validate_create_action_options (sendWith)": options(CreateActionOptionsRaw::new().with_send_with(vec![text.to_string()])),
+        "validate_create_action_options (noSendChange)": options(CreateActionOptionsRaw::new().with_no_send_change(vec![outpoint.clone()])),
         "WireWriter::write_txid_hex": wire(&|w| w.write_txid_hex(text).map(|_| ())),
         "WireWriter::write_outpoint_string": wire(&|w| w.write_outpoint_string(&outpoint).map(|_| ())),
     })

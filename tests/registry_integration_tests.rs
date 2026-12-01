@@ -555,69 +555,51 @@ fn test_certificate_query_json_serialization() {
 
 #[test]
 fn test_register_definition_result() {
-    let success = RegisterDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "success".to_string(),
-        }),
-        failure: None,
-    };
+    let success = RegisterDefinitionResult::new().with_success(BroadcastSuccess {
+        txid: "abc123".to_string(),
+        message: "success".to_string(),
+    });
     assert!(success.is_success());
     assert!(!success.is_failure());
 
-    let failure = RegisterDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "ERR".to_string(),
-            description: "Failed".to_string(),
-        }),
-    };
+    let failure = RegisterDefinitionResult::new().with_failure(BroadcastFailure {
+        code: "ERR".to_string(),
+        description: "Failed".to_string(),
+    });
     assert!(!failure.is_success());
     assert!(failure.is_failure());
 }
 
 #[test]
 fn test_revoke_definition_result() {
-    let success = RevokeDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "revoked".to_string(),
-        }),
-        failure: None,
-    };
+    let success = RevokeDefinitionResult::new().with_success(BroadcastSuccess {
+        txid: "abc123".to_string(),
+        message: "revoked".to_string(),
+    });
     assert!(success.is_success());
     assert!(!success.is_failure());
 
-    let failure = RevokeDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "REVOKE_ERR".to_string(),
-            description: "Revocation failed".to_string(),
-        }),
-    };
+    let failure = RevokeDefinitionResult::new().with_failure(BroadcastFailure {
+        code: "REVOKE_ERR".to_string(),
+        description: "Revocation failed".to_string(),
+    });
     assert!(!failure.is_success());
     assert!(failure.is_failure());
 }
 
 #[test]
 fn test_update_definition_result() {
-    let success = UpdateDefinitionResult {
-        success: Some(BroadcastSuccess {
-            txid: "abc123".to_string(),
-            message: "updated".to_string(),
-        }),
-        failure: None,
-    };
+    let success = UpdateDefinitionResult::new().with_success(BroadcastSuccess {
+        txid: "abc123".to_string(),
+        message: "updated".to_string(),
+    });
     assert!(success.is_success());
     assert!(!success.is_failure());
 
-    let failure = UpdateDefinitionResult {
-        success: None,
-        failure: Some(BroadcastFailure {
-            code: "UPDATE_ERR".to_string(),
-            description: "Update failed".to_string(),
-        }),
-    };
+    let failure = UpdateDefinitionResult::new().with_failure(BroadcastFailure {
+        code: "UPDATE_ERR".to_string(),
+        description: "Update failed".to_string(),
+    });
     assert!(!failure.is_success());
     assert!(failure.is_failure());
 }

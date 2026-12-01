@@ -178,12 +178,7 @@ fn ship_advertisement(domain: &str, topic: &str) -> OutputListItem {
         MerklePath::new(900, vec![vec![MerklePathLeaf::new_txid(0, tx.id())]]).unwrap(),
     );
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
-    OutputListItem {
-        beef: beef.to_binary().unwrap(),
-        output_index: 0,
-        context: None,
-        txid: None,
-    }
+    OutputListItem::new(beef.to_binary().unwrap(), 0)
 }
 
 #[tokio::test]

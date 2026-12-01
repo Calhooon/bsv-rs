@@ -116,7 +116,6 @@ json! {
     sign_action_options_send_with_keeps_its_json_843w1 => "SignActionOptions.sendWith";
     sign_action_result_txid_keeps_its_json_843w1 => "SignActionResult.txid";
     create_action_input_outpoint_keeps_its_json_843w1 => "CreateActionInput.outpoint";
-    the_wallet_certificates_revocation_outpoint_keeps_its_json_843w1 => "wallet Certificate.revocationOutpoint";
     wallet_action_input_source_outpoint_keeps_its_json_843w1 => "WalletActionInput.sourceOutpoint";
     wallet_output_outpoint_keeps_its_json_843w1 => "WalletOutput.outpoint";
     relinquish_output_args_output_keeps_its_json_843w1 => "RelinquishOutputArgs.output";
@@ -139,7 +138,6 @@ readers! {
     an_outpoint_in_a_holder_refuses_in_the_bases_sentences_843w1 => "Outpoint in a holder (WalletOutput)";
     the_auth_certificates_outpoint_refuses_in_the_bases_sentences_843w1 => "auth Certificate.revocationOutpoint";
     the_auth_certificates_outpoint_object_refuses_in_the_bases_sentences_843w1 => "auth Certificate.revocationOutpoint (object)";
-    the_wallet_certificates_outpoint_refuses_in_the_bases_sentences_843w1 => "wallet Certificate.revocationOutpoint";
 }
 
 doors! {

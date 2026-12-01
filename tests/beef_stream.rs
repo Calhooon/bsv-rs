@@ -2458,17 +2458,12 @@ impl bsv_rs::transaction::beef_stream::Headers for MiningHeaders {
         Some(self.tip)
     }
 }
-#[allow(deprecated)] // Populate the retained ChainTip field for source compatibility (#451).
 fn mining_headers(roots: HashMap<u64, Hash32>, height: u32, mtp: u32) -> MiningHeaders {
     MiningHeaders {
         roots,
-        tip: bsv_rs::transaction::beef_stream::ChainTip {
-            height,
-            median_time_past: mtp,
-            genesis_height: 10_000,
-            csv_height: 0,
-            next_block_time: None,
-        },
+        tip: bsv_rs::transaction::beef_stream::ChainTip::new(height, mtp)
+            .with_genesis_height(10_000)
+            .with_csv_height(0),
     }
 }
 #[test]
@@ -2922,14 +2917,10 @@ fn a_spend_refusal_prints_the_interpreters_sentence_for_a_script() {
 
 #[test]
 fn a_spend_refusal_prints_the_interpreters_sentence_for_a_resource() {
-    let limit = |resource, work_spent| {
-        SpendRefusal::Resource(ScriptResourceLimit {
-            resource,
-            limit: 1_000,
-            attempted: 1_001,
-            work_spent,
-        })
-        .to_string()
+    let limit = |resource, work_spent: Option<u64>| {
+        let mut limit = ScriptResourceLimit::new(resource, 1_000, 1_001);
+        limit.work_spent = work_spent;
+        SpendRefusal::Resource(limit).to_string()
     };
     assert_eq!(
         limit(ScriptResource::Stack, None),

@@ -3,7 +3,7 @@
 //! certifier is the one certifier key this crate anchors on
 //! (`DEFAULT_SOCIALCERT_CERTIFIER`) AND the certificate verifies as that
 //! key's. Every other record is handed over with no vouching label (the
-//! neutral `DefaultIdentityValues` badge, `CertifierInfo` trust 0). The
+//! neutral `DefaultIdentityValues` badge, `IdentityCertifier` trust 0). The
 //! anchor is the signature check, not a field the record's author writes.
 //!
 //! Hermetic (Rule 4): an in-process `ls_identity` resolver on an `.invalid`
@@ -12,10 +12,11 @@
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use bsv_rs::auth::{Certificate, MasterCertificate, VerifiableCertificate};
+use bsv_rs::auth::{Certificate, MasterCertificate};
 use bsv_rs::identity::{
-    CertifierInfo, DefaultIdentityValues, DisplayableIdentity, IdentityCertificate, IdentityClient,
-    IdentityClientConfig, IdentityQuery, KnownCertificateType, DEFAULT_SOCIALCERT_CERTIFIER,
+    DefaultIdentityValues, DisplayableIdentity, IdentityCertificate, IdentityCertifier,
+    IdentityClient, IdentityClientConfig, IdentityQuery, KnownCertificateType,
+    DEFAULT_SOCIALCERT_CERTIFIER,
 };
 use bsv_rs::overlay::{
     LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, OutputListItem,
@@ -80,12 +81,7 @@ fn output_of(script: LockingScript) -> OutputListItem {
     let mut beef = Beef::new();
     let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
     beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
-    OutputListItem {
-        beef: beef.to_binary().unwrap(),
-        output_index: 0,
-        context: None,
-        txid: None,
-    }
+    OutputListItem::new(beef.to_binary().unwrap(), 0)
 }
 
 // ---- the token writer (this crate's own) -------------------------------
@@ -319,12 +315,11 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
     let subject = PrivateKey::random();
     let known = PublicKey::from_hex(DEFAULT_SOCIALCERT_CERTIFIER).unwrap();
     let certificate = Certificate::new(cert_type, [3u8; 32], subject.public_key(), known);
-    let verifiable = VerifiableCertificate::new(certificate, IndexMap::new());
     let mut decrypted = IndexMap::new();
     decrypted.insert("userName".to_string(), "alice_x".to_string());
     let anchored = IdentityCertificate {
-        certificate: verifiable,
-        certifier_info: CertifierInfo {
+        certificate: certificate.to_wallet_certificate(),
+        certifier_info: IdentityCertifier {
             name: "SocialCert".to_string(),
             icon_url: "https://socialcert.net/favicon.ico".to_string(),
             description: "Social identity verification".to_string(),

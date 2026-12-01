@@ -4,12 +4,13 @@
 //! of this crate stands behind it: the certificate's certifier is the anchored
 //! SocialCert key and Step 7's `verify()` has shown that key signed the
 //! attributes. Every other record is handed over with the neutral default
-//! badge, so no part of it — the per-type click URL included — names an
+//! badge, so no part of it (the per-type click URL included) names an
 //! authority no check stood behind (bsv-rs#1118s).
 
 use super::types::{
-    CertifierInfo, DefaultIdentityValues, KnownCertificateType, DEFAULT_SOCIALCERT_CERTIFIER,
+    unknown_certifier, DefaultIdentityValues, KnownCertificateType, DEFAULT_SOCIALCERT_CERTIFIER,
 };
+use crate::wallet::IdentityCertifier;
 
 /// The certifier information to attach to a verified certificate.
 ///
@@ -18,16 +19,16 @@ use super::types::{
 /// key signed the attributes, so an author cannot name the anchor without its
 /// key. Every other certifier is the neutral default ("Unknown Certifier",
 /// trust 0).
-pub(crate) fn certifier_info_for(certifier_hex: &str) -> CertifierInfo {
+pub(crate) fn certifier_info_for(certifier_hex: &str) -> IdentityCertifier {
     if certifier_hex == DEFAULT_SOCIALCERT_CERTIFIER {
-        CertifierInfo {
+        IdentityCertifier {
             name: "SocialCert".to_string(),
             icon_url: "https://socialcert.net/favicon.ico".to_string(),
             description: "Social identity verification".to_string(),
             trust: 5,
         }
     } else {
-        CertifierInfo::default()
+        unknown_certifier()
     }
 }
 
@@ -40,7 +41,7 @@ pub(crate) fn certifier_info_for(certifier_hex: &str) -> CertifierInfo {
 /// and an anchored record keep the triple the per-type match built.
 pub(crate) fn displayed_badge_triple(
     known_type: Option<KnownCertificateType>,
-    certifier_info: &CertifierInfo,
+    certifier_info: &IdentityCertifier,
     label: String,
     icon_url: String,
     click_url: String,
@@ -57,7 +58,7 @@ pub(crate) fn displayed_badge_triple(
         )
     );
     // The resolve path sets certifier_info from `certifier_info_for`, so its
-    // name is either "SocialCert" or "Unknown Certifier" — never empty.
+    // name is either "SocialCert" or "Unknown Certifier", never empty.
     let anchored = certifier_info.name != "Unknown Certifier";
     if certifier_claimed && !anchored {
         (
@@ -119,7 +120,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::XCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -135,7 +136,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::DiscordCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -151,7 +152,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::EmailCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -167,7 +168,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::PhoneCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -183,7 +184,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::IdentiCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -199,7 +200,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::Registrant),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             l,
             i,
             c,
@@ -210,7 +211,7 @@ mod tests {
     #[test]
     fn an_unanchored_generic_badge_is_neutralised() {
         let (l, i, c) = vouching("Certified by Unknown Certifier", "https://socialcert.net");
-        let got = displayed_badge_triple(None, &CertifierInfo::default(), l, i, c);
+        let got = displayed_badge_triple(None, &unknown_certifier(), l, i, c);
         assert!(is_neutral(&got));
     }
 
@@ -225,7 +226,7 @@ mod tests {
         );
         let got = displayed_badge_triple(
             Some(KnownCertificateType::SelfCert),
-            &CertifierInfo::default(),
+            &unknown_certifier(),
             triple.0.clone(),
             triple.1.clone(),
             triple.2.clone(),
