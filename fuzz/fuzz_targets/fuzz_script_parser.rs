@@ -19,12 +19,14 @@ fn agrees(script: &Script, edited: bool) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    // The deprecated KVStore verdict never panics, and answers `true` only
-    // for a token of five or six fields whose controller field is the key
-    // it is checked against (the token's own lock key, and its controller).
+    // The KVStore readers never panic on a token's bytes.
     if let Ok(locking) = bsv_rs::script::LockingScript::from_binary(data) {
         // The tag rule (no count cap, #1076) never panics on a token's bytes.
-        let _ = bsv_rs::kvstore::KVStoreInterpreter::extract_fields(&locking);
+        // The signature door that stays (the legacy one left in 0.9.0,
+        // #843) never panics on a token's fields.
+        if let Some(fields) = bsv_rs::kvstore::KVStoreInterpreter::extract_fields(&locking) {
+            let _ = bsv_rs::kvstore::KVStoreInterpreter::verify_signature(&fields, "kvstore");
+        }
         let _ = bsv_rs::kvstore::KVStoreInterpreter::interpret_script(&locking, None);
         if let Ok(token) = bsv_rs::script::templates::PushDrop::decode(&locking) {
             // The 0.8 contacts reader's re-lock (#1096): a decoded token
@@ -36,21 +38,6 @@ fuzz_target!(|data: &[u8]| {
             )
             .lock()
             .to_binary();
-            let controller = token
-                .fields
-                .get(3)
-                .and_then(|field| bsv_rs::primitives::PublicKey::from_bytes(field).ok());
-            for key in std::iter::once(token.locking_public_key.clone()).chain(controller) {
-                #[allow(deprecated)]
-                let verdict =
-                    bsv_rs::kvstore::KVStoreInterpreter::verify_signature_legacy(&token, &key);
-                assert!(
-                    !verdict
-                        || (matches!(token.fields.len(), 5 | 6)
-                            && token.fields[3].as_slice() == key.to_compressed().as_slice()),
-                    "a legacy verdict of true for a token its key does not control"
-                );
-            }
         }
     }
 

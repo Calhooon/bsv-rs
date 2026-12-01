@@ -28,7 +28,6 @@
 
 use std::collections::HashMap;
 
-use crate::primitives::encoding::bounded_capacity;
 use crate::primitives::Writer;
 use crate::Result;
 
@@ -39,7 +38,7 @@ use super::super::beef_tx::BeefTx;
 use super::super::merkle_path::MerklePath;
 use super::super::txid::Txid;
 use super::super::Transaction;
-use super::{Beef, BeefLimits};
+use super::Beef;
 
 /// A byte after the frame: refused ([`Beef::from_binary`]), or left to the
 /// caller ([`Beef::from_reader`]).
@@ -108,23 +107,12 @@ fn refusal_error(refusal: &Refusal) -> crate::Error {
 
 impl Beef {
     /// The whole-BEEF reader: `bin` cut by the stream's decoder and
-    /// collected, with the bytes the frame took. `hints` reserves room for
-    /// that many BUMPs and transactions, never more than the bytes could
-    /// fill (a BUMP is at least 3 bytes, an entry at least 10); it refuses
-    /// nothing.
-    pub(super) fn collect(
-        bin: &[u8],
-        after: AfterFrame,
-        hints: Option<&BeefLimits>,
-    ) -> Result<(Self, usize)> {
+    /// collected, with the bytes the frame took.
+    pub(super) fn collect(bin: &[u8], after: AfterFrame) -> Result<(Self, usize)> {
         let mut decoder = BeefDecoder::collecting();
         let mut judge = Judge::new();
         // The rows as read, handed to the BEEF whole at the end (#843b).
         let (mut txs, mut bumps) = (Vec::new(), Vec::new());
-        if let Some(hints) = hints {
-            bumps.reserve(bounded_capacity(hints.max_bumps, bin.len(), 3));
-            txs.reserve(bounded_capacity(hints.max_txs, bin.len(), 10));
-        }
         let mut input = bin;
         loop {
             // The collected entry keeps its bump index exactly as the bytes

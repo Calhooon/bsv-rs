@@ -526,7 +526,8 @@ const PENDING_LEN: usize = 0;
 /// attribute. 57 until #843's decisions of 2026-11-17 and 2026-11-30 gave
 /// each a class (25 opened, 31 literal on purpose, `SimpleUtxo` among them,
 /// `wallet::Certificate` removed and identity's `CertifierInfo` unified into
-/// the wallet's `IdentityCertifier`); none is left.
+/// the wallet's `IdentityCertifier`); none is left. The 0.9.0 cut's removals
+/// took `SimpleUtxo` with `script::transaction`, so 30 are literal.
 const UNRULED_LEN: usize = 0;
 
 /// The `Unruled` rows, by name: none may join and none may leave unsaid.
@@ -661,7 +662,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/primitives/bsv/sighash.rs:SighashParams", Class::ParameterBlock, "every field a caller's choice of the digest's inputs"),
     ("src/script/spend/mod.rs:SpendParams", Class::ParameterBlock, "every field a caller's choice of the input judged and its budgets"),
     ("src/script/spend/mod.rs:TxSpendParams", Class::ParameterBlock, "every field a caller's choice of the input judged and its budgets"),
-    ("src/transaction/beef.rs:BeefLimits", Class::Deprecated, "the hints of the deprecated `Beef::from_binary_with_limits` door alone (0.4.0)"),
     ("src/transaction/broadcasters/arc.rs:ArcConfig", Class::Deprecated, "deprecated since 0.9.0 with ARC (#350, the owner's word of 2026-10-27): ARCade is the standard"),
     ("src/auth/transports/http.rs:HttpRequest", Class::Literal, "its fields are the BRC-104 general payload's request frame (request ID, method, path, search, headers, body), which a caller builds to send"),
     ("src/auth/transports/http.rs:HttpResponse", Class::Literal, "its fields are the BRC-104 general payload's response frame (request ID, status, headers, body), which a caller builds to answer"),
@@ -679,7 +679,6 @@ const ROWS: &[(&str, Class, &str)] = &[
     ("src/primitives/bsv/sighash.rs:RawTransaction", Class::Literal, "its fields are a serialized transaction (version, inputs, outputs, lock time)"),
     ("src/registry/types.rs:BroadcastSuccess", Class::Literal, "a value: a broadcast's txid and its node message, carried in a definition result (rule (a), `CLASSED_HERE`)"),
     ("src/script/templates/multisig.rs:Multisig", Class::Literal, "a value: the template is its threshold M, as the Record rows `RPuzzle` and `PushDrop` are their members"),
-    ("src/script/transaction.rs:SimpleUtxo", Class::Literal, "a value: an output's amount and locking script, which a caller builds as its own `TransactionOutputContext` (the decision of 2026-11-30: it stays a public literal record)"),
     ("src/transaction/beef_stream.rs:Leaf", Class::Literal, "a BUMP leaf as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033 on 2026-11-17: the element records stay as they are)"),
     ("src/transaction/beef_stream.rs:Bump", Class::Literal, "a BUMP as read from the wire; a caller builds it for the public `fold_bump` (decided on #1033)"),
     ("src/transaction/beef_stream.rs:InputRef", Class::Literal, "an input's place in a streamed transaction's bytes; a caller builds it for the public `fold` (decided on #1033)"),
@@ -1041,7 +1040,8 @@ fn the_pending_and_unruled_classes_take_no_new_row_843d8a() {
 }
 
 /// The decisions of 2026-11-17 and 2026-11-30 on the 57 structs no decision
-/// covered (#843): the 31 literal on purpose each say which ground holds them, and
+/// covered (#843): the 30 literal on purpose (31 until the 0.9.0 cut's removals
+/// took `SimpleUtxo`) each say which ground holds them, and
 /// no row still carries the old reason, `no ruling names it`.
 #[test]
 fn every_literal_row_says_its_ground_843() {
@@ -1058,7 +1058,7 @@ fn every_literal_row_says_its_ground_843() {
         .iter()
         .filter(|(_, c, _)| *c == Class::Literal)
         .collect();
-    assert_eq!(literal.len(), 31, "the rows literal on purpose");
+    assert_eq!(literal.len(), 30, "the rows literal on purpose");
     for (row, _, why) in literal {
         assert!(
             grounds.iter().any(|ground| why.contains(ground)),
@@ -1159,7 +1159,7 @@ fn the_scan_reads_every_form_by_name_843d8a() {
         set(KEY_ARGS),
         "the key_args! structs"
     );
-    assert_eq!(public.len(), 218, "all-public structs under src/");
+    assert_eq!(public.len(), 216, "all-public structs under src/");
     assert_eq!(
         public.iter().filter(|f| f.attributed).count(),
         59,
