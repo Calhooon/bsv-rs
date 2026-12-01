@@ -34,7 +34,7 @@ use std::sync::Arc;
 use bsv_rs::script::{LockingScript, ScriptTemplateUnlock, UnlockingScript};
 use bsv_rs::transaction::{
     AlwaysValidChainTracker, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
-    TransactionOutput, Utxo,
+    TransactionOutput, Txid, Utxo,
 };
 use bsv_rs::Error;
 use serde_json::Value;
@@ -455,13 +455,13 @@ async fn a_descriptor_source_is_still_signed_848() {
     let mut from_ef = build("from_ef");
     let mut add_input_from = Transaction::new();
     add_input_from
-        .add_input_from(&other(), 1, &lock, 900, template())
+        .add_input_from(Txid::from_hex(&other()).unwrap(), 1, &lock, 900, template())
         .unwrap();
     add_input_from.add_output(one(5)).unwrap();
     let mut from_utxos = Transaction::new();
     from_utxos
         .add_inputs_from_utxos(&[Utxo {
-            txid: other(),
+            txid: Txid::from_hex(&other()).unwrap(),
             vout: 2,
             satoshis: 900,
             locking_script: lock.clone(),

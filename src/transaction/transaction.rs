@@ -1052,7 +1052,10 @@ impl Transaction {
     ///
     /// # Arguments
     ///
-    /// * `prev_txid` - The hex-encoded TXID of the previous transaction
+    /// * `prev_txid` - The TXID of the previous transaction, a [`Txid`] since
+    ///   #843 (its hex text until then, parsed here): a caller with text writes
+    ///   `Txid::from_hex(text)?`, which refuses any text that is not 64 hex
+    ///   digits in its own words
     /// * `vout` - The index of the output being spent
     /// * `prev_locking_script` - The locking script of the output being spent
     /// * `satoshis` - The satoshi value of the output being spent
@@ -1060,52 +1063,56 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns an error if the TXID is empty or not valid hex encoding of 32 bytes.
-    /// The txid is held as a [`Txid`] since #845, so a text in upper case names the
-    /// same input as its lower-case twin.
+    /// Returns `add_input`'s error. A text that names no txid is refused where
+    /// the caller parses it, by [`Txid::from_hex`], since #843.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// use bsv_rs::transaction::Transaction;
-    /// use bsv_rs::script::{LockingScript, templates::P2PKH};
+    /// ```
+    /// use bsv_rs::primitives::PrivateKey;
+    /// use bsv_rs::script::templates::P2PKH;
+    /// use bsv_rs::script::{LockingScript, SignOutputs};
+    /// use bsv_rs::transaction::{Transaction, Txid};
     ///
+    /// let key = PrivateKey::from_hex(&"01".repeat(32))?;
     /// let mut tx = Transaction::new();
-    /// let locking_script = LockingScript::from_hex("76a914...88ac")?;
     /// tx.add_input_from(
-    ///     "abc123...",
+    ///     Txid::from_hex(&"ab".repeat(32))?,
     ///     0,
-    ///     &locking_script,
+    ///     &LockingScript::from_hex("51")?,
     ///     100_000,
-    ///     P2PKH::new().unlock(&private_key, None, None, None)?,
+    ///     P2PKH::unlock(&key, SignOutputs::All, false),
     /// )?;
+    /// assert_eq!(tx.inputs()[0].source_txid, Some(Txid::from_hex(&"ab".repeat(32))?));
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    ///
+    /// A text is no `Txid`:
+    ///
+    /// ```compile_fail,E0308
+    /// use bsv_rs::primitives::PrivateKey;
+    /// use bsv_rs::script::templates::P2PKH;
+    /// use bsv_rs::script::{LockingScript, SignOutputs};
+    /// use bsv_rs::transaction::Transaction;
+    ///
+    /// let key = PrivateKey::from_hex(&"01".repeat(32)).unwrap();
+    /// let mut tx = Transaction::new();
+    /// tx.add_input_from(
+    ///     &"ab".repeat(32),
+    ///     0,
+    ///     &LockingScript::new(),
+    ///     1,
+    ///     P2PKH::unlock(&key, SignOutputs::All, false),
+    /// );
     /// ```
     pub fn add_input_from(
         &mut self,
-        prev_txid: &str,
+        prev_txid: Txid,
         vout: u32,
         prev_locking_script: &LockingScript,
         satoshis: u64,
         template: crate::script::ScriptTemplateUnlock,
     ) -> Result<()> {
-        // Validate the TXID
-        if prev_txid.is_empty() {
-            return Err(crate::Error::TransactionError(
-                "Previous TXID must not be empty".to_string(),
-            ));
-        }
-
-        let txid_bytes = from_hex(prev_txid)?;
-        if txid_bytes.len() != 32 {
-            return Err(crate::Error::TransactionError(format!(
-                "Invalid TXID length: expected 32 bytes (64 hex chars), got {} bytes",
-                txid_bytes.len()
-            )));
-        }
-        // 64 hex digits by the checks above, so this refusal is never reached;
-        // held as a `Txid`, an upper-case text names the same input (#845).
-        let prev_txid = Txid::named(prev_txid, "sourceTXID")?;
-
         // Build a minimal source transaction with the correct output at the given index
         let mut outputs = vec![TransactionOutput::new(0, LockingScript::new()); vout as usize];
         outputs.push(TransactionOutput::new(
@@ -1131,48 +1138,32 @@ impl Transaction {
     ///
     /// # Arguments
     ///
-    /// * `utxos` - The UTXOs to add as inputs
+    /// * `utxos` - The UTXOs to add as inputs; each [`Utxo`](super::Utxo)'s txid
+    ///   a [`Txid`] since #843, parsed where the caller holds the text
     ///
     /// # Errors
     ///
-    /// Returns an error if any UTXO has an empty or invalid TXID.
-    /// The txid is held as a [`Txid`] since #845, so a text in upper case names the
-    /// same input as its lower-case twin.
+    /// Returns `add_input`'s error for the first input it refuses.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// use bsv_rs::transaction::{Transaction, Utxo};
+    /// ```
     /// use bsv_rs::script::LockingScript;
+    /// use bsv_rs::transaction::{Transaction, Txid, Utxo};
     ///
-    /// let utxos = vec![
-    ///     Utxo {
-    ///         txid: "abc123...".to_string(),
-    ///         vout: 0,
-    ///         satoshis: 100_000,
-    ///         locking_script: LockingScript::from_hex("76a914...88ac")?,
-    ///     },
-    /// ];
+    /// let utxos = vec![Utxo {
+    ///     txid: Txid::from_hex(&"cd".repeat(32))?,
+    ///     vout: 0,
+    ///     satoshis: 100_000,
+    ///     locking_script: LockingScript::from_hex("51")?,
+    /// }];
     /// let mut tx = Transaction::new();
     /// tx.add_inputs_from_utxos(&utxos)?;
+    /// assert_eq!(tx.inputs()[0].source_txid, Some(utxos[0].txid));
+    /// # Ok::<(), bsv_rs::Error>(())
     /// ```
     pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()> {
         for utxo in utxos {
-            // Validate the TXID
-            if utxo.txid.is_empty() {
-                return Err(crate::Error::TransactionError(
-                    "UTXO TXID must not be empty".to_string(),
-                ));
-            }
-
-            let txid_bytes = from_hex(&utxo.txid)?;
-            if txid_bytes.len() != 32 {
-                return Err(crate::Error::TransactionError(format!(
-                    "Invalid UTXO TXID length: expected 32 bytes (64 hex chars), got {} bytes",
-                    txid_bytes.len()
-                )));
-            }
-
             // Build a minimal source transaction with the correct output at the given index
             let mut outputs =
                 vec![TransactionOutput::new(0, LockingScript::new()); utxo.vout as usize];
@@ -1182,8 +1173,7 @@ impl Transaction {
             ));
             let source_tx = Transaction::with_params(1, Vec::new(), outputs, 0);
 
-            let mut input =
-                TransactionInput::new(Txid::named(&utxo.txid, "sourceTXID")?, utxo.vout);
+            let mut input = TransactionInput::new(utxo.txid, utxo.vout);
             input.source_transaction = Some(Box::new(source_tx));
             self.add_input(input)?;
         }
@@ -2482,7 +2472,9 @@ mod tests {
 
     #[test]
     fn test_add_input_from() {
-        let prev_txid = "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458";
+        let prev_txid =
+            Txid::from_hex("a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458")
+                .unwrap();
         let locking_script =
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
         let satoshis = 50_000u64;
@@ -2503,7 +2495,9 @@ mod tests {
 
     #[test]
     fn test_add_input_from_with_nonzero_vout() {
-        let prev_txid = "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458";
+        let prev_txid =
+            Txid::from_hex("a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458")
+                .unwrap();
         let locking_script =
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
         let satoshis = 75_000u64;
@@ -2524,42 +2518,17 @@ mod tests {
         );
     }
 
+    /// Since #843 `add_input_from` takes a `Txid`: the three texts its own
+    /// checks refused are refused where the caller parses them.
     #[test]
-    fn test_add_input_from_invalid_txid_empty() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        let result = tx.add_input_from("", 0, &locking_script, 1000, dummy_template());
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_add_input_from_invalid_txid_bad_hex() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        let result =
-            tx.add_input_from("not_valid_hex!", 0, &locking_script, 1000, dummy_template());
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_add_input_from_invalid_txid_wrong_length() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        // Only 16 bytes (32 hex chars) instead of 32 bytes (64 hex chars)
-        let result = tx.add_input_from(
-            "a477af6b2667c29670467e4e0728b685",
-            0,
-            &locking_script,
-            1000,
-            dummy_template(),
-        );
-        assert!(result.is_err());
+    fn a_text_that_names_no_txid_is_refused_where_it_is_parsed_843() {
+        for text in ["", "not_valid_hex!", "a477af6b2667c29670467e4e0728b685"] {
+            assert_eq!(
+                Txid::from_hex(text).unwrap_err().to_string(),
+                "transaction error: txid must be a 32-byte hexadecimal transaction ID.",
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
@@ -2571,22 +2540,28 @@ mod tests {
 
         let utxos = vec![
             Utxo {
-                txid: "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458",
+                )
+                .unwrap(),
                 vout: 0,
                 satoshis: 100_000,
                 locking_script: locking_script.clone(),
             },
             Utxo {
-                txid: "b577af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58459"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "b577af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58459",
+                )
+                .unwrap(),
                 vout: 1,
                 satoshis: 200_000,
                 locking_script: locking_script.clone(),
             },
             Utxo {
-                txid: "c677af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58460"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "c677af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58460",
+                )
+                .unwrap(),
                 vout: 2,
                 satoshis: 300_000,
                 locking_script: locking_script.clone(),

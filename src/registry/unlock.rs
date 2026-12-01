@@ -27,14 +27,15 @@ pub(super) async fn token_spends<W: WalletInterface + ?Sized>(
     originator: Option<&str>,
 ) -> Result<SpendsByInput> {
     let tx = Transaction::from_atomic_beef(signable)?;
-    let txid = record.txid().to_ascii_lowercase();
+    let txid = record.txid();
     let index = tx
         .inputs()
         .iter()
         .position(|input| {
+            // A `Txid` against the record's text reads either case (#843).
             let source = input.get_source_txid().ok();
             input.source_output_index == record.output_index()
-                && source.is_some_and(|source| source.eq_ignore_ascii_case(&txid))
+                && source.is_some_and(|source| source == txid)
         })
         .ok_or_else(|| {
             Error::RegistryError("Signable transaction does not spend the registry token".into())

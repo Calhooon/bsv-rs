@@ -336,12 +336,10 @@ fn sources<'a>(
                 tx.id()
             )));
         }
-        // The walk is by txid; `get_source_txid` answers lower-case text since
-        // #845 (the lowering kept for a source's own id, which is lower case too).
-        let txid = input
-            .get_source_txid()
-            .map_err(|_| missing())?
-            .to_ascii_lowercase();
+        // The walk is by txid text; `get_source_txid` answers a `Txid` since
+        // #843, written here as its 64 lower-case digits (a source's own id
+        // is lower case too).
+        let txid = input.get_source_txid().map_err(|_| missing())?.to_string();
         let source = by_txid.get(&txid).copied().ok_or_else(missing)?;
         refuse_no_transaction(source, &txid)?;
         let output = source

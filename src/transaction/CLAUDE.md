@@ -38,8 +38,8 @@ Compatible with the TypeScript and Go SDKs through shared binary formats.
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module root; re-exports all public types and sighash constants |
-| `input.rs` | `TransactionInput` and `Utxo` for transaction inputs; `source_txid` an `Option<Txid>` and `new(Txid, u32)` since #845 |
-| `txid.rs` | `Txid` (#845, the tie-break of 2026-11-10 recorded in `docs/design/843-identity-and-framing.md` section 3): a transaction id as 32 bytes in wire order, `Clone`, `Copy`, `Eq`, `Hash`; text enters through `from_hex` and `FromStr` alone (exactly 64 hex digits, either case, nothing trimmed; any other text `TransactionError("txid must be a 32-byte hexadecimal transaction ID.")`, the reference's `requireTXID` words, `Transaction.ts:95-100`, the text never echoed; `named(text, label)`, crate-private, the same under the reference's label, `sourceTXID` at `add_input_from` and `add_inputs_from_utxos`); `Display` 64 lower-case digits, `Debug` `Txid(<digits>)`; `from_wire_bytes`/`as_wire_bytes` and `from_display_bytes`/`to_display_bytes` name their order, no `From<[u8; 32]>`; `is_null` (the coinbase outpoint's txid), these five `#[must_use]` (pure doors, as `spending.rs`'s; the rebase of 2026-11-15, `docs/lanes/fix-845.md`); `==` against `str`, `&str` and `String` reads either case. So no input holds a text the serializer cannot write: until #845 `source_txid` was a `String` and `"zz"`, `"abcd"`, `""` were written as the linked source's hash or 32 zero bytes. Pinned by its units, `tests/transaction_source_txid_845.rs` on `tests/vectors/source_txid_doors_845.json` (the reference's `addInput` and writer, 36 cells) and `tests/transaction_source_txid_text_doors_845.rs` |
+| `input.rs` | `TransactionInput` and `Utxo` for transaction inputs; `source_txid` an `Option<Txid>` and `new(Txid, u32)` since #845; `Utxo::txid` a `Txid` and `get_source_txid` answering `Result<Txid>` since #843's cut (`tests/transaction_typed_input_txid_843.rs`) |
+| `txid.rs` | `Txid` (#845, the tie-break of 2026-11-10 recorded in `docs/design/843-identity-and-framing.md` section 3): a transaction id as 32 bytes in wire order, `Clone`, `Copy`, `Eq`, `Hash`; text enters through `from_hex` and `FromStr` alone (exactly 64 hex digits, either case, nothing trimmed; any other text `TransactionError("txid must be a 32-byte hexadecimal transaction ID.")`, the reference's `requireTXID` words, `Transaction.ts:95-100`, the text never echoed; `named(text, label)`, crate-private, the same under the reference's label; `add_input_from` and `add_inputs_from_utxos` read it under `sourceTXID` until #843's cut typed them, so a text is parsed by the caller since); `Display` 64 lower-case digits, `Debug` `Txid(<digits>)`; `from_wire_bytes`/`as_wire_bytes` and `from_display_bytes`/`to_display_bytes` name their order, no `From<[u8; 32]>`; `is_null` (the coinbase outpoint's txid), these five `#[must_use]` (pure doors, as `spending.rs`'s; the rebase of 2026-11-15, `docs/lanes/fix-845.md`); `==` against `str`, `&str` and `String` reads either case. So no input holds a text the serializer cannot write: until #845 `source_txid` was a `String` and `"zz"`, `"abcd"`, `""` were written as the linked source's hash or 32 zero bytes. Pinned by its units, `tests/transaction_source_txid_845.rs` on `tests/vectors/source_txid_doors_845.json` (the reference's `addInput` and writer, 36 cells) and `tests/transaction_source_txid_text_doors_845.rs` |
 | `output.rs` | `TransactionOutput` for transaction outputs |
 | `size.rs` | The transaction-size helpers from script lengths (#1067), the reference's `transactionSize.ts`: `var_uint_size`, `transaction_input_size`, `transaction_output_size`, `transaction_size`, re-exported here and at the crate root; `var_uint_size` is `primitives::var_int_len`; `SatoshisPerKilobyte`, `Transaction::estimate_size` and `TransactionOutput::serialized_size` size through them; a total past `usize::MAX` saturates. Pinned by `tests/transaction_size_helpers_1067.rs` |
 | `transaction.rs` | `Transaction` with parsing, serialization, signing, SPV verification, BEEF ancestry collection; its four serialized fields private and its three caches `OnceLock`s (#843), the three BEEF doors through one private `ancestry_beef` writing the collected order since 0.8.8 |
@@ -171,7 +171,7 @@ pub struct TransactionInput {
 impl TransactionInput {
     pub fn new(source_txid: Txid, source_output_index: u32) -> Self   // #845: `Txid::from_hex(text)?` at the caller
     pub fn with_source_transaction(tx: Transaction, output_index: u32) -> Self
-    pub fn get_source_txid(&self) -> Result<String>      // Falls back to source_transaction
+    pub fn get_source_txid(&self) -> Result<Txid>        // Falls back to source_transaction's id; `Result<String>` until #843's cut
     pub fn get_source_txid_bytes(&self) -> Result<[u8; 32]>  // Internal byte order
     pub fn source_satoshis(&self) -> Option<u64>
     pub fn source_locking_script(&self) -> Option<&LockingScript>
@@ -187,14 +187,14 @@ Note: `unlocking_script_template` is not cloned when cloning `TransactionInput` 
 
 ```rust
 pub struct Utxo {
-    pub txid: String,                    // TXID of the source transaction
+    pub txid: Txid,                      // TXID of the source transaction (a `String` until #843's cut)
     pub vout: u32,                       // Output index in source transaction
     pub satoshis: u64,                   // Amount in the output
     pub locking_script: LockingScript,   // Spending conditions
 }
 ```
 
-Used with `Transaction::add_inputs_from_utxos()` for convenient batch input creation without needing full source transactions.
+Used with `Transaction::add_inputs_from_utxos()` for convenient batch input creation without needing full source transactions. A caller with text writes `txid: Txid::from_hex(text)?`; a text that names no txid is refused there, in `Txid::from_hex`'s words, where `add_inputs_from_utxos` refused it in its own until #843's cut.
 
 ### TransactionOutput
 
@@ -288,7 +288,7 @@ impl Transaction {
     pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()> // Multi-part OP_RETURN
     pub fn add_hash_puzzle_output(&mut self, secret: &str, public_key_hash: &str, satoshis: u64) -> Result<()>
     pub fn add_input_from_tx(&mut self, source_tx: Transaction, vout: u32, template: ScriptTemplateUnlock) -> Result<()>
-    pub fn add_input_from(&mut self, prev_txid: &str, vout: u32, prev_locking_script: &LockingScript, satoshis: u64, template: ScriptTemplateUnlock) -> Result<()>
+    pub fn add_input_from(&mut self, prev_txid: Txid, vout: u32, prev_locking_script: &LockingScript, satoshis: u64, template: ScriptTemplateUnlock) -> Result<()>  // `&str` until #843's cut: `Txid::from_hex(text)?` at the caller
     pub fn add_inputs_from_utxos(&mut self, utxos: &[Utxo]) -> Result<()>      // No template set
     pub fn update_metadata(&mut self, key: &str, value: Value)
     pub fn input_count(&self) -> usize

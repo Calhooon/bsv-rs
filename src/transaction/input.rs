@@ -14,21 +14,42 @@ use crate::script::{LockingScript, ScriptTemplateUnlock, UnlockingScript};
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use bsv_rs::transaction::Utxo;
+/// ```
 /// use bsv_rs::script::LockingScript;
+/// use bsv_rs::transaction::{Txid, Utxo};
 ///
 /// let utxo = Utxo {
-///     txid: "abc123...".to_string(),
+///     // Text is parsed where the caller holds it (#843).
+///     txid: Txid::from_hex(&"ab".repeat(32))?,
 ///     vout: 0,
 ///     satoshis: 100_000,
-///     locking_script: LockingScript::from_hex("76a914...88ac")?,
+///     locking_script: LockingScript::from_hex("51")?,
+/// };
+/// assert_eq!(utxo.txid.to_string(), "ab".repeat(32));
+/// # Ok::<(), bsv_rs::Error>(())
+/// ```
+///
+/// The txid is a [`Txid`] since #843, so a text no longer builds one:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::script::LockingScript;
+/// use bsv_rs::transaction::Utxo;
+///
+/// let utxo = Utxo {
+///     txid: "ab".repeat(32),
+///     vout: 0,
+///     satoshis: 1,
+///     locking_script: LockingScript::new(),
 /// };
 /// ```
 #[derive(Debug, Clone)]
 pub struct Utxo {
     /// The transaction ID (TXID) of the transaction containing this output.
-    pub txid: String,
+    ///
+    /// A [`Txid`] since #843 (a `String` until then, parsed by
+    /// `add_inputs_from_utxos`): a caller with text parses it with
+    /// [`Txid::from_hex`].
+    pub txid: Txid,
 
     /// The index of this output in the source transaction.
     pub vout: u32,
@@ -156,18 +177,42 @@ impl TransactionInput {
     /// Gets the source transaction ID (TXID).
     ///
     /// Returns the TXID from either `source_txid` or by computing it from
-    /// `source_transaction` if available.
+    /// `source_transaction` if available. A [`Txid`] since #843 (its text
+    /// until then): a caller that needs the text writes `.to_string()`,
+    /// 64 lower-case hex digits, the text this door answered.
+    ///
+    /// When both are set the named `source_txid` is answered, whatever the
+    /// linked source's id; this door does not compare them
+    /// (`Transaction::verify` refuses a disagreement, and `Transaction::sign`
+    /// one whose source carries inputs or a merkle path).
+    ///
+    /// ```
+    /// use bsv_rs::transaction::{TransactionInput, Txid};
+    ///
+    /// let txid = Txid::from_hex(&"AB".repeat(32))?;
+    /// let input = TransactionInput::new(txid, 0);
+    /// assert_eq!(input.get_source_txid()?, txid);
+    /// assert_eq!(input.get_source_txid()?.to_string(), "ab".repeat(32));
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    ///
+    /// ```compile_fail,E0308
+    /// use bsv_rs::transaction::{TransactionInput, Txid};
+    ///
+    /// let input = TransactionInput::new(Txid::from_hex(&"ab".repeat(32)).unwrap(), 0);
+    /// let text: String = input.get_source_txid().unwrap();
+    /// ```
     ///
     /// # Errors
     ///
     /// Returns an error if neither `source_txid` nor `source_transaction` is set.
-    pub fn get_source_txid(&self) -> crate::Result<String> {
+    pub fn get_source_txid(&self) -> crate::Result<Txid> {
         if let Some(txid) = self.source_txid {
-            return Ok(txid.to_string());
+            return Ok(txid);
         }
 
         if let Some(ref tx) = self.source_transaction {
-            return Ok(tx.id());
+            return Ok(tx.txid());
         }
 
         Err(crate::Error::TransactionError(

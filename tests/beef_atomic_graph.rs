@@ -570,7 +570,7 @@ fn ts3_accepts(bytes: &[u8]) -> bool {
             None => Transaction::from_binary(entry.raw_tx().unwrap()).unwrap(),
         };
         for input in t.inputs() {
-            if let Some(&j) = at.get(&input.get_source_txid().unwrap()) {
+            if let Some(&j) = at.get(&input.get_source_txid().unwrap().to_string()) {
                 stack.push(j);
             }
         }
