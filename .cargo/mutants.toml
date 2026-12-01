@@ -109,7 +109,7 @@ exclude_re = [
   '^src/script/chunk_budget\.rs:198:27: replace \| with \^ in parse_chunks_within$',
   '^src/script/chunk_budget\.rs:198:39: replace \| with \^ in parse_chunks_within$',
   '^src/script/chunk_budget\.rs:198:52: replace \| with \^ in parse_chunks_within$',
-  # src/script/script.rs:613:45 (`>` to `>=`), 626:41, 634:17, 635:17, 636:17 (`|` to `^`), all in
+  # src/script/script.rs:648:45 (`>` to `>=`), 661:41, 669:17, 670:17, 671:17 (`|` to `^`), all in
   # truncated_push_index (#603, PR #638). The size bytes each sit in their own lane: every operand
   # of the four `|` sites is a `u8` zero-extended by `as usize` and shifted by 0, 8, 16 or 24, no
   # bit shared, so `^` equals `|` (bitcoin-sv v1.2.3 script.h:177-189, GetScriptOp's size reads;
@@ -119,21 +119,21 @@ exclude_re = [
   # (Machine.lean:32,49). Three reads: the cold read (MERGE, 0.93), the adversarial read with
   # 1,068,663 observations byte-identical on the tree and each mutant (EQUIVALENT x5, 0.97), the
   # rule read (EQUIVALENT x5, 0.97).
-  '^src/script/script\.rs:613:45: replace > with >= in truncated_push_index$',
-  '^src/script/script\.rs:626:41: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:635:17: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:636:17: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:634:17: replace \| with \^ in truncated_push_index$',
-  # src/script/script.rs:255:23 `<` to `<=` in write_bin, 286:29 `<` to `<=` in write_number,
-  # 288:27 `<` to `==`, `>` and `<=` in write_number, 306:28 `<` to `<=` in encode_script_number
+  '^src/script/script\.rs:648:45: replace > with >= in truncated_push_index$',
+  '^src/script/script\.rs:661:41: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:670:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:671:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:669:17: replace \| with \^ in truncated_push_index$',
+  # src/script/script.rs:276:23 `<` to `<=` in write_bin, 307:29 `<` to `<=` in write_number,
+  # 309:27 `<` to `==`, `>` and `<=` in write_number, 327:28 `<` to `<=` in encode_script_number
   # (#603, shard C, PR #636). The rules:
   # - the direct-push bound differs only at length 76, where the direct opcode `76 as u8` is 0x4c,
-  #   OP_PUSHDATA1 itself, so both sides write the same chunk (255:23);
+  #   OP_PUSHDATA1 itself, so both sides write the same chunk (276:23);
   # - a number's minimal encoding of an i64 is at most nine bytes (eight of magnitude for 2^63
-  #   and a sign byte), so `len <= 75` always holds at 286:29 and 288:27's branch is never
+  #   and a sign byte), so `len <= 75` always holds at 307:29 and 309:27's branch is never
   #   reached;
   # - zero returns before the sign test (and write_number pushes OP_0 for it before the call), so
-  #   `num < 0` and `num <= 0` agree on every value that reaches 306:28.
+  #   `num < 0` and `num <= 0` agree on every value that reaches 327:28.
   # bitcoin-sv v1.2.3 script.h:104-133 (CScript::operator<< of a vector) and script.cpp:228-251
   # (push_int64, operator<< of a CScriptNum), CScriptNum::getvch script_num.cpp:465-483 on
   # serialize int_serialization.h:23-59 (zero empty at :26-27); bsv-script-lean@5dc337e1
@@ -143,12 +143,12 @@ exclude_re = [
   # b5e3f7d1: the cold read (accepts the six; FIX at 0.85 on other points), the adversarial read
   # with push lengths 0 to 65537 and the i64 edges probed through the writers, from_asm and
   # OP_NUM2BIN, all six diffs empty (EQUIVALENT x6, 0.97), the rule read (EQUIVALENT x6, 0.97).
-  '^src/script/script\.rs:255:23: replace < with <= in Script::write_bin$',
-  '^src/script/script\.rs:286:29: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:288:27: replace < with == in Script::write_number$',
-  '^src/script/script\.rs:288:27: replace < with > in Script::write_number$',
-  '^src/script/script\.rs:288:27: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:306:28: replace < with <= in Script::encode_script_number$',
+  '^src/script/script\.rs:276:23: replace < with <= in Script::write_bin$',
+  '^src/script/script\.rs:307:29: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:309:27: replace < with == in Script::write_number$',
+  '^src/script/script\.rs:309:27: replace < with > in Script::write_number$',
+  '^src/script/script\.rs:309:27: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:327:28: replace < with <= in Script::encode_script_number$',
   # src/script/script_asm.rs:73:37, `<` to `<=` in Script::from_asm (#603 shard A, PR #639;
   # 71:37 before #723's comment, script.rs:91:37 before #634 moved the ASM code, 94:33 before
   # #639's fold). The comparison

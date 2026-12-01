@@ -967,6 +967,28 @@ fn parser_corpora(base: &Path) {
     cursor.add("codeseparator", &[0xab, 0x51, 0xab]);
     cursor.report("fuzz_script_cursor");
 
+    // The selector primitive (#601 step 2): a from_binary script of each shape
+    // yields its exact bytes. The same shape families as the cursor: the
+    // Bytes program reads these bytes where the chunk path reads their parse.
+    let mut source = Corpus::new(base, "fuzz_script_into_source_bytes");
+    source.add("p2pkh-framed", &framed);
+    let mut p2pkh = vec![0x76, 0xa9, 0x14];
+    p2pkh.extend_from_slice(&[0x5a; 20]);
+    p2pkh.extend_from_slice(&[0x88, 0xac]);
+    source.add("p2pkh", &p2pkh);
+    source.add("direct-push", &[0x51, 0x02, 0xaa, 0xbb, 0x60]);
+    source.add("direct-push-cut", &[0x51, 0x05, 0xaa]);
+    source.add("pushdata1", &[0x4c, 0x02, 0xaa, 0xbb, 0x51]);
+    source.add("pushdata2-cut-data", &[0x4d, 0x05, 0x00, 0xcc]);
+    source.add(
+        "pushdata4-high-bytes",
+        &[0x4e, 0x01, 0x00, 0x00, 0x80, 0xdd],
+    );
+    source.add("return-fold", &[0x51, 0x6a, 0xde, 0xad]);
+    source.add("codeseparator", &[0xab, 0x51, 0xab]);
+    source.add("single-op", &[0x00]);
+    source.report("fuzz_script_into_source_bytes");
+
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {
         let bytes = hex::decode(value["wire"].as_str().unwrap()).unwrap();

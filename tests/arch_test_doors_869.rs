@@ -23,10 +23,11 @@
 //! cfg naming the `internal-test-doors` feature is one of [`DOORS`], by its
 //! file and its name, and carries `#[doc(hidden)]`; a door added, renamed
 //! or moved fails until the list moves in the same diff, which a reader
-//! sees. Three doors: a transaction given cached bytes, the oracle of
+//! sees. The doors (`DOORS`): a transaction given cached bytes, the oracle of
 //! `merge_beef`'s verdict, and (#843b) a BEEF holding rows as given, which
 //! replaced the hand writes of the public `txs` and `bumps` the unit tests
-//! and the fuzz target built their states with.
+//! and the fuzz target built their states with; and the rows of #601's
+//! unstable flag, the cursor's four and the selector primitive's two.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -60,7 +61,9 @@ fn attribute(lines: &[&str], at: usize) -> (String, usize) {
 /// an item that is no function (a type, a re-export) is named by its line as
 /// `doors` reads it. The cursor's walk of #601 (`fuzz_script_cursor`'s door)
 /// is four rows: its type, its two functions and their re-export from
-/// `src/script/mod.rs`, built beside the `a8-read-in-place` flag.
+/// `src/script/mod.rs`, built beside the `a8-read-in-place` flag; the selector
+/// primitive's door of #601 step 2 (`fuzz_script_into_source_bytes`'s) is two
+/// more, its function in `src/script/script.rs` and its re-export.
 const DOORS: &[(&str, &str)] = &[
     (
         "src/script/cursor.rs",
@@ -69,6 +72,11 @@ const DOORS: &[(&str, &str)] = &[
     ("src/script/cursor.rs", "push_only_for_test"),
     ("src/script/cursor.rs", "walk_for_test"),
     ("src/script/mod.rs", "pub use cursor::{"),
+    (
+        "src/script/mod.rs",
+        "pub use script::source_bytes_of_binary_for_test;",
+    ),
+    ("src/script/script.rs", "source_bytes_of_binary_for_test"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),
     ("src/transaction/beef_writable.rs", "merge_snapshot_oracle"),
     (
