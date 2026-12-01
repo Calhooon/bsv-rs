@@ -2,8 +2,9 @@
 //! opening with the budget): `Beef::find_atomic_transaction` answers a
 //! `Result`. A refusal by the default link bound is
 //! `Err(Error::BeefResourceLimit(_))`, a transaction the BEEF holds no parse
-//! of is `Ok(None)` (absent, held as a txid alone, or held as raw bytes under
-//! a BUMP index that vouches for it), and a held transaction is `Ok(Some(_))`
+//! of is `Ok(None)` (absent, or held as a txid alone; an entry held as raw
+//! bytes under a BUMP index that vouches for it is parsed for the call since
+//! #817, `Ok(None)` until then), and a held transaction is `Ok(Some(_))`
 //! linked. Until #101 the door answered `Option` and read the
 //! refusal as `None`, the answer it gave for absence, so a caller could not
 //! tell "absent" from "refused by a limit". The two migration forms the
@@ -115,14 +116,17 @@ fn a_transaction_the_beef_does_not_hold_is_ok_none_101() {
 
     // An entry held as raw bytes under a BUMP index that vouches for it is
     // held unparsed
-    // (`BeefTx::tx` answers `None`), so the door has no transaction to link.
+    // (`BeefTx::tx` answers `None`); since #817 the door parses its bytes for
+    // the call and answers it (`Ok(None)` until then), the entry keeping no
+    // parse.
     let held = spend(&[(absent, 0)], 1, &op_true());
     let mut raw = Beef::new();
     let bump = raw.merge_bump(MerklePath::from_coinbase_txid(held.txid(), 800_000));
     raw.merge_raw_tx(held.to_binary(), Some(bump))
         .expect("one transaction");
     assert!(raw.find_txid(held.txid()).expect("held").tx().is_none());
-    assert!(raw.find_atomic_transaction(held.txid()).unwrap().is_none());
+    assert!(raw.find_atomic_transaction(held.txid()).unwrap().is_some());
+    assert!(raw.find_txid(held.txid()).expect("held").tx().is_none());
 }
 
 #[test]

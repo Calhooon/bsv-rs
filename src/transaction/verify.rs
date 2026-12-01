@@ -1,5 +1,6 @@
 //! The whole-transaction SPV walk, with an optional chain-derived script word.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::block::ChainParams;
@@ -8,6 +9,7 @@ use crate::script::Spend;
 use crate::{Error, Result};
 
 use super::amount::{add_amount, require_satoshi_amount};
+use super::merkle_path_verify::TipRead;
 use super::proof_ambiguity::is_ambiguous_merkle_leaf;
 use super::source_link::source_named_otherwise;
 use super::spending::{judge_input, sighash_of, InputRules};
@@ -183,6 +185,8 @@ pub(super) async fn verify(
     work: WorkBudget,
     chain: Option<&ChainParams>,
 ) -> Result<bool> {
+    // One reading of the tracker's tip for the whole walk (#817).
+    let tip = TipRead::default();
     let evaluation = Evaluation {
         chain,
         tip_height: if chain.is_some() {
@@ -201,8 +205,15 @@ pub(super) async fn verify(
         ..evaluation
     };
     let mut verified = SeededHashSet::default();
-    let mut queue = vec![root.id()];
-    while let Some(txid) = queue.pop() {
+    // A queue, read from its front, as the reference's walk is
+    // (`txQueue[queueIndex++]`, `Transaction.ts:1747-1749` at
+    // `ts-stack@edf6e03`, each source pushed at its input, `:1385-1387`):
+    // of two refusals in two transactions of one graph the one named is the
+    // reference's (inside one transaction every source and amount is read
+    // before any script, the #848 row's stated order) (#817; a stack until
+    // then, the later input's branch judged ahead).
+    let mut queue = VecDeque::from([root.id()]);
+    while let Some(txid) = queue.pop_front() {
         if !verified.insert(txid.clone()) {
             continue;
         }
@@ -210,7 +221,7 @@ pub(super) async fn verify(
             continue;
         };
         refuse_no_transaction(tx, &txid)?;
-        if proven(tx, &txid, tracker).await? {
+        if proven(tx, &txid, tracker, &tip).await? {
             continue;
         }
         if !evaluation.unproven(tx, &by_txid, &verified, &mut queue)? {
@@ -239,7 +250,12 @@ async fn genesis_height(
     }
 }
 
-async fn proven(tx: &Transaction, txid: &str, tracker: &dyn ChainTracker) -> Result<bool> {
+async fn proven(
+    tx: &Transaction,
+    txid: &str,
+    tracker: &dyn ChainTracker,
+    tip: &TipRead,
+) -> Result<bool> {
     let Some(path) = &tx.merkle_path else {
         return Ok(false);
     };
@@ -258,7 +274,7 @@ async fn proven(tx: &Transaction, txid: &str, tracker: &dyn ChainTracker) -> Res
     }
     // The reference's `MerklePath.verify` (`MerklePath.ts:476-500`, #734): an
     // offset-0 proof under 100 blocks deep is not proven.
-    if path.verify(tx.txid(), tracker).await? {
+    if path.verify_at(tx.txid(), tracker, tip).await? {
         Ok(true)
     } else {
         Err(Error::TransactionError(format!(
@@ -363,7 +379,7 @@ impl Evaluation<'_> {
         tx: &Transaction,
         by_txid: &SeededHashMap<String, &Transaction>,
         verified: &SeededHashSet<String>,
-        queue: &mut Vec<String>,
+        queue: &mut VecDeque<String>,
     ) -> Result<bool> {
         let output_total = output_total(tx)?;
         let (sources, input_total) = sources(tx, by_txid)?;
@@ -384,7 +400,7 @@ impl Evaluation<'_> {
                     cause,
                 })?;
             if !verified.contains(&source.txid) {
-                queue.push(source.txid);
+                queue.push_back(source.txid);
             }
         }
         Ok(output_total <= input_total)

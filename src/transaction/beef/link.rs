@@ -9,10 +9,12 @@
 //! copies of that O(K) path, uncounted — the DoS sibling of the shared-parent
 //! output amplification. See [`bump_bytes`].
 
+use std::borrow::Cow;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use crate::transaction::beef_tx::BeefTx;
 use crate::transaction::merkle_path::{MerkleHash, MerklePath};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 use crate::transaction::{Transaction, Txid};
@@ -222,11 +224,7 @@ impl Deref for LinkedTransaction {
 impl Beef {
     /// Builds the proof tree rooted at a specific transaction, under the
     /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
-    /// BEEF holds no parsed transaction for `txid` (absent, a txid-only entry,
-    /// or an entry held as raw bytes under a BUMP index that vouches for it
-    /// ([`BeefTx::proof_vouches`](crate::transaction::BeefTx::proof_vouches)),
-    /// for which [`BeefTx::tx`](crate::transaction::BeefTx::tx) answers `None`
-    /// until a door parses it),
+    /// BEEF holds no transaction for `txid` (absent, or a txid-only entry),
     /// `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when
     /// linking would re-materialize a shared parent far beyond the BEEF's own
     /// size (bsv-rs #749), and `Ok(Some(_))` with the linked transaction
@@ -237,6 +235,10 @@ impl Beef {
     /// ([`find_txid`](Self::find_txid), or
     /// [`Transaction::from_beef_subject`](crate::transaction::Transaction::from_beef_subject)
     /// on bytes).
+    ///
+    /// An entry held as raw bytes (a proven transaction merged by
+    /// [`Beef::merge_raw_tx`] with a BUMP index) is parsed for the call, as is
+    /// a source it links; the entry keeps no parse (#817).
     ///
     /// ```
     /// use bsv_rs::transaction::{Beef, Txid};
@@ -262,7 +264,7 @@ impl Beef {
 
     /// As [`find_atomic_transaction`](Self::find_atomic_transaction), but with
     /// the caller's [`BeefLinkLimits`]: `Ok(None)` when this BEEF holds no
-    /// parsed transaction for `txid` (the same three cases), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// transaction for `txid` (the same two cases), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would re-materialize more bytes than the limits allow
     /// (bsv-rs #749) — a resource decline of its own class, told apart from an
     /// absent txid and from a malformed BEEF — and `Ok(Some(_))` with the
@@ -281,7 +283,7 @@ impl Beef {
         let Some(beef_tx) = self.find_txid(txid) else {
             return Ok(None);
         };
-        let Some(mut tx) = beef_tx.tx().cloned() else {
+        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
             return Ok(None);
         };
         let mut meter = LinkMeter::per_link(
@@ -296,7 +298,7 @@ impl Beef {
     /// As [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited),
     /// but under a [`BeefLinkBudget`], which can be a budget SHARED across every
     /// link given the same handle (bsv-rs #749). Returns `Ok(None)` when this
-    /// BEEF holds no parsed transaction for `txid` (the same three cases as
+    /// BEEF holds no transaction for `txid` (the same two cases as
     /// [`find_atomic_transaction`](Self::find_atomic_transaction)), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would overdraw the budget, and otherwise a
     /// [`LinkedTransaction`] that holds its share of a shared pool until it is
@@ -315,7 +317,7 @@ impl Beef {
         let Some(beef_tx) = self.find_txid(txid) else {
             return Ok(None);
         };
-        let Some(mut tx) = beef_tx.tx().cloned() else {
+        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
             return Ok(None);
         };
         match &budget.0 {
@@ -555,7 +557,11 @@ impl Beef {
             };
             let src = match own {
                 Some(own) => *own,
-                None => match self.find_txid(src_txid).and_then(|b| b.tx().cloned()) {
+                None => match self
+                    .find_txid(src_txid)
+                    .and_then(BeefTx::parsed)
+                    .map(Cow::into_owned)
+                {
                     Some(found) => found,
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
@@ -660,13 +666,9 @@ impl Transaction {
             Some(id) => id,
             None => match parsed.atomic_txid {
                 Some(atomic) => atomic,
-                None => parsed
-                    .txs()
-                    .last()
-                    .map(crate::transaction::beef_tx::BeefTx::txid)
-                    .ok_or_else(|| {
-                        crate::Error::TransactionError("No transactions in BEEF".to_string())
-                    })?,
+                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
+                    crate::Error::TransactionError("No transactions in BEEF".to_string())
+                })?,
             },
         };
         parsed

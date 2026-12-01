@@ -2900,7 +2900,6 @@ transaction/beef.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct BeefVa
 transaction/beef.rs		#[derive(Debug, Clone, Default)] #[non_exhaustive]	pub struct SortResult
 transaction/beef.rs	impl Beef		pub fn clone_shallow(&self) -> Self
 transaction/beef.rs	impl Beef		pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath>
-transaction/beef.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef.rs	impl Beef		pub fn from_binary(bin: &[u8]) -> Result<Self>
 transaction/beef.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Self>
 transaction/beef.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
@@ -2975,6 +2974,7 @@ transaction/beef/rows.rs	impl Beef		pub fn retain_txs(&mut self, keep: impl FnMu
 transaction/beef/rows.rs	impl Beef		pub fn set_bump_index(&mut self, txid: Txid, index: Option<usize>) -> Result<()>
 transaction/beef/rows.rs	impl Beef		pub fn txs(&self) -> &[BeefTx]
 transaction/beef/rows.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn with_rows_for_test(version: u32, txs: Vec<BeefTx>, bumps: Vec<MerklePath>) -> Self
+transaction/beef/signing.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef_atomic.rs	impl Beef		pub fn to_binary_atomic(&mut self, txid: Txid) -> Result<Vec<u8>>
 transaction/beef_stream.rs			impl AtomicNode for TxEntry
 transaction/beef_stream.rs			impl Default for BeefDecoder
