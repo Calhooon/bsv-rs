@@ -18,7 +18,7 @@ fn test_rfc6238_sha1_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "94287082");
 }
 
@@ -30,7 +30,7 @@ fn test_rfc6238_sha256_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "46119246");
 }
 
@@ -42,7 +42,7 @@ fn test_rfc6238_sha512_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "90693936");
 }
 
@@ -54,7 +54,7 @@ fn test_rfc6238_sha1_time_1111111109() {
         timestamp: Some(1111111109),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "07081804");
 }
 
@@ -66,7 +66,7 @@ fn test_rfc6238_sha256_time_1111111109() {
         timestamp: Some(1111111109),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "68084774");
 }
 
@@ -78,7 +78,7 @@ fn test_rfc6238_sha512_time_1111111109() {
         timestamp: Some(1111111109),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "25091201");
 }
 
@@ -90,7 +90,7 @@ fn test_rfc6238_sha1_time_1111111111() {
         timestamp: Some(1111111111),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "14050471");
 }
 
@@ -102,7 +102,7 @@ fn test_rfc6238_sha256_time_1111111111() {
         timestamp: Some(1111111111),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "67062674");
 }
 
@@ -114,7 +114,7 @@ fn test_rfc6238_sha512_time_1111111111() {
         timestamp: Some(1111111111),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "99943326");
 }
 
@@ -126,7 +126,7 @@ fn test_rfc6238_sha1_time_1234567890() {
         timestamp: Some(1234567890),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "89005924");
 }
 
@@ -138,7 +138,7 @@ fn test_rfc6238_sha256_time_1234567890() {
         timestamp: Some(1234567890),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "91819424");
 }
 
@@ -150,7 +150,7 @@ fn test_rfc6238_sha512_time_1234567890() {
         timestamp: Some(1234567890),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "93441116");
 }
 
@@ -162,7 +162,7 @@ fn test_rfc6238_sha1_time_2000000000() {
         timestamp: Some(2000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "69279037");
 }
 
@@ -174,7 +174,7 @@ fn test_rfc6238_sha256_time_2000000000() {
         timestamp: Some(2000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "90698825");
 }
 
@@ -186,7 +186,7 @@ fn test_rfc6238_sha512_time_2000000000() {
         timestamp: Some(2000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "38618901");
 }
 
@@ -198,7 +198,7 @@ fn test_rfc6238_sha1_time_20000000000() {
         timestamp: Some(20000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     assert_eq!(code, "65353130");
 }
 
@@ -210,7 +210,7 @@ fn test_rfc6238_sha256_time_20000000000() {
         timestamp: Some(20000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     assert_eq!(code, "77737706");
 }
 
@@ -222,7 +222,7 @@ fn test_rfc6238_sha512_time_20000000000() {
         timestamp: Some(20000000000),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     assert_eq!(code, "47863826");
 }
 
@@ -235,7 +235,7 @@ fn test_6_digit_sha1_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options));
+    let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
     // Last 6 digits of 94287082
     assert_eq!(code, "287082");
 }
@@ -248,7 +248,7 @@ fn test_6_digit_sha256_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA256_SECRET, Some(options));
+    let code = Totp::generate(SHA256_SECRET, Some(options)).unwrap();
     // Last 6 digits of 46119246
     assert_eq!(code, "119246");
 }
@@ -261,7 +261,7 @@ fn test_6_digit_sha512_time_59() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA512_SECRET, Some(options));
+    let code = Totp::generate(SHA512_SECRET, Some(options)).unwrap();
     // Last 6 digits of 90693936
     assert_eq!(code, "693936");
 }
@@ -274,10 +274,10 @@ fn test_validate_current_code() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options.clone()));
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
 
     let validate_options = TotpValidateOptions { options, skew: 1 };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -288,11 +288,7 @@ fn test_validate_rejects_invalid_code() {
         ..Default::default()
     };
     let validate_options = TotpValidateOptions { options, skew: 1 };
-    assert!(!Totp::validate(
-        SHA1_SECRET,
-        "000000",
-        Some(validate_options)
-    ));
+    assert!(!Totp::validate(SHA1_SECRET, "000000", Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -303,7 +299,7 @@ fn test_validate_with_skew_previous_period() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(gen_options));
+    let code = Totp::generate(SHA1_SECRET, Some(gen_options)).unwrap();
 
     // Validate at time 89 (counter 2, but skew=1 should accept counter 1)
     let validate_options = TotpValidateOptions {
@@ -314,7 +310,7 @@ fn test_validate_with_skew_previous_period() {
         },
         skew: 1,
     };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -325,7 +321,7 @@ fn test_validate_with_skew_next_period() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(gen_options));
+    let code = Totp::generate(SHA1_SECRET, Some(gen_options)).unwrap();
 
     // Validate at time 29 (counter 0, but skew=1 should accept counter 1)
     let validate_options = TotpValidateOptions {
@@ -336,7 +332,7 @@ fn test_validate_with_skew_next_period() {
         },
         skew: 1,
     };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -347,7 +343,7 @@ fn test_validate_rejects_outside_skew() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(gen_options));
+    let code = Totp::generate(SHA1_SECRET, Some(gen_options)).unwrap();
 
     // Validate at time 119 (counter 3, skew=1 only accepts counters 2,3,4)
     let validate_options = TotpValidateOptions {
@@ -358,7 +354,7 @@ fn test_validate_rejects_outside_skew() {
         },
         skew: 1,
     };
-    assert!(!Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(!Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -373,18 +369,10 @@ fn test_validate_rejects_wrong_length() {
     };
 
     // Too short
-    assert!(!Totp::validate(
-        SHA1_SECRET,
-        "12345",
-        Some(validate_options.clone())
-    ));
+    assert!(!Totp::validate(SHA1_SECRET, "12345", Some(validate_options.clone())).unwrap());
 
     // Too long
-    assert!(!Totp::validate(
-        SHA1_SECRET,
-        "1234567",
-        Some(validate_options)
-    ));
+    assert!(!Totp::validate(SHA1_SECRET, "1234567", Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -394,17 +382,13 @@ fn test_validate_trims_whitespace() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options.clone()));
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
 
     let validate_options = TotpValidateOptions { options, skew: 1 };
 
     // Should accept code with leading/trailing whitespace
     let padded_code = format!("  {}  ", code);
-    assert!(Totp::validate(
-        SHA1_SECRET,
-        &padded_code,
-        Some(validate_options)
-    ));
+    assert!(Totp::validate(SHA1_SECRET, &padded_code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -422,8 +406,8 @@ fn test_60_second_period() {
         ..Default::default()
     };
 
-    let code_30 = Totp::generate(SHA1_SECRET, Some(options_30));
-    let code_60 = Totp::generate(SHA1_SECRET, Some(options_60));
+    let code_30 = Totp::generate(SHA1_SECRET, Some(options_30)).unwrap();
+    let code_60 = Totp::generate(SHA1_SECRET, Some(options_60)).unwrap();
 
     // Different periods should produce different codes (same counter value)
     // At time 59: 30-second period has counter 1, 60-second period has counter 0
@@ -441,7 +425,7 @@ fn test_ts_sdk_compat_unix_epoch() {
         period: 30,
         timestamp: Some(0),
     };
-    let code = Totp::generate(&secret, Some(options));
+    let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "282760");
 }
 
@@ -455,7 +439,7 @@ fn test_ts_sdk_compat_2016_timestamp() {
         period: 30,
         timestamp: Some(1465324707),
     };
-    let code = Totp::generate(&secret, Some(options));
+    let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "341128");
 }
 
@@ -469,7 +453,7 @@ fn test_ts_sdk_compat_leading_zero() {
         period: 30,
         timestamp: Some(1365324707),
     };
-    let code = Totp::generate(&secret, Some(options));
+    let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "089029");
 }
 
@@ -483,7 +467,7 @@ fn test_ts_sdk_compat_cycle_boundary_start() {
         period: 30,
         timestamp: Some(1665644340),
     };
-    let code = Totp::generate(&secret, Some(options));
+    let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "886842");
 }
 
@@ -497,7 +481,7 @@ fn test_ts_sdk_compat_cycle_boundary_end() {
         period: 30,
         timestamp: Some(1665644339),
     };
-    let code = Totp::generate(&secret, Some(options));
+    let code = Totp::generate(&secret, Some(options)).unwrap();
     assert_eq!(code, "134996");
 }
 
@@ -505,14 +489,14 @@ fn test_ts_sdk_compat_cycle_boundary_end() {
 #[test]
 fn test_default_options() {
     // Ensure defaults work without panicking
-    let code = Totp::generate(SHA1_SECRET, None);
+    let code = Totp::generate(SHA1_SECRET, None).unwrap();
     assert_eq!(code.len(), 6);
 }
 
 #[test]
 fn test_validate_with_none_options() {
-    let code = Totp::generate(SHA1_SECRET, None);
-    assert!(Totp::validate(SHA1_SECRET, &code, None));
+    let code = Totp::generate(SHA1_SECRET, None).unwrap();
+    assert!(Totp::validate(SHA1_SECRET, &code, None).unwrap());
 }
 
 #[test]
@@ -537,10 +521,10 @@ fn test_counter_near_zero() {
         timestamp: Some(0), // counter = 0
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options.clone()));
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
 
     let validate_options = TotpValidateOptions { options, skew: 1 };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
@@ -579,28 +563,29 @@ fn test_digits_1() {
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options.clone()));
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
     assert_eq!(code.len(), 1);
 
     // Should still validate
     let validate_options = TotpValidateOptions { options, skew: 0 };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 #[test]
 fn test_digits_9() {
-    // 9 digits is the max that fits in u32 (10^9 = 1_000_000_000 < u32::MAX)
+    // 9 digits is within the accepted range (1 to 10); the divisor is computed
+    // in u64, so the reference's maximum of ten digits is supported.
     let options = TotpOptions {
         digits: 9,
         timestamp: Some(59),
         ..Default::default()
     };
-    let code = Totp::generate(SHA1_SECRET, Some(options.clone()));
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
     assert_eq!(code.len(), 9);
 
     // Should still validate
     let validate_options = TotpValidateOptions { options, skew: 0 };
-    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)));
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
 }
 
 // RFC 4226 Appendix D HOTP test vectors
@@ -628,11 +613,185 @@ fn test_rfc4226_hotp_vectors() {
             period: 1,                       // 1-second period so timestamp == counter
             timestamp: Some(counter as u64), // counter value
         };
-        let code = Totp::generate(SHA1_SECRET, Some(options));
+        let code = Totp::generate(SHA1_SECRET, Some(options)).unwrap();
         assert_eq!(
             &code, expected_code,
             "RFC 4226 HOTP vector failed for counter {}",
             counter
         );
     }
+}
+
+// The doors answer an error for a digit count, period or skew window outside
+// the reference's accepted range (#1168). The reference's ranges and words:
+// `ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:7-10,140-191` (the same
+// lines at `4d0ea63c` and `57c5f130`).
+#[test]
+fn a_period_of_zero_is_refused_1168() {
+    let options = TotpOptions {
+        period: 0,
+        ..Default::default()
+    };
+    assert_eq!(
+        Totp::generate(SHA1_SECRET, Some(options)),
+        Err(crate::Error::TotpError(
+            "TOTP period must be an integer between 1 and 86400 seconds.".to_string()
+        ))
+    );
+}
+
+#[test]
+fn a_period_above_the_maximum_is_refused_1168() {
+    let options = TotpOptions {
+        period: 86_401,
+        ..Default::default()
+    };
+    assert!(matches!(
+        Totp::generate(SHA1_SECRET, Some(options)),
+        Err(crate::Error::TotpError(_))
+    ));
+}
+
+#[test]
+fn digits_of_zero_are_refused_1168() {
+    let options = TotpOptions {
+        digits: 0,
+        ..Default::default()
+    };
+    assert_eq!(
+        Totp::generate(SHA1_SECRET, Some(options)),
+        Err(crate::Error::TotpError(
+            "TOTP digits must be an integer between 1 and 10.".to_string()
+        ))
+    );
+}
+
+#[test]
+fn digits_above_ten_are_refused_1168() {
+    let options = TotpOptions {
+        digits: 11,
+        ..Default::default()
+    };
+    assert!(matches!(
+        Totp::generate(SHA1_SECRET, Some(options)),
+        Err(crate::Error::TotpError(_))
+    ));
+}
+
+#[test]
+fn ten_digits_are_generated_and_validated_1168() {
+    // The reference accepts up to ten digits; the divisor is computed in u64,
+    // so the reference's maximum of ten digits is supported. At T = 59 the
+    // counter is 1: RFC 4226 Appendix D's count 1, whose 31-bit value
+    // 1094287082 has ten digits, so ten digits are all of it.
+    let options = TotpOptions {
+        digits: 10,
+        timestamp: Some(59),
+        ..Default::default()
+    };
+    let code = Totp::generate(SHA1_SECRET, Some(options.clone())).unwrap();
+    assert_eq!(code.len(), 10);
+    assert_eq!(code, "1094287082");
+
+    let validate_options = TotpValidateOptions { options, skew: 0 };
+    assert!(Totp::validate(SHA1_SECRET, &code, Some(validate_options)).unwrap());
+}
+
+#[test]
+fn a_skew_above_the_maximum_is_refused_1168() {
+    let validate_options = TotpValidateOptions {
+        options: TotpOptions::default(),
+        skew: 101,
+    };
+    assert_eq!(
+        Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
+        Err(crate::Error::TotpError(
+            "TOTP skew must be an integer between 0 and 100.".to_string()
+        ))
+    );
+}
+
+#[test]
+fn validate_refuses_a_zero_period_1168() {
+    let validate_options = TotpValidateOptions {
+        options: TotpOptions {
+            period: 0,
+            ..Default::default()
+        },
+        skew: 1,
+    };
+    assert!(matches!(
+        Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
+        Err(crate::Error::TotpError(_))
+    ));
+}
+
+#[test]
+fn a_skew_at_the_maximum_is_accepted_1168() {
+    // 100 is the largest accepted skew; the door answers Ok and a wrong code is
+    // simply not valid.
+    let validate_options = TotpValidateOptions {
+        options: TotpOptions {
+            timestamp: Some(59),
+            ..Default::default()
+        },
+        skew: 100,
+    };
+    assert_eq!(
+        Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
+        Ok(false)
+    );
+}
+
+#[test]
+fn a_period_at_the_maximum_is_accepted_1168() {
+    // 86400 seconds is the largest accepted period; the door answers Ok.
+    let options = TotpOptions {
+        period: 86_400,
+        timestamp: Some(59),
+        ..Default::default()
+    };
+    assert!(Totp::generate(SHA1_SECRET, Some(options)).is_ok());
+}
+
+#[test]
+fn the_type_maxima_of_digits_and_period_are_refused_1168() {
+    // The largest u32 digit count and the largest u64 period are both outside
+    // the accepted range and answer an error.
+    assert!(matches!(
+        Totp::generate(
+            SHA1_SECRET,
+            Some(TotpOptions {
+                digits: u32::MAX,
+                ..Default::default()
+            })
+        ),
+        Err(crate::Error::TotpError(_))
+    ));
+    assert!(matches!(
+        Totp::generate(
+            SHA1_SECRET,
+            Some(TotpOptions {
+                period: u64::MAX,
+                ..Default::default()
+            })
+        ),
+        Err(crate::Error::TotpError(_))
+    ));
+}
+
+#[test]
+fn validate_refuses_an_out_of_range_digit_count_1168() {
+    // `validate` checks the digit count as well, before the length comparison.
+    let validate_options = TotpValidateOptions {
+        options: TotpOptions {
+            digits: 11,
+            ..Default::default()
+        },
+        skew: 1,
+    };
+    assert!(matches!(
+        Totp::validate(SHA1_SECRET, "000000", Some(validate_options)),
+        Err(crate::Error::TotpError(_))
+    ));
 }

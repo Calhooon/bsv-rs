@@ -171,6 +171,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_shamir_backup", 15, 0),
     ("fuzz_signature_der", 98, 1),
     ("fuzz_socketio_dispatch", 7, 0),
+    ("fuzz_totp_validate", 18, 0),
     ("fuzz_transaction_parser", 8, 0),
     ("fuzz_uhrp_url", 9, 0),
     ("fuzz_verify_input", 654, 0),

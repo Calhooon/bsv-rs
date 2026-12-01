@@ -3,8 +3,17 @@
 //! Implements RFC 6238 for generating time-based OTPs commonly used in 2FA.
 
 use super::options::{TotpOptions, TotpValidateOptions};
+use crate::error::{Error, Result};
 use crate::primitives::hash::{sha1_hmac, sha256_hmac, sha512_hmac};
 use subtle::ConstantTimeEq;
+
+/// The accepted ranges for TOTP options, matching the reference's
+/// `withDefaultOptions` and `withDefaultValidateOptions`
+/// (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:7-10,140-191`, the
+/// same lines at `4d0ea63c` and `57c5f130`).
+const MAX_DIGITS: u32 = 10;
+const MAX_PERIOD_SECONDS: u64 = 24 * 60 * 60;
+const MAX_SKEW: u32 = 100;
 
 crate::util::non_exhaustive::non_exhaustive_enum! {
     path = bsv_rs::totp::Algorithm;
@@ -45,10 +54,10 @@ pub enum Algorithm {
 /// let secret = b"12345678901234567890";
 ///
 /// // Generate with defaults (6 digits, SHA-1, 30-second period)
-/// let code = Totp::generate(secret, None);
+/// let code = Totp::generate(secret, None).unwrap();
 ///
 /// // Validate the code
-/// assert!(Totp::validate(secret, &code, None));
+/// assert!(Totp::validate(secret, &code, None).unwrap());
 /// ```
 pub struct Totp;
 
@@ -63,7 +72,9 @@ impl Totp {
     /// # Returns
     ///
     /// A string containing the TOTP code, zero-padded to the configured
-    /// number of digits.
+    /// number of digits, or `Err(Error::TotpError(..))` when the digit count
+    /// or period is outside its accepted range (1 to 10 digits, 1 to 86400
+    /// seconds), matching the reference's `withDefaultOptions`.
     ///
     /// # Example
     ///
@@ -73,7 +84,7 @@ impl Totp {
     /// let secret = b"12345678901234567890";
     ///
     /// // Generate with defaults
-    /// let code = Totp::generate(secret, None);
+    /// let code = Totp::generate(secret, None).unwrap();
     /// assert_eq!(code.len(), 6);
     ///
     /// // Generate with custom options
@@ -81,14 +92,15 @@ impl Totp {
     ///     .with_digits(8)
     ///     .with_algorithm(Algorithm::Sha256)
     ///     .with_timestamp(Some(59)); // Fixed time for testing
-    /// let code = Totp::generate(secret, Some(options));
+    /// let code = Totp::generate(secret, Some(options)).unwrap();
     /// assert_eq!(code.len(), 8);
     /// ```
-    pub fn generate(secret: &[u8], options: Option<TotpOptions>) -> String {
+    pub fn generate(secret: &[u8], options: Option<TotpOptions>) -> Result<String> {
         let options = options.unwrap_or_default();
+        check_options(&options)?;
         let timestamp = options.timestamp.unwrap_or_else(current_unix_seconds);
         let counter = timestamp / options.period;
-        generate_hotp(secret, counter, &options)
+        Ok(generate_hotp(secret, counter, &options))
     }
 
     /// Validate a TOTP code against a shared secret.
@@ -104,8 +116,14 @@ impl Totp {
     ///
     /// # Returns
     ///
-    /// `true` if the passcode matches any valid code within the skew window,
-    /// `false` otherwise.
+    /// `Ok(true)` if the passcode matches any valid code within the skew
+    /// window, `Ok(false)` otherwise, or `Err(Error::TotpError(..))` when the
+    /// digit count, period or skew window is outside its accepted range (1 to
+    /// 10 digits, 1 to 86400 seconds, 0 to 100 periods of skew), matching the
+    /// reference's `withDefaultValidateOptions`.
+    ///
+    /// An `Ok` is not a verdict that the passcode is valid: read the `bool`.
+    /// An `Err` refuses the options alone and says nothing of the passcode.
     ///
     /// # Security
     ///
@@ -117,27 +135,33 @@ impl Totp {
     /// use bsv_rs::totp::{Totp, TotpValidateOptions, TotpOptions};
     ///
     /// let secret = b"12345678901234567890";
-    /// let code = Totp::generate(secret, None);
+    /// let code = Totp::generate(secret, None).unwrap();
     ///
     /// // Validate with default skew (1 period before/after)
-    /// assert!(Totp::validate(secret, &code, None));
+    /// assert!(Totp::validate(secret, &code, None).unwrap());
     ///
     /// // Validate with custom options
     /// let validate_options = TotpValidateOptions::default()
     ///     .with_options(TotpOptions::default())
     ///     .with_skew(2); // Accept codes from 2 periods before/after
-    /// assert!(Totp::validate(secret, &code, Some(validate_options)));
+    /// assert!(Totp::validate(secret, &code, Some(validate_options)).unwrap());
     ///
     /// // Invalid codes are rejected
-    /// assert!(!Totp::validate(secret, "000000", None));
+    /// assert!(!Totp::validate(secret, "000000", None).unwrap());
     /// ```
-    pub fn validate(secret: &[u8], passcode: &str, options: Option<TotpValidateOptions>) -> bool {
+    pub fn validate(
+        secret: &[u8],
+        passcode: &str,
+        options: Option<TotpValidateOptions>,
+    ) -> Result<bool> {
         let options = options.unwrap_or_default();
+        check_skew(options.skew)?;
+        check_options(&options.options)?;
         let passcode = passcode.trim();
 
         // Quick reject if length doesn't match expected digits
         if passcode.len() != options.options.digits as usize {
-            return false;
+            return Ok(false);
         }
 
         let timestamp = options
@@ -146,28 +170,67 @@ impl Totp {
             .unwrap_or_else(current_unix_seconds);
         let counter = timestamp / options.options.period;
 
-        // Check current counter and adjacent counters within skew window
-        // We check current first, then alternating before/after
+        // Check the current counter, then the adjacent counters within the skew
+        // window, alternating after and before. The skew is within the
+        // reference's accepted range (checked above), so the window matches it.
+        // A step that would pass either end of the counter's range is skipped,
+        // never wrapped. The reference skips the step below 0 alike
+        // (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:91`) and never
+        // reaches the top of its counter: it refuses a timestamp above
+        // 2^53 - 1 milliseconds before the window (`:170-177`), where the top
+        // of the range here is `u64::MAX`.
         let mut counters_to_check = Vec::with_capacity(1 + 2 * options.skew as usize);
         counters_to_check.push(counter);
 
         for i in 1..=options.skew as u64 {
-            counters_to_check.push(counter.wrapping_add(i));
-            // Use saturating_sub to handle counter near 0
-            if counter >= i {
-                counters_to_check.push(counter - i);
+            if let Some(next) = counter.checked_add(i) {
+                counters_to_check.push(next);
+            }
+            if let Some(previous) = counter.checked_sub(i) {
+                counters_to_check.push(previous);
             }
         }
 
         for check_counter in counters_to_check {
             let expected = generate_hotp(secret, check_counter, &options.options);
             if constant_time_eq(passcode, &expected) {
-                return true;
+                return Ok(true);
             }
         }
 
-        false
+        Ok(false)
     }
+}
+
+/// Refuses the digit count and period the reference's `withDefaultOptions`
+/// refuses, in its words (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:140-179`).
+/// Checked before the counter division and the modulus, so both read a digit
+/// count and period within the reference's accepted range.
+fn check_options(options: &TotpOptions) -> Result<()> {
+    if options.digits < 1 || options.digits > MAX_DIGITS {
+        return Err(Error::TotpError(format!(
+            "TOTP digits must be an integer between 1 and {MAX_DIGITS}."
+        )));
+    }
+    if options.period < 1 || options.period > MAX_PERIOD_SECONDS {
+        return Err(Error::TotpError(format!(
+            "TOTP period must be an integer between 1 and {MAX_PERIOD_SECONDS} seconds."
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses the skew window the reference's `withDefaultValidateOptions`
+/// refuses, in its words (`ts-stack@edf6e03` `packages/sdk/src/totp/totp.ts:181-191`).
+/// Checked before the skew window is built, so the window matches the
+/// reference's accepted range.
+fn check_skew(skew: u32) -> Result<()> {
+    if skew > MAX_SKEW {
+        return Err(Error::TotpError(format!(
+            "TOTP skew must be an integer between 0 and {MAX_SKEW}."
+        )));
+    }
+    Ok(())
 }
 
 /// Generate an HOTP code for a specific counter value.
@@ -201,9 +264,11 @@ fn generate_hotp(secret: &[u8], counter: u64, options: &TotpOptions) -> String {
 
     let code = u32::from_be_bytes(code_bytes);
 
-    // Reduce modulo 10^digits
-    let divisor = 10u32.pow(options.digits);
-    let truncated = code % divisor;
+    // Reduce modulo 10^digits. `digits` is at most `MAX_DIGITS` (checked by the
+    // callers); the divisor is computed in u64 so the reference's maximum of
+    // ten digits is supported.
+    let divisor = 10u64.pow(options.digits);
+    let truncated = u64::from(code) % divisor;
 
     // Zero-pad to required length
     format!("{:0>width$}", truncated, width = options.digits as usize)
@@ -225,3 +290,11 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 #[cfg(test)]
 #[path = "core_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "order_tests.rs"]
+mod order_tests;
+
+#[cfg(test)]
+#[path = "window_tests.rs"]
+mod window_tests;

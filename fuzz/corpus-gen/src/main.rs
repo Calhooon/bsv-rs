@@ -36,6 +36,8 @@ mod overlay_admin_token;
 mod tx_valid;
 // `fuzz_endpoint_constructors`' seeds (#1066).
 mod endpoint_constructors;
+// `fuzz_totp_validate`'s seeds (#1168).
+mod totp;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -868,6 +870,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     lookup_corpus(base);
     cursor_corpus(base);
     endpoint_constructors::endpoint_constructors_corpus(base);
+    totp::totp_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the
