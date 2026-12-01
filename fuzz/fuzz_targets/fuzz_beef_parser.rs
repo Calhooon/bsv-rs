@@ -2,6 +2,7 @@
 #![allow(deprecated)]
 use std::collections::HashMap;
 
+use bsv_rs::transaction::beef_stream::{BeefIndex, Stop};
 use bsv_rs::transaction::{
     verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Element, Headers, Kind,
     MerkleHash, MerklePath, MerklePathLeaf, Transaction, Txid, Verdict, BEEF_V1, BEEF_V2,
@@ -320,8 +321,82 @@ fn hand_states(beef: &Beef, data: &[u8]) -> Vec<Beef> {
     states
 }
 
+/// Every element the decoder yields agrees with itself (#1033): the index's
+/// public `fold`, which works a BUMP's root, a transaction's txid and its
+/// body out again, never refuses one as `ElementDisagrees`.
+fn every_decoded_element_agrees_with_itself(data: &[u8]) {
+    let mut index = BeefIndex::structure_only();
+    for element in BeefStream::new(data) {
+        let Ok(element) = element else { break };
+        match index.fold(&element, &EveryRoot) {
+            Err(Stop::Invalid(refusal)) => {
+                assert_ne!(
+                    refusal.kind(),
+                    Kind::ElementDisagrees,
+                    "a decoded element disagrees with itself at {}",
+                    refusal.offset
+                );
+                break;
+            }
+            Err(_) => break,
+            Ok(()) => {}
+        }
+    }
+}
+
+/// #1033: an element changed by hand (a BUMP's levels cut or reversed, its
+/// root or an offset changed; a transaction's raw bytes cut, grown or
+/// extended, its txid hashed again or left) never panics the public `fold`.
+/// The last byte chooses the change; the bytes are the BEEF. The answer is
+/// not read: a change may leave an element that agrees with itself.
+fn an_edited_element_never_panics_the_fold(data: &[u8]) {
+    let Some(&choice) = data.last() else {
+        return;
+    };
+    let mut index = BeefIndex::structure_only();
+    for element in BeefStream::new(data) {
+        let Ok(mut element) = element else { break };
+        match &mut element {
+            Element::Bump(bump) => match choice % 5 {
+                0 => {
+                    let keep = bump.levels.len() / 2;
+                    bump.levels.truncate(keep);
+                }
+                1 => bump.levels.reverse(),
+                2 => bump.root[0] ^= 1,
+                3 => {
+                    for leaf in bump.levels.iter_mut().flatten() {
+                        leaf.offset = leaf.offset.wrapping_add(u64::from(choice));
+                    }
+                }
+                _ => bump.offset = u64::MAX - u64::from(choice),
+            },
+            Element::Tx {
+                txid, body, offset, ..
+            } => {
+                match choice % 4 {
+                    0 => {
+                        let keep = body.raw.len() / 2;
+                        body.raw.truncate(keep);
+                    }
+                    1 => body.raw.push(choice),
+                    2 => body.raw.extend_from_slice(data),
+                    _ => *offset = u64::MAX - u64::from(choice),
+                }
+                if choice & 0x80 != 0 {
+                    *txid = bsv_rs::primitives::sha256d(&body.raw);
+                }
+            }
+            Element::TxidOnly { offset, .. } => *offset = offset.wrapping_add(u64::from(choice)),
+        }
+        let _ = index.fold(&element, &EveryRoot);
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     the_two_readers_agree(data);
+    every_decoded_element_agrees_with_itself(data);
+    an_edited_element_never_panics_the_fold(data);
 
     // The streaming reader gives a verdict on any bytes and never panics;
     // with no header it accepts no BUMP.
