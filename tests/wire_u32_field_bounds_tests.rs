@@ -236,6 +236,19 @@ fn get_header_frame(height: u64) -> Vec<u8> {
     writer.into_bytes()
 }
 
+/// getHeaderForHeight's argument at its top, `u32::MAX`, reaches the wallet as itself, on
+/// every width (the refusal past it is the next test's, whose words differ on 32 bits).
+#[tokio::test]
+async fn a_header_height_of_u32_max_reaches_the_wallet() {
+    let processor = WalletWireProcessor::new(HeightWallet::default());
+    let answer = processor
+        .process_message(&get_header_frame(u32::MAX as u64))
+        .await
+        .unwrap();
+    assert_eq!(answer[0], 0, "success byte");
+    assert_eq!(*processor.wallet().asked.lock().unwrap(), Some(u32::MAX));
+}
+
 /// getHeaderForHeight's argument: `height`, VarInt
 /// (`wallet/0100.md:2471`, `PositiveInteger` at `:1498`).
 #[tokio::test]

@@ -401,8 +401,8 @@ cargo hack check --each-feature --no-dev-deps
 
 It checks all 21 declared features, plus cargo-hack's empty and all-feature
 cases, without dev-dependency feature unification. The six `wasm32` slices
-(`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, the other five in
-`features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
+(`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
+`full,wasm` since #96; the other five in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |
 | --- | --- |

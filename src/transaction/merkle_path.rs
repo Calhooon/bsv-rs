@@ -1216,7 +1216,9 @@ mod linear_root_equivalence_tests {
             .write_unchecked(&mut writer);
             let bytes = writer.into_bytes();
             let new = MerklePath::from_binary(&bytes);
-            // The 0.3.34 parse: read, sort each level, the unchecked check.
+            // The 0.3.34 parse: read, sort each level, the unchecked check. Its
+            // offset was a 64-bit `usize`, read here as the `u64` it was on that
+            // width, so the comparison is the same on a narrower target.
             let legacy_read = || -> Result<Vec<Vec<MerklePathLeaf>>> {
                 let mut reader = Reader::new(&bytes);
                 let _ = reader.read_var_int_num()?;
@@ -1224,7 +1226,7 @@ mod linear_root_equivalence_tests {
                 let mut path = vec![Vec::new(); height];
                 for level in path.iter_mut() {
                     for _ in 0..reader.read_var_int_num()? {
-                        let offset = reader.read_var_int_num()? as u64;
+                        let offset = reader.read_var_int()?;
                         let flags = reader.read_u8()?;
                         if flags & 1 != 0 {
                             level.push(MerklePathLeaf::new_duplicate(offset));

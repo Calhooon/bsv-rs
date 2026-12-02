@@ -28,7 +28,8 @@ permissions:
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other five wasm32 slices), machete.yml, docs.yml (actionlint). Documentation judges the commit
+# other five wasm32 slices, the tests on a 32-bit target), machete.yml, docs.yml (actionlint).
+# Documentation judges the commit
 # and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
 # `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
 # Each condition is on the event and the refs, so the one file serves both lines;
@@ -1008,7 +1009,10 @@ jobs:
       # every event; the other five slices are features.yml's. A step, not a matrix: one consumer
       # here. Keep dead code in a diagnostic cdylib so the size is not an empty module; #96 will
       # define the deployment artifact and its size budget. `http` is native-only (#152): the
-      # slice with it stops at build.rs, one message
+      # slice with it stops at build.rs, one message. Then every module `full` names on the same
+      # target (#96): storage, registry, kvstore and identity, with compat and totp, are in no
+      # consumer slice, so no other step of a pull request builds them for wasm32. The combined
+      # slice's dependencies are built already; the line compiles this crate alone once more
       - name: wasm32 (combined)
         id: wasm32
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1017,6 +1021,7 @@ jobs:
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS wasm32 (combined)"; else echo "FAIL wasm32 (combined)"; fi' EXIT
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
           if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,http" 2> "$RUNNER_TEMP/http.log"; then
             echo '::error::the wasm32 build with http succeeded; build.rs no longer refuses it (#152)'
             exit 1

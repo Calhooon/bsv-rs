@@ -11,7 +11,7 @@
 //! such transaction. Built by this crate's own writer; hermetic.
 
 use bsv_rs::script::LockingScript;
-use bsv_rs::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use bsv_rs::transaction::{Beef, BeefLinkLimits, Transaction, TransactionInput, TransactionOutput};
 use bsv_rs::Error;
 
 fn op_true() -> LockingScript {
@@ -22,18 +22,7 @@ fn op_true() -> LockingScript {
 /// parent (by txid, with no source transaction) so the signing door links them.
 /// The BEEF holds both.
 fn signing_beef(outs: u32, ins: u32) -> (Vec<u8>, String) {
-    let mut parent = Transaction::new();
-    parent
-        .add_input(TransactionInput::new(
-            format!("{:064x}", 7u64).parse().unwrap(),
-            0,
-        ))
-        .unwrap();
-    for _ in 0..outs {
-        parent
-            .add_output(TransactionOutput::new(1, op_true()))
-            .unwrap();
-    }
+    let parent = signing_parent(outs);
     let pid = parent.id();
 
     let mut child = Transaction::new();
@@ -55,20 +44,66 @@ fn signing_beef(outs: u32, ins: u32) -> (Vec<u8>, String) {
     (beef.to_binary().expect("the BEEF is writable"), cid)
 }
 
+/// The parent of [`signing_beef`]: one input, `outs` one-byte outputs.
+fn signing_parent(outs: u32) -> Transaction {
+    let mut parent = Transaction::new();
+    parent
+        .add_input(TransactionInput::new(
+            format!("{:064x}", 7u64).parse().unwrap(),
+            0,
+        ))
+        .unwrap();
+    for _ in 0..outs {
+        parent
+            .add_output(TransactionOutput::new(1, op_true()))
+            .unwrap();
+    }
+    parent
+}
+
+/// What the signing door charges for `n` inputs naming an `n`-output parent, by its
+/// arithmetic over this target's struct sizes: (wire, heap). Each input's full clone
+/// costs the parent's wire bytes to the wire bound, and those bytes and the clone's
+/// struct backings (one `Transaction`, its input and its `n` outputs, each at its
+/// `size_of`) to the heap bound.
+fn clone_charges(n: u32) -> (u64, u64) {
+    use core::mem::size_of;
+    let wire = signing_parent(n).to_binary().len() as u64;
+    let structs = size_of::<Transaction>()
+        // An input is charged less its held `source_output` (#1180), as the meter charges it.
+        + size_of::<TransactionInput>()
+        - size_of::<Option<TransactionOutput>>()
+        + n as usize * size_of::<TransactionOutput>();
+    let clones = u64::from(n);
+    (clones * wire, clones * (wire + structs as u64))
+}
+
 #[test]
 fn find_transaction_for_signing_refuses_a_shared_parent_re_materialization_749c() {
-    // A 700-output parent named by 700 inputs: ~700 full clones of all 700
-    // outputs, ~64 MB of heap past the 56 MiB default (600 inputs, ~62 MB,
-    // while an output held 16 bytes more, before #843d1; ~55 MB since). BEFORE the fold-c the
-    // signing door clones each unmetered and answers `Some`. The fold meters
-    // the clones and refuses, as linking a BEEF that would overrun the
-    // default does: `Err(BeefResourceLimit)` since #101, apart from absence.
-    let (bytes, child) = signing_beef(700, 700);
+    // A wide parent named by as many inputs: one full clone of all its outputs per
+    // input, past the 56 MiB default heap bound. BEFORE the fold-c the signing door
+    // cloned each unmetered and answered `Some`. The fold meters the clones and
+    // refuses, as linking a BEEF that would overrun the default does:
+    // `Err(BeefResourceLimit)` since #101, apart from absence. The width is a tenth
+    // past the narrowest the heap bound refuses on this target, by its struct sizes:
+    // 738 where pointers are 64 bits wide, 977 where they are 32.
+    let mut n = 1;
+    while clone_charges(n).1 <= BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES {
+        n += 1;
+    }
+    let n = n + n / 10;
+    let (wire, heap) = clone_charges(n);
+    assert!(
+        wire <= BeefLinkLimits::DEFAULT_MAX_LINK_BYTES
+            && heap > BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES,
+        "{n} inputs: the heap bound, not the wire bound, is the one crossed ({wire}, {heap})"
+    );
+    let (bytes, child) = signing_beef(n, n);
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let answer = beef.find_transaction_for_signing(child.parse().unwrap());
     assert!(
-        matches!(answer, Err(Error::BeefResourceLimit(_))),
-        "the signing door refuses the shared-parent re-materialization: {:?}",
+        matches!(&answer, Err(Error::BeefResourceLimit(text)) if text.contains(" heap bytes ")),
+        "the signing door refuses the shared-parent re-materialization by its heap bound: {:?}",
         answer.map(|tx| tx.map(|t| t.id()))
     );
 }

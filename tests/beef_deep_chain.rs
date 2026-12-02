@@ -74,8 +74,20 @@ fn on_small_stack<T: Send + 'static>(
     })
 }
 
+/// Held while a 1 GiB thread lives, on a target whose pointers are narrower
+/// than 64 bits: its address space holds few such reservations, and the
+/// harness runs this file's tests on several threads, so two set-ups at once
+/// can leave no room for another thread's stack (the spawn refused with
+/// `WouldBlock`). On a 64-bit target the set-ups run side by side as before.
+static ONE_BIG_STACK_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Runs set-up or tear-down on a fresh 1 GiB thread.
 fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let _one = (usize::BITS < 64).then(|| {
+        ONE_BIG_STACK_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    });
     on_stack("set-up", BIG_STACK, f)
 }
 

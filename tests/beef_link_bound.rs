@@ -293,9 +293,28 @@ fn the_default_headroom_is_stated_per_output_size() {
     // largest shared-parent fan any dependent BEEF carries is 20). These cells
     // are measured by this crate's own writer and pinned EXACTLY; the link.rs
     // doc, the CHANGELOG and the advisory state the same numbers.
-    let cells: &[(usize, usize, usize)] = &[(25, 616, 616), (256, 251, 354), (1024, 127, 180)];
+    //
+    // The heap charge is in this target's struct sizes, so the plain-payment onsets
+    // are stated per width: 616 and 616 where pointers are 64 bits wide; where they
+    // are 32 the heap bound is reached later, so at the 16 MiB default the wire's
+    // 702 binds, and at 32 MiB of wire the heap's 772. Every figure is also the one
+    // the meter's arithmetic gives over this target's `size_of`s ([`modeled_onset`]).
+    let wide = cfg!(target_pointer_width = "64");
+    let plain = if wide { (616, 616) } else { (702, 772) };
+    let cells: &[(usize, usize, usize)] =
+        &[(25, plain.0, plain.1), (256, 251, 354), (1024, 127, 180)];
     for &(script_bytes, onset_default, onset32) in cells {
         let script = filler_script(script_bytes);
+        assert_eq!(
+            modeled_onset(&script, 16 * 1024 * 1024),
+            onset_default,
+            "{script_bytes}"
+        );
+        assert_eq!(
+            modeled_onset(&script, 32 * 1024 * 1024),
+            onset32,
+            "{script_bytes}"
+        );
         // The shipped default (16 MiB wire + 56 MiB heap) admits exactly
         // `onset_default` and refuses one more.
         assert_onset(&script, None, onset_default);
@@ -303,6 +322,44 @@ fn the_default_headroom_is_stated_per_output_size() {
         // `onset32` and refuses one more.
         assert_onset(&script, Some(32 * 1024 * 1024), onset32);
     }
+}
+
+/// The largest `n` for which the meter admits `shared_parent_beef(n, n, script)`
+/// under `wire` bytes of wire and the default 56 MiB of heap, by the meter's own
+/// arithmetic over this target's struct sizes: the parent's BUMP is charged twice
+/// (the stub's copy and the linked parent's), then each of the `n - 1` repeat
+/// inputs is charged the stub's wire bytes to the wire bound, and those bytes, the
+/// BUMP's leaves and the stub's struct backings (one `Transaction`, its input and
+/// its `n` outputs, each at its `size_of`) to the heap bound.
+fn modeled_onset(script: &LockingScript, wire: u64) -> usize {
+    use core::mem::size_of;
+    let heap = BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES;
+    let admits = |n: usize| {
+        let parent = spend(&[("aa".repeat(32), 0)], n, script);
+        let stub_wire = parent.to_binary().len() as u64;
+        let bump = MerklePath::from_coinbase_txid(parent.id().parse().unwrap(), 800_000);
+        let leaves: usize = bump.path.iter().map(Vec::len).sum();
+        let proof = (leaves * size_of::<bsv_rs::transaction::MerklePathLeaf>()) as u64;
+        let structs = size_of::<Transaction>()
+            // An input is charged less its held `source_output` (#1180), as the meter charges it.
+            + size_of::<TransactionInput>()
+            - size_of::<Option<TransactionOutput>>()
+            + n * size_of::<TransactionOutput>();
+        let repeats = n as u64 - 1;
+        repeats * stub_wire <= wire
+            && 2 * proof + repeats * (stub_wire + proof + structs as u64) <= heap
+    };
+    // The charges grow with `n`, so the admitted counts are one run from 1.
+    let (mut admitted, mut refused) = (1, 1 << 16);
+    while refused - admitted > 1 {
+        let mid = (admitted + refused) / 2;
+        if admits(mid) {
+            admitted = mid;
+        } else {
+            refused = mid;
+        }
+    }
+    admitted
 }
 
 #[test]
