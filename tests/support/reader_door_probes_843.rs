@@ -21,8 +21,8 @@ use bsv_rs::primitives::{
 use bsv_rs::script::Address;
 use bsv_rs::transaction::beef_stream::{Cursor, Hash32, Headers, StreamVerifier};
 use bsv_rs::transaction::{
-    Beef, BeefLinkBudget, BeefLinkLimits, BeefTx, InputRules, MerkleHash, MerklePath,
-    MerklePathLeaf, SpendingTransaction, Transaction, Txid,
+    Beef, BeefLinkBudget, BeefLinkLimits, BeefParseBudget, BeefTx, InputRules, MerkleHash,
+    MerklePath, MerklePathLeaf, SpendingTransaction, Transaction, Txid,
 };
 use bsv_rs::wallet::{Counterparty, Outpoint};
 
@@ -196,6 +196,7 @@ pub fn run() -> Vec<Outcome> {
     let outpoint = Outpoint::new(txid, 0).to_string();
     let limits = BeefLinkLimits::unbounded();
     let budget = BeefLinkBudget::unbounded();
+    let pbudget = BeefParseBudget::unbounded();
     let cursor = StreamVerifier::new(&beef[..], AnyRoot, None)
         .cursor()
         .to_binary();
@@ -485,6 +486,42 @@ pub fn run() -> Vec<Outcome> {
             "Transaction::from_beef_with_budget",
             &beef,
             |b| Transaction::from_beef_with_budget(b, Some(txid), &budget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "Beef::from_binary_with_parse_budget",
+            &beef,
+            |b| Beef::from_binary_with_parse_budget(b, &pbudget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "MerklePath::from_binary_with_parse_budget",
+            &path_bytes,
+            |b| MerklePath::from_binary_with_parse_budget(b, &pbudget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "Transaction::from_atomic_beef_with_parse_budget",
+            &atomic,
+            |b| Transaction::from_atomic_beef_with_parse_budget(b, &pbudget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "Transaction::from_beef_subject_with_budget",
+            &beef,
+            |b| Transaction::from_beef_subject_with_budget(b, Some(txid), &pbudget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "Transaction::from_beef_with_parse_budget",
+            &beef,
+            |b| Transaction::from_beef_with_parse_budget(b, Some(txid), &pbudget).is_ok(),
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
+            "Transaction::from_binary_with_parse_budget",
+            &tx_bytes,
+            |b| Transaction::from_binary_with_parse_budget(b, &pbudget).is_ok(),
         ),
         bytes(
             "transaction/beef_stream.rs",
