@@ -165,7 +165,7 @@ let result = client.get_public_key(
 **Wallet Status Methods:**
 - `is_authenticated` - Check authentication status
 - `wait_for_authentication` - Wait until authenticated
-- `get_height` - Get current block height
+- `get_height` - Get current block height (the trait door narrows the answer's height into `GetHeightResult`'s `u32` field through a checked conversion, the form the `WalletClient` door uses for the same field, `wallet height exceeds u32`; `result_values/scalars.rs` bounds the height to 1..=`u32::MAX` ahead of it and is the reachable refusal, in its own words `Invalid getHeight result height: expected an integer from 1 to 4294967295`, #1244)
 - `get_network` - Get network (mainnet/testnet)
 - `get_version` - Get wallet version string
 
