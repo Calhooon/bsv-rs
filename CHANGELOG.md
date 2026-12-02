@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs: every known cross-SDK divergence carries its verdict and the state of its filing (#375)
+
+- What changed. The root guide's list of known cross-SDK divergences now gives every row its verdict clause and one form for the state of its filing; rows found fixed upstream say so with the commit or the released version; the filings index carries two numbers already filed.
+- Pinned by: none (a document). No file under `src/`, `tests/` or `.github/` moves.
+
 ### CI: the wasm32 target is built whole on every pull request, and the tests run on a 32-bit target (part of #96)
 
 - **What changed.** Two workflow changes, their test, and the tests the 32-bit run found stating a 64-bit width; no line of the library's code under `src/` changes (two of its unit-test modules do), and no wire byte, verdict or public item moves.
