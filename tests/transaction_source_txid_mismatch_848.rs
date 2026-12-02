@@ -24,7 +24,13 @@
 //! mismatch's words, where the reference says `unlockingScript is undefined`;
 //! and `verify` here reads every input's source before it runs a script, so a
 //! mismatch at input 1 is named ahead of input 0's failing script, which the
-//! reference names.
+//! reference names. A `from_ef` input (and the `add_input_from` /
+//! `add_inputs_from_utxos` doors) holds its one spent output aside on the
+//! input instead of building a stand-in source, as the Go SDK does, so this
+//! crate links no source under another txid there: `verify` refuses it for
+//! linking no source (`missing an associated source transaction`) where the
+//! reference, fabricating a source, refuses at the mismatch; the verdict is
+//! the same refusal (stated, `HELD_OUTPUT_CELLS`).
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
@@ -230,6 +236,17 @@ const VERIFY_STATED: [&str; 2] = [
     "failing_script_before_mismatch",
 ];
 
+/// Cells where this crate holds the one spent output aside on the input
+/// (`TransactionInput::source_output`) instead of building a stand-in source
+/// transaction, as the Go SDK does, so no source is linked under another txid:
+/// the wire bytes are the recording's, but the recorded source identity is not
+/// built here and `verify` refuses at its first check
+/// (`missing an associated source transaction`) where the reference, which
+/// fabricates the source, refuses at its last (`does not reference ...`). A
+/// stated divergence (the verdict is the same refusal).
+const HELD_OUTPUT_CELLS: [&str; 1] = ["from_ef"];
+const MISSING_WORDS: &str = "missing an associated source transaction";
+
 #[test]
 fn every_fixture_is_the_recordings_bytes_848() {
     let doc: Value = serde_json::from_str(VECTOR).unwrap();
@@ -248,6 +265,13 @@ fn every_fixture_is_the_recordings_bytes_848() {
             .iter()
             .zip(r["built"]["inputs"].as_array().unwrap())
         {
+            if HELD_OUTPUT_CELLS.contains(&cell) {
+                // The spent output is held aside; no stand-in source is built,
+                // so the recorded source identity is not reproduced here.
+                assert!(input.source_transaction.is_none(), "{cell}");
+                assert!(input.source_output.is_some(), "{cell}");
+                continue;
+            }
             let source = input.source_transaction.as_ref().unwrap();
             assert_eq!(
                 source.id(),
@@ -312,6 +336,17 @@ async fn every_recorded_verify_answer_is_this_crates_848() {
         let answer = verify(&build(cell)).await;
         match r["verify_tracker"]["error"].as_str() {
             None => assert_eq!(answer, Ok(true), "{cell}"),
+            // Divergence: the spent output is held aside and no source is
+            // linked, so this crate refuses at the first check (missing) where
+            // the reference, fabricating a source, refuses at the last.
+            Some(recorded) if HELD_OUTPUT_CELLS.contains(&cell) => {
+                assert!(recorded.ends_with(VERIFY_WORDS), "{cell}");
+                assert!(
+                    words(&answer).contains(MISSING_WORDS),
+                    "{cell}: {}",
+                    words(&answer)
+                );
+            }
             Some(recorded) if VERIFY_STATED.contains(&cell) => {
                 assert_ne!(
                     words(&answer),
@@ -446,10 +481,12 @@ async fn a_txid_text_in_upper_case_over_its_own_source_is_signed_and_verified_84
     }
 }
 
-/// The three descriptor doors build a source with no input and no path, whose
-/// id is never the txid named: each keeps signing (the reference's exemption,
-/// `Transaction.ts:970-972`), and each is refused by `verify` in the
-/// reference's words (`has no source transaction` until #848).
+/// The three descriptor doors hold the one spent output aside on the input
+/// (no stand-in source transaction), as the Go SDK does: each still signs from
+/// that output, and each is refused by `verify` for linking no source
+/// (`missing an associated source transaction`). The reference fabricates a
+/// source with no input and no path and refuses at the mismatch
+/// (`does not reference ...`); the verdict is the same refusal (recorded).
 #[tokio::test]
 async fn a_descriptor_source_is_still_signed_848() {
     let lock = LockingScript::from_binary(&[0x51]).unwrap();
@@ -485,21 +522,15 @@ async fn a_descriptor_source_is_still_signed_848() {
         ("add_input_from", &mut add_input_from),
         ("add_inputs_from_utxos", &mut from_utxos),
     ] {
-        let source = tx.inputs()[0].source_transaction.as_ref().unwrap();
-        assert!(
-            source.inputs().is_empty() && source.merkle_path.is_none(),
-            "{door}"
-        );
-        assert_ne!(Some(source.txid()), tx.inputs()[0].source_txid, "{door}");
+        // The spent output is held aside; no stand-in source is built.
+        assert!(tx.inputs()[0].source_transaction.is_none(), "{door}");
+        assert!(tx.inputs()[0].source_output.is_some(), "{door}");
         assert_eq!(tx.sign().await, Ok(()), "{door}");
         assert!(tx.inputs()[0].unlocking_script.is_some(), "{door}");
-        assert_eq!(
-            verify(tx).await,
-            Err(Error::TransactionError(format!(
-                "Verification failed because input 0 of transaction {} {VERIFY_WORDS}",
-                tx.id()
-            ))),
-            "{door}"
+        assert!(
+            words(&verify(tx).await).contains(MISSING_WORDS),
+            "{door}: {}",
+            words(&verify(tx).await)
         );
     }
     // The reference's answers for its `fromEF` transaction, recorded.

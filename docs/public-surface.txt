@@ -3485,12 +3485,15 @@ transaction/input.rs	impl TransactionInput		pub fn get_source_txid(&self) -> cra
 transaction/input.rs	impl TransactionInput		pub fn get_source_txid_bytes(&self) -> crate::Result<[u8; 32]>
 transaction/input.rs	impl TransactionInput		pub fn has_source_transaction(&self) -> bool
 transaction/input.rs	impl TransactionInput		pub fn new(source_txid: Txid, source_output_index: u32) -> Self
+transaction/input.rs	impl TransactionInput		pub fn set_source_output(&mut self, output: TransactionOutput)
 transaction/input.rs	impl TransactionInput		pub fn set_unlocking_script(&mut self, script: UnlockingScript)
 transaction/input.rs	impl TransactionInput		pub fn set_unlocking_script_template(&mut self, template: ScriptTemplateUnlock)
 transaction/input.rs	impl TransactionInput		pub fn source_locking_script(&self) -> Option<&LockingScript>
 transaction/input.rs	impl TransactionInput		pub fn source_satoshis(&self) -> Option<u64>
+transaction/input.rs	impl TransactionInput		pub fn spent_output(&self) -> Option<&TransactionOutput>
 transaction/input.rs	impl TransactionInput		pub fn with_source_transaction(tx: super::Transaction, output_index: u32) -> Self
 transaction/input.rs	struct TransactionInput		pub sequence: u32
+transaction/input.rs	struct TransactionInput		pub source_output: Option<TransactionOutput>
 transaction/input.rs	struct TransactionInput		pub source_output_index: u32
 transaction/input.rs	struct TransactionInput		pub source_transaction: Option<Box<super::Transaction>>
 transaction/input.rs	struct TransactionInput		pub source_txid: Option<Txid>
@@ -3707,8 +3710,6 @@ transaction/transaction.rs	struct ScriptOffsets		pub inputs: Vec<ScriptOffset>
 transaction/transaction.rs	struct ScriptOffsets		pub outputs: Vec<ScriptOffset>
 transaction/transaction.rs	struct Transaction		pub merkle_path: Option<MerklePath>
 transaction/transaction.rs	struct Transaction		pub metadata: SeededHashMap<String, Value>
-transaction/transaction/ef_reader.rs	impl Transaction		pub fn from_ef_bounded(ef: &[u8], max_source_outputs: usize) -> Result<Self>
-transaction/transaction/ef_reader.rs	impl Transaction		pub fn from_hex_ef_bounded(hex: &str, max_source_outputs: usize) -> Result<Self>
 transaction/transaction/fields.rs			impl Clone for Transaction
 transaction/transaction/fields.rs			impl Default for TransactionParts
 transaction/transaction/fields.rs			impl std::fmt::Debug for Transaction

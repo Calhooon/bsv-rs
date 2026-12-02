@@ -71,11 +71,25 @@ pub(super) fn bump_heap(mp: &MerklePath) -> u64 {
 /// shared-proof fold).
 pub(super) fn stub_struct_heap(tx: &Transaction) -> u64 {
     use core::mem::size_of;
+    // Each input's struct is charged less its inline `source_output`
+    // (#1180), for a stub, a full node (`node_form_heap`) and a signing
+    // clone (`clone_weight`) alike. The input `Vec` backing holds that field
+    // at its full size even when it is `None`, so the charge is short by that
+    // size per input (120 of 288 bytes on a 64-bit target, 72 of 176 on
+    // wasm32); it is left out so that the published default onsets (616
+    // plain-payment outputs) do not move with the field. The declined link of
+    // `tests/memory_profiling.rs` (a 4 MiB budget) peaks 3,120 bytes higher
+    // with the field (14,696,704 against 14,693,584). A stub holds no held
+    // output's own heap: the copy a BEEF stores drops it
+    // (`Transaction::clone_for_beef`). A full node or a signing clone of an
+    // entry stored as given (`merge_transaction`, `BeefTx::from_tx`,
+    // `Beef::edit_tx`) keeps its held outputs, whose scripts' heap this
+    // charge does not weigh: the caller's own transaction, never one read
+    // from bytes (no BEEF's bytes carry one).
+    let per_input = (size_of::<crate::transaction::TransactionInput>() as u64)
+        .saturating_sub(size_of::<Option<crate::transaction::TransactionOutput>>() as u64);
     (size_of::<Transaction>() as u64)
-        .saturating_add(
-            (tx.inputs().len() as u64)
-                .saturating_mul(size_of::<crate::transaction::TransactionInput>() as u64),
-        )
+        .saturating_add((tx.inputs().len() as u64).saturating_mul(per_input))
         .saturating_add(
             (tx.outputs().len() as u64)
                 .saturating_mul(size_of::<crate::transaction::TransactionOutput>() as u64),

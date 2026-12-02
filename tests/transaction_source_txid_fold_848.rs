@@ -13,7 +13,7 @@
 //! (`named_alone`), byte for byte.
 //!
 //! `verify_fold`: `Transaction::verify` refuses, in the reference's words, an
-//! input that links no source (`Transaction.ts:1396-1400`), whatever another
+//! input that links no source (`Transaction.ts:1401-1404`), whatever another
 //! input links, and an amount absent or past 21e14 and a total past 21e14
 //! (`requireSatoshiAmount`, `addSatoshiAmount`; `:1414-1418`, `:1464-1474`),
 //! the outputs read before the inputs (`:1367`). Until the fold the unlinked

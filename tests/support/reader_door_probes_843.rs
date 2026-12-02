@@ -600,19 +600,6 @@ pub fn run() -> Vec<Outcome> {
             "00",
             |t| Transaction::from_hex_ef(t).is_ok(),
         ),
-        bytes(
-            "transaction/transaction/ef_reader.rs",
-            "Transaction::from_ef_bounded",
-            &ef,
-            |b| Transaction::from_ef_bounded(b, 16).is_ok(),
-        ),
-        text(
-            "transaction/transaction/ef_reader.rs",
-            "Transaction::from_hex_ef_bounded",
-            &to_hex(&ef),
-            "00",
-            |t| Transaction::from_hex_ef_bounded(t, 16).is_ok(),
-        ),
         text(
             "transaction/tx_json.rs",
             "Transaction::from_json",
