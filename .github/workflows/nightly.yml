@@ -1034,6 +1034,7 @@ jobs:
           - fuzz_script_cursor
           - fuzz_script_into_source_bytes
           - fuzz_script_parser
+          - fuzz_script_read_in_place
           - fuzz_script_spend
           - fuzz_script_spend_default
           - fuzz_shamir_backup
@@ -1058,8 +1059,23 @@ jobs:
         include:
           - target: fuzz_script_spend_default
             sanitizer: none
+          # The three targets of the unstable `a8-read-in-place` (#601) build
+          # the fuzz crate's `a8` feature; every other target builds `shipped`,
+          # so the interpreter targets fuzz the chunk path a consumer ships.
+          - target: fuzz_script_cursor
+            features: a8
+          - target: fuzz_script_into_source_bytes
+            features: a8
+          # fuzz_script_read_in_place runs two evaluations per mode under the
+          # node's 100 MB stack memory policy figure, so it too is built without
+          # a sanitizer: AddressSanitizer's shadow and quarantine took a local
+          # 480-second run to 1,385 MB, near libFuzzer's 2,048 MB RSS limit.
+          - target: fuzz_script_read_in_place
+            features: a8
+            sanitizer: none
     env:
       FUZZ_SANITIZER: ${{ matrix.sanitizer || 'address' }}
+      FUZZ_FEATURES: ${{ matrix.features || 'shipped' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -1088,7 +1104,7 @@ jobs:
       - name: Build the target
         run: |
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
-          cargo fuzz build -O -s "$FUZZ_SANITIZER" "${{ matrix.target }}"
+          cargo fuzz build -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "${{ matrix.target }}"
 
       # FUZZ_MINUTES from the checked-in corpus (cut 7). New entries are
       # written to $RUNNER_TEMP/new (the leading corpus directory); a crash's
@@ -1098,7 +1114,7 @@ jobs:
           export PATH="$RUNNER_TEMP/tools/bin:$PATH"
           mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/artifacts" "fuzz/corpus/${{ matrix.target }}"
           status=0
-          cargo fuzz run -O -s "$FUZZ_SANITIZER" "${{ matrix.target }}" "$RUNNER_TEMP/new" "fuzz/corpus/${{ matrix.target }}" -- \
+          cargo fuzz run -O -s "$FUZZ_SANITIZER" --features "$FUZZ_FEATURES" "${{ matrix.target }}" "$RUNNER_TEMP/new" "fuzz/corpus/${{ matrix.target }}" -- \
             -fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60)) \
             -artifact_prefix="$RUNNER_TEMP/artifacts/" > "$RUNNER_TEMP/fuzz.log" 2>&1 || status=$?
           tail -n 40 "$RUNNER_TEMP/fuzz.log"
@@ -1176,7 +1192,7 @@ jobs:
               if [ "$(wc -c < "$input")" -le 4096 ]; then base64 -w 76 "$input"; else echo "over 4096 bytes: in the artifact"; fi
               echo '```'
               echo
-              echo "Reproduce: \`cargo fuzz run $TARGET <the input>\`. Fixed with a test that was red before it (CLAUDE.md rule 2)."
+              echo "Reproduce: \`cargo fuzz run --features $FUZZ_FEATURES $TARGET <the input>\`. Fixed with a test that was red before it (CLAUDE.md rule 2)."
             } > "$body"
             number="$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
               --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"

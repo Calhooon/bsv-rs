@@ -183,57 +183,56 @@ impl Spend {
         self.error(&message).with_resource_limit(limit)
     }
 
-    /// Materialise both scripts' chunks under the chunk-HEADER budget in force
-    /// and record each script's truncated-push index. The budget is the
-    /// caller's `memory_limit` where set (floored at the default ceiling, so a
-    /// tight stack budget never lowers it below the default and a moderate
-    /// script is not refused at construction), and UNCAPPED when `memory_limit`
-    /// is `None`: a caller that sets nothing materialises every script the
-    /// default mode's `Spend` materialises (as `memory_limit: None` is uncapped
-    /// for the stack budget too), its chunk copies made through `try_reserve`
-    /// so a genuine allocator refusal is a decline, not a panic. A script whose
-    /// headers would exceed a set budget is refused BEFORE the allocation and
-    /// `resource_declined` carries the limit, so `validate`/`step` decline
-    /// without judging it.
-    pub(super) fn materialise_chunks(&mut self, memory_limit: Option<usize>) {
+    /// Charge both programs' chunk-HEADER memory under the budget in force and,
+    /// for a `Chunks` program, materialise its chunks and truncated-push index
+    /// (`program::charge_program`). The budget is the caller's `memory_limit`
+    /// where set (floored at the default ceiling, so a tight stack budget never
+    /// lowers it below the default and a moderate script is not refused at
+    /// construction), and UNCAPPED when `memory_limit` is `None`: a caller that
+    /// sets nothing materialises every script the default mode's `Spend`
+    /// materialises (as `memory_limit: None` is uncapped for the stack budget
+    /// too). A script whose headers would exceed a set budget is refused BEFORE
+    /// the allocation and `resource_declined` carries the limit, so
+    /// `validate`/`step` decline without judging it. The `Bytes` program
+    /// charges the same `unit` per instruction by a cursor walk with no
+    /// allocation, so the decline is byte-identical to the chunk path's
+    /// (design row 23, #1151 kept on the Bytes path).
+    pub(super) fn materialise(&mut self, memory_limit: Option<usize>) {
+        use super::program::{charge_program, store_parsed};
         let default = crate::script::script::DEFAULT_CHUNK_HEADER_LIMIT;
         let budget = memory_limit.map_or(usize::MAX, |limit| limit.max(default));
         // ONE shared budget across BOTH scripts, not `budget` per script: the
-        // chunk headers each script materialises are charged once against
-        // `budget` together; the script's own cache and the `Arc` copy each
-        // hold that much, so the retained total is at most twice the budget
-        // (and the vector's doubling growth may add as much again). The second
-        // script is charged against what the first left, so a script that
-        // fills a set budget declines its partner before it allocates; with no
-        // budget (`usize::MAX`) both are uncapped, as the default mode reads
-        // them.
+        // headers both scripts materialise are charged once against `budget`
+        // together, the second charged against what the first left, so a script
+        // that fills a set budget declines its partner before it allocates;
+        // with no budget (`usize::MAX`) both are uncapped. Neither program is
+        // written until both are charged: a decline of the locking script holds
+        // no chunk list of the unlocking script (the allocation path before
+        // #601, pinned by `tests/script_chunk_materialisation_budget.rs`).
         let unit = core::mem::size_of::<crate::script::chunk::ScriptChunk>();
-        let unlocking = match self.unlocking_script.as_script().chunks_within(budget) {
-            Ok(chunks) => chunks,
-            Err(limit) => {
-                self.resource_declined = Some(limit);
-                return;
-            }
-        };
-        let remaining = budget.saturating_sub(unlocking.len().saturating_mul(unit));
-        let locking = match self.locking_script.as_script().chunks_within(remaining) {
-            Ok(chunks) => chunks,
+        let (unlocking_mem, unlocking_parsed) =
+            match charge_program(&self.unlocking_program, budget, unit) {
+                Ok(charged) => charged,
+                Err(limit) => {
+                    self.resource_declined = Some(limit);
+                    return;
+                }
+            };
+        let remaining = budget.saturating_sub(unlocking_mem);
+        let locking_parsed = match charge_program(&self.locking_program, remaining, unit) {
+            Ok((_, parsed)) => parsed,
             Err(mut limit) => {
                 // Reported against the one budget both scripts share: the
-                // budget itself and the headers both had charged at the chunk
-                // that crossed it.
+                // budget itself and the headers both had charged at the
+                // crossing chunk.
                 limit.limit = budget as u64;
-                limit.attempted = limit
-                    .attempted
-                    .saturating_add(unlocking.len().saturating_mul(unit) as u64);
+                limit.attempted = limit.attempted.saturating_add(unlocking_mem as u64);
                 self.resource_declined = Some(limit);
                 return;
             }
         };
-        self.unlocking_chunks = unlocking.into();
-        self.locking_chunks = locking.into();
-        self.unlocking_truncated = self.unlocking_script.as_script().truncated_push();
-        self.locking_truncated = self.locking_script.as_script().truncated_push();
+        store_parsed(&mut self.unlocking_program, unlocking_parsed);
+        store_parsed(&mut self.locking_program, locking_parsed);
     }
 
     /// The decline of an allocation the allocator refused (bsv-rs#331): with

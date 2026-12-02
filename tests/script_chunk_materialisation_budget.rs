@@ -134,3 +134,77 @@ fn an_ordinary_script_parses_and_validates_unchanged_within_the_budget() {
     assert_eq!(verdict.unwrap_err().resource_limit, None);
     assert!(peak < PEAK_BOUND, "{peak} bytes live for a ~25-byte script");
 }
+
+/// The live heap `f` leaves behind while its value is held, measured under a
+/// dhat profiler: the bytes live after `f` returns, less those live before.
+fn live_after<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let _serial = serial();
+    let file = std::env::temp_dir().join(format!("bsv-rs-chunklive-{}.json", std::process::id()));
+    let profiler = dhat::Profiler::builder().file_name(&file).build();
+    let base = dhat::HeapStats::get().curr_bytes;
+    let value = f();
+    let live = dhat::HeapStats::get().curr_bytes.saturating_sub(base);
+    drop(profiler);
+    let _ = std::fs::remove_file(&file);
+    (value, live)
+}
+
+#[test]
+fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
+    // An unlocking script of 100,000 opcodes parses within the shared budget;
+    // the 2,000,000-opcode locking script then crosses what it left and
+    // declines. The spend must keep no chunk list of the unlocking script it
+    // will never run: what it holds live is what the two scripts hold after the
+    // same walks (the parsed unlocking cache, the bytes), and no copy of the
+    // unlocking chunks beside them (3,200,000 bytes of headers on a 64-bit
+    // host). RED when the unlocking chunks are stored before the locking
+    // script is charged. Feature-off only: with `a8-read-in-place` on, a
+    // `from_binary` script runs the Bytes program and holds no chunk list, so
+    // the pin is green on any order of the stores (CI runs it in the
+    // whole-suite step, feature-off).
+    const N: usize = 100_000;
+    let unlocking = many_opcode_script(N);
+    let locking = many_opcode_script(2_000_000);
+    let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>();
+    let (spend, spend_live) = live_after(|| {
+        Spend::new(SpendParams {
+            source_txid: [0x11; 32],
+            source_output_index: 0,
+            source_satoshis: 1_000,
+            locking_script: LockingScript::from_binary(&locking).unwrap(),
+            transaction_version: 2,
+            other_inputs: Vec::new(),
+            outputs: vec![TxOutput {
+                satoshis: 900,
+                script: vec![0x51],
+            }],
+            input_index: 0,
+            unlocking_script: UnlockingScript::from_binary(&unlocking).unwrap(),
+            input_sequence: 0xffff_ffff,
+            lock_time: 0,
+            memory_limit: Some(BUDGET),
+            work_limit: Some(50_000_000),
+        })
+    });
+    let ((u, l), scripts_live) = live_after(|| {
+        let u = UnlockingScript::from_binary(&unlocking).unwrap();
+        let l = LockingScript::from_binary(&locking).unwrap();
+        let _ = u.as_script().chunks_bounded(Some(BUDGET));
+        let _ = l.as_script().chunks_bounded(Some(BUDGET - N * unit));
+        (u, l)
+    });
+    let mut spend = spend;
+    let err = spend.validate().unwrap_err();
+    assert_eq!(
+        err.resource_limit.map(|limit| limit.resource),
+        Some(ScriptResource::ElementSize),
+        "the locking script declines: {}",
+        err.message
+    );
+    drop((u, l));
+    assert!(
+        spend_live < scripts_live + N * unit / 2,
+        "a declined spend holds {spend_live} bytes live where its two scripts hold {scripts_live}: a chunk list of the unlocking script ({} bytes) is kept",
+        N * unit
+    );
+}

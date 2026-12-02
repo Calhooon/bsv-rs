@@ -19,22 +19,18 @@ fn test_is_opcode_disabled() {
 }
 
 #[test]
-fn test_is_chunk_minimal_push() {
+fn test_is_minimal_push() {
     // OP_0 for empty data
-    let chunk = ScriptChunk::new(OP_0, Some(vec![]));
-    assert!(is_chunk_minimal_push(&chunk));
+    assert!(is_minimal_push(OP_0, Some(&[])));
 
     // Direct push for small data
-    let chunk = ScriptChunk::new(3, Some(vec![1, 2, 3]));
-    assert!(is_chunk_minimal_push(&chunk));
+    assert!(is_minimal_push(3, Some(&[1, 2, 3])));
 
     // OP_1 for [1]
-    let chunk = ScriptChunk::new(OP_1, Some(vec![1]));
-    assert!(is_chunk_minimal_push(&chunk));
+    assert!(is_minimal_push(OP_1, Some(&[1])));
 
     // Non-minimal: using push opcode for [1] instead of OP_1
-    let chunk = ScriptChunk::new(1, Some(vec![1]));
-    assert!(!is_chunk_minimal_push(&chunk));
+    assert!(!is_minimal_push(1, Some(&[1])));
 }
 
 #[test]

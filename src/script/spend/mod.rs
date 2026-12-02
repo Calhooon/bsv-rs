@@ -95,7 +95,7 @@ use super::flags::{
     ScriptFlags, DEFAULT_SCRIPT_NUM_LENGTH_POLICY, DEFAULT_STACK_MEMORY_USAGE_POLICY,
 };
 use super::op::*;
-use super::{script_num::ScriptNum, LockingScript, ScriptChunk, UnlockingScript};
+use super::{script_num::ScriptNum, LockingScript, UnlockingScript};
 use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
 use std::sync::Arc;
 
@@ -103,12 +103,20 @@ mod arithmetic;
 mod arithmetic_room;
 mod bitwise;
 mod crypto;
+// The in-process differential of the Bytes and Chunks programs (#601 step 3),
+// built only beside the unstable feature and the test doors.
+mod differential;
+// The opcode dispatch, split out to keep this file under the ratchet ceiling.
+mod dispatch;
 mod flow;
 mod hash_type;
 mod key_point;
 mod limits;
 mod num;
 mod pre_genesis;
+// The program a Spend runs: the parsed chunk list, or (behind the unstable
+// `a8-read-in-place` feature) the script's bytes read in place (#601 step 3).
+mod program;
 mod push;
 mod reference_read;
 mod script_code;
@@ -119,10 +127,17 @@ mod stack;
 mod stack_ops;
 mod word;
 
+/// The differential door of #601 step 3, re-exported to this repository's fuzz
+/// crate alone; no part of the API.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test};
+
 use flow::is_opcode_disabled;
 use hash_type::relaxed_by_default;
 use limits::MAX_SCRIPT_ELEMENT_SIZE;
-use push::is_chunk_minimal_push;
+use program::{select_program, ActiveHandle, Program};
+use push::is_minimal_push;
 
 // ============================================================================
 // Configuration Constants
@@ -221,17 +236,19 @@ pub struct Spend {
     source_txid: [u8; 32],
     source_output_index: u32,
     source_satoshis: u64,
-    locking_script: LockingScript,
     transaction_version: i32,
     /// The spending transaction and its sighash midstates, shared by the
     /// spends of its inputs (one input list per transaction, not per input).
     transaction: Arc<TxSighashCache>,
     input_index: usize,
-    unlocking_script: UnlockingScript,
 
     // Execution state
     context: ExecutionContext,
+    /// The instruction index into the script in force (both programs).
     program_counter: usize,
+    /// The chunk index of the last executed `OP_CODESEPARATOR` (the `Chunks`
+    /// program; the scriptCode offset is the serialized length of the chunks
+    /// before it). On the `Bytes` program the offset is `codesep_byte`.
     last_code_separator: Option<usize>,
     stack: Vec<Vec<u8>>,
     alt_stack: Vec<Vec<u8>>,
@@ -295,19 +312,38 @@ pub struct Spend {
     /// the walk continues for the conditional balance and the parse
     /// (`interpreter.cpp:856-871` with `482`).
     returning: bool,
-    /// The chunk index of a push that declares more bytes than the script
-    /// holds, per script (`Script::truncated_push`): reaching it is
-    /// `SCRIPT_ERR_BAD_OPCODE` on the reference.
-    unlocking_truncated: Option<usize>,
-    locking_truncated: Option<usize>,
 
-    // Parsed-chunk caches. `Script::chunks()` deep-clones the whole chunk
-    // vector; calling it from `step()` made execution O(N²) in script size,
-    // which is prohibitive for large covenant scripts (a ~500 KB script
-    // would take hours). Cached once, shared: a step copies no chunk (#331).
-    unlocking_chunks: Arc<[ScriptChunk]>,
-    locking_chunks: Arc<[ScriptChunk]>,
-    // A chunk decline at construction (`materialise_chunks`), reported first.
+    /// The program each script runs (`program.rs`, #601): the parsed chunk
+    /// list materialised under the budget (`Chunks`, the only program a default
+    /// build runs), or behind the unstable `a8-read-in-place` feature the
+    /// script's bytes read in place by the cursor (`Bytes`). With the feature
+    /// off both are `Chunks` and the step loop is byte-identical to before #601.
+    unlocking_program: Program,
+    locking_program: Program,
+    /// The byte position into the script in force, beside `program_counter`
+    /// (the `Bytes` program; design row 25, committed at the end of a
+    /// successful step). Unused by the `Chunks` program.
+    #[cfg(feature = "a8-read-in-place")]
+    byte_pos: usize,
+    /// The lexical conditional depth the cursor carries, beside the byte
+    /// position (the `Bytes` program): up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/
+    /// `OP_VERNOTIF`, down on `OP_ENDIF`, no floor.
+    #[cfg(feature = "a8-read-in-place")]
+    lex_depth: i32,
+    /// The byte offset the scriptCode starts at, the byte after the last
+    /// executed `OP_CODESEPARATOR` or 0 (the `Bytes` program; design row 16).
+    #[cfg(feature = "a8-read-in-place")]
+    codesep_byte: usize,
+    /// Set by a top-level `OP_RETURN` so the end-of-step commit keeps the byte
+    /// position it moved to the script's end (the `Bytes` program; design row
+    /// 14). Reset each step.
+    #[cfg(feature = "a8-read-in-place")]
+    bytes_jumped: bool,
+    /// The number of instructions reached, for the differential's count check
+    /// (`program::read_in_place_agree_for_test`); no part of the evaluation.
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    step_marker: u64,
+    // A chunk decline at construction (`materialise`), reported first.
     resource_declined: Option<super::evaluation_error::ScriptResourceLimit>,
 }
 
@@ -335,8 +371,8 @@ impl Spend {
             params.input_index,
             (params.source_txid, params.source_output_index),
             params.source_satoshis,
-            params.locking_script,
-            params.unlocking_script,
+            select_program(params.unlocking_script.into_script()),
+            select_program(params.locking_script.into_script()),
             params.memory_limit,
             params.work_limit,
         )
@@ -369,8 +405,8 @@ impl Spend {
             params.input_index,
             outpoint,
             params.source_satoshis,
-            params.locking_script,
-            params.unlocking_script,
+            select_program(params.unlocking_script.into_script()),
+            select_program(params.locking_script.into_script()),
             params.memory_limit,
             params.work_limit,
         ))
@@ -382,8 +418,8 @@ impl Spend {
         input_index: usize,
         (source_txid, source_output_index): ([u8; 32], u32),
         source_satoshis: u64,
-        locking_script: LockingScript,
-        unlocking_script: UnlockingScript,
+        unlocking_program: Program,
+        locking_program: Program,
         memory_limit: Option<usize>,
         work_limit: Option<u64>,
     ) -> Self {
@@ -392,15 +428,13 @@ impl Spend {
             source_txid,
             source_output_index,
             source_satoshis,
-            locking_script,
             transaction_version,
             transaction,
             input_index,
-            unlocking_script,
+            unlocking_program,
+            locking_program,
             context: ExecutionContext::UnlockingScript,
             program_counter: 0,
-            unlocking_chunks: Arc::from([]),
-            locking_chunks: Arc::from([]),
             last_code_separator: None,
             stack: Vec::new(),
             alt_stack: Vec::new(),
@@ -435,12 +469,21 @@ impl Spend {
             stack_memory_consensus: 0,
             else_stack: Vec::new(),
             returning: false,
-            unlocking_truncated: None,
-            locking_truncated: None,
+            #[cfg(feature = "a8-read-in-place")]
+            byte_pos: 0,
+            #[cfg(feature = "a8-read-in-place")]
+            lex_depth: 0,
+            #[cfg(feature = "a8-read-in-place")]
+            codesep_byte: 0,
+            #[cfg(feature = "a8-read-in-place")]
+            bytes_jumped: false,
+            #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+            step_marker: 0,
             resource_declined: None,
         };
-        // Both scripts' chunks, under the budget in force (`limits.rs`).
-        spend.materialise_chunks(memory_limit);
+        // Each program's chunk-header charge under the budget in force
+        // (`limits.rs`): the `Chunks` program parses, the `Bytes` program walks.
+        spend.materialise(memory_limit);
         spend.reset();
         spend
     }
@@ -450,6 +493,13 @@ impl Spend {
         self.context = ExecutionContext::UnlockingScript;
         self.program_counter = 0;
         self.last_code_separator = None;
+        #[cfg(feature = "a8-read-in-place")]
+        {
+            self.byte_pos = 0;
+            self.lex_depth = 0;
+            self.codesep_byte = 0;
+            self.bytes_jumped = false;
+        }
         self.stack.clear();
         self.alt_stack.clear();
         self.if_stack.clear();
@@ -480,9 +530,9 @@ impl Spend {
             }
         }
 
-        // Push-only, judged by the chunks already materialised under the
-        // budget in force: the same answer as `Script::is_push_only`, no copy.
-        if self.require_push_only && !self.unlocking_chunks.iter().all(|chunk| chunk.op <= OP_16) {
+        // Push-only, judged by the program in force (the chunks as held, or the
+        // cursor's walk): the same answer as `Script::is_push_only`, no copy.
+        if self.require_push_only && !self.unlocking_is_push_only() {
             return Err(self.error(
                 "Unlocking scripts can only contain push operations, and no other opcodes.",
             ));
@@ -491,9 +541,7 @@ impl Spend {
         // Execute both scripts
         while self.step()? {
             // Continue until script ends
-            if self.context == ExecutionContext::LockingScript
-                && self.program_counter >= self.locking_chunks.len()
-            {
+            if self.context == ExecutionContext::LockingScript && self.at_script_end() {
                 break;
             }
         }
@@ -560,9 +608,7 @@ impl Spend {
         // Under a word the node's count keeps the cleared alt stack's charge
         // (`node_mem`): the reference drops the unlocking script's alt stack
         // without releasing it.
-        if self.context == ExecutionContext::UnlockingScript
-            && self.program_counter >= self.unlocking_chunks.len()
-        {
+        if self.context == ExecutionContext::UnlockingScript && self.at_script_end() {
             if !self.if_stack.is_empty() {
                 return Err(self.error(
                     "Every OP_IF, OP_NOTIF, or OP_ELSE must be terminated with OP_ENDIF prior to the end of the unlocking script.",
@@ -575,45 +621,91 @@ impl Spend {
             self.returning = false;
             self.context = ExecutionContext::LockingScript;
             self.program_counter = 0;
+            // The locking script is walked fresh from its own start.
+            #[cfg(feature = "a8-read-in-place")]
+            {
+                self.byte_pos = 0;
+                self.lex_depth = 0;
+                self.codesep_byte = 0;
+            }
         }
 
-        // Get current script and check if we're done (cached chunks: the
-        // per-step deep clone of the whole script was O(N²) — see field docs)
-        let current_len = match self.context {
-            ExecutionContext::UnlockingScript => self.unlocking_chunks.len(),
-            ExecutionContext::LockingScript => self.locking_chunks.len(),
-        };
-
-        if self.program_counter >= current_len {
+        // Are we done with the script in force? (The chunk index past the list,
+        // or the byte cursor at the end: `program.rs`.)
+        if self.at_script_end() {
             return Ok(false);
         }
 
         self.charge_work(1)?;
-        let chunks = match self.context {
-            ExecutionContext::UnlockingScript => Arc::clone(&self.unlocking_chunks),
-            ExecutionContext::LockingScript => Arc::clone(&self.locking_chunks),
+        #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+        {
+            self.step_marker += 1;
+        }
+        #[cfg(feature = "a8-read-in-place")]
+        {
+            self.bytes_jumped = false;
+        }
+
+        // Fetch the instruction from the program in force: the chunk at
+        // `program_counter` (the `Chunks` program), or the cursor's read at
+        // `byte_pos` (the `Bytes` program; design row 4). The handle is an `Arc`
+        // clone so `data` borrows it, not `self`, for the `&mut self` calls
+        // below (as the chunk path has cloned its `Arc` per step since #331).
+        let handle = self.active_handle();
+        #[cfg(feature = "a8-read-in-place")]
+        let mut next_bytes: Option<(usize, i32)> = None;
+        let (current_opcode, data, is_truncated): (u8, Option<&[u8]>, bool) = match &handle {
+            ActiveHandle::Chunks(chunks, truncated) => {
+                let operation = &chunks[self.program_counter];
+                (
+                    operation.op,
+                    operation.data.as_deref(),
+                    *truncated == Some(self.program_counter),
+                )
+            }
+            #[cfg(feature = "a8-read-in-place")]
+            ActiveHandle::Bytes(bytes) => {
+                let mut depth = self.lex_depth;
+                // `at_script_end` already confirmed an instruction remains
+                // (`byte_pos < bytes.len()`), so a miss is unreachable; it fails
+                // closed as an invalid script (an error with no resource limit),
+                // never a pass and never a panic.
+                let unreadable = || {
+                    format!(
+                        "The script cannot be read at byte {} (pc={}).",
+                        self.byte_pos, self.program_counter
+                    )
+                };
+                let Some(op) = crate::script::cursor::next_op(bytes, self.byte_pos, &mut depth)
+                else {
+                    return Err(self.error(&unreadable()));
+                };
+                let data = match op.data {
+                    Some(range) => match bytes.get(range) {
+                        Some(slice) => Some(slice),
+                        None => return Err(self.error(&unreadable())),
+                    },
+                    None => None,
+                };
+                next_bytes = Some((op.next, depth));
+                (op.op, data, op.truncated)
+            }
         };
-        let operation = &chunks[self.program_counter];
-        let current_opcode = operation.op;
 
         // A push that declares more bytes than the script holds: the reference's
         // GetOp fails and the script is SCRIPT_ERR_BAD_OPCODE when the walk
         // reaches it, executed or not (script.h:190-191, interpreter.cpp:450-451).
-        let truncated = match self.context {
-            ExecutionContext::UnlockingScript => self.unlocking_truncated,
-            ExecutionContext::LockingScript => self.locking_truncated,
-        };
-        if truncated == Some(self.program_counter) {
+        if is_truncated {
             return Err(self.error(&format!(
                 "A push declares more bytes than the script holds; the script cannot be parsed past it (pc={}).",
                 self.program_counter
             )));
         }
 
-        self.pre_genesis_before(current_opcode, operation.data.as_deref())?;
+        self.pre_genesis_before(current_opcode, data)?;
         // Check for oversized data push
-        if let Some(ref data) = operation.data {
-            if data.len() > MAX_SCRIPT_ELEMENT_SIZE {
+        if let Some(bytes) = data {
+            if bytes.len() > MAX_SCRIPT_ELEMENT_SIZE {
                 return Err(self.error(&format!(
                     "Data push > {} bytes (pc={})",
                     MAX_SCRIPT_ELEMENT_SIZE, self.program_counter
@@ -636,135 +728,34 @@ impl Spend {
         // Execute opcode
         if is_executing && current_opcode <= OP_PUSHDATA4 {
             // Push data operations
-            if self.require_minimal && !is_chunk_minimal_push(operation) {
+            if self.require_minimal && !is_minimal_push(current_opcode, data) {
                 return Err(self.error(&format!(
                     "This data is not minimally-encoded. (PC: {})",
                     self.program_counter
                 )));
             }
-            let data = self.copy_element(operation.data.as_deref().unwrap_or_default())?;
-            self.push_stack(data)?;
+            let element = self.copy_element(data.unwrap_or_default())?;
+            self.push_stack(element)?;
         } else if is_executing || (OP_IF..=OP_ENDIF).contains(&current_opcode) {
             // Execute the opcode
-            self.execute_opcode(current_opcode, operation)?;
+            self.execute_opcode(current_opcode, data)?;
         }
 
         self.pre_genesis_after()?;
         self.program_counter += 1;
-        Ok(true)
-    }
-
-    // ========================================================================
-    // Opcode Execution
-    // ========================================================================
-
-    /// Dispatches an opcode to its handler in the module of its group: one
-    /// static match, each arm a direct call.
-    fn execute_opcode(
-        &mut self,
-        opcode: u8,
-        chunk: &ScriptChunk,
-    ) -> Result<(), ScriptEvaluationError> {
-        let is_executing = !self.returning && !self.if_stack.contains(&false);
-
-        match opcode {
-            // push.rs: the constants and the data pushes (an executed push is
-            // handled in `step`; these arms catch any missed)
-            OP_1NEGATE => self.op_1negate(),
-            OP_0 => self.op_0(),
-            OP_1..=OP_16 => self.op_small_integer(opcode),
-            0x01..=0x4b | OP_PUSHDATA1 | OP_PUSHDATA2 | OP_PUSHDATA4 => self.op_push_data(chunk),
-
-            // flow.rs: the NOPs, OP_VER and the flow control
-            OP_NOP => Ok(()),
-            OP_NOP1 | OP_NOP2 | OP_NOP3 | OP_NOP9 | OP_NOP10 => self.op_upgradable_nop(opcode),
-            OP_NOP4 | OP_NOP5 | OP_NOP6 | OP_NOP7 | OP_NOP8 => self.op_nop4_to_nop8(opcode),
-            OP_VER => self.op_ver(),
-            OP_IF | OP_NOTIF => self.op_if(opcode, is_executing),
-            OP_VERIF | OP_VERNOTIF => self.op_verif(opcode, is_executing),
-            OP_ELSE => self.op_else(),
-            OP_ENDIF => self.op_endif(),
-            OP_VERIFY => self.op_verify(),
-            OP_RETURN => self.op_return(),
-
-            // stack_ops.rs
-            OP_TOALTSTACK => self.op_toaltstack(),
-            OP_FROMALTSTACK => self.op_fromaltstack(),
-            OP_2DROP => self.op_2drop(),
-            OP_2DUP => self.op_2dup(),
-            OP_3DUP => self.op_3dup(),
-            OP_2OVER => self.op_2over(),
-            OP_2ROT => self.op_2rot(),
-            OP_2SWAP => self.op_2swap(),
-            OP_IFDUP => self.op_ifdup(),
-            OP_DEPTH => self.op_depth(),
-            OP_DROP => self.op_drop(),
-            OP_DUP => self.op_dup(),
-            OP_NIP => self.op_nip(),
-            OP_OVER => self.op_over(),
-            OP_PICK | OP_ROLL => self.op_pick_roll(opcode),
-            OP_ROT => self.op_rot(),
-            OP_SWAP => self.op_swap(),
-            OP_TUCK => self.op_tuck(),
-
-            // splice.rs (the Chronicle splice at 0xb3-0xb7 is reached through
-            // op_nop4_to_nop8)
-            OP_SIZE => self.op_size(),
-            OP_CAT => self.op_cat(),
-            OP_SPLIT => self.op_split(),
-            OP_NUM2BIN => self.op_num2bin(),
-            OP_BIN2NUM => self.op_bin2num(),
-
-            // bitwise.rs
-            OP_INVERT => self.op_invert(),
-            OP_AND | OP_OR | OP_XOR => self.op_bitwise_logic(opcode),
-            OP_EQUAL | OP_EQUALVERIFY => self.op_equal(opcode),
-            OP_LSHIFT | OP_RSHIFT => self.op_shift(opcode),
-
-            // arithmetic.rs
-            OP_1ADD | OP_1SUB | OP_2MUL | OP_2DIV | OP_NEGATE | OP_ABS | OP_NOT | OP_0NOTEQUAL => {
-                self.op_unary_number(opcode)
+        // Commit the byte position and the lexical depth of a successful step
+        // (design row 25), unless a top-level `OP_RETURN` already moved the byte
+        // position to the script's end (`bytes_jumped`, design row 14).
+        #[cfg(feature = "a8-read-in-place")]
+        if let ActiveHandle::Bytes(_) = handle {
+            if let Some((next, depth)) = next_bytes {
+                if !self.bytes_jumped {
+                    self.byte_pos = next;
+                    self.lex_depth = depth;
+                }
             }
-            OP_ADD
-            | OP_SUB
-            | OP_MUL
-            | OP_DIV
-            | OP_MOD
-            | OP_BOOLAND
-            | OP_BOOLOR
-            | OP_NUMEQUAL
-            | OP_NUMEQUALVERIFY
-            | OP_NUMNOTEQUAL
-            | OP_LESSTHAN
-            | OP_GREATERTHAN
-            | OP_LESSTHANOREQUAL
-            | OP_GREATERTHANOREQUAL
-            | OP_MIN
-            | OP_MAX => self.op_binary_number(opcode),
-            OP_WITHIN => self.op_within(),
-
-            // crypto.rs
-            OP_RIPEMD160 => self.op_ripemd160(),
-            OP_SHA1 => self.op_sha1(),
-            OP_SHA256 => self.op_sha256(),
-            OP_HASH160 => self.op_hash160(),
-            OP_HASH256 => self.op_hash256(),
-            OP_CODESEPARATOR => {
-                self.op_codeseparator();
-                Ok(())
-            }
-            OP_CHECKSIG | OP_CHECKSIGVERIFY => self.op_checksig(opcode),
-            OP_CHECKMULTISIG | OP_CHECKMULTISIGVERIFY => self.op_checkmultisig(opcode),
-
-            // 0xba-0xff are undefined: the reference's `default:` is
-            // SCRIPT_ERR_BAD_OPCODE when one is executed (interpreter.cpp:1795),
-            // and this arm is only reached when executing: they fall to the
-            // invalid-opcode arm below.
-            _ => Err(self.error(&format!(
-                "Invalid opcode {} (pc={}).",
-                opcode, self.program_counter
-            ))),
         }
+        Ok(true)
     }
 }
 

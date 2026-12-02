@@ -11,7 +11,7 @@ A Rust SDK for BSV: keys and cryptography, Script and its interpreter, transacti
 - **Ported from the TypeScript SDK, its corpus counted.** Every one of the 5,122 vectors of the `ts-stack` script evaluation corpus, at a pinned commit, is run or counted under a named reason, and CI fails when the total or a reason's count moves ([tests/conformance_scripts.rs](tests/conformance_scripts.rs)). <!-- F2 -->
 - **Differences are stated.** Where this crate differs from the TypeScript or Go SDK, a row of [the divergence list](CLAUDE.md#known-cross-sdk-divergences-keep-this-list-honest) says so and cites the source it was read against; where the other SDK's behaviour is a defect a peer's input can reach, its maintainers hear of it privately before a new row names it. <!-- F3 -->
 - **Script verdicts checked against a specification.** On `beta` and before every tag cut from it, CI compares the interpreter's verdicts on the 13,765 script entries of 9 corpora, less the pre-Genesis ones it has no word for, with bsv-script-lean, a Lean specification of bitcoin-sv's script interpreter, and a divergence fails the build ([tests/sibling](tests/sibling/CLAUDE.md)). <!-- F4 -->
-- **Malformed input is refused with an `Err`, and the readers are fuzzed.** Parsers bound each allocation by the bytes remaining and return `Err`; 37 fuzz targets run the readers they name ([fuzz/Cargo.toml](fuzz/Cargo.toml)). <!-- F5 -->
+- **Malformed input is refused with an `Err`, and the readers are fuzzed.** Parsers bound each allocation by the bytes remaining and return `Err`; 38 fuzz targets run the readers they name ([fuzz/Cargo.toml](fuzz/Cargo.toml)). <!-- F5 -->
 - **One crate for the server and the Worker.** Every pull request that changes code builds the `auth`, `wallet`, `transaction`, `overlay` and `socketio` features for `wasm32-unknown-unknown` ([ci.yml](.github/workflows/ci.yml)). <!-- F6 -->
 - **Breaking changes checked on both lines, no stored token.** On a pull request that changes code, `cargo-semver-checks` compares the public API: into `main` with the last tag, and a removal the version does not allow fails; into `beta` with the commit the pull request builds on, and a removal fails unless the pull request carries the `api-break` label, which excuses a break only while the base's version is a prerelease of the one breaking line the workflow names; the comparison runs for the host target and for wasm32, and a retyped parameter, field or return, which the tool has no lint for, moves a line of [docs/public-surface.txt](docs/public-surface.txt), held to the sources on every pull request. [release.yml](.github/workflows/release.yml) publishes through crates.io trusted publishing, and no workflow reads a stored registry token. <!-- F7 -->
 
@@ -41,9 +41,12 @@ module features (`block`, `transaction`, `wallet`, `messages`, `compat`,
 event at the wallet wire processor carrying a wallet's error words that the
 frame replaces with `Wallet operation failed`, and one naming a wallet refusal's class (#137)), and `dhat-profiling` for the
 heap profiling tests. `a8-read-in-place` (not in `full`) is UNSTABLE and off by
-default, with no semver guarantee: it builds the interpreter's in-place script
-cursor and its selector primitive, which are read by nothing live yet and may change or be removed until the
-interpreter's default changes (#601). `transaction` enables `block`. A Worker should select the
+default, with no semver guarantee: with it on, the interpreter reads a
+source-bytes script in place through its cursor instead of a parsed chunk list,
+bit-for-bit the same verdict, error and work as with it off; with it off nothing
+it adds is compiled and the verify path is unchanged. It is built one step at a
+time and may change or be removed until the interpreter's default changes
+(#601). `transaction` enables `block`. A Worker should select the
 features it needs and enable `wasm`; native HTTP transports are separate:
 `http` is native-only, and a wasm32 build with it stops at `build.rs` with one
 message (#152). `WalletClient` and its `WalletInterface` implementation need

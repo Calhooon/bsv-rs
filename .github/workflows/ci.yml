@@ -540,6 +540,13 @@ jobs:
         if: steps.plan.outputs.lib == 'true'
         run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose
 
+      # The unit tests once more on the shipped feature set: --all-features carries the
+      # unstable `a8-read-in-place`, under which every source-bytes script of the
+      # interpreter's unit tests runs the Bytes program (#601 step 3).
+      - name: Run unit tests on the shipped feature set
+        if: steps.plan.outputs.lib == 'true'
+        run: cargo nextest run --lib --features "full,http,websocket" --no-fail-fast --cargo-verbose
+
       # Every integration binary, on the feature set the lanes' gates and
       # CLAUDE.md's numbers use (dhat-profiling stays out: its global
       # allocator is why memory_profiling runs alone below). An enumerated
@@ -575,15 +582,17 @@ jobs:
         if: steps.plan.outputs.memory == 'true'
         env:
           RUST_TEST_THREADS: "1"
-        run: cargo nextest run --test memory_profiling --all-features --no-fail-fast --cargo-verbose
+        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features --no-fail-fast --cargo-verbose
 
       # The `tracing` sink (#212) is outside `full`: its event, and the wire's
       # frames with the feature on, the same bytes as without it. --all-features, which
       # carries `tracing`, as the memory and doc steps build: the three share one library build
-      # (16 to 18 s on its own feature set; speed loop three, #672)
+      # (16 to 18 s on its own feature set; speed loop three, #672). The same build runs the
+      # differential of #601 step 3 (the interpreter's Bytes program against its Chunks
+      # program), gated on the unstable `a8-read-in-place` and `internal-test-doors`
       - name: Run the tracing sink tests
         if: steps.plan.outputs.tracing == 'true'
-        run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --no-fail-fast --cargo-verbose
+        run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
 
       # nextest runs no doc tests; the log is the next step's evidence (#819)
       - name: Run doc tests
@@ -941,7 +950,12 @@ jobs:
           test -f "$BSV_CONFORMANCE_DIR/META.json"
           test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
           cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
-          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --verbose -- --nocapture
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --verbose -- --nocapture
+          # the script census and the node's fixtures once more on the shipped feature set:
+          # --all-features carries the unstable `a8-read-in-place`, under which every
+          # source-bytes script of these three files runs the interpreter's Bytes program
+          # (#601 step 3); this line judges them on the chunk path a consumer builds
+          cargo test --features "full,http" --test conformance_scripts --test script_vectors_tests --test conformance_node_words_1059 --verbose -- --nocapture
 
       - name: fixtures
         id: fixtures

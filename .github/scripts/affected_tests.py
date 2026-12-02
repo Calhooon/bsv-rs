@@ -44,9 +44,14 @@ EVERYTHING_UNDER = {
     ".config/": "nextest's configuration",
 }
 # Run apart from the integration step, each by a step of its own (tests/arch_ci_runs_every_test.rs).
-APART = {"memory_profiling", "wire_tracing_sink"}
-# The tracing step's three binaries (`--all-features`, which carries `tracing`; #672).
-TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay")
+APART = {"memory_profiling", "wire_tracing_sink", "script_read_in_place_peak_601",
+         "script_read_in_place_differential_601"}
+# The memory step's binaries (dhat's global allocator; `--all-features`): #601 step 3's peak pin.
+MEMORY = ("memory_profiling", "script_read_in_place_peak_601")
+# The tracing step's binaries (`--all-features`, which carries `tracing`; #672), and #601
+# step 3's differential, gated on the unstable `a8-read-in-place` that feature set carries.
+TRACING = ("wire_tracing_sink", "wire_error_frames", "fixtures_replay",
+           "script_read_in_place_differential_601")
 # Names too common to stand for one file when a source names them alone.
 GENERIC_NAMES = {"CLAUDE.md", "README.md", "mod.rs", "main.rs", "lib.rs", "Cargo.toml"}
 LABEL = "full-suite"
@@ -423,7 +428,7 @@ def finish(plan, changed, whole_reason=None):
         "lib": plan["lib"],
         "doc": plan["doc"],
         "integration": integration,
-        "memory": "memory_profiling" in reached,
+        "memory": any(b in reached for b in MEMORY),
         "tracing": any(b in reached for b in TRACING),
         "src_changed": any(p.startswith("src/") and not nightly.is_doc(p) for p in changed),
         "build": plan["everything"] is not None or plan["lib"] or plan["doc"] or bool(reached),

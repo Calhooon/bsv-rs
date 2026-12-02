@@ -1029,6 +1029,30 @@ fn parser_corpora(base: &Path) {
     source.add("single-op", &[0x00]);
     source.report("fuzz_script_into_source_bytes");
 
+    // The interpreter's Bytes/Chunks differential (#601 step 3): the first byte
+    // is the unlocking script's length, the rest the unlocking then the locking
+    // script. The same shape families as the cursor, as locking scripts behind a
+    // benign unlocking push, plus code separators at each position.
+    let mut diff = Corpus::new(base, "fuzz_script_read_in_place");
+    diff.add("empty", &[0x00]);
+    diff.add("push-and-drop", &[0x01, 0x51, 0x02, 0xaa, 0xbb, 0x75, 0x51]);
+    diff.add("direct-push-cut", &[0x01, 0x51, 0x05, 0xaa]);
+    diff.add("pushdata1-cut-length", &[0x01, 0x51, 0x4c]);
+    diff.add("pushdata2-cut-data", &[0x01, 0x51, 0x4d, 0x05, 0x00, 0xcc]);
+    diff.add("return-fold", &[0x01, 0x51, 0x6a, 0xde, 0xad]);
+    diff.add("return-in-if", &[0x01, 0x00, 0x63, 0x6a, 0x68, 0x51]);
+    diff.add("stray-endif-return", &[0x01, 0x51, 0x68, 0x6a, 0x51]);
+    diff.add("codesep-first", &[0x01, 0x51, 0xab, 0x75, 0x51]);
+    diff.add("codesep-middle", &[0x01, 0x51, 0x76, 0xab, 0x75, 0x51]);
+    diff.add("codesep-last", &[0x01, 0x51, 0x75, 0x51, 0xab]);
+    diff.add("p2pkh-shape", &{
+        let mut m = vec![0x01, 0x51, 0x76, 0xa9, 0x14];
+        m.extend_from_slice(&[0x5a; 20]);
+        m.extend_from_slice(&[0x88, 0xac]);
+        m
+    });
+    diff.report("fuzz_script_read_in_place");
+
     let mut wire = Corpus::new(base, "fuzz_wire_protocol");
     for (name, value) in vector_files() {
         let bytes = hex::decode(value["wire"].as_str().unwrap()).unwrap();
