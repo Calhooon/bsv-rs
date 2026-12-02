@@ -105,6 +105,14 @@ impl Block {
     }
 }
 
+/// An index below `len`, drawn through `u64` so that a seed gives the same
+/// draw on every target: a draw through `usize` reads 32 bits of the stream on
+/// a 32-bit target and 64 on a 64-bit one, so the generated corpus would
+/// differ by width (#96). On a 64-bit target the draw is the `usize` one.
+pub(super) fn index(rng: &mut StdRng, len: usize) -> usize {
+    usize::try_from(rng.gen_range(0..len as u64)).unwrap()
+}
+
 /// A random filler leaf.
 fn filler(rng: &mut StdRng) -> String {
     to_hex(&rng.gen::<[u8; 32]>())
@@ -131,7 +139,7 @@ fn blocks(rng: &mut StdRng, pool: &[Transaction]) -> Vec<Block> {
             let n = rng.gen_range(1..=7);
             let leaves = (0..n)
                 .map(|_| {
-                    let i = rng.gen_range(0..pool.len());
+                    let i = index(rng, pool.len());
                     let again = used.contains(&i);
                     if rng.gen_bool(0.6) && (!again || rng.gen_bool(0.15)) {
                         used.insert(i);
@@ -173,7 +181,7 @@ fn source(rng: &mut StdRng, pool: &[Transaction], blocks: &[Block]) -> Beef {
     };
     for _ in 0..rng.gen_range(0..3) {
         let block = blocks.choose(rng).unwrap();
-        let o = rng.gen_range(0..block.levels[0].len()) as u64;
+        let o = index(rng, block.levels[0].len()) as u64;
         let path = block.path(o, rng.gen_bool(0.7), rng.gen_bool(0.2));
         beef.merge_bump(block.or_expanded(rng, path, o));
     }
