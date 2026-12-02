@@ -185,8 +185,13 @@ pub(super) fn spent_txids(tx: &BeefTx) -> Vec<Txid> {
 /// The stream's rules on a raw entry's content ([`check_transaction`], the
 /// node's checks in the Lean's order): an unproven coinbase, no input, no
 /// output, a value outside `MoneyRange`, a null outpoint, a repeated outpoint.
-/// A txid-only entry has no content to judge.
-pub(super) fn content_refused(tx: &BeefTx) -> Option<Kind> {
+/// A txid-only entry has no content to judge. `bump_index` is the entry's
+/// effective proof index the one shared rule gives
+/// ([`classify_proof_claim`](super::super::proof_ambiguity::classify_proof_claim)),
+/// `None` for an unclaimed entry and for a set-aside 64-byte one
+/// (CVE-2017-12842), so a coinbase-shaped set-aside entry is refused as an
+/// unproven coinbase here, as the streaming reader folds it.
+pub(super) fn content_refused(tx: &BeefTx, bump_index: Option<u64>) -> Option<Kind> {
     let t = tx.parsed()?;
     let inputs: Vec<InputRef> = t
         .inputs()
@@ -211,7 +216,6 @@ pub(super) fn content_refused(tx: &BeefTx) -> Option<Kind> {
             script: 0..0,
         })
         .collect();
-    let bump_index = tx.bump_index_as_written().map(|i| i as u64);
     check_transaction(0, &inputs, &outputs, bump_index)
         .err()
         .map(|r| r.kind())

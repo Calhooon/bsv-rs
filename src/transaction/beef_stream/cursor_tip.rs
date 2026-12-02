@@ -13,6 +13,7 @@
 //! and serialized length of the transaction it decided about.
 
 use crate::primitives::{Reader, Writer};
+use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
 
 use super::{Cursor, Hash32};
 
@@ -360,7 +361,7 @@ impl super::BeefIndex {
                 if place >= self.bumps.len() as u64 || !self.bump_carries(place, &entry.txid) {
                     return Err("a proof word's place");
                 }
-                if entry.length == 64 {
+                if usize::try_from(entry.length).is_ok_and(is_ambiguous_merkle_leaf) {
                     return Err("a vouched word at 64 bytes");
                 }
             }

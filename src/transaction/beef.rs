@@ -684,31 +684,36 @@ impl Beef {
             .collect();
         let proven: SeededHashSet<MerkleHash> = carried.iter().map(|(_, h)| *h).collect();
         for tx in self.txs() {
-            if let Some(kind) = in_memory::content_refused(tx) {
-                return Err(kind);
-            }
             // A raw entry's txid is a hash of its bytes: computed once, and
             // compared with a leaf's 32 bytes, flagged or not.
             let txid = MerkleHash::of_txid(tx.txid());
             let refused = if tx.is_txid_only() {
                 (!proven.contains(&txid)).then_some(Kind::StubNotProven)
             } else {
-                // The claim's consistency is judged through the one shared
-                // order (CVE-2017-12842): the as-written index, whatever the
-                // entry's length, so a 64-byte entry's false claim is refused
-                // here as any entry's is (the ambiguous-length set-aside is the
-                // sort's, below, and refuses nothing). A consistent claim —
-                // proven, set aside, or none — is not refused at this pass.
-                match classify_proof_claim(
+                let claim = classify_proof_claim(
                     tx.bump_index_as_written(),
                     self.bumps().len(),
                     tx.serialized_len().unwrap_or(0),
                     |index| carried.contains(&(index, txid)),
-                ) {
+                );
+                // The content check reads the index the one shared rule gives:
+                // a consistent claim of the colliding length is set aside
+                // (CVE-2017-12842) and judged with no bump index, so a
+                // coinbase-shaped set-aside entry is refused as an unproven
+                // coinbase, exactly as the stream folds it; every other entry
+                // keeps the as-written index the content check read before. The
+                // content check stays ahead of the claim's consistency, as the
+                // stream refuses a content fault ahead of the bump-index check.
+                let content_index = match claim {
+                    ProofClaim::SetAside => None,
+                    _ => tx.bump_index_as_written().map(|i| i as u64),
+                };
+                let consistency = match claim {
                     ProofClaim::IndexOutOfRange => Some(Kind::BumpIndexNamesNoBump),
                     ProofClaim::NotCarried => Some(Kind::TxidNotInBump),
-                    ProofClaim::Unclaimed | ProofClaim::Proven | ProofClaim::SetAside => None,
-                }
+                    ProofClaim::Proven | ProofClaim::SetAside | ProofClaim::Unclaimed => None,
+                };
+                in_memory::content_refused(tx, content_index).or(consistency)
             };
             if let Some(kind) = refused {
                 return Err(kind);

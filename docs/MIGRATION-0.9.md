@@ -131,6 +131,7 @@ New in 0.9.0, a warning each: `ArcConfig`, `ArcBroadcaster`, `ArcBroadcaster::ne
 | `AuthFetch` authorizes one payment for a request and reuses it while the answer's amount, paying-server identity and derivation prefix hold, and stops a request whose answer carries a changed requirement | a paid request whose answer changes its payment requirement | none | #1244 |
 | `verify_nonce` and `validate_nonce_format` read the canonical 48-byte nonce alone, and `verify_nonce` compares the tag in constant time | a nonce of the 32-byte form (issued before 0.3.6) | issue the nonce in the 48-byte form | #1244 |
 | The transaction broadcasters, chain trackers, live fee policy, overlay facilitators and storage doors follow no redirect, and the overlay and storage doors refuse a host that is, or resolves to, a non-public address | a host on an internal network, or any redirect | `StorageDownloaderConfig::with_allow_http(true)`, `StorageUploaderConfig::with_allow_http(true)`, or the `local` network preset at the overlay doors | #1244 |
+| The gathering reader and the streaming reader read no block height from a source that serializes to exactly 64 bytes and judge it as an unproven transaction, and the structure door judges a 64-byte set-aside entry's content as an unproven transaction's | a source or entry that serializes to exactly 64 bytes | none | #1244 |
 
 ## How this page was made
 

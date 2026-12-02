@@ -40,7 +40,7 @@ exclude_re = [
   # with the six scopes 0x41, 0xc1, 0x42, 0xc2, 0x43, 0xc3 equal on the tree and the mutant
   # (EQUIVALENT, 0.97).
   '^src/script/template\.rs:233:36: replace \| with \^ in compute_sighash_scope$',
-  # src/transaction/beef.rs:955:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
+  # src/transaction/beef.rs:960:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
   # 869:33 in `Beef::sort_txs` until #621's second fold moved the sort's body into the free
   # function `dependency_order` beside it, the line unchanged; 1204 until #817's edit door
   # moved `push_tx` into `beef/index.rs`; 1201 until its second fold added the `holds_twins`
@@ -67,7 +67,7 @@ exclude_re = [
   # reads: the cold read (MERGE, 0.9), the adversarial read with self-referencing, merged
   # raw/txid-only, self-caching and ring shapes probed byte-identical (EQUIVALENT, 0.95), the
   # rule read (EQUIVALENT, 0.96).
-  '^src/transaction/beef\.rs:955:29: replace < with <= in dependency_order$',
+  '^src/transaction/beef\.rs:960:29: replace < with <= in dependency_order$',
   # src/transaction/merkle_path_walk.rs:159:27 replaced by true, 159:27 replaced by false and
   # 159:33 `!=` to `==` (line 142 until #843's typed leaf shortened the walk: the same guard on
   # `MerkleHash`es), with 70:13 (the `shared` field deleted from `RootWalker::shared`; 73:13 until #843) (#603,
@@ -115,10 +115,10 @@ exclude_re = [
   # carried twice raw and txid-only, in two BUMPs, merged from two BEEFs, a subject repeated and
   # every feed split of a streamed BEEF probed (EQUIVALENT, 0.98), the rule read (EQUIVALENT,
   # 0.98). At :2355:55 since the seed fold (#645), :2388:55 since the cursor accessors, :2391:55
-  # since the full-width reading, :2222:55 since the public fold works an element out again
+  # since the full-width reading, :2198:55 since the public fold works an element out again
   # (#1033): the comparison walks the unreached txids in a `BTreeSet`, still one per map key, so
   # the reason stands.
-  '^src/transaction/beef_stream\.rs:2222:55: replace < with <= in atomic_unreached$',
+  '^src/transaction/beef_stream\.rs:2198:55: replace < with <= in atomic_unreached$',
   # src/script/chunk_budget.rs:165:26, 198:27, 198:39, 198:52, `|` to `^` in parse_chunks_within (#603,
   # shard B; the size assembly moved from Script::parse_chunks into parse_chunks_within).
   # The size of OP_PUSHDATA2 and OP_PUSHDATA4 is the little-endian sum of its size
@@ -197,7 +197,7 @@ exclude_re = [
   # (MERGE, 0.95), the adversarial read with 325,122 inputs compared on seven entries, the tree's
   # and the mutant's tables with the same SHA-256 and 10,773 reaching the arm with identical
   # errors (EQUIVALENT, 0.96), the rule read (EQUIVALENT, 0.96).
-  '^src/transaction/beef_stream\.rs:826:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
+  '^src/transaction/beef_stream\.rs:598:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
   # src/transaction/beef_raw_frame.rs:42:14, `n > MAX_SAFE` to `>=` and to `==` in Scan::skip, and
   # 73:76, `|` to `^` in Scan::var_int (#817, the complete run 46809018009 at e83693d1). The
   # rules: `skip`'s two clauses return one refusal, EXCEEDS, and the second, `n > left`, holds

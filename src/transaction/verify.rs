@@ -241,7 +241,15 @@ async fn genesis_height(
     reachable: &SeededHashMap<String, &Transaction>,
 ) -> u64 {
     let mainnet = u64::from(ChainParams::mainnet().genesis_height);
-    if chain.is_some() || !reachable.values().any(|tx| tx.merkle_path.is_some()) {
+    // Only a path the ambiguous-length rule does not set aside gives a height:
+    // a 64-byte transaction's path proves nothing (CVE-2017-12842,
+    // `is_ambiguous_merkle_leaf`), so a spend that follows such a source is
+    // judged as an unproven source's, and the tracker's tip is not asked for it.
+    if chain.is_some()
+        || !reachable
+            .values()
+            .any(|tx| tx.merkle_path.is_some() && !is_ambiguous_merkle_leaf(tx.to_binary().len()))
+    {
         return mainnet;
     }
     match tracker.mining_tip().await {
@@ -367,7 +375,15 @@ fn sources<'a>(
             txid,
             output,
             satoshis,
-            height: source.merkle_path.as_ref().map(|p| p.block_height),
+            // A set-aside 64-byte path (CVE-2017-12842,
+            // `is_ambiguous_merkle_leaf`) proves nothing, so it gives no height
+            // and the coin is judged as an unproven source's, exactly as the
+            // streaming reader judges it.
+            height: source
+                .merkle_path
+                .as_ref()
+                .filter(|_| !is_ambiguous_merkle_leaf(source.to_binary().len()))
+                .map(|p| p.block_height),
         });
     }
     Ok((sources, total))

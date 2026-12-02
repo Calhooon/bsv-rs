@@ -157,11 +157,19 @@ impl<T: TxFields> InputCheck<'_, T> {
     ) -> Result<(), Stop> {
         let input = self.body.input(vin);
         let refuse = |why| self.refuse(input.at, Some(vin as u32), why);
-        let source_height = index
-            .proven
-            .get(&input.prev)
-            .and_then(|i| index.bumps.get(*i as usize))
-            .map(|b| b.0);
+        // A set-aside 64-byte source (CVE-2017-12842) gives no era height: its
+        // path proves nothing, so a spend of it is judged as an unproven
+        // source's, as the gathering reader judges it. Its txid still sits in
+        // `proven`, so only this read consults the set-aside mark.
+        let source_height = if index.source_set_aside(&input.prev) {
+            None
+        } else {
+            index
+                .proven
+                .get(&input.prev)
+                .and_then(|i| index.bumps.get(*i as usize))
+                .map(|b| b.0)
+        };
         let flags = self
             .evaluation
             .flags(self.tip, source_height)

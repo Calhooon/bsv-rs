@@ -740,19 +740,18 @@ fn a_false_claim_hand_attached_to_a_sixty_four_byte_transaction_is_written_with_
 }
 
 #[tokio::test]
-async fn transaction_verify_of_a_hand_attached_sixty_four_byte_transaction_is_unchanged() {
-    // A hand-built 64-byte transaction carrying a path is refused by
-    // `Transaction::verify` for want of a source, as before this change.
-    let (f, _parent_txid, _f_txid, tracker) = hand_attached_subject();
+async fn transaction_verify_finds_a_hand_attached_sixty_four_byte_transactions_linked_source() {
+    // A hand-built 64-byte transaction carrying a path and its source linked:
+    // `Transaction::verify` sets the path aside, descends the transaction as an
+    // unproven one and verifies it against its linked source.
+    let (f, _parent_txid, f_txid, tracker) = hand_attached_subject();
     assert_eq!(f.to_binary().len(), 64);
+    assert_eq!(f.id(), f_txid);
     let verdict = f.verify(&tracker, None, None).await;
-    match verdict {
-        Err(bsv_rs::Error::TransactionError(m)) => assert!(
-            m.contains("has no source transaction"),
-            "refused for want of a source, got {m}"
-        ),
-        other => panic!("refused for want of a source, got {other:?}"),
-    }
+    assert!(
+        matches!(verdict, Ok(true)),
+        "a hand-built 64-byte transaction verifies against its linked source, got {verdict:?}"
+    );
     let linked = Transaction::from_beef(&f.to_beef(false).unwrap(), None).unwrap();
     assert!(
         linked.verify(&tracker, None, None).await.unwrap(),
