@@ -117,7 +117,7 @@ use crate::primitives::{saturating_usize, to_hex, Reader, SeededHashMap, SeededH
 
 use super::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::chain_tracker::{ChainTracker, ChainTrackerError};
-use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
+use super::proof_ambiguity::{classify_proof_claim, is_ambiguous_merkle_leaf, ProofClaim};
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
 /// node; its display form is the bytes reversed, in hex).
@@ -137,8 +137,11 @@ pub fn display_hex(hash: &Hash32) -> String {
 mod ambiguous_length;
 mod budget;
 mod bump_root;
+mod content;
 use ambiguous_length::element_through_rule;
 pub(crate) use bump_root::bump_root;
+use content::is_coinbase;
+pub(crate) use content::{check_transaction, no_transaction, MAX_MONEY};
 mod cursor_ranges;
 #[cfg(test)]
 mod cursor_ranges_tests;
@@ -208,64 +211,6 @@ impl fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-
-/// The two counts that make a transaction's bytes no transaction, in the
-/// node's order: no input ([`Reason::NoInputs`]), then no output
-/// ([`Reason::NoOutputs`]). The rule is the sibling's, cited not restated:
-/// bsv-script-lean@87f0461 `lean/BsvScript/TxRules.lean:85-86`
-/// (`checkTransactionCommon_vinEmpty`, `checkTransactionCommon_voutEmpty`).
-/// Every path of this crate that judges a transaction asks this.
-pub(crate) fn no_transaction(inputs: usize, outputs: usize) -> Option<Reason> {
-    if inputs == 0 {
-        Some(Reason::NoInputs)
-    } else if outputs == 0 {
-        Some(Reason::NoOutputs)
-    } else {
-        None
-    }
-}
-
-// [SRC] sibling@87f0461 TxRules.lean:25.
-const MAX_MONEY: u64 = 2_100_000_000_000_000;
-
-// [SRC] sibling@87f0461 TxRules.lean:31-38,101-110; reading #68.
-fn is_coinbase(inputs: &[InputRef]) -> bool {
-    matches!(inputs, [i] if i.prev == [0; 32] && i.vout == u32::MAX)
-}
-
-pub(crate) fn check_transaction(
-    offset: u64,
-    inputs: &[InputRef],
-    outputs: &[OutputRef],
-    bump_index: Option<u64>,
-) -> Result<(), Refusal> {
-    if bump_index.is_none() && is_coinbase(inputs) {
-        return Err(Refusal::new(offset, Reason::UnprovenCoinbase));
-    }
-    if let Some(reason) = no_transaction(inputs.len(), outputs.len()) {
-        return Err(Refusal::new(offset, reason));
-    }
-    // [SRC] sibling@87f0461 TxRules.lean:25,88-93. Output checks precede inputs.
-    let mut total = 0;
-    for output in outputs {
-        if output.satoshis > MAX_MONEY || output.satoshis > MAX_MONEY - total {
-            return Err(Refusal::new(output.at, Reason::ValueOutOfRange));
-        }
-        total += output.satoshis;
-    }
-    if !is_coinbase(inputs) {
-        let mut seen = SeededHashSet::with_capacity_and_hasher(inputs.len(), Default::default());
-        for input in inputs {
-            if input.prev == [0; 32] && input.vout == u32::MAX {
-                return Err(Refusal::new(input.at, Reason::NullOutpoint));
-            }
-            if !seen.insert((input.prev, input.vout)) {
-                return Err(Refusal::new(input.at, Reason::DuplicateInput));
-            }
-        }
-    }
-    Ok(())
-}
 
 // ---------------------------------------------------------------------------
 // The elements
@@ -1376,6 +1321,14 @@ struct TxEntry {
     /// The outputs of the table still unspent: the table goes at zero, with
     /// no walk over it per spend (bsv-low #591). Derived; never stored.
     live: usize,
+    /// Its merkle path proved a transaction of the ambiguous 64-byte length
+    /// (CVE-2017-12842, `proof_ambiguity::classify_proof_claim`): the path is
+    /// set aside and the era read reads no height from this source, so a spend
+    /// of it is judged as an unproven source's. Only a raw entry carries the
+    /// mark; its txid stays in `proven` (a BUMP does carry it), so a txid-only
+    /// stub of it is still proven. The mark rides the cursor (the BSC6 flags
+    /// byte's bit 0) across a resume.
+    proof_set_aside: bool,
 }
 
 /// The unspent outputs of a table.
@@ -1740,6 +1693,15 @@ impl BeefIndex {
         self.proven.get(txid) == Some(&index) || self.proven_again.contains(&(*txid, index))
     }
 
+    /// Whether the source `txid` is a raw transaction of the ambiguous 64-byte
+    /// length whose path was set aside (CVE-2017-12842): its era read reads no
+    /// height, so a spend that follows it is judged as an unproven source's.
+    /// Its txid still sits in `proven` (a BUMP carries it), so a txid-only stub
+    /// of it stays proven and only the era read consults this.
+    pub(super) fn source_set_aside(&self, txid: &Hash32) -> bool {
+        self.txs.get(txid).is_some_and(|e| e.proof_set_aside)
+    }
+
     /// [`fold`](Self::fold) for an element this crate's decoder yielded (the Lean's `fold`): its
     /// root, its txid and its body trusted as computed while the bytes passed, where the public
     /// door works them out again (#1033, `rederive.rs`). On a refusal the index is unchanged.
@@ -1934,6 +1896,7 @@ impl BeefIndex {
             coinbase_height: None,
             outputs: None,
             live: 0,
+            proof_set_aside: false,
         });
         self.count_fold(32 + 3);
         Ok(Folded::In { txid: *txid, new })
@@ -2060,6 +2023,17 @@ impl BeefIndex {
         } else {
             None
         };
+        // A set-aside 64-byte source (CVE-2017-12842): its path proves nothing,
+        // so the era read reads no height from it, judging a spend of it as an
+        // unproven source's. The entry reads no proof here (`bump_index` is
+        // `None`), yet its txid sits in `proven` because a BUMP carries it, and
+        // it is of the colliding length. Its txid stays in `proven`, so a stub
+        // of it is still proven and `bump_carries` still reports the BUMP; only
+        // the era read consults the mark. A held transaction released here is
+        // unproven, so this names it the same way from its retained wire length.
+        let set_aside = bump_index.is_none()
+            && usize::try_from(body.wire_len()).is_ok_and(is_ambiguous_merkle_leaf)
+            && self.proven.contains_key(txid);
         let new = !self.txs.contains_key(txid);
         match self.txs.get_mut(txid) {
             Some(entry) => {
@@ -2069,6 +2043,7 @@ impl BeefIndex {
                     entry.coinbase_height = coinbase_height;
                     entry.live = live_of(&outputs);
                     entry.outputs = outputs;
+                    entry.proof_set_aside = set_aside;
                 }
             }
             None => {
@@ -2082,6 +2057,7 @@ impl BeefIndex {
                         coinbase_height,
                         live: live_of(&outputs),
                         outputs,
+                        proof_set_aside: set_aside,
                     },
                 );
             }
@@ -2540,7 +2516,9 @@ impl Cursor {
         for (txid, entry) in txs {
             w.write_bytes(txid);
             w.write_u64_le(entry.at);
-            w.write_u8((entry.raw as u8) << 1);
+            // BSC6 flags byte: bit 1 the raw bit, bit 0 the ambiguous-length
+            // set-aside mark (CVE-2017-12842), set only on a raw entry.
+            w.write_u8(((entry.raw as u8) << 1) | u8::from(entry.proof_set_aside));
             match entry.coinbase_height {
                 Some(height) => {
                     w.write_u8(1);
@@ -2715,8 +2693,14 @@ impl Cursor {
             let txid = hash(&mut r)?;
             let at = r.read_u64_le()?;
             let flags = r.read_u8()?;
-            // BSC2's spent bit (bit 0) is read and dropped; BSC3 writes none.
-            if flags > 3 || (bsc3 && flags & 1 == 1) {
+            let raw = flags & 2 == 2;
+            // BSC6 carries the ambiguous-length set-aside mark on bit 0
+            // (CVE-2017-12842), set only on a raw entry.
+            let proof_set_aside = bsc6 && flags & 1 == 1;
+            // BSC2's spent bit (bit 0) is read and dropped; BSC3-BSC5 write no
+            // bit 0; a BSC6 set-aside bit without the raw bit the writer never
+            // produces. Any value above the two bits is refused on every magic.
+            if flags > 3 || (bsc3 && !bsc6 && flags & 1 == 1) || (proof_set_aside && !raw) {
                 return Err(bad("a transaction's flags"));
             }
             let coinbase_height = match r.read_u8()? {
@@ -2749,11 +2733,12 @@ impl Cursor {
                 TxEntry {
                     at,
                     prevs: Box::default(),
-                    raw: flags & 2 == 2,
+                    raw,
                     reached: false,
                     coinbase_height,
                     live: live_of(&outputs),
                     outputs,
+                    proof_set_aside,
                 },
             );
         }

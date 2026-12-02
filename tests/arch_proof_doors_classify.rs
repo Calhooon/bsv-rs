@@ -191,3 +191,69 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
     assert!(path_sites >= 1, "the link door was scanned");
     assert!(reader_sites >= 1, "the as-written readers were scanned");
 }
+
+#[test]
+fn the_ambiguous_length_constant_is_named_only_in_its_predicate() {
+    // CVE-2017-12842's colliding length (64 bytes) is one named constant,
+    // `proof_ambiguity::AMBIGUOUS_MERKLE_LEAF_LEN`. Every door reads the rule
+    // through `is_ambiguous_merkle_leaf`, never the constant by name elsewhere,
+    // so the length lives in one place.
+    let mut files = Vec::new();
+    rs_files(Path::new("src"), &mut files);
+    assert!(!files.is_empty(), "the src/ walk found Rust files");
+    for path in &files {
+        let s = path.to_string_lossy().replace('\\', "/");
+        if s.ends_with("src/transaction/proof_ambiguity.rs") {
+            continue;
+        }
+        assert!(
+            !fs::read_to_string(path)
+                .unwrap_or_default()
+                .contains("AMBIGUOUS_MERKLE_LEAF_LEN"),
+            "{} names AMBIGUOUS_MERKLE_LEAF_LEN outside its home; read the rule \
+             through proof_ambiguity::is_ambiguous_merkle_leaf",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn no_transaction_door_compares_the_ambiguous_length_by_hand() {
+    // The merkle inner-node rule reads a transaction's serialized length, so a
+    // door that holds a transaction's bytes judges it through
+    // `is_ambiguous_merkle_leaf`, never by comparing the length to the literal
+    // `64` by hand. The rule's doors live under `src/transaction/`; a production
+    // line there that compares a value to `64` is named here or fails this test.
+    // The one allowed site compares a txid's HEX-DIGIT count (64 digits for a
+    // 32-byte id), not a serialized transaction length; the predicate's own
+    // definition names the length as a constant, not the literal `64`.
+    const ALLOWED_EQ_64: &[&str] = &[
+        // A txid's 64 hexadecimal-digit count (a 32-byte id as text).
+        "src/transaction/broadcasters/acknowledged.rs",
+    ];
+    let allowed = |path: &Path| {
+        let s = path.to_string_lossy().replace('\\', "/");
+        ALLOWED_EQ_64.iter().any(|a| s.ends_with(a))
+    };
+    let mut files = Vec::new();
+    rs_files(Path::new("src/transaction"), &mut files);
+    assert!(
+        !files.is_empty(),
+        "the src/transaction walk found Rust files"
+    );
+    let mut seen = 0usize;
+    for path in &files {
+        if production_text(path).contains("== 64") {
+            assert!(
+                allowed(path),
+                "{} compares a value to the literal 64 by hand; if it reads a \
+                 transaction's serialized length, route it through \
+                 proof_ambiguity::is_ambiguous_merkle_leaf; if it reads something \
+                 else (a txid's hex-digit count), name this site here",
+                path.display()
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen >= 1, "the allowed == 64 site was scanned");
+}

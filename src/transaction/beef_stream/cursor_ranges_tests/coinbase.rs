@@ -26,6 +26,7 @@ fn coinbase_entry(height: u64) -> TxEntry {
         coinbase_height: Some(height),
         outputs: None,
         live: 0,
+        proof_set_aside: false,
     }
 }
 
@@ -136,6 +137,7 @@ fn the_single_pass_coinbase_check_agrees_with_a_straight_walk_1170() {
                         coinbase_height,
                         outputs: None,
                         live: 0,
+                        proof_set_aside: false,
                     },
                 );
             }
@@ -234,6 +236,7 @@ fn a_cursor_with_no_coinbase_entry_does_not_index_the_re_proven_set_1170() {
                 coinbase_height: None,
                 outputs: None,
                 live: 0,
+                proof_set_aside: false,
             },
         );
     }

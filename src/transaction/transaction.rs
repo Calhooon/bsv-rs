@@ -1638,9 +1638,20 @@ impl Transaction {
     /// and keeps the work linear even on a graph linked by an older,
     /// duplicating walk.
     pub(super) fn reachable_by_txid(&self) -> SeededHashMap<String, &Transaction> {
+        /// Whether a copy's path proves it: it carries a merkle path the
+        /// ambiguous-length rule does not set aside. A 64-byte transaction's
+        /// path proves nothing (CVE-2017-12842, `is_ambiguous_merkle_leaf`), so
+        /// it is judged as an unproven transaction here too, descended and its
+        /// sources gathered, the way the readers judge it.
+        fn proven(tx: &Transaction) -> bool {
+            tx.merkle_path.is_some()
+                && !crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(
+                    tx.to_binary().len(),
+                )
+        }
         /// How much ancestry a copy carries: a proof beats every link count.
         fn linkage(tx: &Transaction) -> usize {
-            if tx.merkle_path.is_some() {
+            if proven(tx) {
                 usize::MAX
             } else {
                 tx.inputs()
@@ -1664,7 +1675,7 @@ impl Transaction {
                     slot.insert(tx);
                 }
             }
-            if tx.merkle_path.is_some() {
+            if proven(tx) {
                 continue; // proven: its ancestry is not needed
             }
             for input in tx.inputs() {

@@ -613,20 +613,21 @@ fn a_bsc2_cursor_carrying_the_spent_bit_reads_and_resumes_wire_beef_023() {
     assert_eq!(verdict, whole("beef-023"));
 }
 
-/// A BSC3 transaction's flags byte is the raw bit alone, and a stored cursor
-/// changed to carry another is refused: the documenting line is
-/// `Cursor::from_binary`'s rustdoc ("A BSC3 (and BSC4, BSC5) transaction's
-/// flags byte is 0 or 2, the raw bit; any other value is refused"), with
-/// `Cursor::to_binary`'s ("A transaction's flags byte this writes is 0 or 2;
-/// [`from_binary`](Self::from_binary) refuses any other") and
-/// `src/transaction/CLAUDE.md`'s. Reachability decides (the keeper's word of
-/// 2026-11-03 01:1xZ): the writer never produces the state, but the parser is
-/// public and takes the bytes a caller stores. beef-023's cursor after the
-/// parent round-trips byte for byte; with the parent's flags 1 or 3 (BSC2's
-/// spent bit), 4 or 6 (a bit above the raw bit), 5, 7 or 255 it is refused.
-/// Crate-contract pin, no sibling rule, stated; the behaviour alone, no
-/// message. Kills the flags check's `||` replaced by `&&` (2828:26: 1, 3, 4
-/// and 6 then read as cursors).
+/// A BSC6 transaction's flags byte carries the raw bit at bit 1 and the
+/// ambiguous-length set-aside mark at bit 0 (CVE-2017-12842), a set-aside entry
+/// being raw, so flags 0, 2 and 3 are valid and a stored cursor changed to a
+/// byte the writer never writes is refused: the documenting line is
+/// `Cursor::from_binary`'s rustdoc (bit 1 the raw bit, bit 0 the set-aside bit;
+/// a lone set-aside bit, or a bit above the two, is refused), with
+/// `Cursor::to_binary`'s and `src/transaction/CLAUDE.md`'s. Reachability
+/// decides (the keeper's word of 2026-11-03 01:1xZ): the writer never produces
+/// 1, 4, 5, 6, 7 or 255, but the parser is public and takes the bytes a caller
+/// stores. beef-023's cursor after the parent round-trips byte for byte; its
+/// flags 1 (the set-aside bit without the raw bit), 4 or 6 (a bit above the raw
+/// bit), 5, 7 or 255 are refused, and 3 (raw and set aside) reads as a valid
+/// BSC6 state. Crate-contract pin, no sibling rule, stated; the behaviour
+/// alone, no message. Kills the flags check's set-aside clause dropped (1 then
+/// read as a cursor) and the raw bit's `&` replaced by `|`.
 #[test]
 fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
     let (_, stored) = cursor_after_the_parent();
@@ -634,14 +635,20 @@ fn a_bsc3_cursor_with_flags_its_writer_never_writes_is_refused_wire_beef_023() {
     assert_eq!(stored[at], 2);
     let read = Cursor::from_binary(&stored).expect("the valid cursor reads back");
     assert_eq!(read.to_binary(), stored, "the valid cursor round-trips");
-    for flags in [1u8, 3, 4, 6, 5, 7, 0xff] {
+    for flags in [1u8, 4, 6, 5, 7, 0xff] {
         let mut changed = stored.clone();
         changed[at] = flags;
         assert!(
             Cursor::from_binary(&changed).is_err(),
-            "BSC3 flags {flags} read as a cursor"
+            "BSC6 flags {flags} read as a cursor"
         );
     }
+    let mut set_aside = stored.clone();
+    set_aside[at] = 3;
+    assert!(
+        Cursor::from_binary(&set_aside).is_ok(),
+        "BSC6 flags 3 (raw and set aside) reads as a cursor"
+    );
 }
 
 /// A cursor's edges name each raw transaction's parents (BSC3, 0.8.1; kept
