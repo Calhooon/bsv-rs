@@ -519,7 +519,9 @@ def shard_rows(run_dir):
     for manifest in sorted((run_dir / "shards").rglob("run.json")):
         data = json.loads(manifest.read_text())
         two = staged(data, manifest)
-        job = jobs[f"Mutants ({data['surface']}, {data['shard']})"]
+        # #791's tail runs its shards in a job of its own name (#705's review).
+        job = (jobs.get(f"Mutants ({data['surface']}, {data['shard']})")
+               or jobs[f"Mutants tail ({data['surface']}, {data['shard']})"])
         rule = "rerun" if data.get("timeout_rerun") == nightly.TIMEOUT_RERUN else "counted"
         spent = {"baseline": 0.0, "caught": 0.0, "survived": 0.0, "unviable": 0.0}
         if two:

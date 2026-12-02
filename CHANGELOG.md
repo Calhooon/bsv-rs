@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### CI: every file of a measured surface is in its set, and a test keeps a split file there (part of #705)
+
+- **What changed.** The nightly's scripts, their tests and the documents; no line under `src/` and no public item, wire byte or verdict moves.
+  - The surfaces measure every file of their homes (`SURFACES` and `SURFACE_HOMES` in `.github/scripts/nightly_mutants.py`): the BEEF surface `src/transaction/beef*.rs` with `beef/*.rs` and `beef_stream/*.rs`, the Merkle surface `src/transaction/merkle_*.rs`, the identity surface `src/identity/*.rs`. The 29 BEEF and Merkle files the file splits moved code into, and 18 identity files, come in: 765 to 1,449 BEEF mutants, 87 to 175 Merkle, 235 to 981 identity (each as listed on the tree). The gate paths are the script, BEEF and Merkle surfaces' every file; the new identity files are held at the default 80 until a run measures them.
+  - A complete run's count reads each surface's mutants as the larger of its measurement and its listing on the tree (`SET_MUTANTS`), and a surface with no measurement its two-part estimate: 57 shards (script 18, BEEF 6, Merkle 1, wire 7, substrates 17, identity 8), where it was 47.
+  - From the reviews of the shard plan: `timing` finds a tail shard's job, counts a shard's own mutants alone and projects a shard stopped inside stage one or two from the shards that ended (`docs/census/shard-minutes-2026-12-02.json` read again from the run's artifacts by that rule; no count moves); the record writer finds a tail shard's job; a measurement whose two-stage shards all were stopped is refused by name; a pass the deadline reaches is interrupted, then its session killed.
+- **Why.** A file split off a measured file to keep it under its line ceiling left the measurement: on 2026-12-02 the BEEF surface measured 8 files and the Merkle surface 2, while 29 files holding their code were in no set.
+- **Pinned by.** `.github/scripts/test_nightly_mutants.py`: `EverySplitFileStaysInItsSurface705` (every file of a home in a set, test-only or a reasoned row; RED on the base naming 47 files), the identity and Merkle surfaces' files, the listing's counts, `TimingOfAPartialRun705`, `RecordOfATailShard705`, the deadline's interrupt and its seconds; each RED with its fix alone reverted.
+- **Migration.** None.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ### Tests: the complete run's survivors on the BEEF and merkle surfaces are killed or stated (#817)
 
 - **What was wrong.** The complete mutation run of 2026-12-02 (`nightly.yml` run 46809018009 at `e83693d1`) left nine survivors on the two surfaces: on `beef` (765 mutants, 677 caught, 8 missed, 79 unviable, 1 timeout) five mutants no test told apart (the trim's guard of which entries it parses, the stream's chunk size, the cursor reader's guard on an edge's entry, read twice, and the fuzz target's oracle door) and three that cannot change an answer (`beef_raw_frame.rs`' `skip` bound, two forms, and the disjoint bits of `var_int`); on `merkle` (87 mutants, 74 caught, 1 missed, 12 unviable) the `shared` field deletion, declared equivalent on three reads by #603 and listed by the tool whatever its exclusions say. The timeout (`BeefDecoder::on_run_done`) timed out again in its lone re-run and is no survivor, as on 2026-11-04.

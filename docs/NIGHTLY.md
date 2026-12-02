@@ -128,8 +128,10 @@ beside it, following `ci.yml`. The mutation jobs' token has only `contents: read
 The shards are the plan's (cut 7, below). Since the six-hour finding of run
 46809018009 a complete run's count for each surface is derived from the measured
 minutes in the tree (`derived_shards`, the section "A complete run's shards from
-measured minutes" below): forty-seven on the figures of 2026-12-02, eighteen
-script, three BEEF, one Merkle, seven wire, seventeen substrates and one identity.
+measured minutes" below): fifty-seven on the figures of 2026-12-02 with every
+split file in its surface (#705, "Every file of a surface is measured" below),
+eighteen script, six BEEF, one Merkle, seven wire, seventeen substrates and eight
+identity; forty-seven before the split files came in (three BEEF, one identity).
 Before it a complete run was twenty-six, nine
 script, four BEEF, one Merkle, three wire, eight substrates and one identity
 since #705's fold (`SLOPE_RAISED`: the BEEF surface's set had grown to 254
@@ -465,11 +467,34 @@ credentials and makes no live wallet call.
 | Surface | Files mutated | Integration test targets since #706's rows (#685, the direct reading) |
 | --- | --- | --- |
 | script | `src/script/**/*.rs` | 138: the binaries naming `script` (a `bsv_rs::script` path, a crate-root re-export of it, or a row's Modules cell naming it) |
-| BEEF | `src/transaction/beef*.rs` | 107: those naming `transaction` |
-| merkle path | `src/transaction/merkle_path.rs` | the BEEF surface's 107 (one module) |
+| BEEF | `src/transaction/beef*.rs`, `src/transaction/beef/*.rs`, `src/transaction/beef_stream/*.rs` (the last two since #705) | 107: those naming `transaction` |
+| merkle path | `src/transaction/merkle_*.rs` (since #705; `merkle_path.rs` and `merkle_path_walk.rs` until then) | the BEEF surface's 107 (one module) |
 | wallet wire | `src/wallet/wire/**/*.rs` | 131: those naming `wallet` |
 | wallet substrates | `src/wallet/substrates/**/*.rs` | the wire surface's 131 (one module) |
-| identity | the five files one run measured (#907 line 4): `src/identity/client_attributes.rs`, `query_bounds.rs`, `evidence.rs`, `contacts.rs`, `contacts_cache.rs` | 53: those naming `identity`; each file floored at its measured score (93, 100, 100, 100, 86), the module's other files when a run of their own has measured them |
+| identity | `src/identity/*.rs` (since #705; the five files one run measured until then, #907 line 4: `client_attributes.rs`, `query_bounds.rs`, `evidence.rs`, `contacts.rs`, `contacts_cache.rs`) | 53: those naming `identity`; the five floored at their measured scores (93, 100, 100, 100, 86), every other file at the default 80 until a run measures it |
+
+**Every file of a surface is measured** (#705). A file split off a measured file
+stays in its surface: the splits that keep a file under its line ceiling move
+code into new files, and a surface named by a list or a narrow glob left them
+out. The reading of the complete run of 2026-12-02 found the BEEF surface
+measuring 8 files and the Merkle surface 2, while 13 files under
+`src/transaction/beef/`, 11 under `src/transaction/beef_stream/` and five Merkle
+siblings (`merkle_node.rs`, `merkle_path_batch.rs`, `merkle_path_legal.rs`,
+`merkle_path_tsc.rs`, `merkle_path_verify.rs`) held the surfaces' code in no
+set; the identity surface measured 5 of its 23 files (one of the others,
+`contacts_actions.rs`, split off `contacts.rs`). Since then each surface names
+its home (`SURFACE_HOMES` in `nightly_mutants.py`: `src/script/`,
+`src/transaction/beef`, `src/transaction/merkle_`, `src/wallet/wire/`,
+`src/wallet/substrates/`, `src/identity/`) and every `.rs` file whose path
+begins with one is in its surface's set, test-only, or a row of `OUTSIDE_SETS`
+with its reason (its one row a child module of a test-only module); the scripts'
+tests refuse any other (`files_outside_sets`), so a new split file joins its
+surface or the next night's `source` job, which runs the scripts' tests before the
+plan, fails (no check of a pull request runs them). The gate paths are the script, BEEF and Merkle
+surfaces' every file (`is_gate_path`). The sets grew from 765 to 1,449 BEEF
+mutants, 87 to 175 Merkle and 235 to 981 identity (as listed; 234 identity
+mutants measured); script (2,556), wire (747)
+and substrates (1,162) did not move.
 
 **The selection** (#685, the keeper's row of 2026-11-03 and word of
 16:1xZ; `selection` in `nightly_mutants.py`). A measured file's test targets are
@@ -730,10 +755,12 @@ and `Error` has no `Default`. A floor cannot be set on such a file.
 ### The floors (#602)
 
 On the owner's word of 2026-11-01 14:1xZ through the keeper: 80% caught on
-the gate paths (`src/script/**`, `src/transaction/beef*.rs`,
-`src/transaction/merkle_path.rs`), and elsewhere (`src/wallet/wire/**`,
-`src/wallet/substrates/**`, and the identity surface's five files since #907
-line 4) the measured value is the floor, never lowered,
+the gate paths (every file of the script, BEEF and Merkle surfaces: `src/script/**`,
+`src/transaction/beef*.rs` and the files of `beef/` and `beef_stream/`, the
+`src/transaction/merkle_*.rs` files; the last three groups since #705), and elsewhere
+(`src/wallet/wire/**`, `src/wallet/substrates/**`, and the identity surface's five floored files since
+#907 line 4, its other files at the default 80 since #705) the measured value is
+the floor, never lowered,
 raised by a landing that raises the score. The floors live in the ratchet's
 record, `docs/ratchets.json`'s `mutation_floors` member (`{"percent": N,
 "issue": URL}` per file), which the score job reads from the measured commit
@@ -966,31 +993,52 @@ minutes a mutant plus the largest measured fixed minutes a shard (the setup, the
 baselines, the lone re-runs), fits the bound. The measurement is the newest in
 `docs/census/` per surface: a complete run's record (`mutants-*.json`, its
 `shards`) or, for a run that did not complete, the shard minutes `nightly_mutants.py
-timing` reads from its artifacts and jobs (`shard-minutes-*.json`), a shard the
-runner cancelled before its stage two ended projected at its survivors times its
-surface's slowest stage-two minutes a survivor. A surface measured only under one
-pass is scaled by the largest growth from one pass to two stages measured on a
-surface with both (1.69 on the 2026-12-02 figures, the script surface's), and a
-surface with no measurement keeps `COMPLETE_SHARDS` (the identity surface, one).
-On those figures: script 2,556 mutants at 1.308 minutes and 50.7 fixed, eighteen
-shards of at most 142, 236.4 minutes; BEEF three (227.4); Merkle one (56.9); wire
-seven (224.0, one pass times 1.69); substrates seventeen (235.2, the same). A tree
-with no two-stage measurement plans as before.
+timing` reads from its artifacts and jobs (`shard-minutes-*.json`): each shard's
+own mutants alone (another shard's `StructField` mutant on one of its lines left
+out, as the judge reads a pass), its job found under the tail's name too, and a
+shard the runner stopped read for all its mutants: one stopped inside stage one
+at the rate of the mutants it judged, its stage two then projected; one stopped
+before or inside its stage two at its survivors times its surface's slowest
+stage-two minutes a survivor among the shards that ended, or the minutes it
+reached when they are more (#705's review; `docs/census/shard-minutes-2026-12-02.json`
+was read again from the run's artifacts by that rule: one other shard's mutant
+left each script shard, shard 5/9 projected at 240.3 minutes of stage two, no
+count moved). A surface measured only under one pass is scaled by the largest
+growth from one pass to two stages measured on a surface with both (1.70 on the
+2026-12-02 figures, the script surface's), and a surface with no measurement
+reads its two-part estimate a mutant (`two_part_minutes_per_mutant` at
+`ESTIMATE_TARGETS`) scaled by the same growth. A surface's mutants are the larger
+of its measurement's and its set's listing on the tree (`SET_MUTANTS`, `cargo
+mutants --list` over the surface's globs and features, recounted when a set
+moves), so a set that grew since its measurement takes the shards its listing
+needs. On those figures: script 2,556 mutants at 1.315 minutes and 50.8 fixed,
+eighteen shards of at most 142, 237.5 minutes; BEEF 1,449 listed (765 measured)
+at 0.714 and 45.4 fixed, six (218.1); Merkle 175 listed (87 measured), one
+(103.2); wire seven (225.0, one pass times 1.70); substrates 1,162 listed,
+seventeen (238.9, the same); identity 981 listed at 1.534 by the estimate, eight
+(239.5). Fifty-seven shards, 13,239 shard-minutes at the expected longest. A tree
+with no two-stage measurement plans as before, and one whose two-stage shards all
+were stopped is refused by name (no fixed minutes to plan from).
 
 A shard never runs to the runner's limit: the mutants job's `timeout-minutes` is
 345 (60 under a probe), and the run step's `--deadline-minutes 315` stops the
-shard first, kills the pass in progress and writes `run.json` with `exit_code` 124
+shard ahead of it: it stops the pass in progress (an interrupt to cargo-mutants, which puts
+back a source it mutates in place and ends its tests, then after two minutes a kill
+of the pass's whole session, so no test it started runs on into the package step)
+and writes `run.json` with `exit_code` 124
 and `incomplete: {"by": "time", "deadline_minutes": 315, "reached_in": <the pass>}`,
 the passes that ended kept; the package and upload steps run after it. The judge
 reads such a shard as incomplete by time, naming the pass, never as a pass, and
 its surface has no complete figure: a missing or unfinished shard fails closed as
-before. Each complete run that writes a record refreshes the measurement, so the
-counts follow the suite.
+before. Each complete run whose record lands in `docs/census/` refreshes the
+measurement, so the counts follow the suite.
 
 The plan assumes the account's twenty concurrent jobs and #791's figures (fourteen
 inside this crate's window, six after it). At fourteen from 01:00Z the
-forty-seven shards are projected to end about 23 hours later (the tail's nineteen
-at six); the dispatch input `heavy_max_parallel=20` gives about 15.5 hours. Each
+fifty-seven shards are projected to end about 27.8 hours later (the window's 28,
+the tail's 29 at six); the dispatch input `heavy_max_parallel=20` gives about
+19.9 hours (40 in the window, the tail's 17 at six), inside a day. Before the
+split files came in the forty-seven were 23 and 15.5 hours. Each
 surface's shards are contiguous in the matrix, so a run stopped between waves
 leaves at most one surface partly measured. The projection reads every shard at
 its surface's expected longest; a typical shard ends sooner.
@@ -1176,8 +1224,8 @@ check even when a sample catches every selected mutant.
 
 ## Mutation findings
 
-A surviving mutant becomes a test-gap finding. For `src/script/` and
-`src/transaction/beef*.rs`, file an issue with the source commit, tool version,
+A surviving mutant becomes a test-gap finding. For a gate path (`src/script/`,
+the BEEF and the Merkle surfaces' files), file an issue with the source commit, tool version,
 exact command, mutant name and attached diff. Check for an existing issue before
 filing. Reduce it to a deterministic regression test that fails with the mutant
 and passes on the intended behavior. Judge a suspected behavior error against
