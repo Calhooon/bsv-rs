@@ -539,3 +539,33 @@ fn a_cursor_with_faults_in_two_entries_is_named_by_the_lower_txid_on_every_read(
         assert_eq!(reread(&changed).unwrap_err(), expected, "read {read}");
     }
 }
+
+#[test]
+fn a_cursor_naming_edges_of_a_txid_only_entry_is_refused_817() {
+    // Edges are kept for a raw transaction alone, under a subject; the writer
+    // writes an entry's edges as they stand, so a txid-only entry given one is
+    // written and its reader refuses it (the guard's two survivors of the
+    // complete run read it as an edge of a raw entry).
+    let (bytes, headers, parent, child) = txid_only_parent_and_child();
+    let mut reader = StreamVerifier::structure_only(bytes.as_slice(), &headers, Some(child.hash()));
+    let mut last = reader.cursor();
+    loop {
+        match reader.step_until(&mut || false).unwrap() {
+            Timed::Progress(Progress::Verdict(verdict)) => {
+                assert!(verdict.is_valid(), "{verdict:?}");
+                break;
+            }
+            _ => last = reader.cursor(),
+        }
+    }
+    let entry = last.index.txs.get(&parent.hash()).unwrap();
+    assert!(!entry.raw && entry.prevs.is_empty());
+    assert!(!last.index.txs.get(&child.hash()).unwrap().prevs.is_empty());
+    assert!(reread(&last).is_ok());
+    let mut changed = last.clone();
+    changed.index.txs.get_mut(&parent.hash()).unwrap().prevs = vec![[0x5a; 32]].into_boxed_slice();
+    assert_eq!(
+        reread(&changed).unwrap_err(),
+        not_a_cursor("edges of no raw transaction")
+    );
+}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests: the complete run's survivors on the BEEF and merkle surfaces are killed or stated (#817)
+
+- **What was wrong.** The complete mutation run of 2026-12-02 (`nightly.yml` run 46809018009 at `e83693d1`) left nine survivors on the two surfaces: on `beef` (765 mutants, 677 caught, 8 missed, 79 unviable, 1 timeout) five mutants no test told apart (the trim's guard of which entries it parses, the stream's chunk size, the cursor reader's guard on an edge's entry, read twice, and the fuzz target's oracle door) and three that cannot change an answer (`beef_raw_frame.rs`' `skip` bound, two forms, and the disjoint bits of `var_int`); on `merkle` (87 mutants, 74 caught, 1 missed, 12 unviable) the `shared` field deletion, declared equivalent on three reads by #603 and listed by the tool whatever its exclusions say. The timeout (`BeefDecoder::on_run_done`) timed out again in its lone re-run and is no survivor, as on 2026-11-04.
+- **What changed.** Four tests kill the five: `tests/beef_rows_843b.rs`' `a_trim_keeps_the_parse_an_edit_gave_a_proven_entry_817` (a proven entry given a parse by `edit_tx` keeps it through `trim_known_proven`), `tests/beef_stream.rs`' `the_stream_asks_its_source_for_sixteen_kib_at_a_time_817`, `src/transaction/beef_stream/cursor_ranges_tests.rs`' `a_cursor_naming_edges_of_a_txid_only_entry_is_refused_817` and `src/transaction/beef/prepass_621_tests.rs`' `the_snapshot_oracle_door_is_the_round_trip_of_the_written_order_817`; each RED on a scratch copy with its mutant applied by hand. The three equivalents are entries of `.cargo/mutants.toml` with their rule and three reads. The record is `docs/lanes/surv-817.md`, which also names the files under `src/transaction/beef/`, `src/transaction/beef_stream/` and the five merkle siblings the two surfaces do not measure.
+- **Pinned by.** The four tests; `mutants_entries.py` (31 entries, each one listed mutant).
+- **Migration.** None: tests and records. No file of code under `src/` moves.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ### CI: a complete mutation run's shards are counted from measured minutes, so none reaches the runner's time limit (part of #705)
 
 - **What changed.** The nightly's scripts and workflow; no line under `src/` and no public item, wire byte or verdict moves.
