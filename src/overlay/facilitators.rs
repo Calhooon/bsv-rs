@@ -607,6 +607,7 @@ fn lookup_byte_field(value: &serde_json::Value) -> Option<Vec<u8>> {
 /// `Number.isInteger` from 0 to `0xffffffff` (`LookupResolver.ts:336-340`):
 /// an integral float such as `1.0` is an index, as `JSON.parse` reads it.
 #[cfg(feature = "http")]
+#[allow(clippy::cast_possible_truncation, reason = "output index fits u32")]
 fn lookup_output_index(value: &serde_json::Value) -> Option<u32> {
     if let Some(n) = value.as_u64() {
         return u32::try_from(n).ok();
@@ -653,7 +654,7 @@ fn parse_binary_lookup_response(
     if n_outpoints > options.max_outputs as u64 {
         return Err(resource_limit("maxOutputs"));
     }
-    let n_outpoints = n_outpoints as usize;
+    let n_outpoints = crate::primitives::saturating_usize(n_outpoints);
 
     // Each outpoint is >= 34 bytes (txid 32 + vout varint 1 + context len 1);
     // bound the pre-allocation so a bogus count cannot OOM-abort before any read.
@@ -689,7 +690,7 @@ fn parse_binary_lookup_response(
                 "Overlay output context exceeds the maximum permitted size.".into(),
             ));
         }
-        let context_len = context_len as usize;
+        let context_len = crate::primitives::saturating_usize(context_len);
 
         let context = if context_len > 0 {
             Some(
@@ -719,6 +720,10 @@ fn parse_binary_lookup_response(
 
 /// Encode a u64 as a Bitcoin-style varint.
 #[cfg(feature = "http")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "writer narrows by chosen prefix"
+)]
 fn varint_encode(n: u64) -> Vec<u8> {
     if n < 0xfd {
         vec![n as u8]

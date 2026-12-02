@@ -310,6 +310,7 @@ impl MerklePath {
 
     /// The bytes of a path [`check_writable`](Self::check_writable)
     /// accepted: for `to_writer` and `Beef`'s writers, each after the check.
+    #[allow(clippy::cast_possible_truncation, reason = "path length fits one byte")]
     pub(crate) fn write_unchecked(&self, writer: &mut Writer) {
         writer.write_var_int(self.block_height as u64);
         writer.write_u8(self.path.len() as u8);

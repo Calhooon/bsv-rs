@@ -170,7 +170,7 @@ impl HttpRequest {
         cursor += bytes_read;
         let count = if header_count > 0 {
             // Saturated, never truncated: a count past `usize` runs out of bytes.
-            usize::try_from(header_count).unwrap_or(usize::MAX)
+            crate::primitives::saturating_usize(header_count.unsigned_abs())
         } else {
             0
         };
@@ -340,6 +340,7 @@ impl HttpResponse {
     }
 
     /// Deserializes an HTTP response from payload bytes.
+    #[allow(clippy::cast_possible_truncation, reason = "status code fits u16")]
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         let mut cursor = 0;
 
@@ -363,7 +364,7 @@ impl HttpResponse {
         cursor += bytes_read;
         let count = if header_count > 0 {
             // Saturated, never truncated: a count past `usize` runs out of bytes.
-            usize::try_from(header_count).unwrap_or(usize::MAX)
+            crate::primitives::saturating_usize(header_count.unsigned_abs())
         } else {
             0
         };
@@ -488,6 +489,10 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
 
 /// Writes a value as a Bitcoin-style varint.
 /// Use value = -1 for "empty/missing" convention (writes 0xFF followed by 8 bytes of 0xFF).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "writer narrows by chosen prefix"
+)]
 fn write_varint(value: i64) -> Vec<u8> {
     if value < 0 {
         // -1 means "empty/missing" - write as 0xFF followed by 8 bytes of 0xFF

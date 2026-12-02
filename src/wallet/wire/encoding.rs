@@ -119,7 +119,11 @@ impl<'a> WireReader<'a> {
             return Ok(Vec::new());
         }
 
-        let mut strings = Vec::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let mut strings = Vec::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
             strings.push(self.read_string()?);
         }
@@ -258,7 +262,11 @@ impl<'a> WireReader<'a> {
         }
 
         let mut map = SeededIndexMap::with_capacity_and_hasher(
-            bounded_capacity(count as usize, self.remaining(), 2),
+            bounded_capacity(
+                crate::primitives::saturating_usize(count),
+                self.remaining(),
+                2,
+            ),
             SeededState::default(),
         );
         for _ in 0..count {
@@ -279,7 +287,11 @@ impl<'a> WireReader<'a> {
         }
 
         let mut map = SeededIndexMap::with_capacity_and_hasher(
-            bounded_capacity(count as usize, self.remaining(), 2),
+            bounded_capacity(
+                crate::primitives::saturating_usize(count),
+                self.remaining(),
+                2,
+            ),
             SeededState::default(),
         );
         for _ in 0..count {
@@ -320,7 +332,11 @@ impl<'a> WireReader<'a> {
             return Ok(None);
         }
 
-        let mut results = Vec::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let mut results = Vec::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
             results.push(self.read_send_with_result()?);
         }
@@ -345,8 +361,11 @@ impl<'a> WireReader<'a> {
     )]
     pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error> {
         let count = self.read_request_count("signAction spends")?;
-        let mut spends =
-            HashMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let mut spends = HashMap::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
             let index = self.read_var_int_u32("sign action spend input index")?;
             let spend = self.read_sign_action_spend()?;
@@ -579,8 +598,11 @@ impl<'a> WireReader<'a> {
         let inputs = if inputs_count == NIL_SENTINEL {
             None
         } else {
-            let mut inputs =
-                Vec::with_capacity(bounded_capacity(inputs_count as usize, self.remaining(), 1));
+            let mut inputs = Vec::with_capacity(bounded_capacity(
+                crate::primitives::saturating_usize(inputs_count),
+                self.remaining(),
+                1,
+            ));
             for _ in 0..inputs_count {
                 inputs.push(self.read_wallet_action_input()?);
             }
@@ -593,7 +615,7 @@ impl<'a> WireReader<'a> {
             None
         } else {
             let mut outputs = Vec::with_capacity(bounded_capacity(
-                outputs_count as usize,
+                crate::primitives::saturating_usize(outputs_count),
                 self.remaining(),
                 1,
             ));
@@ -1294,7 +1316,7 @@ fn checked_field_names<S: std::hash::BuildHasher>(
         )));
     }
     for (name, value) in fields {
-        super::require_certificate_field_name_length(name.len())?;
+        super::require_certificate_field_name_length(name.len() as u64)?;
         super::require_safe_certificate_field_name(name)?;
         if value.len() > super::MAX_CERTIFICATE_FIELD_VALUE_BYTES {
             return Err(super::refused(super::certificate_field_value_refusal(name)));

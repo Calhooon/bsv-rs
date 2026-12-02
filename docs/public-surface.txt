@@ -1127,7 +1127,7 @@ kvstore/types.rs	struct KVStoreToken		pub output_index: u32
 kvstore/types.rs	struct KVStoreToken		pub satoshis: u64
 kvstore/types.rs	struct KVStoreToken		pub txid: Txid
 lib.rs			pub use error::{Error, Result}
-lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))]	pub mod error
+lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))] #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]	pub mod error
 lib.rs		#[cfg(all(doctest, feature = "wallet"))]	pub struct WalletCallMacroDocTests
 lib.rs		#[cfg(feature = "auth")]	pub mod auth
 lib.rs		#[cfg(feature = "auth")]	pub use auth::{ AuthMessage, Certificate, MasterCertificate, MessageType, Peer, PeerOptions, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, SessionManager, SessionManagerHandle, SimplifiedFetchTransport, Transport, VerifiableCertificate}

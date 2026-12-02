@@ -19,6 +19,7 @@ pub mod ec;
 pub mod encoding;
 pub mod hash;
 pub mod hash_state;
+pub(crate) mod narrow;
 pub mod p256;
 pub mod symmetric;
 pub mod u256;
@@ -49,4 +50,5 @@ pub use hash::{
 #[cfg(feature = "wallet")]
 pub use hash_state::SeededIndexMap;
 pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
+pub(crate) use narrow::saturating_usize;
 pub use symmetric::SymmetricKey;

@@ -277,6 +277,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
     /// (0.3.35, bsv-stack-lean #57): `from_beef` hands this a lookup answer's
     /// ancestry, a stranger's chain as deep as its BEEF is long, and the
     /// recursive future nested one poll per link on the stack.
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     async fn traverse(
         &self,
         start: &Transaction,
@@ -433,6 +434,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     /// The traversal, in the order of [`Historian`]'s: depth first, outputs
     /// on entry, sources in input order, a txid visited once, on an explicit
     /// stack.
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn traverse(
         &self,
         start: &Transaction,

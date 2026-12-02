@@ -140,6 +140,7 @@ impl LookupResolver {
             .await
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "elapsed millis fit u64")]
     async fn query_with_text(
         &self,
         question: &LookupQuestion,

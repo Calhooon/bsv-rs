@@ -47,6 +47,7 @@ impl BeefIndex {
 }
 
 impl<T: TxFields> InputCheck<'_, T> {
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn check(
         &self,
         index: &BeefIndex,
@@ -89,6 +90,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         }
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn sources<'a>(&self, index: &'a BeefIndex) -> Result<(Vec<&'a Retained>, u64), Stop> {
         let mut sources = Vec::with_capacity(self.body.input_count());
         let mut total = 0;
@@ -122,6 +124,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         Ok((sources, total))
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn check_maturity(&self, input: &HeldInput, vin: usize, height: u64) -> Result<(), Stop> {
         // sibling BLOCK-CONSENSUS.md:68; node consensus/consensus.h:75.
         let context = self.tip.ok_or(Stop::Unverifiable {
@@ -143,6 +146,7 @@ impl<T: TxFields> InputCheck<'_, T> {
         Ok(())
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn execute(
         &self,
         index: &BeefIndex,
@@ -215,6 +219,7 @@ impl<T: TxFields> InputCheck<'_, T> {
             && coin_height.is_some_and(|height| height < u64::from(genesis))
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn execution_result(
         &self,
         vin: usize,

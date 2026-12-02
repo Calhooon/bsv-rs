@@ -142,7 +142,7 @@ impl Spend {
         if attempted > self.memory_limit() as u64 {
             return Err(self.resource_error(
                 ScriptResource::Stack,
-                usize::try_from(attempted).unwrap_or(usize::MAX),
+                crate::primitives::saturating_usize(attempted),
             ));
         }
         Ok(())

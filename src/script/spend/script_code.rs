@@ -55,6 +55,10 @@ impl Spend {
 
 /// `CScript() << vchSig` (`script.h:104-130`): the minimal push of `data`,
 /// `OP_0` for an empty one.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "push length chosen by size"
+)]
 fn push_of(data: &[u8]) -> Vec<u8> {
     let len = data.len();
     let mut push = Vec::with_capacity(len + 5);

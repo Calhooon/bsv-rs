@@ -600,7 +600,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             reader.read_response_count("createAction noSendChange", 100_000, 33)?;
         let no_send_change = if no_send_change_len != u64::MAX {
             let mut outpoints = Vec::with_capacity(bounded_capacity(
-                no_send_change_len as usize,
+                crate::primitives::saturating_usize(no_send_change_len),
                 reader.remaining(),
                 36,
             ));
@@ -924,14 +924,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_string_map(&args.fields);
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         // Acquisition protocol
         writer.write_u8(match args.acquisition_protocol {
@@ -1054,14 +1051,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_var_int(args.offset.map(|v| v as u64));
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         let response = self
             .transmit(WalletCall::ListCertificates, originator, writer.as_bytes())
@@ -1171,14 +1165,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_bytes(&verifier_bytes);
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         let response = self
             .transmit(WalletCall::ProveCertificate, originator, writer.as_bytes())

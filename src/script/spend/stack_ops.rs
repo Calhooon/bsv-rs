@@ -160,6 +160,10 @@ impl Spend {
         Ok(())
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "index bounded by stack depth"
+    )]
     pub(super) fn op_pick_roll(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         self.require_two_items(opcode, "OP_PICK/ROLL")?;
         let n_bytes = self.pop_stack()?;

@@ -101,6 +101,10 @@ impl Multisig {
     /// # Arguments
     ///
     /// * `pubkeys` - The N public keys. Must have 1-16 keys, and threshold <= N.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "key count and length bounded"
+    )]
     pub fn lock_from_keys(&self, pubkeys: &[PublicKey]) -> Result<LockingScript> {
         let m = self.threshold;
         let n = pubkeys.len();
@@ -227,6 +231,10 @@ impl ScriptTemplate for Multisig {
     /// `interpreter.cpp:1538-1633`), refusing a key it reaches under STRICTENC,
     /// so with `j` the highest index of such a key the lock is refused when
     /// the `n - 1 - j` keys after it cannot meet the threshold.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "key count bounded above here"
+    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         if params.is_empty() || !params.len().is_multiple_of(33) {
             return Err(Error::CryptoError(

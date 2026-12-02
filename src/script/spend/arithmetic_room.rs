@@ -85,7 +85,7 @@ impl Spend {
         }
         let peak = step_peak(opcode, &lens);
         if peak >= RESERVATION_FLOOR {
-            let room = usize::try_from(peak).unwrap_or(usize::MAX);
+            let room = crate::primitives::saturating_usize(peak);
             reserve(room).map_err(|_| self.room_refused(opcode, &lens, peak))?;
         }
         Ok(())
@@ -99,7 +99,7 @@ impl Spend {
     /// never an abort.
     pub(super) fn number_room(&self, in_hand: u64, len: u64) -> Result<(), ScriptEvaluationError> {
         if len >= RESERVATION_FLOOR {
-            let room = usize::try_from(len).unwrap_or(usize::MAX);
+            let room = crate::primitives::saturating_usize(len);
             reserve(room).map_err(|_| self.allocation_declined_holding(in_hand, room))?;
         }
         Ok(())
@@ -111,6 +111,10 @@ impl Spend {
     /// ([`reference_read::result_refusal`]; the budget's decline first), then
     /// [`push_number`](Self::push_number)'s limit and charge. The number is
     /// freed once encoded, before its bytes join the stack (bsv-rs#348).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "declined length reported not indexed"
+    )]
     pub(super) fn push_arithmetic_result(
         &mut self,
         opcode: u8,
@@ -168,7 +172,7 @@ impl Spend {
     fn room_refused(&self, opcode: u8, operands: &[usize], len: u64) -> ScriptEvaluationError {
         let in_hand = operands.iter().map(|&o| o as u64).sum();
         let declined =
-            self.allocation_declined_holding(in_hand, usize::try_from(len).unwrap_or(usize::MAX));
+            self.allocation_declined_holding(in_hand, crate::primitives::saturating_usize(len));
         let name = opcode_to_name(opcode).unwrap_or("OP");
         let message = format!(
             "{}: the allocator refused the {len} bytes {name}'s step may need, from {}.",

@@ -256,6 +256,10 @@ fn refused(words: &str) -> Error {
 
 /// The `content-length` value as the reference reads it, when it is one
 /// (`:270-282`): a safe integer written as its decimal, a string as given.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "range checked before this cast"
+)]
 fn content_length_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),

@@ -45,6 +45,10 @@ pub(crate) fn bounded_text(value: &str, max_bytes: usize, allow_empty: bool) -> 
 
 /// A JSON number the reference's `Number.isSafeInteger` accepts, as an `i64`
 /// (`200`, `200.0`, `2e2` and `-0` among them; `2^53` and a fraction not).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "range checked before this cast"
+)]
 pub(crate) fn safe_integer(value: &Value) -> Option<i64> {
     if let Some(n) = value.as_i64() {
         return (n.unsigned_abs() <= MAX_SAFE_INTEGER).then_some(n);

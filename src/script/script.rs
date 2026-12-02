@@ -268,6 +268,10 @@ impl Script {
     ///
     /// Panics if `bin` is 4 GiB or longer: no push opcode carries it.
     #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "push length chosen by size"
+    )]
     pub fn write_bin(&mut self, bin: &[u8]) -> &mut Self {
         let len = bin.len();
         let chunk = if len == 0 {
@@ -292,6 +296,7 @@ impl Script {
     ///
     /// Numbers 0, -1, and 1-16 use special opcodes.
     /// Larger numbers are encoded in little-endian sign-magnitude format.
+    #[allow(clippy::cast_possible_truncation, reason = "small-int opcode fits u8")]
     pub fn write_number(&mut self, num: i64) -> &mut Self {
         let chunk = if num == 0 {
             ScriptChunk::new_opcode(OP_0)
@@ -588,6 +593,10 @@ pub fn source_bytes_of_binary_for_test(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// Serializes chunks to raw bytes, as the reference's `#writeChunkData` writes them
 /// (`Script.ts:539-562`).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "push length narrowed by prefix"
+)]
 fn serialize_chunks(chunks: &[ScriptChunk]) -> Vec<u8> {
     let total_length = Script::compute_serialized_length(chunks);
     let mut bytes = Vec::with_capacity(total_length);

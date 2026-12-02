@@ -117,6 +117,10 @@ impl ScriptTemplate for P2PK {
     /// every word carries, the node's `IsCompressedOrUncompressedPubKey`
     /// refuses it (bitcoin-sv v1.2.3 `interpreter.cpp:132-152`, `:312-316`),
     /// so no spend of the lock passes (#625).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "params length bounded by key"
+    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         if params.len() != 33 && params.len() != 65 {
             return Err(Error::InvalidDataLength {

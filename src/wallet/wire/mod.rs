@@ -208,13 +208,6 @@ fn refused(words: impl Into<String>) -> Error {
 }
 
 impl WireReader<'_> {
-    /// `readVarIntNumStrict(false)` (`readVarIntNumStrict.ts`): a canonical
-    /// varint, refused past `2^53 - 1` (nine 0xFF included: no NIL sentinel).
-    pub(crate) fn read_var_int_num_strict(&mut self) -> Result<usize, Error> {
-        let value = self.read_var_int_num_strict_u64()?;
-        usize::try_from(value).map_err(|_| refused("Wallet Wire count exceeds the platform"))
-    }
-
     /// `#readActionSatoshis` (`WalletWireTransceiver.ts:400-416`): a negative
     /// net amount is `0xff` and a signed int64 with its high bit set, any other
     /// value `readVarIntNumStrict(false)`; the value then
@@ -258,7 +251,7 @@ impl WireReader<'_> {
                 "Wallet Wire {name} count exceeds the remaining response data"
             )));
         }
-        Ok(count as usize) // At most 100000, also representable on wasm32.
+        Ok(crate::primitives::saturating_usize(count)) // at most 100000; the full-width count narrowed.
     }
 
     /// `#readBooleanFlag` (`:1971-1977`).
@@ -315,13 +308,13 @@ impl WireReader<'_> {
     ) -> Result<Record, Error> {
         let mut record = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
         for _ in 0..count {
-            let length = self.read_var_int_num_strict()?;
+            let length = self.read_var_int_num_strict_u64()?;
             if !(1..=50).contains(&length) {
                 return Err(refused(format!(
                     "Invalid {name} key length: expected 1\u{2013}50 bytes, received {length}"
                 )));
             }
-            let key = utf8(self.read_bytes(length)?)?;
+            let key = utf8(self.read_bytes(crate::primitives::saturating_usize(length))?)?;
             if is_unsafe_record_key(&key) {
                 return Err(refused(format!("Unsafe {name} key: {key}")));
             }
@@ -345,31 +338,32 @@ impl WireReader<'_> {
 
     /// The certificate's fields (`Certificate.ts:356-387`).
     pub(crate) fn read_certificate_fields(&mut self) -> Result<Record, Error> {
-        let count = self.read_var_int_num_strict()?;
-        if count > MAX_CERTIFICATE_FIELDS {
+        let count = self.read_var_int_num_strict_u64()?;
+        if count > MAX_CERTIFICATE_FIELDS as u64 {
             return Err(refused(format!(
                 "Certificate field count exceeds the maximum of {MAX_CERTIFICATE_FIELDS}"
             )));
         }
-        if count > self.remaining() / 3 {
+        if count > self.remaining() as u64 / 3 {
             return Err(refused(
                 "Certificate field count exceeds the available data",
             ));
         }
+        let count = crate::primitives::saturating_usize(count);
         let mut fields = SeededIndexMap::with_capacity_and_hasher(count, SeededState::default());
         for _ in 0..count {
-            let length = self.read_var_int_num_strict()?;
+            let length = self.read_var_int_num_strict_u64()?;
             require_certificate_field_name_length(length)?;
-            let name = utf8(self.read_bytes(length)?)?;
+            let name = utf8(self.read_bytes(crate::primitives::saturating_usize(length))?)?;
             require_safe_certificate_field_name(&name)?;
             if fields.contains_key(&name) {
                 return Err(refused(format!("Duplicate certificate field name: {name}")));
             }
-            let length = self.read_var_int_num_strict()?;
-            if length > MAX_CERTIFICATE_FIELD_VALUE_BYTES {
+            let length = self.read_var_int_num_strict_u64()?;
+            if length > MAX_CERTIFICATE_FIELD_VALUE_BYTES as u64 {
                 return Err(refused(certificate_field_value_refusal(&name)));
             }
-            let value = utf8(self.read_bytes(length)?)?;
+            let value = utf8(self.read_bytes(crate::primitives::saturating_usize(length))?)?;
             fields.insert(name, value);
         }
         Ok(fields)
@@ -405,8 +399,10 @@ pub(crate) fn require_compressed_key(bytes: &[u8], what: &str) -> Result<(), Err
     Ok(())
 }
 
-/// A field name of 1 to 50 bytes (`Certificate.ts:367-370`).
-pub(crate) fn require_certificate_field_name_length(length: usize) -> Result<(), Error> {
+/// A field name of 1 to 50 bytes (`Certificate.ts:367-370`). The declared
+/// length is judged at full width, so the refusal names the same figure on
+/// every target.
+pub(crate) fn require_certificate_field_name_length(length: u64) -> Result<(), Error> {
     if !(1..=50).contains(&length) {
         return Err(refused(format!(
             "Invalid certificate field name length: received {length}"
@@ -465,6 +461,10 @@ fn utf8(bytes: &[u8]) -> Result<String, Error> {
 /// `Certificate`'s `CertificateValidationError` (bsv-rs#305). The checks are
 /// the crate's one reading, `primitives::ec::signature_der::read`, which
 /// `Signature::from_der` reads through too (#842); the re-encoding is here.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "DER component lengths fit u8"
+)]
 pub(crate) fn reference_der(der: &[u8]) -> Result<Vec<u8>, String> {
     let integers = crate::primitives::ec::signature_der::read(der).map_err(str::to_string)?;
     // `toDER` (`Signature.ts:225-239`): R is written through `toArray`, which
@@ -718,5 +718,72 @@ mod tests {
         assert_eq!(status_codes::COMPLETED, 1);
         assert_eq!(status_codes::FAILED, 8);
         assert_eq!(status_codes::UNKNOWN, -1);
+    }
+
+    // A count or length a wire reader takes from outside is a nine-byte varint
+    // of 2^32: it drives a 64-bit host and a 32-bit one from one source, judged
+    // against its bound at full width before it is narrowed, so the refusal
+    // names the same figure on every target. CI runs these natively, where they
+    // are green on the base too; on a 32-bit target they run under the
+    // interpreter as a local check (#1197).
+    const NINE_BYTE_TWO_POW_32: [u8; 9] = [0xFF, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
+
+    #[test]
+    fn a_wire_certificate_field_count_above_the_index_is_judged_at_full_width_1197() {
+        let mut reader = WireReader::new(&NINE_BYTE_TWO_POW_32);
+        assert_eq!(
+            reader.read_certificate_fields().err(),
+            Some(Error::WalletError(
+                "Certificate field count exceeds the maximum of 100000".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_wire_certificate_field_name_length_above_the_index_names_the_figure_1197() {
+        let mut bytes = vec![0x01];
+        bytes.extend_from_slice(&NINE_BYTE_TWO_POW_32);
+        let mut reader = WireReader::new(&bytes);
+        assert_eq!(
+            reader.read_certificate_fields().err(),
+            Some(Error::WalletError(
+                "Invalid certificate field name length: received 4294967296".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_wire_certificate_field_value_length_above_the_index_names_the_bound_1197() {
+        let mut bytes = vec![0x01, 0x01, b'a']; // one field, name length 1, name "a"
+        bytes.extend_from_slice(&NINE_BYTE_TWO_POW_32); // its value length
+        let mut reader = WireReader::new(&bytes);
+        assert_eq!(
+            reader.read_certificate_fields().err(),
+            Some(Error::WalletError(
+                "Certificate field a exceeds the maximum of 1048576 bytes".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_wire_record_key_length_above_the_index_names_the_figure_1197() {
+        let mut reader = WireReader::new(&NINE_BYTE_TWO_POW_32);
+        let got = reader.read_wire_record("discovery public keyring", 1, |r| r.read_base64_value());
+        assert_eq!(
+            got.err(),
+            Some(Error::WalletError(
+                "Invalid discovery public keyring key length: expected 1\u{2013}50 bytes, received 4294967296".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_header_height_above_the_index_names_the_figure_1197() {
+        let mut reader = WireReader::new(&NINE_BYTE_TWO_POW_32);
+        let refusal = super::validation::read_header_height(&mut reader).unwrap_err();
+        assert_eq!(
+            refusal.words,
+            "Invalid getHeaderForHeight height: expected an integer from 1 to 4294967295, received 4294967296"
+        );
     }
 }

@@ -39,6 +39,12 @@
 // its reason (`clippy.toml`, `tests/arch_seeded_collection_hashers.rs`; #1166). The unit tests'
 // own collections (`cfg(test)`) are not the library's and keep the standard ones.
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+// A value read from outside bytes at 64 bits is judged at full width and
+// narrowed through `primitives::saturating_usize`, never cast down (#1197); a
+// remaining narrowing is a conscious, bounded one carrying its own allowance
+// with a reason, guarded by `tests/arch_narrowing_guard_1197.rs`. The unit
+// tests' own casts (`cfg(test)`) are outside the guard.
+#![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]
 
 // Error types (shared across modules)
 pub mod error;

@@ -543,7 +543,7 @@ fn hkdf_expand_with<M: Mac + KeyInit + Clone>(
         }
         Mac::update(&mut mac, info);
         // i < 255 by the length check, so the counter i + 1 fits one byte
-        Mac::update(&mut mac, &[(i + 1) as u8]);
+        Mac::update(&mut mac, &[u8::try_from(i + 1).unwrap_or(u8::MAX)]);
         let t = mac.finalize().into_bytes();
         chunk.copy_from_slice(&t[..chunk.len()]);
         previous = Some(t);

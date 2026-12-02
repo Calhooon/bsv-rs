@@ -52,5 +52,10 @@ fn byte(item: &Value) -> Option<u8> {
         return None;
     }
     // An integer from 0 to 255 (or -0.0): the cast is exact.
-    Some(float as u8)
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "float is an integer in 0..=255, checked above"
+    )]
+    let byte = float as u8;
+    Some(byte)
 }

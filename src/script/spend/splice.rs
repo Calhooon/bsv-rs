@@ -113,6 +113,10 @@ impl Spend {
     /// `OP_NUM2BIN`'s size operand, bounded before anything is allocated:
     /// under a word by `INT32_MAX`, in the default mode by the element bound
     /// and the local memory budget.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "size bounded by INT32_MAX above"
+    )]
     fn num2bin_size(&self, size_bn: &BigNumber) -> Result<usize, ScriptEvaluationError> {
         let size = size_bn.to_i64().unwrap_or(-1);
         self.pre_genesis_element(size)?;
@@ -202,6 +206,10 @@ impl Spend {
     /// does (`Spend.ts:1058-1060`, `1084-1086`; bsv-rs#383), and refuses a
     /// result that alone would exceed the local budget before computing it
     /// (a resource limit).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "offsets bounded by element size"
+    )]
     pub(super) fn op_chronicle_splice(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         let name = match opcode {
             OP_NOP4 => "OP_SUBSTR",
@@ -344,7 +352,7 @@ impl Spend {
                         if bytes > self.memory_limit() as u64 {
                             return Err(self.resource_error(
                                 ScriptResource::ElementSize,
-                                usize::try_from(bytes).unwrap_or(usize::MAX),
+                                crate::primitives::saturating_usize(bytes),
                             ));
                         }
                         // Unreachable since #383 and pinned by no test: a readable
@@ -363,9 +371,9 @@ impl Spend {
                         // longest string, its words before the shift
                         // allocates; the budget's decline first
                         if let Some(words) = reference_read::shift_refusal(bits) {
-                            self.ensure_stack_mem(
-                                usize::try_from(bits / 8 + 1).unwrap_or(usize::MAX),
-                            )?;
+                            self.ensure_stack_mem(crate::primitives::saturating_usize(
+                                bits / 8 + 1,
+                            ))?;
                             return Err(self.error(words));
                         }
                         self.number_room(in_hand, 2 * bytes + 16)?;
@@ -386,6 +394,10 @@ impl Spend {
     /// The OP_SPLIT position check, separate from slicing so its boundary can
     /// be tested without allocating the data: bitcoin-sv v1.2.3,
     /// `interpreter.cpp:1708-1721` at `6504a3aff65ba97c0f6c80962b033e35ecbfed4b`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "position bounded by element size"
+    )]
     pub(super) fn split_position(
         &self,
         position: &BigNumber,

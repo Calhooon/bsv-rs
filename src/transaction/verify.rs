@@ -374,6 +374,7 @@ fn sources<'a>(
 }
 
 impl Evaluation<'_> {
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn unproven(
         &self,
         tx: &Transaction,

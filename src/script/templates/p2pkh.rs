@@ -240,6 +240,10 @@ impl ScriptTemplate for P2PKH {
     /// let template = P2PKH::new();
     /// let locking = template.lock(&pubkey_hash)?;
     /// ```
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "params length bounded by hash"
+    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         if params.len() != 20 {
             return Err(Error::InvalidDataLength {

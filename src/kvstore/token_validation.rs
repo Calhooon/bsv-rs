@@ -78,6 +78,10 @@ fn canonical(script: &LockingScript) -> Result<PushDrop> {
 
 /// `validateKVStoreProtocol` and the canonical-text check
 /// (`kvStoreTokenValidation.ts:28-40`, `:95-98`).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "security level fits one byte"
+)]
 fn protocol(text: &str) -> Result<Protocol> {
     let parsed: serde_json::Value =
         serde_json::from_str(text).map_err(|e| refused(e.to_string()))?;

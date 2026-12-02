@@ -407,6 +407,7 @@ impl TopicBroadcaster {
                 async move {
                     let start = Instant::now();
                     let result = facilitator.send(&host, &tagged).await;
+                    #[allow(clippy::cast_possible_truncation, reason = "elapsed millis fit u64")]
                     let elapsed = start.elapsed().as_millis() as u64;
                     (host, sent, result, elapsed)
                 }

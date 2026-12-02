@@ -14,7 +14,9 @@ pub(super) struct FetchTransport<T> {
 fn payload_limit(response_limit: usize) -> usize {
     response_limit
         .saturating_add(super::response::OVERHEAD)
-        .min(usize::try_from(super::response::MAX_SAFE_INTEGER).unwrap_or(usize::MAX))
+        .min(crate::primitives::saturating_usize(
+            super::response::MAX_SAFE_INTEGER,
+        ))
         .max(16 * 1024 * 1024)
 }
 

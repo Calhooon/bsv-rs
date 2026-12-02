@@ -30,6 +30,10 @@ impl ScriptChunk {
     /// - 76-255 bytes: OP_PUSHDATA1
     /// - 256-65535 bytes: OP_PUSHDATA2
     /// - Larger: OP_PUSHDATA4
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "push length bounded by caller"
+    )]
     pub fn new_push(data: Vec<u8>) -> Self {
         let len = data.len();
         let op = if len == 0 {

@@ -54,15 +54,17 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
     // Fields: at most 100,000 and a third of the bytes left, each name 1 to
     // 50 bytes before it is read and safe after (`Certificate.ts:357-373`;
     // bsv-rs#297)
-    let field_count = reader.read_len()?;
+    let field_count = reader.read_varint()?;
     bounds::require_field_count(field_count, reader.remaining())?;
+    let field_count = crate::primitives::saturating_usize(field_count);
     let mut fields: SeededIndexMap<String, String> = SeededIndexMap::with_capacity_and_hasher(
         bounded_capacity(field_count, reader.remaining(), 3),
         SeededState::default(),
     );
     for _ in 0..field_count {
-        let name_len = reader.read_len()?;
+        let name_len = reader.read_varint()?;
         bounds::require_field_name_length(name_len)?;
+        let name_len = crate::primitives::saturating_usize(name_len);
         let name = String::from_utf8(reader.read_bytes(name_len)?.to_vec())
             .map_err(|e| Error::InvalidUtf8(e.to_string()))?;
         bounds::require_safe_field_name(&name)?;
@@ -72,12 +74,13 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
                 name
             )));
         }
-        let value_len = reader.read_len()?;
-        if value_len > MAX_CERTIFICATE_FIELD_VALUE_BYTES {
+        let value_len = reader.read_varint()?;
+        if value_len > MAX_CERTIFICATE_FIELD_VALUE_BYTES as u64 {
             return Err(Error::CertificateValidationError(
                 certificate_field_value_refusal(&name),
             ));
         }
+        let value_len = crate::primitives::saturating_usize(value_len);
         // UTF-8 or refused, as `toUTF8Strict` (`Certificate.ts:384`; BRC-52 `0052.md:103`; #261)
         let value = std::str::from_utf8(reader.read_bytes(value_len)?).map_err(|e| {
             Error::InvalidUtf8(format!(
@@ -98,6 +101,10 @@ pub(super) fn read_unsigned(reader: &mut BinaryReader<'_>) -> Result<Unsigned> {
 }
 
 /// Writes a Bitcoin-style varint.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "writer narrows by chosen prefix"
+)]
 pub(super) fn write_varint(buf: &mut Vec<u8>, n: u64) {
     if n < 0xfd {
         buf.push(n as u8);
@@ -142,16 +149,6 @@ impl<'a> BinaryReader<'a> {
         let slice = self.data.get(self.pos..self.pos + n).ok_or(underflow)?;
         self.pos += n;
         Ok(slice)
-    }
-
-    /// Reads a varint length; one that does not fit `usize` (a 32-bit
-    /// target) is refused, never truncated to a shorter length.
-    fn read_len(&mut self) -> Result<usize> {
-        let n = self.read_varint()?;
-        usize::try_from(n).map_err(|_| Error::ReaderUnderflow {
-            needed: usize::MAX,
-            available: self.remaining(),
-        })
     }
 
     fn read_u8(&mut self) -> Result<u8> {

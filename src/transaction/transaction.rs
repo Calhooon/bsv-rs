@@ -1492,6 +1492,10 @@ impl Transaction {
     /// for a digit `d` of 1 to 9, never above `max` (the factor is at most log10(2)).
     /// The digit is drawn by `gen_range`, where the reference takes `Random(1)[0] % 9 + 1`.
     /// Until #868 it divided by `log10(1)`, zero.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "scaled float within u64 range"
+    )]
     fn benford_number(max: u64) -> u64 {
         use rand::Rng;
         let d: f64 = rand::thread_rng().gen_range(1..=9) as f64;
