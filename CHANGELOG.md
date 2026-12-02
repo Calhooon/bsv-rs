@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs: the migration page mended where a build of callers' code found it wrong or silent (part of #910)
+
+- **What changed.** [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md): row 1 names a leaf's fields read (E0615, E0609), `.unwrap_or_default()` on a root (E0277: `MerkleHash` has no `Default`; `.ok()`, or `.map(|h| h.to_string()).unwrap_or_default()` for 0.8.17's empty text) and a hash text that is not 64 hex digits (`MerkleHash::from_hex` refuses it, so no leaf holds one); row 3 a `Txid`'s text methods (E0599, `.to_string()`); row 9 the `&_` line and what the wildcard arm answers; row 10 `overlay::Steak` (E0599 on `Steak::new()`, `Steak::default()`); table 4 the malformed sibling hash (0.8.17 paired the bytes it could read and answered a root no block carries); and a step ahead of the others: a crate that depends on this crate both directly and through another crate moves after that other crate has a release on 0.9 (`cargo tree -d`, `cargo tree -i bsv-rs@0.8`, a `[patch.crates-io]` until then).
+- **Why.** Six dependents built against `beta` at `8dd4d4c2` with the page's fixes met these forms; of the 11 rows of table 1 they exercised, 7 were true as written and 4 are mended here (the class table in `docs/lanes/mig-910b.md`).
+- **Pinned by.** `tests/migration_page_910.rs`' `the_page_names_the_forms_its_measurement_against_callers_met_910` (RED on the base's page, naming the nineteen statements missing) and five forms of `tests/migration_0_9_forms_910.rs` (35 tests).
+- **Migration.** None: documents and tests. No file under `src/` moves.
+
 ### Docs: the migration page from the newest 0.8 release to 0.9.0, every break with its compiler code and its one-line fix (part of #910)
 
 - **What changed.** [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md), one page from 0.8.17 to 0.9.0: the breaks of every 0.9.0 prerelease and of everything landed on `beta` since, in one table ordered by how many of the dependents `docs/DEPENDENTS.md` lists meet each (24 rows), a compact table of the breaks none of them meets (23), the deprecations, and the answers that change with no compile error (20). Each break names its item, the 0.8 form, the code and opening line rustc prints for that form on this line, the fix, the change that made it and the test that compiles the fix. The README (a section after the examples, which a version may name), this entry and `docs/releases/README.md` link it; the root `CLAUDE.md`'s layout table names it.

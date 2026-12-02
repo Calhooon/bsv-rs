@@ -377,3 +377,111 @@ fn the_cell_reader_reads_a_bar_in_code_as_text_910() {
     assert_eq!(cells("| a | `x | y` | b\\|c |"), ["a", "`x | y`", "b|c"]);
     assert_eq!(spans("`a.rs` `f_910`; `b.rs`"), ["a.rs", "f_910", "b.rs"]);
 }
+
+/// The page's text between a heading opening with `start` and the next
+/// heading of its level.
+fn section<'a>(page: &'a str, start: &str) -> &'a str {
+    let from = page
+        .find(start)
+        .unwrap_or_else(|| panic!("{PAGE}: no heading `{start}`"));
+    let rest = &page[from + start.len()..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// What a build of six dependents against `beta` at `8dd4d4c2` met and the
+/// page did not say (#910's mend): each form a caller wrote is on the row it
+/// belongs to with the compiler's opening line and the fix, the malformed
+/// sibling hash is an answer of table 4, and the steps say to move after the
+/// crates a caller depends on, numbered in order.
+#[test]
+fn the_page_names_the_forms_its_measurement_against_callers_met_910() {
+    let page = read(PAGE);
+    let table_one = section(&page, "## 1. Breaks a dependent meets");
+    let table_four = section(&page, "## 4. Answers that change with no compile error");
+    let steps = section(&page, "## How to move");
+    let rows_one: Vec<Vec<String>> = table_one.lines().map(cells).collect();
+    let row = |n: &str| -> String {
+        rows_one
+            .iter()
+            .find(|c| c.first().map(String::as_str) == Some(n))
+            .unwrap_or_else(|| panic!("table 1 has no row {n}"))
+            .join(" | ")
+    };
+    let mut missing = Vec::new();
+    let mut need = |at: &str, text: &str, needle: &str| {
+        if !text.contains(needle) {
+            missing.push(format!("{at}: {needle}"));
+        }
+    };
+    let one = row("1");
+    need(
+        "row 1",
+        &one,
+        "E0615 `attempted to take value of method hash on type &MerklePathLeaf`",
+    );
+    need(
+        "row 1",
+        &one,
+        "E0609 `no field duplicate on type &MerklePathLeaf`",
+    );
+    need("row 1", &one, "`leaf.is_txid()`");
+    need(
+        "row 1",
+        &one,
+        "E0277 `the trait bound MerkleHash: Default is not satisfied`",
+    );
+    need("row 1", &one, "`.ok()`");
+    need("row 1", &one, "`MerkleHash::from_hex(&text)?`");
+    need("row 1", &one, "not 64 hex digits");
+    let three = row("3");
+    need(
+        "row 3",
+        &three,
+        "E0599 `no method named as_str found for struct Txid`",
+    );
+    let nine = row("9");
+    need("row 9", &nine, "(`&_` for a match through a reference)");
+    need("row 9", &nine, "not accepted");
+    let ten = row("10");
+    need("row 10", &ten, "`overlay::Steak`");
+    need(
+        "row 10",
+        &ten,
+        "E0599 `no associated function or constant named new found for struct HashMap<String, AdmittanceInstructions, SeededState>`",
+    );
+    need("row 10", &ten, "`Steak::default()`");
+    need(
+        "table 4",
+        table_four,
+        "A sibling hash written as text that is not 64 hex digits has no leaf",
+    );
+    need(
+        "steps",
+        steps,
+        "moves after that other crate has a release on 0.9",
+    );
+    need("steps", steps, "`cargo tree -d`");
+    need("steps", steps, "`cargo tree -i bsv-rs@0.8`");
+    need("steps", steps, "`[patch.crates-io]`");
+    need(
+        "steps",
+        steps,
+        "there are multiple different versions of crate bsv_rs",
+    );
+    assert!(
+        missing.is_empty(),
+        "the page does not say:\n{}",
+        missing.join("\n")
+    );
+    let numbers: Vec<u32> = steps
+        .lines()
+        .filter_map(|l| l.split_once(". ").and_then(|(n, _)| n.parse().ok()))
+        .collect();
+    assert_eq!(
+        numbers,
+        (1..=numbers.len() as u32).collect::<Vec<_>>(),
+        "the steps' numbers"
+    );
+    assert!(numbers.len() >= 5, "the steps: {numbers:?}");
+}

@@ -526,3 +526,105 @@ fn a_create_action_options_literal_names_trust_self_910() {
     assert_eq!(literal.known_txids, rest.known_txids);
     assert!(rest.trust_self.is_none());
 }
+
+/// A path of two level-0 leaves: the subject's txid at 0 and a sibling hash
+/// at 1, built through the constructors row 1 names.
+fn two_leaf_path() -> bsv_rs::transaction::MerklePath {
+    use bsv_rs::transaction::{MerkleHash, MerklePath, MerklePathLeaf};
+    let sibling = MerkleHash::from_hex(&"a".repeat(64)).unwrap();
+    MerklePath::new(
+        1,
+        vec![vec![
+            MerklePathLeaf::new_txid(0, txid()),
+            MerklePathLeaf::new(1, sibling),
+        ]],
+    )
+    .unwrap()
+}
+
+/// `leaf.hash`, `leaf.txid` and `leaf.duplicate` read as fields (E0615,
+/// E0609): the leaf's methods, `is_txid()` the 0.8 flag.
+#[test]
+fn a_leaf_is_read_through_its_methods_910() {
+    use bsv_rs::transaction::MerklePathLeaf;
+    let path = two_leaf_path();
+    let (subject, sibling) = (&path.path[0][0], &path.path[0][1]);
+    assert_eq!(subject.txid(), Some(txid()));
+    assert!(subject.is_txid() && !subject.is_duplicate());
+    assert_eq!(sibling.txid(), None);
+    assert!(!sibling.is_txid());
+    assert_eq!(sibling.hash().map(|h| h.to_string()), Some("a".repeat(64)));
+    let duplicate = MerklePathLeaf::new_duplicate(3);
+    assert!(duplicate.is_duplicate() && duplicate.hash().is_none());
+}
+
+/// A sibling hash given as text that is not 64 hex digits: 0.8.17 built a
+/// leaf of it and paired the bytes it could read (table 4); here
+/// `MerkleHash::from_hex` refuses it, so no leaf holds it, and 64 digits of
+/// either case name one hash.
+#[test]
+fn a_hash_text_that_is_no_merkle_hash_builds_no_leaf_910() {
+    use bsv_rs::transaction::MerkleHash;
+    for text in [
+        "zz".repeat(32),
+        "a".repeat(63),
+        "a".repeat(62),
+        String::new(),
+    ] {
+        let refused = MerkleHash::from_hex(&text).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "merkle path error: A merkle hash must be 64 hexadecimal digits.",
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        MerkleHash::from_hex(&"A".repeat(64)).unwrap(),
+        MerkleHash::from_hex(&"a".repeat(64)).unwrap()
+    );
+}
+
+/// `path.compute_root(..).unwrap_or_default()` (E0277, `MerkleHash` has no
+/// `Default`): `.ok()` reads a root that does not compute as `None`, and
+/// `.map(|h| h.to_string()).unwrap_or_default()` keeps 0.8.17's empty text.
+#[test]
+fn a_root_that_does_not_compute_is_read_as_an_option_910() {
+    let path = two_leaf_path();
+    let absent = Txid::from_hex(&"b".repeat(64)).unwrap();
+    assert_eq!(path.compute_root(Some(absent)).ok(), None);
+    let text: String = path
+        .compute_root(Some(absent))
+        .map(|h| h.to_string())
+        .unwrap_or_default();
+    assert_eq!(text, "");
+    let root = path.compute_root(Some(txid())).ok();
+    assert!(root.is_some());
+    assert_eq!(
+        path.compute_root(Some(txid()))
+            .map(|h| h.to_string())
+            .unwrap_or_default(),
+        root.unwrap().to_string()
+    );
+}
+
+/// `entry.txid().as_str()`, `.to_ascii_lowercase()` on an id (E0599): the
+/// id's text is `.to_string()`, lower-case hex whatever case it was read in.
+#[test]
+fn a_txid_is_read_as_text_through_to_string_910() {
+    let upper = Txid::from_hex(&TXID_TEXT.to_ascii_uppercase()).unwrap();
+    assert_eq!(upper.to_string(), TXID_TEXT);
+    let mut beef = Beef::new();
+    beef.merge_txid_only(upper);
+    assert_eq!(beef.txs()[0].txid().to_string(), TXID_TEXT);
+}
+
+/// `Steak::new()` (E0599: a map under the per-process hasher has no `new`):
+/// `Steak::default()`, an empty map that takes entries as before.
+#[test]
+fn an_empty_steak_is_built_by_default_910() {
+    use bsv_rs::overlay::{AdmittanceInstructions, Steak};
+    let mut steak = Steak::default();
+    assert!(steak.is_empty());
+    steak.insert("tm_example".to_string(), AdmittanceInstructions::default());
+    assert_eq!(steak.len(), 1);
+}
