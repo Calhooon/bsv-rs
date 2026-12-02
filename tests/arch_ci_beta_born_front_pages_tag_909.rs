@@ -34,6 +34,10 @@ use std::process::Command;
 const STEP_NAME: &str =
     "      - name: A workflow file of the front pages was run by a tag on beta before its pick\n";
 
+/// The job's other step, which reads each commit's link and each merge commit.
+const LINK_STEP_NAME: &str =
+    "      - name: Every commit of the PR is on origin/beta by sha, patch or cherry-pick link\n";
+
 fn read(path: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
@@ -59,12 +63,20 @@ fn beta_born(ci: &str) -> &str {
 
 /// The step's text in the job, from its `- name:` line to the next step's or the job's end.
 fn step(job: &str) -> Option<&str> {
-    let at = job.find(STEP_NAME)?;
-    let end = job[at + STEP_NAME.len()..]
+    step_named(job, STEP_NAME)
+}
+
+fn step_named<'a>(job: &'a str, name: &str) -> Option<&'a str> {
+    let at = job.find(name)?;
+    let end = job[at + name.len()..]
         .find("\n      - ")
-        .map_or(job.len(), |i| at + STEP_NAME.len() + i + 1);
+        .map_or(job.len(), |i| at + name.len() + i + 1);
     Some(&job[at..end])
 }
+
+/// The file that states the admitted merge once for both steps, which each step sources from
+/// the checkout; the test writes it into each clone it judges.
+const ADMITTED_MERGE: &str = ".github/scripts/beta_born_admitted_merge.sh";
 
 /// The lines of the step's `run: |` block, its ten spaces of indentation taken off.
 fn script(step: &str) -> String {
@@ -278,10 +290,18 @@ fn world(dir: &Path) -> (World, Vec<(&'static str, String)>) {
 
 /// The step's lines run in a fresh clone of the world for the pull request `branch`: the
 /// exit code and what the step wrote.
-fn judge(dir: &Path, world: &World, script: &str, branch: &str) -> (i32, String) {
-    let clone = dir.join(format!("clone-{branch}"));
+fn judge(
+    dir: &Path,
+    world: &World,
+    (script, function): (&str, &str),
+    base: &str,
+    branch: &str,
+) -> (i32, String) {
+    let clone = dir.join(format!("clone-{}", dir.read_dir().unwrap().count()));
     let origin = world.origin.to_str().unwrap();
     git(dir, &["clone", "-q", origin, clone.to_str().unwrap()]);
+    // the checkout's copy of the admitted merge's file, as the step sources it
+    fs::write(clone.join(ADMITTED_MERGE), function).unwrap();
     // the step fetches the `v*` tags itself: none is here before it runs (the tag that is
     // no `v*` tag stays, as a full checkout would hold it)
     for tag in git(&clone, &["tag", "--list", "v*"]).lines() {
@@ -291,7 +311,10 @@ fn judge(dir: &Path, world: &World, script: &str, branch: &str) -> (i32, String)
         .arg("-c")
         .arg(script)
         .current_dir(&clone)
-        .env("PR_BASE", git(&clone, &["rev-parse", "origin/main"]))
+        .env(
+            "PR_BASE",
+            git(&clone, &["rev-parse", &format!("origin/{base}")]),
+        )
         .env(
             "PR_HEAD",
             git(&clone, &["rev-parse", &format!("origin/{branch}")]),
@@ -357,13 +380,15 @@ const CASES: &[(&str, &[&str])] = &[
 #[test]
 fn a_pick_of_a_front_pages_workflow_file_no_beta_tag_has_run_fails_beta_born_909() {
     let ci = read(".github/workflows/ci.yml");
-    let step = step(beta_born(&ci))
+    let job = beta_born(&ci);
+    let step = step(job)
         .expect("ci.yml: the `beta-born` job has no step that asks a tag on beta of a front pages' workflow file");
     if cfg!(windows) {
         eprintln!("skipped on Windows: the step's lines are run under bash on Unix alone");
         return;
     }
     let script = script(step);
+    let function = read(ADMITTED_MERGE);
     let dir = std::env::temp_dir().join(format!(
         "bsv-rs-beta-born-front-pages-tag-909-{}",
         std::process::id()
@@ -374,7 +399,7 @@ fn a_pick_of_a_front_pages_workflow_file_no_beta_tag_has_run_fails_beta_born_909
     assert_eq!(on_beta.len(), 9);
     let mut wrong = Vec::new();
     for (branch, named) in CASES {
-        let (code, text) = judge(&dir, &world, &script, branch);
+        let (code, text) = judge(&dir, &world, (&script, &function), "main", branch);
         let unrun: Vec<&str> = text
             .lines()
             .filter_map(|line| line.strip_prefix("not run by a tag on beta: "))
@@ -394,6 +419,503 @@ fn a_pick_of_a_front_pages_workflow_file_no_beta_tag_has_run_fails_beta_born_909
     }
     fs::remove_dir_all(&dir).unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The merges of the world, on a `main` that has moved. `main-moved` is `main` with a
+/// `cherry-pick -x` of `beta`'s tagged script commit, a commit `beta`'s tip carries (by
+/// patch), so the merge of `beta`'s tip into it is the admitted form. `main-ahead` is `main`
+/// with a `release.yml` holding no `page` or `front-pages` job, a commit `beta` lacks in every
+/// way, so a merge whose tree is `beta`'s differs from it in the page jobs and the merge of
+/// `beta`'s tip into it fails main-in-beta's rule. Each merge but the resolved ones is built
+/// with `commit-tree`, its tree its second parent's; the admitted form is the merge of
+/// `beta`'s tip with `beta`'s tree, as the minor's merge of `beta` into `main` carries it. The
+/// resolved merges carry a tree of their own, `beta`'s tip's tree with one file changed.
+/// `main-at-tip` is a single-parent commit on `main` whose tree is `beta`'s tip's, so a merge
+/// into it differs from it by its own change alone.
+fn merges(world: &World, script_run: &str) {
+    let origin = &world.origin;
+    world.picks("main-moved", &[script_run]);
+    git(origin, &["checkout", "-q", "-b", "main-ahead", "main"]);
+    let without_pages = &RELEASE[..RELEASE.find("\n  page:\n").unwrap() + 1];
+    world.commit(
+        ".github/workflows/release.yml",
+        without_pages,
+        "release.yml without the page jobs, on main",
+    );
+    git(origin, &["checkout", "-q", "-b", "side-readme", "main"]);
+    world.commit(
+        "README.md",
+        "a crate, aside\n",
+        "the README, on a side branch",
+    );
+    let merge = |branch: &str, parents: &[&str], subject: &str| {
+        let tree = git(origin, &["rev-parse", &format!("{}^{{tree}}", parents[1])]);
+        let mut args = vec!["commit-tree", tree.as_str()];
+        for parent in parents {
+            args.extend(["-p", parent]);
+        }
+        args.extend(["-m", subject]);
+        let sha = git(origin, &args);
+        git(origin, &["branch", branch, &sha]);
+    };
+    merge(
+        "pr-merge-tip",
+        &["main-moved", "beta"],
+        "the merge of beta's tip",
+    );
+    merge(
+        "pr-merge-tip-ahead",
+        &["main-ahead", "beta"],
+        "the merge of beta's tip, main ahead of it",
+    );
+    merge(
+        "pr-merge-ancestor",
+        &["main-ahead", "v0.9.0-beta.1"],
+        "the merge of an older commit of beta",
+    );
+    merge(
+        "pr-merge-off-beta",
+        &["main-ahead", "side-readme"],
+        "the merge of a side branch",
+    );
+    merge(
+        "pr-merge-octopus",
+        &["main-ahead", "beta", "side-readme"],
+        "an octopus of beta's tip and a side branch",
+    );
+    // beta's tip's tree with one file changed, made on a throwaway branch
+    let tree_beside_tip = |branch: &str, path: &str, text: &str, subject: &str| {
+        git(origin, &["checkout", "-q", "-b", branch, "beta"]);
+        world.commit(path, text, subject);
+        git(origin, &["rev-parse", "HEAD^{tree}"])
+    };
+    let resolved = |branch: &str, first: &str, tree: &str, subject: &str| {
+        let sha = git(
+            origin,
+            &[
+                "commit-tree",
+                tree,
+                "-p",
+                first,
+                "-p",
+                "beta",
+                "-m",
+                subject,
+            ],
+        );
+        git(origin, &["branch", branch, &sha]);
+    };
+    let tip_release = git(origin, &["show", "beta:.github/workflows/release.yml"]);
+    let page_edited = tree_beside_tip(
+        "tree-page-edited",
+        ".github/workflows/release.yml",
+        &format!(
+            "{}\n",
+            tip_release.replace("echo the page", "echo a page of its own")
+        ),
+        "a page job edited",
+    );
+    resolved(
+        "pr-merge-resolved-page",
+        "main-ahead",
+        &page_edited,
+        "the merge of beta's tip, a page job resolved by hand",
+    );
+    let readme_edited = tree_beside_tip(
+        "tree-readme-edited",
+        "README.md",
+        "a crate, resolved by hand\n",
+        "the README edited",
+    );
+    let at_tip = git(
+        origin,
+        &[
+            "commit-tree",
+            &git(origin, &["rev-parse", "beta^{tree}"]),
+            "-p",
+            "main",
+            "-m",
+            "main, beta's tree",
+        ],
+    );
+    git(origin, &["branch", "main-at-tip", &at_tip]);
+    resolved(
+        "pr-merge-resolved-readme",
+        "main-at-tip",
+        &readme_edited,
+        "the merge of beta's tip, the README resolved by hand",
+    );
+    let front_pages_edited = tree_beside_tip(
+        "tree-front-pages-edited",
+        ".github/workflows/front-pages.yml",
+        "name: The front pages, resolved by hand\n",
+        "front-pages.yml edited",
+    );
+    resolved(
+        "pr-merge-resolved-front-pages",
+        "main-at-tip",
+        &front_pages_edited,
+        "the merge of beta's tip, front-pages.yml resolved by hand",
+    );
+    git(
+        origin,
+        &["checkout", "-q", "-b", "pr-moved-single", "main-ahead"],
+    );
+    world.commit(
+        ".github/workflows/release.yml",
+        RELEASE,
+        "release.yml's page jobs, born on main",
+    );
+    git(origin, &["checkout", "-q", "main"]);
+}
+
+/// The commits of `beta` after the tag that change a file of the class: what the merge of
+/// `beta`'s tip brings that no tag has run while the tip is untagged.
+const AFTER_THE_TAG: &[&str] = &[
+    "the script, after the tag",
+    "release.yml's page job",
+    "release.yml's front-pages job",
+    "front-pages.yml",
+    "the script's tests",
+    "a fixture of the script's tests",
+];
+
+/// One merge case: whether `beta`'s tip carries a `v*` tag when it runs, the pull request's
+/// base and branch, whether both steps admit a merge of it, the subjects the tag step names
+/// and the subjects the link step names.
+struct MergeCase {
+    tip_tagged: bool,
+    base: &'static str,
+    branch: &'static str,
+    admitted: bool,
+    tag_step: &'static [&'static str],
+    link_step: &'static [&'static str],
+}
+
+const MERGE_CASES: &[MergeCase] = &[
+    // the admitted form while beta's tip is untagged: both steps admit the merge, and the tag
+    // step holds what it brings to the rule, naming each commit of the class after the tag
+    MergeCase {
+        tip_tagged: false,
+        base: "main-moved",
+        branch: "pr-merge-tip",
+        admitted: true,
+        tag_step: AFTER_THE_TAG,
+        link_step: &[],
+    },
+    // a second parent that is an ancestor of beta's tip, its tree that ancestor's: not the
+    // admitted form, refused and named by both steps
+    MergeCase {
+        tip_tagged: false,
+        base: "main-ahead",
+        branch: "pr-merge-ancestor",
+        admitted: false,
+        tag_step: &["the merge of an older commit of beta"],
+        link_step: &["the merge of an older commit of beta"],
+    },
+    // a second parent off beta: judged by its first parent; the side branch's own commit is
+    // named by the link step too
+    MergeCase {
+        tip_tagged: false,
+        base: "main-ahead",
+        branch: "pr-merge-off-beta",
+        admitted: false,
+        tag_step: &["the merge of a side branch"],
+        link_step: &["the README, on a side branch", "the merge of a side branch"],
+    },
+    // one parent changing the page jobs with no beta source: refused by both, as before
+    MergeCase {
+        tip_tagged: false,
+        base: "main-ahead",
+        branch: "pr-moved-single",
+        admitted: false,
+        tag_step: &["release.yml's page jobs, born on main"],
+        link_step: &["release.yml's page jobs, born on main"],
+    },
+    // the release's stand-in: the merge of beta's tip with beta's tree, the tip tagged; it
+    // passes both steps
+    MergeCase {
+        tip_tagged: true,
+        base: "main-moved",
+        branch: "pr-merge-tip",
+        admitted: true,
+        tag_step: &[],
+        link_step: &[],
+    },
+    // the admitted shape on a main that carries a commit beta's tip lacks in every way:
+    // main-in-beta's rule refuses the merge, the link step names it and that commit of main,
+    // and the tag step judges it by its own diff against its first parent
+    MergeCase {
+        tip_tagged: true,
+        base: "main-ahead",
+        branch: "pr-merge-tip-ahead",
+        admitted: false,
+        tag_step: &["the merge of beta's tip, main ahead of it"],
+        link_step: &[
+            "the merge of beta's tip, main ahead of it",
+            "release.yml without the page jobs, on main",
+        ],
+    },
+    // three parents, the second beta's tip and the tree beta's: not the admitted form
+    MergeCase {
+        tip_tagged: true,
+        base: "main-ahead",
+        branch: "pr-merge-octopus",
+        admitted: false,
+        tag_step: &["an octopus of beta's tip and a side branch"],
+        link_step: &[
+            "the README, on a side branch",
+            "an octopus of beta's tip and a side branch",
+        ],
+    },
+    // two parents, the second beta's tip, the tree not the tip's: a page job resolved by hand
+    // is content born on main, named by both
+    MergeCase {
+        tip_tagged: true,
+        base: "main-ahead",
+        branch: "pr-merge-resolved-page",
+        admitted: false,
+        tag_step: &["the merge of beta's tip, a page job resolved by hand"],
+        link_step: &["the merge of beta's tip, a page job resolved by hand"],
+    },
+    // the same shape resolving a file outside the class (README.md): the tag step reads its
+    // own diff, which changes no file of the class, and passes it; the link step refuses it
+    MergeCase {
+        tip_tagged: true,
+        base: "main-at-tip",
+        branch: "pr-merge-resolved-readme",
+        admitted: false,
+        tag_step: &[],
+        link_step: &["the merge of beta's tip, the README resolved by hand"],
+    },
+    // the same shape resolving a file of the class (front-pages.yml): the tag step reads the
+    // merge's diff against its first parent, which changes that file, and names it
+    MergeCase {
+        tip_tagged: true,
+        base: "main-at-tip",
+        branch: "pr-merge-resolved-front-pages",
+        admitted: false,
+        tag_step: &["the merge of beta's tip, front-pages.yml resolved by hand"],
+        link_step: &["the merge of beta's tip, front-pages.yml resolved by hand"],
+    },
+];
+
+/// The subjects a run of the link step names: the lines after its list's heading.
+fn named_by_link_step(text: &str) -> Vec<&str> {
+    text.lines()
+        .skip_while(|line| !line.starts_with("The commits of this PR beta lacks"))
+        .skip(1)
+        .take_while(|line| !line.starts_with("::error::"))
+        .map(|line| line.split_once(' ').map_or(line, |(_, subject)| subject))
+        .collect()
+}
+
+#[test]
+fn the_merge_of_beta_into_main_is_read_by_its_second_parent_909() {
+    let ci = read(".github/workflows/ci.yml");
+    let job = beta_born(&ci);
+    let step = step(job).expect("ci.yml: no tag step in `beta-born`");
+    let link_step = step_named(job, LINK_STEP_NAME).expect("ci.yml: no link step in `beta-born`");
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the step's lines are run under bash on Unix alone");
+        return;
+    }
+    let tag_script = script(step);
+    let link_script = script(link_step);
+    let function = read(ADMITTED_MERGE);
+    let dir =
+        std::env::temp_dir().join(format!("bsv-rs-beta-born-merge-909-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let (world, on_beta) = world(&dir);
+    assert_eq!(
+        on_beta.last().unwrap().1,
+        git(&world.origin, &["rev-parse", "beta"])
+    );
+    let script_run = &on_beta[0].1;
+    assert_eq!(on_beta[0].0, "script_run");
+    merges(&world, script_run);
+    let mut wrong = Vec::new();
+    let mut tagged = false;
+    for case in MERGE_CASES {
+        if case.tip_tagged && !tagged {
+            git(&world.origin, &["tag", "v0.9.0-beta.2", "beta"]);
+            tagged = true;
+        }
+        assert_eq!(
+            case.tip_tagged, tagged,
+            "the cases run untagged, then tagged"
+        );
+        let (code, text) = judge(
+            &dir,
+            &world,
+            (&tag_script, &function),
+            case.base,
+            case.branch,
+        );
+        let read_by_parent = text.lines().any(|line| {
+            line.starts_with("the merge of beta's tip, its tree beta's, read by that parent")
+        });
+        let unrun: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("not run by a tag on beta: "))
+            .map(|line| line.split_once(' ').map_or(line, |(_, subject)| subject))
+            .collect();
+        let wanted = i32::from(!case.tag_step.is_empty());
+        if read_by_parent != case.admitted || code != wanted || unrun != case.tag_step {
+            wrong.push(format!(
+                "tag step, {} (tip tagged {tagged}): admitted {read_by_parent}, exit {code} naming {unrun:?}; wanted admitted {}, exit {wanted} naming {:?}\n{text}",
+                case.branch, case.admitted, case.tag_step
+            ));
+        }
+        let (code, text) = judge(
+            &dir,
+            &world,
+            (&link_script, &function),
+            case.base,
+            case.branch,
+        );
+        let admitted = text
+            .lines()
+            .any(|line| line.starts_with("the merge of beta's tip, its tree beta's (each commit"));
+        let named = named_by_link_step(&text);
+        let wanted = i32::from(!case.link_step.is_empty());
+        if admitted != case.admitted || code != wanted || named != case.link_step {
+            wrong.push(format!(
+                "link step, {} (tip tagged {tagged}): admitted {admitted}, exit {code} naming {named:?}; wanted admitted {}, exit {wanted} naming {:?}\n{text}",
+                case.branch, case.admitted, case.link_step
+            ));
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The lines of a `run:` block or a function from the line that opens with `from` to the line
+/// that opens with `to`, each trimmed and cut at a trailing ` # ` comment.
+fn window(text: &str, from: &str, to: &str) -> Vec<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            line.split_once(" # ")
+                .map_or(line, |(code, _)| code)
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    let Some(start) = lines.iter().position(|line| line.starts_with(from)) else {
+        return Vec::new();
+    };
+    let Some(end) = lines[start..].iter().position(|line| line.starts_with(to)) else {
+        return Vec::new();
+    };
+    lines[start..=start + end].to_vec()
+}
+
+/// Where the shared file's copy of main-in-beta's rule differs from the job's own lines, the
+/// job's `HEAD` read as `"$1"` and `origin/main` as `"$2"`.
+fn main_in_beta_copy_differences(ci: &str, shared: &str) -> Vec<String> {
+    let Some(at) = ci.find("\n  main-in-beta:\n") else {
+        return vec!["ci.yml: no `main-in-beta` job".to_owned()];
+    };
+    let end = ci[at + 1..]
+        .find("\n  beta-born:\n")
+        .map_or(ci.len(), |i| at + 1 + i);
+    let job = &ci[at..end];
+    let ours = window(
+        job,
+        "base=\"$(git merge-base origin/main HEAD)\"",
+        "done < <(git cherry HEAD origin/main)",
+    );
+    if ours.is_empty() {
+        return vec!["main-in-beta: its rule's lines are not found".to_owned()];
+    }
+    let mapped: Vec<String> = ours
+        .iter()
+        .map(|line| {
+            line.replace(
+                "git merge-base origin/main HEAD",
+                "git merge-base \"$2\" \"$1\"",
+            )
+            .replace("\"$base..HEAD\"", "\"$base..$1\"")
+            .replace(
+                "--is-ancestor \"$src\" HEAD;",
+                "--is-ancestor \"$src\" \"$1\";",
+            )
+            .replace("git cherry HEAD origin/main", "git cherry \"$1\" \"$2\"")
+        })
+        .collect();
+    let copy = window(
+        shared,
+        "base=\"$(git merge-base \"$2\" \"$1\")\"",
+        "done < <(git cherry \"$1\" \"$2\")",
+    );
+    let mut errors = Vec::new();
+    if mapped
+        .iter()
+        .any(|line| line.contains("HEAD") || line.contains("origin/main"))
+    {
+        errors.push("main-in-beta: a line the copy's reading does not map".to_owned());
+    }
+    if copy != mapped {
+        errors.push(format!(
+            "the shared file's main_commits_lacking is not main-in-beta's lines:\n{copy:#?}\nwanted\n{mapped:#?}"
+        ));
+    }
+    errors
+}
+
+/// The shared file's `main_commits_lacking` is main-in-beta's rule line for line, so the merge
+/// is held to the rule the job holds `beta` to; a change of either side alone is refused.
+#[test]
+fn the_admitted_merge_holds_main_in_beta_s_own_lines_909() {
+    let ci = read(".github/workflows/ci.yml");
+    let shared = read(ADMITTED_MERGE);
+    assert_eq!(
+        main_in_beta_copy_differences(&ci, &shared),
+        Vec::<String>::new()
+    );
+    let planted_shared = |from: &str, to: &str| {
+        let edited = shared.replacen(from, to, 1);
+        assert_ne!(edited, shared, "{from}");
+        main_in_beta_copy_differences(&ci, &edited).len()
+    };
+    let planted_job = |from: &str, to: &str| {
+        let edited = ci.replacen(from, to, 1);
+        assert_ne!(edited, ci, "{from}");
+        main_in_beta_copy_differences(&edited, &shared).len()
+    };
+    // the patch reading, the link either way, the range of the links: each a difference
+    assert_eq!(planted_shared("[ \"$mark\" = \"+\" ] || continue", ":"), 1);
+    assert_eq!(
+        planted_shared(
+            "if grep -qF \"(cherry picked from commit ${sha})\" <<< \"$linked\"; then continue; fi\n",
+            ""
+        ),
+        1
+    );
+    assert_eq!(
+        planted_shared(
+            "--is-ancestor \"$src\" \"$1\"",
+            "--is-ancestor \"$src\" \"$2\""
+        ),
+        1
+    );
+    assert_eq!(planted_shared("\"$base..$1\"", "\"$base..$2\""), 1);
+    assert_eq!(
+        planted_job(
+            "if [ -n \"$src\" ] && git merge-base --is-ancestor \"$src\" HEAD; then continue; fi",
+            ":"
+        ),
+        1
+    );
+    assert!(planted_job("  main-in-beta:\n", "  main-in-beta-gone:\n") > 0);
+    // and the steps call the function the pin reads
+    let job = beta_born(&ci);
+    assert!(
+        read(ADMITTED_MERGE).contains("[ -z \"$(main_commits_lacking origin/beta \"$1^1\")\" ]")
+    );
+    assert!(job.contains("lacking=\"$(main_commits_lacking origin/beta \"$sha^1\")\""));
 }
 
 /// What is wrong with where the step stands and what it may absorb.

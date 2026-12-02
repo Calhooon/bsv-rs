@@ -1208,7 +1208,9 @@ jobs:
           persist-credentials: false
 
       # the cold review's guard (PR #205); the logs are read into a variable, never piped into
-      # grep -q: under pipefail a grep that stops early fails its writer with SIGPIPE (141)
+      # grep -q: under pipefail a grep that stops early fails its writer with SIGPIPE (141).
+      # .github/scripts/beta_born_admitted_merge.sh carries a copy of these lines as a function
+      # (main_commits_lacking), pinned equal to them by tests/arch_ci_beta_born_front_pages_tag_909.rs
       - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link
         run: |
           set -euo pipefail
@@ -1236,7 +1238,12 @@ jobs:
   # every fix is born on beta (RELEASING.md, "The direction rule"): each commit of a PR into main
   # is on origin/beta by sha, by patch, or by a cherry-pick link in either direction. A release
   # commit (Cargo.toml's version and CHANGELOG.md's headings, nothing else) is main-born by nature
-  # and passes, said in the log
+  # and passes, said in the log. A merge commit of the PR is refused and named unless it is the
+  # one admitted form, the minor release's merge of beta into main, which
+  # .github/scripts/beta_born_admitted_merge.sh states once for both steps (two parents, the
+  # second origin/beta's tip itself, the tree that tip's tree, and main-in-beta's rule held at
+  # the merge: each commit of its first parent on beta's tip by sha, patch or cherry-pick link;
+  # a commit the tip lacks is named beside the merge)
   beta-born:
     name: beta-born
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -1254,6 +1261,9 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin beta
+          # the admitted merge, stated once for both steps
+          # shellcheck source=/dev/null
+          . .github/scripts/beta_born_admitted_merge.sh
           # a release commit: Cargo.toml and CHANGELOG.md alone, every changed line a package
           # version or a changelog heading, and a version among them
           release_commit() {
@@ -1282,13 +1292,28 @@ jobs:
             fi
             missing+=("$sha")
           done < <(git cherry origin/beta "$PR_HEAD" "$base")
+          # git cherry lists no merge commit: each is read here, and only the admitted form passes
+          while read -r sha; do
+            if admitted_merge "$sha"; then
+              echo "the merge of beta's tip, its tree beta's (each commit it brings is judged above): $(git log -1 --oneline "$sha")"
+              continue
+            fi
+            missing+=("$sha")
+            # the merge of beta's tip refused by main-in-beta's rule: each commit of its first
+            # parent that the tip lacks is named beside it
+            if admitted_shape "$sha"; then
+              lacking="$(main_commits_lacking origin/beta "$sha^1")"
+              echo "beta's tip lacks commits of the merge's first parent (main-in-beta's rule): $(git log -1 --oneline "$sha")"
+              while read -r msha; do missing+=("$msha"); done <<< "$lacking"
+            fi
+          done < <(git rev-list --merges "$base..$PR_HEAD")
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "every commit of the PR ($(git rev-parse --short "$base")..$(git rev-parse --short "$PR_HEAD")) is on origin/beta $(git rev-parse --short origin/beta) by sha, patch or cherry-pick link, or a release commit"
             exit 0
           fi
-          echo "The commits of this PR beta lacks (no patch-equivalent, no cherry-pick link, not a release commit):"
+          echo "The commits of this PR beta lacks (no patch-equivalent, no cherry-pick link, not a release commit, not the admitted merge), with each commit of main a refused merge of beta's tip would take away:"
           for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
-          echo "::error::${#missing[@]} commit(s) of this PR were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
+          echo "::error::${#missing[@]} commit(s) named above (of this PR, or of main beside a refused merge of beta's tip, which sync-main-into-beta.yml brings to beta) were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
           exit 1
 
       # The guard on a workflow file of the front pages' class (#909; RELEASING.md, "The
@@ -1301,7 +1326,18 @@ jobs:
       # front-pages.yml run them. Of the several cherry-pick links a commit may carry, one
       # at the least names a commit of beta and each that does is under such a tag. The step
       # reads the tag, not its run: a tag's run that failed before its page job still counts. A merge
-      # commit's own resolution is not read (the line's history is linear). And the step
+      # commit of the admitted form (.github/scripts/beta_born_admitted_merge.sh: two parents, the
+      # second beta's tip itself, the tree that tip's, every commit of its first parent on that
+      # tip), the one merge of beta into main at a minor release, is read by its second parent:
+      # it is not judged by its own diff against its first
+      # parent (main), and the commits it brings through that parent are in the range and each
+      # held to the rule as any other. Its second parent is the tip, not an ancestor of it, and
+      # the tip carries main (main-in-beta's rule, held at the merge): an older commit of beta,
+      # or a tip that lacks a commit of main, could take a change of main away when the merge
+      # adopts its tree. Any other merge (an ancestor of the tip as its second parent, a tree of
+      # its own, an octopus, a first parent the tip does not carry) is judged by its own diff
+      # against its first parent (git diff "$sha^1" "$sha"), as every other commit is, and the
+      # job's link step refuses it whatever it changes. And the step
       # reads the commit's link, not its content: a pick resolved or edited by hand to other
       # lines than its linked source passes on the source's tag, as the link step of the
       # job passes it. tests/arch_ci_beta_born_front_pages_tag_909.rs runs these lines in a
@@ -1313,6 +1349,9 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin beta 'refs/tags/v*:refs/tags/v*'
+          # the admitted merge, stated once for both steps
+          # shellcheck source=/dev/null
+          . .github/scripts/beta_born_admitted_merge.sh
           # the page and reconciler jobs of release.yml at a commit, their lines alone (empty
           # where the commit has no release.yml)
           page_jobs() {
@@ -1321,7 +1360,7 @@ jobs:
           }
           of_the_class() {
             local files
-            files="$(git diff-tree --no-commit-id --name-only -r "$1")"
+            files="$(git diff --name-only "$1^1" "$1")"
             if grep -qxE '\.github/workflows/front-pages\.yml|\.github/scripts/(test_)?front_pages\.py|\.github/scripts/fixtures/front_pages/.*' <<< "$files"; then
               return 0
             fi
@@ -1330,6 +1369,11 @@ jobs:
           base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
           unrun=()
           while read -r sha; do
+            # the admitted merge of beta's tip; what it brings is read as the range's other commits
+            if admitted_merge "$sha"; then
+              echo "the merge of beta's tip, its tree beta's, read by that parent (each commit it brings is judged): $(git log -1 --oneline "$sha")"
+              continue
+            fi
             of_the_class "$sha" || continue
             # every link the commit names (a pick of a pick carries several), else its own sha:
             # one source on beta at the least, and each source on beta under a v* tag on beta
