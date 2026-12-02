@@ -2016,7 +2016,8 @@ class TwoStageConfirmation705(unittest.TestCase):
     def outcomes(self, entries):
         return TimeoutReRun781.outcomes([(self.mutants[k], s) for k, s in entries])
 
-    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None, listing=None):
+    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None, listing=None,
+                  deadline=None, bound_at=None):
         """`run` on the witness's shard, cargo faked: its calls, status and `run.json`;
         `exit_of(stage, code)` the fake's exit code for a pass of that stage; `listing` the
         listing's text, else the witness's mutants as JSON."""
@@ -2028,7 +2029,7 @@ class TwoStageConfirmation705(unittest.TestCase):
                                                  "stage_one": {self.A: ["t_a"], self.B: []}})
         output, calls = Path(self.temp.name) / "run", []
 
-        def cargo(command, stdout=None, **_):
+        def cargo(command, stdout=None, timeout=None, **_):
             calls.append(command)
             if "--list" in command:
                 stdout.write(json.dumps(list(self.mutants.values())) if listing is None
@@ -2036,6 +2037,8 @@ class TwoStageConfirmation705(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0)
             where = command[command.index("--output") + 1]
             stage = 1 if "/stage/1/" in where else 2 if "/stage/2/" in where else 3
+            if timeout is not None and stage == bound_at:
+                raise subprocess.TimeoutExpired(command, timeout)
             given = [self.key[n] for n in self.key
                      if nightly.exact_name(n) in command]
             entries = [(k, plan[k][stage - 1]) for k in given]
@@ -2055,7 +2058,7 @@ class TwoStageConfirmation705(unittest.TestCase):
                 patch("sys.stdout", new=io.StringIO()):
             status = nightly.run(argparse.Namespace(
                 output=output, file=[], plan=night, surface="wire", shard="0/1",
-                commit=None))
+                commit=None, deadline_minutes=deadline))
         return status, calls, json.loads((output / "run.json").read_text())
 
     def packaged(self):
@@ -2378,6 +2381,131 @@ class TwoStageConfirmation705(unittest.TestCase):
         outputs = [c[c.index("--output") + 1] for c in calls if "--output" in c]
         self.assertFalse(any("/stage/2/" in o or "/rerun/" in o for o in outputs))
         self.assertEqual((status, metadata["exit_code"]), (4, 4))
+
+
+    # The six-hour finding (run 46809018009): a shard never runs to the runner's limit.
+    def test_705_six_hours_a_shard_its_deadline_reaches_writes_a_record_incomplete_by_time(self):
+        status, calls, metadata = self.run_night(deadline=315, bound_at=2)
+        self.assertEqual((status, metadata["exit_code"]), (nightly.INCOMPLETE_BY_TIME, 124))
+        self.assertEqual(metadata["incomplete"], {"by": "time", "deadline_minutes": 315,
+                                                  "reached_in": "stage 2 pass 0"})
+        # The passes that ended are kept; nothing runs after the deadline (no re-run).
+        self.assertEqual([(s["stage"], s["index"]) for s in metadata["stages"]], [(1, 0), (1, 1)])
+        self.assertFalse(any("/rerun/" in c[c.index("--output") + 1]
+                             for c in calls if "--output" in c))
+
+    def test_705_six_hours_a_deadline_in_stage_one_keeps_the_passes_before_it(self):
+        _, _, metadata = self.run_night(deadline=315, bound_at=1)
+        self.assertEqual((metadata["stages"], metadata["incomplete"]["reached_in"]),
+                         ([], "stage 1 pass 0"))
+
+    def test_705_six_hours_the_judge_reads_a_shard_stopped_by_time_as_incomplete(self):
+        self.run_night(deadline=315, bound_at=2)
+        artifact = Path(self.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.temp.name) / "run", output=artifact))
+        result = nightly.collect(artifact, None, {})
+        self.assertFalse(result["passed"])
+        self.assertIn("('wire', '0/1'): incomplete by time: the shard reached its 315-minute "
+                      "deadline in stage 2 pass 0; a complete run needs more shards of wire "
+                      "(`derived_shards`)", result["errors"])
+
+    def test_705_six_hours_no_deadline_runs_the_shard_as_before(self):
+        status, _, metadata = self.run_night()
+        self.assertEqual((status, "incomplete" in metadata), (3, False))
+
+
+class ShardsFromMeasuredMinutes705(unittest.TestCase):
+    """The six-hour finding (run 46809018009 of 2026-12-02 on `beta` e83693d1): four of the
+    script surface's nine shards ran into the hosted runner's six hours. A complete run's
+    counts are derived from the measured minutes in the tree, so its longest shard is
+    expected inside two thirds of the limit."""
+
+    def rows(self, surface, n, mutants, minutes, fixed, stages=2):
+        return [{"surface": surface, "shard": f"{i}/{n}", "ended": "complete",
+                 "mutants": mutants, "mutant_minutes": minutes, "fixed_minutes": fixed,
+                 "stages": stages} for i in range(n)]
+
+    def test_705_six_hours_the_bound_is_two_thirds_of_the_runner_s_limit_and_the_job_s_under_it(self):
+        self.assertEqual(nightly.SHARD_BOUND_MINUTES, 240)
+        self.assertLess(nightly.SHARD_BOUND_MINUTES, nightly.SHARD_DEADLINE_MINUTES)
+        self.assertLess(nightly.SHARD_DEADLINE_MINUTES, nightly.JOB_TIMEOUT_MINUTES)
+        self.assertLess(nightly.JOB_TIMEOUT_MINUTES, nightly.RUNNER_LIMIT_MINUTES)
+        workflow = Path(__file__).resolve().parents[1].joinpath("workflows/nightly.yml").read_text()
+        self.assertEqual(workflow.count(
+            f"&& 60 || {nightly.JOB_TIMEOUT_MINUTES} }}}}"), 2)
+        self.assertEqual(workflow.count(
+            f"--stages 2 --deadline-minutes {nightly.SHARD_DEADLINE_MINUTES} "), 2)
+        self.assertNotIn("&& 60 || 360 }}", workflow)
+
+    def test_705_six_hours_a_measured_longest_shard_over_the_bound_gives_its_surface_more_shards(self):
+        # Two shards of 100 mutants at 3 minutes each and 20 fixed: 320 minutes, past 240.
+        derived = nightly.derived_shards(sources=[("t.json", self.rows("script", 2, 100, 300, 20))])
+        self.assertEqual(derived["script"]["shards"], 3)
+        self.assertLessEqual(derived["script"]["longest"], nightly.SHARD_BOUND_MINUTES)
+        self.assertEqual(derived["script"]["longest"], 20 + 67 * 3.0)
+
+    def test_705_six_hours_a_complete_record_s_two_stage_shards_count_as_well(self):
+        record = {"shards": [{"surface": "beef", "shard": f"{i}/2", "total_mutants": 100,
+                              "job_minutes": 330.0, "mutants_minutes": 315.0,
+                              "minutes_by_outcome": {"baseline": 15.0},
+                              "confirmation": "two stages"} for i in range(2)]}
+        rows = nightly.record_timing_rows(record)
+        self.assertEqual((rows[0]["mutant_minutes"], rows[0]["fixed_minutes"], rows[0]["stages"]),
+                         (300.0, 30.0, 2))
+        derived = nightly.derived_shards(sources=[("r.json", rows)])
+        # (240 - 30) / 3 = 70 mutants a shard: 200 in three.
+        self.assertEqual(derived["beef"]["shards"], 3)
+
+    def test_705_six_hours_a_one_pass_surface_is_scaled_by_the_growth_measured_on_another(self):
+        sources = [("new.json", self.rows("script", 1, 100, 200, 10)),
+                   ("old.json", self.rows("script", 1, 100, 100, 5, stages=1)
+                    + self.rows("wire", 1, 100, 50, 5, stages=1))]
+        derived = nightly.derived_shards(sources=sources)
+        self.assertEqual((derived["wire"]["per_mutant"], derived["wire"]["fixed"]), (1.0, 10))
+        self.assertEqual(derived["wire"]["basis"], "old.json, one pass, times 2.00")
+        self.assertEqual(derived["identity"]["basis"], "no measurement: COMPLETE_SHARDS")
+        # A tree with no two-stage measurement keeps COMPLETE_SHARDS.
+        self.assertIsNone(nightly.derived_shards(sources=sources[1:]))
+
+    def test_705_six_hours_a_cancelled_shard_s_projection_is_its_slowest(self):
+        derived = nightly.derived_shards(sources=[("t.json", self.rows("merkle", 1, 100, 100, 30) + [
+            {"surface": "merkle", "shard": "1/2", "ended": "cancelled", "mutants": 100,
+             "mutant_minutes": 200, "fixed_minutes": None, "stages": 2}])])
+        self.assertEqual((derived["merkle"]["per_mutant"], derived["merkle"]["fixed"]), (2.0, 30))
+
+    def test_705_six_hours_no_count_fits_a_shard_of_one_mutant_past_the_bound(self):
+        with self.assertRaisesRegex(SystemExit, "no count of shards fits"):
+            nightly.shards_within(10, 5.0, 236.0)
+
+    def test_705_six_hours_the_run_s_figures_give_the_script_surface_eighteen_shards(self):
+        # docs/census/shard-minutes-2026-12-02.json: the slowest script shard 2/9 at 371.5
+        # minutes for its 284 mutants (stage one 108.7, its 76 survivors at 3.46 minutes,
+        # shard 0/9's rate in stage two), 1.308 a mutant; the largest fixed 50.7 (7/9).
+        # (240 - 50.7) / 1.308 = 144.7 mutants a shard: 2,556 in eighteen of 142, 236.4.
+        derived = nightly.derived_shards(Path(__file__).resolve().parents[2])
+        self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
+                         {"script": (18, 236.4), "beef": (3, 227.4), "merkle": (1, 56.9),
+                          "wire": (7, 224.0), "substrates": (17, 235.2),
+                          "identity": (1, None)})
+        self.assertEqual((derived["script"]["mutants"], derived["script"]["per_mutant"],
+                          derived["script"]["fixed"]), (2556, 1.308, 50.7))
+
+    def test_705_six_hours_the_plan_on_the_tree_gives_a_complete_run_the_derived_counts(self):
+        # RED before the fix: the plan on the base gives the script surface nine.
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "plan.json"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                    patch("sys.stdout", new=io.StringIO()):
+                nightly.plan(argparse.Namespace(
+                    commit="c" * 40, mode="complete", base_record=None, repo=Path("."),
+                    output=output, at=OUTSIDE, max_parallel=None, probe=None))
+            planned = json.loads(output.read_text())
+        counts = Counter(m["surface"] for m in planned["matrix"])
+        self.assertEqual(counts["script"], 18)
+        self.assertEqual(dict(counts), {"script": 18, "beef": 3, "merkle": 1, "wire": 7,
+                                        "substrates": 17, "identity": 1})
+        self.assertTrue(all(m["estimated_minutes"] <= nightly.SHARD_BOUND_MINUTES
+                            for m in planned["matrix"]))
 
 
 class StageOneOnTheTree705(unittest.TestCase):

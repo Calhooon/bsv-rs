@@ -125,7 +125,12 @@ job, which files its crashes as issues, adds `issues: write`.
 --version 27.1.0 --locked`. Every action is pinned to a commit with its version
 beside it, following `ci.yml`. The mutation jobs' token has only `contents: read`.
 
-The shards are the plan's (cut 7, below): a complete run is twenty-six, nine
+The shards are the plan's (cut 7, below). Since the six-hour finding of run
+46809018009 a complete run's count for each surface is derived from the measured
+minutes in the tree (`derived_shards`, the section "A complete run's shards from
+measured minutes" below): forty-seven on the figures of 2026-12-02, eighteen
+script, three BEEF, one Merkle, seven wire, seventeen substrates and one identity.
+Before it a complete run was twenty-six, nine
 script, four BEEF, one Merkle, three wire, eight substrates and one identity
 since #705's fold (`SLOPE_RAISED`: the BEEF surface's set had grown to 254
 targets, so the slope estimated its three shards at the job's 360 minutes each
@@ -941,6 +946,54 @@ gh workflow run nightly.yml --ref beta -f mode=complete
 # The captain's Sunday night: the night, then the bench after beta's run, then main's (#683).
 gh workflow run nightly.yml --ref beta -f weekly=true
 ```
+
+### A complete run's shards from measured minutes (the six-hour finding of #705)
+
+The complete run of 2026-12-02 (run 46809018009, `beta` at `e83693d1`) did not
+finish: of the script surface's nine shards four (2, 4, 5 and 8 of 9) ran into
+the hosted runner's six hours and were cancelled, and one more ended at 5 h 59
+min. The nine came from a one-pass rate; under #705's two stages a script shard's
+stage one took 60 to 109 minutes on its 284 mutants and its 63 to 76 survivors
+then ran the whole set at 2.0 to 3.5 minutes each, 127 to 232 minutes more
+(`docs/lanes/fix-mutants-6h.md` holds the figures).
+
+The rule since: a complete run's longest shard is expected to end inside
+`SHARD_BOUND_MINUTES`, 240, two thirds of the runner's 360, the third left for a
+slower runner (one runner of that run took 1.8 times another's stage-two minutes
+a survivor) and for a surface grown since its measurement. Each surface's count
+is the fewest shards whose largest share of its mutants, at the slowest measured
+minutes a mutant plus the largest measured fixed minutes a shard (the setup, the
+baselines, the lone re-runs), fits the bound. The measurement is the newest in
+`docs/census/` per surface: a complete run's record (`mutants-*.json`, its
+`shards`) or, for a run that did not complete, the shard minutes `nightly_mutants.py
+timing` reads from its artifacts and jobs (`shard-minutes-*.json`), a shard the
+runner cancelled before its stage two ended projected at its survivors times its
+surface's slowest stage-two minutes a survivor. A surface measured only under one
+pass is scaled by the largest growth from one pass to two stages measured on a
+surface with both (1.69 on the 2026-12-02 figures, the script surface's), and a
+surface with no measurement keeps `COMPLETE_SHARDS` (the identity surface, one).
+On those figures: script 2,556 mutants at 1.308 minutes and 50.7 fixed, eighteen
+shards of at most 142, 236.4 minutes; BEEF three (227.4); Merkle one (56.9); wire
+seven (224.0, one pass times 1.69); substrates seventeen (235.2, the same). A tree
+with no two-stage measurement plans as before.
+
+A shard never runs to the runner's limit: the mutants job's `timeout-minutes` is
+345 (60 under a probe), and the run step's `--deadline-minutes 315` stops the
+shard first, kills the pass in progress and writes `run.json` with `exit_code` 124
+and `incomplete: {"by": "time", "deadline_minutes": 315, "reached_in": <the pass>}`,
+the passes that ended kept; the package and upload steps run after it. The judge
+reads such a shard as incomplete by time, naming the pass, never as a pass, and
+its surface has no complete figure: a missing or unfinished shard fails closed as
+before. Each complete run that writes a record refreshes the measurement, so the
+counts follow the suite.
+
+The plan assumes the account's twenty concurrent jobs and #791's figures (fourteen
+inside this crate's window, six after it). At fourteen from 01:00Z the
+forty-seven shards are projected to end about 23 hours later (the tail's nineteen
+at six); the dispatch input `heavy_max_parallel=20` gives about 15.5 hours. Each
+surface's shards are contiguous in the matrix, so a run stopped between waves
+leaves at most one surface partly measured. The projection reads every shard at
+its surface's expected longest; a typical shard ends sooner.
 
 A complete run was twenty shards (the keeper's cut 5; twenty-three since
 #703's second fold, below), at most six at a

@@ -481,19 +481,21 @@ jobs:
     # An empty plan (a night of documentation) runs no shard; the score job
     # carries every figure.
     if: ${{ needs.source.outputs.shards != '0' && needs.source.outputs.probe_skip != 'true' }}
-    # A probe's shard is bounded at 60 minutes (#705), a full run's at 360. The green probes of
+    # A probe's shard is bounded at 60 minutes (#705), a full run's at 345, under the
+    # runner's 360: the run step's deadline (315) stops the shard first and writes its
+    # partial record, and a complete run's counts are derived so its longest shard is
+    # expected inside 240 (`derived_shards`, the six-hour finding of run 46809018009). The green probes of
     # 2026-11-30 held their shard 8 to 15 minutes (whole runs 12 to 18); one ran past ninety
     # minutes on 49 survivors of stage one, each running the whole set for about 222 seconds,
     # three hours and more in all. Sixty is four times the longest green probe and ends such a
     # probe inside the hour; a timed-out probe's evidence is what its upload step reached.
     # A diff that needs longer is probed by its files (`probe_file`) or read by a complete run.
-    timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 360 }}
+    timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
       contents: read
-    # The plan's matrix (cut 7). The complete run is twenty-six shards (the
-    # plan's COMPLETE_SHARDS: twenty since cut 5, three more for #703's ceiling,
-    # one for the identity surface of #907, a fourth BEEF shard and a ninth
-    # script shard for #705's fold), each one job on its
+    # The plan's matrix (cut 7). A complete run's shards are counted per surface
+    # from the measured minutes in docs/census (the plan's `derived_shards`,
+    # COMPLETE_SHARDS only for a surface with no measurement), each one job on its
     # own runner under the memory ceiling below, the fuzz targets after them at the same figure.
     # The heavy-run cap by window (#791, the owner's word of 2026-11-04 17:1xZ
     # through the keeper, amending the fleet's cap of six of 10:0xZ 2026-11-03):
@@ -663,7 +665,7 @@ jobs:
           status=0
           python3 .github/scripts/nightly_mutants.py run \
             --surface "$SURFACE" --shard "$SHARD" --commit "$SOURCE_COMMIT" \
-            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 \
+            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 --deadline-minutes 315 \
             --output "$RUNNER_TEMP/mutations/$LABEL" || status=$?
           # Misses (2) and timeouts (3) are judged by the per-file floor below.
           # #705: a survivor is confirmed in two stages, in place in the
@@ -674,6 +676,10 @@ jobs:
           # (#781: the baseline re-timed, under this job's timeout-minutes);
           # a second timeout is a row outside the score's denominator.
           # Baseline, setup and runner failures remain failures of this job.
+          # A shard its 315-minute deadline reaches stops and writes its record
+          # incomplete by time (124), never running to the runner's six hours;
+          # the package and upload below still run, and the judge reads the
+          # shard as incomplete (the six-hour finding of #705).
           if [[ "$status" != 0 && "$status" != 2 && "$status" != 3 ]]; then
             exit "$status"
           fi
@@ -711,8 +717,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [source, mutants]
     if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.shards_tail != '0' && needs.source.outputs.probe_skip != 'true' }}
-    # The window's job's bound (#705): 60 minutes under a probe, 360 otherwise.
-    timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 360 }}
+    # The window's job's bound (#705): 60 minutes under a probe, 345 otherwise.
+    timeout-minutes: ${{ (inputs.probe_file != '' || inputs.probe_base != '') && 60 || 345 }}
     permissions:
       contents: read
     strategy:
@@ -868,7 +874,7 @@ jobs:
           status=0
           python3 .github/scripts/nightly_mutants.py run \
             --surface "$SURFACE" --shard "$SHARD" --commit "$SOURCE_COMMIT" \
-            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 \
+            --plan "$RUNNER_TEMP/plan/plan.json" --stages 2 --deadline-minutes 315 \
             --output "$RUNNER_TEMP/mutations/$LABEL" || status=$?
           # Misses (2) and timeouts (3) are judged by the per-file floor below.
           # #705: a survivor is confirmed in two stages, in place in the
@@ -879,6 +885,10 @@ jobs:
           # (#781: the baseline re-timed, under this job's timeout-minutes);
           # a second timeout is a row outside the score's denominator.
           # Baseline, setup and runner failures remain failures of this job.
+          # A shard its 315-minute deadline reaches stops and writes its record
+          # incomplete by time (124), never running to the runner's six hours;
+          # the package and upload below still run, and the judge reads the
+          # shard as incomplete (the six-hour finding of #705).
           if [[ "$status" != 0 && "$status" != 2 && "$status" != 3 ]]; then
             exit "$status"
           fi
