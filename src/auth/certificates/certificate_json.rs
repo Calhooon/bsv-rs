@@ -6,10 +6,13 @@
 //! (`MasterCertificate.ts:112-123`, `:442`). The serde impls are a remote
 //! derive over the struct's own fields.
 //!
-//! `type` is the base64 of a [`CertificateType`]'s bytes (#843): 32 bytes
-//! read as before, any other length by the reference's rule for an existing
-//! certificate's type (`ts-stack@11faa7d1` `Certificate.ts:153-155`,
-//! `wallet/CertificateType.ts:6-15`).
+//! `type` is the base64 of a [`CertificateType`]'s bytes (#843), and
+//! `serialNumber` the base64 of its 32: every length is read by the
+//! reference's rule for an existing certificate's type and serial, the strict
+//! canonical base64 of `existingCertificateTypeBytes` and
+//! `assertCanonicalBase64Length` (`ts-stack@57c5f130`
+//! `wallet/CertificateType.ts:6-15`, `Certificate.ts:245,439`,
+//! `wallet/WalletByteEncoding.ts:39-52`).
 
 use super::{Certificate, CertificateType};
 use crate::primitives::PublicKey;
@@ -67,10 +70,14 @@ struct CertificateJson {
 
 /// Serde module for the certificate's type: the base64 of its bytes.
 ///
-/// A text of 32 bytes is read as before #843 (the same decode, #268); any
-/// other, a text that decode refuses included, is read by the reference's
-/// rule for an existing certificate's type, [`CertificateType::from_base64`]
-/// (canonical base64 of 1 to 128 bytes), and refused in its words (#843).
+/// Every text, 32 bytes or another length, is read by the reference's rule for
+/// an existing certificate's type, [`CertificateType::from_base64`] (strict
+/// canonical base64 of 1 to 128 bytes), and refused in its words: so a
+/// non-canonical spelling of 32 bytes (the URL alphabet, no padding,
+/// whitespace, nonzero unused bits) is refused here as the reference's reader
+/// refuses it (`CertificateType.ts:6-15`, `base64ToBytes`,
+/// `WalletByteEncoding.ts:39-52`), and `verify`, which reads the type through
+/// the same rule (`Certificate.ts:439`), does not part from this door.
 mod certificate_type_base64 {
     use super::CertificateType;
     use serde::{Deserialize, Deserializer, Serializer};
@@ -87,21 +94,19 @@ mod certificate_type_base64 {
         D: Deserializer<'de>,
     {
         let text = String::deserialize(deserializer)?;
-        // A text the decode of #268 reads as 32 bytes is held as before; any
-        // other, one it cannot decode included, is the reference's rule's,
-        // refused in its words (`CertificateType.ts:7-13`,
-        // `WalletByteEncoding.ts:39-52`).
-        match crate::primitives::from_base64(&text)
-            .ok()
-            .and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
-        {
-            Some(standard) => Ok(CertificateType::from(standard)),
-            None => CertificateType::from_base64(&text).map_err(serde::de::Error::custom),
-        }
+        CertificateType::from_base64(&text).map_err(serde::de::Error::custom)
     }
 }
 
-/// Serde module for base64 encoding of 32-byte arrays.
+/// Serde module for a certificate's serial number: the strict canonical base64
+/// of its 32 bytes.
+///
+/// The reference reads it through `assertCanonicalBase64Length(.., 'serial
+/// number', 32)` over `base64ToBytes` (`Certificate.ts:245`,
+/// `WalletByteEncoding.ts:39-52`): a non-canonical spelling (the URL alphabet,
+/// no padding, whitespace, nonzero unused bits) is refused in its words, and
+/// `verify` reads it through the same rule, so this door and the reference's
+/// `verify` agree on the same text.
 mod base64_32_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -116,11 +121,19 @@ mod base64_32_bytes {
     where
         D: Deserializer<'de>,
     {
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine;
+
         let s = String::deserialize(deserializer)?;
-        let bytes = crate::primitives::from_base64(&s).map_err(serde::de::Error::custom)?;
+        // STANDARD is the canonical decoder `base64ToBytes` is (base64 0.22,
+        // the default `GeneralPurposeConfig`): padding required, the `+/`
+        // alphabet alone, whitespace refused, the unused bits zero.
+        let bytes = STANDARD.decode(&s).map_err(|_| {
+            serde::de::Error::custom("Invalid certificate serial number: expected canonical base64")
+        })?;
         if bytes.len() != 32 {
             return Err(serde::de::Error::custom(format!(
-                "expected 32 bytes, got {}",
+                "Invalid certificate serial number length: expected 32 bytes, received {}",
                 bytes.len()
             )));
         }

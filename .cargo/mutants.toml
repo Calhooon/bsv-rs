@@ -464,9 +464,9 @@ exclude_re = [
   # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
   # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
   # so the request is the same value either way. Three independent reads accept it as equivalent.
-  '^src/identity/client\.rs:404:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
-  '^src/identity/client\.rs:405:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
-  '^src/identity/client\.rs:406:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:447:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:448:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:449:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
   # src/identity/reveal.rs:209:21, `padding > 0` to `>=`, and 210:46, `4 - padding` to `4 +
   # padding`, in base64_parameter (#705, the complete run 46886154726 at 6d0e5577). The loop admits
   # `=` in the last two places alone, so the padding is 0 to 2, and the three clauses together
@@ -476,8 +476,8 @@ exclude_re = [
   # word. The reference's validateBase64Padding has the same three clauses
   # (validationHelpers.ts:456-462 at ts-stack@edf6e03). Three independent reads accept the two as
   # equivalent.
-  '^src/identity/reveal\.rs:209:21: replace > with >= in base64_parameter$',
-  '^src/identity/reveal\.rs:210:46: replace - with \+ in base64_parameter$',
+  '^src/identity/reveal\.rs:190:21: replace > with >= in base64_parameter$',
+  '^src/identity/reveal\.rs:191:46: replace - with \+ in base64_parameter$',
   # src/identity/revoke.rs:370:33, `|` to `^` in the revocation's unlocking script (#705). The
   # operands are SIGHASH_ALL 0x01 and SIGHASH_FORKID 0x40 (src/primitives/bsv/sighash.rs), whose
   # bits are disjoint, so both give 0x41, as compute_sighash_scope's entry above. Three independent
@@ -602,7 +602,7 @@ exclude_re = [
   # dispatch.rs), so the count is 1 at least and both comparisons are true; a `Bytes` program
   # (the unstable `a8-read-in-place`) returns before the line. Three independent reads accept it
   # as equivalent.
-  '^src/script/spend/flow\.rs:209:37: replace > with >= in Spend::op_return$',
+  '^src/script/spend/flow\.rs:202:37: replace > with >= in Spend::op_return$',
   # src/script/spend/script_code.rs:102:26, `<` to `<=` in `next_op` (#705, the same run). The
   # mutant differs only for an instruction that ends exactly at the script's end, answering
   # `None` where the walk answers the end. Its one caller, `find_and_delete`, looks for the
