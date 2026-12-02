@@ -979,11 +979,26 @@ class MerkleSurfaceKeepsItsSiblingTests(unittest.TestCase):
         self.assertIn("transaction::beef::", skips)
 
     def test_the_merkle_walk_is_a_gate_path_of_the_merkle_surface_93(self):
-        walk = "src/transaction/merkle_path_walk.rs"
-        self.assertIn(walk, nightly.SURFACES["merkle"])
-        self.assertIn("src/transaction/merkle_path.rs", nightly.SURFACES["merkle"])
-        self.assertTrue(nightly.is_gate_path(walk))
-        self.assertFalse(nightly.is_gate_path("src/transaction/merkle_path_extra.rs"))
+        measured = nightly.measured_files()
+        for file in ("src/transaction/merkle_path.rs", "src/transaction/merkle_path_walk.rs"):
+            self.assertEqual(measured[file], "merkle")
+            self.assertTrue(nightly.is_gate_path(file))
+        self.assertFalse(nightly.is_gate_path("src/transaction/broadcaster.rs"))
+
+    def test_705_the_merkle_reader_s_split_siblings_are_measured_gate_paths(self):
+        # RED before #705: `merkle_node.rs` and the four `merkle_path_*` siblings the
+        # splits moved the reader's code into were in no surface's set.
+        measured = nightly.measured_files()
+        for name in ("merkle_node", "merkle_path_batch", "merkle_path_legal",
+                     "merkle_path_tsc", "merkle_path_verify"):
+            file = f"src/transaction/{name}.rs"
+            self.assertEqual(measured.get(file), "merkle", file)
+            self.assertTrue(nightly.is_gate_path(file), file)
+        # Their unit tests are the Merkle surface's: every `transaction::merkle_` module kept.
+        skips = nightly.test_skips("merkle")
+        self.assertFalse(any(s in "transaction::merkle_node::tests::a" for s in skips), skips)
+        # The siblings' own test files stay tests, never measured files.
+        self.assertNotIn("src/transaction/merkle_path_batch_tests.rs", measured)
 
 
 class ReachRuleFixture(unittest.TestCase):
@@ -1621,22 +1636,35 @@ class ReachRuleFixture(unittest.TestCase):
 
 
 class IdentitySurface907(unittest.TestCase):
-    """#907 line 4: the identity surface is the five files one run measured, each floored
-    in the record at its measured score, so a night that mutates it holds each to that."""
+    """#907 line 4: the five identity files one run measured are floored in the record at
+    their measured scores, so a night that mutates them holds each to that; since #705 the
+    module's every other file is in the set too, held at GATE_FLOOR."""
+
+    FLOORED = {"src/identity/client_attributes.rs": 93,
+               "src/identity/query_bounds.rs": 100,
+               "src/identity/evidence.rs": 100,
+               "src/identity/contacts.rs": 100,
+               "src/identity/contacts_cache.rs": 86}
 
     def test_the_identity_surface_is_the_five_floored_files_907(self):
-        files = nightly.SURFACES["identity"]
-        self.assertEqual(len(files), 5)
-        for file in files:
-            self.assertTrue(Path(file).is_file(), file)
+        measured = nightly.measured_files()
         floors = nightly.load_floors(nightly.FLOORS_RECORD)
-        self.assertEqual({f: floors[f]["percent"] for f in files},
-                         {"src/identity/client_attributes.rs": 93,
-                          "src/identity/query_bounds.rs": 100,
-                          "src/identity/evidence.rs": 100,
-                          "src/identity/contacts.rs": 100,
-                          "src/identity/contacts_cache.rs": 86})
+        for file in self.FLOORED:
+            self.assertEqual(measured.get(file), "identity", file)
+        self.assertEqual({f: floors[f]["percent"] for f in floors if f.startswith("src/identity/")},
+                         self.FLOORED)
         self.assertEqual(nightly.complete_split(nightly.ESTIMATE_TARGETS)["identity"], 1)
+
+    def test_705_every_identity_file_is_measured_the_split_contacts_actions_among_them(self):
+        # RED before #705: `contacts_actions.rs`, split off `contacts.rs`, and the module's
+        # seventeen other files were in no set.
+        measured = nightly.measured_files()
+        files = sorted(str(p) for p in Path("src/identity").glob("*.rs")
+                       if not nightly.is_test_only(str(p)))
+        self.assertIn("src/identity/contacts_actions.rs", files)
+        self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
+        self.assertEqual(len(files), 23)
+        self.assertFalse(any(nightly.is_gate_path(f) for f in files))
 
     def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
         skips = nightly.test_skips("identity")
@@ -2050,7 +2078,32 @@ class TwoStageConfirmation705(unittest.TestCase):
             return subprocess.CompletedProcess(
                 command, exit_of(stage, code) if exit_of else code)
 
+        # A pass under a deadline is a process of its own session (`bounded_run`, #705's
+        # review): the fake records what it is given and what it is sent.
+        self.popens, self.killed = [], []
+        test = self
+
+        class Pass:
+            def __init__(self, command, env=None, start_new_session=False):
+                self.command, self.pid, self.signals = command, 4242, []
+                self.result = None
+                test.popens.append({"command": command, "session": start_new_session,
+                                    "timeouts": [], "signals": self.signals})
+
+            def wait(self, timeout=None):
+                test.popens[-1]["timeouts"].append(timeout)
+                if self.signals:
+                    return -2
+                self.result = cargo(self.command, timeout=timeout)
+                return self.result.returncode
+
+            def send_signal(self, number):
+                self.signals.append(number)
+
         with patch("subprocess.run", side_effect=cargo), \
+                patch("subprocess.Popen", side_effect=Pass), \
+                patch.object(nightly.os, "killpg",
+                             side_effect=lambda pid, sig: self.killed.append((pid, sig))), \
                 patch("subprocess.check_output", return_value="c" * 40), \
                 patch.object(nightly, "mutation_args",
                              side_effect=args_of or (lambda *_, **__: list(self.SHARD))), \
@@ -2412,6 +2465,24 @@ class TwoStageConfirmation705(unittest.TestCase):
     def test_705_six_hours_no_deadline_runs_the_shard_as_before(self):
         status, _, metadata = self.run_night()
         self.assertEqual((status, "incomplete" in metadata), (3, False))
+        self.assertEqual(self.popens, [])
+
+    def test_705_six_hours_the_pass_the_deadline_reaches_is_interrupted_then_its_session_killed(self):
+        # #705's review: the timeout of `subprocess.run` killed cargo-mutants alone, its
+        # `cargo test` children ran on and an in-place pass's source stayed mutated.
+        self.run_night(deadline=315, bound_at=2)
+        stopped = self.popens[-1]
+        self.assertTrue(all(p["session"] for p in self.popens))
+        self.assertEqual(stopped["signals"], [nightly.signal.SIGINT])
+        self.assertEqual(stopped["timeouts"][1:], [nightly.STOP_GRACE_SECONDS, None])
+        self.assertEqual(self.killed, [(4242, nightly.signal.SIGKILL)])
+        # The passes before it ended on their own: no signal, no kill of theirs.
+        self.assertTrue(all(not p["signals"] for p in self.popens[:-1]))
+
+    def test_705_six_hours_a_pass_is_given_the_deadline_in_seconds(self):
+        self.run_night(deadline=315)
+        given = self.popens[0]["timeouts"][0]
+        self.assertTrue(315 * 60 - 5 < given <= 315 * 60, given)
 
 
 class ShardsFromMeasuredMinutes705(unittest.TestCase):
@@ -2477,35 +2548,99 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "no count of shards fits"):
             nightly.shards_within(10, 5.0, 236.0)
 
+    # The run's own measurement, named (#705's review: a test of the newest measurement in
+    # the tree turns red when the next record lands): the shard minutes of run 46809018009
+    # and the complete record of 2026-11-04 for the one-pass surfaces.
+    CENSUS = ("docs/census/shard-minutes-2026-12-02.json", "docs/census/mutants-2026-11-04.json")
+
+    def run_sources(self):
+        root = Path(__file__).resolve().parents[2]
+        return [s for s in nightly.measured_sources(root) if s[0] in self.CENSUS]
+
     def test_705_six_hours_the_run_s_figures_give_the_script_surface_eighteen_shards(self):
-        # docs/census/shard-minutes-2026-12-02.json: the slowest script shard 2/9 at 371.5
-        # minutes for its 284 mutants (stage one 108.7, its 76 survivors at 3.46 minutes,
-        # shard 0/9's rate in stage two), 1.308 a mutant; the largest fixed 50.7 (7/9).
-        # (240 - 50.7) / 1.308 = 144.7 mutants a shard: 2,556 in eighteen of 142, 236.4.
-        derived = nightly.derived_shards(Path(__file__).resolve().parents[2])
+        # docs/census/shard-minutes-2026-12-02.json (as `timing` reads it since #705's review,
+        # the shard's own mutants alone): the slowest script shard 2/9 at 373.4 minutes for
+        # its 284 mutants (stage one 108.7, its 76 survivors at 3.48 minutes, shard 0/9's rate
+        # in stage two), 1.315 a mutant; the largest fixed 50.8 (3/9). (240 - 50.8) / 1.315 =
+        # 143.9 mutants a shard: 2,556 in eighteen of 142, 237.5. The measured counts alone,
+        # no listing.
+        derived = nightly.derived_shards(sources=self.run_sources(), listed={})
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (18, 236.4), "beef": (3, 227.4), "merkle": (1, 56.9),
-                          "wire": (7, 224.0), "substrates": (17, 235.2),
+                         {"script": (18, 237.5), "beef": (3, 227.4), "merkle": (1, 56.9),
+                          "wire": (7, 225.0), "substrates": (17, 236.2),
                           "identity": (1, None)})
         self.assertEqual((derived["script"]["mutants"], derived["script"]["per_mutant"],
-                          derived["script"]["fixed"]), (2556, 1.308, 50.7))
+                          derived["script"]["fixed"]), (2556, 1.315, 50.8))
 
-    def test_705_six_hours_the_plan_on_the_tree_gives_a_complete_run_the_derived_counts(self):
-        # RED before the fix: the plan on the base gives the script surface nine.
+    def test_705_the_split_files_raise_their_surfaces_counts_from_the_listing(self):
+        # RED before #705: the counts read the measured mutants alone, 765 BEEF, 87 Merkle
+        # and no identity figure, where the sets with the split files list 1,449, 175 and
+        # 981: three BEEF shards, one identity shard of 981 mutants.
+        self.assertEqual(set(nightly.SET_MUTANTS), set(nightly.SURFACES))
+        derived = nightly.derived_shards(sources=self.run_sources(),
+                                         listed=nightly.SET_MUTANTS)
+        self.assertEqual({s: (d["shards"], d["mutants"]) for s, d in derived.items()},
+                         {"script": (18, 2556), "beef": (6, 1449), "merkle": (1, 175),
+                          "wire": (7, 793), "substrates": (17, 1162), "identity": (8, 981)})
+        self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES
+                            for d in derived.values()))
+        self.assertEqual(derived["identity"]["basis"],
+                         "no measurement: the two-part estimate at 53 targets, times 1.70")
+        self.assertEqual(derived["beef"]["basis"], "docs/census/shard-minutes-2026-12-02.json, "
+                         "two stages, 1449 mutants listed over 765 measured")
+
+    def test_705_a_listing_larger_than_the_measurement_takes_more_shards(self):
+        rows = self.rows("beef", 1, 100, 100, 20)
+        self.assertEqual(nightly.derived_shards(sources=[("t.json", rows)])["beef"]["shards"], 1)
+        # 300 mutants at a minute and 20 fixed: (240 - 20) a shard, two shards.
+        grown = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 300})
+        self.assertEqual((grown["beef"]["shards"], grown["beef"]["longest"]), (2, 170.0))
+        # A listing smaller than the measurement moves nothing.
+        same = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 10})
+        self.assertEqual(same["beef"]["mutants"], 100)
+
+    def test_705_no_two_stage_shard_that_ended_is_refused_by_name(self):
+        # #705's review: every two-stage shard cancelled, `max` of nothing raised ValueError.
+        rows = [dict(r, ended="cancelled", fixed_minutes=None)
+                for r in self.rows("script", 2, 100, 300, 20)]
+        with self.assertRaisesRegex(SystemExit, "no two-stage shard in docs/census ended"):
+            nightly.derived_shards(sources=[("t.json", rows)])
+
+    def plan_at(self, at, max_parallel=None):
         with tempfile.TemporaryDirectory() as scratch:
             output = Path(scratch) / "plan.json"
             with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
                     patch("sys.stdout", new=io.StringIO()):
                 nightly.plan(argparse.Namespace(
                     commit="c" * 40, mode="complete", base_record=None, repo=Path("."),
-                    output=output, at=OUTSIDE, max_parallel=None, probe=None))
-            planned = json.loads(output.read_text())
+                    output=output, at=at, max_parallel=max_parallel, probe=None))
+            return json.loads(output.read_text())
+
+    def test_705_six_hours_the_plan_on_the_tree_gives_a_complete_run_the_derived_counts(self):
+        # RED before the fix: the plan on the base gives the script surface nine.
+        planned = self.plan_at(OUTSIDE)
         counts = Counter(m["surface"] for m in planned["matrix"])
-        self.assertEqual(counts["script"], 18)
-        self.assertEqual(dict(counts), {"script": 18, "beef": 3, "merkle": 1, "wire": 7,
-                                        "substrates": 17, "identity": 1})
+        self.assertEqual(dict(counts), {s: d["shards"] for s, d in
+                                        nightly.derived_shards(Path(".")).items()})
+        self.assertGreaterEqual(counts["script"], 18)
         self.assertTrue(all(m["estimated_minutes"] <= nightly.SHARD_BOUND_MINUTES
                             for m in planned["matrix"]))
+
+    def test_705_six_hours_the_derived_plan_s_waves_read_its_own_estimates(self):
+        # #705's review: inside the window the waves are projected from the derived
+        # estimates, and the window's last wave ends where 14-wide waves of them end.
+        start = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)
+        planned = self.plan_at(start)
+        self.assertIn("projected from the measured shard minutes in docs/census",
+                      planned["max_parallel_reason"])
+        estimates = {(m["surface"], m["shard"]): m["estimated_minutes"]
+                     for m in planned["matrix"]}
+        waves = nightly.project_waves(planned["matrix"], estimates, start,
+                                      nightly.WINDOW_PARALLEL)
+        inside = [w for w, ends in waves if ends <= start.replace(hour=9)]
+        self.assertEqual(planned["matrix_window"], [r for w in inside for r in w])
+        self.assertEqual(len(planned["matrix_window"]) + len(planned["matrix_tail"]),
+                         len(planned["matrix"]))
 
 
 class StageOneOnTheTree705(unittest.TestCase):
@@ -2812,6 +2947,167 @@ class ProbeOfADiffShard705(unittest.TestCase):
                 base_record=None, record_output=where / "record" / "record.json",
                 lockfile=None, run_id="1"))
         return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+
+class TimingOfAPartialRun705(unittest.TestCase):
+    """#705's review of `timing`: a tail shard's job found by its own name, a pass's other
+    shards' mutants left out, and a shard the runner stopped inside stage one or two
+    projected from the shards that ended."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def shard(self, surface, shard, mutants, passes):
+        """A packaged shard: `passes` {stage: [(name, summary, seconds), ...]}."""
+        where = self.root / "art" / f"mutants-{surface}-{shard.replace('/', '-')}" / "run"
+        nightly.write_json(where / "run.json", {"surface": surface, "shard": shard,
+                                                "confirmation": 2})
+        nightly.write_json(where / "candidates.json", [{"name": n} for n in mutants])
+        for stage, entries in passes.items():
+            nightly.write_json(where / "stage" / str(stage) / "0" / "outcomes.json", {
+                "outcomes": [{"scenario": "Baseline", "summary": "Success",
+                              "phase_results": [{"duration": 600}]}]
+                + [{"scenario": {"Mutant": {"name": n}}, "summary": s,
+                    "phase_results": [{"duration": seconds}]} for n, s, seconds in entries]})
+
+    def timing(self, jobs):
+        nightly.write_json(self.root / "jobs.json", {"jobs": [
+            {"name": name, "conclusion": conclusion, "startedAt": "2026-12-02T01:00:00Z",
+             "completedAt": f"2026-12-02T0{1 + minutes // 60}:{minutes % 60:02d}:00Z"}
+            for name, conclusion, minutes in jobs]})
+        out = self.root / "timing.json"
+        nightly.timing(argparse.Namespace(artifacts=self.root / "art",
+                                          jobs=self.root / "jobs.json", run_id="1",
+                                          commit="c" * 40, output=out))
+        return {(r["surface"], r["shard"]): r for r in json.loads(out.read_text())["shards"]}
+
+    def test_705_timing_projects_a_cancelled_shard_from_its_surface_s_rate(self):
+        # RED before #705's review: the tail shard's job was looked up under the window
+        # job's name (KeyError); another shard's mutant in a pass was counted (a minute
+        # and a survivor more); a shard cancelled inside stage two kept its part.
+        twenty = [f"m{i}" for i in range(20)]
+        stage_one = [(n, "MissedMutant" if i < 10 else "CaughtMutant", 60)
+                     for i, n in enumerate(twenty)]
+        self.shard("script", "0/3", twenty, {
+            1: stage_one + [("other", "MissedMutant", 600)],
+            2: [(n, "CaughtMutant", 180) for n in twenty[:10]]})
+        self.shard("script", "1/3", twenty, {
+            1: [(n, "MissedMutant" if i < 5 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)]})
+        self.shard("script", "2/3", twenty, {
+            1: [(n, "MissedMutant" if i < 6 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)],
+            2: [(n, "CaughtMutant", 60) for n in twenty[:2]]})
+        rows = self.timing([("Mutants (script, 0/3)", "success", 60),
+                            ("Mutants tail (script, 1/3)", "cancelled", 300),
+                            ("Mutants tail (script, 2/3)", "cancelled", 300)])
+        done = rows[("script", "0/3")]
+        self.assertEqual((done["stage_one_minutes"], done["survivors"],
+                          done["stage_two_minutes"], done["mutant_minutes"],
+                          done["fixed_minutes"]), (20.0, 10, 30.0, 50.0, 10.0))
+        # Ten survivors at 3 minutes each in stage two: five are 15, six 18 (its 2 of part).
+        self.assertEqual((rows[("script", "1/3")]["stage_two_projected"],
+                          rows[("script", "1/3")]["mutant_minutes"],
+                          rows[("script", "1/3")]["fixed_minutes"]), (15.0, 35.0, None))
+        self.assertEqual((rows[("script", "2/3")]["stage_two_projected"],
+                          rows[("script", "2/3")]["mutant_minutes"]), (18.0, 38.0))
+
+    def test_705_timing_reads_a_shard_stopped_inside_stage_one_for_all_its_mutants(self):
+        # RED before #705's review: ten of twenty mutants judged in stage one read as the
+        # shard's whole minutes, half its rate.
+        twenty = [f"m{i}" for i in range(20)]
+        self.shard("script", "0/2", twenty, {
+            1: [(n, "MissedMutant" if i < 10 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)],
+            2: [(n, "CaughtMutant", 180) for n in twenty[:10]]})
+        self.shard("script", "1/2", twenty, {
+            1: [(n, "MissedMutant" if i < 2 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty[:10])]})
+        rows = self.timing([("Mutants (script, 0/2)", "success", 60),
+                            ("Mutants (script, 1/2)", "cancelled", 300)])
+        stopped = rows[("script", "1/2")]
+        # Stage one 10 minutes for 10 of 20: 20; its 2 survivors read as 4, at 3 minutes.
+        self.assertEqual((stopped["stage_one_minutes"], stopped["stage_one_projected"],
+                          stopped["stage_two_projected"], stopped["mutant_minutes"]),
+                         (10.0, 20.0, 12.0, 32.0))
+        measure = nightly.surface_measure([rows[("script", "0/2")], stopped])
+        self.assertEqual(measure["per_mutant"], 2.5)
+
+
+class RecordOfATailShard705(unittest.TestCase):
+    """#705's review: the record writer finds a tail shard's job by its own name."""
+
+    def test_705_the_record_finds_a_tail_shard_s_job(self):
+        # RED before #705's review: `shard_rows` looked the job up under the window
+        # job's name alone, so a run with a tail could not be recorded.
+        witness = TwoStageConfirmation705("test_705_the_record_reads_a_staged_shard_as_its_verdicts")
+        witness.setUp()
+        try:
+            import mutants_record as record
+            run_dir, _ = witness.staged_run_dir()
+            jobs = json.loads((run_dir / "jobs.json").read_text())
+            jobs[0]["name"] = "Mutants tail (wire, 0/1)"
+            nightly.write_json(run_dir / "jobs.json", jobs)
+            shard = record.shard_rows(run_dir)[0]
+            self.assertEqual((shard["surface"], shard["shard"], shard["total_mutants"]),
+                             ("wire", "0/1", 4))
+        finally:
+            witness.doCleanups()
+
+
+class EverySplitFileStaysInItsSurface705(unittest.TestCase):
+    """#705: a file split off a measured file stays in its surface. Every `.rs` file of a
+    surface's home is in its set, test-only, or a row of OUTSIDE_SETS with its reason."""
+
+    def test_705_every_file_of_a_surface_s_home_is_in_a_set(self):
+        # RED before #705: the 13 files of `beef/`, the 11 of `beef_stream/`, the five
+        # Merkle siblings and 18 identity files were in no set.
+        self.assertEqual(nightly.files_outside_sets(), [])
+
+    def test_705_each_row_outside_the_sets_is_a_file_of_a_home_and_no_set_s(self):
+        measured = nightly.measured_files()
+        homes = [h for paths in nightly.SURFACE_HOMES.values() for h in paths]
+        self.assertEqual(set(nightly.SURFACE_HOMES), set(nightly.SURFACES))
+        for file, reason in nightly.OUTSIDE_SETS.items():
+            self.assertTrue(Path(file).is_file(), file)
+            self.assertTrue(any(file.startswith(h) for h in homes), file)
+            self.assertNotIn(file, measured)
+            self.assertTrue(reason.startswith(("tests:", "re-exports:")), reason)
+            if reason.startswith("tests:"):
+                self.assertTrue(nightly.is_test_only(str(Path(file).parent) + ".rs"), file)
+
+    def test_705_each_surface_s_globs_lie_inside_its_home(self):
+        for surface, patterns in nightly.SURFACES.items():
+            for pattern in patterns:
+                self.assertTrue(any(pattern.startswith(h)
+                                    for h in nightly.SURFACE_HOMES[surface]), pattern)
+
+    def test_705_a_new_file_under_a_home_and_in_no_set_is_named(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for file in ("src/transaction/beef.rs", "src/transaction/beef/rows.rs",
+                         "src/transaction/beef/deep/split.rs",
+                         "src/transaction/beef/rows_tests.rs",
+                         "src/transaction/broadcaster.rs", "src/identity/client.rs"):
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                (root / file).write_text("pub fn f() {}\n")
+            self.assertEqual(nightly.files_outside_sets(root),
+                             ["src/transaction/beef/deep/split.rs"])
+
+    def test_705_set_mutants_were_listed_over_the_sets_of_the_tree(self):
+        # A file joining a set without a recount of SET_MUTANTS turns this red.
+        self.assertEqual(dict(Counter(nightly.measured_files().values())),
+                         {"script": 56, "beef": 32, "merkle": 7, "wire": 17,
+                          "substrates": 23, "identity": 23})
+
+    def test_705_the_gate_paths_are_the_three_surfaces_files(self):
+        measured = nightly.measured_files()
+        self.assertEqual({f for f in measured if nightly.is_gate_path(f)},
+                         {f for f, s in measured.items() if s in nightly.GATE_SURFACES})
+        for file in ("src/transaction/beef/rows.rs", "src/transaction/beef_stream/deferred.rs"):
+            self.assertTrue(nightly.is_gate_path(file), file)
 
 
 if __name__ == "__main__":

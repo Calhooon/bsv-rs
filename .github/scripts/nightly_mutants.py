@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -28,18 +29,42 @@ import zipfile
 # are the integration targets the reach rule names for it (`selection`).
 SURFACES = {
     "script": ["src/script/**/*.rs"],
-    "beef": ["src/transaction/beef*.rs"],
-    "merkle": ["src/transaction/merkle_path.rs", "src/transaction/merkle_path_walk.rs"],
+    # #705: a file split off a measured file stays in its surface. Until then the BEEF
+    # surface measured `beef*.rs` alone and the Merkle surface two named files, so the 13
+    # files of `beef/`, the 11 of `beef_stream/` and the five Merkle siblings the splits
+    # moved code into were in no set (`files_outside_sets` holds it since).
+    "beef": ["src/transaction/beef*.rs", "src/transaction/beef/*.rs",
+             "src/transaction/beef_stream/*.rs"],
+    "merkle": ["src/transaction/merkle_*.rs"],
     "wire": ["src/wallet/wire/**/*.rs"],
     "substrates": ["src/wallet/substrates/**/*.rs"],
-    # #907 line 4: the five identity files one run measured (234 mutants: 209 caught,
-    # 15 unviable, 4 timeouts, 6 missed, docs/lanes/fix-identity-buckets.md), each
-    # floored at its measured score; the module's other files when a run of their own
-    # has measured them.
-    "identity": ["src/identity/client_attributes.rs", "src/identity/query_bounds.rs",
-                 "src/identity/evidence.rs", "src/identity/contacts.rs",
-                 "src/identity/contacts_cache.rs"],
+    # #907 line 4 measured five identity files (234 mutants: 209 caught, 15 unviable,
+    # 4 timeouts, 6 missed, docs/lanes/fix-identity-buckets.md), each floored at its
+    # measured score; since #705 the module's every file is in the set (one of them,
+    # `contacts_actions.rs`, split off `contacts.rs`), the others held at GATE_FLOOR
+    # until a run measures them.
+    "identity": ["src/identity/*.rs"],
 }
+# #705: the paths a surface owns. Every `.rs` file whose path begins with one is in its
+# surface's set, test-only (`is_test_only`) or a row of OUTSIDE_SETS with its reason:
+# `files_outside_sets` lists the rest, and the scripts' tests refuse any, so a file a
+# split moves out of a measured file cannot leave the measurement unseen.
+SURFACE_HOMES = {
+    "script": ["src/script/"],
+    "beef": ["src/transaction/beef"],
+    "merkle": ["src/transaction/merkle_"],
+    "wire": ["src/wallet/wire/"],
+    "substrates": ["src/wallet/substrates/"],
+    "identity": ["src/identity/"],
+}
+# A file of a surface's home that no set measures, and why: each holds no code a mutant
+# can reach outside a test.
+OUTSIDE_SETS = {
+    "src/transaction/beef_stream/cursor_ranges_tests/coinbase.rs":
+        "tests: a child module of the test-only `cursor_ranges_tests`",
+}
+# The surfaces the 80 percent floor holds whatever the record says (#602).
+GATE_SURFACES = ("script", "beef", "merkle")
 # #602: 80 percent caught on the interpreter and the BEEF and Merkle readers,
 # never lowered; elsewhere the floor is the ratchet's record, the measured value.
 GATE_FLOOR = 80
@@ -81,9 +106,10 @@ def test_skips(surface):
             continue
         skip.append(f"{name}::")
     if surface in ("wire", "substrates", "merkle"):
-        keep = {"wire": "wire", "substrates": "substrates", "merkle": "merkle_path"}[surface]
+        keep = {"wire": "wire", "substrates": "substrates", "merkle": "merkle_"}[surface]
         # The Merkle reader's tests live beside it too (`merkle_path_603_tests`,
-        # #603): every module whose name starts with `merkle_path` is kept.
+        # #603): every module whose name starts with `merkle_` is kept (`merkle_node`
+        # and the reader's siblings, measured since #705, among them).
         skip += [f"{root}::{name}::" for name in modules(f"src/{root}/mod.rs")
                  if not (name == keep or surface == "merkle" and name.startswith(keep))]
     if surface == "beef":
@@ -98,11 +124,39 @@ def test_skips(surface):
     return sorted(set(skip))
 
 
+def pattern_regex(pattern):
+    """A surface's glob as a regular expression over a repository path: `**/` any run of
+    directories, `*` any run of characters inside one name."""
+    parts = re.split(r"(\*\*/|\*)", pattern)
+    return re.compile("".join({"**/": "(?:[^/]+/)*", "*": "[^/]*"}.get(p, re.escape(p))
+                              for p in parts) + r"\Z")
+
+
+def surface_of(file):
+    """The surface whose globs name `file`, else None (test-only files included)."""
+    return next((s for s, patterns in SURFACES.items()
+                 if any(pattern_regex(p).match(file) for p in patterns)), None)
+
+
 def is_gate_path(file):
-    """True for a file the owner's word holds at 80 percent, whatever the record says."""
-    return file.startswith("src/script/") or Path(file).match("src/transaction/beef*.rs") \
-        or file == "src/transaction/merkle_path.rs" \
-        or file == "src/transaction/merkle_path_walk.rs"
+    """True for a file held at 80 percent whatever the record says (#602): a
+    file of the interpreter's, the BEEF's or the Merkle surface's set (#602; every such file
+    since #705, the files the splits moved out of them among them)."""
+    return surface_of(file) in GATE_SURFACES
+
+
+def files_outside_sets(root=Path(".")):
+    """Every `.rs` file of a surface's home in no set, not test-only and not a row of
+    OUTSIDE_SETS (#705): a split file that left its surface's measurement."""
+    measured = measured_files(root)
+    homes = [h for paths in SURFACE_HOMES.values() for h in paths]
+    found = []
+    for path in sorted(Path(root, "src").rglob("*.rs")):
+        file = path.relative_to(root).as_posix()
+        if (any(file.startswith(h) for h in homes) and file not in measured
+                and not is_test_only(file, root) and file not in OUTSIDE_SETS):
+            found.append(file)
+    return found
 
 
 def load_floors(path):
@@ -434,18 +488,42 @@ class TimeBound(Exception):
 DEADLINE = None
 
 
+# How long a pass the deadline reaches is given to end on its interrupt before its
+# session is killed (#705's review): cargo-mutants on SIGINT puts back the source a pass
+# mutates in place and ends its tests' process groups.
+STOP_GRACE_SECONDS = 120
+
+
+def stop_pass(process):
+    """A pass the deadline reached, stopped: SIGINT to cargo-mutants, up to
+    STOP_GRACE_SECONDS for it to end, then SIGKILL to its whole session (it was started in
+    a session of its own), so no `cargo test` it started runs on into the package step."""
+    process.send_signal(signal.SIGINT)
+    try:
+        process.wait(timeout=STOP_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    process.wait()
+
+
 def bounded_run(command, environment, where):
     """One cargo-mutants pass under the shard's deadline, when `run` set one: a pass the
-    deadline reaches is stopped (`subprocess.run`'s timeout kills the tool) and the shard
-    stops with it, `where` naming the pass."""
+    deadline reaches is stopped (`stop_pass`: the tool interrupted, then its session
+    killed) and the shard stops with it, `where` naming the pass."""
     if DEADLINE is None:
         return subprocess.run(command, check=False, env=environment)
     left = DEADLINE - time.monotonic()
     if left <= 0:
         raise TimeBound(where)
+    process = subprocess.Popen(command, env=environment, start_new_session=True)
     try:
-        return subprocess.run(command, check=False, env=environment, timeout=left)
+        return subprocess.CompletedProcess(command, process.wait(timeout=left))
     except subprocess.TimeoutExpired:
+        stop_pass(process)
         raise TimeBound(where) from None
 
 
@@ -1333,7 +1411,8 @@ SURVIVOR_SHARE = {"script": 0.16, "beef": 0.25, "merkle": 0.28, "wire": 0.26,
 # (docs/lanes/ci-speed-7.md, 4,843 in all).
 COMPLETE_RUN_MUTANTS = {"script": 2059, "beef": 748, "merkle": 101, "wire": 793,
                         "substrates": 1142, "identity": 234}
-# A hosted job's limit (`timeout-minutes: 360` on the mutants job).
+# The hosted runner's limit, 360 minutes (the mutants job's `timeout-minutes` is
+# JOB_TIMEOUT_MINUTES, 345, since #705's six-hour finding).
 JOB_MINUTES = 360
 NIGHT_SHARD_MINUTES = 45
 # The heavy-run cap by window (#791, the owner's word of 2026-11-04 17:1xZ through
@@ -1901,6 +1980,16 @@ def complete_split(targets):
 # (`docs/census/shard-minutes-*.json`); the newest of either kind wins, per surface.
 RUNNER_LIMIT_MINUTES = 360
 SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
+# #705: each surface's mutants as cargo-mutants 27.1.0 lists them over its set on the tree
+# (`cargo mutants --list --features <the surface's> --file <its globs>`, nothing built;
+# at d9252a55 with the set of #705's split files). A surface's count reads the larger of
+# this and its measurement's mutants, so a set that grew since its measurement (the BEEF
+# surface from 765 to 1,449, the Merkle from 87 to 175, identity from 235 to 981 when the
+# split files came in) takes the shards its listing needs, not its last run's. Recounted
+# when a set moves; a surface that grows past it without a recount is covered by the
+# third of the runner's limit SHARD_BOUND_MINUTES leaves.
+SET_MUTANTS = {"script": 2556, "beef": 1449, "merkle": 175, "wire": 747, "substrates": 1162,
+               "identity": 981}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the
@@ -1969,7 +2058,7 @@ def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
     return count, round(math.ceil(mutants / count) * per_mutant + fixed, 1)
 
 
-def derived_shards(repo=Path("."), sources=None):
+def derived_shards(repo=Path("."), sources=None, listed=None):
     """Each surface's count for a complete run from the measurement in the tree (#705's
     six-hour finding), with its expected longest shard and the measurement it reads; None
     when the tree holds no measurement under the two stages a complete run runs.
@@ -1977,7 +2066,14 @@ def derived_shards(repo=Path("."), sources=None):
     A surface with two-stage rows reads its newest. A surface with one-pass rows alone
     reads its newest scaled by the largest growth measured on a surface that has both
     (its two-stage minutes a mutant over its one-pass minutes), the fixed minutes the
-    largest of any two-stage surface. A surface with neither keeps COMPLETE_SHARDS."""
+    largest of any two-stage surface. A surface with neither reads its two-part estimate
+    a mutant at ESTIMATE_TARGETS (`two_part_minutes_per_mutant`) scaled by the same
+    growth (#705), and one with neither and no listing keeps COMPLETE_SHARDS. Every
+    surface's mutants are the larger of its measurement's and its listing's, `listed`
+    (SET_MUTANTS, the tree's, when the measurement is the tree's; none for `sources`
+    given), so a set that grew since its measurement takes its listing's count (#705)."""
+    if listed is None:
+        listed = SET_MUTANTS if sources is None else {}
     sources = measured_sources(repo) if sources is None else sources
     newest = {}
     for path, rows in sources:
@@ -1992,7 +2088,13 @@ def derived_shards(repo=Path("."), sources=None):
         return None
     growth = max([m["per_mutant"] / newest[(s, 1)][1]["per_mutant"]
                   for s, (_, m) in two.items() if (s, 1) in newest] or [1.0])
-    two_fixed = max(m["fixed"] for _, m in two.values() if m["fixed"] is not None)
+    two_fixed = max((m["fixed"] for _, m in two.values() if m["fixed"] is not None),
+                    default=None)
+    if two_fixed is None:
+        # #705's review: no two-stage shard of the measurement ended, so no fixed minutes
+        # to plan from; the plan says so rather than failing on an empty sequence.
+        raise SystemExit("no two-stage shard in docs/census ended: no fixed minutes to "
+                         "plan a complete run from (#705)")
     derived = {}
     for surface in SURFACES:
         if surface in two:
@@ -2000,17 +2102,28 @@ def derived_shards(repo=Path("."), sources=None):
             basis = f"{path}, two stages"
             fixed = two_fixed if measure["fixed"] is None else measure["fixed"]
             per_mutant = measure["per_mutant"]
+            measured = measure["mutants"]
         elif (surface, 1) in newest:
             path, measure = newest[(surface, 1)]
             basis = f"{path}, one pass, times {growth:.2f}"
             fixed, per_mutant = two_fixed, measure["per_mutant"] * growth
-        else:
+            measured = measure["mutants"]
+        elif surface not in listed:
             derived[surface] = {"shards": COMPLETE_SHARDS[surface], "longest": None,
                                 "basis": "no measurement: COMPLETE_SHARDS"}
             continue
-        count, longest = shards_within(measure["mutants"], per_mutant, fixed)
+        else:
+            basis = (f"no measurement: the two-part estimate at "
+                     f"{ESTIMATE_TARGETS[surface]} targets, times {growth:.2f}")
+            fixed = two_fixed
+            per_mutant = two_part_minutes_per_mutant(surface, ESTIMATE_TARGETS[surface]) * growth
+            measured = 0
+        mutants = max(measured, listed.get(surface, 0))
+        if mutants > measured and measured:
+            basis += f", {mutants} mutants listed over {measured} measured"
+        count, longest = shards_within(mutants, per_mutant, fixed)
         derived[surface] = {"shards": count, "longest": longest, "basis": basis,
-                            "mutants": measure["mutants"],
+                            "mutants": mutants,
                             "per_mutant": round(per_mutant, 3), "fixed": fixed}
     return derived
 
@@ -2031,36 +2144,53 @@ def timing(args):
     shards = []
     for manifest in sorted(Path(args.artifacts).rglob("run.json")):
         data = json.loads(manifest.read_text())
-        job = jobs[f"Mutants ({data['surface']}, {data['shard']})"]
+        # #791's tail runs its shards in a job of its own name (#705's review).
+        job = (jobs.get(f"Mutants ({data['surface']}, {data['shard']})")
+               or jobs[f"Mutants tail ({data['surface']}, {data['shard']})"])
+        candidates = json.loads((manifest.parent / "candidates.json").read_text())
+        # The shard's own mutants alone, as `stage_entries` reads a pass: another shard's
+        # `StructField` mutant on one of its lines is not its minutes (#705's review).
+        own = {m["name"] for m in candidates}
         passes = {1: [0.0, 0], 2: [0.0, 0]}
         survivors = 0
         for stage in (1, 2):
             for outcomes in sorted((manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")):
                 for entry in json.loads(outcomes.read_text())["outcomes"]:
-                    if entry["scenario"] == "Baseline":
+                    if entry["scenario"] == "Baseline" \
+                            or entry["scenario"]["Mutant"]["name"] not in own:
                         continue
                     passes[stage][0] += took(entry)
                     passes[stage][1] += 1
                     survivors += stage == 1 and entry["summary"] == "MissedMutant"
         ended = "complete" if job["conclusion"] == "success" else job["conclusion"]
         shards.append({"surface": data["surface"], "shard": data["shard"], "ended": ended,
-                       "job_minutes": round(wall(job), 1),
-                       "mutants": len(json.loads((manifest.parent / "candidates.json").read_text())),
+                       "job_minutes": round(wall(job), 1), "mutants": len(candidates),
+                       "stage_one_mutants": passes[1][1],
                        "stage_one_minutes": round(passes[1][0], 1), "survivors": survivors,
                        "stage_two_minutes": round(passes[2][0], 1) if passes[2][1] else None,
                        "stages": data.get("confirmation", 1)})
+    # A survivor's stage-two minutes, read from the shards that ended (#705's review: a
+    # shard cancelled inside stage two holds a part of its stage, no rate).
     per_survivor = {}
     for row in shards:
-        if row["stage_two_minutes"] is not None and row["survivors"]:
+        if row["ended"] == "complete" and row["stage_two_minutes"] is not None \
+                and row["survivors"]:
             rate = row["stage_two_minutes"] / row["survivors"]
             per_survivor[row["surface"]] = max(per_survivor.get(row["surface"], 0.0), rate)
     for row in shards:
-        if row["stage_two_minutes"] is None and row["survivors"]:
+        # A shard stopped inside stage one (#705's review): the stage's minutes and its
+        # survivors so far read for its mutants in all, at the rate of the ones it judged.
+        scale = 1.0
+        if row["ended"] != "complete" and 0 < row["stage_one_mutants"] < row["mutants"]:
+            scale = row["mutants"] / row["stage_one_mutants"]
+            row["stage_one_projected"] = round(row["stage_one_minutes"] * scale, 1)
+        one = row.get("stage_one_projected", row["stage_one_minutes"])
+        if row["ended"] != "complete" and row["survivors"]:
             rate = per_survivor.get(row["surface"], max(per_survivor.values(), default=0.0))
-            row["stage_two_projected"] = round(row["survivors"] * rate, 1)
-        two = row["stage_two_minutes"] if row["stage_two_minutes"] is not None \
-            else row.get("stage_two_projected", 0.0)
-        row["mutant_minutes"] = round(row["stage_one_minutes"] + two, 1)
+            row["stage_two_projected"] = round(max(row["stage_two_minutes"] or 0.0,
+                                                   row["survivors"] * scale * rate), 1)
+        two = row.get("stage_two_projected", row["stage_two_minutes"] or 0.0)
+        row["mutant_minutes"] = round(one + two, 1)
         row["fixed_minutes"] = (round(row["job_minutes"] - row["mutant_minutes"], 1)
                                 if row["ended"] == "complete" else None)
     shards.sort(key=lambda r: (list(SURFACES).index(r["surface"]),
