@@ -732,6 +732,10 @@ async fn main() {
 
 More: BRC-103 over HTTP or Socket.IO (`auth`, `socketio`), the wallet wire protocol (`wallet::wire`), UHRP storage, the registry, the KV stores and identity all carry worked examples in their module docs on [docs.rs](https://docs.rs/bsv-rs).
 
+## Moving to a new minor
+
+[docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md) takes a caller from the newest 0.8 release to 0.9.0: every break with the compiler's code and its one-line fix, ordered by how many listed dependents meet it, then the answers that change without a compile error.
+
 ## License
 
 Licensed under [MIT](./LICENSE-MIT) or [Apache-2.0](./LICENSE-APACHE).
