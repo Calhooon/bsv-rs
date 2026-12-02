@@ -69,7 +69,7 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// The reference's refusal of an answer past that bound (`:178-179`, `:229-230`).
-const OVERSIZED: &str = "Storage provider response exceeds the configured size limit.";
+const OVERSIZED: &str = crate::util::idle_gap::PROVIDER_RESPONSE_TOO_LARGE;
 
 /// The largest integer a JavaScript number holds exactly.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;

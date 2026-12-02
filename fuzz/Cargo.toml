@@ -182,6 +182,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_uhrp_advertisement"
+path = "fuzz_targets/fuzz_uhrp_advertisement.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_uhrp_url"
 path = "fuzz_targets/fuzz_uhrp_url.rs"
 test = false

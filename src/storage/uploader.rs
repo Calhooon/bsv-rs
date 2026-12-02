@@ -14,6 +14,15 @@ use super::utils::get_url_for_file;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 
+/// The default cap on the configured storage service's response body before the
+/// uploader buffers it: 1 MiB, the reference's own bound for this read
+/// (`MAX_PROVIDER_RESPONSE_BYTES`, `ts-stack@4d0ea63` `storage/StorageUploader.ts:7`,
+/// read by `readProviderJSON`, `:174-200`). A caller whose honest listing is
+/// larger raises it with [`StorageUploader::with_max_response_bytes`], a setter
+/// of this crate's (the reference's bound is a constant).
+#[cfg(feature = "http")]
+const DEFAULT_UPLOADER_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
 /// Configuration for StorageUploader.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
@@ -110,6 +119,10 @@ pub struct StorageUploader {
     timeout_ms: Option<u64>,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on the configured storage service's response body before it is
+    /// buffered (default 1 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
 /// Builds the uploader's HTTP client with a connect timeout (the idle bound)
@@ -170,6 +183,8 @@ impl StorageUploader {
             timeout_ms: None,
             #[cfg(feature = "http")]
             client: build_uploader_client(idle_timeout_ms, None),
+            #[cfg(feature = "http")]
+            max_response_bytes: DEFAULT_UPLOADER_MAX_RESPONSE_BYTES,
         }
     }
 
@@ -217,6 +232,26 @@ impl StorageUploader {
     /// Get the base URL of the storage service.
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// Set the cap on the configured storage service's response body before it
+    /// is buffered (default 1 MiB, the reference's `MAX_PROVIDER_RESPONSE_BYTES`,
+    /// `StorageUploader.ts:7`; the setter is this crate's: the reference's bound
+    /// is a constant).
+    ///
+    /// The body is read with a `Content-Length` pre-check then chunk by chunk,
+    /// and a response past the bound is refused with [`Error::OverlayError`]
+    /// before it is buffered, in the reference's words (`Storage provider
+    /// response exceeds the configured size limit.`). Zero, and a value above
+    /// JavaScript's maximum safe integer (2^53 - 1), are refused in the words of
+    /// the reference's http client's `RangeError`. The file-download door carries its own,
+    /// larger cap ([`crate::storage::StorageDownloader::with_max_download_bytes`]).
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| Error::OverlayError(m.to_string()))?;
+        Ok(self)
     }
 
     /// Upload a file to storage.
@@ -505,7 +540,7 @@ impl StorageUploader {
     ) -> Result<crate::util::idle_gap::Answer> {
         use crate::util::idle_gap::{exchange, Exchanged};
         let idle = std::time::Duration::from_millis(self.idle_timeout_ms);
-        match exchange(build, Some(idle)).await {
+        match exchange(build, Some(idle), self.max_response_bytes).await {
             Exchanged::Answered(answer) => Ok(answer),
             Exchanged::NotSent(e) => Err(fault::overlay_error(&e, what)),
             Exchanged::Idle => Err(Error::TransportFault {
@@ -646,10 +681,12 @@ fn status_error(answer: &crate::util::idle_gap::Answer, detail: String) -> Error
     fault::fault_or(class, Some(answer.status), detail, Error::OverlayError)
 }
 
-/// An answer's body read as JSON, a refusal `{context}: ..`: a body cut on
-/// the way is [`Error::TransportFault`] (#98), a body that is not the JSON
-/// asked for [`Error::OverlayError`].
 #[cfg(feature = "http")]
+/// The answer's JSON, or its refusal: a body past the size bound in the
+/// reference's words alone (`readProviderJSON` throws them unprefixed,
+/// `StorageUploader.ts:179,197`), a body cut on the way
+/// [`Error::TransportFault`] (#98), a body that is not the JSON asked for
+/// [`Error::OverlayError`], both `{context}: ..`.
 fn parse_json<T: serde::de::DeserializeOwned>(
     body: std::result::Result<Vec<u8>, crate::util::idle_gap::BodyFailure>,
     context: &str,
@@ -659,7 +696,9 @@ fn parse_json<T: serde::de::DeserializeOwned>(
         Ok(bytes) => bytes,
         Err(BodyFailure::Read(e)) => return Err(fault::overlay_error(&e, context)),
         Err(BodyFailure::TooLarge) => {
-            return Err(Error::OverlayError(format!("{context}: body too large")))
+            return Err(Error::OverlayError(
+                crate::util::idle_gap::PROVIDER_RESPONSE_TOO_LARGE.to_string(),
+            ))
         }
     };
     serde_json::from_slice(&bytes).map_err(|e| Error::OverlayError(format!("{context}: {e}")))
@@ -677,6 +716,9 @@ mod http_tests_b;
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_required_headers_tests.rs"]
 mod required_headers_tests;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_response_bound_1179_tests.rs"]
+mod response_bound_1179_tests;
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_timeout_1162_tests.rs"]
 mod timeout_1162_tests;

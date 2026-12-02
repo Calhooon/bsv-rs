@@ -131,6 +131,8 @@ fn bounded_request_array(value: &Value) -> Result<()> {
 #[cfg(feature = "http")]
 pub(in crate::wallet::substrates) async fn response_bytes(
     mut response: reqwest::Response,
+    substrate: &str,
+    read_failed: &str,
 ) -> Result<Vec<u8>> {
     if let Some(length) = response.headers().get("content-length") {
         let length = length
@@ -138,20 +140,22 @@ pub(in crate::wallet::substrates) async fn response_bytes(
             .ok()
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
             .ok_or_else(|| {
-                Error::WalletError("HTTPWalletJSON response has an invalid Content-Length".into())
+                Error::WalletError(format!(
+                    "{substrate} response has an invalid Content-Length"
+                ))
             })?;
         if length.parse::<u64>().map_or(true, |n| n > MAX_BYTES as u64) {
-            return Err(too_large());
+            return Err(too_large(substrate));
         }
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| super::super::http_json::request_error(e, "failed to parse JSON response"))?
+        .map_err(|e| super::super::http_json::request_error(e, read_failed))?
     {
         if chunk.len() > MAX_BYTES - bytes.len() {
-            return Err(too_large());
+            return Err(too_large(substrate));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -159,8 +163,10 @@ pub(in crate::wallet::substrates) async fn response_bytes(
 }
 
 #[cfg(feature = "http")]
-fn too_large() -> Error {
-    Error::WalletError("HTTPWalletJSON response exceeds the maximum permitted size".into())
+fn too_large(substrate: &str) -> Error {
+    Error::WalletError(format!(
+        "{substrate} response exceeds the maximum permitted size"
+    ))
 }
 
 /// The checked JSON integer `1.0` (and `-0`) must also decode into integer Rust fields.

@@ -99,6 +99,10 @@ pub struct WhatsOnChainTracker {
     timeout_ms: u64,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on the configured service's response body before it is buffered
+    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
 impl WhatsOnChainTracker {
@@ -120,6 +124,9 @@ impl WhatsOnChainTracker {
             timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
     }
 
@@ -131,6 +138,9 @@ impl WhatsOnChainTracker {
             timeout_ms: DEFAULT_WOC_TIMEOUT_MS,
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
     }
 
@@ -150,6 +160,25 @@ impl WhatsOnChainTracker {
     pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
         self.timeout_ms = timeout_ms;
         self
+    }
+
+    /// Set the cap on the configured service's response body before it is
+    /// buffered (default 8 MiB, the reference's `maxResponseBytes`).
+    ///
+    /// The body is read with a `Content-Length` pre-check then chunk by chunk,
+    /// and a response past the bound is refused before it is buffered.
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused as [`ChainTrackerError::Other`], as the reference's http client
+    /// throws `RangeError`.
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(
+        mut self,
+        max_response_bytes: usize,
+    ) -> Result<Self, ChainTrackerError> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| ChainTrackerError::Other(m.to_string()))?;
+        Ok(self)
     }
 
     /// Get the configured network.
@@ -221,10 +250,17 @@ impl ChainTracker for WhatsOnChainTracker {
             return Err(fault::tracker_status_error(&response));
         }
 
-        let header: BlockHeader = response
-            .json()
-            .await
-            .map_err(|e| fault::tracker_body_error(&e))?;
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation.
+        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || fault::tracker_body_too_large(self.max_response_bytes),
+            |e| fault::tracker_body_error(&e),
+        )
+        .await?;
+        let header: BlockHeader = serde_json::from_slice(&bytes)
+            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         // Compare merkle roots case-insensitively
         Ok(header.merkleroot.to_lowercase() == root.to_lowercase())
@@ -264,10 +300,17 @@ impl ChainTracker for WhatsOnChainTracker {
             return Err(fault::tracker_status_error(&response));
         }
 
-        let info: ChainInfo = response
-            .json()
-            .await
-            .map_err(|e| fault::tracker_body_error(&e))?;
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation.
+        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || fault::tracker_body_too_large(self.max_response_bytes),
+            |e| fault::tracker_body_error(&e),
+        )
+        .await?;
+        let info: ChainInfo = serde_json::from_slice(&bytes)
+            .map_err(|e| fault::tracker_parse_error(e.to_string()))?;
 
         Ok(info.blocks)
     }

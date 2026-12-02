@@ -16,6 +16,27 @@ use super::utils::get_hash_from_url;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::transport_fault as fault;
 
+/// The default cap on a UHRP host's file body before the downloader buffers it
+/// (`StorageDownloader::try_download`). A host is named by a signed advertisement
+/// the `ls_uhrp` lookup returns; the body is read with a size bound, so the
+/// client holds no more than the bound whatever the host returns (`http` is
+/// native-only here; no wasm32). The default is 256 MiB, the reference's own
+/// default for this read (`DEFAULT_STORAGE_DOWNLOAD_MAX_BYTES`,
+/// `ts-stack@edf6e03` `StorageDownloader.ts:9`), applied to every download
+/// whatever its advertisement declares, as the reference applies it; a caller
+/// raises it with [`StorageDownloader::with_max_download_bytes`].
+/// Crate-internal: a caller sets an absolute value through the setter, so neither
+/// the bound nor a caller needs the default exposed.
+#[cfg(feature = "http")]
+const DEFAULT_MAX_DOWNLOAD_BYTES: usize = 256 * 1024 * 1024;
+
+/// The reference's upper bound on a caller's `maxDownloadBytes`
+/// (`StorageDownloader.ts:54`, `!Number.isSafeInteger(maximum)`): JavaScript's
+/// maximum safe integer, 2^53 - 1. A larger value, or zero, is refused by the
+/// setter, as the reference's constructor throws `RangeError`.
+#[cfg(feature = "http")]
+const MAX_SAFE_DOWNLOAD_BYTES: u64 = 9_007_199_254_740_991;
+
 /// Configuration for StorageDownloader.
 ///
 /// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
@@ -122,6 +143,10 @@ pub struct StorageDownloader {
     resolver: Arc<LookupResolver>,
     timeout_ms: Option<u64>,
     idle_timeout_ms: u64,
+    /// The cap applied to a host's file body before it is buffered
+    /// (default 256 MiB); changed with [`Self::with_max_download_bytes`].
+    #[cfg(feature = "http")]
+    max_download_bytes: usize,
 }
 
 impl StorageDownloader {
@@ -140,6 +165,8 @@ impl StorageDownloader {
             resolver,
             timeout_ms: config.timeout_ms,
             idle_timeout_ms: DEFAULT_STORAGE_DOWNLOADER_IDLE_TIMEOUT_MS,
+            #[cfg(feature = "http")]
+            max_download_bytes: DEFAULT_MAX_DOWNLOAD_BYTES,
         }
     }
 
@@ -162,6 +189,29 @@ impl StorageDownloader {
     /// Returns the total bound in milliseconds, `None` when none was set.
     pub fn timeout_ms(&self) -> Option<u64> {
         self.timeout_ms
+    }
+
+    /// Set the cap on a host's file body before it is buffered.
+    ///
+    /// The default is 256 MiB (the reference's `DEFAULT_STORAGE_DOWNLOAD_MAX_BYTES`),
+    /// applied on every download whether or not it is set. Raise it to accept a
+    /// larger honest file, or lower it to protect a smaller host; the body is
+    /// read chunk by chunk and a response past the bound is refused with
+    /// [`Error::OverlayError`] before the allocation it would need.
+    ///
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused, as the reference's constructor throws `RangeError`
+    /// (`StorageDownloader.ts:52-56`): a zero cap would refuse every non-empty
+    /// download.
+    #[cfg(feature = "http")]
+    pub fn with_max_download_bytes(mut self, max_download_bytes: usize) -> Result<Self> {
+        if max_download_bytes == 0 || max_download_bytes as u64 > MAX_SAFE_DOWNLOAD_BYTES {
+            return Err(Error::OverlayError(
+                "maxDownloadBytes must be a positive safe integer".to_string(),
+            ));
+        }
+        self.max_download_bytes = max_download_bytes;
+        Ok(self)
     }
 
     /// Resolve a UHRP URL to find storage hosts.
@@ -318,8 +368,6 @@ impl StorageDownloader {
         host: &str,
         expected_hash: &[u8; 32],
     ) -> Result<DownloadResult> {
-        use sha2::{Digest, Sha256};
-
         let activity = crate::util::idle_gap::Activity::new();
         let idle = Some(std::time::Duration::from_millis(self.idle_timeout_ms));
         let read = crate::util::idle_gap::within_idle_gap(&activity, idle, async {
@@ -342,23 +390,42 @@ impl StorageDownloader {
                 .unwrap_or("application/octet-stream")
                 .to_string();
 
-            // Stream chunks with incremental SHA-256 hashing, each chunk
-            // moving the idle clock.
-            let mut hasher = Sha256::new();
-            let mut data = Vec::new();
+            // Bound the host's body before buffering it: an over-declared
+            // or over-streamed body is refused before the allocation it
+            // would need (the one host-body read;
+            // `tests/arch_storage_download_bounded.rs`), under the flat
+            // cap whatever the file's advertisement declares, as the
+            // reference reads every download (`StorageDownloader.ts:9`).
+            let max = self.max_download_bytes;
+            let over = || {
+                Error::OverlayError(format!(
+                    "Response from {host} exceeds the {max}-byte download limit"
+                ))
+            };
+            if response
+                .content_length()
+                .is_some_and(|length| length > max as u64)
+            {
+                return Err(over());
+            }
+            // Stream chunks, each chunk moving the idle clock; a body cut
+            // on the way is read by the one classifier (#98).
+            let mut data: Vec<u8> = Vec::new();
             while let Some(chunk) = response
                 .chunk()
                 .await
                 .map_err(|e| fault::overlay_error(&e, "Failed to read response chunk"))?
             {
                 activity.touch();
-                hasher.update(&chunk);
+                if chunk.len() > max - data.len() {
+                    return Err(over());
+                }
                 data.extend_from_slice(&chunk);
             }
-            Ok((hasher, data, mime_type))
+            Ok((data, mime_type))
         })
         .await;
-        let (hasher, data, mime_type) = read.unwrap_or_else(|| {
+        let (data, mime_type) = read.unwrap_or_else(|| {
             Err(Error::TransportFault {
                 fault: crate::TransportFault::MayHaveBeenReceived,
                 status: None,
@@ -369,15 +436,7 @@ impl StorageDownloader {
             })
         })?;
 
-        // Verify hash
-        let content_hash: [u8; 32] = hasher.finalize().into();
-        if &content_hash != expected_hash {
-            return Err(Error::OverlayError(format!(
-                "Content hash mismatch from {}",
-                host
-            )));
-        }
-
+        verify_content_hash(&data, expected_hash, host)?;
         Ok(DownloadResult::new(data, mime_type))
     }
 }
@@ -398,6 +457,22 @@ fn build_downloader_client(
     builder
         .build()
         .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {}", e)))
+}
+
+/// Verify the downloaded bytes hash to the content the UHRP URL names, in the
+/// reference's words on a miss. Non-`reqwest`, so the one host-body read stays
+/// the bounded chunk loop above (`tests/arch_storage_download_bounded.rs`).
+#[cfg(feature = "http")]
+fn verify_content_hash(data: &[u8], expected_hash: &[u8; 32], host: &str) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let content_hash: [u8; 32] = Sha256::digest(data).into();
+    if &content_hash != expected_hash {
+        return Err(Error::OverlayError(format!(
+            "Content hash mismatch from {}",
+            host
+        )));
+    }
+    Ok(())
 }
 
 impl Default for StorageDownloader {
@@ -432,3 +507,226 @@ mod tests {
 #[cfg(all(test, feature = "http"))]
 #[path = "downloader_tests.rs"]
 mod idle_gap_tests_1162;
+
+/// The downloader bounds a host's file body before buffering it, so a large
+/// answer is refused before the allocation it would need. Hermetic: a
+/// raw HTTP server on an ephemeral `127.0.0.1:0` port serving exactly the bytes
+/// chosen (a declared `Content-Length`) the body honours or not. The over-bound
+/// cases never allocate what they refuse (a lying length, or a modest body over
+/// a small configured cap). Drives the private `try_download` directly; the
+/// public `download` adds only overlay host resolution ahead of it.
+#[cfg(all(test, feature = "http"))]
+mod bounded_read_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
+
+    use super::*;
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    /// A small test cap, so the over-bound cases are tens of KiB, never a real
+    /// allocation.
+    const CAP: usize = 64 * 1024;
+
+    /// A raw HTTP server on an ephemeral port: a thread per connection that reads
+    /// the request, writes `head` then `body` in 64 KiB pieces, and holds the
+    /// connection until the client closes it or two seconds pass. The answer is
+    /// exactly the bytes given (a `Content-Length` the body honours or not).
+    fn raw_host(head: String, body: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    return;
+                };
+                let (head, body) = (head.clone(), body.clone());
+                std::thread::spawn(move || serve(stream, &head, &body));
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    fn serve(mut stream: TcpStream, head: &str, body: &[u8]) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut buffer = [0u8; 4096];
+        let mut request = Vec::new();
+        while let Ok(read) = stream.read(&mut buffer) {
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+            if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+        }
+        if stream.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        for piece in body.chunks(64 * 1024) {
+            if stream
+                .write_all(piece)
+                .and_then(|()| stream.flush())
+                .is_err()
+            {
+                return;
+            }
+        }
+        let _ = stream.read(&mut buffer);
+    }
+
+    fn head_with_length(content_type: &str, length: usize) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {length}\r\n\r\n"
+        )
+    }
+
+    fn head_no_length(content_type: &str) -> String {
+        format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n")
+    }
+
+    fn client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(2))
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap()
+    }
+
+    /// A declared `Content-Length` past the cap is refused before the body is
+    /// read. RED before: the body was read whole and no download limit refusal
+    /// came (the tiny body then failed the hash check instead).
+    #[tokio::test]
+    async fn a_download_over_the_declared_length_is_refused_before_it_is_read_1179() {
+        let host = raw_host(
+            head_with_length("application/octet-stream", CAP + 1),
+            b"x".to_vec(),
+        );
+        let downloader = StorageDownloader::default()
+            .with_max_download_bytes(CAP)
+            .unwrap();
+        let result = downloader.try_download(&client(), &host, &[0u8; 32]).await;
+        assert!(
+            matches!(&result, Err(Error::OverlayError(m))
+                if m.contains("exceeds") && m.contains("download limit")),
+            "expected a download-limit refusal, got {result:?}"
+        );
+    }
+
+    /// A body with no declared length, streamed past the cap, is refused at the
+    /// chunk that passes the bound. RED before: the whole body was buffered and
+    /// no refusal came.
+    #[tokio::test]
+    async fn a_download_streamed_past_the_bound_is_refused_1179() {
+        let host = raw_host(
+            head_no_length("application/octet-stream"),
+            vec![0u8; CAP + 128 * 1024],
+        );
+        let downloader = StorageDownloader::default()
+            .with_max_download_bytes(CAP)
+            .unwrap();
+        let result = downloader.try_download(&client(), &host, &[0u8; 32]).await;
+        assert!(
+            matches!(&result, Err(Error::OverlayError(m)) if m.contains("exceeds")),
+            "expected a download-limit refusal, got {result:?}"
+        );
+    }
+
+    /// An honest body under the cap is read exactly as before (byte for byte,
+    /// its hash verified).
+    #[tokio::test]
+    async fn an_honest_download_under_the_bound_is_read_1179() {
+        let body = b"hello uhrp world".to_vec();
+        let hash: [u8; 32] = Sha256::digest(&body).into();
+        let host = raw_host(head_with_length("text/plain", body.len()), body.clone());
+        let downloader = StorageDownloader::default()
+            .with_max_download_bytes(CAP)
+            .unwrap();
+        let result = downloader
+            .try_download(&client(), &host, &hash)
+            .await
+            .unwrap();
+        assert_eq!(result.data, body);
+        assert_eq!(result.mime_type, "text/plain");
+    }
+
+    /// A body of exactly the cap is read (the bound is inclusive: `>` not `>=`).
+    #[tokio::test]
+    async fn a_download_of_exactly_the_bound_is_read_1179() {
+        let body = vec![7u8; CAP];
+        let hash: [u8; 32] = Sha256::digest(&body).into();
+        let host = raw_host(
+            head_with_length("application/octet-stream", body.len()),
+            body.clone(),
+        );
+        let downloader = StorageDownloader::default()
+            .with_max_download_bytes(CAP)
+            .unwrap();
+        let result = downloader
+            .try_download(&client(), &host, &hash)
+            .await
+            .unwrap();
+        assert_eq!(result.data.len(), CAP);
+    }
+
+    /// The cap setter refuses a non-positive value, as the reference's
+    /// constructor throws `RangeError` for one (a zero cap would refuse every
+    /// non-empty download). A positive value is accepted.
+    #[test]
+    fn the_cap_setter_refuses_zero_1179() {
+        match StorageDownloader::default().with_max_download_bytes(0) {
+            Err(Error::OverlayError(m)) => {
+                assert!(m.contains("positive safe integer"), "got: {m}")
+            }
+            other => panic!("a zero cap must be refused, got {:?}", other.map(|_| ())),
+        }
+        assert!(StorageDownloader::default()
+            .with_max_download_bytes(1)
+            .is_ok());
+    }
+
+    /// The cap setter refuses a value above JavaScript's maximum safe integer
+    /// (2^53 - 1), as the reference's constructor does; the largest safe value
+    /// is accepted.
+    #[test]
+    fn the_cap_setter_refuses_an_unsafe_integer_1179() {
+        #[cfg(target_pointer_width = "64")]
+        match StorageDownloader::default()
+            .with_max_download_bytes(MAX_SAFE_DOWNLOAD_BYTES as usize + 1)
+        {
+            Err(Error::OverlayError(m)) => {
+                assert!(m.contains("positive safe integer"), "got: {m}")
+            }
+            other => panic!(
+                "a cap above the safe-integer bound must be refused, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+        assert!(StorageDownloader::default()
+            .with_max_download_bytes(MAX_SAFE_DOWNLOAD_BYTES as usize)
+            .is_ok());
+    }
+
+    /// A body whose SHA-256 is not the URL's hash is refused, in the words the
+    /// download answered before the bounded read moved the check.
+    #[tokio::test]
+    async fn a_download_whose_hash_is_not_the_urls_is_refused_1179() {
+        let body = b"not the named file".to_vec();
+        let host = raw_host(head_with_length("text/plain", body.len()), body);
+        let result = StorageDownloader::default()
+            .try_download(&client(), &host, &[0u8; 32])
+            .await;
+        assert!(
+            matches!(&result, Err(Error::OverlayError(m)) if m.starts_with("Content hash mismatch from ")),
+            "{result:?}"
+        );
+    }
+
+    /// The default cap is the reference's 256 MiB
+    /// (`DEFAULT_STORAGE_DOWNLOAD_MAX_BYTES`, `StorageDownloader.ts:9`).
+    #[test]
+    fn the_default_download_cap_is_the_references_256_mib_1179() {
+        assert_eq!(StorageDownloader::default().max_download_bytes, 268_435_456);
+    }
+}

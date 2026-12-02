@@ -2786,6 +2786,7 @@ storage/downloader.rs	impl StorageDownloader		pub fn new(config: StorageDownload
 storage/downloader.rs	impl StorageDownloader		pub fn timeout_ms(&self) -> Option<u64>
 storage/downloader.rs	impl StorageDownloader		pub fn with_idle_timeout_ms(mut self, idle_timeout_ms: u64) -> Self
 storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub async fn download(&self, uhrp_url: &str) -> Result<DownloadResult>
+storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub fn with_max_download_bytes(mut self, max_download_bytes: usize) -> Result<Self>
 storage/downloader.rs	impl StorageDownloader	#[cfg(not(feature = "http"))]	pub async fn download(&self, _uhrp_url: &str) -> Result<DownloadResult>
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_network_preset(mut self, network_preset: NetworkPreset) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_resolver(mut self, resolver: Option<Arc<LookupResolver>>) -> Self
@@ -2851,6 +2852,7 @@ storage/uploader.rs	impl StorageUploader	#[cfg(feature = "http")]	pub async fn f
 storage/uploader.rs	impl StorageUploader	#[cfg(feature = "http")]	pub async fn list_uploads(&self) -> Result<serde_json::Value>
 storage/uploader.rs	impl StorageUploader	#[cfg(feature = "http")]	pub async fn publish_file(&self, file: &UploadableFile, retention_minutes: Option<u32>) -> Result<UploadFileResult>
 storage/uploader.rs	impl StorageUploader	#[cfg(feature = "http")]	pub async fn renew_file(&self, uhrp_url: &str, additional_minutes: u32) -> Result<RenewFileResult>
+storage/uploader.rs	impl StorageUploader	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self>
 storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async fn find_file(&self, _uhrp_url: &str) -> Result<Option<FindFileData>>
 storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async fn list_uploads(&self) -> Result<serde_json::Value>
 storage/uploader.rs	impl StorageUploader	#[cfg(not(feature = "http"))]	pub async fn publish_file(&self, _file: &UploadableFile, _retention_minutes: Option<u32>) -> Result<UploadFileResult>
@@ -3323,6 +3325,7 @@ transaction/broadcasters/arc.rs		#[deprecated]	pub struct ArcBroadcaster
 transaction/broadcasters/arc.rs		#[derive(Clone)] #[deprecated]	pub struct ArcConfig
 transaction/broadcasters/arc.rs	impl ArcBroadcaster		pub fn api_key(&self) -> Option<&str>
 transaction/broadcasters/arc.rs	impl ArcBroadcaster		pub fn url(&self) -> &str
+transaction/broadcasters/arc.rs	impl ArcBroadcaster	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self>
 transaction/broadcasters/arc.rs	impl ArcBroadcaster	#[deprecated]	pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self>
 transaction/broadcasters/arc.rs	impl ArcBroadcaster	#[deprecated]	pub fn with_config(config: ArcConfig) -> crate::Result<Self>
 transaction/broadcasters/arc.rs	struct ArcConfig		pub api_key: Option<String>
@@ -3338,6 +3341,7 @@ transaction/broadcasters/teranode.rs	impl TeranodeBroadcaster		pub fn api_key(&s
 transaction/broadcasters/teranode.rs	impl TeranodeBroadcaster		pub fn new(url: &str, api_key: Option<String>) -> crate::Result<Self>
 transaction/broadcasters/teranode.rs	impl TeranodeBroadcaster		pub fn url(&self) -> &str
 transaction/broadcasters/teranode.rs	impl TeranodeBroadcaster		pub fn with_config(config: TeranodeConfig) -> crate::Result<Self>
+transaction/broadcasters/teranode.rs	impl TeranodeBroadcaster	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self>
 transaction/broadcasters/teranode.rs	impl TeranodeConfig		pub fn new(url: impl Into<String>) -> Self
 transaction/broadcasters/teranode.rs	impl TeranodeConfig		pub fn with_api_key(mut self, api_key: Option<String>) -> Self
 transaction/broadcasters/teranode.rs	impl TeranodeConfig		pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self
@@ -3361,6 +3365,7 @@ transaction/broadcasters/whatsonchain.rs	impl WhatsOnChainBroadcaster		pub fn st
 transaction/broadcasters/whatsonchain.rs	impl WhatsOnChainBroadcaster		pub fn testnet() -> Self
 transaction/broadcasters/whatsonchain.rs	impl WhatsOnChainBroadcaster		pub fn with_base_url(base_url: &str, network: WocBroadcastNetwork, api_key: Option<String>) -> Self
 transaction/broadcasters/whatsonchain.rs	impl WhatsOnChainBroadcaster		pub fn with_config(config: WocBroadcastConfig) -> Self
+transaction/broadcasters/whatsonchain.rs	impl WhatsOnChainBroadcaster	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self>
 transaction/broadcasters/whatsonchain.rs	impl WocBroadcastConfig		pub fn with_api_key(mut self, api_key: Option<String>) -> Self
 transaction/broadcasters/whatsonchain.rs	impl WocBroadcastConfig		pub fn with_base_url(mut self, base_url: Option<String>) -> Self
 transaction/broadcasters/whatsonchain.rs	impl WocBroadcastConfig		pub fn with_network(mut self, network: WocBroadcastNetwork) -> Self
@@ -3409,6 +3414,7 @@ transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTrac
 transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTracker		pub fn new() -> Self
 transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTracker		pub fn with_config(config: BlockHeadersServiceConfig) -> crate::Result<Self>
 transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTracker		pub fn with_url(base_url: &str) -> crate::Result<Self>
+transaction/chain_trackers/block_headers_service.rs	impl BlockHeadersServiceTracker	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self, ChainTrackerError>
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub auth_token: Option<String>
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub base_url: String
 transaction/chain_trackers/block_headers_service.rs	struct BlockHeadersServiceConfig		pub timeout_ms: u64
@@ -3429,6 +3435,7 @@ transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn test
 transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn timeout_ms(&self) -> u64
 transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn with_base_url(base_url: &str, network: WocNetwork) -> Self
 transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker		pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self
+transaction/chain_trackers/whatsonchain.rs	impl WhatsOnChainTracker	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self, ChainTrackerError>
 transaction/chain_trackers/whatsonchain.rs	impl WocNetwork		pub fn base_url(&self) -> &'static str
 transaction/credential_debug.rs			impl Debug for ArcConfig
 transaction/credential_debug.rs			impl Debug for BlockHeadersServiceConfig
@@ -3457,6 +3464,7 @@ transaction/fee_models/live_policy.rs	impl LivePolicy		pub fn set_rate(&self, ra
 transaction/fee_models/live_policy.rs	impl LivePolicy		pub fn with_config(config: LivePolicyConfig) -> Result<Self>
 transaction/fee_models/live_policy.rs	impl LivePolicy		pub fn with_url(policy_url: &str) -> Result<Self>
 transaction/fee_models/live_policy.rs	impl LivePolicy	#[cfg(feature = "http")]	pub async fn refresh(&self) -> Result<u64>
+transaction/fee_models/live_policy.rs	impl LivePolicy	#[cfg(feature = "http")]	pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self>
 transaction/fee_models/live_policy.rs	impl LivePolicy	#[cfg(not(feature = "http"))]	pub async fn refresh(&self) -> Result<u64>
 transaction/fee_models/live_policy.rs	impl LivePolicy	#[deprecated]	pub fn new() -> Self
 transaction/fee_models/live_policy.rs	impl LivePolicyConfig		pub fn with_api_key(mut self, api_key: Option<String>) -> Self

@@ -62,3 +62,65 @@ async fn a_freeform_host_beside_a_list_names_the_host_at_the_storage_door_815() 
         )));
     assert_eq!(downloader.resolve(url).await.unwrap(), expected);
 }
+
+/// One host per location: two outputs of two transactions carrying the same
+/// authenticated advertisement name its location once
+/// (`StorageDownloader.ts:116-121`).
+#[tokio::test]
+async fn two_outputs_of_one_advertisement_name_its_location_once_1179() {
+    use bsv_rs::overlay::{
+        LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, OutputListItem,
+        OverlayLookupFacilitator,
+    };
+    use bsv_rs::transaction::{Beef, MerklePath, MerklePathLeaf};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    struct Twice(Vec<OutputListItem>);
+    #[async_trait::async_trait]
+    impl OverlayLookupFacilitator for Twice {
+        async fn lookup(
+            &self,
+            _url: &str,
+            _question: &LookupQuestion,
+            _timeout_ms: Option<u64>,
+        ) -> bsv_rs::Result<LookupAnswer> {
+            Ok(LookupAnswer::OutputList {
+                outputs: self.0.clone(),
+            })
+        }
+    }
+
+    let v = vector();
+    let url = v["storage"]["uhrp_url"].as_str().unwrap();
+    let case = &v["storage"]["cases"][0];
+    let expected: Vec<String> = serde_json::from_value(case["hosts"].clone()).unwrap();
+    assert_eq!(expected.len(), 1, "the control names one host");
+    let script = LockingScript::from_hex(case["locking_script"].as_str().unwrap()).unwrap();
+    let outputs = (0..2u32)
+        .map(|lock_time| {
+            let mut tx = lock_position::source_of(script.clone());
+            tx.set_lock_time(lock_time);
+            let leaf = MerklePathLeaf::new_txid(0, tx.txid());
+            let mut beef = Beef::new();
+            let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
+            beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
+            OutputListItem::new(beef.to_binary().unwrap(), 0)
+        })
+        .collect();
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Twice(outputs))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(HashMap::from([(
+                    "ls_uhrp".to_string(),
+                    vec!["https://ls_uhrp-twice-1179.invalid".to_string()],
+                )]))),
+        )
+        .unwrap(),
+    );
+    let downloader =
+        StorageDownloader::new(StorageDownloaderConfig::default().with_resolver(Some(resolver)));
+    assert_eq!(downloader.resolve(url).await.unwrap(), expected);
+}
