@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance: `PushDrop::lock` builds its locking script in one allocation
+
+`PushDrop::lock` (through the crate-visible `lock_with_key_bytes`, `src/script/templates/pushdrop_key_bytes.rs`) builds its chunk list in one `Vec` sized once from the field count (the key's push and `OP_CHECKSIG`, a chunk per field, a DROP or 2DROP per two fields) and fills it in the script's own order for both lock positions. Since the change that made the lock push a key's bytes as given (#545) it built the key's two chunks and the fields in two lists and extended one into the other, so a lock of three fields asked the allocator for 8 blocks where the lock before that change asked for 6; it now asks for 5 (the list, the key's 33 bytes, the three fields' copies), counted by dhat. The benchmark row `Template Lock/PushDrop::lock (3 fields)` (`benches/script_bench.rs`) moved, on an Apple M5 Max that was not quiet (a one-minute load of 4 to 5), three interleaved runs of each tree, the median of Criterion's medians: 172.99 ns before (169.99 to 174.55), 118.27 ns after (117.01 to 126.38). No byte the lock writes, no verdict and no public item moves; the reference's `PushDrop.lock` writes the same bytes and is not read for allocations.
+
+Pinned by `tests/script_pushdrop_lock_one_allocation.rs`: `a_three_field_lock_builds_its_chunk_list_in_one_allocation_545` (5 blocks at each lock position; RED before, 8) and `the_lock_writes_the_same_bytes_at_both_positions_with_and_without_a_signature` (the script's bytes at both positions with three fields, with a signature field after them and with none; green before and after).
+
+Migration: none.
+
 ### CI: `beta-born` admits one merge commit, the minor's merge of `beta`'s tip, and reads it by its second parent (part of #909)
 
 - **What changed.** `beta-born`'s two steps (`.github/workflows/ci.yml`) and one file both read (`.github/scripts/beta_born_admitted_merge.sh`); no line under `src/` and no public item, wire byte or verdict moves.
