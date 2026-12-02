@@ -494,11 +494,13 @@ async fn sink_cleared_within(transport: &WebSocketTransport, window: std::time::
 }
 
 // The read deadline is reset by each inbound frame: a server pinging every
-// 400 ms under a 1 s deadline keeps the connection for 2.5 s (a timer set once
+// 100 ms under a 1 s deadline keeps the connection for 2.4 s (a timer set once
 // would drop it at 1 s), and once it falls silent the connection is dropped.
+// Each ping is a tenth of the deadline (400 ms, two fifths, until the full
+// matrix of 2026-12-02), so a gap stretched five times is still inside it.
 #[tokio::test]
 async fn a_frame_inside_the_read_deadline_keeps_the_connection_1162() {
-    let url = spawn_ws_pinging_server(400, 6);
+    let url = spawn_ws_pinging_server(100, 24);
     let transport = WebSocketTransport::new(
         WebSocketTransportOptions::new(url).with_read_deadline_secs(Some(1)),
     )
@@ -527,8 +529,9 @@ async fn an_old_receive_loop_does_not_drop_a_newer_connection_1162() {
     .expect("build transport");
     first.connect().await.expect("first handshake");
     // A second connection on the same transport (as `send` makes after a send
-    // error cleared the sink), to a server that keeps pinging.
-    let pinging = spawn_ws_pinging_server(300, 40);
+    // error cleared the sink), to a server that keeps pinging, each ping a
+    // tenth of the deadline (300 ms until the full matrix of 2026-12-02).
+    let pinging = spawn_ws_pinging_server(100, 120);
     let mut second = first;
     second.base_url = pinging;
     second.connect().await.expect("second handshake");

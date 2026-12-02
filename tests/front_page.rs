@@ -304,9 +304,33 @@ fn named_files(line: &str) -> Vec<PathBuf> {
         .filter(|w| {
             w.contains('/') && !w.starts_with('/') && !w.contains("${") && !w.contains("://")
         })
+        .filter(|w| names_a_file_exactly(&root(), w))
         .map(|w| root().join(w))
-        .filter(|p| p.is_file())
         .collect()
+}
+
+/// Whether `word` (components joined by `/`) names a file under `root` by its exact name: each
+/// component an entry of its folder, byte for byte, and the last a file. Asking the file system
+/// whether `root.join(word)` is a file is not that: Windows drops a trailing dot or space from a
+/// name (a comment's `tests/arch_release_supply_chain_99.rs.` opened that test, whose plants run
+/// `cargo publish`: the full matrix of 2026-12-02, run 46968256619, red there alone), and the
+/// case-insensitive file systems of macOS and Windows open `TESTS/x.rs` as `tests/x.rs`, so one
+/// line named another file on one host than on Linux.
+fn names_a_file_exactly(root: &std::path::Path, word: &str) -> bool {
+    let mut at = root.to_path_buf();
+    for part in word.split('/') {
+        let Ok(entries) = fs::read_dir(&at) else {
+            return false;
+        };
+        if !entries
+            .flatten()
+            .any(|e| e.file_name() == std::ffi::OsStr::new(part))
+        {
+            return false;
+        }
+        at.push(part);
+    }
+    at.is_file()
 }
 
 /// Every file under `dir`, recursively, `skip` excepted.
@@ -2624,4 +2648,42 @@ fn f7_asks_the_semver_step_of_the_line_the_tree_is_on_909() {
         semver_producer(&read(".github/workflows/ci.yml").unwrap(), tree),
         Ok(())
     );
+}
+
+/// A word of a workflow names a file by its exact name or not at all (the full matrix of
+/// 2026-12-02, run 46968256619: `release-checks.yml`'s comment `# tests/arch_release_supply_chain_99.rs.`
+/// named that test on Windows, which drops the trailing dot, and F7 read its plants as a
+/// publish). The name's text is the failing input: a case variant opens the file on this host's
+/// case-insensitive file systems (macOS, Windows), and a trailing dot or space on Windows.
+#[test]
+fn a_workflow_word_names_a_file_by_its_exact_name_alone_matrix_b13() {
+    let exact = root().join("tests/front_page.rs");
+    for line in [
+        "run: python3 -B tests/front_page.rs",
+        "run: python3 -B ./tests/front_page.rs",
+    ] {
+        assert_eq!(named_files(line), std::slice::from_ref(&exact), "{line}");
+    }
+    for line in [
+        "  # tests/arch_release_supply_chain_99.rs.",
+        "  # tests/arch_release_supply_chain_99.rs. ",
+        "run: bash TESTS/front_page.rs",
+        "run: bash tests/Front_Page.rs",
+        "run: bash tests/front_page.RS",
+        "run: bash tests/front_page.rs./",
+        "run: bash tests/front_page.rs/x",
+        "run: bash tests//front_page.rs",
+        "run: bash tests",
+    ] {
+        assert_eq!(named_files(line), Vec::<PathBuf>::new(), "{line}");
+    }
+    assert!(names_a_file_exactly(&root(), "tests/front_page.rs"));
+    for word in [
+        "tests/front_page.rs.",
+        "tests/front_page.rs ",
+        "TESTS/front_page.rs",
+        "tests/../tests/front_page.rs",
+    ] {
+        assert!(!names_a_file_exactly(&root(), word), "{word}");
+    }
 }
