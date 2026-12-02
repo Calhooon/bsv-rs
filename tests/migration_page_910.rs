@@ -13,7 +13,10 @@
 //!   notes' README;
 //! - every item the appendix names (the semver tool's) has a row in table 1
 //!   or 2, save the lints rows 5 and 9 and table 2 name by lint;
-//! - the page carries no long dash.
+//! - the page carries no long dash;
+//! - no cell of table 4 that tells a caller how to keep an old answer spells
+//!   out a substitute for a door: each code span there is one call at most,
+//!   with no closure and no iterator walk.
 //!
 //! What it does not hold: that a rustc code a row names is the one a compile
 //! of the 0.8 form gives today (the page says how those were read), nor that
@@ -484,4 +487,264 @@ fn the_page_names_the_forms_its_measurement_against_callers_met_910() {
         "the steps' numbers"
     );
     assert!(numbers.len() >= 5, "the steps: {numbers:?}");
+}
+
+/// What a build of ten dependents against `beta` at `b2c7d680`, moved with
+/// the page's fixes and run under their own tests, met and the page did not
+/// say (#910's completion, `docs/lanes/mig-910d.md`): the thirteen answers
+/// that changed with no compile error, each a row of table 4 (the heap
+/// meter's two causes one row); the breaks the page lacked, each on a row
+/// of table 1 or 2 with the compiler's opening line; the five fixes that did
+/// not apply as written, each with the form that does and its trap; the
+/// steps' order of work, safe replacement and traps; and the scale.
+#[test]
+fn the_page_names_what_ten_dependents_met_910() {
+    let page = read(PAGE);
+    let table_one = section(&page, "## 1. Breaks a dependent meets");
+    let table_two = section(&page, "## 2. Breaks no listed dependent meets");
+    let table_four = section(&page, "## 4. Answers that change with no compile error");
+    let steps = section(&page, "## How to move");
+    // read as empty where the heading is absent, so the failure names every
+    // statement missing
+    let scale = if page.contains("## The scale of the move") {
+        section(&page, "## The scale of the move")
+    } else {
+        ""
+    };
+    let rows_one: Vec<Vec<String>> = table_one.lines().map(cells).collect();
+    let row = |n: &str| -> String {
+        rows_one
+            .iter()
+            .find(|c| c.first().map(String::as_str) == Some(n))
+            .unwrap_or_else(|| panic!("table 1 has no row {n}"))
+            .join(" | ")
+    };
+    let four_rows: Vec<String> = table_four
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| What changed"))
+        .map(str::to_string)
+        .collect();
+    let mut missing = Vec::new();
+    // the thirteen changed answers, each by a phrase of its row and the
+    // change that made it, on one row of table 4
+    let answers: [(&str, &str, &str); 13] = [
+        (
+            "the spent output held aside",
+            "`input.spent_output()`",
+            "#1180",
+        ),
+        (
+            "the link meter's onset",
+            "up to 616 of them where 0.8.17 refused from 587",
+            "#843",
+        ),
+        (
+            "the typed leaf's heap charge",
+            "a BUMP leaf its struct alone",
+            "`b9569e11`",
+        ),
+        (
+            "a work decline",
+            "`Verdict::NotJudged { cause: NotJudgedCause::WorkBudgetExceeded",
+            "#378",
+        ),
+        (
+            "the Chronicle opcodes",
+            "run at every transaction version",
+            "#397",
+        ),
+        (
+            "the last carrying BUMP",
+            "`Beef::find_bump` answers the last BUMP",
+            "#817",
+        ),
+        (
+            "the order of entries",
+            "a child written before its parent is held",
+            "#240",
+        ),
+        ("a stray OP_ENDIF", "`68 68 6a 51` is 4 chunks", "#634"),
+        ("an unflagged sibling leaf", "flagged txid or not", "#765"),
+        (
+            "the wallet's JSON bytes",
+            "`InternalizeActionArgs::tx`",
+            "#105",
+        ),
+        ("a format byte", "format byte other than 0, 1 or 2", "#86"),
+        (
+            "the admin token's decode",
+            "`overlay::decode_overlay_admin_token` is",
+            "#544",
+        ),
+        (
+            "an abort's txid text",
+            "`AbortAcceptance::txid` (text on a 0.9.0 prerelease)",
+            "#843",
+        ),
+    ];
+    for (what, phrase, change) in answers {
+        if !four_rows
+            .iter()
+            .any(|r| r.contains(phrase) && r.contains(change))
+        {
+            missing.push(format!("table 4, {what}: {phrase} ({change})"));
+        }
+    }
+    let mut need = |at: &str, text: &str, needle: &str| {
+        if !text.contains(needle) {
+            missing.push(format!("{at}: {needle}"));
+        }
+    };
+    // the breaks the page lacked
+    for needle in [
+        "`AbortAcceptance::txid` (on a 0.9.0 prerelease",
+        "E0277 `the trait bound Txid: From<&str> is not satisfied`",
+        "`Error::TransactionNotJudged { txid, .. }` (on a 0.9.0 prerelease",
+        "E0308 `expected Box<Txid>, found String`",
+    ] {
+        need("table 2", table_two, needle);
+    }
+    let three = row("3");
+    for needle in [
+        "E0277 `the trait bound Txid: serde::Serialize is not satisfied`",
+        "E0277 `the trait bound Txid: Default is not satisfied`",
+        "E0277 `the trait bound &Txid: Pattern is not satisfied`",
+        "E0608 `cannot index into a value of type Txid`",
+        "`Txid::from_hex(&text).ok().and_then(|t| beef.find_txid(t))`",
+    ] {
+        need("row 3", &three, needle);
+    }
+    let twenty = row("20");
+    for needle in [
+        "E0277 `the trait bound Txid: AsRef<[u8]> is not satisfied`",
+        "E0277 `the trait bound Txid: TryFrom<Vec<u8>> is not satisfied`",
+        "`o.txid.to_string()`",
+        "`o.txid.to_display_bytes().to_vec()`",
+        "`Txid::from_display_bytes(bytes.as_slice().try_into()?)`",
+    ] {
+        need("row 20", &twenty, needle);
+    }
+    // the fixes that did not apply as written
+    let one = row("1");
+    need(
+        "row 1",
+        &one,
+        "`*leaf = MerklePathLeaf::new_txid(leaf.offset, txid)`",
+    );
+    need(
+        "row 1",
+        &one,
+        "`beef.edit_bump(i, |p| p.contains_and_mark(txid))?`",
+    );
+    let seven = row("7");
+    for needle in [
+        "E0599 `no method named retain found for reference &[BeefTx]`",
+        "`retain_txs(|e| ..)`",
+        "`retain_bumps(|i, b| ..)`",
+        "`edit_bump(i, |b| ..)?`",
+        "`beef.set_bump_index(txid, index)?`",
+        "`merge_raw_tx(raw, index)?`",
+        "`retain_bumps` re-points every entry itself",
+    ] {
+        need("row 7", &seven, needle);
+    }
+    need("row 9", &row("9"), "the wildcard trap");
+    need("row 9", &row("9"), "`Verdict::NotJudged");
+    need(
+        "row 12",
+        &row("12"),
+        "or `.ok()` where a text that is no txid was an answer",
+    );
+    need(
+        "row 6",
+        &row("6"),
+        "`input.source_txid = input.source_txid.or_else(|| input.get_source_txid().ok())`",
+    );
+    // the steps and the scale
+    need("steps", steps, "`cargo update -p bsv-rs --precise 0.8.17`");
+    need(
+        "steps",
+        steps,
+        "a safe search and replace where the field is read",
+    );
+    need("steps", steps, "Mind the three traps");
+    need("scale", scale, "3,758 compile errors");
+    need("scale", scale, "Ten rows of table 1 carry 97 percent");
+    need("scale", scale, "No additive item removes them");
+    assert!(
+        missing.is_empty(),
+        "the page does not say:\n{}",
+        missing.join("\n")
+    );
+}
+
+/// The calls a code span makes: each `(` opened right after a name, the
+/// variant constructors `Some`, `Ok` and `Err` not counted.
+fn calls_in(span: &str) -> usize {
+    let bytes = span.as_bytes();
+    let mut count = 0;
+    for (i, b) in bytes.iter().enumerate() {
+        if *b != b'(' || i == 0 {
+            continue;
+        }
+        let name: String = span[..i]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if !name.is_empty() && !["Some", "Ok", "Err"].contains(&name.as_str()) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// A cell that tells a caller how to keep or restore an old answer points at
+/// this crate's door and never spells out a hand-written substitute for one
+/// (a substitute a caller copies leaves out the rules the door applies): in
+/// table 4's "To keep the old answer" cells, each code span makes one call at
+/// most, with no closure and no iterator walk. RED on the page before the
+/// `Beef::find_bump` row pointed at its door, and before two more cells
+/// named their doors where they wrote a chain of calls.
+#[test]
+fn no_restore_cell_spells_out_a_substitute_for_a_door_910() {
+    let page = read(PAGE);
+    let table_four = section(&page, "## 4. Answers that change with no compile error");
+    let mut checked = 0;
+    let mut refused = Vec::new();
+    for line in table_four.lines() {
+        if !line.starts_with("| ") || line.starts_with("| What changed") {
+            continue;
+        }
+        let c = cells(line);
+        let keep = c
+            .get(2)
+            .unwrap_or_else(|| panic!("a table 4 row of fewer than four cells: {line}"));
+        checked += 1;
+        for span in spans(keep) {
+            if calls_in(&span) > 1 || span.contains('|') || span.contains(".iter()") {
+                refused.push(format!("`{span}` in the row opening {:.60}", c[0]));
+            }
+        }
+    }
+    assert_eq!(checked, 33, "table 4's rows read");
+    assert!(
+        refused.is_empty(),
+        "a restore cell spells out a substitute; point at the door:\n{}",
+        refused.join("\n")
+    );
+}
+
+#[test]
+fn the_call_count_reads_one_call_and_refuses_a_chain_910() {
+    assert_eq!(calls_in("beef.set_bump_index(txid, None)?"), 1);
+    assert_eq!(
+        calls_in("StorageDownloaderConfig::with_timeout_ms(Some(30_000))"),
+        1
+    );
+    assert_eq!(calls_in("Error::TransportFault { .. }"), 0);
+    assert_eq!(calls_in("a(b().c())"), 3);
 }

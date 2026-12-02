@@ -628,3 +628,255 @@ fn an_empty_steak_is_built_by_default_910() {
     steak.insert("tm_example".to_string(), AdmittanceInstructions::default());
     assert_eq!(steak.len(), 1);
 }
+
+// The forms below are the ones a measurement of ten dependents moved with the
+// page's fixes found missing or wrong (`docs/lanes/mig-910d.md`).
+
+/// A BEEF holding `tx` proven by a BUMP whose level 0 carries its txid at
+/// offset 0 (flagged) and a sibling hash at offset 1 (not flagged), and a
+/// second, unproven transaction.
+fn proven_and_unproven_beef() -> (Beef, Txid, Txid) {
+    use bsv_rs::transaction::{MerkleHash, MerklePath, MerklePathLeaf};
+    let proven = one_input_tx();
+    let mut other = one_input_tx();
+    other.set_lock_time(5);
+    let (p, o) = (proven.txid(), other.txid());
+    let sibling = MerkleHash::from_hex(&"a".repeat(64)).unwrap();
+    let path = MerklePath::new(
+        900,
+        vec![vec![
+            MerklePathLeaf::new_txid(0, p),
+            MerklePathLeaf::new(1, sibling),
+        ]],
+    )
+    .unwrap();
+    let mut beef = Beef::new();
+    let at = beef.merge_bump(path);
+    beef.merge_raw_tx(proven.to_binary(), Some(at)).unwrap();
+    beef.merge_raw_tx(other.to_binary(), None).unwrap();
+    (beef, p, o)
+}
+
+/// Row 7's writes: `beef.txs.retain(..)`, `remove` then `push`,
+/// `beef.bumps[i].block_height = h`, `beef.bumps.retain(..)` and
+/// `find_txid_mut(t)?.set_bump_index(i)` (E0615, E0599): `retain_txs`,
+/// `retain_txs` then a merge to move an entry to the end, `edit_bump`,
+/// `retain_bumps` and `Beef::set_bump_index`. `retain_bumps` re-points every
+/// entry itself: an entry whose BUMP goes names none, with no index cleared
+/// before it.
+#[test]
+fn a_beef_is_changed_through_its_doors_910() -> bsv_rs::Result<()> {
+    let (mut beef, p, o) = proven_and_unproven_beef();
+    // move the proven entry to the end: take its bytes and index, drop it,
+    // merge it back
+    let entry = beef.find_txid(p).unwrap();
+    let raw = entry
+        .raw_tx()
+        .map(<[u8]>::to_vec)
+        .or_else(|| entry.tx().map(|t| t.to_binary()))
+        .unwrap();
+    let index = entry.bump_index();
+    beef.retain_txs(|e| e.txid() != p);
+    beef.merge_raw_tx(raw, index)?;
+    let order: Vec<Txid> = beef.txs().iter().map(|e| e.txid()).collect();
+    assert_eq!(order, [o, p]);
+    assert_eq!(beef.find_txid(p).unwrap().bump_index(), Some(0));
+    // a BUMP edited in place
+    beef.edit_bump(0, |b| b.block_height = 901)?;
+    assert_eq!(beef.bumps()[0].block_height, 901);
+    // an index set by txid
+    beef.set_bump_index(o, None)?;
+    // a BUMP dropped: the entry that named it names none, re-pointed by
+    // `retain_bumps` itself
+    assert_eq!(beef.find_txid(p).unwrap().bump_index(), Some(0));
+    beef.retain_bumps(|_, b| b.block_height != 901);
+    assert!(beef.bumps().is_empty());
+    assert_eq!(beef.find_txid(p).unwrap().bump_index(), None);
+    beef.retain_txs(|e| e.txid() != o);
+    assert_eq!(beef.txs().len(), 1);
+    Ok(())
+}
+
+/// Row 1's edit of a held leaf, `leaf.txid = true` on a hash leaf (E0615):
+/// the leaf is replaced, `MerklePathLeaf::new_txid(leaf.offset, txid)`, or
+/// flagged by `contains_and_mark(txid)`; inside a `Beef` through
+/// `edit_bump`.
+#[test]
+fn a_held_leaf_is_replaced_to_flag_its_txid_910() -> bsv_rs::Result<()> {
+    use bsv_rs::transaction::MerklePathLeaf;
+    let mut path = two_leaf_path();
+    let named = Txid::from_hex(&"a".repeat(64))?;
+    let leaf = &mut path.path[0][1];
+    assert!(!leaf.is_txid());
+    *leaf = MerklePathLeaf::new_txid(leaf.offset, named);
+    assert!(path.path[0][1].is_txid());
+    assert_eq!(path.path[0][1].txid(), Some(named));
+
+    let (mut beef, _, _) = proven_and_unproven_beef();
+    let marked = beef.edit_bump(0, |b| b.contains_and_mark(named))?;
+    assert!(marked);
+    assert!(beef.bumps()[0].path[0][1].is_txid());
+    Ok(())
+}
+
+/// Row 20's fields: a wallet type's txid was a `[u8; 32]` in display order,
+/// so 0.8.17 wrote `hex::encode(o.txid)`, `o.txid.to_vec()` and built one
+/// from decoded bytes (E0277 `Txid: AsRef<[u8]>`, `Txid: TryFrom<Vec<u8>>`;
+/// E0599 `to_vec`): the text is `to_string()`, the display bytes
+/// `to_display_bytes()`, and bytes in display order enter through
+/// `Txid::from_display_bytes`. `as_wire_bytes()` is the reversed order.
+#[test]
+fn a_wallet_txid_is_read_as_display_text_and_bytes_910() {
+    use bsv_rs::primitives::{from_hex, to_hex};
+    use bsv_rs::wallet::Outpoint;
+    let display: [u8; 32] = from_hex(TXID_TEXT).unwrap().try_into().unwrap();
+    let decoded: Vec<u8> = display.to_vec();
+    let bytes: [u8; 32] = decoded.as_slice().try_into().unwrap();
+    let outpoint = Outpoint::new(Txid::from_display_bytes(bytes), 1);
+    assert_eq!(outpoint.txid.to_string(), to_hex(&display));
+    assert_eq!(outpoint.txid.to_display_bytes().to_vec(), decoded);
+    let mut wire = display;
+    wire.reverse();
+    assert_eq!(outpoint.txid.as_wire_bytes(), &wire);
+}
+
+/// Rows 3 and 12's trap: 0.8.17's `beef.find_txid(&text)` answered `None`
+/// for a text that is no txid; `Txid::from_hex(&text)?` turns that miss into
+/// an error of the whole function. Where a miss was an answer, the faithful
+/// form is `Txid::from_hex(&text).ok().and_then(|t| beef.find_txid(t))`.
+#[test]
+fn a_lookup_by_text_keeps_its_miss_without_a_question_mark_910() {
+    let (beef, p, _) = proven_and_unproven_beef();
+    let find = |text: &str| Txid::from_hex(text).ok().and_then(|t| beef.find_txid(t));
+    assert!(find(&p.to_string()).is_some());
+    assert!(find("zz").is_none());
+    assert!(find(&"b".repeat(64)).is_none());
+    let with_question_mark = |text: &str| -> bsv_rs::Result<bool> {
+        Ok(beef.find_txid(Txid::from_hex(text)?).is_some())
+    };
+    assert!(with_question_mark("zz").is_err());
+}
+
+/// Row 9's trap: the wildcard arm takes a variant 0.9 added. A per-input
+/// work decline, 0.8.17's `Verdict::SpendRefused` with a `Work` resource,
+/// is `Verdict::NotJudged` with `NotJudgedCause::WorkBudgetExceeded`; a
+/// `match` that answered the decline names it ahead of the wildcard.
+#[test]
+fn a_work_decline_is_named_ahead_of_the_wildcard_910() {
+    use bsv_rs::script::NotJudgedCause;
+    use bsv_rs::transaction::beef_stream::Verdict;
+    let answer = |v: &Verdict| match v {
+        Verdict::Valid { .. } => "valid",
+        Verdict::NotJudged {
+            cause: NotJudgedCause::WorkBudgetExceeded { .. },
+            ..
+        } => "declined for work",
+        _ => "not accepted",
+    };
+    let declined = Verdict::NotJudged {
+        offset: 0,
+        txid: [0; 32],
+        input: 0,
+        cause: NotJudgedCause::WorkBudgetExceeded {
+            input: 0,
+            budget: 1,
+            work_done: 1,
+        },
+    };
+    assert_eq!(answer(&declined), "declined for work");
+}
+
+/// `AbortAcceptance::txid` (an `Option<Txid>` since the prerelease line's
+/// `Option<Box<str>>`; E0277 `Txid: From<&str>`): `with_txid`, a text read
+/// by `Txid::from_hex(..).ok()`, the text back by `to_string()`.
+#[test]
+fn an_accepted_abort_names_its_transaction_by_a_txid_910() {
+    use bsv_rs::error::AbortAcceptance;
+    use bsv_rs::error::WalletRefusalClass;
+    let record = AbortAcceptance::new("ref", WalletRefusalClass::InvalidParameter, "on chain");
+    let mut from_text = record.clone();
+    from_text.txid = Txid::from_hex(TXID_TEXT).ok();
+    assert_eq!(from_text, record.clone().with_txid(txid()));
+    assert_eq!(
+        from_text.txid.map(|t| t.to_string()).as_deref(),
+        Some(TXID_TEXT)
+    );
+    let mut not_a_txid = record;
+    not_a_txid.txid = Txid::from_hex("aa").ok();
+    assert_eq!(not_a_txid.txid, None);
+}
+
+/// `Error::TransactionNotJudged { txid, .. }` (a `Box<Txid>` since the
+/// prerelease line's `String`; E0308): built from the transaction's id and
+/// read back as text by `to_string()`.
+#[test]
+fn a_not_judged_error_names_its_transaction_by_a_txid_910() {
+    use bsv_rs::script::NotJudgedCause;
+    let error = bsv_rs::Error::TransactionNotJudged {
+        txid: Box::new(txid()),
+        input_index: 0,
+        cause: NotJudgedCause::WorkBudgetExceeded {
+            input: 0,
+            budget: 1,
+            work_done: 1,
+        },
+    };
+    let text = match &error {
+        bsv_rs::Error::TransactionNotJudged { txid, .. } => txid.to_string(),
+        _ => String::new(),
+    };
+    assert_eq!(text, TXID_TEXT);
+}
+
+/// A `Txid` is no serde value, has no `Default` and is no text: 0.8.17's
+/// `json!({ "txid": id })`, `.unwrap_or_default()` on an `Option` of one,
+/// `message.contains(&id)` and `&id[..8]` (E0277 `Txid: serde::Serialize`,
+/// `Txid: Default`, `&Txid: Pattern`; E0608) read its text instead.
+#[test]
+fn a_txid_is_written_as_text_where_text_was_written_910() {
+    let id = txid();
+    let value = serde_json::json!({ "txid": id.to_string() });
+    assert_eq!(value["txid"], TXID_TEXT);
+    let absent: Option<Txid> = None;
+    let none: String = absent.map(|t| t.to_string()).unwrap_or_default();
+    assert_eq!(none, "");
+    let message = format!("rejected {TXID_TEXT}");
+    let text = id.to_string();
+    assert!(message.contains(&text));
+    assert_eq!(&text[..8], &TXID_TEXT[..8]);
+}
+
+/// Row 6's trap: 0.8.17 kept the id a transaction had computed when a public
+/// field was written after it, so a clone whose inputs' `source_transaction`
+/// was cleared still answered the old `txid()`. Every write door empties
+/// that cache, and an input that names no txid and links no source is
+/// written as 32 zero bytes, so the clone's id is another. Name the txid
+/// before the link goes, and the id is kept.
+#[test]
+fn an_id_read_after_an_edit_names_its_source_first_910() {
+    let parent = one_input_tx();
+    let mut child = Transaction::new();
+    child
+        .inputs_mut()
+        .push(TransactionInput::with_source_transaction(parent.clone(), 0));
+    child
+        .add_output(bsv_rs::transaction::TransactionOutput::new(
+            1,
+            LockingScript::from_hex("51").unwrap(),
+        ))
+        .unwrap();
+    let id = child.txid();
+
+    let mut cleared = child.clone();
+    for input in cleared.inputs_mut() {
+        input.source_transaction = None;
+    }
+    assert_ne!(cleared.txid(), id);
+
+    let mut named = child.clone();
+    for input in named.inputs_mut() {
+        input.source_txid = input.source_txid.or_else(|| input.get_source_txid().ok());
+        input.source_transaction = None;
+    }
+    assert_eq!(named.txid(), id);
+}
