@@ -16,7 +16,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         options: &AuthFetchOptions,
         state: &PeerState<W, T>,
     ) -> Result<Response> {
-        let response = crate::auth::transports::fetch_client::fetch(
+        let (response, retry_after) = crate::auth::transports::fetch_client::fetch(
             &self.http_client,
             url,
             options,
@@ -34,10 +34,25 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             ));
         }
         if !response.ok() {
-            return Err(words(&format!(
-                "Request failed with status: {}",
-                response.status
-            )));
+            // The status read by the one classifier (#98): a 429, a 503 with
+            // `Retry-After`, a 502, 503 or 504 a transport fault with its
+            // status, in the reference's words; any other status the host's
+            // own refusal, as before. The `Retry-After` is the classifier's
+            // reading (the earliest value, visible text), not the joined copy
+            // the answer's headers keep
+            let detail = format!("Request failed with status: {}", response.status);
+            let class = crate::transaction::broadcasters::fault_class::status_class(
+                response.status,
+                retry_after.as_deref(),
+            );
+            return Err(match class {
+                Some(fault) => crate::Error::TransportFault {
+                    fault,
+                    status: Some(response.status),
+                    detail,
+                },
+                None => words(&detail),
+            });
         }
         *state.mutual.write().await = Some(false);
         Ok(response)

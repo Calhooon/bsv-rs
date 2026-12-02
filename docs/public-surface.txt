@@ -672,8 +672,8 @@ error.rs		#[derive(Error, Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub en
 error.rs	#[cfg(feature = "transaction")] :: enum TransportFault		MayHaveBeenReceived
 error.rs	#[cfg(feature = "transaction")] :: enum TransportFault		NeverSent
 error.rs	#[cfg(feature = "transaction")] :: enum TransportFault		RateLimited { retry_after_ms: Option<u64>}
+error.rs	#[cfg(feature = "transaction")] :: impl Error		pub fn transport_fault(&self) -> Option<TransportFault>
 error.rs	#[cfg(feature = "transaction")] :: impl TransportFault		pub fn code(&self) -> &'static str
-error.rs	#[cfg(feature = "wallet")] :: impl Error		pub fn transport_fault(&self) -> Option<TransportFault>
 error.rs	enum Error		CompactSizeTooLarge(u64)
 error.rs	enum Error		CryptoError(String)
 error.rs	enum Error		DecryptionFailed
@@ -745,12 +745,12 @@ error.rs	enum Error	#[cfg(feature = "transaction")]	MerklePathError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	ScriptEvaluationDeclined { input_index: usize, limit: crate::script::ScriptResourceLimit}
 error.rs	enum Error	#[cfg(feature = "transaction")]	TransactionError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	TransactionNotJudged { txid: Box<crate::transaction::Txid>, input_index: usize, cause: crate::script::NotJudgedCause}
+error.rs	enum Error	#[cfg(feature = "transaction")]	TransportFault { fault: TransportFault, status: Option<u16>, detail: String}
 error.rs	enum Error	#[cfg(feature = "wallet")]	AbortAccepted(Box<AbortAcceptance>)
 error.rs	enum Error	#[cfg(feature = "wallet")]	HmacLegacyKey { leading_zero_bytes: usize}
 error.rs	enum Error	#[cfg(feature = "wallet")]	InvalidCounterparty(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	KeyDerivationError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	ProtocolValidationError(String)
-error.rs	enum Error	#[cfg(feature = "wallet")]	TransportFault { fault: TransportFault, status: Option<u16>, detail: String}
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletBusy { detail: String, retry_after_ms: Option<u64>}
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletError(String)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletFault(WalletFault)

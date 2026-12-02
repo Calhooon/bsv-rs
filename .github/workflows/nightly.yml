@@ -1043,6 +1043,7 @@ jobs:
           - fuzz_transaction_parser
           - fuzz_uhrp_url
           - fuzz_verify_input
+          - fuzz_websocket_upgrade
           - fuzz_wire_decoders
           - fuzz_wire_protocol
         # The default-mode spend target is built without a sanitizer

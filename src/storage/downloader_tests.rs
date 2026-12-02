@@ -146,3 +146,98 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
     .expect_err("a body that stalls after the head is refused");
     assert!(err.to_string().contains("no byte for 400 ms"), "{err}");
 }
+
+// The downloader answers the one transport class (#98): a host's 503 is
+// `MayHaveBeenReceived` with its status, a 429 `RateLimited`, a refused
+// connection `NeverSent`, a stall past the gap `MayHaveBeenReceived`, each in
+// the words of before; a host's 404 and a content hash that does not match
+// stay `Error::OverlayError`.
+#[tokio::test]
+async fn the_downloader_answers_the_one_class_for_every_fault_98() {
+    use crate::TransportFault::{MayHaveBeenReceived, NeverSent, RateLimited};
+    let d = downloader(300);
+    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let answer = |head: &'static str| {
+        serve(move |mut s| {
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.flush();
+        })
+    };
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}/file", listener.local_addr().unwrap())
+    };
+    let err = d
+        .try_download(&client, &closed, &[0u8; 32])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, Error::TransportFault { fault: NeverSent, status: None, detail }
+            if detail.starts_with("HTTP request failed: ")),
+        "{err:?}"
+    );
+    for (head, want, code) in [
+        (
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n",
+            MayHaveBeenReceived,
+            503,
+        ),
+        (
+            "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 3\r\nContent-Length: 0\r\n\r\n",
+            RateLimited {
+                retry_after_ms: Some(3_000),
+            },
+            429,
+        ),
+    ] {
+        let url = answer(head);
+        let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+        let words = format!("HTTP {code}");
+        assert!(
+            matches!(&err, Error::TransportFault { fault, status: Some(s), detail }
+                if *fault == want && *s == code && detail.starts_with(&words) && detail.ends_with(&url)),
+            "{err:?}"
+        );
+    }
+    let url = serve(|mut s| {
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
+        let _ = s.flush();
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+    assert!(
+        matches!(&err, Error::TransportFault { fault: MayHaveBeenReceived, status: None, detail }
+            if detail.ends_with("sent or received no byte for 300 ms")),
+        "{err:?}"
+    );
+    let url = answer("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+    assert_eq!(
+        err,
+        Error::OverlayError(format!("HTTP 404 Not Found from {url}"))
+    );
+    let url = answer("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc");
+    let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+    assert_eq!(
+        err,
+        Error::OverlayError(format!("Content hash mismatch from {url}"))
+    );
+}
+
+// A body cut on the way is a fault of the way (#98): `MayHaveBeenReceived`
+// in the chunk read's words.
+#[tokio::test]
+async fn a_download_body_cut_on_the_way_may_have_been_received_98() {
+    let d = downloader(2_000);
+    let client = build_downloader_client(d.idle_timeout_ms, d.timeout_ms).expect("client");
+    let url = serve(|mut s| {
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
+        let _ = s.flush();
+    });
+    let err = d.try_download(&client, &url, &[0u8; 32]).await.unwrap_err();
+    assert!(
+        matches!(&err, Error::TransportFault { fault: crate::TransportFault::MayHaveBeenReceived, status: None, detail }
+            if detail.starts_with("Failed to read response chunk: ")),
+        "{err:?}"
+    );
+}

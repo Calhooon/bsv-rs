@@ -26,6 +26,7 @@ These implementations require the `http` feature flag to enable actual network r
 | `status_word.rs` | The status word of an ARC-style success body (#1065): the reference's `boundedText` and bound, shared by ARC's verdict, `snapshot_competing_txs`, shared too, `teranode_status_members` (the body read once, a bounded JSON object) and `teranode_fields_of`, the Teranode success's `tx_status`, `arc_status` and `competing_txs`; the same members read by `teranode_rejection` (#1161) |
 | `../endpoint_text.rs` | (in `transaction`) The constructors' one reading of an endpoint's text (#1066): `bounded_endpoint_text` (empty, past 2048 UTF-8 bytes or a control character refused in the asking door's words: `Teranode URL must be nonempty bounded text without control characters.`, `ARC URL must be ...`, the reference's `normalizeBroadcasterUrl` and `normalizeArcUrl` at `ts-stack@57c5f13`), `is_http_url` (`LivePolicy`'s); pinned by `tests/endpoint_url_refusals_1066.rs` |
 | `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict), a `Txid` since #843: a name that parses to the submitted id answers it, any other text is `ERR_TXID_MISMATCH` |
+| `fault_class.rs` | The status half of the one transport-fault classifier, with no HTTP client (#98): `status_class` (a 429, and a 503 with `Retry-After`, `RateLimited` with its wait; a 502, 503 or 504 `MayHaveBeenReceived`; any other status the far side's answer) and the `Retry-After` reader (`retry_after_ms`, `delta_seconds_ms`, the HTTP date), moved unchanged from `transport_fault.rs`, which calls them; built under `http` or `websocket`, so the WebSocket transport's upgrade reads a status by the same rule |
 
 ## Feature Requirements
 
@@ -285,7 +286,10 @@ The three fault words come from the one classifier, `transport_fault.rs`
 (Calhooon/bsv-rs#87; `pub(crate)`, here because a network client lives in a
 transport home and `transaction` is the lowest gate the four homes share):
 it reads the error's kind and the answer's status before the body; every HTTP
-site of the four transport directories asks it, none classifies by text.
+site of the four transport directories and the overlay facilitators (#98) asks
+it, none classifies by text; its status half, `fault_class.rs` (no HTTP client,
+built under `http` or `websocket`), is the WebSocket transport's upgrade's rule
+too (#98).
 `BroadcastFailure::transport_fault()` reads the class back as a
 `TransportFault`. Until #87 every send error was `NETWORK_ERROR` and the body
 was decoded before the status (a 429 read `PARSE_ERROR`; witnesses #65, #66).

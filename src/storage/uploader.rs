@@ -11,6 +11,8 @@ use super::types::{FindFileData, RenewFileResult, UploadFileResult, UploadableFi
 use super::types::{UploadInfo, STATUS_ERROR};
 #[cfg(feature = "http")]
 use super::utils::get_url_for_file;
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
 
 /// Configuration for StorageUploader.
 ///
@@ -227,6 +229,16 @@ impl StorageUploader {
     /// # Returns
     ///
     /// Upload result with UHRP URL if successful.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, the idle gap, a
+    /// body cut, an answer 429, 502, 503 or 504) is
+    /// [`crate::Error::TransportFault`] (#98); a status the host states, a
+    /// body that is not the answer and the route's own error are
+    /// [`crate::Error::OverlayError`]. A host that never answers the connect
+    /// inside the idle gap is read `MayHaveBeenReceived`, the gap's watcher
+    /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn publish_file(
         &self,
@@ -264,6 +276,16 @@ impl StorageUploader {
     /// # Returns
     ///
     /// File metadata if found.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, the idle gap, a
+    /// body cut, an answer 429, 502, 503 or 504) is
+    /// [`crate::Error::TransportFault`] (#98); a status the host states, a
+    /// body that is not the answer and the route's own error are
+    /// [`crate::Error::OverlayError`]. A host that never answers the connect
+    /// inside the idle gap is read `MayHaveBeenReceived`, the gap's watcher
+    /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn find_file(&self, uhrp_url: &str) -> Result<Option<FindFileData>> {
         let url = format!(
@@ -272,15 +294,15 @@ impl StorageUploader {
             urlencoding::encode(uhrp_url)
         );
 
-        let (status, ok, body) = self
+        let answer = self
             .exchange("findFile request failed", |_| self.client.get(&url))
             .await?;
 
-        if !ok {
-            return Err(Error::OverlayError(format!(
-                "findFile request failed: HTTP {}",
-                status
-            )));
+        if !answer.status.is_success() {
+            return Err(status_error(
+                &answer,
+                format!("findFile request failed: HTTP {}", answer.status),
+            ));
         }
 
         #[derive(serde::Deserialize)]
@@ -293,9 +315,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: FindResponse = parse_json(body).map_err(|e| {
-            Error::OverlayError(format!("Failed to parse findFile response: {}", e))
-        })?;
+        let resp: FindResponse = parse_json(answer.body, "Failed to parse findFile response")?;
 
         if resp.status == STATUS_ERROR {
             return Err(Error::OverlayError(format!(
@@ -323,19 +343,29 @@ impl StorageUploader {
     /// # Returns
     ///
     /// A JSON value containing the list of uploads.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, the idle gap, a
+    /// body cut, an answer 429, 502, 503 or 504) is
+    /// [`crate::Error::TransportFault`] (#98); a status the host states, a
+    /// body that is not the answer and the route's own error are
+    /// [`crate::Error::OverlayError`]. A host that never answers the connect
+    /// inside the idle gap is read `MayHaveBeenReceived`, the gap's watcher
+    /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn list_uploads(&self) -> Result<serde_json::Value> {
         let url = format!("{}/list", self.base_url);
 
-        let (status, ok, body) = self
+        let answer = self
             .exchange("listUploads request failed", |_| self.client.get(&url))
             .await?;
 
-        if !ok {
-            return Err(Error::OverlayError(format!(
-                "listUploads request failed: HTTP {}",
-                status
-            )));
+        if !answer.status.is_success() {
+            return Err(status_error(
+                &answer,
+                format!("listUploads request failed: HTTP {}", answer.status),
+            ));
         }
 
         #[derive(serde::Deserialize)]
@@ -348,9 +378,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: ListResponse = parse_json(body).map_err(|e| {
-            Error::OverlayError(format!("Failed to parse listUploads response: {}", e))
-        })?;
+        let resp: ListResponse = parse_json(answer.body, "Failed to parse listUploads response")?;
 
         if resp.status == STATUS_ERROR {
             return Err(Error::OverlayError(format!(
@@ -383,6 +411,16 @@ impl StorageUploader {
     /// # Returns
     ///
     /// Renewal result with new expiry time.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, the idle gap, a
+    /// body cut, an answer 429, 502, 503 or 504) is
+    /// [`crate::Error::TransportFault`] (#98); a status the host states, a
+    /// body that is not the answer and the route's own error are
+    /// [`crate::Error::OverlayError`]. A host that never answers the connect
+    /// inside the idle gap is read `MayHaveBeenReceived`, the gap's watcher
+    /// starting before the connect bound.
     #[cfg(feature = "http")]
     pub async fn renew_file(
         &self,
@@ -396,17 +434,17 @@ impl StorageUploader {
             "additionalMinutes": additional_minutes,
         });
 
-        let (status, ok, answer) = self
+        let answer = self
             .exchange("renewFile request failed", |activity| {
                 crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
             })
             .await?;
 
-        if !ok {
-            return Err(Error::OverlayError(format!(
-                "renewFile request failed: HTTP {}",
-                status
-            )));
+        if !answer.status.is_success() {
+            return Err(status_error(
+                &answer,
+                format!("renewFile request failed: HTTP {}", answer.status),
+            ));
         }
 
         #[derive(serde::Deserialize)]
@@ -423,9 +461,7 @@ impl StorageUploader {
             description: Option<String>,
         }
 
-        let resp: RenewResponse = parse_json(answer).map_err(|e| {
-            Error::OverlayError(format!("Failed to parse renewFile response: {}", e))
-        })?;
+        let resp: RenewResponse = parse_json(answer.body, "Failed to parse renewFile response")?;
 
         if resp.status == STATUS_ERROR {
             return Err(Error::OverlayError(format!(
@@ -458,27 +494,28 @@ impl StorageUploader {
     }
 
     /// One exchange under the idle gap (`crate::util::idle_gap::exchange`): a
-    /// failure to send, or a gap that ran out, is `{what}: ..`; the answer's
-    /// status and its body (a failed read of it the body's `Err`).
+    /// failure to send is `{what}: ..` in the one classifier's class (#98), a
+    /// gap that ran out [`crate::TransportFault::MayHaveBeenReceived`] (the
+    /// request may have reached the host); the answer as it came.
     #[cfg(feature = "http")]
     async fn exchange(
         &self,
         what: &str,
         build: impl FnOnce(&crate::util::idle_gap::Activity) -> crate::util::idle_gap::Request,
-    ) -> Result<(String, bool, std::result::Result<Vec<u8>, String>)> {
+    ) -> Result<crate::util::idle_gap::Answer> {
         use crate::util::idle_gap::{exchange, Exchanged};
         let idle = std::time::Duration::from_millis(self.idle_timeout_ms);
         match exchange(build, Some(idle)).await {
-            Exchanged::Answered(answer) => Ok((
-                answer.status.to_string(),
-                answer.status.is_success(),
-                answer.body,
-            )),
-            Exchanged::NotSent(e) => Err(Error::OverlayError(format!("{what}: {e}"))),
-            Exchanged::Idle => Err(Error::OverlayError(format!(
-                "{what}: no byte sent or received for {} ms",
-                self.idle_timeout_ms
-            ))),
+            Exchanged::Answered(answer) => Ok(answer),
+            Exchanged::NotSent(e) => Err(fault::overlay_error(&e, what)),
+            Exchanged::Idle => Err(Error::TransportFault {
+                fault: crate::TransportFault::MayHaveBeenReceived,
+                status: None,
+                detail: format!(
+                    "{what}: no byte sent or received for {} ms",
+                    self.idle_timeout_ms
+                ),
+            }),
         }
     }
 
@@ -495,21 +532,20 @@ impl StorageUploader {
             "retentionPeriod": retention_minutes,
         });
 
-        let (status, ok, answer) = self
+        let answer = self
             .exchange("Failed to get upload info", |activity| {
                 crate::util::idle_gap::json_request(self.client.post(&url), &body, activity)
             })
             .await?;
 
-        if !ok {
-            return Err(Error::OverlayError(format!(
-                "Upload info request failed: HTTP {}",
-                status
-            )));
+        if !answer.status.is_success() {
+            return Err(status_error(
+                &answer,
+                format!("Upload info request failed: HTTP {}", answer.status),
+            ));
         }
 
-        let info: UploadInfo = parse_json(answer)
-            .map_err(|e| Error::OverlayError(format!("Failed to parse upload info: {}", e)))?;
+        let info: UploadInfo = parse_json(answer.body, "Failed to parse upload info")?;
 
         // A header set past the reference's bound on the answer is refused
         // ahead of the answer's other checks, as the reference reads at most
@@ -540,20 +576,20 @@ impl StorageUploader {
         required_headers: &[(String, String)],
         file: &UploadableFile,
     ) -> Result<UploadFileResult> {
-        let (status, ok, answer) = self
+        let answer = self
             .exchange("File upload failed", |activity| {
                 self.upload_request(upload_url, required_headers, file, activity)
             })
             .await?;
 
-        if !ok {
+        if !answer.status.is_success() {
             let body = answer
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .body
+                .as_ref()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
                 .unwrap_or_default();
-            return Err(Error::OverlayError(format!(
-                "File upload failed: HTTP {} - {}",
-                status, body
-            )));
+            let detail = format!("File upload failed: HTTP {} - {}", answer.status, body);
+            return Err(status_error(&answer, detail));
         }
 
         // Generate UHRP URL for the uploaded file
@@ -596,12 +632,37 @@ impl StorageUploader {
     }
 }
 
-/// An answer's body read as JSON; a failed read named as the read failed.
+/// An answer that is not a success, its status read by the one classifier
+/// (#98); the door answers after the body is read whole (a fault status's
+/// body under the idle gap alone): a 429, a 503 with `Retry-After`, a 502, 503 or 504
+/// [`Error::TransportFault`] with its status; any other status the host's own
+/// refusal, [`Error::OverlayError`]; both `detail`.
+#[cfg(feature = "http")]
+fn status_error(answer: &crate::util::idle_gap::Answer, detail: String) -> Error {
+    let class = crate::transaction::broadcasters::fault_class::status_class(
+        answer.status.as_u16(),
+        answer.retry_after.as_deref(),
+    );
+    fault::fault_or(class, Some(answer.status), detail, Error::OverlayError)
+}
+
+/// An answer's body read as JSON, a refusal `{context}: ..`: a body cut on
+/// the way is [`Error::TransportFault`] (#98), a body that is not the JSON
+/// asked for [`Error::OverlayError`].
 #[cfg(feature = "http")]
 fn parse_json<T: serde::de::DeserializeOwned>(
-    body: std::result::Result<Vec<u8>, String>,
-) -> std::result::Result<T, String> {
-    serde_json::from_slice(&body?).map_err(|e| e.to_string())
+    body: std::result::Result<Vec<u8>, crate::util::idle_gap::BodyFailure>,
+    context: &str,
+) -> Result<T> {
+    use crate::util::idle_gap::BodyFailure;
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        Err(BodyFailure::Read(e)) => return Err(fault::overlay_error(&e, context)),
+        Err(BodyFailure::TooLarge) => {
+            return Err(Error::OverlayError(format!("{context}: body too large")))
+        }
+    };
+    serde_json::from_slice(&bytes).map_err(|e| Error::OverlayError(format!("{context}: {e}")))
 }
 
 #[cfg(all(test, feature = "http"))]

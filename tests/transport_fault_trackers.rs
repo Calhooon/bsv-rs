@@ -538,3 +538,28 @@ mod body_cut {
         assert_eq!(stub.requests(), 4, "one request a call");
     }
 }
+
+/// Stated (#98, the reads of pull request #990): a `404` on WhatsOnChain's
+/// root question answers `BlockNotFound` here, where the reference answers
+/// `false` (`ts-stack@edf6e03` and `@57c5f130`
+/// `transaction/chaintrackers/WhatsOnChain.ts`, `isValidRootForHeight`:
+/// `else if (response.status === 404) { return false }`) and go-sdk@2ca481c
+/// `IsValidRootForHeight` answers `false, nil` for the nil header its 404
+/// gives (`transaction/chaintracker/whatsonchain.go:134-135,147-155`). Both
+/// refuse the root; here the caller reads why (no block at the height), as
+/// it did before. Never a transport fault, one request.
+#[tokio::test]
+async fn a_404_on_the_root_question_is_block_not_found_where_the_reference_answers_false_stated_98()
+{
+    let server = serving(&["/block/700000/header"], ResponseTemplate::new(404)).await;
+    let tracker = WhatsOnChainTracker::with_base_url(&server.uri(), WocNetwork::Mainnet);
+    let err = tracker
+        .is_valid_root_for_height(ROOT, 700_000)
+        .await
+        .expect_err("stated: an error here, `false` in the reference");
+    assert!(
+        matches!(err, ChainTrackerError::BlockNotFound(700_000)),
+        "{err:?}"
+    );
+    assert_eq!(err.transport_fault(), None);
+}

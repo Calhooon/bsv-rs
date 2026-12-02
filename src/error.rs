@@ -318,12 +318,19 @@ pub enum Error {
     /// A transport fault with its class: no answer in the far side's word.
     ///
     /// The auth transports answer it for a connection error, a timeout and
-    /// a handshake answered 429, 502, 503 or 504; the wallet substrates for a
-    /// 429 without a busy code (their other faults stay
-    /// [`Error::WalletTransport`]). A caller may retry it after the wait of
+    /// a handshake answered 429, 502, 503 or 504; the overlay's HTTPS
+    /// facilitators, the storage uploader and downloader, AuthFetch's
+    /// unauthenticated fallback and the live fee policy for a connection
+    /// error, a timeout, a body cut and an answer 429, 502, 503 or 504; the
+    /// WebSocket transport for a failed connect and a failed frame write
+    /// (#98); a chain tracker's fault carried into this type; the wallet
+    /// substrates for a 429 without a busy code (their other faults stay
+    /// `Error::WalletTransport`). A caller may retry it after the wait of
     /// [`TransportFault::RateLimited`]; the crate never retries by itself.
     /// [`Error::transport_fault`] reads the class of either variant.
-    #[cfg(feature = "wallet")]
+    /// Built under `transaction`, the gate of [`TransportFault`] (`wallet`
+    /// until #98).
+    #[cfg(feature = "transaction")]
     #[error("transport fault {fault}: {detail}")]
     TransportFault {
         /// What the caller may assume about the far side.
@@ -656,17 +663,18 @@ impl std::fmt::Display for TransportFault {
     }
 }
 
-#[cfg(feature = "wallet")]
+#[cfg(feature = "transaction")]
 impl Error {
     /// The transport fault this error reports, if it is one:
     /// [`Error::TransportFault`]'s class, and
-    /// [`TransportFault::MayHaveBeenReceived`] for [`Error::WalletTransport`]
-    /// (it promises nothing about what the wallet did). Busy, a refusal and
+    /// [`TransportFault::MayHaveBeenReceived`] for `Error::WalletTransport`
+    /// (under `wallet`; it promises nothing about what the wallet did). Busy, a refusal and
     /// every other error are `None`.
     #[must_use]
     pub fn transport_fault(&self) -> Option<TransportFault> {
         match self {
             Self::TransportFault { fault, .. } => Some(*fault),
+            #[cfg(feature = "wallet")]
             Self::WalletTransport { .. } => Some(TransportFault::MayHaveBeenReceived),
             _ => None,
         }

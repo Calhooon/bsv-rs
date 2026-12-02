@@ -435,11 +435,15 @@ The `websocket` feature is opt-in and not included in `full`. It gates:
 | `AuthError("Failed to acquire callback lock")` | Poisoned std::sync::RwLock on callback |
 | `TransportError("base_url is required...")` | WebSocket created with empty URL |
 | `TransportError("WebSocket URL must start with ws://...")` | Invalid WebSocket URL scheme |
-| `TransportError("failed to connect to WebSocket: {}")`, `TransportError("failed to send WebSocket message: {}")` | The WebSocket transport's connection and send failures: a transport variant already, kept as it is (its tests pin it); its `NeverSent`/`MayHaveBeenReceived` split waits on the owner's word (#87) |
+| `TransportFault { fault: NeverSent, status, detail: "failed to connect to WebSocket: {}" }`, or `"WebSocket connect timed out after N ms"` | The WebSocket transport's failed connect (#98): the message is written after the upgrade, so none of it left; a refused connection, a stalled upgrade, an upgrade answered with no HTTP or with a status below 100 (no status), an upgrade answered 502, 503 or 504 (its status kept) |
+| `TransportFault { fault: RateLimited { retry_after_ms }, status: Some(s), .. }` | An upgrade answered 429, or 503 with `Retry-After`, read by the one status rule (`transaction/broadcasters/fault_class.rs`, #98) |
+| `TransportError("failed to connect to WebSocket: HTTP error: {status}")` | An upgrade a host refuses with any other status (404, 401, 500): its own refusal, never a fault (#98) |
+| `TransportFault { fault, status: None, detail: "failed to send WebSocket message: {}" }` | A failed frame write (#98), through `write_frame`, the send's tail: `NeverSent` where the library refused the write before any byte left (a connection already closed, a write after this side closed, a full write buffer, a frame past its size), `MayHaveBeenReceived` otherwise (as the Socket.IO sink's) |
+| `TransportError("failed to connect to WebSocket: HTTP format error: ..")` or `TransportError("failed to connect to WebSocket: URL error: ..")` | A URL the library cannot request, or a request it cannot build, refused before the connect: no fault of the way (#98), as a request reqwest cannot build is none at the HTTP doors; an HTTP format error met during the connect (an upgrade answered with a status below 100) is `NeverSent` |
 | `TransportError("WebSocket URL must include a host")` | WebSocket URL has no host component |
 | `TransportError("no handler registered")` | WebSocket send before setting callback |
 | `TransportError("failed to marshal auth message: {}")` | JSON serialization error |
-| `TransportError("WebSocket connection not available")` | Connection dropped after error |
+| `TransportFault { fault: NeverSent, status: None, detail: "WebSocket connection not available" }` | Connection dropped after error, before the frame was written (#98) |
 
 The #410 entry names the handshake, malformed JSON, malformed certificate
 header and redirect changes. Its 12 tests still replay the original 75

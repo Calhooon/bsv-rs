@@ -13,6 +13,8 @@ use super::utils::is_valid_url;
 
 #[cfg(feature = "http")]
 use super::utils::get_hash_from_url;
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
 
 /// Configuration for StorageDownloader.
 ///
@@ -256,6 +258,16 @@ impl StorageDownloader {
     /// - No hosts are found
     /// - All download attempts fail
     /// - Content hash verification fails
+    ///
+    /// When every host fails, the error is the last host's: a fault of the
+    /// way there (a refused connection, a timeout or an idle gap, a body
+    /// cut, an answer 429, 502, 503 or 504) is [`Error::TransportFault`] in
+    /// the one classifier's class (#98), and its class is that host's alone;
+    /// a host's own refusal (any other status) and a content hash that does
+    /// not match stay [`Error::OverlayError`]. The class says nothing of the
+    /// other hosts; a host that never answers the connect inside the idle
+    /// gap is read `MayHaveBeenReceived`, the gap's watcher starting before
+    /// the connect bound.
     #[cfg(feature = "http")]
     pub async fn download(&self, uhrp_url: &str) -> Result<DownloadResult> {
         if !is_valid_url(uhrp_url) {
@@ -310,49 +322,51 @@ impl StorageDownloader {
 
         let activity = crate::util::idle_gap::Activity::new();
         let idle = Some(std::time::Duration::from_millis(self.idle_timeout_ms));
-        let read =
-            crate::util::idle_gap::within_idle_gap(&activity, idle, async {
-                let mut response = client
-                    .get(host)
-                    .send()
-                    .await
-                    .map_err(|e| Error::OverlayError(format!("HTTP request failed: {}", e)))?;
+        let read = crate::util::idle_gap::within_idle_gap(&activity, idle, async {
+            let mut response = client
+                .get(host)
+                .send()
+                .await
+                .map_err(|e| fault::overlay_error(&e, "HTTP request failed"))?;
+            activity.touch();
+
+            if !response.status().is_success() {
+                let detail = format!("HTTP {} from {}", response.status(), host);
+                return Err(fault::overlay_status_error(&response, detail));
+            }
+
+            let mime_type = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/octet-stream")
+                .to_string();
+
+            // Stream chunks with incremental SHA-256 hashing, each chunk
+            // moving the idle clock.
+            let mut hasher = Sha256::new();
+            let mut data = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|e| fault::overlay_error(&e, "Failed to read response chunk"))?
+            {
                 activity.touch();
-
-                if !response.status().is_success() {
-                    return Err(Error::OverlayError(format!(
-                        "HTTP {} from {}",
-                        response.status(),
-                        host
-                    )));
-                }
-
-                let mime_type = response
-                    .headers()
-                    .get("content-type")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("application/octet-stream")
-                    .to_string();
-
-                // Stream chunks with incremental SHA-256 hashing, each chunk
-                // moving the idle clock.
-                let mut hasher = Sha256::new();
-                let mut data = Vec::new();
-                while let Some(chunk) = response.chunk().await.map_err(|e| {
-                    Error::OverlayError(format!("Failed to read response chunk: {}", e))
-                })? {
-                    activity.touch();
-                    hasher.update(&chunk);
-                    data.extend_from_slice(&chunk);
-                }
-                Ok((hasher, data, mime_type))
-            })
-            .await;
+                hasher.update(&chunk);
+                data.extend_from_slice(&chunk);
+            }
+            Ok((hasher, data, mime_type))
+        })
+        .await;
         let (hasher, data, mime_type) = read.unwrap_or_else(|| {
-            Err(Error::OverlayError(format!(
-                "HTTP request to {} sent or received no byte for {} ms",
-                host, self.idle_timeout_ms
-            )))
+            Err(Error::TransportFault {
+                fault: crate::TransportFault::MayHaveBeenReceived,
+                status: None,
+                detail: format!(
+                    "HTTP request to {} sent or received no byte for {} ms",
+                    host, self.idle_timeout_ms
+                ),
+            })
         })?;
 
         // Verify hash

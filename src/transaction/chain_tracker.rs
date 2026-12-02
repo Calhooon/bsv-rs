@@ -98,14 +98,13 @@ impl ChainTrackerError {
 }
 
 /// A tracker's error as the crate's: [`ChainTrackerError::TransportFault`]
-/// is `Error::TransportFault` with its three fields (with the `wallet`
-/// feature, which carries that variant), so `Error::transport_fault()` reads
+/// is `Error::TransportFault` with its three fields (under `transaction`
+/// since #98; with `wallet` alone until then), so `Error::transport_fault()` reads
 /// the class; every other error is `Error::TransactionError` with
 /// `"Chain tracker error: {e}"`, as `Transaction::verify` answered it.
 impl From<ChainTrackerError> for crate::Error {
     fn from(e: ChainTrackerError) -> Self {
         match e {
-            #[cfg(feature = "wallet")]
             ChainTrackerError::TransportFault {
                 fault,
                 status,

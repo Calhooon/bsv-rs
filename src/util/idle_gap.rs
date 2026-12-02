@@ -160,12 +160,25 @@ pub(crate) async fn read_body(
 pub(crate) type Request = reqwest::RequestBuilder;
 
 #[cfg(feature = "storage")]
-/// What one exchange answered: its status and its whole body (a failed read
-/// of the body named by its words).
+/// What one exchange answered: its status, its `Retry-After` text (the one
+/// sent earliest when repeated), read before the body so the one classifier
+/// can read the status (#98), and its whole body.
 #[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) status: reqwest::StatusCode,
-    pub(crate) body: Result<Vec<u8>, String>,
+    pub(crate) retry_after: Option<String>,
+    pub(crate) body: Result<Vec<u8>, BodyFailure>,
+}
+
+#[cfg(feature = "storage")]
+/// Why an answer's body was not read whole: longer than the limit, or a
+/// read that failed, kept as its error so its kind is classified (#98).
+#[derive(Debug)]
+pub(crate) enum BodyFailure {
+    /// The body passed the limit the exchange keeps.
+    TooLarge,
+    /// The read of the body failed.
+    Read(reqwest::Error),
 }
 
 #[cfg(feature = "storage")]
@@ -197,10 +210,17 @@ pub(crate) async fn exchange(
         };
         activity.touch();
         let status = response.status();
+        let retry_after =
+            crate::transaction::broadcasters::transport_fault::retry_after(response.headers())
+                .map(str::to_owned);
         let body = read_body(response, &activity, usize::MAX)
             .await
-            .map_err(|e| e.map_or_else(|| "body too large".to_string(), |e| e.to_string()));
-        Exchanged::Answered(Answer { status, body })
+            .map_err(|e| e.map_or(BodyFailure::TooLarge, BodyFailure::Read));
+        Exchanged::Answered(Answer {
+            status,
+            retry_after,
+            body,
+        })
     })
     .await
     .unwrap_or(Exchanged::Idle)

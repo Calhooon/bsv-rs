@@ -21,7 +21,9 @@ path = ".."
 # `internal-test-doors`: the crate's test doors, no part of its API (#869's fold).
 # `a8-read-in-place`: the unstable in-place cursor and selector primitive
 # `fuzz_script_cursor` and `fuzz_script_into_source_bytes` reach (#601).
-features = ["full", "http", "internal-test-doors", "a8-read-in-place"]
+# `websocket`: the WebSocket transport's upgrade reader `fuzz_websocket_upgrade`
+# reaches (#98).
+features = ["full", "http", "websocket", "internal-test-doors", "a8-read-in-place"]
 
 [[bin]]
 name = "fuzz_script_parser"
@@ -230,5 +232,11 @@ doc = false
 [[bin]]
 name = "fuzz_script_into_source_bytes"
 path = "fuzz_targets/fuzz_script_into_source_bytes.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_websocket_upgrade"
+path = "fuzz_targets/fuzz_websocket_upgrade.rs"
 test = false
 doc = false

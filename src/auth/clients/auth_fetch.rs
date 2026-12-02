@@ -267,7 +267,12 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     ///
     /// # Errors
     /// Propagates authentication, transport, body, wallet and payment refusals;
-    /// also refuses exhausted retries or a response deadline.
+    /// also refuses exhausted retries or a response deadline. On the
+    /// unauthenticated fallback a fault of the way, or a status 429, 502, 503
+    /// or 504, is [`crate::Error::TransportFault`] (#98); a host that never
+    /// answers the connect inside the fallback's idle gap is read
+    /// `MayHaveBeenReceived`, the gap's watcher starting before the connect
+    /// bound.
     pub async fn fetch(&self, url: &str, options: AuthFetchOptions) -> Result<Response> {
         let retry = RetryBudget::new(options.retry_counter);
         self.fetch_inner(url, options, None, retry).await

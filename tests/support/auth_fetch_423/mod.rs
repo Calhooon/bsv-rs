@@ -46,6 +46,8 @@ fn sign(data: Vec<u8>, key_id: String) -> Vec<u8> {
 pub fn words<T>(result: Result<T>) -> String {
     match result.err().expect("refusal") {
         Error::AuthError(text) | Error::WalletError(text) => text,
+        // #98: a fault of the way keeps the reference's words in its detail
+        Error::TransportFault { detail, .. } => detail,
         e => e.to_string(),
     }
 }

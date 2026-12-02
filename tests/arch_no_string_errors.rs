@@ -1,4 +1,6 @@
-//! Refuse new text classification in the four transport directories (#87).
+//! Refuse new text classification in the transport directories (#87), the
+//! overlay facilitators, the storage doors, AuthFetch's fallback and the live
+//! fee policy among them since #98.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -8,6 +10,14 @@ const HOMES: &[&str] = &[
     "src/auth/transports/",
     "src/transaction/broadcasters/",
     "src/transaction/chain_trackers/",
+    // #98: the overlay facilitators answer the one class too
+    "src/overlay/facilitators",
+    // #98: and the storage doors, their exchange, AuthFetch's fallback and
+    // the live fee policy
+    "src/storage/",
+    "src/util/idle_gap.rs",
+    "src/auth/clients/fallback.rs",
+    "src/transaction/fee_models/live_policy.rs",
 ];
 
 // Conservatively scan all literal comparisons: error variable names and
@@ -194,6 +204,89 @@ const ALLOWED: &[(&str, &str, usize)] = &[
     (
         "src/transaction/broadcasters/teranode.rs",
         "if !ARC_FAILURE_STATUSES.contains(&upper.as_str()) && !upper.contains(\"ORPHAN\") {",
+        1,
+    ),
+    // #98, the overlay facilitators' home: protocol comparisons, none an
+    // error's text. The caller's own URL scheme at both doors (the HTTPS
+    // facilitators' `allow_http`).
+    (
+        "src/overlay/facilitators.rs",
+        "if !self.allow_http && url.starts_with(\"http://\") {",
+        2,
+    ),
+    // The answer's `Content-Type` base (`isOctetStream`, #815).
+    (
+        "src/overlay/facilitators/answer_body.rs",
+        "trim_js(base).to_lowercase() == \"application/octet-stream\"",
+        1,
+    ),
+    // The lookup answer's JSON `type` member (`normalizeLookupAnswer`, #768).
+    (
+        "src/overlay/facilitators/answer_body.rs",
+        "Ok(TypeMember(text == \"output-list\"))",
+        1,
+    ),
+    // The STEAK answer's declared `Content-Length` text (#815's fold).
+    (
+        "src/overlay/facilitators/steak_body.rs",
+        "let canonical = declared == b\"0\"",
+        1,
+    ),
+    // A recorded vector's cell selectors in the unit tests.
+    (
+        "src/overlay/facilitators/answer_body_tests.rs",
+        "let binary = cell[\"path\"] == \"binary\";",
+        1,
+    ),
+    (
+        "src/overlay/facilitators/answer_body_tests.rs",
+        "let read = cell[\"length\"] == \"read\";",
+        1,
+    ),
+    // #98, the storage doors' and AuthFetch's fallback's homes: protocol
+    // comparisons, none an error's text. The fallback's claimed-authentication
+    // header names (`AuthFetch.ts:680-705`).
+    (
+        "src/auth/clients/fallback.rs",
+        ".any(|name| name.starts_with(\"x-bsv\"))",
+        1,
+    ),
+    // The caller's storage URL path (`normalizeStorageHost`, #1066).
+    (
+        "src/storage/storage_host.rs",
+        "|| !(url.path().is_empty() || url.path() == \"/\")",
+        1,
+    ),
+    // A storage answer's `status` member.
+    (
+        "src/storage/types.rs",
+        "self.status == \"success\"",
+        1,
+    ),
+    // The upload route's required header names and the length text (#1068).
+    (
+        "src/storage/upload_headers.rs",
+        "let canonical = name == \"0\"",
+        1,
+    ),
+    (
+        "src/storage/upload_headers.rs",
+        "let text = if name == \"content-length\" {",
+        1,
+    ),
+    (
+        "src/storage/upload_headers.rs",
+        "text == \"0\"",
+        1,
+    ),
+    (
+        "src/storage/uploader.rs",
+        ".any(|(name, _)| name == \"content-type\")",
+        1,
+    ),
+    (
+        "src/storage/uploader.rs",
+        ".any(|(name, _)| name == \"content-length\");",
         1,
     ),
 ];

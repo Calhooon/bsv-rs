@@ -9,6 +9,8 @@ use crate::overlay::lookup_limits::{normalized_output_count, resource_limit};
 #[cfg(feature = "http")]
 use crate::overlay::types::OutputListItem;
 use crate::overlay::types::{LookupAnswer, LookupQuestion, Steak, TaggedBEEF};
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, Result};
 use async_trait::async_trait;
 use serde_json::value::RawValue;
@@ -225,13 +227,11 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
             let mut response = request
                 .send()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Request failed: {}", e)))?;
+                .map_err(|e| fault::overlay_error(&e, "Request failed"))?;
 
             if !response.status().is_success() {
-                return Err(Error::OverlayError(format!(
-                    "Lookup failed with HTTP status: {}",
-                    response.status()
-                )));
+                let detail = format!("Lookup failed with HTTP status: {}", response.status());
+                return Err(fault::overlay_status_error(&response, detail));
             }
 
             // The binary path for `application/octet-stream` alone, as the
@@ -294,7 +294,7 @@ async fn read_bounded_body(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| Error::OverlayError(format!("Failed to read response: {}", e)))?
+        .map_err(|e| fault::overlay_error(&e, "Failed to read response"))?
     {
         if chunk.len() > max - payload.len() {
             return Err(resource_limit("maxResponseBytes"));
@@ -414,13 +414,11 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
                 .body(body)
                 .send()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Request failed: {}", e)))?;
+                .map_err(|e| fault::overlay_error(&e, "Request failed"))?;
 
             if !response.status().is_success() {
-                return Err(Error::OverlayError(format!(
-                    "Broadcast failed with HTTP status: {}",
-                    response.status()
-                )));
+                let detail = format!("Broadcast failed with HTTP status: {}", response.status());
+                return Err(fault::overlay_status_error(&response, detail));
             }
 
             // The answer read as the reference reads it, never `.json()`
@@ -430,7 +428,7 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
             while let Some(chunk) = response
                 .chunk()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Failed to read response: {}", e)))?
+                .map_err(|e| fault::overlay_error(&e, "Failed to read response"))?
             {
                 answer.push(&chunk)?;
             }
