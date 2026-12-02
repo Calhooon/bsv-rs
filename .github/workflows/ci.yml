@@ -920,13 +920,17 @@ jobs:
       # the Release page generator and the front pages' reconciler (front_pages.py, run by
       # release.yml after the publish) on their recorded answers, so a change that breaks them
       # is red at its pull request, not after a tag published (a markdown-only change, which
-      # cannot reach them, skips it as it skips every gate but secrets)
+      # cannot reach them, skips it as it skips every gate but secrets); beside them, every
+      # breaking entry of the changelog's [Unreleased] section and of the line in progress's
+      # dated sections carries a migration the notes' reader takes, under a heading that says
+      # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree)
       - name: front-pages
         id: front-pages
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS front-pages"; else echo "FAIL front-pages"; fi' EXIT
           python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
 
       # the node oracle's judge and its harness (#97): sibling_judge.py, which will judge a pull
       # request's raw sibling output from beta's files, and sibling_harness.py, on hermetic
