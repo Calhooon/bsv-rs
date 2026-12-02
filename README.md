@@ -127,8 +127,9 @@ never taken as proven by its path: a claimed proof that does not carry the txid
 at its lowest level is refused whatever the length, and a carrying 64-byte
 proof is set aside — the transaction is judged as unproven. Ask
 `BeefTx::proof_vouches` (not the raw proof words) to decide "proven": for a
-set-aside entry `has_proof`, `bump_index`, `Beef::find_bump`, the decoder
-element all answer as for an entry with no proof, while
+set-aside entry `has_proof`, `bump_index`, `Beef::find_bump`,
+`Beef::find_bump_index`, the decoder element all answer as for an entry
+with no proof, while
 `bump_index_as_written` keeps the index the writers write. The link door —
 `Transaction::from_beef`, `from_atomic_beef` and their siblings — reads the same
 rule: it attaches no path to a 64-byte entry and links its inputs as an unproven

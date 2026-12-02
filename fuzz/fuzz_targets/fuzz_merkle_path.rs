@@ -9,7 +9,10 @@
 //! one-BUMP BEEF are accepted when the parse accepts them, to the same bytes
 //! taken, levels and root, and refused otherwise with the same refusal, its
 //! offset the BEEF's less the five bytes of its header, in the words of a
-//! BUMP read alone (`invalid BUMP at byte N: Reason`).
+//! BUMP read alone (`invalid BUMP at byte N: Reason`). And the TSC proof
+//! door (#101): the input read as a txid, an index, a height and nodes, the
+//! door's answer a path whose own bytes read back, holding the txid, its
+//! root computed, or a `MerklePathError`, never a panic.
 use bsv_rs::primitives::Reader;
 use bsv_rs::transaction::{Beef, BeefStream, Element, MerkleHash, MerklePath, Txid};
 use libfuzzer_sys::fuzz_target;
@@ -80,7 +83,47 @@ fn both_readers_agree(data: &[u8]) {
     }
 }
 
+/// `MerklePath::from_tsc_proof` on the input: bytes 0-31 the txid, 32-35
+/// the index, 36-39 the height (each little-endian, so the reference's
+/// `0x7fffffff` bounds are crossed), then a node per 32 bytes (`*` for a
+/// chunk opening with `*`), a shorter tail read as text (#101).
+fn tsc_proof(data: &[u8]) {
+    let (Some(txid), Some(index), Some(height)) =
+        (data.get(..32), data.get(32..36), data.get(36..40))
+    else {
+        return;
+    };
+    let txid = Txid::from_wire_bytes(txid.try_into().expect("32 bytes"));
+    let index = u64::from(u32::from_le_bytes(index.try_into().expect("4 bytes")));
+    let height = u32::from_le_bytes(height.try_into().expect("4 bytes"));
+    let nodes: Vec<String> = data[40..]
+        .chunks(32)
+        .map(|chunk| match chunk {
+            [b'*', ..] => "*".to_string(),
+            whole if whole.len() == 32 => {
+                MerkleHash::from_wire_bytes(whole.try_into().expect("32 bytes")).to_string()
+            }
+            tail => String::from_utf8_lossy(tail).into_owned(),
+        })
+        .collect();
+    match MerklePath::from_tsc_proof(txid, index, &nodes, height) {
+        Ok(path) => {
+            assert!(path.contains(txid), "the path holds its txid");
+            let root = path
+                .compute_root(Some(txid))
+                .expect("a built path computes");
+            let bytes = path.to_binary().expect("a built path writes");
+            let read = MerklePath::from_binary(&bytes).expect("its bytes read back");
+            assert_eq!(read.to_binary().expect("writes"), bytes);
+            assert_eq!(read.compute_root(Some(txid)).ok(), Some(root));
+        }
+        Err(bsv_rs::Error::MerklePathError(_)) => {}
+        Err(other) => panic!("a TSC refusal of another kind: {other:?}"),
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    tsc_proof(data);
     if let Ok(text) = std::str::from_utf8(data) {
         let _ = MerklePath::from_hex(text);
     }

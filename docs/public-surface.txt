@@ -2966,6 +2966,9 @@ transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_heap_bytes: 
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_linked_form_heap_bytes: Option<u64>
 transaction/beef/merge_graph.rs	impl Beef		pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx
 transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>)
+transaction/beef/proof_link.rs	impl Beef		pub fn find_bump_index(&self, txid: Txid) -> Option<usize>
+transaction/beef/proof_link.rs	impl Beef		pub fn link_proof(&mut self, txid: Txid) -> Result<Option<usize>>
+transaction/beef/proof_link.rs	impl Beef		pub fn link_proofs(&mut self) -> usize
 transaction/beef/rows.rs			impl Clone for Beef
 transaction/beef/rows.rs			impl std::fmt::Debug for Beef
 transaction/beef/rows.rs	impl Beef		pub fn bumps(&self) -> &[MerklePath]
@@ -3544,6 +3547,7 @@ transaction/merkle_path.rs	impl MerklePath		pub fn trim(&mut self)
 transaction/merkle_path.rs	impl MerklePath		pub fn txids(&self) -> Vec<Txid>
 transaction/merkle_path.rs	struct MerklePath		pub block_height: u32
 transaction/merkle_path.rs	struct MerklePath		pub path: Vec<Vec<MerklePathLeaf>>
+transaction/merkle_path_tsc.rs	impl MerklePath		pub fn from_tsc_proof<S: AsRef<str>>(txid: Txid, index: u64, nodes: &[S], height: u32) -> Result<Self>
 transaction/merkle_path_verify.rs	impl MerklePath		pub async fn verify(&self, txid: Txid, tracker: &dyn ChainTracker) -> Result<bool>
 transaction/mod.rs			pub mod beef
 transaction/mod.rs			pub mod beef_stream

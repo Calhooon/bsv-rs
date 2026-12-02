@@ -54,6 +54,8 @@ const DOORS: &[&str] = &[
     "edit_bump",
     "edit_tx",
     "is_valid",
+    "link_proof",
+    "link_proofs",
     "make_txid_only",
     "merge_beef",
     "merge_bump",
@@ -239,6 +241,15 @@ fn rows(beef: &Beef) -> Vec<Row> {
             bytes: t.raw_tx_or_compute(),
         })
         .collect()
+}
+
+/// The txids `merge_beef` of `beef` into an empty `Beef` holds, in order: the
+/// read order of a BEEF still as read, else its sort's (#101: a door that
+/// attaches nothing leaves the mark as it was).
+fn merged_txids(beef: &Beef) -> bsv_rs::Result<Vec<Txid>> {
+    let mut target = Beef::new();
+    target.merge_beef(beef)?;
+    Ok(target.txs().iter().map(BeefTx::txid).collect())
 }
 
 /// The rows as a frame carries them: a txid-only entry's frame is its txid
@@ -726,6 +737,80 @@ fn step(beef: &mut Beef, pool: &Pool, rng: &mut Rng, at: &str, counts: &mut Coun
             }
             counts.outcome("sort_txs");
         }
+        "link_proof" => {
+            // #101: the merge doors' rule at one entry, by hand.
+            let before = beef.clone();
+            let proving = beef.bumps().iter().rposition(|b| b.contains(txid));
+            match beef.find_txid(txid).map(BeefTx::bump_index) {
+                None => {
+                    assert!(beef.link_proof(txid).is_err(), "{at}");
+                    assert_eq!(rows(beef), before_rows, "{at}: untouched on Err");
+                    counts.outcome("link_proof of a txid not held");
+                }
+                Some(Some(held)) => {
+                    assert_eq!(beef.link_proof(txid).unwrap(), Some(held), "{at}: kept");
+                    assert_eq!(rows(beef), before_rows, "{at}: nothing moved");
+                    assert_eq!(
+                        merged_txids(beef),
+                        merged_txids(&before),
+                        "{at}: no mark moved"
+                    );
+                    counts.outcome("link_proof kept an index");
+                }
+                Some(None) => {
+                    let linked = beef.link_proof(txid).unwrap();
+                    assert_eq!(linked, proving, "{at}: the last BUMP holding it");
+                    assert_eq!(beef.find_txid(txid).unwrap().bump_index(), linked, "{at}");
+                    if let Some(i) = linked {
+                        assert!(beef.bumps()[i].txids().contains(&txid), "{at}: flagged");
+                        marks = true;
+                        counts.outcome("link_proof linked an entry");
+                    } else {
+                        assert_eq!(rows(beef), before_rows, "{at}: nothing moved");
+                        assert_eq!(
+                            merged_txids(beef),
+                            merged_txids(&before),
+                            "{at}: no mark moved"
+                        );
+                        counts.outcome("link_proof found no BUMP");
+                    }
+                }
+            }
+        }
+        "link_proofs" => {
+            let before = beef.clone();
+            let expected: Vec<Option<usize>> = beef
+                .txs()
+                .iter()
+                .map(|row| {
+                    row.bump_index().or_else(|| {
+                        let t = row.txid();
+                        beef.bumps().iter().rposition(|b| b.contains(t))
+                    })
+                })
+                .collect();
+            let newly = beef
+                .txs()
+                .iter()
+                .zip(&expected)
+                .filter(|(row, e)| row.bump_index().is_none() && e.is_some())
+                .count();
+            assert_eq!(beef.link_proofs(), newly, "{at}: the entries linked");
+            let after: Vec<Option<usize>> = beef.txs().iter().map(BeefTx::bump_index).collect();
+            assert_eq!(after, expected, "{at}: each entry the last BUMP holding it");
+            if newly > 0 {
+                marks = true;
+                counts.outcome("link_proofs linked an entry");
+            } else {
+                assert_eq!(rows(beef), before_rows, "{at}: nothing moved");
+                assert_eq!(
+                    merged_txids(beef),
+                    merged_txids(&before),
+                    "{at}: no mark moved"
+                );
+                counts.outcome("link_proofs linked none");
+            }
+        }
         "is_valid" => {
             let valid = beef.is_valid(false);
             counts.outcome(if valid {
@@ -941,6 +1026,12 @@ const OUTCOME_FLOORS: &[(&str, usize)] = &[
     ("edit_bump of an index naming no BUMP", 280),
     ("set_bump_index set", 340),
     ("set_bump_index of a txid not held", 120),
+    ("link_proof of a txid not held", 120),
+    ("link_proof kept an index", 170),
+    ("link_proof linked an entry", 14),
+    ("link_proof found no BUMP", 170),
+    ("link_proofs linked an entry", 45),
+    ("link_proofs linked none", 440),
     ("trim_known_proven trimmed", 115),
     ("trim_known_proven kept every row", 380),
     ("is_valid true", 65),
