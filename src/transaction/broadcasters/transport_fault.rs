@@ -17,6 +17,7 @@ use reqwest::{Response, StatusCode};
 use serde_json::json;
 
 use crate::error::TransportFault;
+use crate::transaction::broadcasters::http_response;
 use crate::transaction::{BroadcastFailure, BroadcastStatus, ChainTrackerError, Txid};
 
 /// Whether the connection was refused, reset or not made before any byte of
@@ -170,6 +171,30 @@ pub(crate) fn send_failure(e: &reqwest::Error, txid: Txid) -> BroadcastFailure {
     broadcast_fault(delivery(e), txid, format!("Network error: {}", e), None)
 }
 
+/// A broadcaster's refusal of an answer body past its response-size cap, read
+/// before the allocation it would need (the configured-party response bound).
+pub(crate) fn broadcast_body_too_large(txid: Txid, max: usize) -> BroadcastFailure {
+    BroadcastFailure {
+        status: BroadcastStatus::Error,
+        code: "PARSE_ERROR".to_string(),
+        txid: Some(txid),
+        description: format!("Response body exceeds the {max}-byte response limit"),
+        more: None,
+    }
+}
+
+/// A broadcaster's failure to decode the bounded body: `PARSE_ERROR` with
+/// `context`, as `body_failure` builds it for a decode error.
+pub(crate) fn broadcast_parse_error(txid: Txid, context: &str, detail: &str) -> BroadcastFailure {
+    BroadcastFailure {
+        status: BroadcastStatus::Error,
+        code: "PARSE_ERROR".to_string(),
+        txid: Some(txid),
+        description: format!("{context}: {detail}"),
+        more: None,
+    }
+}
+
 /// A broadcaster's failure to read the answer's body: the fault when the
 /// way failed, else `PARSE_ERROR` with `context`.
 pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> BroadcastFailure {
@@ -191,7 +216,11 @@ pub(crate) fn body_failure(e: &reqwest::Error, txid: Txid, context: &str) -> Bro
 /// `more` `{"status", "retry_after_ms"}` (`null` when unknown), or
 /// `MAY_HAVE_BEEN_RECEIVED` with `more` `{"status"}`. The body, read after
 /// the status, is the description (the status line when it is empty).
-pub(crate) async fn answered(response: Response, txid: Txid) -> Result<Response, BroadcastFailure> {
+pub(crate) async fn answered(
+    response: Response,
+    txid: Txid,
+    max_response_bytes: usize,
+) -> Result<Response, BroadcastFailure> {
     let status = response.status();
     let Some(fault) = status_fault(status, response.headers()) else {
         return Ok(response);
@@ -202,7 +231,14 @@ pub(crate) async fn answered(response: Response, txid: Txid) -> Result<Response,
         }
         _ => json!({ "status": status.as_u16() }),
     };
-    let body = response.text().await.unwrap_or_default();
+    // Bound the fault body before buffering it: an over-declared or over-long
+    // error body is dropped (the description falls back to the status line),
+    // so an over-bound error body is not buffered on the fault path either.
+    let body = http_response::bounded_body(response, max_response_bytes, || (), |_| ())
+        .await
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
     let description = if body.is_empty() {
         format!("HTTP {}", status)
     } else {
@@ -236,6 +272,19 @@ pub(crate) fn tracker_body_error(e: &reqwest::Error) -> ChainTrackerError {
         Some(fault) => tracker_fault(fault, None, e.to_string()),
         None => ChainTrackerError::InvalidResponse(e.to_string()),
     }
+}
+
+/// A tracker's refusal of an answer body past its response-size cap, read
+/// before the allocation it would need (the configured-party response bound).
+pub(crate) fn tracker_body_too_large(max: usize) -> ChainTrackerError {
+    ChainTrackerError::InvalidResponse(format!(
+        "Response body exceeds the {max}-byte response limit"
+    ))
+}
+
+/// A tracker's refusal to decode the bounded body as the expected JSON.
+pub(crate) fn tracker_parse_error(detail: String) -> ChainTrackerError {
+    ChainTrackerError::InvalidResponse(detail)
 }
 
 /// A tracker's error for an answer that is not a success, the status read

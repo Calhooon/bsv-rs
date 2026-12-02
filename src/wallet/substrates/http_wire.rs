@@ -190,7 +190,17 @@ impl WalletWire for HttpWalletWire {
         if !response.status().is_success() {
             let code = response.status();
             let fault = fault::status_fault(code, response.headers());
-            let body = response.text().await.unwrap_or_default();
+            // Bound the error body before buffering it (the shared
+            // wallet-substrate reader): an over-bound body is refused before the
+            // allocation it would need.
+            let body = super::result_values::response_bytes(
+                response,
+                "HTTPWalletWire",
+                "failed to read response body",
+            )
+            .await
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default();
             let detail = format!("HTTP {} for {}: {}", code, call_name, body);
             let status = Some(code.as_u16());
             return Err(match (fault, code) {
@@ -207,13 +217,18 @@ impl WalletWire for HttpWalletWire {
             });
         }
 
-        // Return response bytes
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| fault::wallet_error(&e, format!("failed to read response body: {}", e)))?;
+        // Return response bytes, bounded before buffering (the shared
+        // wallet-substrate reader `result_values::response_bytes`, the same the
+        // JSON substrate uses): an over-bound body is refused before the
+        // allocation it would need.
+        let bytes = super::result_values::response_bytes(
+            response,
+            "HTTPWalletWire",
+            "failed to read response body",
+        )
+        .await?;
 
-        Ok(bytes.to_vec())
+        Ok(bytes)
     }
 }
 

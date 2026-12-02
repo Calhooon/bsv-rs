@@ -24,7 +24,13 @@ pub(super) async fn refusal(
     let status = response.status();
     let transport = fault::status_fault(status, response.headers());
     let retry_after = fault::retry_after(response.headers()).map(str::to_owned);
-    let text = match result_values::response_bytes(response).await {
+    let text = match result_values::response_bytes(
+        response,
+        "HTTPWalletJSON",
+        "failed to parse JSON response",
+    )
+    .await
+    {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(error) => return error,
     };
@@ -85,7 +91,9 @@ pub(super) async fn success<R: for<'de> Deserialize<'de>>(
 ) -> Result<R, Error> {
     // #408 borrows field slices and checks ordinary bytes without a Value
     // per byte. Only #365's fallback constructs the normalized Value tree.
-    let text = result_values::response_bytes(response).await?;
+    let text =
+        result_values::response_bytes(response, "HTTPWalletJSON", "failed to parse JSON response")
+            .await?;
     let snapshot = result_values::validate(call, &text, request)?;
     let typed = match serde_json::from_slice::<R>(&text) {
         Ok(result) => return Ok(result),

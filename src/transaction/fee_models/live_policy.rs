@@ -191,6 +191,10 @@ pub struct LivePolicy {
     cached_rate: RwLock<Option<CachedRate>>,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on the configured policy service's response body before it is
+    /// buffered (default 8 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
 /// No policy URL: [`LivePolicy::refresh`] refuses until one is configured,
@@ -258,7 +262,26 @@ impl LivePolicy {
             cached_rate: RwLock::new(None),
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
+    }
+
+    /// Set the cap on the configured policy service's response body before it
+    /// is buffered (default 8 MiB, the reference's `maxResponseBytes`).
+    ///
+    /// The body is read with a `Content-Length` pre-check then chunk by chunk,
+    /// and a response past the bound is refused before it is buffered.
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused as [`crate::Error::FeeModelError`], as the reference's http
+    /// client throws `RangeError`.
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| crate::Error::FeeModelError(m.to_string()))?;
+        Ok(self)
     }
 
     /// Get the configured policy URL.
@@ -374,14 +397,30 @@ impl LivePolicy {
             ));
         }
 
-        let policy: Policy = response.json().await.map_err(|e| {
-            fault::fault_or(
-                fault::error_fault(&e),
-                None,
-                format!("Failed to parse policy: {}", e),
-                crate::Error::FeeModelError,
-            )
-        })?;
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation; a
+        // body cut on the way is read by the one classifier (#98).
+        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || {
+                crate::Error::FeeModelError(format!(
+                    "Policy response exceeds the {}-byte response limit",
+                    self.max_response_bytes
+                ))
+            },
+            |e| {
+                fault::fault_or(
+                    fault::error_fault(&e),
+                    None,
+                    format!("Failed to parse policy: {}", e),
+                    crate::Error::FeeModelError,
+                )
+            },
+        )
+        .await?;
+        let policy: Policy = serde_json::from_slice(&bytes)
+            .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {}", e)))?;
 
         // Try to extract the fee rate from various possible locations
         let mining_fee = policy

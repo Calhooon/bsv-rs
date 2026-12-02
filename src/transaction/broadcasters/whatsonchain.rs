@@ -177,6 +177,10 @@ pub struct WhatsOnChainBroadcaster {
     config: WocBroadcastConfig,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on a configured host's response body before it is buffered
+    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
 impl Default for WhatsOnChainBroadcaster {
@@ -221,6 +225,9 @@ impl WhatsOnChainBroadcaster {
             config,
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
     }
 
@@ -254,6 +261,23 @@ impl WhatsOnChainBroadcaster {
     /// Get the configured API key.
     pub fn api_key(&self) -> Option<&str> {
         self.config.api_key.as_deref()
+    }
+
+    /// Set the cap on this configured host's response body before it is
+    /// buffered (default 8 MiB, the reference's `maxResponseBytes`).
+    ///
+    /// Raise it to accept a larger honest answer; the body is read with a
+    /// `Content-Length` pre-check then chunk by chunk, and a response past the
+    /// bound is refused with a broadcast failure before it is buffered.
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused as [`crate::Error::TransactionError`], as the reference's http
+    /// client throws `RangeError`.
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| crate::Error::TransactionError(m.to_string()))?;
+        Ok(self)
     }
 }
 
@@ -289,12 +313,18 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             .map_err(|e| fault::send_failure(&e, txid))?;
 
         // The status before the body: a fault is not the service's word
-        let response = fault::answered(response, txid).await?;
+        let response = fault::answered(response, txid, self.max_response_bytes).await?;
         let status_code = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|e| fault::body_failure(&e, txid, "Failed to read response"))?;
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation.
+        let body = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || fault::broadcast_body_too_large(txid, self.max_response_bytes),
+            |e| fault::body_failure(&e, txid, "Failed to read response"),
+        )
+        .await
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
 
         if status_code.is_success() {
             // WhatsOnChain names the txid it accepted; a success answers the

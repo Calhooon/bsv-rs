@@ -471,19 +471,13 @@ async fn a_teranode_body_that_names_no_rejection_stays_a_success_1161() {
     }
 }
 
-/// Stated (#1161): two 2xx bodies naming a rejection that the reference
-/// answers as a failure and this crate as a success, as before #1161. A body
+/// Stated (#1161): a 2xx body naming a rejection that the reference answers
+/// as a failure and this crate as a success, as before #1161. A body
 /// `serde_json` refuses and `JSON.parse` reads (a lone surrogate escape, a
 /// number past the double range, nesting past 128 levels) is no ARC-style
-/// body here; a body past the 8 MiB bound is no body here, where the reference's default client
-/// refuses the response (`HttpClientResponseUtils.ts:3`) and its broadcaster
-/// answers code `500`.
+/// body here.
 #[tokio::test]
 async fn a_teranode_rejection_in_a_body_serde_refuses_stays_a_success_stated_1161() {
-    let past_the_bound = format!(
-        r#"{{"txStatus":"REJECTED","pad":"{}"}}"#,
-        "a".repeat(8 * 1024 * 1024)
-    );
     for body in [
         r#"{"txStatus":"REJECTED","extraInfo":"\ud800"}"#.to_string(),
         r#"{"txStatus":"REJECTED","status":1e400}"#.to_string(),
@@ -492,7 +486,6 @@ async fn a_teranode_rejection_in_a_body_serde_refuses_stays_a_success_stated_116
             "[".repeat(129),
             "]".repeat(129)
         ),
-        past_the_bound,
     ] {
         let response = teranode_success(&body).await;
         assert_eq!(
@@ -503,4 +496,23 @@ async fn a_teranode_rejection_in_a_body_serde_refuses_stays_a_success_stated_116
         );
         assert_eq!(response.tx_status, None, "{}", &body[..40.min(body.len())]);
     }
+}
+
+/// A 2xx body past the 8 MiB response bound is refused before it is buffered
+/// (#1179), as the reference's default client refuses the response
+/// (`HttpClientResponseUtils.ts:3`) and its broadcaster answers a failure; a
+/// success here until #1179, its body read whole.
+#[tokio::test]
+async fn a_teranode_body_past_the_response_bound_is_a_failure_1179() {
+    let past_the_bound = format!(
+        r#"{{"txStatus":"REJECTED","pad":"{}"}}"#,
+        "a".repeat(8 * 1024 * 1024)
+    );
+    let failure = teranode_failure(&past_the_bound).await;
+    assert_eq!(failure.code, "PARSE_ERROR");
+    assert!(
+        failure.description.contains("response limit"),
+        "{}",
+        failure.description
+    );
 }

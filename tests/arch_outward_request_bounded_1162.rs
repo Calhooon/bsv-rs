@@ -216,6 +216,9 @@ const KNOWN_SEND_FILES: &[&str] = &[
     // the gap; and its unit tests (loopback servers).
     "util/idle_gap.rs",
     "util/idle_gap_tests.rs",
+    // the bounded response reader's unit tests (#1179): loopback servers on an
+    // ephemeral port, each request under a client total; the reader sends none.
+    "transaction/broadcasters/http_response.rs",
 ];
 
 /// Files that open a WebSocket (the second kind of outward door).
@@ -281,8 +284,8 @@ fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
         "every uploader request goes through the idle gap's exchange, none sent here"
     );
     assert!(
-        code.contains("exchange(build, Some(idle))"),
-        "the uploader's exchange runs under its idle gap"
+        code.contains("exchange(build, Some(idle), self.max_response_bytes)"),
+        "the uploader's exchange runs under its idle gap, its answer read under its size bound"
     );
     let gap = code_only(&read("util/idle_gap.rs").expect("idle_gap.rs"));
     let at = gap
@@ -604,6 +607,11 @@ const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
         "transaction/broadcasters/whatsonchain.rs",
         &["fault::send_failure"],
         "",
+    ),
+    (
+        "transaction/broadcasters/http_response.rs",
+        &[],
+        "reads an answer its caller classified; its sends are its unit tests'",
     ),
     (
         "transaction/chain_trackers/block_headers_service.rs",

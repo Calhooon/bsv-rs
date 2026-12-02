@@ -40,6 +40,12 @@ pub(crate) mod transport_fault;
 #[cfg(any(feature = "http", feature = "websocket"))]
 pub(crate) mod fault_class;
 
+// One bounded reader for a configured party's HTTP response body (#1179),
+// beside `transport_fault`: a transport home, so the broadcasters, trackers,
+// fee reader and uploader read their answers through it under the arch rule.
+#[cfg(feature = "http")]
+pub(crate) mod http_response;
+
 #[allow(deprecated)] // re-exported for the callers who name them; deprecated at the definition
 pub use arc::{ArcBroadcaster, ArcConfig};
 pub use teranode::{TeranodeBroadcaster, TeranodeConfig};

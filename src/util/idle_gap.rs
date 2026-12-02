@@ -175,7 +175,7 @@ pub(crate) struct Answer {
 /// read that failed, kept as its error so its kind is classified (#98).
 #[derive(Debug)]
 pub(crate) enum BodyFailure {
-    /// The body passed the limit the exchange keeps.
+    /// The body, or its declared `Content-Length`, passed the size bound.
     TooLarge,
     /// The read of the body failed.
     Read(reqwest::Error),
@@ -193,13 +193,22 @@ pub(crate) enum Exchanged {
     Idle,
 }
 
+/// The reference uploader's refusal of a storage service answer past its size
+/// bound (`StorageUploader.ts:179,197`), answered as it is, unprefixed.
+#[cfg(feature = "storage")]
+pub(crate) const PROVIDER_RESPONSE_TOO_LARGE: &str =
+    "Storage provider response exceeds the configured size limit.";
+
 #[cfg(feature = "storage")]
 /// One exchange under the idle gap: the request `build` makes (its body, when
 /// it carries one, through [`request_body`] with the clock it is handed), sent,
-/// and its answer read whole.
+/// and its answer read whole up to `limit` bytes (a longer body, or a declared
+/// `Content-Length` past it, the body's `Err` before the allocation it would
+/// need, in the reference uploader's words, `StorageUploader.ts:179,197`).
 pub(crate) async fn exchange(
     build: impl FnOnce(&Activity) -> reqwest::RequestBuilder,
     idle: Option<Duration>,
+    limit: usize,
 ) -> Exchanged {
     let activity = Activity::new();
     let request = build(&activity);
@@ -213,7 +222,7 @@ pub(crate) async fn exchange(
         let retry_after =
             crate::transaction::broadcasters::transport_fault::retry_after(response.headers())
                 .map(str::to_owned);
-        let body = read_body(response, &activity, usize::MAX)
+        let body = read_body(response, &activity, limit)
             .await
             .map_err(|e| e.map_or(BodyFailure::TooLarge, BodyFailure::Read));
         Exchanged::Answered(Answer {
