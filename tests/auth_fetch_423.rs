@@ -34,10 +34,18 @@ async fn plain_request_and_matching_response_423() {
     }
 }
 
+/// The response deadline covers the handshake and the general request's send
+/// as well as the wait for the answer, and both tests below require the
+/// general frame sent: about 12 ms of work on an Apple M-series host (debug).
+/// At 100 ms that work had about eight times its time here and far less on
+/// the slowest hosted runner; at 1 s it has about eighty here (the full
+/// matrix of 2026-12-02 read it). The recorded words carry no figure.
+const DEADLINE_MS: u64 = 1_000;
+
 #[tokio::test]
 async fn mismatched_request_id_waits_for_the_recorded_timeout_423() {
     let mut env = Environment::new("mismatch").await;
-    env.client = env.client.with_response_timeout_ms(100);
+    env.client = env.client.with_response_timeout_ms(DEADLINE_MS);
     assert_eq!(words(env.fetch().await), env.row["error"]);
     env.assert_frames();
     assert_eq!(env.mock.received_requests().await.unwrap().len(), 2);
@@ -46,7 +54,7 @@ async fn mismatched_request_id_waits_for_the_recorded_timeout_423() {
 #[tokio::test]
 async fn deadline_covers_a_fetch_that_never_answers_423() {
     let mut env = Environment::new("timeout").await;
-    env.client = env.client.with_response_timeout_ms(100);
+    env.client = env.client.with_response_timeout_ms(DEADLINE_MS);
     assert_eq!(words(env.fetch().await), env.row["error"]);
     env.assert_frames();
 }

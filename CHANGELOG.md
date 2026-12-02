@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.9.0-beta.13] - 2026-12-02
 
-The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` at `be55cdf3` after the stable line's 0.8.17 was synced in. 107 entries since beta.12.
+The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` at `be55cdf3` after the stable line's 0.8.17 was synced in. 108 entries since beta.12.
 
 **Not a drop-in.** This prerelease carries every change `beta` took since beta.12, breaking changes among them, and is not a drop-in for beta.12. A dependent pinned to `=0.9.0-beta.12` reads [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md) and the Breaking entries of this section before it moves.
 
@@ -1659,6 +1659,20 @@ A `404` on WhatsOnChain's root question answers `ChainTrackerError::BlockNotFoun
 Pinned by `tests/script_pushdrop_lock_one_allocation.rs`: `a_three_field_lock_builds_its_chunk_list_in_one_allocation_545` (5 blocks at each lock position; RED before, 8) and `the_lock_writes_the_same_bytes_at_both_positions_with_and_without_a_signature` (the script's bytes at both positions with three fields, with a signature field after them and with none; green before and after).
 
 Migration: none.
+
+### Tests: three tests of the full matrix hold on Windows paths and on a slow macOS leg
+
+- **What was wrong.** The full test matrix dispatched on this version's tree (run 46968256619) was red on three tests that pass on Linux. On Windows (stable and beta) `tests/arch_seeded_collection_hashers.rs` handed its rule the walked path `src\primitives\hash_state.rs` and compared it with a text written with `/`, so the alias file's three allowances were refused there alone; and `tests/front_page.rs`'s F7 producer read the comment `# tests/arch_release_supply_chain_99.rs.` in `release-checks.yml` as a path, which Windows opens as that test (it drops a trailing dot from a name), whose planted lines run `cargo publish`. On macos-15-intel `the_fallback_sends_a_steady_slow_body_past_its_gap_1162` was cut after 9.7 s: the idle clock does not see the bytes the socket buffers hold drain after the last chunk is taken (`src/util/idle_gap.rs`), and the test read 8 MiB at 3.2 MiB/s under a 1.5 s gap, so it failed once the runner read `s` times slower with `s` times the buffered bytes past 4.8 MiB; on an Apple M-series host it passed with its pause at 40 ms and failed at 60 ms (three times nominal), in the run's own words.
+- **What changed.** Tests alone; no source file outside `tests/` and the `#[cfg(test)]` modules of `src/auth/transports/` moves, no public item. The hashers' rule reads every path through one normaliser (`slashed`, the separator written `/`) and names the alias file and the crate root by their whole path. F7 takes a word of a workflow as a file only when each component is an entry of its folder by its exact name (`names_a_file_exactly`), so a trailing dot or a case variant names no file on any host. The paced upload's host reads at its pace for 2 s of its own clock (32 KiB every 10 ms, 150 pauses to the gap) and then the rest of a 32 MiB body at once, so a buffer of any size drains at the loopback's speed; a sibling, `the_fallback_cuts_a_body_the_host_stops_taking_at_its_gap_matrix_b13`, holds that the same body to a host that stops taking it is cut at the gap. Six other timed tests whose margin was under five times are given one: the fallback's steady answer (a 100 ms pause under a 1 s gap, 300 ms until now), its head test (1.1 s waits under a 2 s gap, the most its subject allows, 250 ms under 400 ms until now), two WebSocket read-deadline tests (a ping every 100 ms under the 1 s deadline, 400 ms and 300 ms until now) and two AuthFetch deadlines of `tests/auth_fetch_423.rs` (1 s, 100 ms until now, over about 12 ms of handshake and send). The survey of the class is `docs/lanes/fix-matrix-b13.md`.
+- **RED before it.** On a scratch copy with each mend removed: `a_windows_walked_path_names_the_alias_file_and_the_crate_root_matrix_b13` (the run's words: `src\primitives\hash_state.rs:1: the alias reason belongs to the alias definitions alone`) and `a_workflow_word_names_a_file_by_its_exact_name_alone_matrix_b13` (`TESTS/front_page.rs` opened as the test on a case-insensitive file system), each on an Apple M-series host. The old upload test fails with the run's error at five times its pause; the new one passes at five times its pause and fails, with the same error, when the request body no longer moves the idle clock.
+- **Pinned by.** The tests named above; `tests/arch_seeded_collection_hashers.rs`, `tests/front_page.rs`, `tests/auth_fetch_423.rs`, `src/auth/transports/fetch_client_tests.rs`, `src/auth/transports/websocket_transport_tests.rs`.
+- On `beta` alone: the stable line takes emergency fixes only.
+
+Migration: none: a test-only change.
+
+### Notes: cross-SDK parity (three matrix tests)
+
+No wire byte, verdict, error text or reference reading moves: the tests read this crate's own tree and time this crate's own clients.
 
 ## [0.9.0-beta.12] - 2026-11-29
 

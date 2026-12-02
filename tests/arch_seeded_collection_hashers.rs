@@ -165,8 +165,17 @@ fn lint_attributes(text: &str) -> Vec<Attribute> {
     out
 }
 
+/// A walked path as the text this file compares: its components joined by `/`, whatever
+/// separator the platform wrote (a Windows walk gives `src\primitives\hash_state.rs`). The
+/// one normaliser of the file: `judge` reads every path through it, so no comparison below
+/// depends on the separator of the host that walked the tree.
+fn slashed(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 /// The refusals for one file's text, and the reasons its allowances carry.
 fn judge(path: &str, text: &str) -> (Vec<String>, Vec<String>) {
+    let path = &slashed(path);
     let mut errors = Vec::new();
     let mut reasons = Vec::new();
     let mut seen_in_attributes = 0;
@@ -206,7 +215,7 @@ fn judge(path: &str, text: &str) -> (Vec<String>, Vec<String>) {
             .and_then(|r| r.split('"').next());
         match reason {
             Some(r) if REASONS.contains(&r) => {
-                if r == ALIAS && !path.ends_with("primitives/hash_state.rs") {
+                if r == ALIAS && path != "src/primitives/hash_state.rs" {
                     errors.push(format!(
                         "{path}:{line}: the alias reason belongs to the alias definitions alone"
                     ));
@@ -227,7 +236,7 @@ fn judge(path: &str, text: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     let mentions = text.matches(LINT).count();
-    let level = usize::from(path.ends_with("lib.rs") && text.contains(LIB_LEVEL));
+    let level = usize::from(path == "src/lib.rs" && text.contains(LIB_LEVEL));
     if mentions != seen_in_attributes + level {
         errors.push(format!(
             "{path}: {LINT} is named {mentions} times, {seen_in_attributes} of them in a lint attribute"
@@ -377,4 +386,42 @@ fn the_allowance_rule_refuses_each_planted_escape() {
     // The alias reason is the alias file's.
     let alias = "#[allow(clippy::disallowed_types, reason = \"the alias names the standard type with this crate's hasher\")]\npub type T = u8;";
     assert!(judge("src/primitives/hash_state.rs", alias).0.is_empty());
+}
+
+/// The full matrix of 2026-12-02 (run 46968256619) walked `src` on Windows and handed `judge`
+/// `src\primitives\hash_state.rs`, which no text with `/` ends with: the alias file's three
+/// allowances were refused there alone. The path's text is the failing input, not the host.
+#[test]
+fn a_windows_walked_path_names_the_alias_file_and_the_crate_root_matrix_b13() {
+    let alias = "#[allow(clippy::disallowed_types, reason = \"the alias names the standard type with this crate's hasher\")]\npub type T = u8;";
+    for path in [
+        "src/primitives/hash_state.rs",
+        "src\\primitives\\hash_state.rs",
+    ] {
+        let (errors, reasons) = judge(path, alias);
+        assert!(errors.is_empty(), "{path}: {errors:?}");
+        assert_eq!(reasons, [ALIAS], "{path}");
+    }
+    // another file keeps the refusal under either separator
+    for path in [
+        "src/a/hash_state.rs.bak",
+        "src\\b\\primitives_hash_state.rs",
+        "src/c/primitives/hash_state.rs",
+        "src\\c\\primitives\\hash_state.rs",
+    ] {
+        assert!(
+            judge(path, alias)
+                .0
+                .iter()
+                .any(|e| e.contains("alias reason belongs")),
+            "{path}"
+        );
+    }
+    // the crate root's level line is read as the crate root's under either separator
+    let root = format!("{LIB_LEVEL}\n");
+    for path in ["src/lib.rs", "src\\lib.rs"] {
+        assert!(judge(path, &root).0.is_empty(), "{path}");
+    }
+    // and a file that only ends in `lib.rs` is not the crate root
+    assert!(!judge("src/a/stdlib.rs", &root).0.is_empty());
 }
