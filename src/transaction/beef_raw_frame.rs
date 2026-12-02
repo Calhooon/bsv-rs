@@ -42,7 +42,7 @@ impl Scan<'_> {
         if n > MAX_SAFE || n > left {
             return Err(EXCEEDS);
         }
-        self.pos += n as usize;
+        self.pos += crate::primitives::saturating_usize(n);
         Ok(())
     }
 

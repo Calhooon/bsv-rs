@@ -6,7 +6,7 @@
 # Every entry is checked against the mutant list in CI's `checks` job and the nightly's pin job
 # (`.github/scripts/mutants_entries.py`, #663); `mutants_entries.py --fix` re-points a stale one.
 exclude_re = [
-  # src/script/templates/rpuzzle.rs:355:34, `<` to `<=` (#603, PR #615). The comparison bounds a
+  # src/script/templates/rpuzzle.rs:359:34, `<` to `<=` (#603, PR #615). The comparison bounds a
   # direct push against OP_PUSHDATA1 (76 bytes): at the one length where the two branches differ,
   # 76, both write the opcode byte 0x4c (bitcoin-sv v1.2.3 script.h:106-113 and
   # interpreter.cpp:344-351; bsv-script-lean lean/BsvScript/Sighash.lean:277-281 and
@@ -14,7 +14,7 @@ exclude_re = [
   # tests/vectors/rpuzzle_lock_and_spend_603.json). Three reads: the cold read (0.86), the
   # adversarial read with every length 0 to 80 and the PUSHDATA edges probed (0.98), the rule
   # read (0.97).
-  '^src/script/templates/rpuzzle\.rs:355:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
+  '^src/script/templates/rpuzzle\.rs:359:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
   # src/script/template.rs:233:36, `|` to `^` in compute_sighash_scope (#603, PR #624). The
   # operands' bits are disjoint under the sighash rule (a base type 1 to 3 against FORKID 0x40), so
   # `^` and `|` give the same word for every SignOutputs (bitcoin-sv v1.2.3 sighashtype.h:16-21,43,
@@ -115,7 +115,7 @@ exclude_re = [
   '^src/script/chunk_budget\.rs:198:27: replace \| with \^ in parse_chunks_within$',
   '^src/script/chunk_budget\.rs:198:39: replace \| with \^ in parse_chunks_within$',
   '^src/script/chunk_budget\.rs:198:52: replace \| with \^ in parse_chunks_within$',
-  # src/script/script.rs:647:45 (`>` to `>=`), 660:41, 668:17, 669:17, 670:17 (`|` to `^`), all in
+  # src/script/script.rs:656:45 (`>` to `>=`), 669:41, 677:17, 678:17, 679:17 (`|` to `^`), all in
   # truncated_push_index (#603, PR #638). The size bytes each sit in their own lane: every operand
   # of the four `|` sites is a `u8` zero-extended by `as usize` and shifted by 0, 8, 16 or 24, no
   # bit shared, so `^` equals `|` (bitcoin-sv v1.2.3 script.h:177-189, GetScriptOp's size reads;
@@ -125,21 +125,21 @@ exclude_re = [
   # (Machine.lean:32,49). Three reads: the cold read (MERGE, 0.93), the adversarial read with
   # 1,068,663 observations byte-identical on the tree and each mutant (EQUIVALENT x5, 0.97), the
   # rule read (EQUIVALENT x5, 0.97).
-  '^src/script/script\.rs:647:45: replace > with >= in truncated_push_index$',
-  '^src/script/script\.rs:660:41: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:670:17: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:668:17: replace \| with \^ in truncated_push_index$',
-  '^src/script/script\.rs:669:17: replace \| with \^ in truncated_push_index$',
-  # src/script/script.rs:275:23 `<` to `<=` in write_bin, 306:29 `<` to `<=` in write_number,
-  # 308:27 `<` to `==`, `>` and `<=` in write_number, 326:28 `<` to `<=` in encode_script_number
+  '^src/script/script\.rs:656:45: replace > with >= in truncated_push_index$',
+  '^src/script/script\.rs:669:41: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:679:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:677:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:678:17: replace \| with \^ in truncated_push_index$',
+  # src/script/script.rs:279:23 `<` to `<=` in write_bin, 311:29 `<` to `<=` in write_number,
+  # 313:27 `<` to `==`, `>` and `<=` in write_number, 331:28 `<` to `<=` in encode_script_number
   # (#603, shard C, PR #636). The rules:
   # - the direct-push bound differs only at length 76, where the direct opcode `76 as u8` is 0x4c,
-  #   OP_PUSHDATA1 itself, so both sides write the same chunk (275:23);
+  #   OP_PUSHDATA1 itself, so both sides write the same chunk (279:23);
   # - a number's minimal encoding of an i64 is at most nine bytes (eight of magnitude for 2^63
-  #   and a sign byte), so `len <= 75` always holds at 306:29 and 308:27's branch is never
+  #   and a sign byte), so `len <= 75` always holds at 311:29 and 313:27's branch is never
   #   reached;
   # - zero returns before the sign test (and write_number pushes OP_0 for it before the call), so
-  #   `num < 0` and `num <= 0` agree on every value that reaches 326:28.
+  #   `num < 0` and `num <= 0` agree on every value that reaches 331:28.
   # bitcoin-sv v1.2.3 script.h:104-133 (CScript::operator<< of a vector) and script.cpp:228-251
   # (push_int64, operator<< of a CScriptNum), CScriptNum::getvch script_num.cpp:465-483 on
   # serialize int_serialization.h:23-59 (zero empty at :26-27); bsv-script-lean@5dc337e1
@@ -149,12 +149,12 @@ exclude_re = [
   # b5e3f7d1: the cold read (accepts the six; FIX at 0.85 on other points), the adversarial read
   # with push lengths 0 to 65537 and the i64 edges probed through the writers, from_asm and
   # OP_NUM2BIN, all six diffs empty (EQUIVALENT x6, 0.97), the rule read (EQUIVALENT x6, 0.97).
-  '^src/script/script\.rs:275:23: replace < with <= in Script::write_bin$',
-  '^src/script/script\.rs:306:29: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:308:27: replace < with == in Script::write_number$',
-  '^src/script/script\.rs:308:27: replace < with > in Script::write_number$',
-  '^src/script/script\.rs:308:27: replace < with <= in Script::write_number$',
-  '^src/script/script\.rs:326:28: replace < with <= in Script::encode_script_number$',
+  '^src/script/script\.rs:279:23: replace < with <= in Script::write_bin$',
+  '^src/script/script\.rs:311:29: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with == in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with > in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:331:28: replace < with <= in Script::encode_script_number$',
   # src/script/script_asm.rs:73:37, `<` to `<=` in Script::from_asm (#603 shard A, PR #639;
   # 71:37 before #723's comment, script.rs:91:37 before #634 moved the ASM code, 94:33 before
   # #639's fold). The comparison
@@ -165,7 +165,7 @@ exclude_re = [
   # cold read with lengths 70 to 80 in five ASM shapes (0.97), the adversarial read with every
   # length 0 to 80 and 255, 256, 65535, 65536 through from_asm, to_binary, to_asm and the
   # interpreter byte-identical (EQUIVALENT, 0.99), the rule read (EQUIVALENT, 0.97).
-  '^src/script/script_asm\.rs:73:37: replace < with <= in Script::from_asm$',
+  '^src/script/script_asm\.rs:77:37: replace < with <= in Script::from_asm$',
   # src/transaction/beef_stream.rs:811:9, `BeefDecoder::take_deferred` replaced by `None` (#603,
   # shard S1, PR #647; the line unmoved by #643 to #648). Only the collecting decoder fills
   # `deferred` and only `Beef::collect` reads it; under the mutant the fold reaches the pure

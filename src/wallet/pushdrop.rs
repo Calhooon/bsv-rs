@@ -5,6 +5,10 @@ use crate::primitives::{bsv::TransactionSignature, sha256, Signature};
 use crate::Result;
 
 /// Send SHA256(preimage) as data: the wallet performs the other SHA256.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "checksig length fits one byte"
+)]
 pub(crate) async fn sign<W: WalletInterface + ?Sized>(
     wallet: &W,
     params: &SighashParams<'_>,

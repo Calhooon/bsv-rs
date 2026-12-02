@@ -144,10 +144,7 @@ jobs:
       - name: Run the unit and integration tests on 32 bits
         run: |
           excluded=$(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' <<'TABLE'
-          a_certificate_value_length_of_usize_max_is_refused  # on 32 bits the certificate reader refuses a length past 2^32 - 1 as a reader underflow, ahead of the 1 MiB bound's words the test expects (docs/lanes/cut-96w.md, finding 1)
-          a_declared_field_value_length_over_one_mib_is_refused_before_its_bytes_are_read_275  # on 32 bits the certificate reader refuses a length past 2^32 - 1 as a reader underflow, ahead of the 1 MiB bound's words the test expects (docs/lanes/cut-96w.md, finding 1)
-          a_header_height_above_u32_max_is_refused_not_truncated  # on 32 bits the wire reader refuses a height past 2^32 - 1 as a count past the platform, ahead of the range words the test expects (docs/lanes/cut-96w.md, finding 2)
-          a_header_height_outside_1_to_u32_max_is_refused_in_the_reference_words  # on 32 bits the wire reader refuses a height past 2^32 - 1 as a count past the platform, ahead of the range words the test expects (docs/lanes/cut-96w.md, finding 2)
+
           TABLE
           )
           skips=()

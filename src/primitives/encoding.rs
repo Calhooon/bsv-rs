@@ -687,7 +687,7 @@ impl<'a> Reader<'a> {
         let width = self.position() - start;
         if width != var_int_len(value) {
             return Err(Error::NonCanonicalVarInt {
-                width: width as u8,
+                width: u8::try_from(width).unwrap_or(u8::MAX),
                 value,
             });
         }
@@ -953,13 +953,13 @@ impl Writer {
     /// ```
     pub fn write_var_int(&mut self, val: u64) -> &mut Self {
         if val < 0xFD {
-            self.data.push(val as u8);
+            self.data.push(u8::try_from(val).unwrap_or(u8::MAX));
         } else if val <= 0xFFFF {
             self.data.push(0xFD);
-            self.data.extend_from_slice(&(val as u16).to_le_bytes());
+            self.write_u16_le(u16::try_from(val).unwrap_or(u16::MAX));
         } else if val <= 0xFFFFFFFF {
             self.data.push(0xFE);
-            self.data.extend_from_slice(&(val as u32).to_le_bytes());
+            self.write_u32_le(u32::try_from(val).unwrap_or(u32::MAX));
         } else {
             self.data.push(0xFF);
             self.data.extend_from_slice(&val.to_le_bytes());

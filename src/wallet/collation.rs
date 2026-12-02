@@ -76,6 +76,7 @@ const fn code_point(line: &[u8], at: usize) -> (u32, usize) {
 }
 
 /// The decimal weight at `at`, at most 255, and the position after it.
+#[allow(clippy::cast_possible_truncation, reason = "weight asserted below 256")]
 const fn weight(line: &[u8], at: usize) -> (u8, usize) {
     let mut v: u32 = 0;
     let mut i = at;
@@ -134,6 +135,7 @@ const fn next_line(text: &[u8], at: usize) -> (usize, usize, usize) {
 /// (`00B7 18.1.1`), then `006C 00B7` and `004C 00B7` with their elements,
 /// then the end. Evaluated in [`TABLE`]'s initializer, so a line out of
 /// order or malformed is a compile error, never a runtime one.
+#[allow(clippy::cast_possible_truncation, reason = "code point below 256")]
 const fn parse(text: &'static str) -> Table {
     let text = text.as_bytes();
     let mut at = 0;

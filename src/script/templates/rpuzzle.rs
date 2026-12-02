@@ -316,6 +316,10 @@ impl ScriptTemplate for RPuzzle {
     /// OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP
     /// [OP_<HASH>] <value> OP_EQUALVERIFY OP_CHECKSIG
     /// ```
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "params length bounded above here"
+    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         // Build the R-extraction prefix:
         // OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP

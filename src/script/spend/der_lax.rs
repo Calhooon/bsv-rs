@@ -60,7 +60,7 @@ fn integer_length(input: &[u8], pos: usize) -> Option<(usize, usize)> {
         pos += 1;
         lenbyte -= 1;
     }
-    Some((usize::try_from(len).unwrap_or(usize::MAX), pos))
+    Some((crate::primitives::saturating_usize(len), pos))
 }
 
 /// An integer's value into its 32-byte slot (`:139-162`): its leading zeros

@@ -61,6 +61,7 @@ impl LookupResolver {
     ///     println!("Found host: {}", host);
     /// }
     /// ```
+    #[allow(clippy::cast_possible_truncation, reason = "elapsed millis fit u64")]
     pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>> {
         let question = LookupQuestion::new("ls_slap", serde_json::json!({ "service": service }));
 

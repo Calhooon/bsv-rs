@@ -16,6 +16,7 @@ use crate::Error;
 /// Until bsv-rs#38 both were the latter. Work exhaustion instead uses
 /// `TransactionNotJudged` with `WorkBudgetExceeded` (#378); the memory class
 /// and the interpreter's own errors are unchanged.
+#[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
 pub(super) fn script_refusal(
     txid: Txid,
     input_index: usize,

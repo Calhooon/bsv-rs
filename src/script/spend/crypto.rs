@@ -14,6 +14,7 @@ use super::Spend;
 
 /// Whether a signature's hash type carries `SIGHASH_FORKID`; an empty
 /// signature has no hash type (`GetHashType`, interpreter.cpp:246-252).
+#[allow(clippy::cast_possible_truncation, reason = "sighash flag byte mask")]
 pub(super) fn has_forkid_bit(sig: &[u8]) -> bool {
     sig.last().is_some_and(|t| t & (SIGHASH_FORKID as u8) != 0)
 }
@@ -197,6 +198,10 @@ impl Spend {
     // OP_CHECKMULTISIG Implementation
     // ========================================================================
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "key count bounded above here"
+    )]
     pub(super) fn op_checkmultisig(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {
         // Get number of public keys
         if self.stack.is_empty() {

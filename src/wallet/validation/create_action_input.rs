@@ -27,6 +27,10 @@ use crate::error::{Error, Result};
 /// at `:574`; bsv-rs#282).
 ///
 /// [`WalletRefusalClass::InvalidParameter`]: crate::error::WalletRefusalClass::InvalidParameter
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "script length fits u32 field"
+)]
 pub fn validate_create_action_input(
     input: &CreateActionInputRaw,
 ) -> Result<ValidCreateActionInput> {

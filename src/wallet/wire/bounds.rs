@@ -113,7 +113,7 @@ impl WireReader<'_> {
             return Ok(Vec::new());
         }
         // Both callers checked the cap and remaining bytes before allocation.
-        let mut strings = Vec::with_capacity(count as usize);
+        let mut strings = Vec::with_capacity(crate::primitives::saturating_usize(count));
         for _ in 0..count {
             strings.push(self.read_string()?);
         }

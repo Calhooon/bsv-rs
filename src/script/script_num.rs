@@ -88,7 +88,7 @@ impl ScriptNum {
     fn encoded_len(value: &BigNumber) -> usize {
         match value.as_bigint().bits() {
             0 => 0,
-            bits => usize::try_from(bits / 8 + 1).unwrap_or(usize::MAX),
+            bits => crate::primitives::saturating_usize(bits / 8 + 1),
         }
     }
 

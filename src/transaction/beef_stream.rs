@@ -110,7 +110,7 @@ use std::io::{Read, Seek};
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::{to_hex, Reader, SeededHashMap, SeededHashSet, Writer};
+use crate::primitives::{saturating_usize, to_hex, Reader, SeededHashMap, SeededHashSet, Writer};
 
 use super::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::chain_tracker::{ChainTracker, ChainTrackerError};
@@ -474,7 +474,7 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
     }
 
     for (level, leaves) in levels.iter().enumerate() {
-        let level = level as u8;
+        let level = u8::try_from(level).unwrap_or(u8::MAX);
         // The level's leaves by offset, one at each (a second is refused before, `DuplicateOffset`).
         let mut given: SeededHashMap<u64, Node> =
             SeededHashMap::with_capacity_and_hasher(leaves.len(), Default::default());
@@ -561,7 +561,7 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
         needed = next;
     }
 
-    let height = levels.len() as u8;
+    let height = u8::try_from(levels.len()).unwrap_or(u8::MAX);
     match needed.as_slice() {
         [root] => Ok(root.hash),
         [] => Err(Refusal::new(
@@ -926,7 +926,7 @@ impl BeefDecoder {
                     self.on_varint(value)?
                 }
                 Field::Run => {
-                    let take = self.run_left.min(input.len() as u64) as usize;
+                    let take = saturating_usize(self.run_left.min(input.len() as u64));
                     let (chunk, rest) = input.split_at(take);
                     *input = rest;
                     self.frame.pos = self.frame.pos.saturating_add(take as u64);
@@ -1248,7 +1248,7 @@ impl BeefDecoder {
             St::LeafOffset => {
                 let at = self.field_at;
                 let bump = self.bump.as_mut().expect("a BUMP is in hand");
-                let level = (bump.levels.len() - 1) as u8;
+                let level = u8::try_from(bump.levels.len() - 1).unwrap_or(u8::MAX);
                 // The level's width is 2 ^ (tree height - level); at 64 no u64 is outside it.
                 let (shift, offset) = (bump.tree_height - level, value);
                 if shift < 64 && offset >> shift != 0 {
@@ -2042,7 +2042,7 @@ impl BeefIndex {
                 // check refuses it, as the collecting reader reads it
                 // (`beef/collect.rs`).
                 let bump_index: Option<u64> = match classify_proof_claim(
-                    as_written.map(|i| usize::try_from(i).unwrap_or(usize::MAX)),
+                    as_written.map(saturating_usize),
                     self.bumps.len(),
                     body.raw.len(),
                     |index| self.bump_carries(index as u64, txid),
@@ -2144,9 +2144,7 @@ impl BeefIndex {
                     },
                     |chain| chain.genesis_height,
                 );
-                let after_genesis =
-                    tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height));
-                if after_genesis {
+                if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
                     for vout in 0..body.output_count() {
                         let (at, _, script) = body.output(vout);
                         if script.len() == 23
@@ -2158,7 +2156,9 @@ impl BeefIndex {
                                 offset: at,
                                 txid: *txid,
                                 input: None,
-                                why: SpendRefusal::P2shOutput { vout: vout as u32 },
+                                why: SpendRefusal::P2shOutput {
+                                    vout: u32::try_from(vout).unwrap_or(u32::MAX),
+                                },
                             });
                         }
                     }
@@ -2228,7 +2228,7 @@ impl BeefIndex {
             })
             .filter(|outputs| outputs.iter().any(Option::is_some));
         let coinbase_height = if coinbase {
-            bump_index.map(|index| self.bumps[index as usize].0)
+            bump_index.map(|index| self.bumps[saturating_usize(index)].0)
         } else {
             None
         };

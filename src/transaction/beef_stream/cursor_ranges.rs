@@ -41,7 +41,7 @@ pub(super) fn fit(value: u64, width_bits: u32) -> Option<usize> {
 /// same refusal, its `needed` the widest the target can name.
 pub(super) fn var_bytes<'a>(r: &mut Reader<'a>) -> crate::Result<&'a [u8]> {
     let len = r.read_var_int()?;
-    let needed = fit(len, usize::BITS).unwrap_or(usize::MAX);
+    let needed = crate::primitives::saturating_usize(len);
     if needed > r.remaining() {
         return Err(crate::Error::ReaderUnderflow {
             needed,

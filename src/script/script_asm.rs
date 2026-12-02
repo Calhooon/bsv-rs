@@ -18,6 +18,10 @@ impl Script {
     ///
     /// let script = Script::from_asm("OP_DUP OP_HASH160 abcd1234 OP_EQUALVERIFY OP_CHECKSIG").unwrap();
     /// ```
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "parsed push length fits byte"
+    )]
     pub fn from_asm(asm: &str) -> Result<Self> {
         let mut chunks = Vec::new();
 

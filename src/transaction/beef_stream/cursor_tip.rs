@@ -313,7 +313,7 @@ impl Cursor {
     fn resolve(&self, entry: RawEntry) -> CursorTip {
         let proof = match entry.proof {
             RawProof::Recorded(Some(place)) => TipProof::Vouched {
-                place: place as usize,
+                place: crate::primitives::saturating_usize(place),
             },
             RawProof::Recorded(None) => TipProof::NoProofVouches,
             RawProof::NotRecorded => {

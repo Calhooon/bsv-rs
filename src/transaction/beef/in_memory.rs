@@ -116,7 +116,7 @@ impl MerklePath {
         };
         let bump = Bump::read_alone(bin).map_err(refused)?;
         let path = bump.in_memory().map_err(refused)?;
-        let used = usize::try_from(bump.wire_len).unwrap_or(usize::MAX);
+        let used = crate::primitives::saturating_usize(bump.wire_len);
         if whole && used < bin.len() {
             let reason = Reason::TrailingBytes;
             return Err(refused(Refusal {

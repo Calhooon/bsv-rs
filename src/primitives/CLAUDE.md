@@ -63,6 +63,14 @@ pub struct Writer { ... }       // write_u8, write_u16_le, write_u32_le, write_u
                                 // write_var_int, write_bytes, write_var_bytes,
                                 // len, is_empty, as_bytes, into_bytes, with_capacity
 
+// A count, length or index read from outside is a u64 whatever the platform.
+// It is judged against its bound at full width, then narrowed through this one
+// crate-private conversion, which saturates at the platform's index rather than
+// casting the value down (so no reader folds a too-large value to a shorter one
+// on a 32-bit target). The crate denies clippy::cast_possible_truncation outside
+// the unit tests to keep a new narrowing from skipping it.
+pub(crate) fn saturating_usize(value: u64) -> usize;
+
 // Symmetric encryption
 pub struct SymmetricKey { ... }  // random(), from_bytes(), as_bytes(), encrypt(), decrypt()
 

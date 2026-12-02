@@ -136,6 +136,7 @@ impl U256 {
     /// ```
     /// assert_eq!(bsv_rs::primitives::U256::from_u64(128).bits(), 8);
     /// ```
+    #[allow(clippy::cast_possible_truncation, reason = "limb index fits u32")]
     pub fn bits(&self) -> u32 {
         for i in (0..4).rev() {
             if self.0[i] != 0 {
@@ -171,6 +172,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::MAX.wrapping_add(U256::ONE), U256::ZERO);
     /// ```
+    #[allow(clippy::cast_possible_truncation, reason = "limb sum low word")]
     pub fn wrapping_add(self, other: Self) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
@@ -205,6 +207,7 @@ impl U256 {
     /// use bsv_rs::primitives::U256;
     /// assert_eq!(U256::from_u64(7).wrapping_mul_u64(6), U256::from_u64(42));
     /// ```
+    #[allow(clippy::cast_possible_truncation, reason = "limb product low word")]
     pub fn wrapping_mul_u64(self, other: u64) -> Self {
         let mut limbs = [0; 4];
         let mut carry = 0u128;

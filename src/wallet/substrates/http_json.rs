@@ -826,6 +826,7 @@ impl WalletInterface for HttpWalletJson {
         })
     }
 
+    #[allow(clippy::cast_possible_truncation, reason = "chain height fits u32")]
     async fn get_height(&self, originator: Option<&str>) -> crate::Result<GetHeightResult> {
         Ok(GetHeightResult {
             height: self.get_height(originator).await? as u32,

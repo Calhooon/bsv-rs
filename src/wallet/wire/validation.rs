@@ -224,7 +224,7 @@ pub(super) fn reveal_specific_args(
 /// `readVarIntNumStrict(false)`, then `#requireInteger(..., 1, 0xffffffff)`
 /// (`:138-148`), a plain `Error`, ahead of `#assertRequestConsumed`.
 pub(super) fn read_header_height(reader: &mut WireReader<'_>) -> Result<u32, Refusal> {
-    let height = reader.read_var_int_num_strict()?;
+    let height = reader.read_var_int_num_strict_u64()?;
     match u32::try_from(height) {
         Ok(height) if height >= 1 => Ok(height),
         _ => Err(Refusal::plain(super::integer_refusal(

@@ -68,6 +68,7 @@ impl U256 {
     /// assert_eq!(U256::from_u64(128).to_compact_signed(true), 0x02808000);
     /// assert_eq!(U256::ZERO.to_compact_signed(true), 0);
     /// ```
+    #[allow(clippy::cast_possible_truncation, reason = "compact mantissa fits u32")]
     pub fn to_compact_signed(&self, negative: bool) -> u32 {
         let mut size = self.bits().div_ceil(8);
         let mut compact = if size <= 3 {

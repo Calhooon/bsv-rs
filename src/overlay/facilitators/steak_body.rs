@@ -188,6 +188,10 @@ fn indexes(
 }
 
 /// A JSON number as an index: an integer from 0 to `0xffffffff`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "range checked before this cast"
+)]
 fn index_of(number: &serde_json::Number) -> Option<u32> {
     if let Some(whole) = number.as_u64() {
         return u32::try_from(whole).ok();

@@ -272,13 +272,13 @@ pub(crate) fn checked_field_names<S: std::hash::BuildHasher>(
 
 /// `Certificate.fromBinary`'s field count (`Certificate.ts:357-363`): at most
 /// 100,000, and no more than a third of the bytes remaining after it.
-pub(crate) fn require_field_count(count: usize, remaining: usize) -> Result<()> {
-    if count > MAX_CERTIFICATE_FIELDS {
+pub(crate) fn require_field_count(count: u64, remaining: usize) -> Result<()> {
+    if count > MAX_CERTIFICATE_FIELDS as u64 {
         return Err(refused(format!(
             "Certificate field count exceeds the maximum of {MAX_CERTIFICATE_FIELDS}"
         )));
     }
-    if count > remaining / 3 {
+    if count > remaining as u64 / 3 {
         return Err(refused(
             "Certificate field count exceeds the available data",
         ));
@@ -287,8 +287,9 @@ pub(crate) fn require_field_count(count: usize, remaining: usize) -> Result<()> 
 }
 
 /// `Certificate.fromBinary`'s declared name length, 1 to 50, before the
-/// name is read (`Certificate.ts:367-370`).
-pub(crate) fn require_field_name_length(length: usize) -> Result<()> {
+/// name is read (`Certificate.ts:367-370`). Judged at full width, so the
+/// refusal names the same figure on every target.
+pub(crate) fn require_field_name_length(length: u64) -> Result<()> {
     if !(1..=50).contains(&length) {
         return Err(refused(format!(
             "Invalid certificate field name length: received {length}"
