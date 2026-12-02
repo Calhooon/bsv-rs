@@ -2,7 +2,7 @@
 //! conditionals (`OP_IF`, `OP_NOTIF`, `OP_VERIF`, `OP_VERNOTIF`, `OP_ELSE`,
 //! `OP_ENDIF`), `OP_VERIFY` and `OP_RETURN`; the disabled-opcode rule.
 
-use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
+use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::{
     opcode_to_name, OP_2DIV, OP_2MUL, OP_NOP2, OP_NOP3, OP_NOTIF, OP_VERNOTIF,
 };
@@ -183,10 +183,27 @@ impl Spend {
         // execution stops but the walk continues, so the conditionals must
         // still balance and every later opcode must still parse (`482`).
         if self.if_stack.is_empty() {
-            let end = match self.context {
-                ExecutionContext::UnlockingScript => self.unlocking_chunks.len(),
-                ExecutionContext::LockingScript => self.locking_chunks.len(),
-            };
+            // On the Bytes program the rest is counted with the cursor from the
+            // OP_RETURN and the byte position set to the script's end (design
+            // row 14); on the Chunks program (and every feature-off build) the
+            // chunk count is the end. Either way `program_counter` lands on the
+            // instruction count after the step's final increment, so a later
+            // error's `pc` is identical.
+            #[cfg(feature = "a8-read-in-place")]
+            if let Some(bytes) = self.active_source_bytes() {
+                let total = self
+                    .program_counter
+                    .saturating_add(crate::script::cursor::count_from(
+                        &bytes,
+                        self.byte_pos,
+                        self.lex_depth,
+                    ));
+                self.program_counter = total.saturating_sub(1);
+                self.byte_pos = bytes.len();
+                self.bytes_jumped = true;
+                return Ok(());
+            }
+            let end = self.active_chunk_len();
             self.program_counter = end;
             // Counteract the final increment
             if self.program_counter > 0 {

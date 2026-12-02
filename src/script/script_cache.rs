@@ -124,7 +124,6 @@ impl Cache {
     /// from bytes, so `raw` is set whenever `chunks` is not (`write` takes
     /// `raw` only after it parses); `unwrap_or_default` keeps the arm total.
     #[cfg(feature = "a8-read-in-place")]
-    #[allow(dead_code)] // The selector reads it at step 3 of #601; unread until then.
     pub(super) fn into_source_bytes(self) -> Result<Vec<u8>, Self> {
         if self.chunks.get().is_some() {
             return Err(self);

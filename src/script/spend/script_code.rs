@@ -32,23 +32,17 @@ impl Spend {
     /// FORKID signature's push under a word without `SIGHASH_FORKID`
     /// (`interpreter.cpp:260-261`); no such word runs here (`ScriptFlags::check`).
     pub(super) fn script_code(&self, sigs: &[&[u8]]) -> Script {
-        let (script, chunks) = match self.context {
-            ExecutionContext::UnlockingScript => {
-                (self.unlocking_script.as_script(), &self.unlocking_chunks)
-            }
-            ExecutionContext::LockingScript => {
-                (self.locking_script.as_script(), &self.locking_chunks)
-            }
-        };
-        let start = self.last_code_separator.map_or(0, |i| i + 1);
-        let offset = Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks));
-        let bytes = script.to_binary();
+        // The active script's bytes and the byte offset the scriptCode starts
+        // at (the byte after the last executed OP_CODESEPARATOR), from the
+        // program in force: the chunk path derives the offset from the chunk
+        // index, the Bytes path keeps it directly (`program.rs`, design row 17).
+        let (bytes, offset) = self.active_script_code_base();
         let mut code = bytes.get(offset..).unwrap_or_default().to_vec();
         let appends = self
             .flags
             .is_none_or(|word| word.contains(ScriptFlags::CHRONICLE));
         if self.context == ExecutionContext::UnlockingScript && appends {
-            code.extend_from_slice(&self.locking_script.as_script().to_binary());
+            code.extend_from_slice(&self.locking_code_bytes());
         }
         for sig in sigs {
             if !has_forkid_bit(sig) {

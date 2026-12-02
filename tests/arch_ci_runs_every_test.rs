@@ -14,8 +14,9 @@
 //!
 //! Since speed loop three (#672) the whole-suite step names `--test '*'`, cargo's glob over the
 //! integration binaries, so the lib's unit tests run once (the unit step's), and the named and
-//! doc steps build on one feature set, so they share one library build. [`shared_build_refusals`]
-//! pins both, and [`dependency_profile_refusals`] the dependencies' opt-level in the test profile
+//! doc steps build on one feature set, so they share one library build (since #601 step 3 a
+//! second lib run on the shipped feature set beside an `a8-read-in-place` one, the interpreter's
+//! unit tests judged on both programs). [`shared_build_refusals`] pins both, and [`dependency_profile_refusals`] the dependencies' opt-level in the test profile
 //! (a step writing the cargo home's configuration from a name rust-cache hashes into its key).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -37,6 +38,16 @@ const RUN_APART: &[(&str, &str, &str)] = &[
         "wire_tracing_sink",
         "the `tracing` feature is a diagnostics sink outside `full` (#212); its step adds it",
         "wire_tracing_sink",
+    ),
+    (
+        "script_read_in_place_peak_601",
+        "gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; dhat installs a global allocator, so the memory step runs it",
+        "script_read_in_place_peak_601",
+    ),
+    (
+        "script_read_in_place_differential_601",
+        "gated on `a8-read-in-place` and `internal-test-doors`, outside the house features; the all-features tracing step runs it",
+        "script_read_in_place_differential_601",
     ),
 ];
 
@@ -547,7 +558,8 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
 
 /// Speed loop three (#672): in the Test Suite job exactly one step runs the lib's unit tests (the
 /// unit step's `--lib`; a whole-suite `--tests` runs them again, `--test '*'` does not, so a job
-/// without the unit step runs them nowhere: the #691 fold's refusal), and the
+/// without the unit step runs them nowhere: the #691 fold's refusal), save one more on the
+/// shipped feature set where the first carries `a8-read-in-place` (#601 step 3), and the
 /// steps that name binaries (`--test <name>`) and the doc step build on one feature set, so the
 /// library is built once for them. Each refusal one line.
 fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
@@ -563,11 +575,26 @@ fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Strin
             "ci.yml: no Test Suite step runs the lib's unit tests (`--lib`); a whole-suite `--test '*'` does not run them".to_owned(),
         );
     }
+    // #601 step 3: a lib run on a feature set carrying the unstable `a8-read-in-place` runs
+    // the interpreter's unit tests on the Bytes program, so the shipped path's are judged by
+    // one more lib run on a feature set without it, and that second run is the only one.
+    let unstable = |s: &Step| s.features.contains(UNSTABLE_READ);
+    if let Some(first) = libs.iter().find(|s| unstable(s)) {
+        if !libs.iter().any(|s| !unstable(s)) {
+            errors.push(format!(
+                "ci.yml:{}: the lib's unit tests run with `{UNSTABLE_READ}` alone; no step runs them on the shipped feature set (#601)",
+                first.line
+            ));
+        }
+    }
     for step in libs.iter().skip(1) {
-        errors.push(format!(
-            "ci.yml:{}: the lib's unit tests run again (ci.yml:{} runs them); a whole-suite step names `--test '*'`, not `--tests`",
-            step.line, libs[0].line
-        ));
+        let shipped_twin = libs.len() == 2 && unstable(libs[0]) != unstable(step);
+        if !shipped_twin {
+            errors.push(format!(
+                "ci.yml:{}: the lib's unit tests run again (ci.yml:{} runs them); a whole-suite step names `--test '*'`, not `--tests`",
+                step.line, libs[0].line
+            ));
+        }
     }
     let named: Vec<&Step> = found
         .iter()
@@ -583,6 +610,9 @@ fn shared_build_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<Strin
     }
     errors
 }
+
+/// The unstable feature under which the interpreter runs the Bytes program (#601 step 3).
+const UNSTABLE_READ: &str = "a8-read-in-place";
 
 /// The job's name for the dependencies' level and the configuration table the step writes.
 const LEVEL_NAME: &str = "CARGO_DEPENDENCIES_TEST_OPT_LEVEL";
@@ -891,12 +921,20 @@ tracing = ["dep:tracing"]
 
 #[test]
 fn an_enumerated_suite_refuses_each_file_it_leaves_out() {
-    let ci = "run: cargo test --test a --all-features\nrun: cargo test --test memory_profiling --all-features\nrun: cargo test --test wire_tracing_sink --features \"full,tracing\"";
+    let ci = "run: cargo test --test a --all-features\nrun: cargo test --test memory_profiling --test script_read_in_place_peak_601 --all-features\nrun: cargo test --test wire_tracing_sink --test script_read_in_place_differential_601 --features \"full,tracing\"";
     let files = [
         file("a", ""),
         file("b", "#![cfg(feature = \"wallet\")]"),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
         file("wire_tracing_sink", "#![cfg(feature = \"tracing\")]"),
+        file(
+            "script_read_in_place_differential_601",
+            "#![cfg(feature = \"tracing\")]",
+        ),
     ];
     let errors = refusals(ci, MANIFEST, &files);
     assert_eq!(errors.len(), 2, "{errors:?}");
@@ -906,7 +944,7 @@ fn an_enumerated_suite_refuses_each_file_it_leaves_out() {
 
 #[test]
 fn the_whole_suite_step_covers_every_file_its_features_compile() {
-    let ci = "        run: cargo test --features \"full,http\" --tests --no-fail-fast --verbose\n        run: cargo test --test memory_profiling --all-features -- --test-threads=1\n        run: cargo test --features \"full,http,tracing\" --test wire_tracing_sink";
+    let ci = "        run: cargo test --features \"full,http\" --tests --no-fail-fast --verbose\n        run: cargo test --test memory_profiling --test script_read_in_place_peak_601 --all-features -- --test-threads=1\n        run: cargo test --features \"full,http,tracing\" --test wire_tracing_sink --test script_read_in_place_differential_601";
     let files = [
         file("a", ""),
         file(
@@ -914,18 +952,30 @@ fn the_whole_suite_step_covers_every_file_its_features_compile() {
             "#![cfg(all(feature = \"wallet\", feature = \"http\"))]",
         ),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
         file("wire_tracing_sink", "#![cfg(feature = \"tracing\")]"),
+        file(
+            "script_read_in_place_differential_601",
+            "#![cfg(feature = \"tracing\")]",
+        ),
     ];
     assert_eq!(refusals(ci, MANIFEST, &files), Vec::<String>::new());
 }
 
 #[test]
 fn a_file_gated_outside_the_suites_features_is_a_finding() {
-    let ci = "run: cargo test --features full --tests\nrun: cargo test --test memory_profiling --all-features";
+    let ci = "run: cargo test --features full --tests\nrun: cargo test --test memory_profiling --test script_read_in_place_peak_601 --all-features";
     let files = [
         file("needs_http", "#![cfg(feature = \"http\")]"),
         file("on_wasm", "#![cfg(target_arch = \"wasm32\")]"),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
     ];
     let errors = refusals(ci, MANIFEST, &files);
     assert!(
@@ -979,21 +1029,35 @@ fn library_doc_and_named_runs_are_not_whole_suite_steps() {
 #[test]
 fn a_nextest_run_is_a_step_as_cargo_test_is() {
     let table = feature_table(MANIFEST);
-    let ci = "run: cargo nextest run --lib --all-features --no-fail-fast\nrun: cargo nextest run --features \"full,http\" --tests --no-fail-fast --cargo-verbose\nrun: cargo nextest run --test memory_profiling --all-features\nrun: cargo test --doc";
+    let ci = "run: cargo nextest run --lib --all-features --no-fail-fast\nrun: cargo nextest run --features \"full,http\" --tests --no-fail-fast --cargo-verbose\nrun: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features\nrun: cargo test --doc";
     let found = steps(ci, &table);
     let whole: Vec<bool> = found.iter().map(|s| s.whole_suite).collect();
     assert_eq!(whole, [false, true, false, false]);
     assert!(found[1].features.contains("wallet") && found[1].features.contains("http"));
-    assert_eq!(found[2].named, ["memory_profiling"]);
+    assert_eq!(
+        found[2].named,
+        ["memory_profiling", "script_read_in_place_peak_601"]
+    );
     let files = [
         file("a", ""),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
         file("wire_tracing_sink", "#![cfg(feature = \"tracing\")]"),
+        file(
+            "script_read_in_place_differential_601",
+            "#![cfg(feature = \"tracing\")]",
+        ),
     ];
     let errors = refusals(ci, MANIFEST, &files);
     assert_eq!(
         errors,
-        ["tests/wire_tracing_sink.rs: allowlisted as run apart by `--test wire_tracing_sink`, but no ci.yml step runs that on a feature set that compiles it"]
+        [
+            "tests/wire_tracing_sink.rs: allowlisted as run apart by `--test wire_tracing_sink`, but no ci.yml step runs that on a feature set that compiles it",
+            "tests/script_read_in_place_differential_601.rs: allowlisted as run apart by `--test script_read_in_place_differential_601`, but no ci.yml step runs that on a feature set that compiles it"
+        ]
     );
 }
 
@@ -1024,7 +1088,7 @@ const REACHED_CI: &str = r#"
         run: cargo nextest run --features "full,http" $REACHED_TESTS --no-fail-fast
       - name: Run the memory profiling tests
         if: steps.plan.outputs.memory == 'true'
-        run: cargo nextest run --test memory_profiling --all-features
+        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features
 "#;
 
 #[test]
@@ -1040,10 +1104,18 @@ fn a_reached_step_is_no_whole_suite_step_and_the_plan_shape_passes() {
     let files = [
         file("a", ""),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
         file("wire_tracing_sink", "#![cfg(feature = \"tracing\")]"),
+        file(
+            "script_read_in_place_differential_601",
+            "#![cfg(feature = \"tracing\")]",
+        ),
     ];
     let traced = format!(
-        "{REACHED_CI}      - name: Run the tracing sink tests\n        if: steps.plan.outputs.tracing == 'true'\n        run: cargo nextest run --features \"full,tracing\" --test wire_tracing_sink\n"
+        "{REACHED_CI}      - name: Run the tracing sink tests\n        if: steps.plan.outputs.tracing == 'true'\n        run: cargo nextest run --features \"full,tracing\" --test wire_tracing_sink --test script_read_in_place_differential_601\n"
     );
     assert_eq!(refusals(&traced, MANIFEST, &files), Vec::<String>::new());
     assert_eq!(reached_refusals(&traced, &table), Vec::<String>::new());
@@ -1119,7 +1191,7 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
 #[test]
 fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     let table = feature_table(MANIFEST);
-    let ci = "run: cargo nextest run --lib --all-features\nrun: cargo nextest run --features \"full,http\" --test '*' --no-fail-fast\nrun: cargo nextest run --test memory_profiling --all-features\nrun: cargo nextest run --all-features --test wire_tracing_sink\nrun: cargo test --doc --all-features";
+    let ci = "run: cargo nextest run --lib --all-features\nrun: cargo nextest run --features \"full,http\" --test '*' --no-fail-fast\nrun: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features\nrun: cargo nextest run --all-features --test wire_tracing_sink --test script_read_in_place_differential_601\nrun: cargo test --doc --all-features";
     let found = steps(ci, &table);
     let whole: Vec<bool> = found.iter().map(|s| s.whole_suite).collect();
     assert_eq!(whole, [false, true, false, false, false]);
@@ -1130,7 +1202,15 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     let files = [
         file("a", ""),
         file("memory_profiling", "#![cfg(feature = \"dhat-profiling\")]"),
+        file(
+            "script_read_in_place_peak_601",
+            "#![cfg(feature = \"dhat-profiling\")]",
+        ),
         file("wire_tracing_sink", "#![cfg(feature = \"tracing\")]"),
+        file(
+            "script_read_in_place_differential_601",
+            "#![cfg(feature = \"tracing\")]",
+        ),
     ];
     assert!(refusals(ci, MANIFEST, &files).is_empty());
 
@@ -1146,10 +1226,41 @@ fn the_lib_runs_once_and_the_named_steps_share_one_build() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("ci.yml: no Test Suite step runs the lib's unit tests"));
 
+    // #601 step 3: with the unstable feature in the manifest, an all-features lib run alone
+    // leaves the shipped path's unit tests unjudged; one shipped run beside it is held, a
+    // third lib run or a second all-features one is refused
+    let unstable = MANIFEST.replace(
+        "[dependencies]",
+        "a8-read-in-place = [\"primitives\"]\n[dependencies]",
+    );
+    let unstable_table = feature_table(&unstable);
+    let errors = shared_build_refusals(ci, &unstable_table);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("ci.yml:1: the lib's unit tests run with `a8-read-in-place` alone")
+    );
+    let shipped = ci.replace(
+        "run: cargo nextest run --lib --all-features\n",
+        "run: cargo nextest run --lib --all-features\nrun: cargo nextest run --lib --features \"full,http\"\n",
+    );
+    assert!(shared_build_refusals(&shipped, &unstable_table).is_empty());
+    let third = shipped.replace(
+        "run: cargo nextest run --lib --features \"full,http\"\n",
+        "run: cargo nextest run --lib --features \"full,http\"\nrun: cargo nextest run --lib --features full\n",
+    );
+    let errors = shared_build_refusals(&third, &unstable_table);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors
+        .iter()
+        .all(|e| e.contains("the lib's unit tests run again")));
+    let both_unstable = shipped.replace("--lib --features \"full,http\"", "--lib --all-features");
+    let errors = shared_build_refusals(&both_unstable, &unstable_table);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+
     // the tracing step on its own feature set builds the library a second time
     let apart = ci.replace(
-        "--all-features --test wire_tracing_sink",
-        "--features \"full,tracing\" --test wire_tracing_sink",
+        "--all-features --test wire_tracing_sink --test script_read_in_place_differential_601",
+        "--features \"full,tracing\" --test wire_tracing_sink --test script_read_in_place_differential_601",
     );
     let errors = shared_build_refusals(&apart, &table);
     assert_eq!(errors.len(), 1, "{errors:?}");

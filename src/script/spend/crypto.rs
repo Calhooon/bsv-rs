@@ -142,6 +142,14 @@ impl Spend {
 
     pub(super) fn op_codeseparator(&mut self) {
         self.last_code_separator = Some(self.program_counter);
+        // The scriptCode starts at the byte after this one-byte OP_CODESEPARATOR
+        // (design row 16). The chunk path derives this offset from
+        // `last_code_separator`; the Bytes path keeps the byte offset directly,
+        // read only by `script_code`'s Bytes arm.
+        #[cfg(feature = "a8-read-in-place")]
+        {
+            self.codesep_byte = self.byte_pos + 1;
+        }
     }
 
     pub(super) fn op_checksig(&mut self, opcode: u8) -> Result<(), ScriptEvaluationError> {

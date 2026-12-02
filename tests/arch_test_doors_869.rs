@@ -27,11 +27,12 @@
 //! `merge_beef`'s verdict, (#843b) a BEEF holding rows as given, which
 //! replaced the hand writes of the public `txs` and `bumps` the unit tests
 //! and the fuzz target built their states with; the rows of #601's
-//! unstable flag, the cursor's four and the selector primitive's two; and
-//! (#1166) the three readers of a host's answer that `fuzz_host_answer_maps`
-//! drives: a `/submit` answer's STEAK, an upload answer's `requiredHeaders`,
-//! an identity token's record; and (#1165) the batch merge the fuzz target
-//! holds to a loop of `merge_beef`.
+//! unstable flag: the cursor's four, the selector primitive's two, and the
+//! interpreter's Bytes/Chunks differential pair with their two re-exports
+//! (step 3); and (#1166) the three readers of a host's answer that
+//! `fuzz_host_answer_maps` drives: a `/submit` answer's STEAK, an upload
+//! answer's `requiredHeaders`, an identity token's record; and (#1165) the
+//! batch merge the fuzz target holds to a loop of `merge_beef`.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -83,7 +84,11 @@ fn the_doors_that_read_an_http_module_are_built_under_http_1166() {
 /// is four rows: its type, its two functions and their re-export from
 /// `src/script/mod.rs`, built beside the `a8-read-in-place` flag; the selector
 /// primitive's door of #601 step 2 (`fuzz_script_into_source_bytes`'s) is two
-/// more, its function in `src/script/script.rs` and its re-export.
+/// more, its function in `src/script/script.rs` and its re-export; the
+/// interpreter's Bytes/Chunks differential of #601 step 3
+/// (`fuzz_script_read_in_place`'s) is four more, its two functions in
+/// `src/script/spend/program.rs` and their two re-exports from
+/// `src/script/spend/mod.rs` and `src/script/mod.rs`.
 const DOORS: &[(&str, &str)] = &[
     ("src/identity/mod.rs", "certificate_record_for_test"),
     ("src/overlay/mod.rs", "steak_answer_for_test"),
@@ -98,7 +103,20 @@ const DOORS: &[(&str, &str)] = &[
         "src/script/mod.rs",
         "pub use script::source_bytes_of_binary_for_test;",
     ),
+    (
+        "src/script/mod.rs",
+        "pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};",
+    ),
     ("src/script/script.rs", "source_bytes_of_binary_for_test"),
+    (
+        "src/script/spend/mod.rs",
+        "pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test};",
+    ),
+    (
+        "src/script/spend/program.rs",
+        "read_in_place_agree_for_test",
+    ),
+    ("src/script/spend/program.rs", "read_in_place_run_for_test"),
     ("src/storage/mod.rs", "upload_headers_for_test"),
     ("src/transaction/beef/proof_fold.rs", "merge_beefs_for_fuzz"),
     ("src/transaction/beef/rows.rs", "with_rows_for_test"),

@@ -156,6 +156,8 @@ fn minimaldata_low_s_and_cleanstack_follow_the_word_and_the_gate() {
 }
 
 /// `SpendParams` for a fresh interpreter with the same context as `s`.
+// Rebuilt from the bytes: a script built from chunks whose bytes parse
+// otherwise (#661) is run as its bytes' parse here.
 fn params_of(s: &Spend) -> SpendParams {
     let inputs = s.transaction.inputs();
     let ours = &inputs[s.input_index];
@@ -163,7 +165,7 @@ fn params_of(s: &Spend) -> SpendParams {
         source_txid: s.source_txid,
         source_output_index: s.source_output_index,
         source_satoshis: s.source_satoshis,
-        locking_script: s.locking_script.clone(),
+        locking_script: LockingScript::from_binary(&s.locking_bytes()).unwrap(),
         transaction_version: s.transaction_version,
         other_inputs: inputs
             .iter()
@@ -173,7 +175,7 @@ fn params_of(s: &Spend) -> SpendParams {
             .collect(),
         outputs: s.transaction.outputs().to_vec(),
         input_index: s.input_index,
-        unlocking_script: s.unlocking_script.clone(),
+        unlocking_script: UnlockingScript::from_binary(&s.unlocking_bytes()).unwrap(),
         input_sequence: ours.sequence,
         lock_time: s.transaction.locktime(),
         memory_limit: s.memory_limit,

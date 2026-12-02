@@ -202,7 +202,6 @@ impl Script {
     /// the Bytes program and the `Err` arm to the Chunks program; until then
     /// nothing reads it.
     #[cfg(feature = "a8-read-in-place")]
-    #[allow(dead_code)] // The selector reads it at step 3 of #601; unread until then.
     pub(crate) fn into_source_bytes(self) -> std::result::Result<Vec<u8>, Script> {
         self.cache
             .into_source_bytes()

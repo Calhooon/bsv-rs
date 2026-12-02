@@ -210,11 +210,17 @@ class ScoreTests(unittest.TestCase):
                      nightly.mutation_args("wire", "0/1", diagnostics, [])):
             self.assertEqual(word(args).split(","), ["full", "http", "tracing"])
             self.assertEqual(args.count("--cargo-arg=--test=wire_tracing_sink"), 1)
-        # #601: the script surface builds the cursor's feature, nothing else.
+        # #601: the script surface builds the cursor's feature and the test doors the
+        # differential and the peak pin compile under, nothing else.
         self.assertEqual(word(nightly.mutation_args("script", "0/4")),
-                         "full,http,a8-read-in-place")
+                         "full,http,a8-read-in-place,internal-test-doors")
         self.assertNotIn("--cargo-arg=--test=wire_tracing_sink",
                          nightly.mutation_args("script", "0/4"))
+        # #601 step 3: the differential and the peak pin, run apart in CI, ride on the
+        # script surface, once each.
+        for binary in ("script_read_in_place_differential_601", "script_read_in_place_peak_601"):
+            self.assertEqual(nightly.mutation_args("script", "0/4")
+                             .count(f"--cargo-arg=--test={binary}"), 1, binary)
         for surface in ("substrates", "beef", "merkle"):
             args = nightly.mutation_args(surface, "0/4")
             self.assertEqual(word(args), "full,http", surface)

@@ -440,6 +440,16 @@ const ROWS: &[(&str, &str, Class)] = &[
         AllValue(BYTES),
     ),
     (
+        "script/spend/program.rs",
+        "read_in_place_agree_for_test",
+        AllValue(BYTES),
+    ),
+    (
+        "script/spend/program.rs",
+        "read_in_place_run_for_test",
+        AllValue(BYTES),
+    ),
+    (
         "script/template.rs",
         "SigningContext::new",
         NotAReader(HOLDS),
@@ -1089,7 +1099,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [75, 3, 49, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [75, 3, 51, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

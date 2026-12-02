@@ -175,6 +175,7 @@ const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_script_cursor", 10, 0),
     ("fuzz_script_into_source_bytes", 10, 0),
     ("fuzz_script_parser", 128, 1),
+    ("fuzz_script_read_in_place", 12, 0),
     ("fuzz_script_spend", 678, 0),
     ("fuzz_script_spend_default", 684, 0),
     ("fuzz_shamir_backup", 15, 0),

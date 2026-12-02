@@ -1,0 +1,522 @@
+//! #601 step 3: the interpreter's in-place `Bytes` program must give the SAME
+//! verdict, error, `pc`, resource limit and work as the `Chunks` program it
+//! replaces on the verify path, for every input. The crate's door
+//! `read_in_place_agree_for_test` runs one input through BOTH programs, forced,
+//! in fourteen evaluation modes under three memory budgets (none, the node's
+//! stack memory policy figure and one byte), and reports
+//! the first disagreement; this test drives it over every push form, every
+//! truncated tail, an empty script, code separators at the first, a middle and
+//! the last position, conditionals, `OP_RETURN` folds, a script too long for
+//! the chunk-header budget (the #1151 decline, design row 23), and, when the
+//! conformance corpus is present, a sample of its real locking/unlocking
+//! scripts. A disagreement is a defect of the new path.
+//!
+//! The door is built only beside the unstable feature and the test doors, so
+//! this file is gated the same way; with either feature off it is empty.
+#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+
+use bsv_rs::primitives::bsv::sighash::TxOutput;
+use bsv_rs::script::{
+    read_in_place_agree_for_test, LockingScript, Script, ScriptChunk, ScriptResource, Spend,
+    SpendParams, UnlockingScript,
+};
+
+/// The runs of one input: fourteen modes under three budgets (none, the node's
+/// stack memory policy figure and one byte; these inputs are bounded, so the
+/// uncapped run the default verify path takes is compared too).
+const RUNS: usize = 14 * 3;
+
+/// Runs `unlocking`/`locking` through both programs and asserts agreement and
+/// that the `Bytes` program ran in every run (the marker), naming `label` on a
+/// failure.
+#[track_caller]
+fn agree(label: &str, unlocking: &[u8], locking: &[u8]) {
+    match read_in_place_agree_for_test(unlocking, locking, true) {
+        Ok(bytes_runs) => assert_eq!(
+            bytes_runs, RUNS,
+            "{label}: the Bytes program was selected for {bytes_runs} of {RUNS} runs (fourteen modes, three budgets)"
+        ),
+        Err(detail) => panic!("{label}: Bytes and Chunks disagree:\n{detail}"),
+    }
+}
+
+/// The bytes of a script built by this crate's own writer, so the fixture
+/// cannot drift from the wire format.
+fn written(chunks: Vec<ScriptChunk>) -> Vec<u8> {
+    Script::from_chunks(chunks).to_binary()
+}
+
+const OP_0: u8 = 0x00;
+const OP_1: u8 = 0x51;
+const OP_16: u8 = 0x60;
+const OP_PUSHDATA1: u8 = 0x4c;
+const OP_PUSHDATA2: u8 = 0x4d;
+const OP_PUSHDATA4: u8 = 0x4e;
+const OP_RETURN: u8 = 0x6a;
+const OP_CODESEPARATOR: u8 = 0xab;
+const OP_IF: u8 = 0x63;
+const OP_VERIF: u8 = 0x65;
+const OP_VERIFY: u8 = 0x69;
+const OP_CHECKSIG: u8 = 0xac;
+const OP_ELSE: u8 = 0x67;
+const OP_ENDIF: u8 = 0x68;
+const OP_DROP: u8 = 0x75;
+const OP_DUP: u8 = 0x76;
+const OP_EQUAL: u8 = 0x87;
+
+#[test]
+fn every_push_form_agrees() {
+    // OP_0 and the small integers.
+    for op in [OP_0].into_iter().chain(OP_1..=OP_16) {
+        agree(
+            &format!("op {op:#x}"),
+            &[op],
+            &written(vec![
+                ScriptChunk::new_opcode(op),
+                ScriptChunk::new_opcode(OP_DROP),
+                ScriptChunk::new_opcode(OP_1),
+            ]),
+        );
+    }
+    // Every direct push length 1..=75, minimal and (where it would differ) the
+    // data carried through.
+    for len in 1usize..=75 {
+        let data: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_add(1)).collect();
+        let unlocking = written(vec![ScriptChunk::new_push(data.clone())]);
+        agree(
+            &format!("direct push {len}"),
+            &unlocking,
+            &written(vec![
+                ScriptChunk::new_opcode(OP_DROP),
+                ScriptChunk::new_opcode(OP_1),
+            ]),
+        );
+    }
+    // OP_PUSHDATA1/2/4 at and around their boundaries, built by the writer.
+    for len in [0usize, 1, 75, 76, 255, 256, 1000] {
+        let data = vec![0x42u8; len];
+        let unlocking = written(vec![ScriptChunk::new_push(data)]);
+        agree(
+            &format!("pushdata {len}"),
+            &unlocking,
+            &written(vec![
+                ScriptChunk::new_opcode(OP_DROP),
+                ScriptChunk::new_opcode(OP_1),
+            ]),
+        );
+    }
+}
+
+#[test]
+fn every_truncated_tail_agrees() {
+    // A direct push declaring N bytes with fewer present, cut at each offset.
+    for declared in 1u8..=8 {
+        for present in 0..declared {
+            let mut raw = vec![declared];
+            raw.extend(std::iter::repeat_n(0xabu8, present as usize));
+            agree(&format!("direct trunc {declared}/{present}"), &[OP_1], &raw);
+        }
+    }
+    // PUSHDATA1 with its length byte or data cut short.
+    agree("pushdata1 no len", &[OP_1], &[OP_PUSHDATA1]);
+    agree(
+        "pushdata1 short data",
+        &[OP_1],
+        &[OP_PUSHDATA1, 0x05, 0x01, 0x02],
+    );
+    // PUSHDATA2 with its length bytes or data cut short.
+    agree("pushdata2 one len byte", &[OP_1], &[OP_PUSHDATA2, 0x05]);
+    agree(
+        "pushdata2 short data",
+        &[OP_1],
+        &[OP_PUSHDATA2, 0x05, 0x00, 0x01],
+    );
+    // PUSHDATA4 with its length bytes or data cut short.
+    agree("pushdata4 short len", &[OP_1], &[OP_PUSHDATA4, 0x05, 0x00]);
+    agree(
+        "pushdata4 short data",
+        &[OP_1],
+        &[OP_PUSHDATA4, 0x05, 0x00, 0x00, 0x00, 0x01],
+    );
+    // A truncated push behind a prefix, reached by the walk.
+    agree(
+        "trunc after ops",
+        &[OP_1],
+        &[OP_DUP, OP_DROP, 0x06, 0x01, 0x02],
+    );
+}
+
+#[test]
+fn an_empty_script_agrees() {
+    agree("both empty", &[], &[]);
+    agree("empty locking", &[OP_1], &[]);
+    agree("empty unlocking", &[], &[OP_1]);
+}
+
+#[test]
+fn code_separators_at_each_position_agree() {
+    // First, middle and last position in the locking script, with a push on
+    // each side so the scriptCode offset is exercised by a signature check.
+    agree("codesep first", &[OP_1], &[OP_CODESEPARATOR, OP_DROP, OP_1]);
+    agree(
+        "codesep middle",
+        &[OP_1],
+        &[OP_DUP, OP_CODESEPARATOR, OP_DROP, OP_1],
+    );
+    agree("codesep last", &[OP_1], &[OP_DROP, OP_1, OP_CODESEPARATOR]);
+    agree(
+        "two codeseps",
+        &[OP_1],
+        &[OP_CODESEPARATOR, OP_DUP, OP_CODESEPARATOR, OP_DROP, OP_1],
+    );
+    // A code separator in the unlocking script too (its offset resets on the
+    // switch to the locking script).
+    agree(
+        "codesep in unlocking",
+        &[OP_1, OP_CODESEPARATOR],
+        &[OP_DROP, OP_1],
+    );
+    // A failure inside the unlocking script after its code separator: the
+    // scriptCode is compared in the unlocking context with the offset set.
+    agree(
+        "codesep in unlocking then a failure",
+        &[OP_1, OP_CODESEPARATOR, OP_DROP, OP_DROP],
+        &[OP_1],
+    );
+    agree(
+        "codesep in unlocking, failing there",
+        &[OP_CODESEPARATOR, OP_0, OP_VERIFY],
+        &[OP_1],
+    );
+    agree(
+        "two codeseps in unlocking, failing there",
+        &[
+            OP_1,
+            OP_CODESEPARATOR,
+            OP_DUP,
+            OP_CODESEPARATOR,
+            OP_0,
+            OP_VERIFY,
+        ],
+        &[OP_1],
+    );
+}
+
+#[test]
+fn op_return_folds_and_conditionals_agree() {
+    // A top-level OP_RETURN folding the rest (design rows 7, 14).
+    agree(
+        "return folds rest",
+        &[OP_1],
+        &[OP_RETURN, 0x02, 0x99, 0x88, 0x77],
+    );
+    agree("return last byte", &[OP_1], &[OP_DROP, OP_1, OP_RETURN]);
+    // A stray OP_ENDIF drives the lexical depth negative, so a later top-level
+    // OP_RETURN is not folded (#634).
+    agree(
+        "stray endif then return",
+        &[OP_1],
+        &[OP_ENDIF, OP_RETURN, OP_1],
+    );
+    // Conditionals with executed and skipped branches, and an OP_RETURN inside
+    // a conditional (the walk continues).
+    agree(
+        "if/else/endif",
+        &[OP_1],
+        &[OP_IF, OP_1, OP_ELSE, OP_0, OP_ENDIF],
+    );
+    agree(
+        "return in conditional",
+        &[OP_0],
+        &[OP_IF, OP_RETURN, OP_ENDIF, OP_1],
+    );
+    agree(
+        "nested conditionals",
+        &[OP_1],
+        &[OP_IF, OP_IF, OP_1, OP_ENDIF, OP_ENDIF],
+    );
+    // The jump's `pc` on a failing verdict: a later error names the
+    // instruction count after the jump on both programs.
+    agree("return leaves a false top", &[OP_1], &[OP_0, OP_RETURN]);
+    agree(
+        "return leaves two items",
+        &[OP_1],
+        &[OP_1, OP_1, OP_RETURN, 0x01],
+    );
+    agree(
+        "unlocking top-level return",
+        &[OP_1, OP_RETURN, 0x02, 0x99],
+        &[OP_1],
+    );
+}
+
+#[test]
+fn a_return_where_the_lexical_depth_differs_from_the_executed_if_stack_agrees() {
+    // A skipped OP_VERIF opens a lexical level and no IF-stack entry, so after
+    // the OP_ENDIF the IF stack is empty (the OP_RETURN runs at top level and
+    // jumps) while the lexical depth is 1 (the parse does not fold the rest).
+    // The Bytes program's count from the return must use the lexical depth and
+    // its jump hold the byte position past the commit.
+    agree(
+        "return at lexical depth 1",
+        &[OP_0],
+        &[OP_0, OP_IF, OP_VERIF, OP_ENDIF, OP_RETURN, OP_0, OP_VERIFY],
+    );
+    agree(
+        "return at lexical depth 1, a truncated push after it",
+        &[OP_0],
+        &[OP_0, OP_IF, OP_VERIF, OP_ENDIF, OP_RETURN, 0x05, 0x01],
+    );
+    agree(
+        "unlocking return at lexical depth 1",
+        &[OP_0, OP_IF, OP_VERIF, OP_ENDIF, OP_RETURN, OP_0, OP_VERIFY],
+        &[OP_0],
+    );
+    // A stray OP_ENDIF before an OP_IF: the lexical depth is 0 inside the
+    // conditional while the IF stack holds one entry.
+    agree(
+        "stray endif then an open if then return",
+        &[OP_1],
+        &[OP_ENDIF, OP_0, OP_IF, OP_RETURN, OP_ENDIF, OP_1],
+    );
+}
+
+#[test]
+fn a_second_else_agrees() {
+    // A second OP_ELSE in one conditional is a failure in every mode; both
+    // programs refuse it at the same instruction in the same words.
+    agree(
+        "second else, executed branch",
+        &[OP_1],
+        &[OP_1, OP_IF, OP_1, OP_ELSE, OP_0, OP_ELSE, OP_1, OP_ENDIF],
+    );
+    agree(
+        "second else, skipped branch",
+        &[OP_1],
+        &[OP_0, OP_IF, OP_1, OP_ELSE, OP_1, OP_ELSE, OP_0, OP_ENDIF],
+    );
+    agree(
+        "second else inside a skipped conditional",
+        &[OP_1],
+        &[
+            OP_0, OP_IF, OP_1, OP_IF, OP_ELSE, OP_ELSE, OP_ENDIF, OP_ENDIF, OP_1,
+        ],
+    );
+    agree(
+        "second else in the unlocking script",
+        &[OP_1, OP_IF, OP_ELSE, OP_ELSE, OP_ENDIF, OP_1],
+        &[OP_1],
+    );
+}
+
+#[test]
+fn a_push_over_the_element_budget_agrees() {
+    // A push past the pre-Genesis 520-byte element bound and past the memory
+    // budget in force (the one-byte budget declines every push): refused or
+    // declined on both programs at the same instruction with the same figures.
+    for len in [520usize, 521, 4096, 9_000] {
+        let data = vec![0x5au8; len];
+        agree(
+            &format!("locking push of {len}"),
+            &[OP_1],
+            &written(vec![
+                ScriptChunk::new_push(data.clone()),
+                ScriptChunk::new_opcode(OP_DROP),
+            ]),
+        );
+        agree(
+            &format!("unlocking push of {len}"),
+            &written(vec![ScriptChunk::new_push(data)]),
+            &[OP_DROP, OP_1],
+        );
+    }
+    // A push in a skipped branch: walked, never pushed.
+    agree(
+        "skipped push of 521",
+        &[OP_1],
+        &written(vec![
+            ScriptChunk::new_opcode(OP_0),
+            ScriptChunk::new_opcode(OP_IF),
+            ScriptChunk::new_push(vec![0x5a; 521]),
+            ScriptChunk::new_opcode(OP_ENDIF),
+        ]),
+    );
+}
+
+#[test]
+fn the_refusals_every_mode_makes_agree() {
+    agree("undefined opcode executed", &[OP_1], &[0xba, OP_1]);
+    agree(
+        "undefined opcode skipped",
+        &[OP_1],
+        &[OP_0, OP_IF, 0xba, OP_ENDIF],
+    );
+    agree(
+        "truncated push in a skipped branch",
+        &[OP_1],
+        &[OP_0, OP_IF, 0x05, 0x01],
+    );
+    agree(
+        "chronicle opcodes",
+        &[OP_1, OP_1],
+        &[0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0x8d, 0x8e, OP_1],
+    );
+    let sig = vec![0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01];
+    let mut lock = written(vec![ScriptChunk::new_push(sig.clone())]);
+    lock.extend([OP_CODESEPARATOR, OP_CHECKSIG]);
+    agree("non-forkid sig push before codesep", &[OP_0, OP_0], &lock);
+    let mut forkid = sig;
+    forkid.pop();
+    forkid.push(0x41);
+    let mut lock = vec![OP_CODESEPARATOR];
+    lock.extend(written(vec![ScriptChunk::new_push(forkid)]));
+    lock.push(OP_CHECKSIG);
+    agree("forkid sig push after codesep", &[OP_0, OP_0], &lock);
+}
+
+#[test]
+fn realistic_shapes_agree() {
+    // A P2PKH-shaped locking script with a benign unlocking push.
+    let mut p2pkh = vec![OP_DUP, 0xa9, 0x14];
+    p2pkh.extend([0u8; 20]);
+    p2pkh.extend([0x88, 0xac]);
+    agree(
+        "p2pkh shape",
+        &written(vec![ScriptChunk::new_push(vec![0u8; 72])]),
+        &p2pkh,
+    );
+    // OP_EQUAL over two equal pushes.
+    agree(
+        "equal",
+        &written(vec![ScriptChunk::new_push(vec![7u8; 4])]),
+        &[OP_DUP, OP_EQUAL],
+    );
+}
+
+#[test]
+fn a_script_too_long_for_the_chunk_header_budget_agrees() {
+    // Over 1,000,000 single-byte opcodes: the chunk-header memory (32 bytes per
+    // chunk) crosses the 32 MB budget floor, so a tight memory_limit declines
+    // at construction. Both programs must decline identically at the same
+    // crossing instruction with the same figures (design row 23, #1151 kept on
+    // the Bytes path). `read_in_place_agree_for_test` runs memory_limit Some(1)
+    // among its settings, so this exercises the decline on both paths.
+    let big = vec![OP_DROP; 1_000_001];
+    agree("big script decline", &[OP_1], &big);
+    // At the budget and one header past it: with the unlocking script's one
+    // header, 1,000,000 headers of 32 bytes fill the 32,000,000-byte floor on a
+    // 64-bit host exactly and 1,000,001 cross it.
+    agree(
+        "exactly the header budget",
+        &[OP_1],
+        &vec![OP_DROP; 999_999],
+    );
+    agree(
+        "one header over the budget",
+        &[OP_1],
+        &vec![OP_DROP; 1_000_000],
+    );
+    // Which side declines (the agreement above compares the two programs, not
+    // the figure): one header over, the chunk-header budget's floor at
+    // construction; at the figure, no decline: the one-byte push fits the
+    // budget and the second OP_DROP finds an empty stack, a verdict.
+    let over = header_spend(&vec![OP_DROP; 1_000_000])
+        .validate()
+        .unwrap_err();
+    assert_eq!(
+        over.resource_limit
+            .map(|l| (l.resource, l.limit, l.attempted)),
+        Some((ScriptResource::ElementSize, 32_000_000, 32_000_032))
+    );
+    let at = header_spend(&vec![OP_DROP; 999_999])
+        .validate()
+        .unwrap_err();
+    assert_eq!(at.resource_limit, None, "{at:?}");
+    assert_eq!(at.program_counter, 1, "{}", at.message);
+}
+
+/// A default-mode spend of `locking` by `OP_1` under a one-byte budget, built
+/// through the public `Spend::new` (the program the build selects).
+fn header_spend(locking: &[u8]) -> Spend {
+    Spend::new(SpendParams {
+        source_txid: [0x11; 32],
+        source_output_index: 0,
+        source_satoshis: 1_000,
+        locking_script: LockingScript::from_binary(locking).expect("locking"),
+        transaction_version: 2,
+        other_inputs: Vec::new(),
+        outputs: vec![TxOutput {
+            satoshis: 900,
+            script: vec![OP_1],
+        }],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_binary(&[OP_1]).expect("unlocking"),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: Some(1),
+        work_limit: None,
+    })
+}
+
+#[test]
+fn a_sample_of_the_conformance_corpus_agrees() {
+    // When the corpus is present, run the script bytes of a sample of its
+    // vectors through both programs. The whole corpus already runs feature-on
+    // through `conformance_scripts`; this is a direct in-process cross-check.
+    // A corpus that is named but holds no readable sample is a failure, never a
+    // pass on nothing.
+    let Ok(dir) = std::env::var("BSV_CONFORMANCE_DIR") else {
+        eprintln!("SKIP: conformance corpus not present (set BSV_CONFORMANCE_DIR)");
+        return;
+    };
+    let path = std::path::Path::new(&dir).join("vectors/sdk/scripts/evaluation.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "BSV_CONFORMANCE_DIR is set but {} is unreadable: {e}",
+            path.display()
+        )
+    });
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display()));
+    let vectors = json
+        .get("vectors")
+        .and_then(|v| v.as_array())
+        .unwrap_or_else(|| panic!("{} has no vectors array", path.display()));
+    let mut checked = 0usize;
+    for (i, vector) in vectors.iter().enumerate() {
+        // Sample every 37th vector to keep the direct differential bounded; the
+        // full corpus runs feature-on in `conformance_scripts`.
+        if !i.is_multiple_of(37) {
+            continue;
+        }
+        let input = vector.get("input");
+        let unlocking = input
+            .and_then(|i| i.get("script_sig_hex"))
+            .and_then(|v| v.as_str());
+        let locking = input
+            .and_then(|i| i.get("script_pubkey_hex"))
+            .and_then(|v| v.as_str());
+        if let (Some(u), Some(l)) = (unlocking, locking) {
+            let (Ok(u), Ok(l)) = (hex(u), hex(l)) else {
+                panic!("corpus vector {i}: a script is not hex");
+            };
+            agree(&format!("corpus vector {i}"), &u, &l);
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= 50,
+        "the corpus was present but only {checked} sampled vectors carry both scripts"
+    );
+    eprintln!("checked {checked} sampled corpus vectors");
+}
+
+fn hex(s: &str) -> Result<Vec<u8>, ()> {
+    if !s.len().is_multiple_of(2) {
+        return Err(());
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| ()))
+        .collect()
+}

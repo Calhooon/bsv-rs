@@ -6,7 +6,6 @@ use crate::primitives::BigNumber;
 use crate::script::evaluation_error::ScriptEvaluationError;
 use crate::script::op::{OP_0, OP_1, OP_1NEGATE, OP_PUSHDATA1, OP_PUSHDATA2};
 use crate::script::script_num::ScriptNum;
-use crate::script::ScriptChunk;
 
 use super::Spend;
 
@@ -24,13 +23,15 @@ lazy_static::lazy_static! {
         .collect();
 }
 
-/// Checks if a chunk uses minimal push encoding.
-pub(super) fn is_chunk_minimal_push(chunk: &ScriptChunk) -> bool {
-    let data = match &chunk.data {
+/// Checks whether an instruction `(op, data)` uses minimal push encoding, the
+/// same rule the chunk path read from a `ScriptChunk` (design row 9): a slice
+/// of the script's bytes on the `Bytes` path, the chunk's own data on the
+/// `Chunks` path.
+pub(super) fn is_minimal_push(op: u8, data: Option<&[u8]>) -> bool {
+    let data = match data {
         Some(d) => d,
         None => return true,
     };
-    let op = chunk.op;
 
     if data.is_empty() {
         return op == OP_0;
@@ -78,11 +79,11 @@ impl Spend {
 
     pub(super) fn op_push_data(
         &mut self,
-        chunk: &ScriptChunk,
+        data: Option<&[u8]>,
     ) -> Result<(), ScriptEvaluationError> {
         // Direct push opcodes - should have data
-        let data = self.copy_element(chunk.data.as_deref().unwrap_or_default())?;
-        self.push_stack(data)?;
+        let element = self.copy_element(data.unwrap_or_default())?;
+        self.push_stack(element)?;
         Ok(())
     }
 }

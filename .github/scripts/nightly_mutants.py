@@ -167,8 +167,16 @@ COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_
 # is `mod cursor;` under `#[cfg(feature = "a8-read-in-place")]`, so under `full,http` its
 # mutants rewrote unbuilt text and read `missed` (the probe of its pull request: 0 caught of
 # 106). Its kills are the library's own tests (`cursor_tests.rs`), which `--lib` runs.
-SURFACE_FEATURES = {"wire": "full,http,tracing", "script": "full,http,a8-read-in-place"}
-SURFACE_TESTS = {"wire": ["wire_tracing_sink"]}
+# #601 step 3: and `internal-test-doors`, since the differential and the peak pins are
+# `#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]`: without the
+# doors feature they compile to nothing and every mutant they catch reads as missed. The
+# two binaries are run apart in CI (`APART`), so the script surface runs them beside its
+# selection, as the wire surface runs the tracing sink.
+SURFACE_FEATURES = {"wire": "full,http,tracing",
+                    "script": "full,http,a8-read-in-place,internal-test-doors"}
+SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
+                 "script": ["script_read_in_place_differential_601",
+                            "script_read_in_place_peak_601"]}
 
 
 def surface_features(surface):

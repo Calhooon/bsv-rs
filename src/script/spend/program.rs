@@ -1,0 +1,370 @@
+//! The program a [`Spend`] runs, one per script: either the parsed
+//! per-instruction chunk list (the path every build takes, and the only path
+//! with the `a8-read-in-place` feature off) or, behind that unstable feature,
+//! the script's own bytes read in place by the cursor (step 3 of #601,
+//! `docs/a8/design-601-read-in-place.md`).
+//!
+//! The selector ([`select_program`]) routes a script whose bytes are its source
+//! (a never-parsed `from_binary`/`from_hex` script, which every verify door
+//! builds: design row 29) to the `Bytes` program when the feature is on, and
+//! every other script, and every script with the feature off, to the `Chunks`
+//! program. With the feature off the `Bytes` variant is not compiled, the step
+//! loop has one arm, and nothing this module adds is in the default build; with
+//! it on the `Bytes` and `Chunks` programs must give the SAME verdict, error,
+//! `pc` and work for every input, which the differential pins
+//! (`tests/script_read_in_place_differential_601.rs`). The cursor's equivalence
+//! property (step 1) is the standing guarantee that the two walks cannot drift.
+
+use std::sync::Arc;
+
+use crate::script::evaluation_error::{ExecutionContext, ScriptResourceLimit};
+use crate::script::op::OP_16;
+use crate::script::{Script, ScriptChunk};
+
+use super::Spend;
+
+/// The source of one script's instructions.
+pub(super) enum Program {
+    /// The parsed per-instruction chunk list, materialised under the memory
+    /// budget at construction ([`Spend::materialise`]) with the truncated-push
+    /// index; the `script` kept for the scriptCode's bytes. The only program a
+    /// default build runs.
+    Chunks {
+        script: Script,
+        chunks: Arc<[ScriptChunk]>,
+        truncated: Option<usize>,
+    },
+    /// The script's own bytes, read in place by the cursor (step 3 of #601).
+    /// The bytes are moved out of the caller's `Script` with no copy
+    /// ([`Script::into_source_bytes`]), so the only heap this holds is the
+    /// script's bytes once.
+    #[cfg(feature = "a8-read-in-place")]
+    Bytes { bytes: Arc<Vec<u8>> },
+}
+
+impl Program {
+    /// A `Chunks` program holding `script`, its chunks not yet parsed (filled
+    /// under the shared budget by [`Spend::materialise`], as the chunk fields
+    /// were before #601).
+    fn chunks(script: Script) -> Self {
+        Program::Chunks {
+            script,
+            chunks: Arc::from([]),
+            truncated: None,
+        }
+    }
+}
+
+/// The program for `script` on the normal (non-forced) path: the `Bytes`
+/// program when the feature is on and the script's bytes are its source, the
+/// `Chunks` program otherwise and whenever the feature is off.
+pub(super) fn select_program(script: Script) -> Program {
+    #[cfg(feature = "a8-read-in-place")]
+    {
+        match script.into_source_bytes() {
+            Ok(bytes) => Program::Bytes {
+                bytes: Arc::new(bytes),
+            },
+            Err(script) => Program::chunks(script),
+        }
+    }
+    #[cfg(not(feature = "a8-read-in-place"))]
+    {
+        Program::chunks(script)
+    }
+}
+
+/// Forces a program for the differential (the `internal-test-doors` door of
+/// step 3): `force_bytes` routes a source-bytes script to the `Bytes` program
+/// (a non-source script, whose chunks need not be its bytes' parse, still falls
+/// to `Chunks`: #661), `!force_bytes` forces the `Chunks` oracle even for a
+/// source-bytes script. No part of the API; the normal path is
+/// [`select_program`].
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+pub(super) fn select_program_forced(script: Script, force_bytes: bool) -> Program {
+    if force_bytes {
+        select_program(script)
+    } else {
+        Program::chunks(script)
+    }
+}
+
+/// The incremental chunk-HEADER charge of a `Bytes` program (design row 23,
+/// #1151 kept identical on the Bytes path): one `unit` per instruction the
+/// cursor yields, charged against `budget` and refused BEFORE the crossing
+/// instruction, so `attempted` and `limit` equal `chunks_within`'s crossing
+/// values (the equivalence property pins the instruction count to the chunk
+/// count). Returns the header memory charged, or the decline. No allocation,
+/// no chunk built.
+#[cfg(feature = "a8-read-in-place")]
+pub(super) fn charge_bytes_headers(
+    bytes: &[u8],
+    unit: usize,
+    budget: usize,
+) -> Result<usize, ScriptResourceLimit> {
+    use crate::script::cursor::next_op;
+    use crate::script::evaluation_error::ScriptResource;
+    let mut header_mem = 0usize;
+    let mut pos = 0usize;
+    let mut depth = 0i32;
+    while let Some(op) = next_op(bytes, pos, &mut depth) {
+        header_mem = header_mem.saturating_add(unit);
+        if header_mem > budget {
+            return Err(ScriptResourceLimit {
+                resource: ScriptResource::ElementSize,
+                limit: budget as u64,
+                attempted: header_mem as u64,
+                work_spent: None,
+            });
+        }
+        pos = op.next;
+    }
+    Ok(header_mem)
+}
+
+/// What one program's chunk-header charge produced: the parsed chunks and the
+/// truncated-push index of a `Chunks` program, not yet stored, or nothing for a
+/// `Bytes` program (it builds no chunk).
+pub(super) type Parsed = Option<(Vec<ScriptChunk>, Option<usize>)>;
+
+/// Charges one program's chunk-HEADER memory against `budget`. A `Chunks`
+/// program parses its chunks under the budget and answers them with its
+/// truncated-push index (the materialisation the chunk path has done since
+/// #1151), leaving the program untouched: [`store_parsed`] stores them once
+/// both scripts are charged, so a decline of the second script holds no list
+/// of the unlocking script, as before #601. A `Bytes` program walks the cursor
+/// to charge the same `unit` per instruction with no allocation and no chunk
+/// built (design row 23). Returns the header memory charged, or the decline (refused
+/// BEFORE the crossing instruction).
+pub(super) fn charge_program(
+    program: &Program,
+    budget: usize,
+    unit: usize,
+) -> Result<(usize, Parsed), ScriptResourceLimit> {
+    match program {
+        Program::Chunks { script, .. } => {
+            let parsed = script.chunks_within(budget)?;
+            let mem = parsed.len().saturating_mul(unit);
+            let truncated = script.truncated_push();
+            Ok((mem, Some((parsed, truncated))))
+        }
+        #[cfg(feature = "a8-read-in-place")]
+        Program::Bytes { bytes } => Ok((charge_bytes_headers(bytes, unit, budget)?, None)),
+    }
+}
+
+/// Stores what [`charge_program`] parsed into its `Chunks` program (nothing for
+/// a `Bytes` program), called only after both scripts are charged.
+pub(super) fn store_parsed(program: &mut Program, parsed: Parsed) {
+    if let (
+        Program::Chunks {
+            chunks, truncated, ..
+        },
+        Some((list, index)),
+    ) = (program, parsed)
+    {
+        *chunks = Arc::from(list);
+        *truncated = index;
+    }
+}
+
+/// A cheap handle to the active script's storage, cloned off `self` so the
+/// per-instruction borrow in [`Spend::step`] is not a borrow of `self` (the
+/// chunk path has cloned its `Arc` per step since #331; the `Bytes` clone is a
+/// refcount bump of the one shared byte handle).
+pub(super) enum ActiveHandle {
+    Chunks(Arc<[ScriptChunk]>, Option<usize>),
+    #[cfg(feature = "a8-read-in-place")]
+    Bytes(Arc<Vec<u8>>),
+}
+
+impl Spend {
+    /// The program for the active context.
+    fn active_program(&self) -> &Program {
+        match self.context {
+            ExecutionContext::UnlockingScript => &self.unlocking_program,
+            ExecutionContext::LockingScript => &self.locking_program,
+        }
+    }
+
+    /// The active script's storage handle (an `Arc` clone), for the step fetch.
+    pub(super) fn active_handle(&self) -> ActiveHandle {
+        match self.active_program() {
+            Program::Chunks {
+                chunks, truncated, ..
+            } => ActiveHandle::Chunks(Arc::clone(chunks), *truncated),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => ActiveHandle::Bytes(Arc::clone(bytes)),
+        }
+    }
+
+    /// Whether the active script has no instruction left to run: the chunk list
+    /// exhausted by the instruction index (`Chunks`) or the byte cursor at the
+    /// end (`Bytes`). The switch from the unlocking to the locking script and
+    /// `validate`'s loop break read this of the script in force.
+    pub(super) fn at_script_end(&self) -> bool {
+        match self.active_program() {
+            Program::Chunks { chunks, .. } => self.program_counter >= chunks.len(),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => self.byte_pos >= bytes.len(),
+        }
+    }
+
+    /// Whether every instruction of the UNLOCKING script is a push
+    /// (`op <= OP_16`), the push-only rule of `validate` (design row 20):
+    /// over the chunks as held, or the cursor's `push_only` walk with no
+    /// allocation. A truncated push counts as a push on both sides, as it does
+    /// at [`Script::is_push_only`].
+    pub(super) fn unlocking_is_push_only(&self) -> bool {
+        match &self.unlocking_program {
+            Program::Chunks { chunks, .. } => chunks.iter().all(|chunk| chunk.op <= OP_16),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => crate::script::cursor::push_only(bytes),
+        }
+    }
+
+    /// The active script's source bytes, when it is a `Bytes` program: the one
+    /// shared byte handle (an `Arc` clone), or `None` for a `Chunks` program.
+    /// `op_return`'s top-level jump reads it to count the rest and set the byte
+    /// position to the end (design row 14).
+    #[cfg(feature = "a8-read-in-place")]
+    pub(super) fn active_source_bytes(&self) -> Option<Arc<Vec<u8>>> {
+        match self.active_program() {
+            Program::Bytes { bytes } => Some(Arc::clone(bytes)),
+            Program::Chunks { .. } => None,
+        }
+    }
+
+    /// The instruction count of the active `Chunks` script, for `op_return`'s
+    /// top-level jump (the chunk path, and every feature-off build). A `Bytes`
+    /// program never reaches this (its jump reads [`Spend::active_source_bytes`]
+    /// first); it answers 0 to stay total.
+    pub(super) fn active_chunk_len(&self) -> usize {
+        match self.active_program() {
+            Program::Chunks { chunks, .. } => chunks.len(),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { .. } => 0,
+        }
+    }
+
+    /// The scriptCode base of the active script: its bytes and the byte offset
+    /// the scriptCode starts at (the byte after the last executed
+    /// `OP_CODESEPARATOR`, or 0). The chunk path reads the offset from the chunk
+    /// index `last_code_separator` as the serialized length of the chunks before
+    /// it (design row 17); the `Bytes` path keeps the byte offset directly
+    /// (`codesep_byte`, set by `op_codeseparator`). The bytes are the script's
+    /// own, so the two offsets name the same byte.
+    pub(super) fn active_script_code_base(&self) -> (Vec<u8>, usize) {
+        match self.active_program() {
+            Program::Chunks { script, chunks, .. } => {
+                let start = self.last_code_separator.map_or(0, |i| i + 1);
+                let offset =
+                    Script::compute_serialized_length(chunks.get(..start).unwrap_or(chunks));
+                (script.to_binary(), offset)
+            }
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => (bytes.as_ref().clone(), self.codesep_byte),
+        }
+    }
+
+    /// The locking script's bytes, appended to the scriptCode inside the
+    /// unlocking script under a word carrying CHRONICLE and in the default mode
+    /// (design row 17; `Spend.ts:1688-1690`).
+    pub(super) fn locking_code_bytes(&self) -> Vec<u8> {
+        match &self.locking_program {
+            Program::Chunks { script, .. } => script.to_binary(),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => bytes.as_ref().clone(),
+        }
+    }
+
+    /// The unlocking script's bytes (the two test helpers `params_of` and
+    /// `chronicle_tests.rs:354`, which read the script a `Spend` holds).
+    #[cfg(test)]
+    pub(super) fn unlocking_bytes(&self) -> Vec<u8> {
+        match &self.unlocking_program {
+            Program::Chunks { script, .. } => script.to_binary(),
+            #[cfg(feature = "a8-read-in-place")]
+            Program::Bytes { bytes } => bytes.as_ref().clone(),
+        }
+    }
+
+    /// The locking script's bytes (the two test helpers).
+    #[cfg(test)]
+    pub(super) fn locking_bytes(&self) -> Vec<u8> {
+        self.locking_code_bytes()
+    }
+
+    /// Whether the unlocking script runs as a `Bytes` program: the differential
+    /// marker that proves the new path was taken, not silently a `Chunks`
+    /// no-op (design item 2's "flag silently off" answer).
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    pub(super) fn unlocking_is_bytes_program(&self) -> bool {
+        matches!(self.unlocking_program, Program::Bytes { .. })
+    }
+
+    /// Whether the locking script runs as a `Bytes` program, the marker's
+    /// second half (both scripts must have taken the new path).
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    pub(super) fn locking_is_bytes_program(&self) -> bool {
+        matches!(self.locking_program, Program::Bytes { .. })
+    }
+
+    /// The number of instructions this evaluation reached (the per-fetch marker
+    /// `step_marker`): the differential asserts the `Bytes` and `Chunks`
+    /// programs reach the same count for the same input.
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    pub(super) fn executed_steps(&self) -> u64 {
+        self.step_marker
+    }
+
+    /// The scriptCode bytes the current context would sign, for the
+    /// differential: the `Bytes` and `Chunks` programs must build byte-identical
+    /// scriptCode from the same script and code-separator state, which a verdict
+    /// comparison masks when a signature check fails on both paths (design item
+    /// 2's reason for comparing these bytes directly).
+    #[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+    pub(super) fn script_code_bytes_for_test(&self, sigs: &[&[u8]]) -> Vec<u8> {
+        self.script_code(sigs).to_binary()
+    }
+}
+
+/// Runs `unlocking`/`locking` through BOTH programs, forced, in a fixed set of
+/// evaluation modes, and reports agreement, for the differential of step 3 of
+/// #601 (`tests/script_read_in_place_differential_601.rs`) and this
+/// repository's fuzz crate alone (`fuzz_script_read_in_place`), through the
+/// `internal-test-doors` feature: NO part of the API, it may change or vanish
+/// in any release. Each mode runs under the node's stack memory policy figure
+/// and a one-byte budget, and with `uncapped` under no budget too (the default
+/// verify path's `None`; for bounded inputs alone, as one fuzz input can take an
+/// uncapped run past 2 GB). `Ok(n)` with `n` the number of runs the `Bytes`
+/// program ran (the marker proving the new path ran, design item 2's "flag
+/// silently off" answer); `Err(detail)` at the first run whose two programs
+/// disagree in the verdict, the whole error field by field (its words, `pc`,
+/// context, both stacks, the IF stack, the memory figures and the resource
+/// limit), the work spent, the instruction count or the scriptCode bytes.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub fn read_in_place_agree_for_test(
+    unlocking: &[u8],
+    locking: &[u8],
+    uncapped: bool,
+) -> Result<usize, String> {
+    let budgets: &[Option<usize>] = if uncapped {
+        &super::differential::BUDGETS_AND_UNCAPPED
+    } else {
+        &super::differential::BUDGETS
+    };
+    super::differential::agree(unlocking, locking, budgets)
+}
+
+/// Builds and validates ONE `Spend` forcing the `Bytes` program (`force_bytes`)
+/// or the `Chunks` program, for the peak-heap pin of step 3 of #601
+/// (`tests/script_read_in_place_peak_601.rs`), through the `internal-test-doors`
+/// feature: NO part of the API. The caller measures the heap around this call;
+/// the `Bytes` program holds the script's bytes once and no chunk list.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub fn read_in_place_run_for_test(unlocking: &[u8], locking: &[u8], force_bytes: bool) -> bool {
+    super::differential::run_once(unlocking, locking, force_bytes)
+}

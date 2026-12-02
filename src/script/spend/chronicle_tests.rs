@@ -351,7 +351,7 @@ fn the_scriptcode_keeps_a_forkid_signatures_push_and_deletes_an_empty_ones_op_0(
     let sub = s.script_code(&[&sig_bytes]);
     assert_eq!(
         sub.to_binary(),
-        s.locking_script.to_binary(),
+        s.locking_bytes(),
         "a FORKID signature's push stays"
     );
     // an empty signature carries no hash type: its OP_0 push is deleted, as on the reference
@@ -367,6 +367,8 @@ fn the_scriptcode_keeps_a_forkid_signatures_push_and_deletes_an_empty_ones_op_0(
 }
 
 /// `SpendParams` for a fresh interpreter with the same context as `s`.
+// Rebuilt from the bytes: a script built from chunks whose bytes parse
+// otherwise (#661) is run as its bytes' parse here.
 fn params_of(s: &Spend) -> SpendParams {
     let inputs = s.transaction.inputs();
     let ours = &inputs[s.input_index];
@@ -374,7 +376,7 @@ fn params_of(s: &Spend) -> SpendParams {
         source_txid: s.source_txid,
         source_output_index: s.source_output_index,
         source_satoshis: s.source_satoshis,
-        locking_script: s.locking_script.clone(),
+        locking_script: LockingScript::from_binary(&s.locking_bytes()).unwrap(),
         transaction_version: s.transaction_version,
         other_inputs: inputs
             .iter()
@@ -384,7 +386,7 @@ fn params_of(s: &Spend) -> SpendParams {
             .collect(),
         outputs: s.transaction.outputs().to_vec(),
         input_index: s.input_index,
-        unlocking_script: s.unlocking_script.clone(),
+        unlocking_script: UnlockingScript::from_binary(&s.unlocking_bytes()).unwrap(),
         input_sequence: ours.sequence,
         lock_time: s.transaction.locktime(),
         memory_limit: s.memory_limit,
