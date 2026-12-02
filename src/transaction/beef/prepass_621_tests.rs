@@ -442,3 +442,36 @@ fn a_parsed_entry_whose_cached_bytes_trail_its_transaction_is_refused_621() {
         (0, 2 * read, 0)
     );
 }
+
+/// The fuzz target's oracle door (`Beef::merge_snapshot_oracle`) is the
+/// round trip over the BEEF's written order on every BEEF the vectors hold:
+/// the same snapshot (its bytes) or the same refusal. The complete run's
+/// survivor answered the empty BEEF for every source.
+#[test]
+fn the_snapshot_oracle_door_is_the_round_trip_of_the_written_order_817() {
+    let mut nonempty = 0;
+    for (name, bytes) in seeds::seeds() {
+        let Ok(beef) = Beef::from_binary(&bytes) else {
+            continue;
+        };
+        let door = beef.merge_snapshot_oracle();
+        let round_trip = beef.snapshot_round_trip(&beef.written_order());
+        match (door, round_trip) {
+            (Ok(mut door), Ok(mut round_trip)) => {
+                assert_eq!(
+                    door.to_binary().unwrap(),
+                    round_trip.to_binary().unwrap(),
+                    "{name}"
+                );
+                nonempty += usize::from(!door.txs().is_empty());
+            }
+            (Err(door), Err(round_trip)) => assert_eq!(door, round_trip, "{name}"),
+            (door, round_trip) => panic!(
+                "{name}: {:?} against {:?}",
+                door.map(drop),
+                round_trip.map(drop)
+            ),
+        }
+    }
+    assert!(nonempty > 0, "a snapshot holding an entry was compared");
+}

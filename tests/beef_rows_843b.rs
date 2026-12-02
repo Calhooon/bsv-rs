@@ -1364,3 +1364,50 @@ fn a_txid_only_entry_is_framed_in_wire_order_by_its_own_reader_and_writer_843b()
     assert_eq!(read.txid(), txid);
     assert_eq!(read.id(), text);
 }
+
+/// The trim parses an entry held raw that names no input only where the
+/// entry holds no parse: a proven entry given a parse by `edit_tx` (its
+/// bytes unchanged, the parse carrying metadata its bytes do not) keeps that
+/// parse through the trim. The complete run's survivor at the trim's guard
+/// (`&&` read as `||`) parsed the bytes again and dropped the metadata.
+#[test]
+fn a_trim_keeps_the_parse_an_edit_gave_a_proven_entry_817() {
+    let proven = spending(6);
+    let mut beef = Beef::new();
+    let bump = beef.merge_bump(
+        MerklePath::new(
+            100,
+            vec![vec![
+                MerklePathLeaf::new_txid(0, proven.txid()),
+                MerklePathLeaf::new(1, "22".repeat(32).parse().unwrap()),
+            ]],
+        )
+        .unwrap(),
+    );
+    beef.merge_raw_tx(proven.to_binary(), Some(bump)).unwrap();
+    beef.edit_tx(proven.txid(), |tx| {
+        tx.update_metadata("note", serde_json::json!("kept"));
+    })
+    .unwrap();
+    let entry = beef.find_txid(proven.txid()).unwrap();
+    assert!(
+        entry.input_txids().is_empty(),
+        "a proven entry names no input"
+    );
+    assert_eq!(entry.raw_tx(), Some(&proven.to_binary()[..]));
+    let note = |beef: &Beef| {
+        beef.find_txid(proven.txid())
+            .and_then(BeefTx::tx)
+            .and_then(|tx| tx.metadata.get("note").cloned())
+    };
+    assert_eq!(note(&beef), Some(serde_json::json!("kept")));
+    let written = beef.to_binary().unwrap();
+
+    beef.trim_known_proven();
+    assert_eq!(
+        note(&beef),
+        Some(serde_json::json!("kept")),
+        "the edit's parse kept"
+    );
+    assert_eq!(beef.to_binary().unwrap(), written, "no byte moves");
+}

@@ -2980,3 +2980,46 @@ fn a_spend_refusal_prints_its_rule_for_a_premature_coinbase() {
         "a proven coinbase output at height 800000 has not matured for the next block"
     );
 }
+
+/// A source that records the length of every buffer it is asked to fill.
+struct Asked<'a> {
+    bytes: &'a [u8],
+    asked: Vec<usize>,
+}
+
+impl std::io::Read for Asked<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.asked.push(buf.len());
+        let n = buf.len().min(self.bytes.len());
+        buf[..n].copy_from_slice(&self.bytes[..n]);
+        self.bytes = &self.bytes[n..];
+        Ok(n)
+    }
+}
+
+/// The stream holds one chunk of its source: it asks for 16 KiB at a time,
+/// every read, whatever the BEEF's length. The complete run's survivor at
+/// the chunk's size (`16 * 1024` read as `16 + 1024`) asked 1,040 bytes.
+#[test]
+fn the_stream_asks_its_source_for_sixteen_kib_at_a_time_817() {
+    let c = chain(600, false);
+    assert!(c.bytes.len() > 2 * 16 * 1024, "{}", c.bytes.len());
+    let mut source = Asked {
+        bytes: &c.bytes,
+        asked: Vec::new(),
+    };
+    let mut stream = BeefStream::new(&mut source);
+    let mut read = 0;
+    for element in stream.by_ref() {
+        element.unwrap();
+        read += 1;
+    }
+    assert_eq!(read, 602, "the BUMP and every transaction");
+    drop(stream);
+    assert!(source.asked.len() >= 3, "{:?}", source.asked);
+    assert!(
+        source.asked.iter().all(|&n| n == 16 * 1024),
+        "{:?}",
+        source.asked
+    );
+}
