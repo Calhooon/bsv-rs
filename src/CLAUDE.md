@@ -255,7 +255,7 @@ byte order is also the order JavaScript writes them (`10` sorts before `2`
 there, after it here and in the reference; `z,a` as inserted here, `a,z`
 there), so such a certificate verifies between this crate and the reference
 and fails between either and Go. The members' value encodings in Go's
-marshalling are not compared here. Theirs: go-sdk, filing pending (the witness:
+marshalling are not compared here. Theirs: go-sdk, filed: bsv-blockchain/go-sdk#402 (the witness:
 tests/auth_response_order_400.rs; tests/vectors/auth_response_order_400.json).
 
 A whole-body comparison below means a reader requires particular serialized
