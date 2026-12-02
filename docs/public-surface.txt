@@ -2907,6 +2907,7 @@ transaction/beef.rs			impl Default for Beef
 transaction/beef.rs			pub struct Beef
 transaction/beef.rs			pub use link::{BeefLinkBudget, LinkedTransaction}
 transaction/beef.rs			pub use link_limits::BeefLinkLimits
+transaction/beef.rs			pub use parse_budget::BeefParseBudget
 transaction/beef.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct BeefValidationResult
 transaction/beef.rs		#[derive(Debug, Clone, Default)] #[non_exhaustive]	pub struct SortResult
 transaction/beef.rs	impl Beef		pub fn clone_shallow(&self) -> Self
@@ -2976,6 +2977,19 @@ transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_bytes: Optio
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_link_heap_bytes: Option<u64>
 transaction/beef/link_limits.rs	struct BeefLinkLimits		pub max_linked_form_heap_bytes: Option<u64>
 transaction/beef/merge_graph.rs	impl Beef		pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx
+transaction/beef/parse_budget.rs			impl Default for BeefParseBudget
+transaction/beef/parse_budget.rs			impl Drop for SharedReservation
+transaction/beef/parse_budget.rs		#[derive(Debug, Clone)]	pub struct BeefParseBudget(ParseBudgetRepr)
+transaction/beef/parse_budget.rs	impl Beef		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self
+transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn remaining(&self) -> Option<u64>
+transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn shared(total_bytes: u64) -> Self
+transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn unbounded() -> Self
+transaction/beef/parse_budget.rs	impl MerklePath		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl Transaction		pub fn from_atomic_beef_with_parse_budget(beef: &[u8], budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_subject_with_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_with_parse_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl Transaction		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>)
 transaction/beef/proof_link.rs	impl Beef		pub fn find_bump_index(&self, txid: Txid) -> Option<usize>
 transaction/beef/proof_link.rs	impl Beef		pub fn link_proof(&mut self, txid: Txid) -> Result<Option<usize>>
@@ -3585,7 +3599,7 @@ transaction/mod.rs			pub mod merkle_path
 transaction/mod.rs			pub mod output
 transaction/mod.rs			pub mod transaction
 transaction/mod.rs			pub mod tx_json
-transaction/mod.rs			pub use beef::{ Beef, BeefLinkBudget, BeefLinkLimits, BeefValidationResult, LinkedTransaction, SortResult}
+transaction/mod.rs			pub use beef::{ Beef, BeefLinkBudget, BeefLinkLimits, BeefParseBudget, BeefValidationResult, LinkedTransaction, SortResult}
 transaction/mod.rs			pub use beef_stream::{ referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure, verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers, Kind, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict}
 transaction/mod.rs			pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V1, BEEF_V2}
 transaction/mod.rs			pub use broadcaster::{ is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster}

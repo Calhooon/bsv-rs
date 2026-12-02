@@ -50,7 +50,9 @@ mod link_budget;
 mod link_limits;
 mod link_weight;
 mod merge_entry;
+// The opt-in parse-side heap bound, the read sibling of the link bound (#1244).
 mod merge_graph;
+mod parse_budget;
 // The one-pass fold of a block's proofs and its exactness test (#1165).
 mod proof_fold;
 // Which BUMP proves an entry, and the doors that attach it (#101).
@@ -66,6 +68,7 @@ use crate::primitives::{SeededHashMap, SeededHashSet};
 use collect::AfterFrame;
 pub use link::{BeefLinkBudget, LinkedTransaction};
 pub use link_limits::BeefLinkLimits;
+pub use parse_budget::BeefParseBudget;
 
 /// Result of sorting transactions in a BEEF; each list holds [`Txid`]s
 /// since #843b (their display text until then).
