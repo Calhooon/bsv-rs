@@ -53,6 +53,8 @@ mod merge_entry;
 mod merge_graph;
 // The one-pass fold of a block's proofs and its exactness test (#1165).
 mod proof_fold;
+// Which BUMP proves an entry, and the doors that attach it (#101).
+mod proof_link;
 // The rows and the doors to them, held by the compiler (#843b).
 mod rows;
 mod signing;
@@ -231,17 +233,11 @@ impl Beef {
     /// over the BUMPs in order). Until #732 the earliest. A leaf holds
     /// its 32 bytes since #843 and is compared with the txid's, flagged as a
     /// txid or not (a text compared as held until then).
+    ///
+    /// The BUMP at [`find_bump_index`](Self::find_bump_index), the one rule
+    /// for both (#101).
     pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath> {
-        // CVE-2017-12842: an entry the ambiguous-length rule sets aside answers
-        // as one with no proof, so a caller reading this word to decide
-        // "proven" is right with no change of its own.
-        if self
-            .find_txid(txid)
-            .is_some_and(BeefTx::is_ambiguous_merkle_leaf_entry)
-        {
-            return None;
-        }
-        self.bumps().iter().rev().find(|b| b.contains(txid))
+        self.bump_proving(txid)
     }
 
     /// Merges a MerklePath into this BEEF.
@@ -395,18 +391,26 @@ impl Beef {
     /// word (2026-11-04) with the p25 sibling shape the witness, the strict
     /// rule's one recorded effect a refusal of a BEEF the reference links
     /// (`tests/beef_sibling_leaf_765.rs`).
-    fn try_to_validate_bump_index(&mut self, tx_idx: usize) {
+    ///
+    /// Answers whether it gave the entry an index (#101's `link_proof`).
+    fn try_to_validate_bump_index(&mut self, tx_idx: usize) -> bool {
         if self.txs()[tx_idx].bump_index_as_written().is_some() {
-            return;
+            return false;
         }
         let txid = self.txs()[tx_idx].txid();
-        let holds = |beef: &mut Self, i: usize| {
-            beef.bump_mut(i)
-                .is_some_and(|bump| bump.contains_and_mark(txid))
+        // Found through the shared BUMPs (`contains` reads the leaf predicate
+        // `contains_and_mark` reads) before any BUMP is lent: `bump_mut`
+        // clears the as-read mark, so a search that finds none lends no BUMP
+        // and leaves a BEEF read from bytes as read (#101's `link_proof`).
+        let Some(i) = self.bumps().iter().rposition(|b| b.contains(txid)) else {
+            return false;
         };
-        if let Some(i) = (0..self.bumps().len()).rev().find(|&i| holds(self, i)) {
-            self.point_entry(tx_idx, Some(i));
-        }
+        let marked = self
+            .bump_mut(i)
+            .is_some_and(|bump| bump.contains_and_mark(txid));
+        debug_assert!(marked, "contains and contains_and_mark read one predicate");
+        self.point_entry(tx_idx, Some(i));
+        true
     }
 
     /// Trims ancestor transactions that are no longer needed because their
