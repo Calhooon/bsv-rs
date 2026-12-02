@@ -19,6 +19,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 
@@ -421,7 +422,55 @@ RUNNING_BINARY = re.compile(r"^\s*Running `[^`\s]*/deps/([^`\s/]+)", re.MULTILIN
 AUTO_TIMEOUT = re.compile(r"Auto-set test timeout to (\d+(?:\.\d+)?)s")
 
 
+class TimeBound(Exception):
+    """The shard's deadline reached (#705's six-hour finding): `where` the pass it stopped."""
+
+    def __init__(self, where):
+        super().__init__(where)
+        self.where = where
+
+
+# The run's deadline, a `time.monotonic()` reading, set by `run` for its shard alone.
+DEADLINE = None
+
+
+def bounded_run(command, environment, where):
+    """One cargo-mutants pass under the shard's deadline, when `run` set one: a pass the
+    deadline reaches is stopped (`subprocess.run`'s timeout kills the tool) and the shard
+    stops with it, `where` naming the pass."""
+    if DEADLINE is None:
+        return subprocess.run(command, check=False, env=environment)
+    left = DEADLINE - time.monotonic()
+    if left <= 0:
+        raise TimeBound(where)
+    try:
+        return subprocess.run(command, check=False, env=environment, timeout=left)
+    except subprocess.TimeoutExpired:
+        raise TimeBound(where) from None
+
+
 def run(args):
+    """A shard's passes; under `--deadline-minutes` a shard its deadline reaches writes the
+    partial record the judge reads as incomplete by time (exit INCOMPLETE_BY_TIME)."""
+    global DEADLINE
+    minutes = getattr(args, "deadline_minutes", None)
+    DEADLINE = None if minutes is None else time.monotonic() + minutes * 60
+    metadata = {}
+    try:
+        return run_shard(args, metadata)
+    except TimeBound as bound:
+        metadata.update(exit_code=INCOMPLETE_BY_TIME,
+                        incomplete={"by": "time", "deadline_minutes": minutes,
+                                    "reached_in": bound.where})
+        write_json(args.output.resolve() / "run.json", metadata)
+        print(f"::error::{args.surface} {args.shard}: the shard reached its {minutes}-minute "
+              f"deadline in {bound.where}; its record is incomplete by time", flush=True)
+        return INCOMPLETE_BY_TIME
+    finally:
+        DEADLINE = None
+
+
+def run_shard(args, metadata):
     root = args.output.resolve()
     # Never let an interrupted retry inherit an older run's successful evidence.
     root.mkdir(parents=True, exist_ok=False)
@@ -459,7 +508,7 @@ def run(args):
         # exit 0, before the listing): no candidate.
         (root / "candidates.json").write_text("[]\n")
     candidates = json.loads((root / "candidates.json").read_text())
-    metadata = {
+    metadata.update({
         "surface": args.surface, "shard": args.shard,
         "commit": checkout_commit(args.commit),
         "command": command,
@@ -474,7 +523,7 @@ def run(args):
                          for p in Path().glob(pattern)}),
         **({"probe_base": {k: probe[k] for k in ("ref", "base_commit", "merge_base",
                                                   "diff_sha256")}} if probe else {}),
-    }
+    })
     if not candidates and allow_empty:
         # A night's file may generate no mutant (a module of declarations), and a
         # round-robin shard past the night's last mutant has none: no baseline runs.
@@ -496,7 +545,7 @@ def run(args):
     if stages == CONFIRMATION_STAGES:
         return staged_run(root, args.surface, metadata, candidates, environment)
     print(shlex.join(command), flush=True)
-    result = subprocess.run(command, check=False, env=environment)
+    result = bounded_run(command, environment, "the shard's pass")
     metadata["exit_code"] = result.returncode
     write_json(root / "run.json", metadata)
     if result.returncode not in (0, 2, 3):
@@ -588,7 +637,7 @@ def reruns_of(root, timed_out, command, limits, environment):
         lone = lone_command(command, mutant, where / "line.diff") + limits + [
             "--output", str(where)]
         print(shlex.join(lone), flush=True)
-        result = subprocess.run(lone, check=False, env=environment)
+        result = bounded_run(lone, environment, f"re-run {index}")
         if result.returncode not in (0, 2, 3):
             status = status or result.returncode
         again = None
@@ -666,13 +715,13 @@ def stage_entries(out, names):
             if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names}
 
 
-def run_stage(where, surface, mutants, tests, environment):
+def run_stage(where, surface, mutants, tests, environment, name="a stage pass"):
     where.mkdir(parents=True)
     (where / "lines.diff").write_text(lines_diff(mutants))
     command = stage_command(surface, mutants, tests, where / "lines.diff") + [
         "--output", str(where)]
     print(shlex.join(command), flush=True)
-    result = subprocess.run(command, check=False, env=environment)
+    result = bounded_run(command, environment, name)
     entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants})
     return {"files": sorted({m["file"] for m in mutants}), "tests": list(tests),
             "mutants": sorted(m["name"] for m in mutants), "command": command,
@@ -688,9 +737,11 @@ def staged_run(root, surface, metadata, candidates, environment):
         tests = tuple(metadata["stage_one"].get(mutant["file"], []))
         groups.setdefault(tests, []).append(mutant)
     stages, timed_out, survivors, status = [], [], [], 0
+    metadata["stages"] = stages  # the passes that ended, kept if the deadline stops one
     for index, (tests, mutants) in enumerate(sorted(groups.items())):
         where = root / "stage" / "1" / str(index)
-        record, entries = run_stage(where, surface, mutants, tests, environment)
+        record, entries = run_stage(where, surface, mutants, tests, environment,
+                                    f"stage 1 pass {index}")
         stages.append({"stage": 1, "index": index, **record})
         if record["exit_code"] not in (0, 2, 3):
             status = status or record["exit_code"]
@@ -708,7 +759,8 @@ def staged_run(root, surface, metadata, candidates, environment):
         return status
     if survivors:
         where = root / "stage" / "2" / "0"
-        record, entries = run_stage(where, surface, survivors, whole, environment)
+        record, entries = run_stage(where, surface, survivors, whole, environment,
+                                    "stage 2 pass 0")
         stages.append({"stage": 2, "index": 0, **record})
         if record["exit_code"] not in (0, 2, 3):
             status = record["exit_code"]
@@ -810,6 +862,16 @@ def collect(root, expected_shards, floors, planned=None, floor_files=True, floor
         for file in metadata["files"]:
             rows.setdefault(file, Counter())
             file_surfaces.setdefault(file, set()).add(metadata["surface"])
+        incomplete = metadata.get("incomplete")
+        if incomplete:
+            # #705's six-hour finding: a shard its deadline stopped is no pass, and its
+            # surface has no complete figure; the judge says why rather than "unfinished".
+            errors.append(f"{label}: incomplete by time: the shard reached its "
+                          f"{incomplete.get('deadline_minutes')}-minute deadline in "
+                          f"{incomplete.get('reached_in')}; a complete run needs more shards "
+                          f"of {label[0]} (`derived_shards`)")
+            invalid_surfaces.add(label[0])
+            continue
         if metadata.get("exit_code") not in (0, 2, 3):
             errors.append(f"{label}: runner failed or unfinished ({metadata.get('exit_code')})")
         candidates = json.loads((directory / "candidates.json").read_text())
@@ -1825,6 +1887,189 @@ def complete_split(targets):
                                        / SHARD_CEILING_MINUTES)) for s in SURFACES}
 
 
+# A complete run's shards counted from measured minutes (#705's six-hour finding,
+# run 46809018009 of 2026-12-02 on `beta` e83693d1): the plan above gave the script
+# surface nine shards from a one-pass rate, and under the two stages of #705 four of
+# the nine ran into the hosted runner's six hours and were cancelled, one more ended at
+# 5 h 59 min. Since then each surface's count is derived from the newest measurement of
+# its shards in the tree: the longest shard of a complete run is expected to end inside
+# SHARD_BOUND_MINUTES, two thirds of the runner's limit, the third left for a slower
+# runner (one of that run's runners took 1.8 times another's minutes on the same work)
+# and for a surface that grew since its measurement. The measurement is a complete
+# run's record (`docs/census/mutants-*.json`, its `shards`) or, for a run that did not
+# complete, the shard minutes read from its artifacts by `timing`
+# (`docs/census/shard-minutes-*.json`); the newest of either kind wins, per surface.
+RUNNER_LIMIT_MINUTES = 360
+SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
+# A shard never runs to the runner's limit: the job's own bound is under it, and the run
+# step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
+# partial record the judge reads as incomplete by time (`run`, `collect`), leaving the
+# rest for the setup before it (about 4 minutes measured) and the package and upload
+# after it. The workflow's `timeout-minutes` and `--deadline-minutes` are these literals
+# (tests/arch_nightly_cap.rs pins the two jobs' steps alike; the scripts' tests pin the
+# figures to these constants).
+JOB_TIMEOUT_MINUTES = 345
+SHARD_DEADLINE_MINUTES = 315
+# `run`'s exit code for a shard stopped at its deadline (`timeout`'s own code).
+INCOMPLETE_BY_TIME = 124
+TIMINGS_GLOB = "shard-minutes-*.json"
+
+
+def record_timing_rows(record):
+    """A complete run's record's shards as measured rows: each shard's mutants, its
+    mutants' minutes (its passes' minutes less their baselines) and its fixed minutes (the
+    job's wall less its mutants' minutes: the setup, the baselines, the lone re-runs)."""
+    rows = []
+    for shard in record.get("shards") or []:
+        baseline = shard.get("minutes_by_outcome", {}).get("baseline", 0.0)
+        mutant_minutes = shard["mutants_minutes"] - baseline
+        rows.append({"surface": shard["surface"], "shard": shard["shard"],
+                     "ended": "complete", "mutants": shard["total_mutants"],
+                     "mutant_minutes": round(mutant_minutes, 1),
+                     "fixed_minutes": round(shard["job_minutes"] - mutant_minutes, 1),
+                     "stages": CONFIRMATION_STAGES if shard.get("confirmation") == "two stages"
+                     else 1})
+    return rows
+
+
+def measured_sources(repo=Path(".")):
+    """Every measurement of shards in the tree, newest first by its date: `(path, rows)`."""
+    census = Path(repo) / "docs/census"
+    found = []
+    for path in census.glob("mutants-*.json"):
+        rows = record_timing_rows(json.loads(path.read_text()))
+        if rows:
+            found.append((path.name.removeprefix("mutants-"), path, rows))
+    for path in census.glob(TIMINGS_GLOB):
+        found.append((path.name.removeprefix("shard-minutes-"), path,
+                      json.loads(path.read_text())["shards"]))
+    return [(path.relative_to(repo).as_posix(), rows)
+            for _, path, rows in sorted(found, key=lambda f: f[0], reverse=True)]
+
+
+def surface_measure(rows):
+    """One surface's rows read: its mutants in all, the slowest shard's minutes a mutant
+    and the largest fixed minutes of a shard that ended (a cancelled shard's wall says
+    nothing of its fixed part)."""
+    fixed = [r["fixed_minutes"] for r in rows if r.get("fixed_minutes") is not None]
+    return {"mutants": sum(r["mutants"] for r in rows),
+            "per_mutant": max(r["mutant_minutes"] / r["mutants"] for r in rows if r["mutants"]),
+            "fixed": max(fixed) if fixed else None}
+
+
+def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
+    """The fewest shards whose largest (the mutants spread evenly, the remainder one more)
+    is expected to end within `bound`, and that shard's expected minutes."""
+    if fixed + per_mutant > bound:
+        raise SystemExit(f"a shard of one mutant is expected at {fixed + per_mutant:.0f} "
+                         f"minutes, past the bound of {bound}: no count of shards fits")
+    count = 1
+    while math.ceil(mutants / count) * per_mutant + fixed > bound:
+        count += 1
+    return count, round(math.ceil(mutants / count) * per_mutant + fixed, 1)
+
+
+def derived_shards(repo=Path("."), sources=None):
+    """Each surface's count for a complete run from the measurement in the tree (#705's
+    six-hour finding), with its expected longest shard and the measurement it reads; None
+    when the tree holds no measurement under the two stages a complete run runs.
+
+    A surface with two-stage rows reads its newest. A surface with one-pass rows alone
+    reads its newest scaled by the largest growth measured on a surface that has both
+    (its two-stage minutes a mutant over its one-pass minutes), the fixed minutes the
+    largest of any two-stage surface. A surface with neither keeps COMPLETE_SHARDS."""
+    sources = measured_sources(repo) if sources is None else sources
+    newest = {}
+    for path, rows in sources:
+        for surface in SURFACES:
+            for stages in (1, CONFIRMATION_STAGES):
+                mine = [r for r in rows if r["surface"] == surface and r["stages"] == stages]
+                if mine and (surface, stages) not in newest:
+                    newest[(surface, stages)] = (path, surface_measure(mine))
+    two = {s: newest[(s, CONFIRMATION_STAGES)] for s in SURFACES
+           if (s, CONFIRMATION_STAGES) in newest}
+    if not two:
+        return None
+    growth = max([m["per_mutant"] / newest[(s, 1)][1]["per_mutant"]
+                  for s, (_, m) in two.items() if (s, 1) in newest] or [1.0])
+    two_fixed = max(m["fixed"] for _, m in two.values() if m["fixed"] is not None)
+    derived = {}
+    for surface in SURFACES:
+        if surface in two:
+            path, measure = two[surface]
+            basis = f"{path}, two stages"
+            fixed = two_fixed if measure["fixed"] is None else measure["fixed"]
+            per_mutant = measure["per_mutant"]
+        elif (surface, 1) in newest:
+            path, measure = newest[(surface, 1)]
+            basis = f"{path}, one pass, times {growth:.2f}"
+            fixed, per_mutant = two_fixed, measure["per_mutant"] * growth
+        else:
+            derived[surface] = {"shards": COMPLETE_SHARDS[surface], "longest": None,
+                                "basis": "no measurement: COMPLETE_SHARDS"}
+            continue
+        count, longest = shards_within(measure["mutants"], per_mutant, fixed)
+        derived[surface] = {"shards": count, "longest": longest, "basis": basis,
+                            "mutants": measure["mutants"],
+                            "per_mutant": round(per_mutant, 3), "fixed": fixed}
+    return derived
+
+
+def timing(args):
+    """A run's shard minutes from its artifacts (`gh run download`) and its jobs (`gh run
+    view --json jobs`), in the rows `derived_shards` reads: for a run that did not complete,
+    whose record the score job never writes. A shard the runner cancelled in stage two, or
+    before it, has its stage-two minutes projected: its survivors of stage one times the
+    surface's largest stage-two minutes a survivor among its shards that ran stage two."""
+    jobs = {job["name"]: job for job in json.loads(Path(args.jobs).read_text())["jobs"]}
+    def wall(job):
+        start, end = (datetime.fromisoformat(job[k].replace("Z", "+00:00"))
+                      for k in ("startedAt", "completedAt"))
+        return (end - start).total_seconds() / 60
+    def took(entry):
+        return sum(p["duration"] for p in entry.get("phase_results", [])) / 60
+    shards = []
+    for manifest in sorted(Path(args.artifacts).rglob("run.json")):
+        data = json.loads(manifest.read_text())
+        job = jobs[f"Mutants ({data['surface']}, {data['shard']})"]
+        passes = {1: [0.0, 0], 2: [0.0, 0]}
+        survivors = 0
+        for stage in (1, 2):
+            for outcomes in sorted((manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")):
+                for entry in json.loads(outcomes.read_text())["outcomes"]:
+                    if entry["scenario"] == "Baseline":
+                        continue
+                    passes[stage][0] += took(entry)
+                    passes[stage][1] += 1
+                    survivors += stage == 1 and entry["summary"] == "MissedMutant"
+        ended = "complete" if job["conclusion"] == "success" else job["conclusion"]
+        shards.append({"surface": data["surface"], "shard": data["shard"], "ended": ended,
+                       "job_minutes": round(wall(job), 1),
+                       "mutants": len(json.loads((manifest.parent / "candidates.json").read_text())),
+                       "stage_one_minutes": round(passes[1][0], 1), "survivors": survivors,
+                       "stage_two_minutes": round(passes[2][0], 1) if passes[2][1] else None,
+                       "stages": data.get("confirmation", 1)})
+    per_survivor = {}
+    for row in shards:
+        if row["stage_two_minutes"] is not None and row["survivors"]:
+            rate = row["stage_two_minutes"] / row["survivors"]
+            per_survivor[row["surface"]] = max(per_survivor.get(row["surface"], 0.0), rate)
+    for row in shards:
+        if row["stage_two_minutes"] is None and row["survivors"]:
+            rate = per_survivor.get(row["surface"], max(per_survivor.values(), default=0.0))
+            row["stage_two_projected"] = round(row["survivors"] * rate, 1)
+        two = row["stage_two_minutes"] if row["stage_two_minutes"] is not None \
+            else row.get("stage_two_projected", 0.0)
+        row["mutant_minutes"] = round(row["stage_one_minutes"] + two, 1)
+        row["fixed_minutes"] = (round(row["job_minutes"] - row["mutant_minutes"], 1)
+                                if row["ended"] == "complete" else None)
+    shards.sort(key=lambda r: (list(SURFACES).index(r["surface"]),
+                               int(r["shard"].split("/")[0])))
+    write_json(args.output, {"schema": "shard-minutes/1", "run_id": args.run_id,
+                             "commit": args.commit, "shards": shards})
+    return 0
+
+
 def surface_minutes(surface, files, mode, base_files=None, targets=None):
     """A surface's estimated shard-minutes tonight: its files' mutants (the record's, else
     the record's mean per file, else a complete run's) at the minutes of its set (#685)."""
@@ -1840,8 +2085,10 @@ def surface_minutes(surface, files, mode, base_files=None, targets=None):
     return mutants * minutes_per_mutant(surface, targets)
 
 
-def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None):
-    """The matrix: COMPLETE_SHARDS for a complete run, the night's by its estimated minutes."""
+def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, derived=None):
+    """The matrix: a complete run's counts `derived` from the measured minutes in the tree
+    (`derived_shards`, each row's estimate its surface's expected longest shard), else
+    COMPLETE_SHARDS; the night's by its estimated minutes."""
     matrix = []
     for surface in SURFACES:
         files = files_by_surface.get(surface, [])
@@ -1849,6 +2096,12 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None):
             continue
         minutes = surface_minutes(surface, files, mode, base_files,
                                   (surface_targets or {}).get(surface))
+        if mode == "complete" and derived and derived[surface]["longest"] is not None:
+            count = derived[surface]["shards"]
+            matrix += [{"surface": surface, "shard": f"{i}/{count}",
+                        "label": f"{surface}-{i}-{count}",
+                        "estimated_minutes": derived[surface]["longest"]} for i in range(count)]
+            continue
         if mode == "complete":
             count = COMPLETE_SHARDS[surface]
         elif mode == PROBE_MODE:
@@ -2034,18 +2287,26 @@ def plan(args):
     result["stage_one"] = stage_one(chosen, repo, tree, measured)
     result["surface_tests"] = {s: shard_tests(chosen, f) for s, f in by_surface.items()}
     result["lib_only"] = sorted(f for f in measured if not chosen[f])
+    # #705's six-hour finding: a complete run's counts from the measured minutes in the tree.
+    derived = derived_shards(repo) if result["mode"] == "complete" else None
+    result["derived_shards"] = derived
     result["matrix"] = shard_matrix(by_surface, result["mode"],
                                     base_record["files"] if base_record else None,
-                                    {s: len(t) for s, t in result["surface_tests"].items()})
+                                    {s: len(t) for s, t in result["surface_tests"].items()},
+                                    derived)
     result["shards"] = len(result["matrix"])
     at = getattr(args, "at", None) or datetime.now(timezone.utc)
     result["max_parallel"], result["max_parallel_reason"] = heavy_max_parallel(
         at, getattr(args, "max_parallel", None))
     # #791's tail: the waves projected past this crate's window run at six after it.
+    # A derived count's shards are projected by their own estimates, which read the newest
+    # measurement; a record's minutes of other counts would not name them (#705).
+    recorded = (recorded_shard_minutes(repo) if result["mode"] == "complete" and not derived
+                else ("the measured shard minutes in docs/census", {}) if derived
+                else (None, {}))
     window, tail, result["max_parallel"], result["max_parallel_reason"] = split_tail(
         result["matrix"], at, result["max_parallel"], result["max_parallel_reason"],
-        getattr(args, "max_parallel", None),
-        recorded_shard_minutes(repo) if result["mode"] == "complete" else (None, {}))
+        getattr(args, "max_parallel", None), recorded)
     result["matrix_window"], result["matrix_tail"] = window, tail
     result["shards_tail"], result["max_parallel_tail"] = len(tail), SHARED_PARALLEL
     # The fuzz stage starts after the last shard: the tail's figure when there is one.
@@ -2451,7 +2712,20 @@ def main():
                         default=CONFIRMATION_STAGES,
                         help="2: a survivor confirmed in two stages (#705, the default); "
                              "1: the shard's one pass")
+    runner.add_argument("--deadline-minutes", type=float, default=None,
+                        help="stop the shard this many minutes after the step's start and "
+                             "write its record incomplete by time (#705; the workflow's "
+                             "SHARD_DEADLINE_MINUTES)")
     runner.set_defaults(func=run)
+    timer = subs.add_parser("timing", help="a run's shard minutes from its artifacts (#705)")
+    timer.add_argument("--artifacts", type=Path, required=True,
+                       help="the run's `mutants-*` artifacts as `gh run download` writes them")
+    timer.add_argument("--jobs", type=Path, required=True,
+                       help="`gh run view <id> --json jobs` of the run")
+    timer.add_argument("--run-id", required=True)
+    timer.add_argument("--commit", required=True)
+    timer.add_argument("--output", type=Path, required=True)
+    timer.set_defaults(func=timing)
     packer = subs.add_parser("package")
     packer.add_argument("--run", type=Path, required=True)
     packer.add_argument("--output", type=Path, required=True)
