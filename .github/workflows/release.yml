@@ -161,7 +161,8 @@ jobs:
   # Bench builds and the scoreboard run beside the publish; runner-sensitive regression
   # comparisons skip tag refs (#515) and remain available on branch dispatches.
   # nightly.yml's oracles (mutants, fuzz)
-  # are dispatch-only, not callable: RELEASING.md names their dispatch as a step before a minor tag.
+  # are dispatch-only, not callable: RELEASING.md step 3 names the complete
+  # mutation run's dispatch, before any public step of a release that moves the minor version.
   docs:
     name: Docs
     needs: version

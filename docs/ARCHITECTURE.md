@@ -236,7 +236,8 @@ PR's own commit, the census refusing a silent addition or loss.
 wallet wire, wallet substrates, identity) with a floor per file, and one hour of fuzzing
 per target from its checked-in corpus, each crash filed as an issue naming the
 panic site; never on a PR, never on a schedule (the owner's word of 2026-10-27):
-one dispatched measurement before each minor tag, none for a prerelease.
+the complete mutation run dispatched for a release that moves the minor version,
+before any public step of it (decided on 2026-12-02), none for a patch and none weekly.
 [NIGHTLY.md](NIGHTLY.md), [`fuzz/fuzz_targets/CLAUDE.md`](../fuzz/fuzz_targets/CLAUDE.md).
 
 **The dependents.** Every admitted consumer built against the PR tree with a

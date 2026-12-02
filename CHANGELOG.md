@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs: the complete mutation run belongs to a release that moves the minor, and the gate says what is reported to another SDK when (part of #705, part of #375)
+
+- **What changed.** Documents, comments of two workflows, one string of `nightly_mutants.py` and one guard; no line under `src/` and no public item, wire byte or verdict moves.
+  - As decided on 2026-12-02, the complete mutation run (`nightly.yml` with `mode=complete`, 57 shards and about twenty-eight hours on the hosted runners at the window's figure, about twenty with heavy_max_parallel=20, since the measured sets were widened by pull requests #1205 and #1207) belongs to a release that moves the minor version, at most once or twice a month: dispatched on the line's tip before any public step of that release, its figures and survivors read into the release's record. It is not run before a patch of the stable line, on a schedule or weekly, and it is no publish gate. `RELEASING.md` step 3 (until then: at each prerelease pin and before a minor tag), step 14 (`weekly.yml` starts no mutation run), `docs/NIGHTLY.md`, `docs/ARCHITECTURE.md`, `docs/NORTH-STAR.md` (which said "nightly"), `nightly.yml`'s header and its `mode` input (which said twenty-six shards and a prerelease pin), `release.yml`'s comment and the plan's reason for a complete dispatch say so. No workflow's behaviour changes: `nightly.yml` had no schedule, `weekly.yml` dispatched no `nightly.yml`, a tag's run called none.
+  - As decided on 2026-12-02, `RELEASING.md` step 16's clause on the other SDKs reads: every row of the divergence list carries its verdict and the state of its filing (pull requests #1198 and #1201; `tests/arch_divergence_rows_once_375.rs`); a finding against another SDK that a party outside can reach is reported to that project in private, and a release of this crate waits for no other project's answer; an open difference with no such reach is filed in public after the release. The earlier words stay before it as their history.
+- **Why.** A complete run takes about twenty to twenty-eight hours of 57 shards since the sets were widened: it is a big release's instrument, not a patch's or a week's. The gate's clause named filings on the other SDKs' repositories alone and said nothing of when each kind is reported.
+- **Pinned by.** `tests/arch_release_rules_705_375.rs`: step 3's and step 16's words with their date, step 14's sentence, the four documents naming the run's occasion (2 of 4 tests RED on the base, naming every missing sentence); `release.yml` calls no `nightly.yml`, `weekly.yml` dispatches none, `nightly.yml` carries no schedule (forward pins: the base already held them); each refusal shown on a planted text.
+- **Migration.** None.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ### CI: every file of a measured surface is in its set, and a test keeps a split file there (part of #705)
 
 - **What changed.** The nightly's scripts, their tests and the documents; no line under `src/` and no public item, wire byte or verdict moves.

@@ -8,8 +8,10 @@ name: Nightly oracles
 # waste of resources). Since cut 7 (the owner's word of 2026-11-02, "or maybe
 # a fraction"): a night mutates only the files the reach rule names since the
 # last complete run and carries every other figure with its run's id and sha
-# (`nightly_mutants.py plan`); the complete run is `mode: complete`, at each
-# prerelease pin and by hand; the fuzz targets run a fixed budget each; the
+# (`nightly_mutants.py plan`); the complete run is `mode: complete`, for a
+# release that moves the minor version, before any public step of it, and by
+# hand (RELEASING.md step 3, decided on 2026-12-02; never weekly, never a
+# publish gate); the fuzz targets run a fixed budget each; the
 # bench runs on the `weekly` input.
 on:
   workflow_dispatch:
@@ -19,7 +21,7 @@ on:
         required: false
         default: ''
       mode:
-        description: incremental (the night, the reach rule's files) or complete (every measured file, twenty-six shards; a prerelease pin)
+        description: incremental (the night, the reach rule's files) or complete (every measured file, the shards the plan derives; a release that moves the minor version)
         type: choice
         options: [incremental, complete]
         default: incremental

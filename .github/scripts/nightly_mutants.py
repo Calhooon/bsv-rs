@@ -2357,7 +2357,7 @@ def plan(args):
                                 "diff_sha256": hashlib.sha256(found["diff"].encode()).hexdigest()}
         files = set(found["files"])
     elif args.mode == "complete":
-        why = "dispatched complete (a prerelease pin, or by hand)"
+        why = "dispatched complete (a release that moves the minor version, or by hand)"
     elif base_record is None:
         why = "no record of a complete run on the line to carry from"
     else:
