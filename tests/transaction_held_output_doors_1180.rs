@@ -128,7 +128,7 @@ fn answers() -> Vec<u8> {
             fold(
                 &mut out,
                 &format!("{tag}size"),
-                &tx.estimate_size().to_le_bytes(),
+                &(tx.estimate_size() as u64).to_le_bytes(),
             );
             for (s, &(outputs, anyone)) in scopes().iter().enumerate() {
                 let mut tx = tx.clone();

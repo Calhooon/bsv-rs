@@ -12,7 +12,7 @@ use rand::Rng;
 use super::super::beef_tx::{BeefTx, BEEF_V2};
 use super::iterative_equivalence_tests::legacy_to_beef;
 use super::proof_fold::{block_groups, exact_but_for_the_trim_check, one_pass_is_exact};
-use super::proof_fold_tests::{compare, tx, Block};
+use super::proof_fold_tests::{compare, index, tx, Block};
 use super::Beef;
 use crate::primitives::{to_hex, SeededHashSet};
 use crate::transaction::merkle_path_walk::PAIRS_HASHED;
@@ -39,7 +39,7 @@ impl Block {
         if eligible.is_empty() {
             return path;
         }
-        let h = eligible[rng.gen_range(0..eligible.len())];
+        let h = eligible[index(rng, eligible.len())];
         let so = (o >> h) ^ 1;
         let mut levels = path.path;
         levels[h].retain(|leaf| leaf.offset != so);
