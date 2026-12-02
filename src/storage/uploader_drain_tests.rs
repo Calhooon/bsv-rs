@@ -74,7 +74,8 @@ fn spawn_host(wait: Duration, answers: bool) -> String {
 }
 
 fn uploader_at(url: String, gap_ms: u64) -> StorageUploader {
-    StorageUploader::holding(StorageUploaderConfig::new(url)).with_idle_timeout_ms(gap_ms)
+    StorageUploader::holding(StorageUploaderConfig::new(url).with_allow_http(true))
+        .with_idle_timeout_ms(gap_ms)
 }
 
 // A host reads a 1 MiB `PUT` whole, waits 2.5 s (two and a half times the 1 s
