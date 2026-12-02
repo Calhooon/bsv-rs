@@ -141,5 +141,12 @@ fn a_not_judged_error_names_its_transaction_by_a_txid_843() {
             .starts_with(&format!("transaction {ID} input 0 not judged: ")),
         "{error}"
     );
-    assert_eq!(std::mem::size_of::<Error>(), 56);
+    // The boxed txid keeps the unified error at its pinned size on each width: 56 bytes
+    // where pointers are 64 bits wide, 36 where they are 32.
+    let pinned = if cfg!(target_pointer_width = "64") {
+        56
+    } else {
+        36
+    };
+    assert_eq!(std::mem::size_of::<Error>(), pinned);
 }

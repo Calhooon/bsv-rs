@@ -78,9 +78,10 @@ fn the_chunk_budget_is_shared_across_both_scripts() {
     // construction. Guards the `remaining = budget - unlocking` charge in
     // src/script/spend/limits.rs: a per-script `chunks_within(budget)` would
     // admit the locking script and no decline would fire.
-    // The set budget is floored at the 32 MB default (so ~1 M chunks native);
-    // each script alone has fewer chunks than that, but together they exceed it.
-    let per = 600_000usize;
+    // The set budget is floored at the 32 MB default, `BUDGET / size_of::<ScriptChunk>()`
+    // chunks on this target (1,000,000 where pointers are 64 bits wide, 2,000,000
+    // where they are 32); each script alone holds 0.6 of that, together 1.2.
+    let per = BUDGET / core::mem::size_of::<ScriptChunk>() / 10 * 6;
     let unlocking = vec![0x51u8; per]; // OP_1 opcode chunks, under the budget alone
     let locking = vec![0x61u8; per]; // OP_NOP chunks, under the budget alone
     let mut spend = spend_with_unlocking(&unlocking, &locking, Some(BUDGET));

@@ -17,9 +17,21 @@ fn key() -> bsv_rs::primitives::ec::PublicKey {
     PrivateKey::from_bytes(&[7u8; 32]).unwrap().public_key()
 }
 
-// The default decoder's chunk-header ceiling (DEFAULT_CHUNK_HEADER_LIMIT) is
-// 32 MB; on the native test host that is ~1,000,000 chunks. A token past it.
-const PAST_DEFAULT_FIELDS: usize = 1_100_000;
+/// The default decoder's chunk-header ceiling (DEFAULT_CHUNK_HEADER_LIMIT): 32 MB.
+const DEFAULT_CEILING: usize = 32_000_000;
+
+/// The chunks the default ceiling holds on this target: the budget charges
+/// `size_of::<ScriptChunk>()` a chunk (32 bytes where pointers are 64 bits wide,
+/// so 1,000,000; 16 where they are 32, so 2,000,000).
+fn chunks_at_the_default() -> usize {
+    DEFAULT_CEILING / core::mem::size_of::<ScriptChunk>()
+}
+
+/// A token's field count past the default ceiling: 1.1 times the chunks it holds
+/// (1,100,000 on a 64-bit target), each empty field one chunk beside the drops.
+fn past_default_fields() -> usize {
+    chunks_at_the_default() / 10 * 11
+}
 
 /// a token of 200 fields is ADMITTED at the default (its piece
 /// count is orders of magnitude below the ceiling).
@@ -47,7 +59,7 @@ fn a_token_with_a_single_two_mib_field_decodes_at_the_default() {
 /// resource class (never "not a token", never truncated) at the default decode.
 #[test]
 fn a_token_past_the_default_declines_in_the_resource_class() {
-    let fields: Vec<Vec<u8>> = vec![Vec::new(); PAST_DEFAULT_FIELDS];
+    let fields: Vec<Vec<u8>> = vec![Vec::new(); past_default_fields()];
     let script = PushDrop::new(key(), fields).lock();
     match PushDrop::decode(&script) {
         Err(Error::ScriptResourceLimit(limit)) => {
@@ -62,7 +74,7 @@ fn a_token_past_the_default_declines_in_the_resource_class() {
 /// materialisation is no longer the thing that refuses it.
 #[test]
 fn a_token_past_the_default_is_admitted_through_the_per_call_form() {
-    let fields: Vec<Vec<u8>> = vec![Vec::new(); PAST_DEFAULT_FIELDS];
+    let fields: Vec<Vec<u8>> = vec![Vec::new(); past_default_fields()];
     let script = PushDrop::new(key(), fields).lock();
     // `None` removes the bound; the decode is no longer a resource decline
     // (Ok, or an ordinary token-structure verdict, never a resource decline).
@@ -94,10 +106,11 @@ fn a_token_past_the_default_is_admitted_through_the_per_call_form() {
 /// ceiling and reads the whole vector at `None` (an uncapped read).
 #[test]
 fn chunks_bounded_declines_at_some_and_reads_whole_at_none() {
-    let bytes = vec![0x61u8; 1_500_000]; // OP_NOP × 1.5M → > the ~1M native ceiling
+    // OP_NOP x 1.5 times the default ceiling's chunks (1.5M on a 64-bit target).
+    let bytes = vec![0x61u8; chunks_at_the_default() / 2 * 3];
     let script = LockingScript::from_binary(&bytes).unwrap();
     // Some(default): a clean resource decline, not a truncation.
-    match script.as_script().chunks_bounded(Some(32_000_000)) {
+    match script.as_script().chunks_bounded(Some(DEFAULT_CEILING)) {
         Err(Error::ScriptResourceLimit(limit)) => {
             assert_eq!(limit.resource, ScriptResource::ElementSize)
         }
@@ -116,7 +129,7 @@ fn chunks_bounded_declines_at_some_and_reads_whole_at_none() {
 /// chunk, no shorter list, and no template check matches it.
 #[test]
 fn the_accessor_reads_the_whole_script_past_the_default_ceiling() {
-    let bytes = vec![0x61u8; 1_500_000]; // OP_NOP x 1.5M
+    let bytes = vec![0x61u8; chunks_at_the_default() / 2 * 3]; // OP_NOP x 1.5 times the ceiling
     let script = LockingScript::from_binary(&bytes).unwrap();
     assert_eq!(script.as_script().chunks().len(), bytes.len());
     assert!(
@@ -132,7 +145,8 @@ fn the_accessor_reads_the_whole_script_past_the_default_ceiling() {
 /// ceiling, and the unbounded read answers the same whole script.
 #[test]
 fn a_read_by_the_accessor_does_not_lift_the_decoders_ceiling() {
-    let bytes = vec![0x61u8; 2_000_000]; // OP_NOP x 2M
+    // OP_NOP x twice the default ceiling's chunks (2M on a 64-bit target).
+    let bytes = vec![0x61u8; chunks_at_the_default() * 2];
     let script = LockingScript::from_binary(&bytes).unwrap();
     assert_eq!(script.as_script().chunks().len(), bytes.len());
     assert!(

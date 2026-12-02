@@ -1,7 +1,8 @@
 name: Features
 
-# Every feature builds alone, and the five wasm32 library slices other than the required
-# `wasm32 (combined)` (a step of ci.yml's `checks`, on every event). Off the push run (ci.yml runs the required
+# Every feature builds alone, the five wasm32 library slices other than the required
+# `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), and the unit and
+# integration tests run on a 32-bit target (#96). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
 # --ref <line>`) and called by release.yml on every version tag before it publishes.
 on:
@@ -94,3 +95,63 @@ jobs:
           artifact="$CARGO_TARGET_DIR/wasm32-unknown-unknown/debug/bsv_rs.wasm"
           bytes=$(wc -c < "$artifact")
           printf '%s: %s bytes (debug cdylib, dead code retained)\n' "$SLICE_NAME" "$bytes"
+
+  # The unit and integration tests RUN on a 32-bit target (#96): every other test run of this
+  # repository is on a 64-bit host, and a branch only a 32-bit `usize` takes (a length or a count
+  # past 2^32 - 1 from outside bytes) is otherwise pinned by a test that drives a helper at a
+  # chosen width, never by the target. i686-unknown-linux-gnu: a hosted x86_64 Linux runner
+  # executes its binaries directly, with the stable toolchain and the distribution's 32-bit C
+  # library, where wasm32-unknown-unknown has no test harness, no threads and no file system for
+  # this suite. `full` without `http`: the modules a wasm32 consumer can take (`http` does not
+  # build for wasm32, #152; `wasm` selects host bindings that exist on wasm32 alone). The doc
+  # tests are not run here (a cross-target doc test needs its own runner; they pin public
+  # examples, the same on every width). Not a required check: it runs on a dispatch and before a
+  # tag, and joins the required set only after it has been green on `beta`.
+  # A test that cannot pass there is excluded BY NAME in the step's table, one line a test, each
+  # line `<test name>  # <reason>`; tests/arch_ci_32_bit_96.rs refuses a line without a reason
+  tests-32-bit:
+    name: tests (32-bit)
+    runs-on: ubuntu-latest
+    # The job took about seventeen minutes on a hosted runner: a test that hangs ends it
+    # long before a tag's run would wait the default six hours on it
+    timeout-minutes: 90
+    env:
+      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
+      RUSTFLAGS: ""
+      TARGET_32: i686-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Put build output in runner scratch
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-32-bit" >> "$GITHUB_ENV"
+
+      - name: Install the 32-bit C library and linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-multilib
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+          targets: i686-unknown-linux-gnu
+
+      - name: The target's pointers are 32 bits wide
+        run: rustc --print cfg --target "$TARGET_32" | grep -Fx 'target_pointer_width="32"'
+
+      - name: Run the unit and integration tests on 32 bits
+        run: |
+          excluded=$(sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' <<'TABLE'
+          a_certificate_value_length_of_usize_max_is_refused  # on 32 bits the certificate reader refuses a length past 2^32 - 1 as a reader underflow, ahead of the 1 MiB bound's words the test expects (docs/lanes/cut-96w.md, finding 1)
+          a_declared_field_value_length_over_one_mib_is_refused_before_its_bytes_are_read_275  # on 32 bits the certificate reader refuses a length past 2^32 - 1 as a reader underflow, ahead of the 1 MiB bound's words the test expects (docs/lanes/cut-96w.md, finding 1)
+          a_header_height_above_u32_max_is_refused_not_truncated  # on 32 bits the wire reader refuses a height past 2^32 - 1 as a count past the platform, ahead of the range words the test expects (docs/lanes/cut-96w.md, finding 2)
+          a_header_height_outside_1_to_u32_max_is_refused_in_the_reference_words  # on 32 bits the wire reader refuses a height past 2^32 - 1 as a count past the platform, ahead of the range words the test expects (docs/lanes/cut-96w.md, finding 2)
+          TABLE
+          )
+          skips=()
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then skips+=(--skip "$name"); fi
+          done <<< "$excluded"
+          cargo test --target "$TARGET_32" --features full --lib --tests --no-fail-fast -- "${skips[@]}"
