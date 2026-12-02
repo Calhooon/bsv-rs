@@ -11,10 +11,16 @@ were a waste of resources) took the 03:00 UTC cron off both lines. Since cut 7
 (the owner's word of 2026-11-02, "even the nightly... is all that necessary?
 or maybe a fraction"), a night is incremental: it mutates the files the reach
 rule names since the last complete run and carries every other file's figure
-with that run's id and sha; the complete run (`-f mode=complete`) is
-dispatched at each prerelease pin and before each minor tag (`RELEASING.md`
-step 3 names the dispatch: this workflow is not callable, so `release.yml`
-cannot run it before a tag). The rule, the record and the dispatch lines are
+with that run's id and sha; the complete run (`-f mode=complete`), as
+decided on 2026-12-02, belongs to a release that moves the minor version (a
+release with breaks), at most once or twice a month: it is dispatched on the
+line's tip before any public step of that release, and its figures and
+survivors are read into the release's record (`RELEASING.md` step 3 names the
+dispatch). It is not run before a patch of the stable line, not on a schedule
+and not weekly, and it is no publish gate: this workflow is not callable, and
+a tag's run does not call it. Until 2026-12-02 it was dispatched at each
+prerelease pin and before each minor tag. The probe of a pull request's own
+diff is unchanged. The rule, the record and the dispatch lines are
 in "Incremental nights and the complete run (cut 7)" below. A push to a
 protected branch runs `ci.yml`'s required set, nothing more (the owner's word
 of 2026-10-27). Its `ci-full-beta` and `ci-full-main` jobs dispatch `ci.yml`
@@ -813,8 +819,9 @@ only when the file or the tests that reach it change. A night therefore
 mutates only the files changed since the last complete run, judges them
 against their floors, and carries every other file's figure forward from the
 record with the run's id and sha named per file. The complete run over every
-measured file is once per prerelease (at the pin, when the figure is cut into
-the record) and by hand, never nightly. The fuzz targets keep a fixed small
+measured file is once per release that moves the minor version, before any public step of it, its figures and survivors read into the release's record
+(decided on 2026-12-02; once per prerelease, at the pin, until then), and by
+hand, never nightly, never weekly, never before a patch. The fuzz targets keep a fixed small
 budget each; the bench is weekly.
 
 **The reach rule** (`nightly_mutants.py plan`, `reach`). The changed paths are
@@ -968,7 +975,7 @@ table, never a new failure of the night.
 ```sh
 # The night (by hand in the fleet's one daily slot, 07:00Z; 00:00Z retired 2026-11-03): the reach rule's files, the rest carried.
 gh workflow run nightly.yml --ref beta
-# The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; the keeper's word of 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): at each prerelease pin (RELEASING.md step 3), after a measured cap change, before a minor tag, by hand.
+# The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; the keeper's word of 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): for a release that moves the minor version, before any public step of it (RELEASING.md step 3, decided on 2026-12-02; at each prerelease pin until then), after a measured cap change, by hand.
 gh workflow run nightly.yml --ref beta -f mode=complete
 # The captain's Sunday night: the night, then the bench after beta's run, then main's (#683).
 gh workflow run nightly.yml --ref beta -f weekly=true

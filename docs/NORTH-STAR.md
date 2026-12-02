@@ -130,7 +130,9 @@ Neither this page nor a green collector authorizes a release or a pin move.
    verdicts with no waiver, this crate's words against `tests/sibling/column.json`;
    a reviewed behavior change re-records the column in its commit with a witness
    and the applicable owner's ruling.
-4. Run mutation, fuzz and benchmarks nightly. A survivor, crash or regression
+4. Run mutation and fuzz on demand (the complete mutation run for a release that
+   moves the minor version, `RELEASING.md` step 3, decided on 2026-12-02) and the
+   benchmarks weekly. A survivor, crash or regression
    becomes a ranked issue and a replayable witness. The CLI beta is the canary;
    LOW and the stack's witness wallet supply the soak through their captains.
 
