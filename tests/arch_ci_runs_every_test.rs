@@ -539,6 +539,10 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'",
             "the surface script's own tests, the snapshot's writer held to the identity, #843",
         ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'",
+            "every breaking entry of the line in progress carries a migration the notes read, #910",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
@@ -1089,6 +1093,10 @@ const REACHED_CI: &str = r#"
       - name: Run the memory profiling tests
         if: steps.plan.outputs.memory == 'true'
         run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features
+      - name: front-pages
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
 "#;
 
 #[test]
@@ -1168,6 +1176,12 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
     assert_eq!(
         reached_refusals(&untested, &table),
         ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'` (the surface script's own tests, the snapshot's writer held to the identity, #843)"]
+    );
+    // the changelog's breaks left unread against the notes' reader (#910)
+    let unread = REACHED_CI.replace("'test_changelog_breaks.py'", "'test_changelog.py'");
+    assert_eq!(
+        reached_refusals(&unread, &table),
+        ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'` (every breaking entry of the line in progress carries a migration the notes read, #910)"]
     );
     let unlabeled = REACHED_CI.replace("full-suite", "full");
     assert!(reached_refusals(&unlabeled, &table)

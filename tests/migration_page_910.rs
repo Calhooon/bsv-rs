@@ -730,7 +730,7 @@ fn no_restore_cell_spells_out_a_substitute_for_a_door_910() {
             }
         }
     }
-    assert_eq!(checked, 33, "table 4's rows read");
+    assert_eq!(checked, 34, "table 4's rows read");
     assert!(
         refused.is_empty(),
         "a restore cell spells out a substitute; point at the door:\n{}",
