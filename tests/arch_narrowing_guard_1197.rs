@@ -32,7 +32,7 @@ const LIB_LEVEL: &str = "#![cfg_attr(not(test), deny(clippy::cast_possible_trunc
 /// casts (a writer's chosen prefix, limb arithmetic, a height or index bounded
 /// above before the cast); the statement allowances sit on the one statement
 /// they cover.
-const ITEM_ALLOWANCES: usize = 57;
+const ITEM_ALLOWANCES: usize = 55;
 const STATEMENT_ALLOWANCES: usize = 2;
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

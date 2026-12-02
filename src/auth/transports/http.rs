@@ -340,7 +340,6 @@ impl HttpResponse {
     }
 
     /// Deserializes an HTTP response from payload bytes.
-    #[allow(clippy::cast_possible_truncation, reason = "status code fits u16")]
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         let mut cursor = 0;
 
@@ -354,10 +353,15 @@ impl HttpResponse {
         request_id.copy_from_slice(&payload[..32]);
         cursor += 32;
 
-        // Read status (varint)
+        // Read status (varint): judged at full width, a value past the u16
+        // status field refused rather than folded to its low 16 bits.
         let (status, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
-        let status = status as u16;
+        let status = u16::try_from(status).map_err(|_| {
+            Error::AuthError(format!(
+                "authenticated response status out of range: {status}"
+            ))
+        })?;
 
         // Read headers (varint count, then pairs)
         let (header_count, bytes_read) = read_varint(&payload[cursor..])?;

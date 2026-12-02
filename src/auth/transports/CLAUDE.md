@@ -211,6 +211,8 @@ impl HttpResponse {
 
 Payload format: `[request_id: 32][status: varint][headers: varint+pairs][body: varint+bytes]`
 
+`from_payload`, the transport payload decoder, reads the status varint into the `u16` status field through a checked conversion, refusing a value past `u16` with an `authenticated response status out of range` `AuthError` rather than folding it to its low 16 bits (#1244). It reads the field width alone; the HTTP status range 200 to 599 is the authenticated-response reader's (`HttpResponse::from_authenticated_payload`, `src/auth/clients/response.rs`), which matches the reference's `AuthFetch` bound.
+
 ### BRC-104 HTTP Headers
 
 The `headers` module defines constants for authenticated HTTP communication:
