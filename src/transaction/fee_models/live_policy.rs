@@ -41,6 +41,8 @@
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
 use crate::transaction::endpoint_text::is_http_url;
 use crate::transaction::fee_model::FeeModel;
 use crate::transaction::fee_models::SatoshisPerKilobyte;
@@ -306,6 +308,13 @@ impl LivePolicy {
     ///
     /// The fetched fee rate in satoshis per kilobyte, or an error if the
     /// request fails.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, a body cut, an
+    /// answer 429, 502, 503 or 504) is [`crate::Error::TransportFault`] (#98);
+    /// a status the host states, a body that is not the policy and a policy
+    /// refused are [`crate::Error::FeeModelError`].
     #[cfg(feature = "http")]
     pub async fn refresh(&self) -> Result<u64> {
         use serde::Deserialize;
@@ -339,23 +348,40 @@ impl LivePolicy {
             request = request.header("Authorization", format!("Bearer {}", api_key));
         }
 
+        // A fault of the way is the one classifier's class (#98), in the
+        // words of before; a host's own status, a body that is not the
+        // policy, and every refusal below stay `FeeModelError`
         let response = request
             .timeout(Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| crate::Error::FeeModelError(format!("Policy fetch failed: {}", e)))?;
+            .map_err(|e| {
+                fault::fault_or(
+                    fault::error_fault(&e),
+                    None,
+                    format!("Policy fetch failed: {}", e),
+                    crate::Error::FeeModelError,
+                )
+            })?;
 
-        if !response.status().is_success() {
-            return Err(crate::Error::FeeModelError(format!(
-                "Policy endpoint returned HTTP {}",
-                response.status()
-            )));
+        let status = response.status();
+        if !status.is_success() {
+            return Err(fault::fault_or(
+                fault::status_fault(status, response.headers()),
+                Some(status),
+                format!("Policy endpoint returned HTTP {}", status),
+                crate::Error::FeeModelError,
+            ));
         }
 
-        let policy: Policy = response
-            .json()
-            .await
-            .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {}", e)))?;
+        let policy: Policy = response.json().await.map_err(|e| {
+            fault::fault_or(
+                fault::error_fault(&e),
+                None,
+                format!("Failed to parse policy: {}", e),
+                crate::Error::FeeModelError,
+            )
+        })?;
 
         // Try to extract the fee rate from various possible locations
         let mining_fee = policy

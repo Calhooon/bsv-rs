@@ -708,6 +708,10 @@ jobs:
             cargo clippy --no-default-features --features "$slice" -- -D warnings
             echo "::endgroup::"
           done
+          # Two slices with `http` beside the loop (#98): the transport fault's arms built
+          # under `transaction` without `wallet`, and under `wallet` without the rest.
+          cargo clippy --no-default-features --features "transaction,http" -- -D warnings
+          cargo clippy --no-default-features --features "wallet,http" -- -D warnings
 
       # all features, the Cloudflare slice and default features; every graph must pass. The three
       # checks named are functions of the tree; the fourth, the RustSec database's, follows an

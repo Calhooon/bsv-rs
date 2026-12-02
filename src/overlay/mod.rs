@@ -80,7 +80,8 @@ pub use facilitators::{
 /// `SHIP_REQUEST_TIMEOUT_MS` with an abort (`ts-stack@39c431636`
 /// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:102,458-490`), and
 /// go-sdk's `MAX_SHIP_QUERY_TIMEOUT`. A timed-out `/submit` is
-/// `Error::OverlayError` (its body may have been admitted). Change it per
+/// `Error::TransportFault` of class `TransportFault::MayHaveBeenReceived`
+/// (its body may have been admitted; #98). Change it per
 /// facilitator with [`HttpsOverlayBroadcastFacilitator::with_timeout_ms`].
 pub const DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS: u64 = 30_000;
 

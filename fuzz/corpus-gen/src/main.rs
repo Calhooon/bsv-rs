@@ -1129,6 +1129,23 @@ fn parser_corpora(base: &Path) {
     );
     dispatch.add("malformed-event", b"42[\"authMessage\",{");
     dispatch.report("fuzz_socketio_dispatch");
+    // The WebSocket transport's upgrade answer (#98): the status's index,
+    // the flags (bit 0: a `Retry-After` line up to the next line feed), the
+    // rest of the answer raw.
+    let mut upgrade = Corpus::new(base, "fuzz_websocket_upgrade");
+    upgrade.add("refused-404", b"\x05\x00Content-Length: 0\r\n\r\n");
+    upgrade.add("gateway-503", b"\x09\x00Content-Length: 0\r\n\r\n");
+    upgrade.add("limited-429-wait", b"\x06\x015\nContent-Length: 0\r\n\r\n");
+    upgrade.add(
+        "limited-503-date",
+        b"\x09\x01Wed, 14 Oct 2026 17:46:45 GMT\nContent-Length: 0\r\n\r\n",
+    );
+    upgrade.add(
+        "switching-without-accept",
+        b"\x00\x00Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+    );
+    upgrade.add("no-blank-line", b"\x01\x00Content-Length: 0\r\n");
+    upgrade.report("fuzz_websocket_upgrade");
 
     let mut chain = Corpus::new(base, "fuzz_chain_primitives");
     // The genesis header, by its fields.

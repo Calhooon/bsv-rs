@@ -38,7 +38,7 @@ fn serve(f: impl FnOnce(std::net::TcpStream) + Send + 'static) -> String {
     format!("http://{addr}/x")
 }
 
-// A stalled server: the fallback answers a bounded transport error at the gap.
+// A stalled server: the fallback answers a bounded transport fault at the gap.
 #[tokio::test]
 async fn the_fetch_fallback_ends_a_stalled_answer_at_its_idle_gap_1162() {
     let url = serve(|_s| std::thread::sleep(Duration::from_secs(30)));
@@ -57,9 +57,14 @@ async fn the_fetch_fallback_ends_a_stalled_answer_at_its_idle_gap_1162() {
     )
     .await
     .expect("the gap must end the exchange before the ceiling");
+    // The gap ran out after the request left: a fault of the way (#98)
     assert_eq!(
         bounded.unwrap_err(),
-        Error::AuthError("fetch failed".into())
+        Error::TransportFault {
+            fault: crate::TransportFault::MayHaveBeenReceived,
+            status: None,
+            detail: "fetch failed".into(),
+        }
     );
     assert!(
         started.elapsed() >= Duration::from_millis(290),
@@ -94,7 +99,8 @@ async fn the_fetch_fallback_reads_a_steady_slow_answer_past_its_gap_1162() {
     )
     .await
     .expect("the ceiling")
-    .expect("a steady answer is read whole");
+    .expect("a steady answer is read whole")
+    .0;
     assert_eq!(answer.status, 200);
     assert_eq!(answer.body, b"bbbbbbbbbbbbbbb");
 }
@@ -114,7 +120,8 @@ async fn no_gap_waits_for_a_late_answer_1162() {
     )
     .await
     .expect("the ceiling")
-    .expect("answered");
+    .expect("answered")
+    .0;
     assert_eq!(answer.body, b"ok");
 }
 
@@ -218,7 +225,8 @@ async fn the_fallback_sends_a_steady_slow_body_past_its_gap_1162() {
     )
     .await
     .expect("the ceiling")
-    .expect("a body still moving is sent whole");
+    .expect("a body still moving is sent whole")
+    .0;
     assert_eq!(answer.body, b"ok");
     assert!(
         started.elapsed() > Duration::from_millis(1_500),
@@ -252,6 +260,35 @@ async fn the_answers_head_moves_the_idle_clock_1162() {
     )
     .await
     .expect("the ceiling")
-    .expect("the head moved the clock");
+    .expect("the head moved the clock")
+    .0;
     assert_eq!(answer.body, b"ok");
+}
+
+// A body cut on the way is a fault of the way (#98), in the reference's
+// words.
+#[tokio::test]
+async fn a_fallback_body_cut_on_the_way_may_have_been_received_98() {
+    let url = serve(|mut s| {
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\naaa");
+        let _ = s.flush();
+    });
+    let client = default_client_with_connect_timeout(2_000);
+    let err = fetch(
+        &client,
+        &url,
+        &AuthFetchOptions::default(),
+        16 * 1024 * 1024,
+        Some(Duration::from_millis(2_000)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        Error::TransportFault {
+            fault: crate::TransportFault::MayHaveBeenReceived,
+            status: None,
+            detail: "fetch failed".into(),
+        }
+    );
 }

@@ -253,15 +253,20 @@ async fn test_send_with_callback_but_no_connection_triggers_connect_error() {
     // Sending should trigger a connection attempt which fails
     let result = transport.send(&msg).await;
     assert!(result.is_err(), "Sending to unreachable server should fail");
+    // A connection never made left no byte of the message (#98)
     match result.unwrap_err() {
-        Error::TransportError(msg) => {
+        Error::TransportFault {
+            fault: crate::TransportFault::NeverSent,
+            status: None,
+            detail,
+        } => {
             assert!(
-                msg.contains("failed to connect"),
+                detail.contains("failed to connect"),
                 "Error should mention connection failure, got: {}",
-                msg
+                detail
             );
         }
-        other => panic!("Expected TransportError, got: {:?}", other),
+        other => panic!("Expected a NeverSent TransportFault, got: {:?}", other),
     }
 }
 
@@ -362,8 +367,12 @@ async fn the_websocket_connect_bounds_a_stalled_handshake_1162() {
         );
     assert_eq!(
         bounded.unwrap().unwrap_err(),
-        Error::TransportError("WebSocket connect timed out after 300 ms".into()),
-        "a stalled handshake must be a bounded transport error in the connect bound's words"
+        Error::TransportFault {
+            fault: crate::TransportFault::NeverSent,
+            status: None,
+            detail: "WebSocket connect timed out after 300 ms".into(),
+        },
+        "a stalled handshake must be a bounded transport fault in the connect bound's words (#98)"
     );
     assert!(
         started.elapsed() < std::time::Duration::from_secs(5),
@@ -529,4 +538,148 @@ async fn an_old_receive_loop_does_not_drop_a_newer_connection_1162() {
         second.sink.lock().await.is_some(),
         "the earlier connection's receive loop cleared the later connection's sink"
     );
+}
+
+// The class of a failed frame write (#98): a write the library refused
+// before any byte left wrote nothing (a connection already closed, a write
+// after this side closed, a full write buffer, a frame past the size the
+// library takes); any other failure may follow part of the frame, as the
+// Socket.IO sink's failure is read.
+#[test]
+fn a_frame_write_on_a_closed_connection_is_never_sent_98() {
+    use tokio_tungstenite::tungstenite::error::{CapacityError, ProtocolError};
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    for e in [
+        WsError::AlreadyClosed,
+        WsError::ConnectionClosed,
+        WsError::Protocol(ProtocolError::SendAfterClosing),
+        WsError::WriteBufferFull(Message::Text(String::new())),
+        WsError::Capacity(CapacityError::MessageTooLong {
+            size: 2,
+            max_size: 1,
+        }),
+    ] {
+        let err = send_error(&e);
+        assert_eq!(
+            err.transport_fault(),
+            Some(crate::TransportFault::NeverSent)
+        );
+        assert!(
+            matches!(&err, Error::TransportFault { status: None, detail, .. }
+                if detail.starts_with("failed to send WebSocket message: ")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn a_frame_write_failing_on_the_way_may_have_been_received_98() {
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    let reset = WsError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+    let err = send_error(&reset);
+    assert_eq!(
+        err.transport_fault(),
+        Some(crate::TransportFault::MayHaveBeenReceived)
+    );
+    assert!(
+        matches!(&err, Error::TransportFault { status: None, detail, .. }
+            if detail.starts_with("failed to send WebSocket message: ")),
+        "{err:?}"
+    );
+}
+
+// A connection that a receive loop dropped between the connect and the write
+// left no byte of the message (#98): the send's own tail, `write_frame`, over
+// no sink.
+#[tokio::test]
+async fn a_connection_dropped_before_the_write_is_never_sent_98() {
+    let err = write_frame(&mut None, String::new()).await.unwrap_err();
+    assert_eq!(
+        err,
+        Error::TransportFault {
+            fault: crate::TransportFault::NeverSent,
+            status: None,
+            detail: "WebSocket connection not available".into(),
+        }
+    );
+}
+
+// The send door itself answers the frame-write class (#98): a write on a
+// sink this side already closed is a transport fault in the send's words,
+// no byte of the frame having left, and the connection is dropped, so the
+// next send connects again.
+#[tokio::test]
+async fn a_send_whose_frame_write_fails_answers_the_fault_and_drops_the_connection_98() {
+    use futures_util::SinkExt;
+    let transport = WebSocketTransport::new(WebSocketTransportOptions::new(
+        spawn_ws_silent_after_handshake_server(),
+    ))
+    .expect("build transport");
+    transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
+    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    transport.connect().await.expect("handshake");
+    transport
+        .sink
+        .lock()
+        .await
+        .as_mut()
+        .expect("a sink after the handshake")
+        .close()
+        .await
+        .expect("close the sink");
+    let msg = AuthMessage::new(
+        crate::auth::types::MessageType::InitialRequest,
+        crate::primitives::PrivateKey::random().public_key(),
+    );
+    let err = transport.send(&msg).await.unwrap_err();
+    assert!(
+        matches!(&err, Error::TransportFault { status: None, detail, .. }
+            if detail.starts_with("failed to send WebSocket message: ")),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.transport_fault(),
+        Some(crate::TransportFault::NeverSent),
+        "{err:?}"
+    );
+    assert!(
+        transport.sink.lock().await.is_none(),
+        "a failed frame write keeps the connection"
+    );
+}
+
+// A request the transport cannot form is no fault of the way (#98), as a
+// request reqwest cannot build is none at the HTTP doors: a URL that passes
+// the constructor's scheme check and that the library cannot request stays
+// `TransportError` in the connect's words.
+#[tokio::test]
+async fn a_url_the_library_cannot_request_is_no_fault_98() {
+    let transport =
+        WebSocketTransport::new(WebSocketTransportOptions::new("ws://exa mple")).expect("build");
+    transport.set_callback(Box::new(|_msg| Box::pin(async move { Ok(()) })));
+    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    let err = transport.connect().await.unwrap_err();
+    assert!(
+        matches!(&err, Error::TransportError(detail)
+            if detail.starts_with("failed to connect to WebSocket: ")),
+        "{err:?}"
+    );
+    assert_eq!(err.transport_fault(), None);
+}
+
+// A URL error the library answers after the request is formed stays the
+// transport's own refusal, never a fault of the way (#98): the class of the
+// connect's `Url` arm read directly, which the door's test above reaches
+// only through the library's request builder.
+#[test]
+fn a_url_error_at_the_connect_stays_a_transport_error_98() {
+    use tokio_tungstenite::tungstenite::error::UrlError;
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    let err = connect_error(&WsError::Url(UrlError::NoHostName));
+    assert!(
+        matches!(&err, Error::TransportError(d)
+            if d.starts_with("failed to connect to WebSocket: ")),
+        "{err:?}"
+    );
+    assert_eq!(err.transport_fault(), None);
 }

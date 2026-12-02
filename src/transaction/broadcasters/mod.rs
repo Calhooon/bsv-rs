@@ -35,6 +35,10 @@ mod whatsonchain;
 // the lowest feature gate the four homes share.
 #[cfg(feature = "http")]
 pub(crate) mod transport_fault;
+// Its status half, with no HTTP client, which the WebSocket transport's
+// upgrade reads too (#98).
+#[cfg(any(feature = "http", feature = "websocket"))]
+pub(crate) mod fault_class;
 
 #[allow(deprecated)] // re-exported for the callers who name them; deprecated at the definition
 pub use arc::{ArcBroadcaster, ArcConfig};

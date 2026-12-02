@@ -29,7 +29,8 @@ use super::http::{Transport, TransportCallback};
 /// crate's own bound: go-sdk's `websocket.Dial` carries none and the reference
 /// has no WebSocket auth transport. The handshake is bounded by this timeout,
 /// so a server that is slow to complete the WebSocket handshake, or does not
-/// complete it, yields `TransportError` at the limit. Change it per transport with
+/// complete it, yields `Error::TransportFault` of class `TransportFault::NeverSent`
+/// at the limit (`TransportError` until #98). Change it per transport with
 /// [`WebSocketTransport::with_connect_timeout_ms`]. Native-only: the `websocket`
 /// feature does not build for `wasm32`.
 pub const DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS: u64 = 30_000;
@@ -223,19 +224,26 @@ impl WebSocketTransport {
         // Bound the handshake: the connect resolves as a bounded transport
         // error once a server is this slow to complete the WebSocket upgrade.
         // Native-only: the `websocket` feature does not build for wasm32, so
-        // `tokio::time` here never compiles for that target.
+        // `tokio::time` here never compiles for that target. The request is
+        // formed before the connect, so a URL the library cannot request is
+        // refused here and an HTTP format error after it is the answer's.
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let request =
+            self.base_url.as_str().into_client_request().map_err(|e| {
+                Error::TransportError(format!("failed to connect to WebSocket: {e}"))
+            })?;
         let (ws_stream, _response) = tokio::time::timeout(
             std::time::Duration::from_millis(self.connect_timeout_ms),
-            tokio_tungstenite::connect_async(&self.base_url),
+            tokio_tungstenite::connect_async(request),
         )
         .await
         .map_err(|_| {
-            Error::TransportError(format!(
+            never_sent(format!(
                 "WebSocket connect timed out after {} ms",
                 self.connect_timeout_ms
             ))
         })?
-        .map_err(|e| Error::TransportError(format!("failed to connect to WebSocket: {e}")))?;
+        .map_err(|e| connect_error(&e))?;
 
         let (sink, stream) = ws_stream.split();
 
@@ -359,6 +367,98 @@ async fn receive_loop(
     }
 }
 
+/// A fault of the way before any byte of the message left (#98): the
+/// connection was never made, its upgrade was not completed, or it was
+/// dropped before the frame was written. The caller may send again.
+fn never_sent(detail: String) -> Error {
+    Error::TransportFault {
+        fault: crate::TransportFault::NeverSent,
+        status: None,
+        detail,
+    }
+}
+
+/// The class of a failed connect (#98). The message is written only after
+/// the upgrade, so no byte of it left: every failure of the way is
+/// [`crate::TransportFault::NeverSent`], save an upgrade answered 429, or 503
+/// with `Retry-After`, which is [`crate::TransportFault::RateLimited`] with
+/// its wait, the one classifier's reading (`transport_fault::status_fault`);
+/// a 502, 503 or 504 answered to the upgrade is `NeverSent` with its status.
+/// Any other status answered to the upgrade is the host's own refusal and
+/// stays [`Error::TransportError`], in the words it always had, and so does
+/// a request the transport cannot form (a URL the library cannot request, a
+/// request it cannot build, refused before the connect), as a request reqwest
+/// cannot build is no fault of the way at the HTTP doors. An HTTP format
+/// error met during the connect is the answer's (a status below 100, which
+/// the library cannot hold): `NeverSent`.
+fn connect_error(e: &tokio_tungstenite::tungstenite::Error) -> Error {
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    let detail = format!("failed to connect to WebSocket: {e}");
+    let WsError::Http(response) = e else {
+        return match e {
+            WsError::Url(_) => Error::TransportError(detail),
+            _ => never_sent(detail),
+        };
+    };
+    let status = response.status().as_u16();
+    let retry_after =
+        crate::transaction::broadcasters::fault_class::retry_after_header(response.headers());
+    let fault =
+        match crate::transaction::broadcasters::fault_class::status_class(status, retry_after) {
+            // The message is written after the upgrade: none of it left
+            Some(crate::TransportFault::MayHaveBeenReceived) => crate::TransportFault::NeverSent,
+            Some(fault) => fault,
+            None => return Error::TransportError(detail),
+        };
+    Error::TransportFault {
+        fault,
+        status: Some(status),
+        detail,
+    }
+}
+
+/// The class of a failed frame write (#98): a write the library refused
+/// before any byte of the frame left ([`crate::TransportFault::NeverSent`]:
+/// a connection already closed, a write after this side closed, a write
+/// buffer full, a frame past the size the library takes); any other failure
+/// may follow part of the frame ([`crate::TransportFault::MayHaveBeenReceived`],
+/// as the Socket.IO sink's failure is read). tungstenite 0.24 answers
+/// `WriteBufferFull` before it formats this message's frame into its buffer
+/// (`FrameCodec::buffer_frame`), and keeps a pending pong that does not fit
+/// for later rather than returning it, so that arm left none of this message.
+fn send_error(e: &tokio_tungstenite::tungstenite::Error) -> Error {
+    use tokio_tungstenite::tungstenite::error::ProtocolError;
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    let fault = match e {
+        WsError::AlreadyClosed
+        | WsError::ConnectionClosed
+        | WsError::WriteBufferFull(_)
+        | WsError::Capacity(_)
+        | WsError::Protocol(ProtocolError::SendAfterClosing) => crate::TransportFault::NeverSent,
+        _ => crate::TransportFault::MayHaveBeenReceived,
+    };
+    Error::TransportFault {
+        fault,
+        status: None,
+        detail: format!("failed to send WebSocket message: {e}"),
+    }
+}
+
+/// Writes one frame through the held sink (#98): no sink left is
+/// [`crate::TransportFault::NeverSent`]; a failed write drops the connection
+/// and answers [`send_error`]'s class.
+async fn write_frame(sink: &mut Option<WsSink>, json: String) -> Result<()> {
+    let Some(open) = sink.as_mut() else {
+        return Err(never_sent("WebSocket connection not available".into()));
+    };
+    if let Err(e) = open.send(Message::Text(json)).await {
+        // Drop connection on error (matches Go behavior)
+        *sink = None;
+        return Err(send_error(&e));
+    }
+    Ok(())
+}
+
 /// Validates that a string is a parseable URL.
 fn url_parse_check(url: &str) -> Result<()> {
     // Basic validation: try to parse as a URL by checking structure
@@ -405,21 +505,7 @@ impl Transport for WebSocketTransport {
             .map_err(|e| Error::TransportError(format!("failed to marshal auth message: {e}")))?;
 
         // Send the message
-        let mut sink_guard = self.sink.lock().await;
-        if let Some(ref mut sink) = *sink_guard {
-            if let Err(e) = sink.send(Message::Text(json_data)).await {
-                // Drop connection on error (matches Go behavior)
-                *sink_guard = None;
-                return Err(Error::TransportError(format!(
-                    "failed to send WebSocket message: {e}"
-                )));
-            }
-            Ok(())
-        } else {
-            Err(Error::TransportError(
-                "WebSocket connection not available".into(),
-            ))
-        }
+        write_frame(&mut *self.sink.lock().await, json_data).await
     }
 
     fn set_callback(&self, callback: Box<TransportCallback>) {

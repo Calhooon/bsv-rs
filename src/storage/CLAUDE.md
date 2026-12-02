@@ -356,7 +356,7 @@ println!("New expiry: {}", renewal.new_expiry);
 
 ## Error Handling
 
-Storage operations use `Error::OverlayError(String)` for failures:
+A fault of the way (a refused connection, a timeout or the idle gap, a body cut, an answer 429, 502, 503 or 504) is `Error::TransportFault { fault, status, detail }` at every uploader door and at `download` (the last host's), through the one classifier (`transaction/broadcasters/transport_fault.rs`), the detail the words of before (#98; `OverlayError` until then). Every other storage failure uses `Error::OverlayError(String)`:
 
 | Error | Description |
 |-------|-------------|

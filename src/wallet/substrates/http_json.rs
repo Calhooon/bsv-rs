@@ -23,7 +23,8 @@ use crate::wallet::{
     VerifySignatureArgs, VerifySignatureResult, WalletCertificate, WalletInterface,
 };
 
-use crate::transaction::broadcasters::transport_fault::{self as fault, delta_seconds_ms};
+use crate::transaction::broadcasters::fault_class::delta_seconds_ms;
+use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, WalletRefusalClass};
 use async_trait::async_trait;
 use reqwest::Client;

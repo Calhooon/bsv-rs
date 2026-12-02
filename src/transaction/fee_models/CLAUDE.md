@@ -14,7 +14,7 @@ This module provides concrete implementations of the `FeeModel` trait for comput
 |------|---------|
 | `mod.rs` | Module root; exports all fee models |
 | `sats_per_kb.rs` | Size-based fee model computing satoshis per kilobyte; a fee past `u64::MAX` is an `Err` (`tests/live_policy_implausible_policy.rs`) |
-| `live_policy.rs` | Live fee rate fetched from a policy endpoint (ARC's schema; ARCade serves it); `policy_rate` refuses a policy outside the bounds a service can hold, the rate judged before its floor, the cache kept (`tests/live_policy_implausible_policy.rs`); `with_url` and `with_config` return `Result` and refuse a policy URL that is not an absolute `http:` or `https:` URL with a host, `policyUrl must be an http(s) URL`, as the reference's constructor does (`endpoint_text::is_http_url`; `tests/live_policy_url_1066.rs`, #1066) |
+| `live_policy.rs` | Live fee rate fetched from a policy endpoint (ARC's schema; ARCade serves it); a fault of the way at `refresh` (a refused connection, a timeout, a body cut, an answer 429, 502, 503 or 504) is `Error::TransportFault` through the one classifier, in the words of before, a host's own status and a body that is not the policy `FeeModelError` (#98, `tests/transport_fault_surveyed_98.rs`); `policy_rate` refuses a policy outside the bounds a service can hold, the rate judged before its floor, the cache kept (`tests/live_policy_implausible_policy.rs`); `with_url` and `with_config` return `Result` and refuse a policy URL that is not an absolute `http:` or `https:` URL with a host, `policyUrl must be an http(s) URL`, as the reference's constructor does (`endpoint_text::is_http_url`; `tests/live_policy_url_1066.rs`, #1066) |
 
 ## Key Exports
 

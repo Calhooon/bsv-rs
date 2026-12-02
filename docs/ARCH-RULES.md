@@ -109,7 +109,10 @@ examples still contribute to the historical census.
 
 ## 3. Transport errors are classified by type
 
-`tests/arch_no_string_errors.rs` scans the four transport directories above.
+`tests/arch_no_string_errors.rs` scans the four transport directories above
+and, since #98, the overlay facilitators (`src/overlay/facilitators.rs` and
+its directory), the storage doors (`src/storage/`), their exchange
+(`src/util/idle_gap.rs`), AuthFetch's fallback and the live fee policy.
 It refuses new `contains` and `starts_with` calls on literal text, string
 equality on either side, `Some(literal)` comparisons, and equality involving
 `to_string`/`to_owned`. It intentionally checks more than variables named

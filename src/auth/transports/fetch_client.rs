@@ -38,13 +38,16 @@ fn default_client_with_connect_timeout(connect_timeout_ms: u64) -> NativeFetchCl
 
 /// One fallback exchange; `idle_gap` ends it once no byte has moved in either
 /// direction for that long (`None`: no gap bound, the caller's client's own).
+/// Beside the answer, its `Retry-After` as the one classifier reads it at
+/// every door (#98): the value sent earliest when repeated, when it is
+/// visible text, read from the raw headers before the joined copy is made.
 pub(crate) async fn fetch(
     client: &NativeFetchClient,
     url: &str,
     options: &AuthFetchOptions,
     max_response_bytes: usize,
     idle_gap: Option<std::time::Duration>,
-) -> Result<Response> {
+) -> Result<(Response, Option<String>)> {
     let activity = crate::util::idle_gap::Activity::new();
     crate::util::idle_gap::within_idle_gap(
         &activity,
@@ -52,7 +55,14 @@ pub(crate) async fn fetch(
         exchange(client, url, options, max_response_bytes, &activity),
     )
     .await
-    .unwrap_or_else(|| Err(Error::AuthError("fetch failed".into())))
+    // A gap that ran out after the request left may follow its delivery (#98)
+    .unwrap_or_else(|| {
+        Err(Error::TransportFault {
+            fault: crate::TransportFault::MayHaveBeenReceived,
+            status: None,
+            detail: "fetch failed".into(),
+        })
+    })
 }
 
 async fn exchange(
@@ -61,7 +71,7 @@ async fn exchange(
     options: &AuthFetchOptions,
     max_response_bytes: usize,
     activity: &crate::util::idle_gap::Activity,
-) -> Result<Response> {
+) -> Result<(Response, Option<String>)> {
     let method = reqwest::Method::from_bytes(options.method.as_deref().unwrap_or("GET").as_bytes())
         .map_err(|_| Error::AuthError("Invalid HTTP method".into()))?;
     let mut request = client.request(method, url);
@@ -75,15 +85,15 @@ async fn exchange(
             .any(|(name, _)| name.eq_ignore_ascii_case("content-length"));
         request = crate::util::idle_gap::with_body(request, body.clone(), activity, length_named);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|_| Error::AuthError("fetch failed".into()))?;
+    let response = request.send().await.map_err(|e| fetch_failed(&e))?;
     activity.touch();
     if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
         return Err(Error::AuthError("fetch failed".into()));
     }
     let status = response.status().as_u16();
+    let retry_after =
+        crate::transaction::broadcasters::transport_fault::retry_after(response.headers())
+            .map(str::to_owned);
     let mut headers: SeededIndexMap<String, String> = SeededIndexMap::default();
     for (name, value) in response.headers() {
         let value: String = value
@@ -101,11 +111,14 @@ async fn exchange(
     }
     headers.sort_keys();
     let body = read_body(response, url, max_response_bytes, activity).await?;
-    Ok(Response {
-        status,
-        headers,
-        body,
-    })
+    Ok((
+        Response {
+            status,
+            headers,
+            body,
+        },
+        retry_after,
+    ))
 }
 
 /// The reference's plain-fetch fallback has no body cap. This native safeguard
@@ -123,8 +136,22 @@ async fn read_body(
             None => Error::AuthError(format!(
                 "Unauthenticated response from {url} exceeds {maximum} bytes"
             )),
-            Some(_) => Error::AuthError("fetch failed".into()),
+            Some(e) => fetch_failed(&e),
         })
+}
+
+/// A failed send or body read of the fallback, in the reference's words,
+/// `fetch failed` (#423): [`Error::TransportFault`] in the one classifier's
+/// class when it is a fault of the way (#98), else [`Error::AuthError`] (a
+/// request that could not be built).
+fn fetch_failed(e: &reqwest::Error) -> Error {
+    use crate::transaction::broadcasters::transport_fault as fault;
+    fault::fault_or(
+        fault::error_fault(e),
+        None,
+        "fetch failed".into(),
+        Error::AuthError,
+    )
 }
 
 #[cfg(test)]

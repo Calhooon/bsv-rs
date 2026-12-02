@@ -147,6 +147,16 @@ fn carries_a_total(text: &str) -> bool {
 /// Every `.rs` under `src/` whose code (comments stripped, string-aware)
 /// contains a pattern, as a sorted list of paths relative to `src/`.
 fn files_containing(pattern: &str) -> Vec<String> {
+    files_whose_code(|code| code.contains(pattern))
+}
+
+/// As `files_containing`, the code compared in ASCII lower case, so a
+/// pattern written in lower case is found in any letter case.
+fn files_containing_lowercased(pattern: &str) -> Vec<String> {
+    files_whose_code(|code| code.to_ascii_lowercase().contains(pattern))
+}
+
+fn files_whose_code(matches: impl Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     let root = src();
     let mut stack = vec![root.clone()];
@@ -157,7 +167,7 @@ fn files_containing(pattern: &str) -> Vec<String> {
                 stack.push(path);
             } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
                 let text = fs::read_to_string(&path).expect("read rs");
-                if code_only(&text).contains(pattern) {
+                if matches(&code_only(&text)) {
                     let rel = path
                         .strip_prefix(&root)
                         .unwrap()
@@ -540,5 +550,207 @@ fn the_socketio_dispatch_read_is_bounded_1162() {
     assert!(
         t.contains("wait_with_timeout(frames.recv_engineio()"),
         "the dispatch's recv_engineio() must be wrapped in the crate's cross-platform wait"
+    );
+}
+
+/// #98: every outward door answers a fault of the way through the one
+/// classifier (`transaction/broadcasters/transport_fault.rs` and its status
+/// half, `fault_class.rs`), so a new door cannot answer a fault as text: each
+/// file of the outward class (the files above with a request, the uploader,
+/// the WebSocket transport, the fallback's status) names one of its
+/// classifier calls, or a stated reason it makes no door of its own.
+const FAULT_CLASS: &[(&str, &[&str], &str)] = &[
+    (
+        "auth/transports/http/client.rs",
+        &[],
+        "its one send is a unit test's",
+    ),
+    (
+        "auth/transports/http/general.rs",
+        &["fault::auth_error"],
+        "",
+    ),
+    (
+        "auth/transports/http/handshake.rs",
+        &["fault::auth_error"],
+        "",
+    ),
+    (
+        "auth/transports/fetch_client.rs",
+        &["fault::error_fault"],
+        "",
+    ),
+    (
+        "auth/clients/fallback.rs",
+        &["fault_class::status_class"],
+        "",
+    ),
+    (
+        "auth/transports/websocket_transport.rs",
+        &["fault_class::status_class", "send_error("],
+        "",
+    ),
+    (
+        "transaction/broadcasters/arc.rs",
+        &["fault::send_failure"],
+        "",
+    ),
+    (
+        "transaction/broadcasters/teranode.rs",
+        &["fault::send_failure"],
+        "",
+    ),
+    (
+        "transaction/broadcasters/whatsonchain.rs",
+        &["fault::send_failure"],
+        "",
+    ),
+    (
+        "transaction/chain_trackers/block_headers_service.rs",
+        &["fault::tracker_send_error"],
+        "",
+    ),
+    (
+        "transaction/chain_trackers/whatsonchain.rs",
+        &["fault::tracker_send_error"],
+        "",
+    ),
+    (
+        "transaction/fee_models/live_policy.rs",
+        &["fault::error_fault", "fault::status_fault"],
+        "",
+    ),
+    (
+        "storage/downloader.rs",
+        &["fault::overlay_error", "fault::overlay_status_error"],
+        "",
+    ),
+    (
+        "storage/uploader.rs",
+        &["fault::overlay_error", "fault_class::status_class"],
+        "",
+    ),
+    (
+        "overlay/facilitators.rs",
+        &["fault::overlay_error", "fault::overlay_status_error"],
+        "",
+    ),
+    (
+        "wallet/substrates/http_json.rs",
+        &["fault::wallet_error"],
+        "",
+    ),
+    (
+        "wallet/substrates/http_wire.rs",
+        &["fault::wallet_error", "fault::status_fault"],
+        "",
+    ),
+    (
+        "wallet/substrates/origin.rs",
+        &[],
+        "its one send is a unit test's",
+    ),
+    (
+        "util/idle_gap.rs",
+        &[],
+        "hands the uploader its send error and answer unclassified",
+    ),
+    ("util/idle_gap_tests.rs", &[], "unit tests"),
+];
+
+#[test]
+fn every_outward_door_names_the_one_classifier_98() {
+    let mut doors = files_containing(".send()");
+    doors.extend(files_containing("connect_async("));
+    doors.push("storage/uploader.rs".into());
+    doors.push("auth/clients/fallback.rs".into());
+    doors.sort();
+    doors.dedup();
+    let mut errors = Vec::new();
+    for door in &doors {
+        match FAULT_CLASS.iter().find(|(file, ..)| file == door) {
+            None => errors.push(format!("{door}: not in FAULT_CLASS")),
+            Some((_, calls, reason)) => {
+                let code = code_only(&read(door).expect("a door's source"));
+                if calls.is_empty() && reason.is_empty() {
+                    errors.push(format!("{door}: neither a classifier call nor a reason"));
+                }
+                for call in calls.iter() {
+                    if !code.contains(call) {
+                        errors.push(format!("{door}: does not call {call}"));
+                    }
+                }
+            }
+        }
+    }
+    for (file, ..) in FAULT_CLASS {
+        if !doors.iter().any(|door| door == file) {
+            errors.push(format!("{file}: a FAULT_CLASS row naming no door"));
+        }
+    }
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+// A tracker's fault reaches `Transaction::verify`'s caller typed under
+// `transaction` alone (#98): the `From` impl names the variant with no
+// feature gate on its arm.
+#[test]
+fn a_tracker_fault_is_typed_without_wallet_98() {
+    let src = fs::read_to_string(src().join("transaction/chain_tracker.rs")).expect("read");
+    let (before, from) = src
+        .split_once("impl From<ChainTrackerError> for crate::Error")
+        .expect("the From impl");
+    // The impl's own attributes: the lines above it back to the blank line.
+    let head = &before[before.rfind("\n\n").map_or(0, |i| i + 2)..];
+    assert!(
+        !head.contains("cfg("),
+        "the impl itself carries no gate (#98): {head}"
+    );
+    let body = &from[..from.find("\n}\n").expect("its end")];
+    assert!(body.contains("ChainTrackerError::TransportFault"), "{body}");
+    assert!(
+        !body.contains("cfg(feature"),
+        "the tracker's fault is typed under transaction alone (#98): {body}"
+    );
+}
+
+// The answer's `Retry-After` is read by one reader (#98): every door that
+// classifies a status asks `fault_class::retry_after_header` (the HTTP doors
+// through `transport_fault::retry_after`), so a door cannot read the header
+// by a rule of its own. The header's name, as the `http` crate's constant or
+// as text, is code in those two files alone (test modules apart).
+const RETRY_AFTER_READERS: &[&str] = &[
+    "transaction/broadcasters/fault_class.rs",
+    "transaction/broadcasters/transport_fault.rs",
+];
+
+#[test]
+fn the_retry_after_header_has_one_reader_98() {
+    let mut found = files_containing("RETRY_AFTER");
+    // the header's name as text, in any letter case (`"Retry-after"`, `"RETRY-AFTER"`)
+    found.extend(files_containing_lowercased("\"retry-after\""));
+    found.sort();
+    found.dedup();
+    let strays: Vec<_> = found
+        .iter()
+        .filter(|file| !file.ends_with("_tests.rs") && !file.contains("/tests/"))
+        .filter(|file| !RETRY_AFTER_READERS.contains(&file.as_str()))
+        .collect();
+    assert!(
+        strays.is_empty(),
+        "the Retry-After header read outside its one reader (#98): {strays:?}"
+    );
+    for reader in RETRY_AFTER_READERS {
+        assert!(found.iter().any(|file| file == reader), "{reader}");
+    }
+    let class = code_only(&read("transaction/broadcasters/fault_class.rs").expect("read"));
+    assert!(
+        class.contains("pub(crate) fn retry_after_header("),
+        "the reader"
+    );
+    let fault = code_only(&read("transaction/broadcasters/transport_fault.rs").expect("read"));
+    assert!(
+        fault.contains("fault_class::retry_after_header(headers)"),
+        "transport_fault::retry_after asks the one reader"
     );
 }

@@ -26,6 +26,10 @@ use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+#[path = "support/body_stub.rs"]
+#[allow(dead_code)] // the stub's cut count, read by another file's cells
+mod body_stub;
+
 /// The Go SDK vector transaction `tests/broadcaster_http_tests.rs` uses.
 const TEST_TX_HEX: &str = "0100000001a9b0c5a2437042e5d0c6288fad6abc2ef8725adb6fef5f1bab21b2124cfb7cf6dc9300006a47304402204c3f88aadc90a3f29669bba5c4369a2eebc10439e857a14e169d19626243ffd802205443013b187a5c7f23e2d5dd82bc4ea9a79d138a3dc6cae6e6ef68874bd23a42412103fd290068ae945c23a06775de8422ceb6010aaebab40b78e01a0af3f1322fa861ffffffff010000000000000000b1006a0963657274696861736822314c6d763150594d70387339594a556e374d3948565473446b64626155386b514e4a4032356163343531383766613035616532626436346562323632386666336432666636646338313665383335376364616366343765663862396331656433663531403064383963343363343636303262643865313831376530393137313736343134353938373337623161663865363939343930646364653462343937656338643300000000";
 
@@ -328,6 +332,69 @@ mod body_cut {
             let failure = broadcast_to(service, &url, 30_000).await;
             assert_fault(service, &failure, TransportFault::MayHaveBeenReceived);
             assert!(failure.more.is_none(), "{service:?}");
+        }
+    }
+}
+
+/// The other stall, after the head (#98, the census's row 4): the stub
+/// answers `200` and twelve bytes of a longer body and nothing more. Each
+/// broadcaster's own `timeout_ms` ends the broadcast as the fault the timeout
+/// cell answers, `MAY_HAVE_BEEN_RECEIVED`, one request each, never a hang.
+#[tokio::test]
+async fn a_body_that_never_ends_is_bounded_and_may_have_been_received_98() {
+    let stub = body_stub::BodyStub::stalled().await;
+    let ms = body_stub::DOOR_TIMEOUT.as_millis() as u64;
+    for service in SERVICES {
+        let what = format!("{service:?} stalled body");
+        let answer = stub
+            .stalled_once(&what, || async {
+                service
+                    .broadcaster(&stub.url, ms)
+                    .broadcast(&transaction())
+                    .await
+            })
+            .await;
+        let failure = answer.expect_err("a fault is never a success");
+        assert_fault(service, &failure, TransportFault::MayHaveBeenReceived);
+        assert!(failure.more.is_none(), "{service:?}");
+    }
+}
+
+/// A 2xx body that is not the service's JSON (#98, the census's row 4): the
+/// service's answer read whole, never a transport fault. Each broadcaster
+/// reads it by its own rule, one request each: ARC refuses it as
+/// `PARSE_ERROR`; Teranode's plain node may answer any text, so it stays a
+/// success with the body as its message (#1065, #1161); WhatsOnChain's body
+/// is the submitted id or nothing, so it is `ERR_TXID_MISMATCH`.
+#[tokio::test]
+async fn a_malformed_2xx_json_body_is_the_services_answer_never_a_fault_98() {
+    const MALFORMED: &str = "{\"txid\": \"ab";
+    for service in SERVICES {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(service.path()))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(MALFORMED, "application/json"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let answer = service
+            .broadcaster(&server.uri(), 30_000)
+            .broadcast(&transaction())
+            .await;
+        match (service, answer) {
+            (Service::Arc, Err(failure)) => {
+                assert_eq!(failure.code, "PARSE_ERROR", "{failure:?}");
+                assert_eq!(failure.transport_fault(), None);
+            }
+            (Service::Teranode, Ok(response)) => {
+                assert_eq!(response.message, MALFORMED);
+                assert_eq!(response.tx_status, None);
+            }
+            (Service::WhatsOnChain, Err(failure)) => {
+                assert_eq!(failure.code, "ERR_TXID_MISMATCH", "{failure:?}");
+                assert_eq!(failure.transport_fault(), None);
+            }
+            (service, answer) => panic!("{service:?}: {answer:?}"),
         }
     }
 }
