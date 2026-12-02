@@ -26,34 +26,6 @@ pub(in crate::transaction) use fields::{
 };
 pub use fields::{TransactionParts, TransactionPartsMut};
 
-/// Number of placeholder outputs to fabricate for an EF source transaction whose
-/// spent output index is `source_output_index`, or `None` if that many outputs
-/// would exceed the fabrication budget (an implausibly large / adversarial vout
-/// that no real transaction could have).
-///
-/// EF (BRC-30) carries only the ONE spent output per input, so `from_ef` builds a
-/// stand-in source tx with the real output at position `source_output_index`.
-/// That index is an attacker-controlled `u32` (up to `u32::MAX`); fabricating
-/// billions of default outputs would OOM-abort the parser.
-///
-/// The count is computed and compared in **`u64`** so the `+ 1` cannot overflow
-/// on any target. On `wasm32` `usize` is 32-bit, so the earlier
-/// `source_output_index as usize + 1` wrapped `u32::MAX` to `0` — silently
-/// passing the budget check and then indexing a zero-length vec (index-OOB panic
-/// ⇒ `panic = abort`). Doing the arithmetic in `u64` and only narrowing *after*
-/// the guard (where the value is known ≤ the small budget) closes that.
-fn ef_source_placeholder_len(source_output_index: u32) -> Option<usize> {
-    const MAX_FABRICATED_BYTES: usize = 16 * 1024 * 1024;
-    let max_outputs = MAX_FABRICATED_BYTES / core::mem::size_of::<TransactionOutput>().max(1);
-    let needed = source_output_index as u64 + 1; // u64: cannot overflow on 32-bit
-    if needed > max_outputs as u64 {
-        return None;
-    }
-    // `needed <= max_outputs` (a small, platform-independent budget), so the
-    // narrowing to `usize` is exact on every target.
-    Some(needed as usize)
-}
-
 /// Represents a complete Bitcoin transaction.
 ///
 /// This struct encapsulates all the details required for creating, signing,
@@ -251,17 +223,15 @@ impl Transaction {
     ///
     /// # Returns
     ///
-    /// The parsed transaction with source transaction data populated. A
+    /// The parsed transaction with each input's spent output held aside. A
     /// source or output amount of 2^53 satoshis or more is refused in the
     /// reference's words, as [`from_binary`](Self::from_binary) refuses one (#844).
-    /// An input spending output `n` is given a source transaction of `n + 1`
-    /// outputs, the spent one at `n`; [`from_ef_bounded`](Self::from_ef_bounded)
-    /// reads under a figure for those outputs over every input.
-    /// Bytes from a party you do not trust are read through that door, with a
-    /// figure your memory allows (each output is
-    /// `size_of::<TransactionOutput>()` bytes).
+    /// EF carries the one spent output per input; the reader holds it on the
+    /// input ([`TransactionInput::source_output`]) rather than building a
+    /// stand-in `source_transaction`, as the Go SDK keeps the spent output on
+    /// the input.
     pub fn from_ef(ef: &[u8]) -> Result<Self> {
-        Self::read_ef(ef, None)
+        Self::read_ef(ef)
     }
 
     /// Parses a transaction from a hex-encoded Extended Format string.
@@ -272,8 +242,7 @@ impl Transaction {
     ///
     /// # Returns
     ///
-    /// The parsed transaction, as [`from_ef`](Self::from_ef) reads its bytes;
-    /// [`from_hex_ef_bounded`](Self::from_hex_ef_bounded) reads under a figure.
+    /// The parsed transaction, as [`from_ef`](Self::from_ef) reads its bytes.
     pub fn from_hex_ef(hex: &str) -> Result<Self> {
         let bin = from_hex(hex)?;
         Self::from_ef(&bin)
@@ -335,6 +304,7 @@ impl Transaction {
                 source_transaction: None,
                 source_txid: Some(source_txid),
                 source_output_index,
+                source_output: None,
                 unlocking_script: Some(unlocking_script),
                 unlocking_script_template: None,
                 sequence,
@@ -1031,10 +1001,11 @@ impl Transaction {
     /// Adds an input from a previous TXID, output index, locking script, and satoshis,
     /// with an unlocking script template.
     ///
-    /// This is a convenience wrapper that creates a `TransactionInput` with a minimal
-    /// source transaction containing the specified locking script and satoshis at the
-    /// correct output index. This allows signing to work without having the full source
-    /// transaction available, matching the Go SDK's `AddInputFrom` method.
+    /// This is a convenience wrapper that creates a `TransactionInput` holding the
+    /// spent output (the given locking script and satoshis) aside in
+    /// [`TransactionInput::source_output`]. This allows signing to work without having
+    /// the full source transaction available, matching the Go SDK's `AddInputFrom`
+    /// method, which keeps the spent output on the input (`SetSourceTxOutput`).
     ///
     /// # Arguments
     ///
@@ -1099,24 +1070,21 @@ impl Transaction {
         satoshis: u64,
         template: crate::script::ScriptTemplateUnlock,
     ) -> Result<()> {
-        // Build a minimal source transaction with the correct output at the given index
-        let mut outputs = vec![TransactionOutput::new(0, LockingScript::new()); vout as usize];
-        outputs.push(TransactionOutput::new(
+        // Hold the one spent output aside, as the Go SDK does, rather than
+        // building a stand-in source transaction to carry it.
+        let mut input = TransactionInput::new(prev_txid, vout);
+        input.set_source_output(TransactionOutput::new(
             satoshis,
             prev_locking_script.clone(),
         ));
-        let source_tx = Transaction::with_params(1, Vec::new(), outputs, 0);
-
-        let mut input = TransactionInput::new(prev_txid, vout);
-        input.source_transaction = Some(Box::new(source_tx));
         input.set_unlocking_script_template(template);
         self.add_input(input)
     }
 
     /// Adds inputs from a slice of UTXOs.
     ///
-    /// For each UTXO, creates a `TransactionInput` with a minimal source transaction
-    /// containing the UTXO's locking script and satoshis at the correct output index.
+    /// For each UTXO, creates a `TransactionInput` holding the spent output (the UTXO's
+    /// locking script and satoshis) aside in [`TransactionInput::source_output`].
     /// The unlocking script template is **not** set; the caller must set templates on
     /// the inputs separately or provide them during signing.
     ///
@@ -1150,17 +1118,13 @@ impl Transaction {
     /// ```
     pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()> {
         for utxo in utxos {
-            // Build a minimal source transaction with the correct output at the given index
-            let mut outputs =
-                vec![TransactionOutput::new(0, LockingScript::new()); utxo.vout as usize];
-            outputs.push(TransactionOutput::new(
+            // Hold the one spent output aside, as the Go SDK does, rather than
+            // building a stand-in source transaction to carry it.
+            let mut input = TransactionInput::new(utxo.txid, utxo.vout);
+            input.set_source_output(TransactionOutput::new(
                 utxo.satoshis,
                 utxo.locking_script.clone(),
             ));
-            let source_tx = Transaction::with_params(1, Vec::new(), outputs, 0);
-
-            let mut input = TransactionInput::new(utxo.txid, utxo.vout);
-            input.source_transaction = Some(Box::new(source_tx));
             self.add_input(input)?;
         }
         Ok(())
@@ -1241,20 +1205,21 @@ impl Transaction {
 
             writer.write_u32_le(input.sequence);
 
-            // Get source satoshis and locking script
-            let source_tx = input.source_transaction.as_ref().ok_or_else(|| {
-                crate::Error::TransactionError(
-                    "All inputs must have source transactions when serializing to EF format"
-                        .to_string(),
-                )
-            })?;
-
-            let source_output = source_tx
-                .outputs()
-                .get(input.source_output_index as usize)
-                .ok_or_else(|| {
+            // The output held aside, or the one at `source_output_index` of a
+            // linked source (source wins); an input with a linked source whose
+            // output index is out of bounds keeps its own refusal.
+            let source_output = match (&input.source_transaction, &input.source_output) {
+                (Some(_), _) => input.spent_output().ok_or_else(|| {
                     crate::Error::TransactionError("Source output index out of bounds".to_string())
-                })?;
+                })?,
+                (None, Some(output)) => output,
+                (None, None) => {
+                    return Err(crate::Error::TransactionError(
+                        "All inputs must have source transactions when serializing to EF format"
+                            .to_string(),
+                    ))
+                }
+            };
 
             writer.write_u64_le(written_amount(source_output.satoshis.unwrap_or(0))?);
 
@@ -1447,18 +1412,20 @@ impl Transaction {
     fn source_total(&self, missing_source: &str) -> Result<u64> {
         let mut total: u64 = 0;
         for (index, input) in self.inputs().iter().enumerate() {
-            let source = input
-                .source_transaction
-                .as_ref()
-                .ok_or_else(|| crate::Error::TransactionError(missing_source.to_string()))?;
-            let output = source
-                .outputs()
-                .get(input.source_output_index as usize)
-                .ok_or_else(|| {
+            // The output held aside, or the one at `source_output_index` of a
+            // linked source (source wins); an input with a linked source whose
+            // output index is out of bounds keeps the reference's refusal.
+            let output = match (&input.source_transaction, &input.source_output) {
+                (Some(_), _) => input.spent_output().ok_or_else(|| {
                     crate::Error::TransactionError(format!(
                         "Input {index} references a source output that does not exist."
                     ))
-                })?;
+                })?,
+                (None, Some(output)) => output,
+                (None, None) => {
+                    return Err(crate::Error::TransactionError(missing_source.to_string()))
+                }
+            };
             let amount = super::amount::require_satoshi_amount(
                 output.satoshis,
                 &format!("Input {index} source amount"),
@@ -1740,8 +1707,13 @@ impl Transaction {
     /// bounds`); a source amount absent or past 21e14, the input total past
     /// 21e14; a linked source that is not the transaction the input names
     /// (`Verification failed because input N of transaction <txid> does not
-    /// reference its supplied source transaction.`, a descriptor without
-    /// inputs included, so a `from_ef` transaction is refused here).
+    /// reference its supplied source transaction.`). An input that holds its
+    /// spent output aside and links no source transaction (`from_ef`,
+    /// `add_input_from`, `add_inputs_from_utxos`) links no ancestry, so it is
+    /// refused at the first check (`missing an associated source transaction`);
+    /// the reference, which builds a stand-in source, refuses it at the last
+    /// (`does not reference its supplied source transaction`): the verdict is
+    /// the same refusal, the words differ.
     ///
     /// Matches the Go SDK's `spv.Verify()` and TS SDK's `Transaction.verify()`,
     /// whose inputs share one source object per txid by reference.
@@ -1883,10 +1855,10 @@ mod tests {
     }
 
     #[test]
-    fn test_from_ef_bogus_source_output_index_errs_not_panics() {
-        // A well-formed EF input whose source_output_index is u32::MAX would
-        // fabricate ~4.29e9 placeholder outputs; that must be rejected, not
-        // OOM-abort.
+    fn test_from_ef_reads_a_high_source_output_index_held_aside() {
+        // A well-formed EF input whose source_output_index is u32::MAX holds
+        // its one spent output aside, and no source transaction exists on the
+        // input.
         let mut ef: Vec<u8> = Vec::new();
         ef.extend_from_slice(&[0x01, 0x00, 0x00, 0x00]); // version
         ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0xEF]); // EF marker
@@ -1897,27 +1869,14 @@ mod tests {
         ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // sequence
         ef.extend_from_slice(&[0u8; 8]); // source satoshis
         ef.push(0x00); // source locking script len = 0
-        assert!(Transaction::from_ef(&ef).is_err());
-    }
-
-    /// PURE GUARD — the EF placeholder-length computation is overflow-safe on
-    /// EVERY target word size. `ef_source_placeholder_len` computes `needed` in
-    /// u64, so `u32::MAX + 1` cannot wrap to `0` (the 32-bit trap the native-only
-    /// functional test above masks — on wasm32 `usize` is 32-bit). These
-    /// assertions are correct on both widths and would FAIL on a 32-bit build if
-    /// the guard regressed to `source_output_index as usize + 1`, which there
-    /// returns `Some(0)` → a zero-length placeholder → an index-OOB abort.
-    #[test]
-    fn test_ef_source_placeholder_len_is_overflow_safe() {
-        // The value a 32-bit `usize + 1` would wrap `u32::MAX` to — the bug.
-        assert_eq!(u32::MAX.wrapping_add(1), 0);
-        // Small, plausible vouts: accepted, sized to exactly index + 1.
-        assert_eq!(ef_source_placeholder_len(0), Some(1));
-        assert_eq!(ef_source_placeholder_len(4), Some(5));
-        assert_eq!(ef_source_placeholder_len(1000), Some(1001));
-        // Adversarial vouts: rejected outright, never wrapped to Some(0).
-        assert_eq!(ef_source_placeholder_len(u32::MAX), None);
-        assert_eq!(ef_source_placeholder_len(u32::MAX - 1), None);
+        ef.push(0x00); // output_count = 0
+        ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // lock_time
+        let tx = Transaction::from_ef(&ef).unwrap();
+        let input = &tx.inputs()[0];
+        assert_eq!(input.source_output_index, u32::MAX);
+        assert!(input.source_transaction.is_none());
+        assert!(input.source_output.is_some());
+        assert_eq!(input.source_satoshis(), Some(0));
     }
 
     #[test]
@@ -2127,6 +2086,7 @@ mod tests {
                     .unwrap(),
             ),
             source_output_index: 0xFFFFFFFF,
+            source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("03a75e0b").unwrap()),
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -2151,6 +2111,7 @@ mod tests {
                     .unwrap(),
             ),
             source_output_index: 0xFFFFFFFF,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -2159,6 +2120,7 @@ mod tests {
             source_transaction: None,
             source_txid: Some("ab".repeat(32).parse().unwrap()),
             source_output_index: 0,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -2494,12 +2456,16 @@ mod tests {
 
         assert_eq!(tx.inputs().len(), 1);
         assert_eq!(tx.inputs()[0].source_output_index, 3);
-        // The minimal source transaction should have padding outputs + the real one at index 3
-        let source = tx.inputs()[0].source_transaction.as_ref().unwrap();
-        assert_eq!(source.outputs().len(), 4);
-        assert_eq!(source.outputs()[3].satoshis.unwrap(), satoshis);
+        // The one spent output is held aside; no stand-in source transaction
+        // is built.
+        let input = &tx.inputs()[0];
+        assert!(input.source_transaction.is_none());
+        let spent = input.source_output.as_ref().unwrap();
+        assert_eq!(spent.satoshis.unwrap(), satoshis);
+        assert_eq!(spent.locking_script.to_hex(), locking_script.to_hex());
+        assert_eq!(input.source_satoshis(), Some(satoshis));
         assert_eq!(
-            source.outputs()[3].locking_script.to_hex(),
+            input.source_locking_script().unwrap().to_hex(),
             locking_script.to_hex()
         );
     }

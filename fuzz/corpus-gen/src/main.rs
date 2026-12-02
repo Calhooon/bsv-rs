@@ -1417,9 +1417,8 @@ fn door_corpus(base: &Path) {
 }
 
 /// An EF transaction of version 1 whose two inputs spend outputs 40 and 30
-/// of one source (`from_ef` gives them sources of 72 outputs together), for
-/// the bounded EF doors' figure of `fuzz_transaction_parser` (64 at version
-/// 1): written by this crate's `to_ef`.
+/// of one source: a multi-input Extended Format corpus seed for
+/// `fuzz_transaction_parser`, written by this crate's `to_ef`.
 fn ef_two_sources() -> Vec<u8> {
     let mut source = Transaction::new();
     for i in 0..41 {

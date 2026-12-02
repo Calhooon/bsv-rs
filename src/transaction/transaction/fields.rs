@@ -156,16 +156,18 @@ mod sealed {
             self.copy_with(inputs, keep)
         }
 
-        /// A copy with no source, each input whose outpoint the serializer
-        /// read through its source (not `Named`, a source linked) named by
-        /// that source's id, which `Named` writes as that source's hash: the
-        /// same bytes, so the caches are copied (the copy a BEEF stores).
+        /// A copy with no source and no held spent output, each input whose
+        /// outpoint the serializer read through its source (not `Named`, a
+        /// source linked) named by that source's id, which `Named` writes as
+        /// that source's hash: the same bytes, so the caches are copied (the
+        /// copy a BEEF stores, which holds what the bytes carry and no more).
         pub(super) fn copy_named(&self) -> Self {
             let inputs = self
                 .inputs
                 .iter()
                 .map(|input| {
                     let mut copy = input.clone_without_source();
+                    copy.source_output = None;
                     if let (false, Some(source)) =
                         (named(input), input.source_transaction.as_deref())
                     {
@@ -614,11 +616,16 @@ impl Transaction {
         writer.into_bytes()
     }
 
-    /// The copy of this transaction a BEEF stores: every field but the
-    /// ancestry, the caches copied, each input the serializer reads through
-    /// its source ([`OutpointTxid::Source`]) named by that source's id, the
-    /// same bytes (#869's second fold; the sealed module's
-    /// `Fields::copy_named` since the sixth).
+    /// The copy of this transaction a BEEF makes of an ancestor it merges
+    /// (`merge_transaction`'s walk) or collects (`to_beef`'s walk), or of a
+    /// parent it links for a repeat input: every field but the ancestry and
+    /// each input's held spent output (which no BEEF's bytes carry, #1180; the
+    /// transaction `merge_transaction` is given, and those `BeefTx::from_tx`
+    /// and `Beef::edit_tx` store, are kept as given, held outputs included),
+    /// the caches copied, each input the serializer reads through its source
+    /// ([`OutpointTxid::Source`]) named by that source's id, the same bytes
+    /// (#869's second fold; the sealed module's `Fields::copy_named` since the
+    /// sixth).
     pub(in crate::transaction) fn clone_for_beef(&self) -> Transaction {
         let copy = Transaction {
             fields: self.fields.copy_named(),

@@ -34,8 +34,10 @@ impl Beef {
     /// takes the path from outside checks it before the merge, as that
     /// door's documentation says.
     ///
-    /// The transaction given is stored as given; each ancestor is stored as
-    /// a copy without its own source links (they are entries of this BEEF),
+    /// The transaction given is stored as given (its source links and each
+    /// input's held spent output kept); each ancestor is stored as a copy
+    /// without its own source links or held spent outputs (they are entries
+    /// of this BEEF, and no BEEF's bytes carry a held output, #1180),
     /// so the walk is linear in the graph's size, where the reference holds
     /// the caller's objects (the #764 parity note). Until #764 the
     /// transaction alone was stored, its path never written as a BUMP and no

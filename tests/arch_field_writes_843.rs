@@ -97,7 +97,7 @@ const SEALED_ITEMS: &[&str] = &[
 
 /// FNV-1a (64 bits) of the `sealed` module's tokens joined by one space:
 /// a body changed moves it (comments and layout do not).
-const SEALED_DIGEST: u64 = 0xa0d0_a5a0_53ac_1924;
+const SEALED_DIGEST: u64 = 0x156e_81b3_3131_4606;
 
 /// The BEEF's sealed module (#843b) and the module that owns it.
 const ROWS: &str = "src/transaction/beef/rows.rs";

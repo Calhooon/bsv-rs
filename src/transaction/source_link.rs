@@ -30,8 +30,9 @@ pub(super) fn source_named_otherwise(input: &TransactionInput) -> Option<&Transa
 /// under another txid is refused, as the reference refuses it
 /// (`Transaction.ts:970-984`): the signature would commit to the named
 /// outpoint with the linked source's amount and script. A source with neither
-/// is an EF descriptor, which carries only claimed outpoint data (`from_ef`,
-/// `add_input_from`, `add_inputs_from_utxos`): exempt.
+/// is a descriptor a caller linked by hand, which carries only claimed outpoint
+/// data: exempt (`from_ef`, `add_input_from` and `add_inputs_from_utxos` link
+/// no source since #1180).
 pub(super) fn refuse_at_sign(inputs: &[TransactionInput]) -> Result<()> {
     for (index, input) in inputs.iter().enumerate() {
         if let Some(source) = source_named_otherwise(input) {

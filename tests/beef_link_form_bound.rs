@@ -431,8 +431,10 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     // charged 64 more until then), twice the wire length and 64 for the txid
     // hex cache; no proof.
     let wire = subject.to_binary().len() as u64;
-    let struct_heap = (size_of::<Transaction>()
-        + size_of::<TransactionInput>()
+    // The input's struct is charged less its held `source_output`, which a
+    // re-materialized node never carries (#1180; `stub_struct_heap`).
+    let struct_heap = (size_of::<Transaction>() + size_of::<TransactionInput>()
+        - size_of::<Option<TransactionOutput>>()
         + size_of::<TransactionOutput>()) as u64;
     let form_used = struct_heap + wire * 2 + 64;
 

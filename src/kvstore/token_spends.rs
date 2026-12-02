@@ -140,15 +140,9 @@ impl SigningProtocol {
         originator: Option<&str>,
     ) -> Result<Vec<u8>> {
         let input = &tx.inputs()[index];
-        let source = input
-            .source_transaction
-            .as_ref()
-            .and_then(|tx| tx.outputs().get(input.source_output_index as usize))
-            .ok_or_else(|| {
-                Error::KvStoreError(
-                    "Wallet signable transaction omitted an input source output".into(),
-                )
-            })?;
+        let source = input.spent_output().ok_or_else(|| {
+            Error::KvStoreError("Wallet signable transaction omitted an input source output".into())
+        })?;
         let parsed = parse_transaction(&tx.to_binary())?;
         let scope = SIGHASH_ALL | SIGHASH_FORKID;
         crate::wallet::pushdrop::sign(
@@ -171,3 +165,7 @@ impl SigningProtocol {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "token_spends_held_output_1180_tests.rs"]
+mod held_output_tests;

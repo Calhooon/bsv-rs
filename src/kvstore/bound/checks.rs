@@ -132,9 +132,7 @@ fn add(total: u64, value: u64, label: &str) -> Result<u64> {
 fn input_value(tx: &Transaction, index: usize) -> Result<u64> {
     let input = &tx.inputs()[index];
     let output = input
-        .source_transaction
-        .as_ref()
-        .and_then(|source| source.outputs().get(input.source_output_index as usize))
+        .spent_output()
         .ok_or_else(|| refusal("Wallet signable transaction omitted an input source output"))?;
     amount(
         output.satoshis,
@@ -202,3 +200,7 @@ pub(super) fn same_template(partial: &Transaction, signed: &Transaction) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "checks_held_output_1180_tests.rs"]
+mod held_output_tests;

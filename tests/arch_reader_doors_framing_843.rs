@@ -581,16 +581,6 @@ const ROWS: &[(&str, &str, Class)] = &[
             "script_offsets_refuse_bytes_after_the_lock_time_and_a_missing_lock_time_840",
         ),
     ),
-    (
-        "transaction/transaction/ef_reader.rs",
-        "Transaction::from_ef_bounded",
-        Probed,
-    ),
-    (
-        "transaction/transaction/ef_reader.rs",
-        "Transaction::from_hex_ef_bounded",
-        Probed,
-    ),
     ("transaction/tx_json.rs", "Transaction::from_json", Probed),
     ("transaction/txid.rs", "Txid::from_hex", Probed),
     ("transaction/txid.rs", "impl FromStr for Txid", Probed),
@@ -1099,7 +1089,7 @@ fn the_class_counts_are_pinned_843() {
     assert_eq!(counts[3], PREFIX_DOORS);
 }
 
-const CLASS_COUNTS: [usize; 5] = [77, 3, 49, 6, 24];
+const CLASS_COUNTS: [usize; 5] = [75, 3, 49, 6, 24];
 
 #[cfg(all(feature = "full", feature = "http"))]
 #[path = "support/reader_door_probes_843.rs"]

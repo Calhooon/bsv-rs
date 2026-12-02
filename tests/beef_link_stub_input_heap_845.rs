@@ -62,13 +62,20 @@ fn one_repeat_beef(inputs: usize) -> (Vec<u8>, Txid, u64) {
         .expect("the child is one transaction");
     let heap = parent.to_binary().len() as u64
         + size_of::<Transaction>() as u64
-        + inputs as u64 * size_of::<TransactionInput>() as u64
+        + inputs as u64 * input_charge()
         + 2 * size_of::<TransactionOutput>() as u64;
     (
         beef.to_binary().expect("the BEEF is writable"),
         child.txid(),
         heap,
     )
+}
+
+/// The meter's charge for one input struct of a re-materialized stub: the
+/// input's size less its held `source_output`, which a stub never carries
+/// (#1180; `stub_struct_heap`).
+fn input_charge() -> u64 {
+    (size_of::<TransactionInput>() - size_of::<Option<TransactionOutput>>()) as u64
 }
 
 fn link_under_heap(bytes: &[u8], child: Txid, heap: u64) -> Result<Transaction, Error> {
@@ -101,10 +108,11 @@ fn the_heap_charge_of_a_repeat_stub_counts_each_of_its_inputs_by_the_struct_845(
 fn one_more_input_on_the_parent_moves_the_charge_by_its_struct_and_its_wire_845() {
     // The parent's 51st input adds its 41 wire bytes (a 32-byte txid, an
     // index, an empty script's one-byte length and a sequence) and one input
-    // struct, which holds the txid inline since #845.
+    // struct, which holds the txid inline since #845 (charged less its held
+    // `source_output`, #1180).
     let (_, _, heap50) = one_repeat_beef(50);
     let (_, _, heap51) = one_repeat_beef(51);
-    assert_eq!(heap51 - heap50, 41 + size_of::<TransactionInput>() as u64);
+    assert_eq!(heap51 - heap50, 41 + input_charge());
     // The struct holds the 32 txid bytes inline, where a `String` held a
     // pointer, a length and a capacity and its 64 digits on the heap.
     assert!(size_of::<TransactionInput>() >= size_of::<Option<Txid>>());

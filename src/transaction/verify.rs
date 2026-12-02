@@ -322,7 +322,7 @@ fn sources<'a>(
         let out_of_bounds =
             || Error::TransactionError(format!("Input {vin} source output index out of bounds"));
         // An input that links no source (#848's fold): refused in the
-        // reference's words (`Transaction.ts:1396-1400`), whether or not the
+        // reference's words (`Transaction.ts:1401-1404`), whether or not the
         // txid it names is another input's source; until the fold it was
         // judged against that source when one was reachable.
         if input.source_transaction.is_none() {
