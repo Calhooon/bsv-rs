@@ -212,6 +212,42 @@ fn spend_at(version: i32, locking: &[u8]) -> Spend {
     })
 }
 
+// ============================================================================
+// The survivors of the release's complete mutation run (#705): the stacks,
+// their memory counts, the stack opcodes' guards, the minimal push of a small
+// integer and the instruction count. Each test runs a script through
+// `Spend::validate`, the public door, unless it says otherwise.
+// ============================================================================
+
+/// A default-mode `Spend` of `locking` over an empty unlocking script, at
+/// version 2 (no clean-stack rule, no push-only rule), under `memory_limit`.
+fn spend_705(locking: LockingScript, memory_limit: Option<usize>) -> Spend {
+    spend_with_705(UnlockingScript::new(), locking, 2, memory_limit)
+}
+
+fn spend_with_705(
+    unlocking: UnlockingScript,
+    locking: LockingScript,
+    version: i32,
+    memory_limit: Option<usize>,
+) -> Spend {
+    Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 0,
+        locking_script: locking,
+        transaction_version: version,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: unlocking,
+        input_sequence: 0xffffffff,
+        lock_time: 0,
+        memory_limit,
+        work_limit: None,
+    })
+}
+
 /// The refusal's words of `locking` at version 2 in the default mode, whose
 /// relaxed rules put no minimal-push, clean-stack or low-S rule between the
 /// script and the opcode under test.
@@ -346,4 +382,185 @@ fn a_signature_of_74_bytes_is_refused_for_its_format_under_a_word_705() {
     spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
     let refusal = spend.validate().expect_err("refused").message;
     assert_ne!(refusal, "The signature format is invalid.");
+}
+
+/// `asm` run as a locking script in the default mode at version 2.
+fn run_705(asm: &str, memory_limit: Option<usize>) -> Result<bool, ScriptEvaluationError> {
+    spend_705(LockingScript::from_asm(asm).unwrap(), memory_limit).validate()
+}
+
+/// The memory budget's decline of `asm`: its resource, limit and attempt.
+fn declined_705(asm: &str, memory_limit: usize) -> (ScriptResource, u64, u64) {
+    let error = run_705(asm, Some(memory_limit)).expect_err("a decline");
+    let limit = error.resource_limit.expect("a resource limit");
+    (limit.resource, limit.limit, limit.attempted)
+}
+
+/// A two-operand opcode over one item is refused by the shared guard in its
+/// own sentence, before anything is popped.
+#[test]
+fn a_two_operand_opcode_over_one_item_is_refused_in_the_guards_words_705() {
+    for name in [
+        "OP_EQUAL",
+        "OP_EQUALVERIFY",
+        "OP_LSHIFT",
+        "OP_RSHIFT",
+        "OP_ADD",
+        "OP_PICK",
+        "OP_ROLL",
+        "OP_CHECKSIG",
+    ] {
+        let error = run_705(&format!("OP_1 {name}"), None).expect_err("one item");
+        assert_eq!(
+            error.message,
+            format!("{name} requires at least two items to be on the stack.")
+        );
+        // nothing was popped ahead of the refusal
+        assert_eq!(error.stack, vec![vec![1u8]], "{name}");
+    }
+}
+
+/// `OP_FROMALTSTACK` gives back the element `OP_TOALTSTACK` took, and takes
+/// it off the alt stack: a second one finds the alt stack empty.
+#[test]
+fn from_alt_stack_returns_the_element_moved_there_and_removes_it_705() {
+    assert_eq!(
+        run_705("OP_2 OP_TOALTSTACK OP_FROMALTSTACK OP_2 OP_EQUAL", None).map_err(|e| e.message),
+        Ok(true)
+    );
+    let error = run_705("OP_2 OP_TOALTSTACK OP_FROMALTSTACK OP_FROMALTSTACK", None)
+        .expect_err("an empty alt stack");
+    assert_eq!(
+        error.message,
+        "OP_FROMALTSTACK requires at least one item to be on the alt stack."
+    );
+    assert_eq!(error.stack, vec![vec![2u8]]);
+    assert!(error.alt_stack.is_empty());
+    assert_eq!(error.alt_stack_mem, 0);
+}
+
+/// An element that leaves the alt stack leaves its count: six bytes moved
+/// there, back, and there again stay inside a six-byte budget.
+#[test]
+fn an_element_popped_from_the_alt_stack_is_uncounted_705() {
+    assert_eq!(
+        run_705(
+            "aabbccddeeff OP_TOALTSTACK OP_FROMALTSTACK OP_TOALTSTACK OP_1",
+            Some(6)
+        )
+        .map_err(|e| e.message),
+        Ok(true)
+    );
+}
+
+/// The alt stack's budget is judged before an element joins it, whatever
+/// follows: a move that is the script's last operation is declined too, with
+/// the bytes it would have held; a move that fills the budget exactly is made.
+#[test]
+fn a_move_past_the_alt_stack_budget_is_declined_and_one_at_it_is_made_705() {
+    let script = "OP_1 aabbcc OP_TOALTSTACK ddeeff OP_TOALTSTACK";
+    assert_eq!(declined_705(script, 5), (ScriptResource::AltStack, 5, 6));
+    assert_eq!(run_705(script, Some(6)).map_err(|e| e.message), Ok(true));
+}
+
+/// A stack that holds exactly its budget is inside it at the next step, the
+/// main stack and the alt stack alike.
+#[test]
+fn a_stack_at_its_budget_is_inside_it_at_the_next_step_705() {
+    for script in ["OP_1 OP_NOP", "OP_1 OP_TOALTSTACK OP_1 OP_NOP"] {
+        assert_eq!(
+            run_705(script, Some(1)).map_err(|e| e.message),
+            Ok(true),
+            "{script}"
+        );
+    }
+}
+
+/// The copying stack opcodes run over a stack deeper than the items they
+/// read, and refuse a shallower one in their own sentence.
+#[test]
+fn the_copying_stack_opcodes_run_on_a_deeper_stack_and_refuse_a_shallower_705() {
+    for (name, needs, words) in [
+        ("OP_2DUP", 2usize, "two"),
+        ("OP_OVER", 2, "two"),
+        ("OP_2OVER", 4, "four"),
+        ("OP_2SWAP", 4, "four"),
+        ("OP_2ROT", 6, "six"),
+    ] {
+        let deeper = format!("{}{name}", "OP_1 ".repeat(needs + 1));
+        assert_eq!(
+            run_705(&deeper, None).map_err(|e| e.message),
+            Ok(true),
+            "{name} over {} items",
+            needs + 1
+        );
+        let shallower = format!("{}{name}", "OP_1 ".repeat(needs - 1));
+        let error = run_705(&shallower, None).expect_err("too few items");
+        assert_eq!(
+            error.message,
+            format!("{name} requires at least {words} items to be on the stack.")
+        );
+        assert_eq!(error.stack.len(), needs - 1, "{name}");
+    }
+}
+
+/// `OP_ROLL` uncounts the element it removes before it pushes it back: four
+/// bytes rolled to the top of a seven-byte budget leave room for one more
+/// byte and none for a second, which is declined at eight.
+#[test]
+fn a_rolled_element_is_uncounted_where_it_was_and_counted_on_top_705() {
+    assert_eq!(
+        declined_705("aabbccdd OP_1 OP_1 OP_2 OP_ROLL OP_1 OP_1", 7),
+        (ScriptResource::Stack, 7, 8)
+    );
+    let error = run_705("aabbccdd OP_1 OP_1 OP_2 OP_ROLL OP_1 OP_1", Some(7)).unwrap_err();
+    assert_eq!(error.stack_mem, 7);
+    assert_eq!(error.stack.last(), Some(&vec![1u8]));
+    assert_eq!(error.stack[2], vec![0xaa, 0xbb, 0xcc, 0xdd]);
+}
+
+/// MINIMALDATA on a one-byte push of 2 to 16: only `OP_2` to `OP_16` push it
+/// minimally, so a script that pushes it as data by any opcode up to
+/// `OP_PUSHDATA4` is refused at version 1.
+#[test]
+fn a_small_integer_pushed_as_data_by_any_push_opcode_is_not_minimal_705() {
+    for value in 2u8..=16 {
+        for op in 0x01..=OP_PUSHDATA4 {
+            assert!(
+                !is_minimal_push(op, Some(&[value])),
+                "{value} pushed by opcode {op:#04x}"
+            );
+        }
+        assert!(is_minimal_push(OP_1 + (value - 1), Some(&[value])));
+    }
+    // through the door: 6, 5 and 4 pushed by OP_PUSHDATA1, OP_PUSHDATA2 and
+    // OP_PUSHDATA4, the opcodes as far below OP_1 as each value is above 1
+    for (unlocking, value) in [
+        ("4c0106", "OP_6"),
+        ("4d010005", "OP_5"),
+        ("4e0100000004", "OP_4"),
+    ] {
+        let unlocking = UnlockingScript::from_hex(unlocking).unwrap();
+        let locking = LockingScript::from_asm(&format!("{value} OP_EQUAL")).unwrap();
+        let error = spend_with_705(unlocking, locking, 1, None)
+            .validate()
+            .expect_err("a non-minimal push");
+        assert_eq!(error.message, "This data is not minimally-encoded. (PC: 0)");
+    }
+}
+
+/// The instruction count the differential compares is one per instruction
+/// reached, in both scripts.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[test]
+fn the_instruction_count_is_one_per_instruction_reached_705() {
+    let mut spend = spend_with_705(
+        UnlockingScript::from_asm("OP_1 OP_2").unwrap(),
+        LockingScript::from_asm("OP_ADD OP_3 OP_EQUAL").unwrap(),
+        1,
+        None,
+    );
+    assert_eq!(spend.executed_steps(), 0);
+    assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
+    assert_eq!(spend.executed_steps(), 5);
 }

@@ -417,4 +417,45 @@ mod tests {
         assert_eq!(whole.executed_steps(), 3);
         assert_eq!(whole.script_code_bytes_for_test(&[]), vec![0x76, 0x87]);
     }
+
+    fn reading(work: u64, steps: u64, code: &[u8]) -> Reading {
+        Reading {
+            work,
+            steps,
+            script_codes: [code.to_vec(), Vec::new()],
+        }
+    }
+
+    /// A disagreement's report (#705). No input reaches one while the two
+    /// programs agree, so it is built from two readings that differ: the
+    /// scriptCode bytes of both in lower-case hex, two digits a byte.
+    #[test]
+    fn a_script_code_disagreement_names_both_byte_strings_in_hex_705() {
+        let bytes = reading(3, 2, &[0xab, 0x01, 0x0f]);
+        assert_eq!(
+            bytes.agrees_with(&reading(3, 2, &[0xcd]), "version 2, memory_limit None"),
+            Err(
+                "scriptCode bytes differ at version 2, memory_limit None, sigs 0:\n  bytes:  ab010f\n  chunks: cd"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            bytes.agrees_with(&reading(3, 2, &[0xab, 0x01, 0x0f]), "x"),
+            Ok(())
+        );
+    }
+
+    /// The work and the instruction count are named ahead of the bytes.
+    #[test]
+    fn a_work_or_count_disagreement_is_named_ahead_of_the_bytes_705() {
+        let bytes = reading(3, 2, &[0xab]);
+        assert_eq!(
+            bytes.agrees_with(&reading(4, 2, &[0xcd]), "here"),
+            Err("work differs at here: bytes 3 chunks 4".to_string())
+        );
+        assert_eq!(
+            bytes.agrees_with(&reading(3, 5, &[0xcd]), "here"),
+            Err("instruction count differs at here: bytes 2 chunks 5".to_string())
+        );
+    }
 }
