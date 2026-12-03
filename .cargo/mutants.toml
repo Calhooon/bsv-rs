@@ -18,6 +18,14 @@ exclude_re = [
   # adversarial read with every length 0 to 80 and the PUSHDATA edges probed (0.98), the rule
   # read (0.97).
   '^src/script/templates/rpuzzle\.rs:359:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
+  # src/script/chunk.rs:41:23, `<` to `<=` in ScriptChunk::new_push (#705, the complete run
+  # 46886154726 at 6d0e5577). The comparison chooses a direct push (`len as u8`) against
+  # OP_PUSHDATA1 (0x4c, 76, src/script/op.rs:168): at the one length where the two branches
+  # differ, 76, both give the opcode 0x4c with the same data, so the chunk is the same value
+  # (Script.ts:340-352 at ts-stack@edf6e03, the same split; the rpuzzle.rs:359:34 entry above
+  # and the script.rs:279:23 entry below, the same boundary). Equivalent on three independent
+  # reads, one over the serializer, the parsers, equality, Debug and ASM.
+  '^src/script/chunk\.rs:41:23: replace < with <= in ScriptChunk::new_push$',
   # src/script/template.rs:233:36, `|` to `^` in compute_sighash_scope (#603, PR #624). The
   # operands' bits are disjoint under the sighash rule (a base type 1 to 3 against FORKID 0x40), so
   # `^` and `|` give the same word for every SignOutputs (bitcoin-sv v1.2.3 sighashtype.h:16-21,43,
