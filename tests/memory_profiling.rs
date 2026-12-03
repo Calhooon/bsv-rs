@@ -925,11 +925,11 @@ fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
 /// one 8,000,000-byte copy, not two.
 #[test]
 fn test_an_executed_push_copies_its_bytes_once() {
+    let _serial = serial();
     use bsv_rs::script::op::{OP_1, OP_DROP};
     use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
 
     const ELEMENT: usize = 8_000_000;
-    let _serial = serial();
     let mut unlock = Script::new();
     unlock.write_bin(&vec![0x01; ELEMENT]);
     let mut lock = Script::new();
@@ -1060,10 +1060,10 @@ fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
 /// this size gives at a twelfth.
 #[test]
 fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
+    let _serial = serial();
     use bsv_rs::script::{LockingScript, Spend, SpendParams, UnlockingScript};
 
     const OPERAND: usize = 64 << 20;
-    let _serial = serial();
     // `aabbcc`, then an OP_PUSHDATA4 of the operand
     let mut unlock = vec![0x03, 0xaa, 0xbb, 0xcc, 0x4e];
     unlock.extend_from_slice(&(OPERAND as u32).to_le_bytes());
@@ -1116,6 +1116,7 @@ fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
 #[cfg(feature = "transaction")]
 #[test]
 fn test_beef_link_bound_refuses_before_the_allocation() {
+    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkLimits, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -1136,8 +1137,6 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
         f();
         dhat::HeapStats::get().max_bytes as u64
     }
-
-    let _serial = serial();
 
     // Build the BEEF, then drop every temporary but its bytes, so the measured
     // peak is the link's own — not the writers'.
@@ -1199,6 +1198,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
 #[cfg(feature = "transaction")]
 #[test]
 fn test_749_shared_budget_caps_concurrent_peak() {
+    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkBudget, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -1245,7 +1245,6 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         dhat::HeapStats::get().max_bytes as u64
     }
 
-    let _serial = serial();
     let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
 
     println!("\n=== #749 fold2 shared-budget concurrent peak (stub {STUB} B, pool {POOL} B) ===");

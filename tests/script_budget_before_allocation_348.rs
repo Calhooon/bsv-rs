@@ -45,14 +45,22 @@ use std::sync::{Mutex, MutexGuard};
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// The one dhat profiler of this process: a test takes it before it creates
-/// a profiler (a second one panics).
+/// The one dhat profiler of this process, whose heap figures are the whole
+/// process's: EVERY test of this binary takes this guard as its opening
+/// statement and holds it for its whole body, its setup included, so no
+/// neighbour allocates or frees while another measures (under `cargo test` the
+/// tests are threads of one process; a second profiler panics).
+/// `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
 static PROFILER: Mutex<()> = Mutex::new(());
 
 /// Waits for the profiler; a poisoned lock still serializes the next test.
 fn serial() -> MutexGuard<'static, ()> {
     PROFILER.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// The guard as its holder lends it: a measuring helper asks for it, so it
+/// cannot be called by a test that does not hold it.
+type Held<'a> = &'a MutexGuard<'static, ()>;
 
 /// The fuzz target's local memory budget.
 const MEMORY_LIMIT: usize = 1 << 20;
@@ -113,8 +121,13 @@ const RESERVATION_FRAME: &str = "arithmetic_room::reserve";
 
 /// Runs `unlocking` then `locking` as the fuzz target does, under `word`
 /// and the target's two budgets, under a dhat profiler.
-fn measure(word: ScriptFlags, version: i32, unlocking: &[u8], locking: &[u8]) -> Measured {
-    let _serial = serial();
+fn measure(
+    _held: Held<'_>,
+    word: ScriptFlags,
+    version: i32,
+    unlocking: &[u8],
+    locking: &[u8],
+) -> Measured {
     let mut spend = Spend::new(SpendParams {
         source_txid: [0x11; 32],
         source_output_index: 0,
@@ -172,7 +185,7 @@ fn measure(word: ScriptFlags, version: i32, unlocking: &[u8], locking: &[u8]) ->
 
 /// A fuzz input split as the target splits it: byte 0 the word, the era and
 /// the version, bytes 1 and 2 the unlocking script's length.
-fn measure_fuzz_input(hex: &[&str]) -> (Measured, usize) {
+fn measure_fuzz_input(held: Held<'_>, hex: &[&str]) -> (Measured, usize) {
     let data = from_hex(&hex.concat()).unwrap();
     let [mode, low, high, rest @ ..] = &data[..] else {
         panic!("a fuzz input has three header bytes");
@@ -191,7 +204,7 @@ fn measure_fuzz_input(hex: &[&str]) -> (Measured, usize) {
     let split = (u16::from_le_bytes([*low, *high]) as usize).min(rest.len());
     let (unlocking, locking) = rest.split_at(split);
     (
-        measure(word, version, unlocking, locking),
+        measure(held, word, version, unlocking, locking),
         unlocking.len() + locking.len(),
     )
 }
@@ -227,7 +240,8 @@ fn assert_within_the_fuzz_bounds(measured: &Measured, input: usize) {
 
 #[test]
 fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
-    let (measured, input) = measure_fuzz_input(ISSUE_348);
+    let serial = serial();
+    let (measured, input) = measure_fuzz_input(&serial, ISSUE_348);
     assert_eq!(input, 446);
     let err = measured.verdict.as_ref().unwrap_err();
     // The node's count is never crossed: the chain runs to the undefined
@@ -250,7 +264,8 @@ fn issue_348_a_multiplication_chain_stays_within_the_budgets_bounds() {
 
 #[test]
 fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
-    let (measured, input) = measure_fuzz_input(ISSUE_349);
+    let serial = serial();
+    let (measured, input) = measure_fuzz_input(&serial, ISSUE_349);
     assert_eq!(input, 522);
     let err = measured.verdict.as_ref().unwrap_err();
     // SCRIPT_ERR_PUSH_SIZE (`interpreter.cpp:1747-1749`), its size named by
@@ -275,6 +290,7 @@ fn issue_349_num2bin_refuses_a_huge_size_without_writing_it_in_decimal() {
 /// this test pins it (red with the buffer doubled again).
 #[test]
 fn a_pushed_product_holds_the_bytes_it_is_charged() {
+    let serial = serial();
     let mut operand = vec![0xff; 50_000];
     operand.push(0x00);
     let mut unlocking = vec![0x4e];
@@ -282,6 +298,7 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
     unlocking.extend_from_slice(&operand);
     let locking = [0x76, 0x95, 0x75, 0x51];
     let measured = measure(
+        &serial,
         ScriptFlags::block(ProtocolEra::PostChronicle),
         2,
         &unlocking,
@@ -302,11 +319,12 @@ fn a_pushed_product_holds_the_bytes_it_is_charged() {
 /// magnitude, by its length above.
 #[test]
 fn a_refusals_number_is_named_by_its_length_above_sixty_four_bytes() {
+    let serial = serial();
     let word = ScriptFlags::block(ProtocolEra::PostChronicle);
     let size_text = |size: &[u8]| {
         let mut unlocking = vec![0x51, 0x4c, size.len() as u8];
         unlocking.extend_from_slice(size);
-        let measured = measure(word, 2, &unlocking, &[0x80]);
+        let measured = measure(&serial, word, 2, &unlocking, &[0x80]);
         measured.verdict.unwrap_err().message
     };
     let mut at_64 = vec![0x00; 63];
@@ -335,12 +353,13 @@ fn a_refusals_number_is_named_by_its_length_above_sixty_four_bytes() {
 /// from one site).
 #[test]
 fn a_num2bin_past_the_budget_under_a_word_is_declined_before_it_is_padded_705() {
+    let serial = serial();
     let locking = [0x51, 0x03, 0x80, 0x84, 0x1e, 0x80];
     for word in [
         ScriptFlags::block(ProtocolEra::PostChronicle),
         ScriptFlags::standard(ProtocolEra::PostChronicle),
     ] {
-        let measured = measure(word, 2, &[], &locking);
+        let measured = measure(&serial, word, 2, &[], &locking);
         let err = measured.verdict.as_ref().unwrap_err();
         let limit = err.resource_limit.expect("a decline, never a verdict");
         // the element's 2,000,000 bytes and its 32 of overhead, on a count
