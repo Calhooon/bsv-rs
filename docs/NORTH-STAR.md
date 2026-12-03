@@ -107,16 +107,17 @@ thresholds and protocol decisions stay with the linked issue and its reference.
 
 ## The lines
 
-Programme work starts in a lane worktree from `origin/beta` and lands through a
-reviewed PR into `beta`. `main` is the stable line for quick fixes. The captain
-owns line synchronization, branch protection and release tags under
-[#75](https://github.com/Calhooon/bsv-rs/issues/75) and
-[RELEASING.md](../RELEASING.md). A beta tag is not admitted to the stack's line.
+Work starts in a worktree from the branch the next release is cut from and
+lands there through a reviewed PR; which branches are open, how a change moves
+between them, branch protection and release tags are
+[RELEASING.md](../RELEASING.md)'s ([#75](https://github.com/Calhooon/bsv-rs/issues/75)).
+A prerelease tag is not admitted to the stack's line.
 Neither this page nor a green collector authorizes a release or a pin move.
 
 ## The loop
 
-1. Take one ranked item into its own worktree from `origin/beta`. Return the
+1. Take one ranked item into its own worktree from the branch the next release
+   is cut from. Return the
    change, the proof, and evidence of what stayed identical: fixture diff,
    conformance output and benchmark delta as applicable.
 2. A separate review lane on a different model reads the diff and issue cold.
@@ -125,7 +126,7 @@ Neither this page nor a green collector authorizes a release or a pin move.
 3. Merge cold-path work on green CI. A hot-path change also needs the pinned
    conformance run, the mutation floor, and adversarial review. Any change under
    `src/script/`, `src/primitives/` or `src/transaction/` is judged by the
-   sibling's harness on every pull request into beta (`ci.yml`'s `sibling`,
+   sibling's harness on every pull request `ci.yml`'s `sibling` job runs on (its `sibling`,
    `.github/scripts/sibling_harness.py run ... --corpus all`, #97): the node's
    verdicts with no waiver, this crate's words against `tests/sibling/column.json`;
    a reviewed behavior change re-records the column in its commit with a witness

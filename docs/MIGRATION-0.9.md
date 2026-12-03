@@ -18,13 +18,13 @@ A measurement on 2026-12-02 built ten dependents against `beta` and moved them w
 
 ## What this page does not cover
 
-- A change still to land before 0.9.0 is published: a break that lands on `beta` before the tag adds its row here in its own pull request. Every row below is on `beta` today.
+- A change that is not in the tree carrying this page: a break that lands before the 0.9.0 tag adds its row here in its own pull request, so every row below is in that tree.
 - The changes 0.8.17 already carries. A fix ported to the stable line (the 0.8.x security patches, for one) answers the same on both, so it is not a break from 0.8.17 and is not listed; its 0.8 entry in [CHANGELOG.md](../CHANGELOG.md) says what it did.
 - Additions. A new item breaks no caller; the [CHANGELOG](../CHANGELOG.md) lists them.
 
 ## 1. Breaks a dependent meets
 
-"Met" is the count of the dependents [docs/DEPENDENTS.md](DEPENDENTS.md) lists on the stable line that name the item, of the 11 whose code could be read at the commit that document names, and the sites `git grep` finds in them: an upper bound, since a grep cannot tell this crate's item from a dependent's own item of the same name (where a hit was read and found to be the dependent's own, it is removed). "rustc" is the code and the opening line of the error for the 0.8 form, from a compile of that form against 0.8.17 (clean) and against `beta` (the error shown). "After form" names the test that compiles the fix.
+"Met" is the count of the dependents [docs/DEPENDENTS.md](DEPENDENTS.md) lists at their default branches (not their prerelease lines) that name the item, of the 11 whose code could be read at the commit that document names, and the sites `git grep` finds in them: an upper bound, since a grep cannot tell this crate's item from a dependent's own item of the same name (where a hit was read and found to be the dependent's own, it is removed). "rustc" is the code and the opening line of the error for the 0.8 form, from a compile of that form against 0.8.17 (clean) and against the 0.9.0 prerelease tree (the error shown; "The rustc codes", below). "After form" names the test that compiles the fix.
 
 | # | Item | Written on 0.8.17 | rustc on 0.9.0 | Fix | Change | Met | After form |
 |---|---|---|---|---|---|---|---|
@@ -139,7 +139,7 @@ What one source alone found:
 - The prerelease entries `0.9.0-beta.1` to `0.9.0-beta.7` carry their breaks under `### Changed:`, `### Fixed:` and `Migration:` lines, and their commits carry no `!`, so (b) misses all of them (#329's originator, #331's memory budget, #193's privileged fields, #817's writers among them); (a) and (c) find them.
 - The semver tool names no lint for a return or a parameter retyped (rows 1 to 3, 8, 11, 12, 15, 19 and the `Result` constructors): the surface diff and (a) find them.
 - The tool alone names the implicit discriminants of `beef_stream::Kind` and `Reason` (28 variants each moved by a variant inserted ahead) and `MockChainTracker`'s private field: no changelog line calls either a break (both in table 2).
-- Several breaks of (a) and (c) are not breaks from 0.8.17: an item `beta` added and then changed (`WorkBudget`, `WalletRefusalClass`, `Error::HmacMinimalLengthKey`) never shipped on the 0.8 line, and a fix ported to 0.8.x answers the same on both. They are not rows here, save two a measured caller on a prerelease met (`AbortAcceptance::txid`, `Error::TransactionNotJudged`'s `txid`): table 2 names them so.
+- Several breaks of (a) and (c) are not breaks from 0.8.17: an item a 0.9.0 prerelease added and then changed (`WorkBudget`, `WalletRefusalClass`, `Error::HmacMinimalLengthKey`) never shipped on the 0.8 line, and a fix ported to 0.8.x answers the same on both. They are not rows here, save two a measured caller on a prerelease met (`AbortAcceptance::txid`, `Error::TransactionNotJudged`'s `txid`): table 2 names them so.
 
 The rustc codes: a scratch crate held each 0.8 form as a function, 78 forms; against 0.8.17 it compiled with no error, against `beta` it gave 84 errors over 74 of them (the four that compile: a `match` on `QueryMode`, which stays closed; `"ALL".parse::<QueryMode>()`, a behaviour change; `beef.merge_beef(&other);`, a warning; `VerifiableCertificate::new` with a `HashMap`, which a door taking `impl IntoIterator` accepts). The dependents: each repository `docs/DEPENDENTS.md` names, cloned at the commit it names; 14 of 15 read (11 on the stable line, 3 on the beta line), one not readable; the counts are `git grep -P` over `*.rs`.
 
