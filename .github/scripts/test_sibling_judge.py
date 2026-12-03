@@ -97,6 +97,9 @@ class GitHubFake:
             raise sj.GitHubError(404, f"no answer for {path}")
         if isinstance(answer, Seq):
             answer = answer.pop(0) if len(answer) > 1 else answer[0]
+        if callable(answer):
+            # an answer read from the world when it is asked (a branch's tip that a test moves)
+            answer = answer()
         if isinstance(answer, Exception):
             raise answer
         return json.loads(json.dumps(answer))
@@ -294,6 +297,22 @@ class World:
                                                     {"name": "Build the harness", "conclusion": "failure"}]}]},
             f"repos/{R}/actions/runs/{RUN}/artifacts?per_page=100&name=sibling-raw": {"artifacts": artifacts},
             f"repos/{R}/commits/{head}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100": {"check_runs": []},
+            # the judge's line (#97): two lines, main's history not holding the one-line commit
+            LINE_COMPARE: TWO_LINES,
+            # the line's tip, read by the self-check (#97): the upstream's beta as it stands when asked
+            f"repos/{R}/branches/beta": lambda: {"commit": {"sha": git(self.upstream, "rev-parse", "refs/heads/beta")}},
+            **self.shape_answers(head),
+        }
+
+    def shape_answers(self, head):
+        """GitHub's answers about a head against beta's tip as the upstream holds them when built:
+        how far the head is behind it, and the two commits' trees (#97's transition reads them)."""
+        tip = git(self.upstream, "rev-parse", "refs/heads/beta")
+        behind = int(git(self.upstream, "rev-list", "--count", f"{head}..{tip}"))
+        return {
+            f"repos/{R}/compare/{tip}...{head}": {"behind_by": behind},
+            f"repos/{R}/git/commits/{tip}": {"tree": {"sha": git(self.upstream, "rev-parse", f"{tip}^{{tree}}")}},
+            f"repos/{R}/git/commits/{head}": {"tree": {"sha": git(self.upstream, "rev-parse", f"{head}^{{tree}}")}},
         }
 
     def args(self, **overrides):
@@ -1727,7 +1746,9 @@ class Sweep(unittest.TestCase):
         prs = [{"number": n, "head": {"sha": f"{n}" * 40, "ref": f"lane/{n}", "repo": {"full_name": R, "id": RID}}}
                for n in numbers]
         prs.append({"number": 9, "head": {"sha": "9" * 40, "ref": "lane/9", "repo": {"full_name": "x/y", "id": 1}}})
-        answers = {f"repos/{R}/pulls?state=open&base=beta&per_page=100": prs,
+        answers = {LINE_COMPARE: TWO_LINES,
+                   f"repos/{R}/pulls?state=open&base=main&per_page=100": [],
+                   f"repos/{R}/pulls?state=open&base=beta&per_page=100": prs,
                    f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": [
                        {"display_title": title, "status": status} for title, status in judging]}}
         for n, made in zip(numbers, runs):
@@ -1874,7 +1895,9 @@ class SweepEnvironment(unittest.TestCase):
     ENV = f"repos/{R}/environments/sibling-judge"
 
     def sweep(self, environment=None, branches=None):
-        answers = {f"repos/{R}/pulls?state=open&base=beta&per_page=100": [],
+        answers = {LINE_COMPARE: TWO_LINES,
+                   f"repos/{R}/pulls?state=open&base=main&per_page=100": [],
+                   f"repos/{R}/pulls?state=open&base=beta&per_page=100": [],
                    f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []}}
         if environment is not None:
             answers[self.ENV] = environment
@@ -1936,7 +1959,9 @@ class DryRun(Base):
         git(w.judge, "fetch", "-q", "origin", w.head)
         args = ["judge", "--dry-run", "--offline", "--artifact", str(path), "--head", w.head, "--judge", str(w.judge),
                 "--sibling", str(w.sibling), "--temp", self.dir.name]
-        code, log = quiet(sj.main, args, None)
+        # the world's one-line commit: the head, a commit beta's side holds and main's history does not
+        with mock.patch.object(sj, "ONE_LINE_COMMIT", w.head):
+            code, log = quiet(sj.main, args, None)
         self.assertEqual(code, 0, log)
         self.assertIn("conclusion: success", log)
         self.assertIn("title: GREEN", log)
@@ -2088,6 +2113,8 @@ class Quoting(unittest.TestCase):
     def test_the_sweeps_act_quotes_the_branch(self):
         sha = "1" * 40
         answers = {
+            LINE_COMPARE: TWO_LINES,
+            f"repos/{R}/pulls?state=open&base=main&per_page=100": [],
             f"repos/{R}/pulls?state=open&base=beta&per_page=100":
                 [{"number": 1, "head": {"sha": sha, "ref": self.BRANCH, "repo": {"full_name": R}}}],
             f"repos/{R}/pulls/1": {"mergeable_state": "clean"},
@@ -2206,14 +2233,420 @@ class Rerun(Base):
         self.assertEqual(gh.writes, [])
 
 
+# the judge's script by its path: whether main's tree holds it decides nothing (#97: the line's earlier
+# form read it, and a pick could bring it to main early; the witness is main's history)
+JUDGE_SCRIPT = ".github/scripts/sibling_judge.py"
+# GitHub's comparison of the one-line commit with main (#97): what `line_of` asks, and its two lines
+LINE_COMPARE = f"repos/{R}/compare/{sj.ONE_LINE_COMMIT}...main?per_page=1&page=2"
+TWO_LINES = {"status": "diverged", "ahead_by": 1, "behind_by": 4}
+ONE_LINE = {"status": "ahead", "ahead_by": 3, "behind_by": 0}
+RED_LINE = ("run_diff: RED (1 unexplained divergences, 0 messages outside the table, 0 recorded bsv-rs verdicts "
+            "disagreeing)\n  UNEXPLAINED spec seed-1 (f, rule r): spec valid vs bsv-rs invalid\n")
+
+
+def owed_of(answers, root):
+    """`owed`'s answer for the run, with no key."""
+    out = Path(root) / "owed-97.txt"
+    out.write_text("")
+    gh = GitHubFake(answers)
+    code, log = quiet(sj.main, ["owed", "--run-id", str(RUN), "--repository", R, "--repository-id", str(RID),
+                                "--output", str(out)], gh)
+    return code, out.read_text(), log, gh
+
+
+class Transition97(Base):
+    """While the line is beta (`main`'s history does not hold `ONE_LINE_COMMIT`), a pull request into
+    main is owed a check only in the shape of the one admitted merge: its head holds beta's tip and
+    its tree is the tree of beta's tip; it is judged by beta's rules against beta's tip (#97)."""
+
+    def into_main(self, head):
+        answers = self.world.answers(head=head)
+        answers[f"repos/{R}/commits/{head}/pulls"][0]["base"]["ref"] = "main"
+        return answers
+
+    def merge_head(self):
+        """A head built as the minor's merge is: main the parent it names ahead, beta's tip the other, the
+        tree of beta's tip."""
+        w = self.world
+        tree = git(w.upstream, "rev-parse", f"{w.beta}^{{tree}}")
+        return git(w.upstream, "commit-tree", tree, "-p", w.main, "-p", w.beta, "-m", "merge")
+
+    def test_the_admitted_merges_shape_into_main_is_owed_and_reads_green_97(self):
+        w = self.world
+        head = self.merge_head()
+        answers = self.into_main(head)
+        check, gh, log = self.judged(head=head, answers=answers, files=w.raw_files(head=head))
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", "GREEN"), log + check.text)
+        self.assertIn(f"beta {w.beta}", check.text)
+        self.assertEqual(gh.writes, [])
+        self.assertEqual(owed_of(answers, self.dir.name)[:2], (0, "owed=yes\n"))
+
+    def test_the_admitted_merges_shape_reads_red_from_a_red_artifact_97(self):
+        w = self.world
+        head = self.merge_head()
+        files = w.raw_files(head=head)
+        files["seed.log"] = ("spec_recorded: ...\n" + RED_LINE).encode()
+        check, _, _ = self.judged(head=head, answers=self.into_main(head), files=files)
+        self.assertCheck(check, "RED", "UNEXPLAINED spec seed-1")
+
+    def test_a_head_holding_betas_tip_with_another_tree_into_main_is_silent_97(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, changed on the merge\n"}, base=self.merge_head())
+        answers = self.into_main(head)
+        check, gh, log = self.judged(head=head, answers=answers, files=w.raw_files(head=head))
+        self.assertEqual((check.post, gh.writes), ("no", []), check.title)
+        self.assertIn(f"no open pull request into beta from this repository has head {head}", log)
+        self.assertIn(f"repos/{R}/git/commits/{head}", gh.reads)
+        self.assertEqual(owed_of(answers, self.dir.name)[1], "owed=no\n")
+
+    def test_an_ordinary_pull_request_into_main_is_silent_while_the_line_is_beta_97(self):
+        w = self.world
+        head = w.head_on({"README.md": "a pick\n"}, base=w.main)
+        answers = self.into_main(head)
+        check, gh, log = self.judged(head=head, answers=answers, files=w.raw_files(head=head))
+        self.assertEqual((check.post, gh.writes), ("no", []), check.title)
+        self.assertIn("no check:", log)
+        self.assertEqual(owed_of(answers, self.dir.name)[1], "owed=no\n")
+
+    def test_a_checkout_that_is_not_the_lines_tip_is_a_failure_97(self):
+        w = self.world
+        answers = w.answers()
+        answers[f"repos/{R}/branches/beta"] = {"commit": {"sha": "e" * 40}}
+        check, gh, _ = self.judged(answers=answers)
+        self.assertCheck(check, "NOT JUDGED", "the judge's checkout is not the tip of beta")
+        self.assertIn(f"the judge ran from {w.beta}", check.text)
+        self.assertIn(f"whose tip is {'e' * 40}", check.text)
+        self.assertEqual(gh.writes, [])
+        # through `report`: the failure is posted, never dropped
+        code, gh, log = Report.report(self, {**outputs(check), "JUDGED_RUN": str(check.run),
+                                             "JUDGED_ATTEMPT": str(check.attempt)}, answers)
+        self.assertEqual(code, 0, log)
+        self.assertEqual([b["conclusion"] for _, b in gh.writes], ["failure"])
+
+    def test_the_sweep_lists_the_admitted_merge_into_main_and_no_other_97(self):
+        w = self.world
+        merge = self.merge_head()
+        pick = w.head_on({"README.md": "a pick\n"}, base=w.main)
+        prs = [{"number": n, "base": {"ref": "main"}, "head": {"sha": sha, "ref": f"topic/{n}", "repo": {"full_name": R, "id": RID}}}
+               for n, sha in ((1, merge), (2, pick))]
+        answers = {LINE_COMPARE: TWO_LINES,
+                   f"repos/{R}/pulls?state=open&base=beta&per_page=100": [],
+                   f"repos/{R}/pulls?state=open&base=main&per_page=100": prs,
+                   f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []},
+                   f"repos/{R}/branches/beta": {"commit": {"sha": w.beta}},
+                   f"repos/{R}/pulls/1": {"mergeable_state": "clean"},
+                   f"repos/{R}/actions/workflows/sibling-run.yml/runs?head_sha={merge}&per_page=100": {"workflow_runs": []},
+                   f"repos/{R}/commits/{merge}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100": {"check_runs": []}}
+        for sha in (merge, pick):
+            answers.update(w.shape_answers(sha))
+        gh = GitHubFake(answers)
+        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
+        self.assertEqual((code, gh.writes), (0, []), log)
+        self.assertIn(f"#1 {merge}: no stage R run; check absent; act: gh workflow run sibling-run.yml", log)
+        self.assertNotIn(f"#2 {pick}", log)
+
+
+class AfterTheSwitch97(Base):
+    """Once `main`'s history holds `ONE_LINE_COMMIT` (GitHub's comparison answers `ahead`) the line is
+    main: a pull request into main is judged from main's checkout by main's rules, one into beta is
+    owed nothing, and nothing reads beta (#97)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        w = cls.world
+        # the merge's effect on main: main ahead of beta's tip, the comparison answering `ahead`; the
+        # judge's checkout is main
+        cls.main_tip = w.head_on({JUDGE_SCRIPT: "# the judge\n"}, base=w.beta)
+        git(w.upstream, "update-ref", "refs/heads/main", cls.main_tip)
+        git(w.judge, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+        git(w.judge, "checkout", "-q", "--detach", cls.main_tip)
+
+    def after(self, head, base="main"):
+        w = self.world
+        answers = w.answers(head=head)
+        answers[f"repos/{R}/commits/{head}/pulls"][0]["base"]["ref"] = base
+        del answers[f"repos/{R}/branches/beta"]
+        answers[LINE_COMPARE] = ONE_LINE
+        answers[f"repos/{R}/branches/main"] = lambda: {"commit": {"sha": git(w.upstream, "rev-parse", "refs/heads/main")}}
+        return answers
+
+    def test_after_the_switch_a_pull_request_into_main_is_judged_from_mains_checkout_97(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, changed on main\n"}, base=self.main_tip)
+        check, gh, log = self.judged(head=head, answers=self.after(head), files=w.raw_files(head=head))
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", "GREEN"), log + check.text)
+        self.assertIn(f"main {self.main_tip}", check.text)
+        self.assertEqual(owed_of(self.after(head), self.dir.name)[1], "owed=yes\n")
+        # by main's rules: a head that holds beta's tip and not main's is behind main
+        behind = w.head_on({"src/lib.rs": "//! crate, changed on beta\n"}, base=w.beta)
+        check, _, _ = self.judged(head=behind, answers=self.after(behind), files=w.raw_files(head=behind))
+        self.assertCheck(check, "REFUSED", "behind main by 1 commits")
+        self.assertIn(f"rebase it on main", check.text)
+        self.assertIn(f"the head does not hold main's tip {self.main_tip}", check.text)
+
+    def test_after_the_switch_a_pull_request_into_beta_is_silent_97(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, changed on beta\n"}, base=w.beta)
+        answers = self.after(head, base="beta")
+        check, gh, log = self.judged(head=head, answers=answers, files=w.raw_files(head=head))
+        self.assertEqual((check.post, gh.writes), ("no", []), check.title)
+        self.assertIn(f"no open pull request into main from this repository has head {head}", log)
+        self.assertEqual(owed_of(answers, self.dir.name)[1], "owed=no\n")
+
+    def test_after_the_switch_the_judgement_reads_nothing_of_beta_97(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, read alone\n"}, base=self.main_tip)
+        seen = []
+        real = sj.Git.run
+
+        def spy(git_self, *args, **kwargs):
+            seen.append(args)
+            return real(git_self, *args, **kwargs)
+
+        with mock.patch.object(sj.Git, "run", spy):
+            # the trampoline's commit names the old main, whose file differs from main's: not compared
+            check, gh, log = self.judged(head=head, answers=self.after(head), files=w.raw_files(head=head),
+                                         workflow_sha=w.main)
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), log + check.text)
+        self.assertFalse([r for r in gh.reads if "beta" in r], gh.reads)
+        self.assertFalse([a for a in seen if any("beta" in str(x) for x in a)], seen)
+        self.assertFalse([a for a in seen if w.main in a], seen)
+
+    def test_after_the_switch_a_checkout_of_beta_is_a_failure_97(self):
+        w = self.world
+        head = w.head_on({"src/lib.rs": "//! crate, changed on main\n"}, base=self.main_tip)
+        git(w.judge, "checkout", "-q", "--detach", w.beta)
+        try:
+            check, gh, _ = self.judged(head=head, answers=self.after(head), files=w.raw_files(head=head))
+        finally:
+            git(w.judge, "checkout", "-q", "--detach", self.main_tip)
+        self.assertCheck(check, "NOT JUDGED", "the judge's checkout is not the tip of main")
+        self.assertIn(f"the judge ran from {w.beta}", check.text)
+        self.assertIn(f"the line is main, whose tip is {self.main_tip}", check.text)
+        self.assertEqual(gh.writes, [])
+
+    def test_after_the_switch_the_sweep_lists_pull_requests_into_main_alone_97(self):
+        sha = "1" * 40
+        answers = {LINE_COMPARE: ONE_LINE,
+                   f"repos/{R}/pulls?state=open&base=main&per_page=100":
+                       [{"number": 1, "base": {"ref": "main"}, "head": {"sha": sha, "ref": "topic/1", "repo": {"full_name": R, "id": RID}}}],
+                   f"repos/{R}/pulls/1": {"mergeable_state": "dirty"},
+                   f"repos/{R}/actions/workflows/sibling-run.yml/runs?head_sha={sha}&per_page=100": {"workflow_runs": []},
+                   f"repos/{R}/commits/{sha}/check-runs?check_name=sibling-judge&app_id={APP}&per_page=100": {"check_runs": []},
+                   f"repos/{R}/actions/workflows/sibling-judge.yml/runs?per_page=100": {"workflow_runs": []}}
+        gh = GitHubFake(answers)
+        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
+        self.assertEqual((code, gh.writes), (0, []), log)
+        self.assertIn(f"#1 {sha}: no stage R run; check absent; act: rebase on main (a conflict)", log)
+        self.assertFalse([r for r in gh.reads if "beta" in r], gh.reads)
+
+    def test_after_the_switch_the_pin_and_column_refusals_name_main_97(self):
+        w = self.world
+        # the pin moved outside a pin change: the refusal names main's pin
+        j = sj.Judgment(None, sj.Git(w.judge), w.root, str(w.sibling), line="main")
+        j.unmade, j.head, j.beta, j.kind = [], w.head_on({"tests/sibling/PIN": f"{w.pins[2]}\n"}, base=self.main_tip), self.main_tip, "C"
+        git(w.judge, "fetch", "-q", "origin", j.head)
+        with self.assertRaises(sj.Verdict) as caught:
+            j.check_pin()
+        self.assertEqual((caught.exception.word, caught.exception.reason), ("REFUSED", "the pin moved outside a pin change"))
+        self.assertEqual(caught.exception.own, [f"head {w.pins[2]}, main {w.pin}"])
+        # the line's tip without a pin: the failure names main
+        real = j.git.entry
+        with mock.patch.object(j.git, "entry", side_effect=lambda sha, path: (
+                None if (sha, path) == (self.main_tip, sj.PIN_PATH) else real(sha, path))):
+            with self.assertRaises(sj.Verdict) as caught:
+                j.check_pin()
+        self.assertEqual((caught.exception.word, caught.exception.reason), ("NOT JUDGED", "main has no tests/sibling/PIN"))
+        # the column outside a pin change: compared with main's, by name
+        column = w.column(1)
+        head = w.head_on({"tests/sibling/column.json": sh.column_text(column)}, base=self.main_tip)
+        git(w.judge, "fetch", "-q", "origin", head)
+        facts = sj.Facts(w.sibling, w.pin, Path(self.dir.name) / "facts-main")
+        asked = []
+
+        def blobs(line_column):
+            def blob(sha, path, word, what):
+                asked.append(what)
+                return (sh.column_text(column) if sha == head else line_column).encode()
+            return blob
+
+        j = sj.Judgment(None, sj.Git(w.judge), w.root, str(w.sibling), line="main")
+        j.unmade, j.kind, j.pin, j.head, j.beta = [], "C", w.pin, head, self.main_tip
+        with mock.patch.object(j, "blob_at", side_effect=blobs("{")):
+            with self.assertRaises(sj.Verdict) as caught:
+                j.check_column(facts, facts)
+        self.assertEqual((caught.exception.word, caught.exception.reason), ("NOT JUDGED", "main's column is not JSON"))
+        self.assertEqual(asked, ["the head", "main"])
+        with mock.patch.object(j, "blob_at", side_effect=blobs(sh.column_text(w.column(1, seed={"agree_block": 0})))):
+            with self.assertRaises(sj.Verdict) as caught:
+                j.check_column(facts, facts)
+        self.assertEqual(caught.exception.reason, "the column moves more than words")
+        self.assertIn("verdict side equal to main's", " ".join(caught.exception.own))
+        # a pin move that drops a corpus, grows `withheld` and rewords an unchanged entry of main's column
+        words = w.words(2, {("seed", "seed-1"): ["valid", "new words"]})
+        moved = w.column(2, words=words)
+        line_column = w.column(1)
+        line_column["corpora"]["extra"] = line_column["corpora"]["seed"]
+        line_column["withheld"] = {}
+        head = w.head_on({"tests/sibling/PIN": f"{w.pins[2]}\n", "tests/sibling/column.json": sh.column_text(moved)},
+                         base=self.main_tip)
+        git(w.judge, "fetch", "-q", "origin", head)
+        j = sj.Judgment(None, sj.Git(w.judge), w.root, str(w.sibling), line="main")
+        j.unmade, j.kind, j.pin, j.head, j.beta = [], "P", w.pins[2], head, self.main_tip
+        moved_facts = sj.Facts(w.sibling, w.pins[2], Path(self.dir.name) / "facts-main-2")
+        with mock.patch.object(j, "blob_at", side_effect=lambda sha, path, *a: (
+                sh.column_text(moved) if sha == head else sh.column_text(line_column)).encode()):
+            with self.assertRaises(sj.Verdict) as caught:
+                j.check_column(moved_facts, facts)
+        self.assertEqual(caught.exception.reason, "the pin move drops or rewords what it did not change")
+        self.assertIn("extra: a corpus of main's column is dropped", caught.exception.quoted)
+        self.assertIn("gen withheld: main 0, head 1", caught.exception.quoted)
+        self.assertIn("keeps main's words on every entry it left unchanged", " ".join(caught.exception.own))
+
+    def test_after_the_switch_an_own_stage_r_change_names_main_97(self):
+        w = self.world
+        head = w.head_on({".github/workflows/sibling-run.yml": "changed\n"}, base=self.main_tip)
+        check, gh, log = self.judged(head=head, answers=self.after(head), files=w.raw_files(head=head))
+        self.assertCheck(check, "JUDGE CHANGE (stage R ran this head's own file): ")
+        self.assertIn(f"GitHub ran that file, not main's,", check.text)
+        self.assertIn("lifts sibling-judge from main's protection", check.text)
+        self.assertNotIn("beta", check.text.replace(w.beta, ""))
+
+    def test_a_dry_run_reads_the_line_from_its_checkouts_main_97(self):
+        w = self.world
+        path = Path(self.dir.name) / "dry-97.zip"
+        head = w.head_on({"src/lib.rs": "//! crate, dry\n"}, base=self.main_tip)
+        path.write_bytes(w.zipped(w.raw_files(head=head, pull_request=None)))
+        git(w.judge, "fetch", "-q", "origin", head)
+        args = ["judge", "--dry-run", "--offline", "--artifact", str(path), "--head", head, "--judge", str(w.judge),
+                "--sibling", str(w.sibling), "--temp", self.dir.name]
+        # the world's one-line commit: beta's tip, which main's history holds since the merge
+        with mock.patch.object(sj, "ONE_LINE_COMMIT", w.beta):
+            code, log = quiet(sj.main, args, None)
+        self.assertEqual(code, 0, log)
+        self.assertIn("title: GREEN", log)
+        self.assertIn(f"main {self.main_tip}", log)
+
+
+class LineByTheWitness97(Base):
+    """The judge's line is read on `main`'s history (#97): one line, `main`, once `main` holds the
+    commit `ONE_LINE_COMMIT`, by GitHub's comparison `compare/<commit>...main`: `ahead` or
+    `identical` is main, `diverged` or `behind` is beta, and any other answer or a failed call is a
+    loud `NOT JUDGED` failure, never either line. Whether `main`'s tree holds the judge's script
+    decides nothing (the earlier form of the line, refused: a pick could bring the file early)."""
+
+    def test_the_comparison_asks_one_commit_a_page_97(self):
+        # the answer's `status` alone is read: one commit a page and the second page, which carries
+        # no changed files (page 1 and the default answer about 1.9 MB while main and the
+        # commit are far apart; the second page about 14 KB)
+        gh = GitHubFake({f"repos/{R}/compare/d3aec0f0fbb38d6e56d51453aef24835d555f548...main?per_page=1&page=2": {"status": "diverged"}})
+        self.assertEqual(sj.line_of(gh, R), "beta")
+        self.assertEqual(gh.reads, [f"repos/{R}/compare/d3aec0f0fbb38d6e56d51453aef24835d555f548...main?per_page=1&page=2"])
+
+    def test_each_comparison_answer_names_its_line_97(self):
+        for status, line in (("ahead", "main"), ("identical", "main"), ("diverged", "beta"), ("behind", "beta")):
+            gh = GitHubFake({LINE_COMPARE: {"status": status}})
+            self.assertEqual(sj.line_of(gh, R), line, status)
+            # main's branch by name, never a pull request's ref, a head or beta
+            self.assertEqual(gh.reads, [LINE_COMPARE], status)
+
+    def test_the_constant_is_the_last_prerelease_commit_97(self):
+        self.assertEqual(sj.ONE_LINE_COMMIT, "d3aec0f0fbb38d6e56d51453aef24835d555f548")
+        self.assertEqual(LINE_COMPARE, "repos/Calhooon/bsv-rs/compare/d3aec0f0fbb38d6e56d51453aef24835d555f548...main?per_page=1&page=2")
+
+    def test_an_answer_that_names_no_line_is_a_refusal_never_a_line_97(self):
+        cases = [("an unknown commit's 404", sj.GitHubError(404, "gh api compare exited 1 (HTTP 404)"), "failed"),
+                 ("a failed call", sj.GitHubError(0, "gh api compare did not answer within 30 s"), "failed"),
+                 ("a server error", sj.GitHubError(502, "gh api compare exited 1 (HTTP 502)"), "failed"),
+                 ("an unknown status", {"status": "unrelated"}, "answered 'unrelated'"),
+                 ("no status", {"ahead_by": 3}, "answered None"),
+                 ("a status that is no text", {"status": ["ahead"]}, "answered ['ahead']"),
+                 ("no object", ["ahead"], "answered None")]
+        for name, answer, words in cases:
+            with self.assertRaises(sj.LineUnread, msg=name) as caught:
+                sj.line_of(GitHubFake({LINE_COMPARE: answer}), R)
+            self.assertIn("the judge's line cannot be read: the comparison of "
+                          "d3aec0f0fbb38d6e56d51453aef24835d555f548 with main", str(caught.exception), name)
+            self.assertIn(words, str(caught.exception), name)
+        # an answer that is absent altogether is GitHub's 404 in the fake: refused, never beta
+        with self.assertRaises(sj.LineUnread):
+            sj.line_of(GitHubFake({}), R)
+
+    def test_a_line_that_cannot_be_read_is_a_not_judged_failure_97(self):
+        w = self.world
+        for answer in (sj.GitHubError(404, "no such commit"), {"status": "unrelated"}):
+            answers = w.answers()
+            answers[LINE_COMPARE] = answer
+            check, gh, log = self.judged(answers=answers)
+            self.assertCheck(check, "NOT JUDGED", "the judge's line cannot be read")
+            self.assertEqual(check.title, "NOT JUDGED: the judge's line cannot be read", log)
+            self.assertIn("the comparison of d3aec0f0fbb38d6e56d51453aef24835d555f548 with main", check.text)
+            self.assertEqual(gh.writes, [])
+            # `owed` leaves it to report, and report posts the failure on the run's head, whatever the base
+            self.assertEqual(owed_of(answers, self.dir.name)[:2], (0, "owed=yes\n"))
+            for base in ("beta", "main"):
+                answers[f"repos/{R}/commits/{w.head}/pulls"][0]["base"]["ref"] = base
+                code, rgh, rlog = Report.report(self, {**outputs(check), "JUDGED_RUN": str(check.run),
+                                                       "JUDGED_ATTEMPT": str(check.attempt)}, answers)
+                self.assertEqual(code, 0, rlog)
+                self.assertEqual([(b["head_sha"], b["conclusion"], b["output"]["title"]) for _, b in rgh.writes],
+                                 [(w.head, "failure", "NOT JUDGED: the judge's line cannot be read")], base)
+                # even where the judge job's outputs say GREEN: report reads the line itself
+                code, rgh, _ = Report.report(self, {"POST": "yes", "CONCLUSION": "success", "TITLE": "GREEN",
+                                                    "TEXT": "", "JUDGED_RUN": str(RUN), "JUDGED_ATTEMPT": "1"}, answers)
+                self.assertEqual([b["conclusion"] for _, b in rgh.writes], ["failure"], base)
+
+    def test_the_sweep_refuses_loudly_when_the_line_cannot_be_read_97(self):
+        gh = GitHubFake({LINE_COMPARE: {"status": "unrelated"},
+                         f"repos/{R}/pulls?state=open&base=beta&per_page=100": [],
+                         f"repos/{R}/pulls?state=open&base=main&per_page=100": []})
+        code, log = quiet(sj.main, ["sweep", "--app-id", str(APP)], gh)
+        self.assertEqual((code, gh.writes), (1, []), log)
+        self.assertIn("the sweep could not read (the judge's line cannot be read", log)
+        self.assertFalse([r for r in gh.reads if "pulls" in r], gh.reads)
+
+    def test_mains_tree_holding_the_script_does_not_make_the_line_main_97(self):
+        """The old sentence is gone: main's tree holds the judge's script (a pick brought it) and the
+        comparison says `diverged`, so the line is beta: a pull request into beta is owed, an
+        ordinary one into main is not."""
+        w = self.world
+        script = {"type": "file", "path": JUDGE_SCRIPT}
+        answers = w.answers()
+        answers[f"repos/{R}/contents/{JUDGE_SCRIPT}?ref=main"] = script
+        check, gh, log = self.judged(answers=answers)
+        self.assertEqual((check.post, check.conclusion, check.title), ("yes", "success", "GREEN"), log + check.text)
+        self.assertIn(f"beta {w.beta}", check.text)
+        self.assertNotIn(f"repos/{R}/contents/{JUDGE_SCRIPT}?ref=main", gh.reads)
+        head = w.head_on({"README.md": "a pick of the judge's script\n"}, base=w.main)
+        into_main = w.answers(head=head)
+        into_main[f"repos/{R}/commits/{head}/pulls"][0]["base"]["ref"] = "main"
+        into_main[f"repos/{R}/contents/{JUDGE_SCRIPT}?ref=main"] = script
+        check, gh, log = self.judged(head=head, answers=into_main, files=w.raw_files(head=head))
+        self.assertEqual((check.post, gh.writes), ("no", []), check.title)
+        self.assertIn(f"no open pull request into beta from this repository has head {head}", log)
+
+    def test_a_dry_run_whose_checkout_lacks_the_commit_is_a_not_judged_failure_97(self):
+        w = self.world
+        path = Path(self.dir.name) / "dry-unread-97.zip"
+        path.write_bytes(w.zipped(w.raw_files(pull_request=None)))
+        git(w.judge, "fetch", "-q", "origin", w.head)
+        args = ["judge", "--dry-run", "--offline", "--artifact", str(path), "--head", w.head, "--judge", str(w.judge),
+                "--sibling", str(w.sibling), "--temp", self.dir.name]
+        code, log = quiet(sj.main, args, None)  # the real constant: no commit of this world
+        self.assertIn("title: NOT JUDGED: the judge's line cannot be read", log)
+        self.assertIn("git merge-base --is-ancestor d3aec0f0fbb38d6e56d51453aef24835d555f548 refs/remotes/origin/main exited 128", log)
+        self.assertNotIn("conclusion: success", log)
+
+
 class StageRScript(unittest.TestCase):
-    """Whose `sibling_harness.py` stage R runs is said one way (the rule read's R2): beta's, from
-    the `judge/` checkout, on the head's tree, so a J diff cannot change the script that writes
-    its own artifact."""
+    """Whose `sibling_harness.py` stage R runs is said one way (the rule read's R2): the line's
+    (beta's until the minor's merge, #97), from the `judge/` checkout, on the head's tree, so a J
+    diff cannot change the script that writes its own artifact."""
 
     def test_the_script_and_the_manual_say_beta_s_harness(self):
         doc = sj.__doc__
-        self.assertIn("runs beta's `sibling_harness.py raw` on the head's tree", " ".join(doc.split()))
+        self.assertIn("runs the line's `sibling_harness.py raw` on the head's tree", " ".join(doc.split()))
         manual = (HERE.parent.parent / "tests" / "sibling" / "CLAUDE.md").read_text()
         self.assertIn("python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head", manual)
         self.assertNotIn("sibling_harness.py raw --tree .", manual)
