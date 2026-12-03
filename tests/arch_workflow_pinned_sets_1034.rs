@@ -974,7 +974,7 @@ const PERMISSIONS: [(&str, &str, &str); 72] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 475] = [
+static EXPRESSIONS: [(&str, &str, &str); 479] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -990,6 +990,9 @@ static EXPRESSIONS: [(&str, &str, &str); 475] = [
     ("bench.yml", "jobs/baseline/if", "${{ !cancelled() && needs.benchmarks.outputs.entry == 'true' }}"),
     ("bench.yml", "jobs/baseline/name", "${{ needs.benchmarks.outputs.machine || 'no run measured' }}"),
     ("bench.yml", "jobs/baseline/steps/[2]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/baseline/steps/[4]/env/MACHINE", "${{ needs.benchmarks.outputs.machine }}"),
+    ("bench.yml", "jobs/baseline/steps/[5]/env/BUILD", "${{ steps.build.outcome }}"),
+    ("bench.yml", "jobs/baseline/steps/[5]/if", "failure() && steps.compare.outputs.said != 'true'"),
     ("bench.yml", "jobs/benchmarks/if", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("bench.yml", "jobs/benchmarks/outputs/entry", "${{ steps.entry.outputs.entry }}"),
     ("bench.yml", "jobs/benchmarks/outputs/machine", "${{ steps.entry.outputs.machine }}"),
@@ -1011,6 +1014,7 @@ static EXPRESSIONS: [(&str, &str, &str); 475] = [
     ("bench.yml", "jobs/benchmarks/steps/[12]/with/name", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks/steps/[12]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/benchmarks/steps/[12]/with/path", "${{ runner.temp }}"),
+    ("bench.yml", "jobs/benchmarks/steps/[13]/if", "${{ !cancelled() && inputs.bench_baseline_record != true }}"),
     ("bench.yml", "jobs/scoreboard/if", "always()"),
     ("bench.yml", "jobs/scoreboard/steps/[1]/with/path", "${{ runner.temp }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_COMMIT", "${{ github.sha }}"),
@@ -1499,7 +1503,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "d4e75f855b220ec5"),
+    ("bench.yml", "jobs/benchmarks", "f5c80df9d31ac68c"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
     ("nightly.yml", "jobs/bench", "ae0c2a8b9a63ccc1"),

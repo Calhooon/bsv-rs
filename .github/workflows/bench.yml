@@ -224,6 +224,8 @@ jobs:
 
           run_path = Path(os.environ["RESULTS"], "head1", "run.json")
           if not run_path.is_file():
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write("baseline: TOOLING FAILURE (no head run was measured, so nothing was compared with the record)\n")
               raise SystemExit("no head run was measured")
           run = json.loads(run_path.read_text())
           key = f"{run['platform']} / {run['machine']['model']} / {run['machine']['cores']} cores"
@@ -234,7 +236,7 @@ jobs:
               out.write(f"entry={'true' if entry else 'false'}\n")
           if not entry:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write(f"Baseline comparison: SKIPPED, no entry for {key}; nothing compared with the record\n")
+                  summary.write(f"baseline: NO ENTRY for {key} (the baseline job is skipped; nothing compared with the record)\n")
               print(f"::notice::no baseline entry for {key}: the baseline comparison is skipped, nothing is compared with the record (record one with gh workflow run bench.yml -f bench_baseline_record=true)")
           PY
 
@@ -280,6 +282,48 @@ jobs:
             ${{ runner.temp }}/linux-baseline.json
           if-no-files-found: warn
 
+      # One line in the run's summary says the A/B's verdict, apart from the baseline job's line:
+      # a measured regression (FAIL), rows a hosted runner cannot resolve (UNRESOLVED), or a
+      # tool or build that ended before either attempt judged (TOOLING FAILURE). It reads the
+      # tool's own verdict lines and changes no step's conclusion. It runs whenever the A/B was
+      # meant to run, so a step that failed before attempt 1 (the tool's own tests, the choice of
+      # the base) still leaves its line.
+      - name: Say the A/B's verdict in the summary
+        if: ${{ !cancelled() && inputs.bench_baseline_record != true }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          results = Path(os.environ["RESULTS"])
+
+          def verdict(name):
+              path = results / name
+              if not path.is_file():
+                  return None
+              lines = [
+                  line
+                  for line in path.read_text(errors="replace").splitlines()
+                  if re.match(r"(PASS|FAIL|UNRESOLVED|AGAIN) \(A/B", line)
+              ]
+              return lines[-1] if lines else None
+
+          two = verdict("ab2.out")
+          one = verdict("ab1.out")
+          counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved", two or "")
+          if two and counts:
+              word = two.split()[0]
+              line = f"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved)"
+          elif one and one.startswith("PASS ") and two is None:
+              line = "A/B: PASS (0 rows over in attempt 1; 0 unresolved)"
+          else:
+              line = "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(line + "\n")
+          print(line)
+          PY
+
   # The head's p99 against this runner's entry in benches/baseline.json (the scoreboard's
   # record), from the saved run: informational, since the A/B above is the gate (#1107). It
   # runs only where the entry exists; on any other runner it shows skipped, its name carrying
@@ -305,18 +349,54 @@ jobs:
           name: benchmark-evidence-Linux
           path: ${{ runner.temp }}/evidence
 
+      # Built on its own, so a tool that does not build is named as such in the summary, apart
+      # from an exit of the tool.
+      - name: Build the comparison tool
+        id: build
+        run: cargo build --locked --manifest-path tools/bench-compare/Cargo.toml
+
+      # The tool refuses a run that names no output and sets none of its three variables (a
+      # measurement's output must also be outside the checkout); a comparison of a saved run
+      # writes nothing, but the rule is met as the A/B job meets it, under $RUNNER_TEMP. Its one
+      # summary line says what this job did: compared (with the rows), NO ENTRY (exit 3, the job
+      # red: nothing compared is never green) or TOOLING FAILURE.
       - name: Compare the head's p99 with this runner's entry
+        id: compare
+        env:
+          MACHINE: ${{ needs.benchmarks.outputs.machine }}
         run: |
           set +e
           cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \
-            --from-run "$RUNNER_TEMP/evidence/bench-results/head1/run.json"
-          status=$?
+            --from-run "$RUNNER_TEMP/evidence/bench-results/head1/run.json" \
+            --output "$RUNNER_TEMP/bench-baseline" | tee "$RUNNER_TEMP/baseline.out"
+          status=${PIPESTATUS[0]}
           set -e
+          rows=$(awk '/^\| .* \| (PASS|REGRESSION) \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
+          over=$(awk '/^\| .* \| REGRESSION \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
+          case "$status" in
+            0) line="baseline: compared ($rows rows; none over +5% in p99)" ;;
+            1) line="baseline: compared ($rows rows; $over over +5% in p99, informational)" ;;
+            3) line="baseline: NO ENTRY for $MACHINE" ;;
+            *) line="baseline: TOOLING FAILURE (bench-compare exit $status)" ;;
+          esac
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "said=true" >> "$GITHUB_OUTPUT"
           if [ "$status" -eq 1 ]; then
             echo "::warning::a p99 is over +5% against the record; the A/B is the gate, this comparison is informational"
             exit 0
           fi
           exit "$status"
+
+      - name: Say a tooling failure the comparison did not reach
+        if: failure() && steps.compare.outputs.said != 'true'
+        env:
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          if [ "$BUILD" = failure ]; then
+            echo "baseline: TOOLING FAILURE (bench-compare did not build; read the build step's log)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "baseline: TOOLING FAILURE (the job ended before bench-compare judged the run; read its log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
   # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two

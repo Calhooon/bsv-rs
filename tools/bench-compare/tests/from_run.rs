@@ -161,3 +161,65 @@ fn every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911(
         );
     }
 }
+
+/// The baseline job of `bench.yml` runs on a hosted Linux runner where neither
+/// `BSV_BENCH_ARTIFACT_DIR`, `CARGO_TARGET_DIR` nor `TMPDIR` is set: there `--from-run` alone ends
+/// at the output rule (exit 2, every dispatch's baseline job until the step named `--output`), and
+/// with an `--output` named it compares every row of the entry. The tool checks where an output
+/// lies only for a measuring run, so this test holds the presence of the output, not its place.
+/// The row lines are the ones the step counts (`| ... | PASS |` and `| ... | REGRESSION |`).
+#[test]
+fn the_baseline_jobs_command_compares_only_with_an_output_named() {
+    let run = recorded();
+    let key = format!(
+        "{} / {} / {} cores",
+        run["platform"].as_str().unwrap(),
+        run["machine"]["model"].as_str().unwrap(),
+        run["machine"]["cores"]
+    );
+    let dir = scratch("runner-env");
+    let run_path = dir.join("run.json");
+    let baseline_path = dir.join("baseline.json");
+    std::fs::write(&run_path, serde_json::to_vec(&run).unwrap()).unwrap();
+    let baseline = json!({"schema_version": 1, "platforms": { key: run.clone() }});
+    std::fs::write(&baseline_path, serde_json::to_vec(&baseline).unwrap()).unwrap();
+    let job = |output: Option<&Path>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bench-compare"));
+        command
+            .env_remove("BSV_BENCH_ARTIFACT_DIR")
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("TMPDIR")
+            .arg("--from-run")
+            .arg(&run_path)
+            .arg("--baseline")
+            .arg(&baseline_path);
+        if let Some(output) = output {
+            command.arg("--output").arg(output);
+        }
+        command.output().unwrap()
+    };
+    let bare = job(None);
+    assert_eq!(bare.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&bare.stderr).contains(
+            "set --output or BSV_BENCH_ARTIFACT_DIR/CARGO_TARGET_DIR/TMPDIR outside the checkout"
+        ),
+        "{}",
+        String::from_utf8_lossy(&bare.stderr)
+    );
+    let named = job(Some(&dir.join("bench-baseline")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(named.status.code(), Some(0));
+    let stdout = String::from_utf8(named.stdout).unwrap();
+    let rows = stdout
+        .lines()
+        .filter(|l| {
+            l.starts_with("| ") && (l.ends_with(" | PASS |") || l.ends_with(" | REGRESSION |"))
+        })
+        .count();
+    assert_eq!(
+        rows,
+        run["benchmarks"].as_object().unwrap().len(),
+        "{stdout}"
+    );
+}
