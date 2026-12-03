@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use crate::script::flags::{ProtocolEra, ScriptFlags};
 
 #[test]
 fn test_is_opcode_disabled() {
@@ -190,4 +191,159 @@ fn an_error_snapshot_copies_the_stack() {
         vec![vec![1], vec![2, 3]]
     );
     assert!(stack::snapshot(&[]).is_empty());
+}
+
+/// A spend of `locking` (raw bytes) by an empty unlocking script at `version`.
+fn spend_at(version: i32, locking: &[u8]) -> Spend {
+    Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_binary(locking).unwrap(),
+        transaction_version: version,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::new(),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    })
+}
+
+/// The refusal's words of `locking` at version 2 in the default mode, whose
+/// relaxed rules put no minimal-push, clean-stack or low-S rule between the
+/// script and the opcode under test.
+fn refusal_of(locking: &[u8]) -> String {
+    spend_at(2, locking)
+        .validate()
+        .expect_err("the script is refused")
+        .message
+}
+
+/// A push of a 33-byte key whose prefix is `02`: the encoding check reads
+/// its length and prefix alone, and no signature verifies against it.
+fn key_push() -> Vec<u8> {
+    let mut push = vec![33, 0x02];
+    push.extend_from_slice(&[0x11; 32]);
+    push
+}
+
+/// A push of the nine-byte script number 2^64: positive, minimally encoded,
+/// and past what an `i64` holds.
+const COUNT_PAST_I64: [u8; 10] = [9, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+
+#[test]
+fn checkmultisig_names_the_keys_the_stack_lacks_and_no_fewer_705() {
+    // One item under a key count of two: the keys' refusal with both figures.
+    assert!(
+        refusal_of(&[OP_1, OP_2, OP_CHECKMULTISIG])
+            .contains("stack too small for keys. Need 2, have 1."),
+        "{}",
+        refusal_of(&[OP_1, OP_2, OP_CHECKMULTISIG])
+    );
+    // Exactly two items under a key count of two: the keys are there, and the
+    // refusal is the signature count's, which the stack no longer holds.
+    assert!(
+        refusal_of(&[OP_1, OP_1, OP_2, OP_CHECKMULTISIG]).contains("requires item for nSigs."),
+        "{}",
+        refusal_of(&[OP_1, OP_1, OP_2, OP_CHECKMULTISIG])
+    );
+}
+
+#[test]
+fn checkmultisig_names_the_signatures_the_stack_lacks_and_no_fewer_705() {
+    // No item under a signature count of one: the signatures' refusal.
+    let mut none = vec![OP_1];
+    none.extend(key_push());
+    none.extend([OP_1, OP_CHECKMULTISIG]);
+    assert!(
+        refusal_of(&none).contains("stack too small for sigs. Need 1, have 0."),
+        "{}",
+        refusal_of(&none)
+    );
+    // Exactly one (empty) signature under a count of one: the signature is
+    // there and fails, and the refusal is the missing dummy's.
+    let mut exact = vec![OP_0, OP_1];
+    exact.extend(key_push());
+    exact.extend([OP_1, OP_CHECKMULTISIG]);
+    assert!(
+        refusal_of(&exact).contains("requires an extra item (dummy) to be on the stack."),
+        "{}",
+        refusal_of(&exact)
+    );
+}
+
+#[test]
+fn checkmultisig_refuses_a_key_count_past_an_i64_in_the_default_mode_705() {
+    // dummy, no signatures, one key, then a key count of 2^64: the default
+    // mode reads a count of any length, and one no `i64` holds is outside
+    // the range, never read as a small count.
+    let mut script = vec![OP_0, OP_0];
+    script.extend(key_push());
+    script.extend(COUNT_PAST_I64);
+    script.push(OP_CHECKMULTISIG);
+    assert!(
+        refusal_of(&script).contains("requires a key count between 0 and"),
+        "{}",
+        refusal_of(&script)
+    );
+}
+
+#[test]
+fn checkmultisig_refuses_a_signature_count_past_an_i64_in_the_default_mode_705() {
+    // dummy, one empty signature, a signature count of 2^64, one key, a key
+    // count of one.
+    let mut script = vec![OP_0, OP_0];
+    script.extend(COUNT_PAST_I64);
+    script.extend(key_push());
+    script.extend([OP_1, OP_CHECKMULTISIG]);
+    assert!(
+        refusal_of(&script).contains(
+            "requires the number of signatures to be no greater than the number of keys."
+        ),
+        "{}",
+        refusal_of(&script)
+    );
+}
+
+#[test]
+fn a_signature_of_74_bytes_is_refused_for_its_format_under_a_word_705() {
+    // A checksig signature of 74 bytes whose DER is otherwise well formed
+    // (R of 33 bytes, S of 34 with its sign byte, the FORKID hash type): one
+    // byte past the longest the strict encoding check admits, so the refusal
+    // is the format's, ahead of any reading of its values.
+    let mut sig = vec![0x30, 71, 0x02, 33, 0x00];
+    sig.extend_from_slice(&[0x81; 32]);
+    sig.extend_from_slice(&[0x02, 34, 0x00]);
+    sig.extend_from_slice(&[0x81; 33]);
+    sig.push(0x41);
+    assert_eq!(sig.len(), 74);
+    let mut script = vec![74];
+    script.extend(&sig);
+    script.extend(key_push());
+    script.push(OP_CHECKSIG);
+    for version in [1, 2] {
+        let mut spend = spend_at(version, &script);
+        spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
+        let refusal = spend.validate().expect_err("refused").message;
+        assert_eq!(refusal, "The signature format is invalid.", "v{version}");
+    }
+    // One byte shorter (S of 33 bytes) is inside the bound: the format
+    // passes, and the refusal is the failed check's.
+    let mut sig = vec![0x30, 70, 0x02, 33, 0x00];
+    sig.extend_from_slice(&[0x81; 32]);
+    sig.extend_from_slice(&[0x02, 33, 0x00]);
+    sig.extend_from_slice(&[0x81; 32]);
+    sig.push(0x41);
+    assert_eq!(sig.len(), 73);
+    let mut script = vec![73];
+    script.extend(&sig);
+    script.extend(key_push());
+    script.push(OP_CHECKSIG);
+    let mut spend = spend_at(2, &script);
+    spend.set_flags(ScriptFlags::block(ProtocolEra::PostChronicle));
+    let refusal = spend.validate().expect_err("refused").message;
+    assert_ne!(refusal, "The signature format is invalid.");
 }

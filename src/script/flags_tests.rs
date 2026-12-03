@@ -223,3 +223,79 @@ fn the_mainnet_eras_switch_at_the_activation_heights() {
         Some(ProtocolEra::PostGenesis)
     );
 }
+
+/// The mempool word's four bits, each needed: a word is on the mempool path
+/// only when it carries all of `NULLDUMMY`, `MINIMALDATA`,
+/// `DISCOURAGE_UPGRADABLE_NOPS` and `CLEANSTACK`, and the policy number
+/// length applies on that path alone.
+#[test]
+fn a_word_is_a_mempool_word_only_with_all_four_mempool_bits_705() {
+    let four = [
+        ScriptFlags::NULLDUMMY,
+        ScriptFlags::MINIMALDATA,
+        ScriptFlags::DISCOURAGE_UPGRADABLE_NOPS,
+        ScriptFlags::CLEANSTACK,
+    ];
+    for era in [ProtocolEra::PostGenesis, ProtocolEra::PostChronicle] {
+        let block = ScriptFlags::block(era);
+        let standard = ScriptFlags::standard(era);
+        assert!(!block.is_mempool_word(), "{era:?}: the block word");
+        assert!(standard.is_mempool_word(), "{era:?}: the standard word");
+        assert_eq!(block.max_script_num_length(false, 7), 750_000);
+        assert_eq!(standard.max_script_num_length(false, 7), 7);
+        for missing in four {
+            // The standard word less one of the four, and the block word
+            // with the other three alone.
+            let less = standard.without(missing);
+            assert!(!less.is_mempool_word(), "{era:?}: without {missing}");
+            assert_eq!(less.max_script_num_length(false, 7), 750_000);
+            let three = four
+                .into_iter()
+                .filter(|bit| *bit != missing)
+                .fold(block, |word, bit| word | bit);
+            assert_eq!(three, less);
+            // Each bit alone, and each pair, over the block word.
+            assert!(!(block | missing).is_mempool_word(), "{missing} alone");
+            for other in four {
+                if other != missing {
+                    assert!(
+                        !(block | missing | other).is_mempool_word(),
+                        "{era:?}: {missing} and {other} alone"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// `Debug` writes the word in hex and its flags by name.
+#[test]
+fn debug_writes_the_bits_in_hex_and_the_names_705() {
+    assert_eq!(format!("{:?}", ScriptFlags::NONE), "ScriptFlags(0x0: )");
+    assert_eq!(
+        format!("{:?}", ScriptFlags::P2SH | ScriptFlags::LOW_S),
+        "ScriptFlags(0x9: P2SH|LOW_S)"
+    );
+    let block = format!("{:?}", ScriptFlags::block(ProtocolEra::PostChronicle));
+    assert!(block.starts_with("ScriptFlags(0x3d462f: P2SH|"), "{block}");
+    assert!(block.ends_with("UTXO_AFTER_CHRONICLE)"), "{block}");
+}
+
+/// Every named flag is one bit and no two share one, so a set written with
+/// `|` over named flags holds exactly their bits (the words' constants, the
+/// standard-only and the mempool-only sets).
+#[test]
+fn every_named_flag_is_one_bit_of_its_own_705() {
+    let mut seen = 0u32;
+    for (flag, name) in ScriptFlags::NAMED {
+        assert_eq!(flag.bits().count_ones(), 1, "{name}");
+        assert_eq!(seen & flag.bits(), 0, "{name} shares a bit");
+        seen |= flag.bits();
+    }
+    assert_eq!(ScriptFlags::P2SH.bits(), 1);
+    assert_eq!(
+        ScriptFlags::STANDARD_ONLY.bits(),
+        0x4 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200 | 0x400
+    );
+    assert_eq!(ScriptFlags::MEMPOOL_ONLY.bits(), 0x10 | 0x40 | 0x80 | 0x100);
+}
