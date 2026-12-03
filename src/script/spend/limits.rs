@@ -6,6 +6,9 @@ use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, Scr
 use crate::script::flags::DEFAULT_STACK_MEMORY_USAGE_POLICY;
 
 use super::Spend;
+#[cfg(test)]
+use std::cell::Cell;
+use std::collections::TryReserveError;
 
 /// Maximum size of a single script element (1GB for BSV unlimited)
 pub(super) const MAX_SCRIPT_ELEMENT_SIZE: usize = 1024 * 1024 * 1024;
@@ -277,8 +280,7 @@ impl Spend {
         len: usize,
     ) -> Result<Vec<u8>, ScriptEvaluationError> {
         let mut element = Vec::new();
-        element
-            .try_reserve_exact(len)
+        reserve_element(&mut element, len)
             .map_err(|_| self.allocation_declined_holding(in_hand, len))?;
         Ok(element)
     }
@@ -348,3 +350,35 @@ impl Spend {
         self.error(&limit.to_string()).with_resource_limit(limit)
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The unit tests' model of an allocator that refuses an element of more
+    /// than this.
+    static ELEMENT_CEILING: Cell<usize> = const { Cell::new(usize::MAX) };
+}
+
+/// Room for `len` more bytes of `element`, asked of the allocator: its
+/// refusal is the caller's decline, never an abort. One function in every
+/// build: outside the unit tests its body is `try_reserve_exact(len)` alone;
+/// under `cfg(test)` the request is `modelled_request`'s.
+pub(super) fn reserve_element(element: &mut Vec<u8>, len: usize) -> Result<(), TryReserveError> {
+    #[cfg(test)]
+    let len = modelled_request(element, len);
+    element.try_reserve_exact(len)
+}
+
+/// The request the unit tests' allocator model makes: `usize::MAX`, a
+/// refusal, for an element past `ELEMENT_CEILING`, else `len`.
+#[cfg(test)]
+fn modelled_request(element: &[u8], len: usize) -> usize {
+    if element.len().saturating_add(len) > ELEMENT_CEILING.with(Cell::get) {
+        usize::MAX
+    } else {
+        len
+    }
+}
+
+#[cfg(test)]
+#[path = "limits_tests.rs"]
+mod tests;

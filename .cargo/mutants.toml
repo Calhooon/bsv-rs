@@ -1,11 +1,15 @@
 # Equivalent mutants, declared under the owner's rule of 2026-11-01 ("each a test or a stated
-# equivalent mutant"): a mutant enters this list only with the rule that makes it unobservable
-# (the node's source at the pin, the sibling bsv-script-lean's definition, the reference's
-# operation) and after three independent reads accept it (the ensemble rule). A mutant that
-# moves no answer and only the cost of one enters the same way where no count a test reads
-# reaches that cost, the cost stated in its entry (else it is killed by a count, as
+# equivalent mutant"): an equivalent mutant enters this list only with the rule that makes it
+# unobservable (the node's source at the pin, the sibling bsv-script-lean's definition, the
+# reference's operation) and after three independent reads accept it (the ensemble rule). A
+# mutant that moves no answer and only the cost of one enters the same way where no count a test
+# reads reaches that cost, the cost stated in its entry (else it is killed by a count, as
 # merkle_path_walk.rs:70:13 is). A line shift makes the entry stop matching and the mutant
 # reappear as a survivor, which is the safe failure.
+# A mutant killed only by an ignored test (one run by hand for the memory it needs) enters this
+# list too, its reason naming the test, the memory it needs and the date and host of the run that
+# saw it RED: the nightly's run runs no ignored test, so without its entry it would count the
+# mutant missed.
 # Every entry is checked against the mutant list in CI's `checks` job and the nightly's pin job
 # (`.github/scripts/mutants_entries.py`, #663); `mutants_entries.py --fix` re-points a stale one.
 exclude_re = [
@@ -562,4 +566,63 @@ exclude_re = [
   # the bound answers `None` either way; the guard only spares reading its entries. Three
   # independent reads accept it as equivalent.
   '^src/wallet/substrates/byte_fields\.rs:139:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
+  # src/script/spend/splice.rs:363:33 (`/` to `%`), 363:37 (`+` to `*`) and 363:41 (`>` to `==` and
+  # to `>=`), the default mode's element bound on a numeric left shift's result in
+  # `op_chronicle_splice` (#705, the complete run of 2026-12-02). The guard is dead, as its own
+  # comment says since #383: the branch runs without a word alone, where the value read is at
+  # most 536,870,888 bits (`check_reference_read`, num.rs; reference_read.rs, pinned by
+  # tests/script_reference_read_limit_331.rs) and the count at most INT_MAX (splice.rs:282,
+  # pinned by tests/script_shift_count_int_max_383.rs), so `bits` is at most 2,684,354,535 and
+  # `bits / 8 + 1` at most 335,544,317, under 2^30 = 1,073,741,824 on every target (the
+  # arithmetic is u64); `bits % 8 + 1` is at most 8, `bits / 8 * 1` one less than the original,
+  # and equality with 2^30 needs 8,589,934,584 bits. Three independent reads accept the four as
+  # equivalent.
+  '^src/script/spend/splice\.rs:363:33: replace / with % in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:37: replace \+ with \* in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:41: replace > with == in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:41: replace > with >= in Spend::op_chronicle_splice$',
+  # src/script/spend/splice.rs:99:50, `<` to `<=` in `Spend::op_num2bin` (#705, the same run).
+  # Under a word the mutant adds the pre-check where the value's minimal encoding is exactly the
+  # size asked: `check_node_budget(node_mem + size + 32)`, a `&self` test. The push that follows
+  # (`push_stack(minimal)`, stack.rs: `reserve_stack` to `charge`) makes the same call on the same
+  # count (both operands popped, nothing between but `try_reserve(1)` on a vector that has just
+  # given up two elements), so a refusal is the same refusal and a pass a pass; the size is at
+  # most INT32_MAX, so the plain and the saturating sums agree (bitcoin-sv v1.2.3
+  # limitedstack.cpp:62-66, `padRight` charging only where the size grows, the equal case charged
+  # at the push, limitedstack.h:171). The line's other three mutants are killed
+  # (tests/script_stack_memory_witness.rs, tests/script_budget_before_allocation_348.rs).
+  # `push_stack` reserves the stack's slot (`try_reserve(1)`) before its charge, so the two orders
+  # differ only where an allocator refuses that slot with the budget also crossed: a decline
+  # there, the budget's words here; no test makes an allocator refuse one slot. Three independent
+  # reads accept it as equivalent.
+  '^src/script/spend/splice\.rs:99:50: replace < with <= in Spend::op_num2bin$',
+  # src/script/spend/flow.rs:209:37, `>` to `>=` in `Spend::op_return` (#705, the same run). The
+  # counter was set on the line above to the executing script's chunk count, and `OP_RETURN` is
+  # itself a chunk of that script (`step` fetched it from the list, mod.rs; one call site,
+  # dispatch.rs), so the count is 1 at least and both comparisons are true; a `Bytes` program
+  # (the unstable `a8-read-in-place`) returns before the line. Three independent reads accept it
+  # as equivalent.
+  '^src/script/spend/flow\.rs:209:37: replace > with >= in Spend::op_return$',
+  # src/script/spend/script_code.rs:102:26, `<` to `<=` in `next_op` (#705, the same run). The
+  # mutant differs only for an instruction that ends exactly at the script's end, answering
+  # `None` where the walk answers the end. Its one caller, `find_and_delete`, looks for the
+  # pattern at an instruction's start before it reads the instruction, and appends the bytes from
+  # the last position read to the end after the walk: the original copies that last instruction
+  # on one more turn and appends nothing, the mutant stops and appends the same bytes, `found`
+  # the same (bitcoin-sv v1.2.3 script.h:192,201-224, the same walk and tail; the unit cases of
+  # src/script/spend/script_code_tests.rs hold the walk). Three independent reads accept it as
+  # equivalent.
+  '^src/script/spend/script_code\.rs:102:26: replace < with <= in next_op$',
+  # Killed by an ignored test (#705, the header's form): src/script/spend/splice.rs:49:49 (`>` to
+  # `==` and to `>=` in `Spend::op_cat`) by `a_cat_to_exactly_the_element_bound_is_valid_705`, about
+  # 1 GB resident, and 163:21 (`>` to `>=` in `Spend::num2bin_size`) by
+  # `a_num2bin_to_exactly_the_element_bound_is_valid_705`, about 2 GB resident (both in
+  # src/script/spend/limits_tests.rs, an element of exactly 2^30 bytes, the default mode's bound,
+  # valid uncapped). Run on 2026-12-02 on a macOS host of 36 GiB (`cargo test --lib --features full
+  # <name> -- --ignored`, debug): green without the mutant, RED with each of the three, under each
+  # its bound's refusal at the bound (`It's not currently possible to push data larger than
+  # 1073741824 bytes.` for `OP_CAT`, `... bytes or negative size.` for `OP_NUM2BIN`).
+  '^src/script/spend/splice\.rs:49:49: replace > with == in Spend::op_cat$',
+  '^src/script/spend/splice\.rs:49:49: replace > with >= in Spend::op_cat$',
+  '^src/script/spend/splice\.rs:163:21: replace > with >= in Spend::num2bin_size$',
 ]

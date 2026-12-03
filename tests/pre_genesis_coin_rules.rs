@@ -316,7 +316,18 @@ fn accepted_by_the_rules_of_the_era() -> Vec<Cell> {
     wide_result.extend(push(&[0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x3f]));
     wide_result.push(0x87);
     let stack_at_the_bound = vec![0x00; 996];
+    // Two elements of 100 bytes joined: 200 bytes, the sum of the two lengths
+    // judged against the era's 520 (`interpreter.cpp:1691-1694`; their
+    // product is 10,000; the complete mutation run of 2026-12-02, #705).
+    let mut narrow_cat = push(&[7u8; 100]);
+    narrow_cat.extend(push(&[7u8; 100]));
+    narrow_cat.extend([0x7e, 0x75, 0x51]);
     vec![
+        cell(
+            "OP_CAT's result of 200 bytes from two of 100",
+            narrow_cat,
+            2,
+        ),
         signed("a P2PKH spend, version 1", p2pkh(), 1, vec![]),
         signed("a P2PKH spend, version 2", p2pkh(), 2, vec![]),
         signed(

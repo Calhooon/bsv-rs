@@ -9,7 +9,7 @@ use crate::script::flags::STACK_ELEMENT_OVERHEAD;
 use crate::script::op::{OP_NOP4, OP_NOP5, OP_NOP6, OP_NOP7};
 use crate::script::script_num::ScriptNum;
 
-use super::limits::MAX_SCRIPT_ELEMENT_SIZE;
+use super::limits::{reserve_element, MAX_SCRIPT_ELEMENT_SIZE};
 use super::num::number_text;
 use super::reference_read;
 use super::Spend;
@@ -38,7 +38,7 @@ impl Spend {
         let buf2 = self.pop_stack()?;
         let mut result = self.pop_stack()?;
         self.pre_genesis_element(i64::try_from(result.len() + buf2.len()).unwrap_or(i64::MAX))?;
-        result.try_reserve_exact(buf2.len()).map_err(|_| {
+        reserve_element(&mut result, buf2.len()).map_err(|_| {
             let in_hand = (result.len() + buf2.len()) as u64;
             self.allocation_declined_holding(in_hand, buf2.len())
         })?;
