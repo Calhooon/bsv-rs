@@ -197,6 +197,67 @@ mod tests {
         }
     }
 
+    /// A record the checks read (the fuzz corpus's seed).
+    const RECORD: &[u8] = include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/record");
+
+    #[test]
+    fn each_field_is_held_to_its_own_byte_bounds_705() {
+        // `decodeIdentityOutput` (`identityUtils.ts:497-522`): the
+        // certificate 1 to 256 KiB and the signature 8 to 80 bytes, each on
+        // its own: one field out of its bounds skips the token whatever the
+        // other is.
+        let padded = |length: usize| {
+            let mut text = RECORD.to_vec();
+            text.resize(length, b' ');
+            text
+        };
+        for (certificate, signature, read_it) in [
+            (RECORD.to_vec(), 8, true),
+            (RECORD.to_vec(), 80, true),
+            (RECORD.to_vec(), 7, false),
+            (RECORD.to_vec(), 81, false),
+            (padded(MAX_CERTIFICATE_BYTES), 72, true),
+            (padded(MAX_CERTIFICATE_BYTES + 1), 72, false),
+            (Vec::new(), 72, false),
+        ] {
+            let length = certificate.len();
+            assert_eq!(
+                read(&[certificate, vec![0x30; signature]]).is_some(),
+                read_it,
+                "a certificate of {length} bytes, a signature of {signature}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_txid_of_another_length_or_alphabet_is_no_outpoint_705() {
+        // `Certificate.ts:257-270`: 64 hex digits, each judged; a text that
+        // fails one of the two alone is no outpoint, with an index or none.
+        let hex = "ab".repeat(32);
+        for txid in [
+            "",
+            "a",
+            &hex[..62],
+            &hex[..63],
+            &format!("{hex}a"),
+            &format!("{hex}ab"),
+            &hex.repeat(2),
+            &format!("{}zz", &hex[..62]),
+            &format!("{} ", &hex[..63]),
+            &format!("+{}", &hex[..63]),
+            &format!("0x{}", &hex[..62]),
+            &"\u{e9}".repeat(32),
+        ] {
+            for index in ["", ".0", ".7"] {
+                assert!(
+                    outpoint(&format!("{txid}{index}")).is_none(),
+                    "{txid:?}{index}"
+                );
+            }
+        }
+        assert!(outpoint(&hex.to_uppercase()).is_some());
+    }
+
     #[test]
     fn a_certificate_id_is_canonical_base64_of_32_bytes_553() {
         let padded = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";

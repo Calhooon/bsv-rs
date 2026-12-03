@@ -359,4 +359,37 @@ exclude_re = [
   # input it gives. Three independent reads accept it as equivalent. The entry is removed when `build`
   # can give the two scripts different programs.
   '^src/script/spend/differential\.rs:143:57: replace && with \|\| in agree$',
+  # src/identity/contacts_record.rs:75:9 and 76:9, `&&` to `||` in `identity_key`'s shape check
+  # (#705, the complete run 46886154726 at 6d0e5577). The rule: the check has two steps that
+  # refuse in one sentence, the shape (66 bytes, `02` or `03`, lower-case hex) and the key read
+  # and written back as the same text (`PublicKey::from_hex(key).is_ok_and(|k| k.to_hex() ==
+  # key)`); `to_hex` is `hex::encode` of the 33 compressed bytes (primitives/ec/public_key.rs:
+  # 127-149), always `02` or `03` and 64 lower-case digits, so the second step holds only for a
+  # text of the shape, and a text of the shape passes either mutant's wider shape: the same Ok,
+  # Err and words on every text. `from_hex` reads bytes and slices under a matched length alone
+  # (public_key_forms.rs:26-79), so the texts a mutant newly hands it panic nowhere. The
+  # reference has the same two steps and one sentence (ContactsManager.ts:83-94 at
+  # ts-stack@edf6e03). The door's pin, in tests/identity_contacts_envelope_544.rs:
+  # `the_writer_takes_a_key_in_the_canonical_compressed_text_alone_705`,
+  # ten other texts a key is read from refused in the sentence, green under both mutants
+  # applied by hand, and every prefix, length 1 to 66, case, white space and multi-byte text
+  # tried against the source. Three independent reads accept the two as equivalent.
+  '^src/identity/contacts_record\.rs:75:9: replace && with \|\| in identity_key$',
+  '^src/identity/contacts_record\.rs:76:9: replace && with \|\| in identity_key$',
+  # src/identity/client_record.rs:154:9, `||` to `&&` in `outpoint` (#705, the same run). The
+  # mutant lets through a txid of another length made of hex digits and a 64-byte txid holding
+  # a byte that is none (the operator's text is replaced and `&&` binds before `||`, so the guard
+  # reads `a || (b && c) || d` and a third part or a bad index still refuses there); both are
+  # judged again below, by `revocation_outpoint_from_str` through
+  # `Outpoint::from_string` (wallet/types.rs:438-463: two parts, 64 bytes, `from_hex`, then
+  # `Txid::from_hex`, transaction/txid.rs:63-78), and `.ok()` drops the words, so the answer is
+  # `None` either way; the text handed on holds a `.`, so the txid-alone arm of
+  # certificate_json.rs:141-147 is not taken. The reference judges the txid by one expression
+  # (Certificate.ts:257-270 at ts-stack@edf6e03). The pins, in client_record.rs:
+  # `the_outpoint_reads_as_certificate_to_binary_reads_it_553` and
+  # `a_txid_of_another_length_or_alphabet_is_no_outpoint_705`,
+  # green under the mutant applied by hand, and hex txids of 0, 1, 62, 63, 65, 66 and 128
+  # digits and 64-byte txids with signs, white space, a `0x` prefix and multi-byte text tried
+  # against the source. Three independent reads accept it as equivalent.
+  '^src/identity/client_record\.rs:154:9: replace \|\| with && in outpoint$',
 ]

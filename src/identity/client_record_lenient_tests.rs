@@ -109,3 +109,30 @@ fn held_refuses_anything_but_a_lone_surrogate_566() {
         assert_eq!(held(bytes), None, "{bytes:02x?}");
     }
 }
+
+#[test]
+fn a_member_text_with_a_lone_unit_is_held_and_left_to_the_members_reading_705() {
+    // `certificateRecord` asks no more of `signature` than a member
+    // (`identityUtils.ts:90-99`): a lone unit in it is held as U+FFFD, the
+    // record read, and the verification after refuses what is no signature.
+    let text = record(r#""n\ud800":"v""#, r#""n\ud800":"AAAA""#)
+        .replace(r#""signature":"g""#, r#""signature":"g\ud800""#);
+    let (object, _) = read(&text).unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(object["signature"], "g\u{FFFD}");
+    assert_eq!(object["subject"], "k");
+}
+
+// The visitor's words reach no caller (read drops them with .ok()); this pins the mutant at its own line.
+#[test]
+fn a_value_that_is_no_string_is_refused_as_no_json_string_705() {
+    for json in ["5", "null", "[]", "{}", "true"] {
+        let refusal = serde_json::from_str::<Wtf8>(json)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            refusal.contains("expected a JSON string"),
+            "{json}: {refusal}"
+        );
+    }
+}
