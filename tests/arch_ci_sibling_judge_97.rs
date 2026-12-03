@@ -573,15 +573,26 @@ const SIBLING_JUDGE: &str = r##"name: sibling-judge
 run-name: sibling-judge ${{ github.event.workflow_run.head_sha || format('of run {0}', inputs.run_id) }}
 
 # The node oracle's judge, stage J (#97; tests/sibling/CLAUDE.md, "The judge"; RELEASING.md step
-# 25). This file is the trampoline: it lives on main and on beta, byte for byte, and holds no rule.
+# 25). This file is the trampoline: it holds no rule, and while the line is beta it lives on main
+# and on beta byte for byte.
 # It runs from main alone (each job tests the ref, and the environment `sibling-judge` admits main
-# alone), checks beta out to `judge/` and runs beta's `sibling_judge.py`: `judge`, holding no key,
+# alone), checks the judge's line out to `judge/` and runs that line's `sibling_judge.py`. The
+# line, one sentence: there is one line (`main`) once the history of refs/heads/main holds the
+# commit ONE_LINE_COMMIT (the commit of v0.9.0-beta.13, on beta), else two (`beta`). A pick makes a
+# new commit, so only the release's merge of beta's history puts it there, and nothing deleted from
+# a tree takes it out. Each job reads it from the repository itself before its checkout: the
+# history of refs/heads/main and the commit by its id, fetched with no tree and no credential,
+# never HEAD, never a pull request's ref; ancestry answers 0 (one line) or 1 (two), and a failed
+# fetch, a shallow repository or any other answer ends the job with the reader's words, never a
+# fallback to either branch. The literal stands in each job under the name ONE_LINE_COMMIT, the
+# name every reader of the line gives it. `judge`, holding no key,
 # reads stage R's run and its artifact and writes six outputs, the run and attempt it judged among
 # them; `report`, the one job holding the App's token (`bsv-rs-sibling-judge`), asks with no key
 # whether a check is owed, mints the token only when the answer is not a plain `no`, hands the
 # script the run judged, posts the check `sibling-judge` on the run's head and never opens the
-# artifact. A change to this file is one sitting with the queue held: beta's pull request, main's
-# pick, then the sweep and one re-judge dispatch for each open pull request.
+# artifact. While the line is beta a change to this file is one sitting with the queue held: beta's
+# pull request, main's pick, then the sweep and one re-judge dispatch for each open pull request;
+# once the line is main it is main's pull request, then the same sweep and re-judges.
 on:
   workflow_run:
     workflows: [sibling-run]
@@ -600,7 +611,7 @@ permissions:
 # one group per judged head for an event's judgement, and one per run id for a dispatch (a hand
 # re-judge, the sequencer's, the sync's): an event's judgements of a head run one at a time; a
 # dispatch may run beside them, which is safe because every judgement judges the newest stage R run
-# of its head (one verdict per head), and beta's strict protection bounds a slower one posting
+# of its head (one verdict per head), and the line's strict protection bounds a slower one posting
 # last. GitHub keeps one pending run per group, and a newer pending run replaces (cancels) an older
 # one, so a judgement can be dropped; what recovers it: every judgement judges the newest stage R
 # run of its head (sibling_judge.py's `resolve`), so the one that runs posts the verdict a dropped
@@ -627,10 +638,31 @@ jobs:
       run: ${{ steps.judge.outputs.run }}
       attempt: ${{ steps.judge.outputs.attempt }}
     steps:
-      - name: Check out beta
+      # the judge's line (#97): main once main's history holds ONE_LINE_COMMIT, else beta
+      - name: The judge's line
+        id: line
+        run: |
+          set -euo pipefail
+          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
+          refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          rc=0
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          case "$rc" in
+            0) line=main ;;
+            1) line=beta ;;
+            *) refuse "git merge-base --is-ancestor exited $rc" ;;
+          esac
+          echo "the judge's line: $line (main's tip $(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main); one line once main's history holds $ONE_LINE_COMMIT)"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the judge's line
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/heads/beta
+          ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
           fetch-depth: 0
           persist-credentials: false
@@ -664,16 +696,37 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Check out beta
+      # the judge's line (#97): main once main's history holds ONE_LINE_COMMIT, else beta
+      - name: The judge's line
+        id: line
+        run: |
+          set -euo pipefail
+          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
+          refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          rc=0
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          case "$rc" in
+            0) line=main ;;
+            1) line=beta ;;
+            *) refuse "git merge-base --is-ancestor exited $rc" ;;
+          esac
+          echo "the judge's line: $line (main's tip $(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main); one line once main's history holds $ONE_LINE_COMMIT)"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the judge's line
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/heads/beta
+          ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
           fetch-depth: 0
           persist-credentials: false
 
       # asked with no key, before the mint: `owed=no` only where `report` would post nothing (a
-      # fork's run, a decoy, no open pull request into beta, a newer run still running). Every
+      # fork's run, a decoy, no open pull request owed a check, a newer run still running). Every
       # failure of the asking is read as owed: the step may fail without ending the job, and the two
       # steps below are skipped only when it succeeded and answered a plain `no`
       - name: Is a check owed
@@ -1223,7 +1276,7 @@ fn judge_refusals(text: &str) -> Vec<String> {
             if uses.starts_with("actions/checkout@") {
                 checkouts += 1;
                 for (input, want) in [
-                    ("ref", "refs/heads/beta"),
+                    ("ref", LINE_REF),
                     ("path", "judge"),
                     ("fetch-depth", "0"),
                     ("persist-credentials", "false"),
@@ -1262,7 +1315,7 @@ fn judge_refusals(text: &str) -> Vec<String> {
         }
         if checkouts != 1 {
             errors.push(format!(
-                "{file}: job `{id}` has {checkouts} checkouts; one of beta, to `judge/`"
+                "{file}: job `{id}` has {checkouts} checkouts; one of the judge's line, to `judge/`"
             ));
         }
     }
@@ -1298,6 +1351,226 @@ fn judge_refusals(text: &str) -> Vec<String> {
     errors.extend(owed_and_bound_refusals(file, &all));
     errors.extend(expressions_in_run(file, text));
     errors
+}
+
+/// The checkout's ref in both jobs of the trampoline (#97): the line the job's own step names.
+const LINE_REF: &str = "refs/heads/${{ steps.line.outputs.line }}";
+
+/// The commit whose presence in the history of refs/heads/main makes one line (#97): the commit
+/// of v0.9.0-beta.13, on beta. A pick makes a new commit, so no landing but the release's merge
+/// of beta's history puts it there, and nothing deleted from a tree takes it out. Every reader of
+/// the line names it `ONE_LINE_COMMIT` and holds this value.
+const ONE_LINE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
+
+/// The line's sentence, as each job of the trampoline runs it (#97): one line (`main`) once the
+/// history of refs/heads/main holds `ONE_LINE_COMMIT`, else two (`beta`). The history of
+/// refs/heads/main and the commit by its id fetched from the repository itself, with no tree and
+/// no credential, never HEAD and never a pull request's ref; ancestry answers 0 or 1, and a failed
+/// fetch, a shallow repository or any other answer refuses with the reader's words, never a
+/// fallback to either branch.
+const LINE_RUN: [&str; 17] = [
+    "set -euo pipefail",
+    "ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548",
+    "refuse() { echo \"::error::the judge's line cannot be read: $1\"; exit 1; }",
+    "git init -q \"$RUNNER_TEMP/line\"",
+    "git -C \"$RUNNER_TEMP/line\" fetch -q --no-tags --filter=tree:0 \"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY\" \\",
+    "  +refs/heads/main:refs/line/main \"$ONE_LINE_COMMIT\" || refuse \"the fetch of refs/heads/main and $ONE_LINE_COMMIT failed\"",
+    "[ \"$(git -C \"$RUNNER_TEMP/line\" rev-parse --is-shallow-repository)\" = false ] || refuse \"the repository is shallow\"",
+    "rc=0",
+    "git -C \"$RUNNER_TEMP/line\" merge-base --is-ancestor \"$ONE_LINE_COMMIT\" refs/line/main || rc=$?",
+    "case \"$rc\" in",
+    "  0) line=main ;;",
+    "  1) line=beta ;;",
+    "  *) refuse \"git merge-base --is-ancestor exited $rc\" ;;",
+    "esac",
+    "echo \"the judge's line: $line (main's tip $(git -C \"$RUNNER_TEMP/line\" rev-parse refs/line/main); one line once main's history holds $ONE_LINE_COMMIT)\"",
+    "echo \"line=$line\" >> \"$GITHUB_OUTPUT\"",
+    "",
+];
+
+/// A step's `run: |` block: its lines below the key, the step's indent and two more cut.
+fn run_block(step: &[&str]) -> Vec<String> {
+    let Some(at) = step
+        .iter()
+        .position(|l| indent(l) == 8 && l.trim() == "run: |")
+    else {
+        return Vec::new();
+    };
+    let mut lines: Vec<String> = step[at + 1..]
+        .iter()
+        .take_while(|l| indent(l) >= 10)
+        .map(|l| l.get(10..).unwrap_or("").to_string())
+        .collect();
+    lines.push(String::new());
+    lines
+}
+
+/// The trampoline checks out the judge's line (#97, the comment of 2026-12-01 and the three
+/// design reads after it): in each job the step before the checkout is the line's, computing the
+/// one sentence and nothing else, and the checkout takes the ref that step names and no other.
+fn line_refusals(text: &str) -> Vec<String> {
+    let file = "sibling-judge.yml";
+    let mut errors = Vec::new();
+    let all = jobs(text);
+    for want in ["judge", "report"] {
+        let Some((_, job)) = all.iter().find(|(id, _)| id == want) else {
+            errors.push(format!("{file}: no job `{want}`"));
+            continue;
+        };
+        let steps = steps(job);
+        let Some(checkout) = steps
+            .iter()
+            .position(|s| step_key(s, "uses").is_some_and(|u| u.starts_with("actions/checkout@")))
+        else {
+            errors.push(format!("{file}: job `{want}` checks nothing out"));
+            continue;
+        };
+        if checkout != 1 {
+            errors.push(format!("{file}: job `{want}` has {checkout} steps before its checkout; the line's step alone"));
+            continue;
+        }
+        let line = &steps[0];
+        if step_key(line, "name") != Some("The judge's line")
+            || step_key(line, "id") != Some("line")
+        {
+            errors.push(format!("{file}: job `{want}`'s step before the checkout is not `The judge's line` with the id `line`"));
+        }
+        for key in [
+            "uses",
+            "with",
+            "env",
+            "if",
+            "continue-on-error",
+            "shell",
+            "working-directory",
+        ] {
+            if step_key(line, key).is_some() {
+                errors.push(format!("{file}: job `{want}`'s line step has `{key}:`; it runs the sentence alone, reading nothing it is handed"));
+            }
+        }
+        if run_block(line) != LINE_RUN {
+            errors.push(format!(
+                "{file}: job `{want}`'s line step does not run the line's sentence: {:?}",
+                run_block(line)
+            ));
+        }
+        if with_input(&steps[checkout], "ref") != Some(LINE_REF) {
+            errors.push(format!(
+                "{file}: job `{want}`'s checkout `ref` is not the line's, `{LINE_REF}`"
+            ));
+        }
+    }
+    errors
+}
+
+/// Every line of the trampoline's code (comments cut) that names `beta`: the sentence's answer for
+/// two lines alone (`1) line=beta ;;`), once in each job, and `refs/heads/beta` nowhere (#97).
+fn beta_refusals(text: &str) -> Vec<String> {
+    let file = "sibling-judge.yml";
+    let fallback = LINE_RUN[11].trim();
+    let mut errors = Vec::new();
+    let mut fallbacks = 0;
+    for (n, line) in text.lines().enumerate() {
+        let line = code(line);
+        if line.contains("refs/heads/beta") {
+            errors.push(format!(
+                "{file}:{}: names `refs/heads/beta`: {}",
+                n + 1,
+                line.trim()
+            ));
+        } else if line.contains("beta") {
+            if line.trim() == fallback {
+                fallbacks += 1;
+            } else {
+                errors.push(format!(
+                    "{file}:{}: names beta outside the line's answer for two lines: {}",
+                    n + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    if fallbacks != 2 {
+        errors.push(format!(
+            "{file}: the line's answer for two lines is written {fallbacks} times; once in each job"
+        ));
+    }
+    errors
+}
+
+/// Every assignment of `ONE_LINE_COMMIT` in one text (`ONE_LINE_COMMIT=<v>`, `ONE_LINE_COMMIT: <v>`,
+/// `ONE_LINE_COMMIT = "<v>"`), with its line number and the value read: forty lower-case hex
+/// digits, or the text that stands there. A use (`$ONE_LINE_COMMIT`, `"$ONE_LINE_COMMIT"`) is no
+/// assignment.
+fn one_line_assignments(text: &str) -> Vec<(usize, String)> {
+    let name = "ONE_LINE_COMMIT";
+    let mut found = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let mut from = 0;
+        while let Some(at) = line[from..].find(name) {
+            let start = from + at;
+            from = start + name.len();
+            if line[..start].ends_with('$') || line[..start].ends_with("${") {
+                continue;
+            }
+            let rest = line[from..].trim_start();
+            let Some(rest) = rest.strip_prefix('=').or_else(|| rest.strip_prefix(':')) else {
+                continue;
+            };
+            let rest = rest.trim_start().trim_start_matches(['"', '\'']);
+            let value: String = rest
+                .chars()
+                .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
+                .collect();
+            found.push((n + 1, value));
+        }
+    }
+    found
+}
+
+/// The line's constant is one value wherever it stands under `.github/` (#97): every assignment
+/// of `ONE_LINE_COMMIT` holds `ONE_LINE_COMMIT`'s forty digits, and the trampoline holds it in
+/// each job.
+fn one_line_refusals(files: &[(String, String)]) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (path, text) in files {
+        let found = one_line_assignments(text);
+        for (n, value) in &found {
+            if value != ONE_LINE_COMMIT {
+                errors.push(format!(
+                    "{path}:{n}: ONE_LINE_COMMIT is `{value}`; the line's commit is {ONE_LINE_COMMIT}, the same at every reader"
+                ));
+            }
+        }
+        if path == ".github/workflows/sibling-judge.yml" && found.len() != 2 {
+            errors.push(format!(
+                "{path}: ONE_LINE_COMMIT is assigned {} times; once in each job",
+                found.len()
+            ));
+        }
+    }
+    errors
+}
+
+/// Every file under `.github/`, its path from the tree's root and its text (a file that is no
+/// text skipped).
+fn github_files() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut paths = Vec::new();
+    tree_files(&root.join(".github"), &mut paths);
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let text = fs::read_to_string(&p).ok()?;
+            let rel = p
+                .strip_prefix(root)
+                .ok()?
+                .to_string_lossy()
+                .replace('\\', "/");
+            Some((rel, text))
+        })
+        .collect()
 }
 
 /// Every file of the tree, `.git` and every `target` folder aside.
@@ -1381,7 +1654,7 @@ fn the_two_workflows_of_the_judge_are_pinned_whole_97() {
     let planted = judge.replacen("timeout-minutes: 10", "timeout-minutes: 11", 1);
     assert_eq!(
         first_difference(".github/workflows/sibling-judge.yml", SIBLING_JUDGE, &planted).as_deref(),
-        Some(".github/workflows/sibling-judge.yml is not its pin byte for byte (a change to it is a change to this test in the same diff): line 46\n  expected: \"    timeout-minutes: 10\"\n  found:    \"    timeout-minutes: 11\"")
+        Some(".github/workflows/sibling-judge.yml is not its pin byte for byte (a change to it is a change to this test in the same diff): line 57\n  expected: \"    timeout-minutes: 10\"\n  found:    \"    timeout-minutes: 11\"")
     );
     let shorter = run.trim_end_matches('\n');
     assert!(
@@ -1466,7 +1739,7 @@ fn stage_j_holds_its_named_rules_97() {
         ("the key from elsewhere", key_line, "          private-key: ${{ vars.KEY }}\n".into(), "the token step's inputs"),
         ("credentials kept", "          persist-credentials: false\n", "          persist-credentials: true\n".into(), "checkout `persist-credentials` is not `false`"),
         ("a shallow beta", "          fetch-depth: 0\n", "          fetch-depth: 1\n".into(), "checkout `fetch-depth` is not `0`"),
-        ("the head checked out", "          ref: refs/heads/beta\n", "          ref: ${{ github.event.workflow_run.head_sha }}\n".into(), "checkout `ref` is not `refs/heads/beta`"),
+        ("the head checked out", "          ref: refs/heads/${{ steps.line.outputs.line }}\n", "          ref: ${{ github.event.workflow_run.head_sha }}\n".into(), "checkout `ref` is not `refs/heads/${{ steps.line.outputs.line }}`"),
         ("a job id sibling-judge", "  report:\n", "  sibling-judge:\n".into(), "its jobs are not `judge` and `report`"),
         ("no timeout", "    timeout-minutes: 10\n", "".into(), "has no `timeout-minutes`"),
         ("a write permission", "      pull-requests: read\n", "      pull-requests: write\n".into(), "is not the three reads"),
@@ -1496,6 +1769,169 @@ fn stage_j_holds_its_named_rules_97() {
             judge_refusals(&planted)
         );
     }
+}
+
+/// #97: both jobs of the trampoline compute the judge's line by its one sentence (the history of
+/// refs/heads/main holds `ONE_LINE_COMMIT`) and check that line out, nothing else; each refusal
+/// shown on a planted text: HEAD or a pull request's ref read, a refusal that falls back, a second
+/// constant that differs, the file-presence sentence the second stage replaced.
+#[test]
+fn the_trampoline_checks_out_the_judges_line_97() {
+    let text = read(".github/workflows/sibling-judge.yml");
+    let errors = line_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let checkout = format!("          ref: {LINE_REF}\n");
+    let fetch = "  +refs/heads/main:refs/line/main \"$ONE_LINE_COMMIT\" || refuse ";
+    let ancestry = "merge-base --is-ancestor \"$ONE_LINE_COMMIT\" refs/line/main || rc=$?";
+    let refusal = "  *) refuse \"git merge-base --is-ancestor exited $rc\" ;;";
+    let old_sentence = "          git -C \"$RUNNER_TEMP/line\" fetch -q --no-tags --depth=1 --filter=blob:none \\\n            \"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY\" refs/heads/main\n          held=\"$(git -C \"$RUNNER_TEMP/line\" ls-tree --format='%(objecttype)' FETCH_HEAD -- .github/scripts/sibling_judge.py)\"\n          if [ \"$held\" = blob ]; then line=main; else line=beta; fi\n";
+    let new_body = &text[text
+        .find("          git -C \"$RUNNER_TEMP/line\" fetch")
+        .expect("the fetch")
+        ..text
+            .find("          echo \"the judge's line: ")
+            .expect("the echo")];
+    let plants: &[(&str, &str, String, &str)] = &[
+        ("beta checked out again", &checkout, "          ref: refs/heads/beta\n".into(), "checkout `ref` is not the line's"),
+        ("main checked out always", &checkout, "          ref: refs/heads/main\n".into(), "checkout `ref` is not the line's"),
+        ("HEAD read", ancestry, "merge-base --is-ancestor \"$ONE_LINE_COMMIT\" HEAD || rc=$?".into(), "does not run the line's sentence"),
+        ("a pull request's merge ref read", fetch, "  +refs/pull/1/merge:refs/line/main \"$ONE_LINE_COMMIT\" || refuse ".into(), "does not run the line's sentence"),
+        ("beta's history read", fetch, "  +refs/heads/beta:refs/line/main \"$ONE_LINE_COMMIT\" || refuse ".into(), "does not run the line's sentence"),
+        ("a refusal that falls back to beta", refusal, "  *) line=beta ;;".into(), "does not run the line's sentence"),
+        ("a refusal that falls back to main", refusal, "  *) line=main ;;".into(), "does not run the line's sentence"),
+        ("a failed fetch that falls through", " || refuse \"the fetch of refs/heads/main", " || true; : \"the fetch of refs/heads/main".into(), "does not run the line's sentence"),
+        ("a shallow repository read", " || refuse \"the repository is shallow\"", " || true".into(), "does not run the line's sentence"),
+        ("errors that fall through", "          set -euo pipefail\n          ONE_LINE_COMMIT", "          set -uo pipefail\n          ONE_LINE_COMMIT".into(), "does not run the line's sentence"),
+        ("a second constant that differs", "ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548", "ONE_LINE_COMMIT=74826e5604fe3b3359a66473dedbe7e3d48d671a".into(), "does not run the line's sentence"),
+        ("the old file-presence sentence", new_body, old_sentence.into(), "does not run the line's sentence"),
+        ("a pull request's word", "        id: line\n", "        id: line\n        env:\n          LINE: ${{ github.event.workflow_run.head_branch }}\n".into(), "has `env:`"),
+        ("the step skipped", "        id: line\n", "        id: line\n        if: github.event_name == 'workflow_run'\n".into(), "has `if:`"),
+        ("the line step gone", "      - name: The judge's line\n        id: line\n", "      - name: The judge's line\n        id: other\n".into(), "with the id `line`"),
+        ("a step between", "      - name: Check out the judge's line\n", "      - name: Between\n        run: \"true\"\n\n      - name: Check out the judge's line\n".into(), "steps before its checkout"),
+    ];
+    for (what, from, to, refusal) in plants {
+        assert!(text.contains(from), "{what}: the plant's anchor is gone");
+        let planted = text.replacen(from, to, 1);
+        assert!(
+            line_refusals(&planted).iter().any(|e| e.contains(refusal)),
+            "{what}: not refused as {refusal:?}: {:?}",
+            line_refusals(&planted)
+        );
+    }
+    // the report job's step too, not the judge's alone
+    let last = text.rfind(&checkout).expect("report's checkout");
+    let planted = format!(
+        "{}          ref: refs/heads/beta\n{}",
+        &text[..last],
+        &text[last + checkout.len()..]
+    );
+    assert_eq!(
+        line_refusals(&planted),
+        ["sibling-judge.yml: job `report`'s checkout `ref` is not the line's, `refs/heads/${{ steps.line.outputs.line }}`"]
+    );
+}
+
+/// #97: no step of the trampoline names `refs/heads/beta`, and `beta` is named in its code by the
+/// line's answer for two lines alone (`1) line=beta ;;`), once in each job.
+#[test]
+fn no_step_of_the_trampoline_names_beta_but_the_lines_fallback_97() {
+    let text = read(".github/workflows/sibling-judge.yml");
+    let errors = beta_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let checkout = format!("          ref: {LINE_REF}\n");
+    let plants: &[(&str, &str, String, &str)] = &[
+        ("beta checked out", &checkout, "          ref: refs/heads/beta\n".into(), "names `refs/heads/beta`"),
+        ("beta's tip read", "          set -euo pipefail\n          ONE_LINE_COMMIT", "          set -euo pipefail\n          git fetch origin refs/heads/beta\n          ONE_LINE_COMMIT".into(), "names `refs/heads/beta`"),
+        ("a second branch", "    timeout-minutes: 10\n", "    timeout-minutes: 10\n    env:\n      BRANCH: beta\n".into(), "names beta outside the line's answer for two lines"),
+        ("the answer for two lines gone", "  1) line=beta ;;", "  1) exit 1 ;;".into(), "written 1 times"),
+    ];
+    for (what, from, to, refusal) in plants {
+        assert!(text.contains(from), "{what}: the plant's anchor is gone");
+        let planted = text.replacen(from, to, 1);
+        assert!(
+            beta_refusals(&planted).iter().any(|e| e.contains(refusal)),
+            "{what}: not refused as {refusal:?}: {:?}",
+            beta_refusals(&planted)
+        );
+    }
+    // a comment that names beta is no step
+    let planted = text.replacen("jobs:\n", "jobs:\n  # refs/heads/beta in a comment\n", 1);
+    assert!(beta_refusals(&planted).is_empty());
+}
+
+/// #97: `ONE_LINE_COMMIT` is one value wherever it stands under `.github/`, named the same way at
+/// every reader of the line, and the trampoline holds it in each job; each refusal shown on a
+/// planted text.
+#[test]
+fn every_one_line_commit_under_github_is_the_same_97() {
+    let files = github_files();
+    let errors = one_line_refusals(&files);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    assert!(
+        files
+            .iter()
+            .map(|(_, text)| one_line_assignments(text).len())
+            .sum::<usize>()
+            >= 2,
+        "the trampoline's two assignments are read"
+    );
+    let judge = ".github/workflows/sibling-judge.yml";
+    let text = read(judge);
+    let value = format!("ONE_LINE_COMMIT={ONE_LINE_COMMIT}");
+    let other = "ONE_LINE_COMMIT=74826e5604fe3b3359a66473dedbe7e3d48d671a";
+    let planted = |path: &str, from: &str, to: &str| -> Vec<String> {
+        let mut planted = files.clone();
+        for (p, t) in &mut planted {
+            if p == path {
+                assert!(t.contains(from), "the plant's anchor is gone: {from}");
+                *t = t.replacen(from, to, 1);
+            }
+        }
+        one_line_refusals(&planted)
+    };
+    // a second constant that differs, in the trampoline
+    let refused = planted(judge, &value, other);
+    assert!(
+        refused
+            .iter()
+            .any(|e| e.contains("ONE_LINE_COMMIT is `74826e56")),
+        "{refused:?}"
+    );
+    // the constant dropped from one job
+    let refused = planted(judge, &format!("          {value}\n"), "");
+    assert!(
+        refused.iter().any(|e| e.contains("assigned 1 times")),
+        "{refused:?}"
+    );
+    // a reader elsewhere under .github/ that holds another value, in each spelling
+    for spelling in [
+        "ONE_LINE_COMMIT=d3aec0f0",
+        "ONE_LINE_COMMIT: 0000000000000000000000000000000000000000",
+        "ONE_LINE_COMMIT = \"D3AEC0F0FBB38D6E56D51453AEF24835D555F548\"",
+    ] {
+        let mut more = files.clone();
+        more.push((
+            ".github/scripts/line.sh".into(),
+            format!("#!/usr/bin/env bash\n{spelling}\n"),
+        ));
+        let refused = one_line_refusals(&more);
+        assert!(
+            refused
+                .iter()
+                .any(|e| e.starts_with(".github/scripts/line.sh:2:")),
+            "{spelling}: {refused:?}"
+        );
+    }
+    // the same value in another file, and a use of the name, pass
+    let mut more = files.clone();
+    more.push((
+        ".github/scripts/line.sh".into(),
+        format!(
+            "#!/usr/bin/env bash\n{value}\ngit merge-base --is-ancestor \"$ONE_LINE_COMMIT\" x\n"
+        ),
+    ));
+    assert!(one_line_refusals(&more).is_empty());
+    assert_eq!(text.matches(&value).count(), 2);
 }
 
 /// #958's sitting, the two rules a plant of one line cannot show: the order of the asking and the
