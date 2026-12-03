@@ -299,27 +299,38 @@ own platform, CPU model and core count:
 | `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
 | `macos-aarch64 / Apple M1 Max / 10 cores` | Kept as recorded, a reference and no verdict: a busy development host, recorded row by row (#993), whose three quiet samples differed by more than the 5% tolerance in p99 on 5 to 12 percent of their rows (#245). The next change of the benchmark inventory removes it instead of recording it again |
 
-The Apple M1 entry was recorded on 2026-11-30 at `1cff1a8a`, `rustc 1.100.1`
-(the stable `bench.yml` resolved that week), the lockfile resolved once and
-kept for every run, the seed corpus at the commit `bench.yml` pins
-(sha256 `bc0651d0...54b0`). Three full runs one after another, the one-minute
-load 1.77, 1.99 and 1.56 before each (the host idles at about 1.5 with nothing
-but its desktop running), the third the `--record`:
+The Apple M1 entry was recorded again on 2026-12-03 at `v0.9.0-beta.13`
+(`d3aec0f0`), `rustc 1.100.1`, the lockfile resolved once for that tree by
+`cargo generate-lockfile` and kept for every run, the seed corpus at the
+commit `bench.yml` pins (sha256 `bc0651d0...54b0`). It replaces the entry of
+2026-11-30 (`1cff1a8a`), whose lockfile no longer fit the line's dependency
+graph (`beta.13` added `http-body-util` and changed the features of `serde`,
+`url` and the dev-dependency `tokio`), so a comparison of a later commit could
+not build with the lockfile that entry was recorded with. The other two
+entries' bytes are unchanged. Three full runs one after another, the
+one-minute load 1.92, 1.65 and 1.98 before each (the host idles at about 1.5
+with nothing but its desktop running), the third the `--record`:
 
-| over 212 rows | p50 | p99 |
-|---|---:|---:|
-| median spread of the three runs (greatest over least) | 0.73% | 0.96% |
-| widest spread | 5.91% (`Shamir Secret Sharing/recover_private_key (3 of 5)`) | 9.04% (`Memory/Shamir/recover_3_of_5`) |
-| rows spread more than 5% | 2 | 8 |
-| rows spread more than 10% | 0 | 0 |
+| over 212 rows, p50 | spread of the three runs (greatest over least) |
+|---|---:|
+| median | 0.29% |
+| 90th percentile | 2.11% |
+| widest | 20.4% (`Shamir Secret Sharing/recover_private_key (2 of 3)`) |
+| rows spread more than 5% | 15 (mostly the Shamir recovery rows) |
 
-A fourth run of the same commit, compared with the recorded entry by the
-plain gate (load 1.68 before it), answered `FAIL` on 2 of 212 rows:
-`sha256` +15.81% in p99 (its p50 moved by the same amount, 28.5 ns to
-33.1 ns, a shift of the whole distribution, where the three repeats agreed to
-0.03%) and `Memory/Shamir/recover_3_of_5` +9.41% (a row whose own three
-repeats spread 9.04%). A second comparison of the same commit, four benches
-and `merkle_path`, flagged two others (`Symmetric Encryption/encrypt/4096 bytes`
+The median is tighter than the earlier recording's and the tail wider (15
+rows over 5% where the recording of 2026-11-30 read 2: a flagged Shamir row
+is read as a change only when a second run flags it again).
+
+The recording of 2026-11-30 (`1cff1a8a`, three runs at loads 1.77, 1.99 and
+1.56) read a median p50 spread of 0.73% and a median p99 spread of 0.96%. A
+fourth run of that commit, compared with its own entry by the plain gate
+(load 1.68 before it), answered `FAIL` on 2 of 212 rows: `sha256` +15.81% in
+p99 (its p50 moved by the same amount, 28.5 ns to 33.1 ns, a shift of the
+whole distribution, where the three repeats agreed to 0.03%) and
+`Memory/Shamir/recover_3_of_5` +9.41% (a row whose own three repeats spread
+9.04%). A second comparison of the same commit, four benches and
+`merkle_path`, flagged two others (`Symmetric Encryption/encrypt/4096 bytes`
 +7.56%, `Verification/P256PublicKey::verify` +5.17%). So on this host a
 flagged row is read as a change only when a second run flags it again; the
 threshold is not widened.
@@ -334,8 +345,18 @@ export CARGO_TARGET_DIR=$HOME/bench-out/target
 export BSV_SCRIPT_CORPUS=$HOME/bench-out/corpus/seed.jsonl
 git checkout --detach <commit>
 cp $HOME/bench-out/Cargo.lock Cargo.lock
+sed -i '' -e '/^name = "bsv-rs"$/{n;s/^version = .*/version = "<commit version>"/;}' Cargo.lock
+cargo metadata --locked --format-version 1 > /dev/null
 cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --output $HOME/bench-out/runs/<fresh name>
 ```
+
+The `cargo metadata --locked` line stops before any build when the
+commit's graph no longer fits the entry's lockfile (exit 101): the entry is
+then recorded again, as below, rather than compared with a lockfile the tree
+does not take. The crate's own `version` line in the copied lockfile moves
+with every release and is no dependency: the `sed` line sets it to the commit's version (the
+`version` of the commit's `Cargo.toml`, in place of `<commit version>`), or
+every commit of another version reads as a graph that no longer fits.
 
 Each run takes about seventeen minutes; start it only when the one-minute
 load reads under 2 and no other build runs. To record the entry again (the
