@@ -216,6 +216,37 @@ impl WebSocketTransport {
         self.connect_timeout_ms
     }
 
+    /// The transport's reading of an upgrade answer, with no socket: the
+    /// request [`Self::connect`] forms for this URL is written to a stream
+    /// that swallows it and then reads `answer` to its end, through the
+    /// handshake the connect runs over its socket, and a failure is classed
+    /// by [`connect_error`], as the connect classes it. `Ok` is an upgrade
+    /// completed; `None` is a handshake that waited, which a stream held in
+    /// memory never makes. No connection is kept, no task is started and no
+    /// time bound is set (nothing waits). For this repository's fuzz crate
+    /// alone, no part of the API (`internal-test-doors`,
+    /// `tests/arch_test_doors_869.rs`; the target `fuzz_websocket_upgrade`,
+    /// #1215). `tokio`'s `io-util`, which the in-memory stream is built from,
+    /// is on wherever `tokio-tungstenite` is.
+    #[cfg(any(test, feature = "internal-test-doors"))]
+    #[doc(hidden)]
+    pub fn upgrade_answer_for_test(&self, answer: &[u8]) -> Option<Result<()>> {
+        use futures_util::FutureExt;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let request = match self.base_url.as_str().into_client_request() {
+            Ok(request) => request,
+            Err(e) => {
+                return Some(Err(Error::TransportError(format!(
+                    "failed to connect to WebSocket: {e}"
+                ))))
+            }
+        };
+        let stream = tokio::io::join(std::io::Cursor::new(answer.to_vec()), tokio::io::sink());
+        tokio_tungstenite::client_async(request, stream)
+            .now_or_never()
+            .map(|upgrade| upgrade.map(|_| ()).map_err(|e| connect_error(&e)))
+    }
+
     /// Establishes the WebSocket connection and starts the background receive loop.
     ///
     /// Returns the write-half sink for sending messages. The read-half stream is
@@ -528,3 +559,7 @@ impl Transport for WebSocketTransport {
 #[cfg(all(test, feature = "websocket"))]
 #[path = "websocket_transport_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "websocket"))]
+#[path = "websocket_upgrade_door_1215_tests.rs"]
+mod upgrade_door_1215_tests;
