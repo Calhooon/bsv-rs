@@ -543,6 +543,10 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'",
             "every breaking entry of the line in progress carries a migration the notes read, #910",
         ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'",
+            "the release's changelog section carries every break and advisory of its line, held to its sources and the notes' reader",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
@@ -1077,6 +1081,7 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
           python3 -B .github/scripts/public_surface.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
           if [[ ",$labels," == *",full-suite,"* ]]; then
       - name: Check the reached set within the whole
@@ -1182,6 +1187,12 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
     assert_eq!(
         reached_refusals(&unread, &table),
         ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'` (every breaking entry of the line in progress carries a migration the notes read, #910)"]
+    );
+    // the release's section left unheld against the line's breaks and advisories
+    let unsummed = REACHED_CI.replace("'test_line_summary.py'", "'test_summary.py'");
+    assert_eq!(
+        reached_refusals(&unsummed, &table),
+        ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'` (the release's changelog section carries every break and advisory of its line, held to its sources and the notes' reader)"]
     );
     let unlabeled = REACHED_CI.replace("full-suite", "full");
     assert!(reached_refusals(&unlabeled, &table)

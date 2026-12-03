@@ -108,6 +108,397 @@ Migration: none.
 - **Pinned by.** The six tests; `mutants_entries.py`.
 - **Migration.** None: tests and records. No file of code under `src/` moves.
 - On `beta` alone: the stable line takes emergency fixes only.
+<!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
+
+### Summary: the 0.9.0 line's 82 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
+
+### Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)
+
+Migration: Each form is compiled in `the_migration_forms_compile_843` (`tests/merkle_typed_leaf_843.rs`). - `MerklePathLeaf::new_txid(o, text)` becomes `MerklePathLeaf::new_txid(o, text.parse()?)`; `MerklePathLeaf::new(o, text)` becomes `MerklePathLeaf::new(o, text.parse()?)`. - A struct literal `MerklePathLeaf { offset, hash: Some(h), txid: true, duplicate: false }` becomes `MerklePathLeaf::new_txid(offset, h.parse()?)`; with `txid: false`, `MerklePathLeaf::new(offset, h.parse()?)`; with `hash: None, duplicate: true`, `MerklePathLeaf::new_duplicate(offset)`. - A read of `leaf.hash` becomes `leaf.hash()` (a `MerkleHash`; its text is `.to_string()`), `leaf.txid` becomes `leaf.is_txid()`, `leaf.duplicate` becomes `leaf.is_duplicate()`; or `match &leaf.node { MerkleNode::Txid(t) => .., MerkleNode::Hash(h) => .., MerkleNode::Duplicate => .., _ => .. }`. - `path.compute_root(Some(&text))?` becomes `path.compute_root(Some(text.parse()?))?`, and where its `String` was used, `.to_string()` on the answer; `path.compute_root(Some(&tx.id()))` becomes `path.compute_root(Some(tx.txid()))`. - `path.verify(&text, &tracker)`, `path.contains(&text)` and `path.contains_and_mark(&text)` take `text.parse()?` (or `tx.txid()`). - `path.txids()` gives `Vec<Txid>`; the texts are `path.txids().iter().map(Txid::to_string)`. - `MerklePath::from_coinbase_txid(&tx.id(), h)` becomes `MerklePath::from_coinbase_txid(tx.txid(), h)`. - Where a transaction id's bytes are meant as a sibling hash (a neighbouring transaction of the block), `MerkleHash::from_wire_bytes(*txid.as_wire_bytes())`; the reverse, `Txid::from_wire_bytes(*hash.as_wire_bytes())`. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 1.)
+
+### Changed (breaking): an input's `source_txid` is a `Txid`; a text that is not 64 hex digits is refused where it enters and is never written as 32 zero bytes (#845)
+
+Migration: `TransactionInput::new(text, vout)` becomes `TransactionInput::new(Txid::from_hex(&text)?, vout)` (or `text.parse()?`); with a transaction in hand, `TransactionInput::new(parent.txid(), vout)`. `source_txid: Some(text)` becomes `Some(Txid::from_hex(&text)?)`, `Some(tx.id())` becomes `Some(tx.txid())`. A read `input.source_txid.as_deref()` or `.clone()` as text becomes `input.source_txid.map(|t| t.to_string())` or `input.get_source_txid()?`; a comparison with a text is `input.source_txid.is_some_and(|t| t == text)`. `{:?}` of an input prints `source_txid: Some(Txid(<digits>))`. A caller that relied on an unparsed text standing for "no txid" writes `None`. `Transaction::verify` now answers `Ok(true)` for a chain whose inputs name no txid over linked sources, where an unparsed text was refused `Input N has no source transaction`. A host that set `max_linked_form_heap_bytes` from a measured figure measures again: a node's charge is 64 bytes less for each input that names a txid, and follows `size_of::<TransactionInput>()`, which holds the 32 bytes now. The default link heap bound (`BeefLinkLimits::max_link_heap_bytes`) and `find_transaction_for_signing` weigh a re-materialized parent by `size_of::<TransactionInput>()` too: that size grew by 16 bytes on a 64-bit target (168 to 184 on this crate's build), so each repeat stub is charged 16 bytes more for each of its inputs; the pinned onsets of `tests/beef_link_bound.rs` (586, 251, 127) do not move, a shared parent of very many inputs reaches the bound a little earlier, and `tests/beef_link_stub_input_heap_845.rs` pins the charge per input. The stable line takes emergency fixes only, so this change is on `beta` alone. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 2.)
+
+### Changed (breaking): an input holds its one spent output aside, as the Go SDK does; `TransactionInput` gains a `source_output` field and the Extended Format reader and the two builders hold the spent output rather than a stand-in source transaction (#1180)
+
+Migration: An exhaustive struct literal or match of `TransactionInput` adds `source_output` (set it to `None`, or end the literal with `..Default::default()`). A caller of `Transaction::from_ef_bounded(ef, n)` or `from_hex_ef_bounded(hex, n)` uses `from_ef(ef)` or `from_hex_ef(hex)`. A caller that read an input's spent output through its `source_transaction` reads it through `source_satoshis`, `source_locking_script` or `spent_output`, which answer whether the output is held aside or carried by a source transaction. An input that holds its spent output aside fails `verify` for the missing source, and `to_beef(false)`, `to_beef_v1(false)` and `to_atomic_beef(false)` refuse for it: link its source transaction, or pass `allow_partial` true. A caller that relied on the old refusal of a high `source_output_index` in `from_ef` checks the index itself. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 2; table 2, row 1; table 4, row 23.)
+
+### Changed (breaking): a `Beef` owns `txs` and `bumps` and its txid doors take a `Txid`; its index, its marks and every entry's BUMP position are always those of its rows (#843b)
+
+Migration: - `beef.txs` becomes `beef.txs()`, `beef.bumps` becomes `beef.bumps()`. - `beef.txs.retain(f)` becomes `beef.retain_txs(f)`; `beef.txs.push(entry)` becomes the merge door of its kind (`merge_raw_tx(bytes, index)`, `merge_txid_only(txid)`, `merge_transaction(tx)`); `beef.bumps.push(bump)` becomes `beef.merge_bump(bump)`; `beef.bumps = kept` with a hand remap of the entries becomes `beef.retain_bumps(|position, bump| ..)`; an edit of `beef.bumps[i]` in place becomes `beef.edit_bump(i, |bump| ..)?`. - `beef.find_txid_mut(t).unwrap().set_bump_index(i)` becomes `beef.set_bump_index(t, i)?`; `entry.tx_mut()` becomes `beef.edit_tx(txid, |tx| ..)?`; `beef.reindex()` is deleted. - `btx.input_txids` becomes `btx.input_txids()` (a `&[Txid]`), `btx.is_valid` becomes `btx.is_valid()`; `find_txid_mut(t).and_then(|e| e.raw_tx_or_compute())` becomes `find_txid(t).and_then(BeefTx::raw_tx_or_compute)`. - A txid door: with a transaction in hand, `beef.find_txid(tx.txid())`; from text, `beef.find_txid(Txid::from_hex(&text)?)` or `text.parse()?`; a caller holding a `&Txid` writes `*txid`. The same for `edit_tx`, `find_bump`, `find_transaction_for_signing`, `find_atomic_transaction`, `make_txid_only`, `to_binary_atomic`, `set_bump_index`; `beef.merge_txid_only(text)` becomes `beef.merge_txid_only(text.parse()?)`, `BeefTx::from_txid(text)` becomes `BeefTx::from_txid(text.parse()?)`, `Transaction::from_beef(bytes, Some(&text))` becomes `Transaction::from_beef(bytes, Some(text.parse()?))` (`None` unchanged). - The doors added beside the link bound: `beef.find_atomic_transaction_limited(&text, &limits)` becomes `beef.find_atomic_transaction_limited(text.parse()?, &limits)` (the same for `find_atomic_transaction_with_budget`); `Transaction::from_beef_with_limits`, `from_beef_subject`, `from_beef_with_budget` and `historian.build_history_from_beef(bytes, Some(&text), ..)` take `Some(text.parse()?)` (`None` unchanged). - A BEEF assembled by hand with its rows as given (a txid twice, entries in an order no sort keeps, an entry held as a transaction alone with no ancestor merged): no public door builds one; a fixture that needs those bytes writes them itself (the version word, the BUMPs through `MerklePath::to_writer`, then each entry through `BeefTx::to_writer`), and `Beef::from_binary` reads them back as written. - `btx.txid()` where a text was read becomes `btx.id()`; `beef.atomic_txid` is an `Option<Txid>` (`.map(|t| t.to_string())` for the text; `==` against a text through `Txid`'s `PartialEq<str>`); `SortResult`'s lists hold `Txid`s (they compare with a list of texts, `sort.valid == texts`, and print as their digits). - Three shapes the lines above do not name, met in a dependent's library (14 of 69 sites): `for x in &beef.txs` becomes `for x in beef.txs()` (not `&beef.txs()`, a `&&[BeefTx]`, which is no iterator; the same for `bumps`); a `SortResult` list or a `Txid` handed where text is taken (`&[String]`, `join`, a `HashSet<String>` or `HashMap<String, _>` key) is mapped first (`list.iter().map(Txid::to_string).collect::<Vec<_>>()`, `txid.to_string()`); and a positional `beef.txs[i].set_bump_index(b)` becomes `beef.set_bump_index(beef.txs()[i].txid(), b)?`. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, rows 3, 7.)
+
+### Changed (breaking): `Script::chunks()`, `LockingScript::chunks()` and `UnlockingScript::chunks()` lend `&[ScriptChunk]`; a `Script`'s chunks and serializations are `OnceLock`s behind one write door; `Script`, `Transaction` and `Beef` are `Send` and `Sync` (#843d1)
+
+Migration: `script.chunks()` now lends `&[ScriptChunk]`; add `.to_vec()` where an owned list is needed (`let mut chunks = script.chunks().to_vec();`, `Script::from_chunks(script.chunks().to_vec())`), and `.iter()` with a clone of the data where the list was consumed by `into_iter()`. A borrow from a named script, or one used within a single expression, compiles unchanged. A slice taken from a script that is a temporary and kept past its statement does not compile (E0716, `let chunks = build().chunks();`): bind the script to a name or add `.to_vec()`; and `.clone()` on the lent slice copies the reference, not the list, so a list to edit takes `.to_vec()` there too. `Script::chunks_bounded` is unchanged: it answers an owned `Vec<ScriptChunk>` or a decline, as before. cargo-semver-checks 0.51.0 fires no lint on the return type (`202 checks: 202 pass, 58 skip`, `no semver update required`, against the commit this one stands on), so the break is stated here and not by the tool. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, rows 3, 6, 19; table 4, row 24.)
+
+### Changed (breaking): the input's three doors that carried a transaction id as text take or give a `Txid`: `Utxo::txid`, `Transaction::add_input_from` and `TransactionInput::get_source_txid` (#843)
+
+Migration: `tx.add_input_from(text, ..)` becomes `tx.add_input_from(Txid::from_hex(text)?, ..)`; `Utxo { txid: text.to_string(), .. }` becomes `Utxo { txid: Txid::from_hex(text)?, .. }`; a caller that needs the text of `input.get_source_txid()?` writes `input.get_source_txid()?.to_string()` (a `Txid` compares with a `&str` or a `String` directly, in either case). A caller that matched the builders' old refusal words matches `Txid::from_hex`'s. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, rows 3, 12, 15; table 2, rows 2, 24, 25; table 4, rows 23, 34.)
+
+### Changed (breaking): `LookupResolverConfig` and `TopicBroadcasterConfig` are `#[non_exhaustive]`, built from `default()` and a setter per field (#843d8b)
+
+Migration: `LookupResolverConfig { facilitator: Some(f), ..Default::default() }` becomes `LookupResolverConfig::default().with_facilitator(Some(f))`, one `with_<field>` call per named field. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 5.)
+
+### Changed (breaking): the 57 all-public structs no decision covered each take a class: 25 structs are `#[non_exhaustive]` with constructors, 31 stay literal on purpose with their reason, `ChainTip` keeps its Genesis height behind a constructor, `KVStoreContext` gains the controller, two doubled certificate names end (#843)
+
+Migration: one line per kind of call site. - A struct literal of an opened struct: `T { a, b, c: None }` becomes `T::new(a, b)`, with `.with_c(value)` for each optional field set (`OutputListItem::new(beef, output_index).with_txid(hint)`, `ScriptResourceLimit::new(resource, limit, attempted).with_work_spent(n)`, `Refusal::new(offset, reason)`, `AlwaysValidChainTracker::new(height)`); where the value is an `Option` in hand, build with `new` and assign the `pub` field. - A pattern over an opened struct gains `..`: `let Refusal { offset, reason, .. } = refusal;`. - `ChainTip { height, median_time_past, genesis_height, csv_height, next_block_time }` becomes `ChainTip::new(height, median_time_past)`, with `.with_genesis_height(g)` off mainnet, `.with_csv_height(h)` off mainnet and `.with_next_block_time(t)` where one was set. A caller that named its chain's Genesis height in its tip names it with `.with_genesis_height`, so the default doors judge its coins by that chain's Genesis as the field did on the prior line; or supplies its `ChainParams` at a door that takes them (`verify_with_chain_params`, `verify_with_chain_params_and_work_budget(s)`, `StreamVerifier::with_chain_params`, `AsyncStreamVerifier::with_chain_params`, `verify_stream_two_pass_with_chain_params`), which judge under the chain's word. With no tip the default doors judge by mainnet's Genesis height. - `KVStoreContext::new(key, protocol)` becomes `KVStoreContext::new(key, protocol, controller_hex)`; a caller comparing `cache_key()` expects `protocol:key:controller`. A caller that reads a key under any controller passes no context (`KVStoreInterpreter::interpret`/`interpret_script` with `None`), which reads a token of any controller. - `identity::CertifierInfo` becomes `identity::IdentityCertifier` (no `Default`); `cert.type_base64()`, `subject_hex()`, `certifier_hex()`, `known_type()` on an `identity::IdentityCertificate` become `cert.certificate.certificate_type`, `.subject`, `.certifier` and `KnownCertificateType::from_type_id(&cert.certificate.certificate_type)`. - `wallet::Certificate` becomes `wallet::WalletCertificate` (text members); a reader of `to_wallet_certificate()`'s `subject`, `certifier`, `signature` or `revocation_outpoint` reads hex, hex, hex and `txid.vout` text (`Outpoint::from_string` reads it back). - A literal of `ValidCreateActionOptions` adds `trust_self: None`. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 5.)
+
+### Changed (breaking): `PeerOptions`, `AuthFetchOptions` and `WebSocketTransportOptions` are `#[non_exhaustive]`, built by `new`/`Default` and `with_` setters; every all-public struct under `src/` is attributed or listed with its reason (#843d8a)
+
+Migration: `PeerOptions { wallet, transport, certificates_to_request: c, session_manager: s, auto_persist_last_session: p, originator: o }` becomes `PeerOptions::new(wallet, transport).with_certificates_to_request(c).with_session_manager(s).with_auto_persist_last_session(p).with_originator(o)`, a `None` or a `true` left out, a `false` kept. `AuthFetchOptions { a: v, ..Default::default() }` becomes `AuthFetchOptions::default().with_a(v)`. `WebSocketTransportOptions { base_url, read_deadline_secs: d }` becomes `WebSocketTransportOptions::new(base_url).with_read_deadline_secs(d)`. A pattern over one of the three ends in `..`. This crate's own 31 literals in 17 test files moved by that rule alone (26 `PeerOptions`, every one keeping `.with_auto_persist_last_session(false)`; 4 `AuthFetchOptions`; 1 `WebSocketTransportOptions`), no assertion moved. (Restated from `[0.9.0-beta.8]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, rows 5, 14.)
+
+### Changed (breaking): the crate's hashed collections carry a per-process hasher, and the library refuses the default one at compile time (#1166)
+
+Migration: each form compiled by `tests/seeded_migration_forms_1166.rs`: - (a) A caller passing its own map to a door is unchanged: `Certificate::new(..).with_fields(my_index_map)` and `VerifiableCertificate::new(cert, my_map)` still compile, because these doors take `impl IntoIterator<Item = (String, String)>`; a `LookupResolverConfig`'s host maps take a caller's standard map, `LookupResolverConfig::default().with_host_overrides(Some(my_map))`, and a map read from another config's field is handed on by a collect: `.with_host_overrides(other.host_overrides.map(|m| m.into_iter().collect()))` (the same for `with_additional_hosts` and `HistorianConfig::with_history_cache`). - (b) A caller setting a public field collects into the alias: `config.host_overrides = Some(my_map.into_iter().collect())` where it wrote `Some(my_map)`, and `cert.fields = my_map.into_iter().collect()` where it wrote `cert.fields = my_map` (or build with `Certificate::new(..).with_fields(..)`). - (c) A caller naming a field's or a return's type writes the alias: `let k: bsv_rs::SeededIndexMap<String, String> = cert.fields.clone();` where it wrote `IndexMap<String, String>`. - (d) A caller handing a door a value through `.into()` (`IdentityQuery::by_attributes([(k, v)].into())`, `with_fields(arr.into())`) names the collection, because a door taking `impl IntoIterator` infers no target: `IndexMap::from([(k, v)])`, or the array itself (`[(k, v)]`). The semver check has no lint for a parameter's type, so this break is listed here alone. - (e) A caller building one of the changed types through a constructor of the standard hasher writes the hasher-generic one, because the alias's hasher is not `RandomState` and so has no `new`, `with_capacity` or `From<[_; N]>`: `bsv_rs::SeededIndexMap::default()` or `bsv_rs::SeededHashMap::default()` where it wrote `IndexMap::new()` or `HashMap::new()`, `RequestedCertificateTypes::default()` where it wrote `::new()`, `::from_iter([..])` where it wrote `::from([..])`, `::with_capacity_and_hasher(n, Default::default())` where it wrote `::with_capacity(n)` (the same for `overlay::Steak`). (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, rows 10, 18; table 2, row 19.)
+
+### Changed (breaking): `Beef::find_atomic_transaction` and `Beef::find_transaction_for_signing` answer a `Result`, a refusal of the link bound apart from absence (#101)
+
+Migration: `beef.find_atomic_transaction(txid)` becomes `beef.find_atomic_transaction(txid)?` in a function that returns `bsv_rs::Result`, so a refusal reaches the caller as `Error::BeefResourceLimit`; or `beef.find_atomic_transaction(txid).ok().flatten()`, the old answer, which reads a refusal by the link bound as absence (what it loses). `find_transaction_for_signing` takes the same two forms. Both forms of each door are compiled in `tests/beef_find_atomic_result_101.rs`, and those of `find_atomic_transaction` in its doc test too. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 17.)
+
+### Changed (breaking): one `Txid` for the whole crate; the wallet's `TxId` alias is gone and its wires convert at one codec pair (#843)
+
+Migration: - `wallet::TxId` becomes `wallet::Txid`, the crate's one `Txid` (`bsv_rs::Txid`, `bsv_rs::transaction::Txid`). - A display-order `[u8; 32]` (what `TxId` held) becomes `Txid::from_display_bytes(bytes)`, and back `txid.to_display_bytes()`. - Hex text becomes `Txid::from_hex(&text)?` or `text.parse()?`; to text, `txid.to_string()` where it was `hex::encode(txid)` or `to_hex(&txid)`. - With a transaction in hand, `tx.txid()` (where it was `Outpoint::from_string(&format!("{}.0", tx.id()))?.txid`, or a decode of `tx.id()`). - `Outpoint::new(bytes, vout)` becomes `Outpoint::new(Txid::from_display_bytes(bytes), vout)`; a literal `Outpoint { txid: bytes, vout }` the same. - `txid == [0u8; 32]` becomes `txid.is_null()`. - The fields by name, each a `Txid` (or a list or an option of one) where it was the array: `Outpoint.txid`, `SendWithResult.txid`, `ReviewActionResult.txid` and `.competing_txs`, `CreateActionResult.txid`, `SignActionResult.txid`, `WalletAction.txid`, `CreateActionOptions.known_txids` and `.send_with`, `SignActionOptions.send_with`, `ReviewActionsRefusal.txid` and the third parameter of `ReviewActionsRefusal::with_members`, `ValidCreateActionOptions.known_txids` and `.send_with`. - `wallet::types::hex_txid` and `hex_txid_vec_option` take and return `Txid` (`&Txid`, `Option<Vec<Txid>>`): a struct of a dependent's own under `#[serde(with = "bsv_rs::wallet::types::hex_txid")]` holds a `Txid` field. - `Debug` of a holder prints `Txid(<64 digits>)` where it printed 32 numbers. - No wire byte, JSON text or refusal sentence moves: a stored frame, a stored JSON body and a matched error text read as before. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 20.)
+
+### Changed (breaking): every public async trait is `Send` on every target, with no `cfg` in a public signature: `Broadcaster`, `OverlayLookupFacilitator` and `OverlayBroadcastFacilitator` drop `?Send`, and the historian's interpreter returns a `Send` future (#843)
+
+Migration: One line per kind of site: - An implementation of `Broadcaster`, `OverlayLookupFacilitator` or `OverlayBroadcastFacilitator` written `#[async_trait(?Send)]`: write `#[async_trait]` (E0053 otherwise, `method .. has an incompatible type for trait`). The 79 such attributes in 65 files of this repository's `tests/`, and one in a unit module under `src/`, needed that edit and no other. - An implementation that holds a value that is not `Send` across an `.await` (an `Rc`, a `RefCell` borrow, a `std::sync::MutexGuard`): add `Send` where the type holds one (`Arc` for `Rc`, a `Mutex` or an atomic for `RefCell`), or end the borrow before the `.await`; the error (E0277, `future cannot be sent between threads safely`) names the value. - A wasm32 implementation that holds JS values, which are not `Send`: wrap the handle the type holds in the platform's wrapper and the call in its future wrapper, for a Worker `worker::send::SendWrapper<T>` and `worker::send::SendFuture::new(async move { .. }).await`. The pattern was compiled against this change for native and for wasm32 with `worker` 0.8.7, over all four network traits, with `#![forbid(unsafe_code)]` in the implementor and no `cfg` (`docs/lanes/fix-843-send-rule.md` has the source); the same bridge serves `ChainTracker`, `WalletInterface`, `WalletWire` and `Transport`, whose bound did not change. - A historian interpreter: its boxed future must be `Send`; `Box::pin(async move { .. })` over `Send` captures compiles unchanged, and a capture that is not `Send` is mended as above. - A caller: nothing. A future that was boxed as `Pin<Box<dyn Future<Output = T>>>` because it could not be `Send` may now carry `+ Send` and be spawned. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 1, row 21.)
+
+### Changed (breaking): `BroadcastResponse` carries the service's `tx_status` and `arc_status` (#1065)
+
+Migration: a struct literal adds `tx_status: None, arc_status: None`; a caller that needs certainty reads `tx_status` (a `RECEIVED` success is not yet validated). (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 2.)
+
+### Changed (breaking): the endpoint constructors refuse a URL, an API key or a host where the reference's constructors refuse it, in its words (#1066)
+
+Migration: add `?` (or `.expect(..)` on a constant text) after `LivePolicy::with_url(u)`, `LivePolicy::with_config(c)`, `TeranodeBroadcaster::new(u, k)`, `TeranodeBroadcaster::with_config(c)`, `BlockHeadersServiceTracker::with_url(u)`, `BlockHeadersServiceTracker::with_config(c)`, `ArcBroadcaster::new(u, k)`, `ArcBroadcaster::with_config(c)`, `LookupResolver::new(c)` and `StorageUploader::new(c)`. A caller that matched the client's `Policy fetch failed: builder error` text for a malformed policy URL reads `policyUrl must be an http(s) URL` at construction; one that caught the panic of `LookupResolver::new` reads the `Err`. A caller that configured a resolver with `http:` hosts under the mainnet or testnet preset sets `network_preset: NetworkPreset::Local` (the facilitator it hands keeps its own `allow_http`); one that gave the uploader an `http:` URL, a URL with a path, a private address or a hostname of digits and dots alone (`https://.`) moves the provider to a public `https:` origin; a caller that compared `base_url()` or the hosts asked with the text it configured compares the origin. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 4; table 4, row 12.)
+
+### Changed (breaking): the TOTP doors range-check their options and return a `Result` (#1168)
+
+Migration: add `?` or `.unwrap()` after `Totp::generate(secret, options)` and `Totp::validate(secret, passcode, options)`; a digit count outside 1 to 10, a period outside 1 to 86400 seconds or a skew window outside 0 to 100 now answers `Err(Error::TotpError(..))`. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 5.)
+
+### Changed (breaking): the ECDH result is a `SharedSecret` whose `Debug` prints no secret; both `derive_shared_secret` doors and `reveal_counterparty_secret` return it (#843d6)
+
+Migration: `s.to_compressed()` and `s.x()` compile unchanged. Where a `PublicKey` is wanted (a Schnorr proof, point arithmetic), call `s.to_point()`. `format!("{s}")`, `s.to_hex()`, serde and a hash key no longer compile: name `to_point()` or `to_compressed()`. An implementor of `KeyDeriverApi` returns from `reveal_counterparty_secret` what `derive_shared_secret` gave it. (Restated from `[0.9.0-beta.8]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 6.)
+
+### Changed (breaking): a field's setter is a chainable `self` method; `IdentityClientConfig::with_originator` and `ContactsManagerConfig::with_originator` take `self` (#843)
+
+Migration: `IdentityClientConfig::with_originator(o)` becomes `IdentityClientConfig::default().with_originator(o)`, and `ContactsManagerConfig::with_originator(o)` becomes `ContactsManagerConfig::default().with_originator(o)`; a chain after it is unchanged. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 7.)
+
+### Removed (breaking): the removals of the 0.9.0 cut: the long-deprecated doors, `Error::HmacMinimalLengthKey`, `script::transaction`, the wire's two code modules and six 0/1 mode methods; the wire codec hidden (#843)
+
+Migration: one line per item: - `Beef::from_binary_with_limits(bytes, &limits)` becomes `Beef::from_binary(bytes)`; a door that reads a stranger's BEEF reads it with `beef_stream::verify_stream`. - `BeefLimits { .. }`: delete it; nothing takes it. - `overlay::create_overlay_admin_token(protocol, &identity_key, domain, name)` becomes `create_signed_overlay_admin_token(&private_key, protocol, domain, name)`; it signs, so it takes the private key. - `KVStoreInterpreter::verify_signature_legacy(&pushdrop, &controller)` becomes `KVStoreInterpreter::extract_fields(&pushdrop.lock())`, a check that `fields.controller` is `controller.to_compressed()`, then `KVStoreInterpreter::verify_signature(&fields, protocol_id)`, asked under the protocol the token names: `verify_signature` judges the token's own controller field, so the comparison with the key the caller expects is the caller's. - `Error::HmacMinimalLengthKey { .. }`: delete the `match` arm; the strict refusal is `Error::HmacLegacyKey`. - `script::TransactionContext`, `TransactionInputContext`, `TransactionOutputContext`: read a `Transaction` through `version()`, `lock_time()`, `inputs()` and `outputs()`. - `script::SpendValidation`: call `Transaction::verify`, or `transaction::verify_input` for one input. - `script::UtxoProvider` and `script::SimpleUtxo`: hand the coin's locking script and amount to `transaction::verify_input`, or link the source transaction to the input. - `wallet::wire::counterparty_codes::{UNDEFINED, SELF, ANYONE}`: write the bytes 0, 11 and 12. - `wallet::wire::status_codes::*`: write the bytes 1 to 8 (`COMPLETED` to `FAILED`) and -1 (`UNKNOWN`). - `WireWriter::write_query_mode` and `WireReader::read_query_mode`: for listActions' `labelQueryMode` call `write_optional_query_mode` and `read_optional_query_mode` (-1 absent, 1 `any`, 2 `all`); no wire call carried the 0/1 byte. - `write_output_include`, `write_optional_output_include`, `read_output_include`, `read_optional_output_include`: delete the call; listOutputs' `include` is written by `WalletWireTransceiver::list_outputs` (-1 absent, 1 locking scripts, 2 entire transactions). - `wallet::wire::{WireReader, WireWriter}`: nothing to change today; build frames through `WalletWireTransceiver` and `WalletWireProcessor`, since the codec carries no promise. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 9.)
+
+### Changed (breaking): a registry listing holds its BEEF once and every listed record shares it (#1164)
+
+Migration: `TokenData.beef` is now `Option<Arc<[u8]>>` where it was `Option<Vec<u8>>`, and `TokenData::with_beef`'s `beef` parameter is `Arc<[u8]>` where it was `Vec<u8>`. A caller that READS the bytes is unchanged where it borrows a slice: `token.beef.as_deref()` is `Option<&[u8]>`. A caller that needs an owned vector takes `token.beef.as_deref().map(<[u8]>::to_vec)`. A caller that BUILDS a token from a `Vec<u8>` passes `bytes.into()` to `with_beef`. A caller that EDITS the bytes in place builds a new buffer and sets it, `token.beef = Some(edited.into())`, the shared buffer being immutable. The serialized form of a record is byte for byte what it was. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 14.)
+
+### Changed (breaking): backup shares are BRC-140's; a backup written by an earlier release is recovered by a named function (#854)
+
+Migration: A backup whose shares end in a 4-character tag after the last `.` (`...2.GuMr`) was written by bsv-rs 0.8.5 or earlier (the crate `bsv-sdk` on crates.io is another project, whose shares carry BRC-140's tag and are read by `from_backup_format`); `from_backup_format` refuses it as `Invalid canonical share data in share 0`. Recover the key with `shamir::recover_private_key_from_legacy_backup(&shares)`, split it again with `split_private_key`, write the new shares with `to_backup_format()?`, and replace the paper copies: the new shares are read by `@bsv/sdk` and go-sdk; no other SDK ever read the old form. `to_backup_format()` returns `Result<Vec<String>>`: add `?` or `.expect(..)` (a collection `split_private_key` returns always writes). `split_private_key_with(key, t, n, &coefficients)` takes `&seed, &draws` after the coefficients (`total` 32-byte draws suffice unless an attempt is drawn again). A caller that matched the old error texts (`Threshold must be at least 2`, `Insufficient shares: ...`, `Integrity check failed: ...`, `Threshold mismatch: share 0 has ...`) reads the reference's. (Restated from `[0.9.0-beta.8]`; the rows of docs/MIGRATION-0.9.md that name its items: table 2, row 15; table 4, row 13.)
+
+### Changed (breaking): every outward door answers the typed transport fault: the overlay facilitators, the storage uploader and downloader, AuthFetch's fallback, the live fee policy and the WebSocket transport; the chaos suite's cells at the broadcasters and the tracker's 404 (#98)
+
+Migration: a match on `Error::OverlayError(text)`, `Error::AuthError(text)`, `Error::FeeModelError(text)` or `Error::TransportError(text)` for a connection, timeout, body or status failure becomes `Error::TransportFault { fault, status, .. }` (or `err.transport_fault()`, which answers `Some(TransportFault::NeverSent)`, `Some(TransportFault::MayHaveBeenReceived)` or `Some(TransportFault::RateLimited { retry_after_ms })`); a match on the words still reads them in `detail`; a `transaction` build without `wallet` that matched `Error::TransactionError` text for a tracker's fault matches `Error::TransportFault` the same way. Both forms are compiled in `tests/transport_fault_overlay_98.rs` (`the_migration_arms_read_the_class_98`). (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 2.)
+
+### Changed (breaking): a size bound on every configured service's HTTP response body, read before it is buffered (#1179)
+
+Migration: A caller whose honest answers are larger raises a client's bound with that client's `with_max_response_bytes(usize) -> Result<Self>` (`WhatsOnChainBroadcaster`, `ArcBroadcaster`, `TeranodeBroadcaster`, `WhatsOnChainTracker`, `BlockHeadersServiceTracker`, `LivePolicy`, `StorageUploader`), or the downloader's `with_max_download_bytes`; each refuses zero and a value past 2^53 - 1, as the reference's http client throws `RangeError`. No configuration struct changes, no existing item's signature changes and no error variant is added (each door's refusal reuses its own error). The shared reader lives in `src/transaction/broadcasters/http_response.rs`. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 3.)
+
+### Fixed (breaking): the default mode bounds the splice operands at nine bytes and `int64`, and names `INT32_MAX` in `OP_SPLIT`'s refusal, as the reference does at its head (#1079)
+
+Migration: a locking script that relied on the default mode reading a splice operand past nine bytes by its first 8 bytes, or reading a nine-byte operand outside `int64`, no longer verifies in the default mode (`script number overflow`), as it does not at the reference's head or the node; a caller matching the default mode's `OP_SPLIT` refusal by its text matches the new sentence. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 6.)
+
+### Changed (breaking): `QueryMode::from_str`, `OutputInclude::from_str` and `DefinitionType::from_str` read their texts case for case; an on-chain abort refusal is `aborted: false` on the wallet wire; one `validate_satoshis` body (#819)
+
+Migration: `"ALL".parse::<QueryMode>()`, `"Locking Scripts".parse::<OutputInclude>()` and every other case of the four words is now refused, and `"PROTOCOL".parse::<DefinitionType>()` (and `DefinitionType::try_from_str`, which answers `None`) the same for every other case of `basket`, `protocol` and `certificate`: a caller parsing such a text lower-cases it first. Nothing this crate writes carries another case (`as_str` and serde write the lower-case words). A wire client whose wallet refuses an abort because the action is on chain reads `Ok(AbortActionResult { aborted: false })` where it read `Err(WalletError("wallet error (code 1): Wallet operation failed"))` (or the code 6 refusal under `InvalidParameter`). (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, rows 7, 8.)
+
+### Changed (breaking): `ProtoWallet`'s fourteen unsupported-call stubs answer a typed refusal, `WalletRefusal { class: NotImplemented }`, their words unchanged (#843)
+
+Migration: one line per kind of call site: - A match on the stub's text, `matches!(e, Error::WalletError(m) if m == "listOutputs requires a full wallet implementation with UTXO management")`, becomes `matches!(e, Error::WalletRefusal { class: WalletRefusalClass::NotImplemented, .. })`; it compiles unchanged and no longer matches, so find these by a search for `requires a full wallet implementation`, not by the compiler. - A `Error::WalletError(_)` arm (or a fixture that builds one) standing for "a `ProtoWallet` refused the call" becomes `Error::WalletRefusal { class: WalletRefusalClass::NotImplemented, .. }`. - A reader of `to_string()` on such an error gets the words alone: drop the `wallet error: ` prefix from an expected text (`strip_prefix("wallet error: ").unwrap_or(text)` reads both). - A client that reaches a `ProtoWallet` through `WalletWireTransceiver` keeps reading `Error::WalletError` (code 1): the class has no wire code, so a match there is unchanged. - A `WalletInterface` implementation of your own that returned `WalletError("method not supported")` keeps compiling; return `Error::WalletRefusal { class: WalletRefusalClass::NotImplemented, message }` so a caller can read the class. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 9.)
+
+### Changed (breaking): nonces are issued under the TypeScript reference's HMAC inputs and verified under both forms (#1098)
+
+Migration: upgrade the hosts that check each other's nonces together; nothing else changes. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 15.)
+
+### Fixed (breaking): contacts a 0.8 wallet stored are found by the 0.9 contacts manager and re-written once in the 0.9 form (#1096)
+
+Migration: no code changes. When it happens: a 0.9 manager's earliest load of the contacts basket (`list_contacts_with_refresh`, or a save, a read by key or an update over a cold cache) re-writes each contact the wallet stored with 0.8 in the 0.9 form, one action per contact. What a caller sees: those contacts are found again, and from then on only a 0.9 build reads them (one way: a 0.8 build reading the same wallet no longer finds a contact 0.9 has re-written). A re-write the wallet refuses does not fail the load: the contact is shown from its 0.8 token and the next load tries again. A removal removes a contact still held in the 0.8 form, with or without a load before it. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 16.)
+
+### Fixed (breaking): the contacts manager's two key arguments: `get_contact` and `update_contact` refuse a text that is no key, `update_contact` refuses a contact of another key (#959); the identity module becomes a mutation surface (#907)
+
+Migration: pass a canonical compressed key (lower-case `02`/`03` and 64 hex digits) to `get_contact` and `update_contact`, and give `update_contact` the contact's own `identity_key`. For the 0.9.0 migration notes: a cached contacts read answers in the order the contacts were saved, the reference's array order, where 0.8.x answers in a `HashMap`'s order that changes from run to run, so a caller that relied on neither changes nothing. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 17.)
+
+### Fixed (breaking): AuthFetch signs and sends a `multipart/form-data` content type whole, its boundary included (#1081)
+
+Migration: no caller's code or stored data changes. Every request whose content type is not `multipart/form-data` signs the bytes it signed before. A `multipart/form-data` request now signs and sends its whole value, so a server verifying it must rebuild the signed header from the value it received whole, as the reference's client signs it; a server that cuts it to its media type refuses that signature. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 18.)
+
+### Fixed (breaking): the registry client's revoke and update re-derive and verify the record from its own BEEF before they spend it (#1075)
+
+Migration: re-read the record with `list_own_registry_entries`, from a wallet that answers the listing's BEEF, before the spend. (Restated from `[0.9.0-beta.13]`; the rows of docs/MIGRATION-0.9.md that name its items: table 4, row 19.)
+
+### Changed (breaking): typed accessors for the stream cursor's tip and subject, so no consumer reads the cursor's bytes; the cursor's serialized form moves to a new magic
+
+Migration: a caller that read the cursor's bytes reads `Cursor::tip()` and `Cursor::subject()`; a service that rolls back across this version restarts its paused readings. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): eighteen configuration structs are `#[non_exhaustive]`, each with a setter per field (#843d8c)
+
+Migration: `X { a: v, ..Default::default() }` becomes `X::default().with_a(v)`, one `with_<field>` call per named field; `TeranodeConfig { url, api_key: k, timeout_ms: t }` becomes `TeranodeConfig::new(url).with_api_key(k).with_timeout_ms(t)`; the six that had doors keep them (`RegistryClientConfig::with_network`, `with_delayed_broadcast`, `StorageUploaderConfig::with_retention_minutes`, the KVStore option setters taking the value inside the `Option`, `IdentityClientConfig::with_originator` and `ContactsManagerConfig::with_originator`, setters on `default()` since the entry above). (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): a listOutputs total is 64-bit, as the reference's is: a balance past 2^32 - 1 is read, not refused (#843)
+
+Migration: `u32` to `u64` at each read of `ListOutputsResult::total_outputs`: a struct literal's value (`u64::from(n)`, or `u64::try_from(len)` for a length), a comparison's other side, and any `as u32`, `as i32` or `as usize` on the field, which still compiles and now truncates (use `try_from`). `LocalKVStore::count` keeps `Result<usize>`. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): 31 enums are `#[non_exhaustive]`, each pinned by a block generated from its definition; 15 stay closed, 5 wait on row 4 (#843d9)
+
+Migration: **`#[non_exhaustive]` on 31 enums** (`EngineIoPacket`, `SocketIoPacket`, `CodecError`, `MessageType`, `Language`, `KnownCertificateType`, `RequireAck`, `NetworkPreset`, `LookupAnswerType`, `LookupAnswer`, `DefinitionType`, `DefinitionData`, `ScriptResource`, `ProtocolEra`, `ScriptFlagsError`, `RPuzzleType`, `Algorithm`, `StreamError`, `SpendRefusal`, `MiningCheck`, `WocBroadcastNetwork`, `WocNetwork`, `ChangeDistribution`, `SubstrateType`, `ActionStatus`, `TrustSelf`, `SendWithResultStatus`, `ReviewActionResultStatus`, `AcquisitionProtocol`, `OutputInclude`, `WalletCall`). Migration: a `match` over one outside the crate ends in a wildcard arm: `match e { A => a, B => b }` becomes `match e { A => a, B => b, _ => <refuse> }`; at a door (a `StreamError`, a `MessageType`) the arm refuses, it never skips. Building a variant, `as u8` on `WalletCall` and serde are unchanged, and the 15 closed and 5 held enums are still matched exhaustively. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): a certificate's type is a `CertificateType` of 1 to 128 bytes, and a review result's txid is an `Option<Txid>`: the two shapes the reference carries at its head (#843)
+
+Migration: A read of the type as an array, `let t: [u8; 32] = cert.cert_type;`, becomes `cert.cert_type.as_array().copied()` (an `Option`), and a borrow as bytes, `&cert.cert_type`, becomes `cert.cert_type.as_bytes()` (or `cert.type_base64()` for its text); an assignment `cert.cert_type = bytes;` becomes `cert.cert_type = bytes.into();`; a move out of the field takes `.clone()` (the type is no longer `Copy`); `==` against a `[u8; 32]` and `Certificate::new([u8; 32], ..)` compile unchanged. `ReviewActionResult { txid, .. }` becomes `ReviewActionResult { txid: Some(txid), .. }`, and a read `result.txid.to_string()` becomes `result.txid.map(|t| t.to_string()).unwrap_or_default()` (the JSON's text) or a match on the `Option`. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): the broadcast answer is one type, and a transaction id is never public text: identity's and the registry's own answer types are removed, `BroadcastResponse.txid` and `BroadcastFailure.txid` are `Txid` (#843)
+
+Migration: - `match result { BroadcastResult::Success(s) => .., BroadcastResult::Failure(f) => .. }` (identity) becomes `match result { Ok(response) => .., Err(failure) => .. }`; `result.is_success()` is `result.is_ok()`, `result.txid()` is `result.as_ref().ok().map(|r| r.txid)`, `result.into_result()` is `result`. `use bsv_rs::identity::BroadcastResult` becomes `use bsv_rs::transaction::BroadcastResult`. - A registry result's `result.is_success()` is `result.is_ok()`, `result.is_failure()` is `result.is_err()`, `result.success` is `result.ok()` and `result.failure` is `result.err()`; `RegisterDefinitionResult`, `RevokeDefinitionResult` and `UpdateDefinitionResult` in a signature become `transaction::BroadcastResult`, and `BroadcastSuccess` becomes `transaction::BroadcastResponse` (its `message` a `String`). - `BroadcastResponse::success(tx.id(), message)` becomes `BroadcastResponse::success(tx.txid(), message)`; a text becomes an id by `text.parse::<Txid>()?` (or `Txid::from_hex(&text)?`); `BroadcastFailure::with_txid(code, tx.id(), words)` takes `tx.txid()`. - `response.txid` as text is `response.txid.to_string()`; a comparison with text needs no conversion (`response.txid == text`); `failure.txid.as_deref()` becomes `failure.txid.map(|id| id.to_string())`. - A success's `txid` is the submitted transaction's id, and its text is lower case even where WhatsOnChain or ARC wrote the id in upper case: a caller that compared the old text byte for byte compares the value instead (`response.txid == tx.txid()`, or `response.txid == text`, which reads either case), never `response.txid.to_string() == text`; one that stored or logged the text stores `response.txid.to_string()` and finds lower case where it found upper case before. - `Error::TransactionNotJudged { txid, .. }` holds a `Box<Txid>`: as text `txid.to_string()`, compared as `*txid == tx.txid()`; a match that built the variant writes `txid: Box::new(tx.txid())`. - `TokenData::new(txid_text, ..)`, `TokenData::with_beef(txid_text, ..)`, `KVStoreToken::new(txid_text, ..)` and `KVStoreLookupResult::new(txid_text, ..)` take `txid_text.parse()?`; `record.txid()` as text is `record.txid().to_string()`. - `LocalKVStore::remove`'s and `GlobalKVStore::remove`'s ids as text are `id.to_string()`; `publicly_reveal_attributes_simple`'s the same. - `record.txid = Some(text.into())` on an `AbortAcceptance` becomes `record.txid = Some(text.parse()?)`. - `parse_known_txids_header(..)`'s ids go into `CreateActionOptions::known_txids` as they are. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): the wallet's four key-linkage records are each declared once, the serde helper modules of `wallet::types` are crate-private, every field of a setter-built struct has its setter, and one public name is one public type (#843)
+
+Migration: Each form is compiled in `tests/wallet_linkage_one_type_843.rs` or `tests/wallet_txid_migration_843w1.rs`. - `RevealCounterpartyKeyLinkageArgs { counterparty, verifier }` handed to `ProtoWallet::reveal_counterparty_key_linkage` becomes `RevealCounterpartyKeyLinkageArgs::new(counterparty, verifier)`; `RevealSpecificKeyLinkageArgs { counterparty, verifier, protocol_id, key_id }` becomes `RevealSpecificKeyLinkageArgs::new(counterparty, verifier, protocol_id, key_id)`. - On the result of either `ProtoWallet` method: `result.prover`, `result.verifier` and `result.counterparty` (hex text) become `result.linkage.prover.to_hex()` and its two siblings (or the `PublicKey` itself); `result.encrypted_linkage` and `result.encrypted_linkage_proof` become `result.linkage.encrypted_linkage` and `result.linkage.encrypted_linkage_proof`; the specific result's `result.protocol_id` becomes `result.protocol`. `revelation_time`, `key_id` and `proof_type` are unchanged. - `wallet::ProtoWalletRevealCounterpartyResult` becomes `wallet::RevealCounterpartyKeyLinkageResult`, and `wallet::ProtoWalletRevealSpecificResult` becomes `wallet::RevealSpecificKeyLinkageResult`. - `#[serde(with = "bsv_rs::wallet::types::hex_txid")]` on a field of a caller's own type becomes `#[serde(with = "my_txid")]` over a module of the caller's: `serialize` is `serializer.collect_str(txid)` and `deserialize` is `String::deserialize(d)?.parse().map_err(serde::de::Error::custom)`; `hex_bytes` the same over `hex::encode` and `hex::decode`; the two optional forms match on the `Option` around those. The crate's own records are unchanged. (Restated from `[0.9.0-beta.13]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): a Transaction owns its four serialized fields; id(), to_binary() and to_hex() are always those of its current fields (#843)
+
+Migration: a dependent reads this; the compiler finds every site. The codes a dependent's build prints, compiled on 2026-11-12 in a scratch crate that depends on this tree by path (rustc 1.98.1): a read or a write of one of the four fields is E0615 (`attempted to take value of method`), a struct literal that names one is E0560 (`has no field named`), with or without a `..` rest, and a pattern that names one is E0026. E0616 and E0451, named above, are what code inside this crate gets when it reaches past the doors: - a read of a field: `tx.inputs` becomes `tx.inputs()`, `tx.outputs` `tx.outputs()`, `tx.version` `tx.version()`, `tx.lock_time` `tx.lock_time()` (`&tx.inputs` becomes `tx.inputs()`; `tx.inputs.clone()` becomes `tx.inputs().to_vec()`); - a write of a collection: `tx.inputs.push(x)` becomes `tx.inputs_mut().push(x)`; `tx.outputs[i].satoshis = s` becomes `tx.outputs_mut()[i].satoshis = s`; `&mut tx.inputs` becomes `tx.inputs_mut()`; a linked source is edited through its child, `tx.inputs_mut()[0].source_transaction.as_mut()` then that source's own doors; - a write of a number: `tx.lock_time = n` becomes `tx.set_lock_time(n)`, `tx.version = v` `tx.set_version(v)` (the setters return `()`); - a write of one field while reading another: `let p = tx.parts_mut(); *p.lock_time = p.inputs.len() as u32;`; - moving the fields out or in: `tx.into_parts()` gives `TransactionParts { version, inputs, outputs, lock_time, metadata, merkle_path }`, `Transaction::from_parts(parts)` builds one, the six fields as given; a literal names the four and takes the rest from `Default`: `Transaction::from_parts(TransactionParts { version, inputs, outputs, lock_time, ..Default::default() })` (as `with_params`, which stays); a pattern names the six or ends in `..`; - delete every `invalidate_caches()` call: there is nothing left to repair. - `internal-test-doors` is no part of the public API: it is turned on only by this repository's fuzz crate and may change or vanish in any release, a patch included, so a `cargo semver-checks --all-features` report of `feature_missing` against it is expected and no break; A read never goes through a `_mut` door: each call clears the cached id, so a walk that reads through `inputs_mut()` re-hashes on every step. `cargo semver-checks` 0.51.0 against `origin/beta` (`18ff3307`) names exactly these breaks, in two lints: `inherent_method_missing` (`Transaction::invalidate_caches`) and `struct_pub_field_missing` (the four fields), each at its three re-export paths; `struct_pub_field_now_doc_hidden`, a third lint on the shape of a pre-squash commit of `1a3e4c5a` (the four fields a struct's private fields), no longer fires since they moved into `Fields`. `TransactionParts` and `TransactionPartsMut` are new on this line, so their fields name no lint against `beta`. (Restated from `[0.9.0-beta.8]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): no public signature names another crate's number or channel type (#843d23)
+
+Migration: Through the public text, each line run by `a_bignumber_crosses_to_a_bigint_by_its_public_text_843d23` on both signs, zero and a 300-bit value: - `n.as_bigint()` or `BigInt::from(n)`: `BigInt::parse_bytes(n.to_hex().as_bytes(), 16).unwrap()` (or `n.to_dec_string().parse::<BigInt>()`) - `BigNumber::from(b)` or `BigNumber::from_bigint(b)`: `BigNumber::from_hex(&b.to_str_radix(16))?` (or `BigNumber::from_dec_str(&b.to_string())?`) - `rx.next().await` on the listener's receiver: `rx.recv().await`; `rx.try_next()`: `rx.try_recv()` (Restated from `[0.9.0-beta.8]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): no public signature names a `tokio` type; the list of foreign types that stay is held to one rule (#843dforeign)
+
+Migration: - `peer.session_manager()`: `.read().await`, `.write().await` and `.clone()` keep their text (18 sites in 8 of this crate's test files, unchanged; the wallet toolbox's 3, `write().await.add_session(..)`); a binding typed `Arc<RwLock<SessionManager>>` becomes `SessionManagerHandle`. The lock's other doors have no counterpart on the handle: `try_read`, `try_write`, `blocking_read`, `blocking_write`, `read_owned` and `write_owned`, and `Arc::ptr_eq` and `Arc::strong_count` through the `Arc`; a guard borrows the handle, so a task that holds one moves a clone of the handle in and takes the guard there. - `while let Ok(e) = rx.recv().await` on a rank change receiver: `while let Some(e) = rx.recv().await`; `Err(RecvError::Lagged(n))`: `rx.missed()`. - `let h = tracker.on_rank_change(cb); h.abort();`: `let mut rx = tracker.subscribe();` then, on the caller's own executor, `while let Some(e) = rx.recv().await { cb(e) }`, stopped by dropping the task. - `NativeFetchClient`: `reqwest::Client`; `cert.to_json_value()`: `serde_json::to_value(&cert)?`; `query.to_json()`: `serde_json::to_value(&query)?`. (Restated from `[0.9.0-beta.8]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): `WalletRefusalClass::ALL` and `Kind::ALL` are slices, so a new variant changes no public type (#843dall)
+
+Migration: `for x in T::ALL {` becomes `for &x in T::ALL {` (or `for x in T::ALL.iter().copied() {`, valid on both sides); `T::ALL.into_iter()` becomes `T::ALL.iter().copied()`; a `[T; N]` annotation or array pattern over `ALL` becomes `&[T]` or a slice pattern; `&T::ALL` passed as `&[T]` becomes `T::ALL`; `.len()`, `.iter()` and indexing unchanged. (Restated from `[0.9.0-beta.8]`; docs/MIGRATION-0.9.md has the line's breaks with their compile errors.)
+
+### Changed (breaking): the seven key calls' argument structs (`GetPublicKeyArgs`, `EncryptArgs`, `DecryptArgs`, `CreateHmacArgs`, `VerifyHmacArgs`, `CreateSignatureArgs`, `VerifySignatureArgs`) and the two linkage argument structs (`RevealCounterpartyKeyLinkageArgs`, `RevealSpecificKeyLinkageArgs`, which gain `privileged` and `privileged_reason` alone) (#193, #843)
+
+Migration: add `privileged: None, privileged_reason: None, seek_permission: None`, or end the literal with `..Default::default()`. (From docs/MIGRATION-0.9.md: table 1, row 4.)
+
+### Changed (breaking): `Beef::to_binary`, `to_hex`, `to_writer`, `to_binary_atomic`, `merge_beef`, `merge_raw_tx`, `BeefTx::from_raw_tx` (#817)
+
+Migration: add `?`. (From docs/MIGRATION-0.9.md: table 1, row 8.)
+
+### Changed (breaking): the enums made `#[non_exhaustive]` (37, the appendix's `enum_marked_non_exhaustive`) (#86, #240, #378, #443, #843)
+
+Migration: add a `_ =>` arm, and in it answer a variant a later release adds as the caller answers what it cannot judge: on a verdict or a refusal (`beef_stream::Verdict`, `Reason`, `SpendRefusal`), not accepted; the wildcard trap: a variant 0.9 added falls into that arm silently, and `Verdict::NotJudged` is one 0.8.17 answered otherwise (a per-input work decline was `SpendRefused` with a `Work` resource: table 4), so name `Verdict::NotJudged { cause: NotJudgedCause::WorkBudgetExceeded { .. }, .. }` ahead of the wildcard where the old arm answered a decline. (From docs/MIGRATION-0.9.md: table 1, row 9.)
+
+### Changed (breaking): `wallet::ListOutputsResult::total_outputs` (#843)
+
+Migration: read a `u64`; `u32::try_from(..)` where a `u32` is wanted (an `as u32` still compiles and truncates). (From docs/MIGRATION-0.9.md: table 1, row 11.)
+
+### Changed (breaking): `WalletInterface`'s 28 methods (the trait and every implementor), the wallet substrates, and the auth helpers that take an originator (`create_nonce`, `verify_nonce`, `validate_certificates`, `validate_certificate`, `get_verifiable_certificates`, the certificates' `decrypt_field` and `decrypt_fields`, `MasterCertificate::create_certificate_fields` and `create_keyring_for_verifier`) (#193, #329)
+
+Migration: `Some("app.example")`, or `None` for none; implement with `originator: Option<&str>`; the certificate doors also take `privileged` and `privileged_reason` ahead of it. (From docs/MIGRATION-0.9.md: table 1, row 13.)
+
+### Changed (breaking): `wallet::Certificate`, `identity::CertifierInfo`, `IdentityCertificate`'s helpers (`type_base64`, `subject_hex`, `certifier_hex`, `known_type`), `KVStoreContext::new`, `Certificate::to_wallet_certificate`, `IdentityClient::parse_identity` (#843)
+
+Migration: `KVStoreContext::new(key, protocol, controller)`; `wallet::WalletCertificate`; `wallet::IdentityCertificate` and `wallet::IdentityCertifier` (`identity::` re-exports them). (From docs/MIGRATION-0.9.md: table 1, row 16.)
+
+### Changed (breaking): `Transaction::verify`; `Transaction::verify_with_memory_limit` (#331)
+
+Migration: `tx.verify(&tracker, None, None)`: the third is the memory budget, `None` uncapped; `verify_with_memory_limit(t, f, m)` becomes `verify(t, f, m)`. (From docs/MIGRATION-0.9.md: table 1, row 22.)
+
+### Changed (breaking): `BigNumber`'s `as_bigint`, `from_bigint` and its two `From` impls with `num_bigint::BigInt` (#843)
+
+Migration: cross by text: `BigInt::parse_bytes(n.to_hex().as_bytes(), 16)`, back by `BigNumber::from_hex(&b.to_str_radix(16))`. (From docs/MIGRATION-0.9.md: table 1, row 23.)
+
+### Changed (breaking): `overlay::create_overlay_admin_token` (#843)
+
+Migration: `create_signed_overlay_admin_token(&private_key, protocol, domain, name)`. (From docs/MIGRATION-0.9.md: table 1, row 24.)
+
+### Changed (breaking): `identity::{BroadcastResult, BroadcastSuccess, BroadcastFailure}`, `registry::{BroadcastSuccess, BroadcastFailure, RegisterDefinitionResult, RevokeDefinitionResult, UpdateDefinitionResult}` and their crate-root re-exports (#843)
+
+Migration: `transaction::BroadcastResult`, the one answer (`Ok(Err(failure))` a refused broadcast). (From docs/MIGRATION-0.9.md: table 2, row 3.)
+
+### Changed (breaking): `wallet::ProtoWalletRevealCounterpartyResult`, `ProtoWalletRevealSpecificResult`; the modules `wallet::{hex_bytes, hex_bytes_option, hex_txid, hex_txid_vec_option}` (also reached as `wallet::types::..`) (#843)
+
+Migration: `wallet::RevealCounterpartyKeyLinkageResult`, `RevealSpecificKeyLinkageResult`; the serde helpers are the crate's own. (From docs/MIGRATION-0.9.md: table 2, row 8.)
+
+### Changed (breaking): `Beef::from_binary_with_limits`, `BeefLimits` (#843)
+
+Migration: `Beef::from_binary(bytes)`; a stranger's BEEF through `beef_stream::verify_stream`. (From docs/MIGRATION-0.9.md: table 2, row 10.)
+
+### Changed (breaking): `KVStoreInterpreter::verify_signature_legacy`; `wallet::wire::status_codes`, `counterparty_codes`; `WireWriter::write_query_mode` and the five 0/1 mode methods; `WireReader`, `WireWriter` hidden (#843)
+
+Migration: the CHANGELOG's line per item under "the removals of the 0.9.0 cut": `extract_fields` then `verify_signature`; the bytes 1 to 8 and -1, 0, 11 and 12; build frames through `WalletWireTransceiver` and `WalletWireProcessor`. (From docs/MIGRATION-0.9.md: table 2, row 11.)
+
+### Changed (breaking): `HttpWalletJson::new`, `with_client`; `HttpWalletWire::new`, `with_client` (#323)
+
+Migration: add `?`. (From docs/MIGRATION-0.9.md: table 2, row 12.)
+
+### Changed (breaking): `WalletWireProcessor::with_config`, `network`, `version` (#222)
+
+Migration: `WalletWireProcessor::new(wallet)`: getNetwork and getVersion are the wallet's answers. (From docs/MIGRATION-0.9.md: table 2, row 13.)
+
+### Changed (breaking): `SocketIoPacket::Connect`, `Disconnect`, `ConnectError` patterns (#110)
+
+Migration: name `ack_id` or end the pattern in `..`. (From docs/MIGRATION-0.9.md: table 2, row 16.)
+
+### Changed (breaking): `HostReputationTracker::on_rank_change`, `subscribe`; `Peer::session_manager`; `install_app_event_listener` (#843)
+
+Migration: `tracker.subscribe()` and its `recv`, `try_recv`, `missed`; `session_manager().read().await`; the listener answers `AppEventReceiver`. (From docs/MIGRATION-0.9.md: table 2, row 17.)
+
+### Changed (breaking): `MockChainTracker { .. }` (#218)
+
+Migration: `MockChainTracker::new(height)` and its builders (`with_mining_tip`). (From docs/MIGRATION-0.9.md: table 2, row 18.)
+
+### Changed (breaking): an `auth::AuthMessage { .. }` literal (#280)
+
+Migration: add `certificates_text: None, requested_certificates_text: None`, or build with `AuthMessage::new(message_type, identity_key)`. (From docs/MIGRATION-0.9.md: table 2, row 20.)
+
+### Changed (breaking): a `wallet::validation::ValidCreateActionOptions { .. }` literal (#843)
+
+Migration: add `trust_self: None`, or end the literal with `..Default::default()`; `known_txids` and `send_with` hold `Txid`s (row 20). (From docs/MIGRATION-0.9.md: table 2, row 21.)
+
+### Changed (breaking): `VerifiableCertificate::to_json_value`, `KVStoreQuery::to_json` (#843)
+
+Migration: serialize with `serde_json::to_value`. (From docs/MIGRATION-0.9.md: table 2, row 22.)
+
+### Changed (breaking): `beef_stream::Kind`, `Reason`: a variant's implicit discriminant moved (28 variants) (#86, #167, #240, #844)
+
+Migration: match on the variant, never on its number. (From docs/MIGRATION-0.9.md: table 2, row 23.)
+
+### Changed (breaking): A sibling hash written as text that is not 64 hex digits has no leaf: `MerkleHash::from_hex` refuses it (`A merkle hash must be 64 hexadecimal digits.`), where 0.8.17's walk paired the bytes it could read of it (a text that is not hex, or of odd length, left out of the pair; 62 digits read as 31 bytes) and answered a root no block carries (#817, #843)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: refuse the text where it is read. (From docs/MIGRATION-0.9.md: table 4, row 1.)
+
+### Changed (breaking): A silent host or peer is cut at an idle bound (30 s), and a download has no total bound unless one is set (#1162)
+
+Migration: the answer changes with no compile error; to keep the old answer: `StorageUploader::with_idle_timeout_ms`, `StorageDownloader::with_idle_timeout_ms`, `StorageDownloaderConfig::with_timeout_ms(Some(30_000))`, `WebSocketTransportOptions::with_read_deadline_secs`, `run_dispatch_with_idle_timeout_secs`. (From docs/MIGRATION-0.9.md: table 4, row 4.)
+
+### Changed (breaking): The default evaluation mode requires a push-only unlocking script at a transaction version of 1 or below alone (#816)
+
+Migration: the answer changes with no compile error; to keep the old answer: `Spend::set_require_push_only(true)`, or `DefaultMode`'s override through `InputRules`. (From docs/MIGRATION-0.9.md: table 4, row 5.)
+
+### Changed (breaking): `Certificate::verify` answers `Ok(false)` for every failure, never an `Err`; `Certificate::sign` refuses a certificate already signed (#262, #299)
+
+Migration: the answer changes with no compile error; to keep the old answer: read `Ok(false)`; clear the signature before signing again. (From docs/MIGRATION-0.9.md: table 4, row 10.)
+
+### Changed (breaking): `LivePolicy`'s `Default` takes no URL, so `refresh` refuses (#350)
+
+Migration: the answer changes with no compile error; to keep the old answer: `LivePolicy::with_url(url)?`. (From docs/MIGRATION-0.9.md: table 4, row 11.)
+
+### Changed (breaking): `Error::InvalidMnemonicWord` names the word's position (`word 3 of 12 is not in the English wordlist`), where it carried the word (#851)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: the caller holds its own input. (From docs/MIGRATION-0.9.md: table 4, row 14.)
+
+### Changed (breaking): The Teranode broadcaster reads a rejection named in a 2xx body as a `BroadcastFailure` (#1161)
+
+Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 20.)
+
+### Changed (breaking): The streaming reader's cursor is written under a new magic (#843)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: read `Cursor::tip()` and `Cursor::subject()`, not the bytes. (From docs/MIGRATION-0.9.md: table 4, row 21.)
+
+### Changed (breaking): `TopicBroadcaster::new` judges its topics by the overlay name grammar, and a broadcast refuses off-chain values that are no byte array (#804, #815, #1077)
+
+Migration: the answer changes with no compile error; to keep the old answer: rename the topic; store the bytes as an array of integers. (From docs/MIGRATION-0.9.md: table 4, row 22.)
+
+### Changed (breaking): A per-input work budget spent in the streaming reader (`set_work_limit`, `with_work_budget`) is `Verdict::NotJudged { cause: NotJudgedCause::WorkBudgetExceeded { input, budget, work_done }, .. }`, a decline that is no verdict on the transaction, where 0.8.17 answered `Verdict::SpendRefused { why: SpendRefusal::Resource(ScriptResourceLimit { resource: ScriptResource::Work, .. }), .. }` (#378, #519)
+
+Migration: the answer changes with no compile error; to keep the old answer: match `Verdict::NotJudged` ahead of a wildcard arm (row 9's trap: the wildcard takes it silently); the work done is in the cause. (From docs/MIGRATION-0.9.md: table 4, row 25.)
+
+### Changed (breaking): In the default evaluation mode the ten Chronicle opcodes (`OP_2MUL`, `OP_2DIV`, `OP_VER`, `OP_VERIF`, `OP_VERNOTIF`, `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM`) run at every transaction version, as the TypeScript SDK's default does, where 0.8.17 refused them at version 1 (`OP_VER is disabled until Chronicle.`) (#397)
+
+Migration: the answer changes with no compile error; to keep the old answer: `Spend::set_utxo_after_chronicle(false)` for a version-1 input, or `DefaultMode::with_utxo_after_chronicle(false)` through `InputRules::reference_default_with` at the one-input door. (From docs/MIGRATION-0.9.md: table 4, row 26.)
+
+### Changed (breaking): `Beef::find_bump` answers the last BUMP whose level 0 holds the txid, as the TypeScript SDK does, where 0.8.17 answered the earliest (#817)
+
+Migration: the answer changes with no compile error; to keep the old answer: Keep calling `find_bump`; do not hand-roll a BUMP lookup. (From docs/MIGRATION-0.9.md: table 4, row 27.)
+
+### Changed (breaking): The streaming reader judges a BEEF whatever the order of its entries: a child written before its parent is held and judged once the parent is read, and an input that names no element of the BEEF is refused at the stream's end, where 0.8.17 refused `InputNamesNoElement` at the child (#240)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: BRC-62's order is not judged (upstream as BRCs #359); the refusal keeps its offset and kind. (From docs/MIGRATION-0.9.md: table 4, row 28.)
+
+### Changed (breaking): The chunk readers count an `OP_IF` depth that goes below zero after an `OP_ENDIF` with no open conditional, as the TypeScript SDK does, so an `OP_RETURN` after it is not at the top level and the bytes after it stay chunks of their own: `68 68 6a 51` is 4 chunks where 0.8.17, which held the depth at zero and took the rest as the `OP_RETURN`'s data, gave 3 (#634)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: no verdict depends on it (the node refuses such a script before its `OP_RETURN`). (From docs/MIGRATION-0.9.md: table 4, row 29.)
+
+### Changed (breaking): A merge (`merge_raw_tx`, `merge_transaction`, `merge_beef`) takes a BUMP whose level 0 holds an entry's txid as any leaf, flagged txid or not, as the entry's proof and flags the leaf, as the TypeScript SDK does, where 0.8.17 took only a leaf flagged txid (#765)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: read whether an entry is proven through `BeefTx::proof_vouches`. (From docs/MIGRATION-0.9.md: table 4, row 30.)
+
+### Changed (breaking): The wallet's JSON writes and reads `InternalizeActionArgs::tx`, `SignableTransaction::tx` and `KeyLinkageResult`'s two byte fields as arrays of numbers, and `SignableTransaction::reference` as base64, as BRC-100 and the TypeScript SDK do, where 0.8.17 wrote and read hex text (#105)
+
+Migration: the answer changes with no compile error; to keep the old answer: send the bytes as an array of numbers; a host that must take hex reads the text and builds the type from the decoded bytes. (From docs/MIGRATION-0.9.md: table 4, row 31.)
+
+### Changed (breaking): `Beef::from_binary` is the streaming reader's decoder: a V2 entry's format byte other than 0, 1 or 2 is refused, where 0.8.17 read it as a raw transaction (#86)
+
+Migration: the answer changes with no compile error; to keep the old answer: none. (From docs/MIGRATION-0.9.md: table 4, row 32.)
+
+### Changed (breaking): `overlay::decode_overlay_admin_token` is the TypeScript SDK's `decodeAdvertisement`: a token of 0.8's unsigned four-field form, one without its signature field, or a name or domain off the overlay grammar is refused, where 0.8.17 read any PushDrop of four or more fields (#544)
+
+Migration: the answer changes with no compile error; to keep the old answer: none: decode with `decode_overlay_admin_token`, or `decode_and_verify_overlay_admin_token` for the whole check; a token they refuse is no advertisement. (From docs/MIGRATION-0.9.md: table 4, row 33.)
+
+### Security: the line carries the fix for GHSA-3h6g-mj4h-rw57 (`[0.9.0-beta.13]`, its entry: Fixed: the BEEF writers and the transaction's own writers keep a carrying 64-byte entry's source by the rule, not by the as-written claim (GHSA-3h6g-mj4h-rw57 follow-up))
+
+### Security: the line carries the fix for GHSA-4mcm-g5xq-jv3r (`[0.9.0-beta.8]`, its entry: Security: a `GlobalKVStore` token in the form whose signature does not bind its key passed this crate's two signature checks; every door that judges a token now reads only the form that binds it, and `set` writes no token its reader refuses (GHSA-4mcm-g5xq-jv3r))
+
+### Security: the line carries the fix for GHSA-82g9-h6jw-r99f (`[0.9.0-beta.8]`, its entry: Added: `Transaction::from_ef_bounded` and `from_hex_ef_bounded` read an Extended Format transaction under a caller's figure for the outputs its inputs' source transactions hold together; `from_ef` and `from_hex_ef` answer as before (GHSA-82g9-h6jw-r99f))
+
+### Security: the line carries the fix for GHSA-crr5-gh8p-q2h2 (`[0.9.0-beta.8]`, its entry: Security: the fee-policy reader refuses a policy no service could hold, and the kilobyte fee model refuses a fee that does not fit in a `u64` (GHSA-crr5-gh8p-q2h2))
+
+### Security: the line carries the fix for GHSA-fr33-7jw7-mwwh (`[0.9.0-beta.8]`, its entry: Security: the default mode runs the node's pay-to-script-hash step for a coin locked by `OP_HASH160 <20 bytes> OP_EQUAL`, so a spend the node refuses is no longer answered valid (GHSA-fr33-7jw7-mwwh))
+
+### Security: the line carries the fix for GHSA-gvmh-f5gf-5vjj (`[0.9.0-beta.9]`, its entry: Fixed: a second, heap bound on linking, beside the wire bound, closes the heap-held and signing-door siblings of GHSA-gvmh-f5gf-5vjj (bsv-rs #749 fold-c))
+
+### Security: the line carries the fix for GHSA-h4m7-c6p8-725m (`[0.9.0-beta.8]`, its entry: Security: the default mode's doors that prove a coin's height judge a coin proven below the chain's Genesis height by the rules of its era as well, so a spend those rules refuse is no longer answered valid (GHSA-h4m7-c6p8-725m))
+
+### Security: the line carries the fix for GHSA-j4w5-4g84-q3f4 (`[0.9.0-beta.11]`, its entry: Docs: the GlobalKVStore read doors state what the caller still checks after a selector read (GHSA-j4w5-4g84-q3f4))
+
+### Security: the line carries the fix for GHSA-jjhc-7hvh-c3hm (`[0.9.0-beta.12]`, its entry: Security: the 64-byte merkle-ambiguity residue: the false claim is refused again, and the public proof words and the link door answer through the rule (GHSA-jjhc-7hvh-c3hm residue))
+
+### Security: the line carries the fix for GHSA-mj2m-jxgv-r446 (`[0.9.0-beta.8]`, its entry: Security: the deprecated `KVStoreInterpreter::verify_signature_legacy` answered `true` for every token and every key; it now answers `true` only for a token whose controller field is that key and whose last field is that key's signature over the other fields (GHSA-mj2m-jxgv-r446))
+
+### Security: the line carries the fix for GHSA-qhj8-j8mj-9cgc (`[0.9.0-beta.8]`, its entry: Security: a broadcaster's success answers the submitted transaction's own id (GHSA-qhj8-j8mj-9cgc))
+
+### Security: the line carries the fix for GHSA-vmgj-w2jr-c52x (`[0.9.0-beta.8]`, its entry: Security: the template classifiers match the template's bytes exactly: a push of the hash or key by another opcode is no template (GHSA-vmgj-w2jr-c52x))
+
+### Security: the line carries the fix for GHSA-w6jf-m9c7-6599 (`[0.9.0-beta.8]`, its entry: Tests: the registry resolves return no unsigned definition and none locked by a key not its operator's, pinned (no behaviour changes) (GHSA-w6jf-m9c7-6599))
+
+### Security: the line carries the fix for GHSA-x3m6-jp5x-236c (`[0.9.0-beta.8]`, its entry: Security: a public door that reads text answers every string: the BIP-276 decoder refuses a string that is not ASCII where it must be cut, and an identity key that is not ASCII is abbreviated at a character's edge (GHSA-x3m6-jp5x-236c))
+
+### Security: the line carries the fix for GHSA-33fm-jcm5-4m3m (`[0.9.0-beta.9]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-67vc-6c8g-7x48 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-84xq-3662-pvx5 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-9c8r-76f3-m426 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-cgp9-rj5h-jxw6 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-cwxv-4866-5gq2 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-f2rq-878r-pgxv (`[0.9.0-beta.11]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-gg5p-wgff-v3hr (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-j8hr-pjhm-6h27 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-mp9c-g2q9-q3qw (`[0.9.0-beta.11]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-pfv3-7r7f-mhgh (`[0.9.0-beta.11]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-r8hf-7x9j-pw25 (`[0.9.0-beta.13]`, the section's opening paragraph names it)
+
+### Summary: the 0.9.0 line's 547 entries in its 13 prerelease sections: 42 breaking, restated above, and 214 Fixed, 83 Changed, 72 Added, 43 Tests, 37 CI, 25 Docs, 18 Security, 4 Performance, 3 Verified, 2 Removed, 1 Benchmarks, 1 Deprecated, 1 Documented, 1 Migration; each stands in full in its section below (`[0.9.0-beta.1]` to `[0.9.0-beta.13]`)
+
+<!-- line-summary end -->
+
+### CI: the release's section carries every breaking change and advisory of the 0.9 line
+
+The Release page's notes are read from the tag's section alone (`notes()` of `.github/scripts/front_pages.py`), and the 0.9 line's entries stand under its thirteen prerelease headings, so the section 0.9.0 takes from `[Unreleased]` would carry none of its breaks. `.github/scripts/line_summary.py` writes, between two marker comments at the top of this section, every breaking entry of the prerelease sections with its migration, every row of `docs/MIGRATION-0.9.md`'s tables 1, 2 and 4 no entry points at, every advisory id the sections name and the other entries counted by kind; `--check` exits 1 when the block is not what its sources give. `.github/scripts/test_line_summary.py`, run in the Test Suite's plan step on every pull request, holds the block to its sources and to the notes' reader, on the tree as it stands and on the states the release leaves: `[Unreleased]` renamed to the release's heading, a new `[Unreleased]` above it, and the manifest moved on to the next patch or the next minor's prerelease (the line read from the block, never the manifest). `tests/arch_ci_runs_every_test.rs` requires the step. No file under `src/` moves.
 
 ### CI (nightly): the BEEF surface's shards end inside their bound, one surface can run alone, and a heavy run leaves twenty of the account's sixty slots
 

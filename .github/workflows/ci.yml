@@ -477,6 +477,11 @@ jobs:
           # command that writes the file; here, on every pull request, with no build
           python3 -B .github/scripts/public_surface.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          # the release's changelog section carries every break of its line with a migration
+          # and every advisory its prerelease sections name (line_summary.py's block, held to
+          # its sources and to the Release page's reader); here, a changelog-only pull request
+          # being docs only, before that exit
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run
