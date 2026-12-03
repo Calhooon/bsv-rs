@@ -173,3 +173,82 @@ fn the_vector_records_both_references_1079() {
         .contains("57c5f13055b555b83c1ef368fff3650abd21b6ef"));
     assert_eq!(v["cases"].as_array().unwrap().len(), 33);
 }
+
+/// `n` bytes counting up from 0, in hex.
+fn counting(n: u8) -> String {
+    (0..n).map(|b| format!("{b:02x}")).collect()
+}
+
+/// A lock that runs `opcode` and compares its result with bytes `from..to`
+/// of [`counting`]'s data.
+fn expecting(opcode: &str, from: u8, to: u8) -> String {
+    let want: String = (from..to).map(|b| format!("{b:02x}")).collect();
+    format!("{opcode}{}87", push(&want))
+}
+
+/// `OP_SUBSTR`'s edges, each the node's own bound (bitcoin-sv v1.2.3
+/// `interpreter.cpp:609-641`: the offset in `[0, size)`, the length in
+/// `[0, size - offset]`) and the reference head's (`ts-stack@57c5f130`
+/// `Spend.ts`, the same two ranges): an offset of 0, a length of 0 and a
+/// length that ends at the data's last byte are each inside it (the complete
+/// mutation run of 2026-12-02, #705: `splice.rs:240:27`, `240:56`, `240:67`).
+/// The data is 40 bytes and every operand 0 (the empty push) or above 16, so
+/// each push is minimal at version 1 too.
+#[test]
+fn a_substring_at_each_edge_of_its_ranges_is_read_705() {
+    let data = counting(40);
+    let substr = |version: i32, offset: &str, len: &str, from: u8, to: u8| {
+        default_mode(
+            version,
+            &[data.clone(), offset.to_string(), len.to_string()],
+            &expecting("b3", from, to),
+        )
+    };
+    for version in [1, 2] {
+        // offset 0, length 17: the leading 17 bytes
+        assert_eq!(substr(version, "", "11", 0, 17), Ok(true), "v{version}");
+        // offset 17, length 0: the empty element
+        assert_eq!(substr(version, "11", "", 0, 0), Ok(true), "v{version}");
+        // offset 17, length 23: to the data's last byte
+        assert_eq!(substr(version, "11", "17", 17, 40), Ok(true), "v{version}");
+        // one byte past the end is the range refusal
+        assert_eq!(
+            substr(version, "11", "18", 17, 40),
+            Err(
+                "OP_SUBSTR offset (17) must be in range [0, 40) and length (24) must be in range [0, 23]"
+                    .to_string()
+            ),
+            "v{version}"
+        );
+    }
+}
+
+/// `OP_LEFT` and `OP_RIGHT` of the data's whole length are the data
+/// (`interpreter.cpp:642-691`: the length in `[0, size]`), one byte more the
+/// range refusal (#705: `splice.rs:257:35`).
+#[test]
+fn left_and_right_of_the_whole_length_are_the_data_705() {
+    let data = counting(40);
+    for version in [1, 2] {
+        for (opcode, name) in [("b4", "OP_LEFT"), ("b5", "OP_RIGHT")] {
+            assert_eq!(
+                default_mode(
+                    version,
+                    &[data.clone(), "28".into()],
+                    &expecting(opcode, 0, 40)
+                ),
+                Ok(true),
+                "{name} at version {version}"
+            );
+            assert_eq!(
+                default_mode(
+                    version,
+                    &[data.clone(), "29".into()],
+                    &expecting(opcode, 0, 40)
+                ),
+                Err(format!("{name} length (41) must be in range [0, 40]")),
+                "{name} past the length at version {version}"
+            );
+        }
+    }
+}

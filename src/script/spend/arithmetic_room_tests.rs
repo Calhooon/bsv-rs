@@ -11,7 +11,7 @@ use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, Scr
 use crate::script::flags::{ProtocolEra, ScriptFlags};
 use crate::script::op::{
     OP_0, OP_1, OP_1ADD, OP_ADD, OP_DIV, OP_DROP, OP_DUP, OP_INVERT, OP_MOD, OP_MUL, OP_NIP,
-    OP_NOP7, OP_NUM2BIN, OP_NUMEQUALVERIFY, OP_SIZE, OP_WITHIN,
+    OP_NOP7, OP_NOP8, OP_NUM2BIN, OP_NUMEQUALVERIFY, OP_SIZE, OP_WITHIN,
 };
 use crate::script::spend::{Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
@@ -300,6 +300,42 @@ fn a_left_shift_the_allocator_refuses_is_a_decline() {
         80_020,
     );
     assert_eq!(message, "Stack memory usage has exceeded 4 bytes");
+}
+
+/// `OP_LSHIFTNUM` under a word asks the allocator for its result's digits and
+/// its encoding before the shift: twice the result's exact length (the bits
+/// over 8, plus 1) and 16. 1 shifted by 320,000 bits is 40,001 bytes, 80,018
+/// asked, refused under 70,000 with the two operands' 4 bytes held (the
+/// complete mutation run of 2026-12-02, #705: `splice.rs:335:40`, `335:44`,
+/// `342:53`, `342:59`).
+#[test]
+fn a_left_shift_under_a_word_the_allocator_refuses_is_a_decline_705() {
+    // the block word: its number length (32,000,000 bytes) holds the result
+    let word = ScriptFlags::block(ProtocolEra::PostChronicle);
+    ALLOCATOR_CEILING.with(|c| c.set(70_000));
+    let result = run(
+        &[vec![1], encode(320_000)],
+        &then_true(OP_NOP7),
+        2,
+        Some(word),
+    );
+    ALLOCATOR_CEILING.with(|c| c.set(usize::MAX));
+    let message = refused(result, 4, 80_018);
+    assert_eq!(message, "Stack memory usage has exceeded 4 bytes");
+}
+
+/// `OP_RSHIFTNUM` asks the allocator for twice its value's bytes and 16
+/// before the shift: a 40,000-byte value shifted by one bit asks 80,016,
+/// refused under 70,000 (its read's 60,008 granted) with the two operands'
+/// 40,001 bytes held (#705: `splice.rs:385:49`, `385:72`).
+#[test]
+fn a_right_shift_the_allocator_refuses_is_a_decline_705() {
+    let message = refused(
+        under_ceiling(70_000, &[widest(40_000), vec![1]], &then_true(OP_NOP8)),
+        40_001,
+        80_016,
+    );
+    assert_eq!(message, "Stack memory usage has exceeded 40001 bytes");
 }
 
 /// A binary opcode reads its top operand first, as the reference reads

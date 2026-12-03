@@ -898,3 +898,123 @@ fn the_budgets_in_force() {
         None
     );
 }
+
+/// `OP_NUM2BIN` to a size of 0 under a word: the node's bound is a size below
+/// 0 or above `INT32_MAX` (`interpreter.cpp:1747-1749`), so 0 pads the empty
+/// element to itself (the complete mutation run of 2026-12-02, #705:
+/// `splice.rs:131:21`). `OP_0 OP_0 OP_NUM2BIN OP_0 OP_EQUAL`.
+#[test]
+fn a_num2bin_to_size_zero_is_valid_under_both_words_705() {
+    for mode in [Mode::Block, Mode::Standard] {
+        assert_eq!(run(TX_READ_32000001, "0000800087", mode), Valid, "{mode:?}");
+    }
+}
+
+/// The default mode's local budget admits an `OP_NUM2BIN` element of exactly
+/// its figure (the test is `>`; one byte more is the element-size decline
+/// before anything is allocated), and charges the element its bytes alone: no
+/// 32 bytes of the node's count, which is a word's (#705: `splice.rs:158:21`,
+/// `99:33`). `OP_1 <size> OP_NUM2BIN OP_DROP OP_1`.
+#[test]
+fn the_default_modes_budget_admits_a_padded_element_of_exactly_its_figure_705() {
+    let default_under = |limit: usize, lock: &str| {
+        outcome(
+            TX_READ_32000001,
+            None,
+            lock,
+            Mode::Default,
+            Some(limit),
+            |_| {},
+        )
+    };
+    // a size of 64 under a budget of 64
+    assert_eq!(default_under(64, "510140807551"), Valid);
+    // a size of 65 under it
+    assert_eq!(
+        default_under(64, "510141807551"),
+        Resource {
+            resource: ScriptResource::ElementSize,
+            limit: 64,
+            attempted: 65,
+        }
+    );
+    // a size of 90 under a budget of 100: 90 bytes on the stack, where the
+    // node's count of the same element (122) would pass the figure
+    assert_eq!(default_under(100, "51015a807551"), Valid);
+}
+
+/// `OP_LSHIFTNUM` in the default mode judges its result's room (the bits over
+/// 8, plus 2) against the local budget with `>`: 1 shifted by 64 bits asks 10
+/// bytes and pushes 9, valid under a budget of 10 and the element-size decline
+/// under 9 (#705: `splice.rs:352:34`). `OP_1 <64> OP_LSHIFTNUM OP_DROP OP_1`.
+#[test]
+fn a_left_shift_whose_room_is_exactly_the_default_modes_budget_is_valid_705() {
+    let default_under = |limit: usize| {
+        outcome(
+            TX_READ_32000001,
+            None,
+            "510140b67551",
+            Mode::Default,
+            Some(limit),
+            |_| {},
+        )
+    };
+    assert_eq!(default_under(10), Valid);
+    assert_eq!(
+        default_under(9),
+        Resource {
+            resource: ScriptResource::ElementSize,
+            limit: 9,
+            attempted: 10,
+        }
+    );
+}
+
+/// Under a word `OP_LSHIFTNUM` tests the node's count as the push of its
+/// result will charge it: the count held, plus the result's bytes and one
+/// element's overhead (`limitedstack.h:171`). A 100-byte element below the
+/// operands (132 on the count), `1 << 8` (2 bytes): 166 at the result's
+/// push, 198 at the step's peak before it, valid under a local budget of 200
+/// (#705: `splice.rs:340:43`, whose product of the count and the length
+/// reads 296). `<100 bytes> OP_1 OP_8 OP_LSHIFTNUM OP_DROP OP_DROP OP_1`.
+#[test]
+fn a_left_shift_under_a_word_is_charged_the_count_plus_its_result_705() {
+    let lock = format!("4c64{}5158b6757551", "07".repeat(100));
+    for mode in [Mode::Block, Mode::Standard] {
+        assert_eq!(
+            outcome(TX_READ_32000001, None, &lock, mode, Some(200), |_| {}),
+            Valid,
+            "{mode:?}"
+        );
+        // the peak, both operands above the element: 198
+        assert_eq!(
+            outcome(TX_READ_32000001, None, &lock, mode, Some(197), |_| {}),
+            Resource {
+                resource: ScriptResource::Stack,
+                limit: 197,
+                attempted: 198,
+            },
+            "{mode:?}"
+        );
+    }
+}
+
+/// The block path's consensus figure admits exactly itself (the test is `>`,
+/// `limitedstack.cpp:202`): one element of one byte is 33 on the node's
+/// count, valid under a figure of 33 and the verdict under 32 (#705:
+/// `limits.rs:136:26`). The lock is `OP_1`.
+#[test]
+fn the_stack_memory_consensus_figure_admits_exactly_itself_705() {
+    let block_under = |figure: usize| {
+        outcome(TX_READ_32000001, None, "51", Mode::Block, None, |s| {
+            s.set_stack_memory_consensus(figure)
+        })
+    };
+    assert_eq!(block_under(33), Valid);
+    assert_eq!(
+        block_under(32),
+        verdict(
+            "Stack size limit exceeded: 33 bytes, the stack memory consensus limit is 32 bytes."
+        )
+    );
+}

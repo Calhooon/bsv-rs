@@ -325,3 +325,32 @@ fn a_refusals_number_is_named_by_its_length_above_sixty_four_bytes() {
         "OP_NUM2BIN requires a size from 0 to 2147483647, found a 65-byte number."
     );
 }
+
+/// `OP_1 <2,000,000> OP_NUM2BIN` under a word and a local budget of 1 MiB:
+/// the growth is tested on the node's count before the element is resized
+/// (`LimitedVector::padRight`, `limitedstack.cpp:60-71`: the charge at `:66`,
+/// the resize at `:68`), so the decline holds no allocation of the size asked
+/// (the complete mutation run of 2026-12-02, #705: `splice.rs:99:50`, whose
+/// two mutants pad the element and decline at its push, 2,000,000 bytes live
+/// from one site).
+#[test]
+fn a_num2bin_past_the_budget_under_a_word_is_declined_before_it_is_padded_705() {
+    let locking = [0x51, 0x03, 0x80, 0x84, 0x1e, 0x80];
+    for word in [
+        ScriptFlags::block(ProtocolEra::PostChronicle),
+        ScriptFlags::standard(ProtocolEra::PostChronicle),
+    ] {
+        let measured = measure(word, 2, &[], &locking);
+        let err = measured.verdict.as_ref().unwrap_err();
+        let limit = err.resource_limit.expect("a decline, never a verdict");
+        // the element's 2,000,000 bytes and its 32 of overhead, on a count
+        // that holds nothing else (both operands popped)
+        assert_eq!(limit.limit, MEMORY_LIMIT as u64);
+        assert_eq!(limit.attempted, 2_000_032);
+        assert!(
+            measured.largest_site < MEMORY_LIMIT,
+            "{} bytes live from one site for a size the budget refused",
+            measured.largest_site
+        );
+    }
+}
