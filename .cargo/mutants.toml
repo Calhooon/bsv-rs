@@ -276,4 +276,51 @@ exclude_re = [
   '^src/script/spend/pre_genesis\.rs:184:24: delete - in Spend::pre_genesis_lock_time$',
   '^src/script/spend/pre_genesis\.rs:207:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
   '^src/script/spend/pre_genesis\.rs:207:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  # src/script/flags.rs:189:35, `<<` to `>>` in `P2SH`'s constant, and the nine `|` to `^` of the
+  # two flag sets: 291:13 to 296:13 (`STANDARD_ONLY`) and 361:13 to 363:13 (`MEMPOOL_ONLY`) (#705,
+  # the complete run 46886154726 at 6d0e5577). The rules: `1 << 0` and `1 >> 0` are both 1
+  # (bitcoin-sv v1.2.2 script_flags.h, `SCRIPT_VERIFY_P2SH = (1U << 0)`); every named flag is one
+  # bit and no two share one (flags.rs:189-228, the node's bit values), so over the operands of
+  # either set `^` and `|` give one word at each of the nine sites, whatever the precedence, each
+  # sub-expression being of disjoint bits. The invariant's own pin is
+  # `every_named_flag_is_one_bit_of_its_own_705` (flags_tests.rs), which also holds both sets'
+  # values; the `&` forms of the same sites are not equivalent and are killed (the six of
+  # `STANDARD_ONLY` by the words' reference values, the three of `MEMPOOL_ONLY` by
+  # `a_word_is_a_mempool_word_only_with_all_four_mempool_bits_705`). Three independent reads
+  # accept the ten as equivalent.
+  '^src/script/flags\.rs:189:35: replace << with >>$',
+  '^src/script/flags\.rs:291:13: replace \| with \^$',
+  '^src/script/flags\.rs:292:13: replace \| with \^$',
+  '^src/script/flags\.rs:293:13: replace \| with \^$',
+  '^src/script/flags\.rs:294:13: replace \| with \^$',
+  '^src/script/flags\.rs:295:13: replace \| with \^$',
+  '^src/script/flags\.rs:296:13: replace \| with \^$',
+  '^src/script/flags\.rs:361:13: replace \| with \^$',
+  '^src/script/flags\.rs:362:13: replace \| with \^$',
+  '^src/script/flags\.rs:363:13: replace \| with \^$',
+  # src/script/spend/der_lax.rs:94:26, `>` to `==` and to `>=` (the sequence's long-form length
+  # against the input), 106:13, `>` to `==` and to `>=`, and 106:27, `-` to `+` (R's length against
+  # the bytes left), all in `parse` (#705, the complete run 46886154726 at 6d0e5577). The rule:
+  # after either bound the next read is a tag, `input.get(pos) != Some(&0x02)` (der_lax.rs:100,
+  # 112), which answers `None` for every position at or past the input's end, the answer the
+  # bound gives; the node's parse has the same shape (bitcoin-sv v1.2.2 pubkey.cpp:55-65,95-105,
+  # `pos == inputlen || input[pos] != 0x02` after each bound). So a bound that also refuses at
+  # equality (`>=`), one that refuses at equality alone (`==`) and one that refuses less often
+  # (`+`) each leave every input's answer as it is: where the forms differ the position is at or
+  # past the end and the tag read returns `None`. `pos` is at most the input's length there
+  # (`integer_length` advances only past bytes it read), so the subtraction never wraps. The
+  # sums cannot overflow where `usize` is 64 bits: the sequence's count is at most 127 and an
+  # integer's length below 2^56 (seven length bytes, der_lax.rs:53). 106:13's `==` form is
+  # equivalent on those targets alone, the mutation run's: where `usize` is 32 bits a length that
+  # saturates makes its `pos += rlen` overflow, and
+  # `an_r_length_past_the_input_is_refused_at_any_size_705` (der_lax_tests.rs) fails under it
+  # there; 94:26's two forms and 106:13's `>=` hold at either width, and 106:27's `+` at either
+  # width for every input under 1,431,655,765 bytes (a 32-bit `pos + rlen` wraps only past that,
+  # and the interpreter hands the parse a signature of at most 73 bytes). Three independent reads
+  # accept the five as equivalent where `usize` is 64 bits.
+  '^src/script/spend/der_lax\.rs:94:26: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:94:26: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:27: replace - with \+ in parse$',
 ]

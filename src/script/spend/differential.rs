@@ -390,4 +390,31 @@ mod tests {
         apply(&mut o, Mode::DefaultPushOnlyOff);
         assert_eq!(o.validate().ok(), Some(true));
     }
+
+    #[test]
+    fn the_markers_read_the_program_the_steps_and_the_script_code_705() {
+        // `OP_1` spent by `OP_DUP OP_CODESEPARATOR OP_EQUAL`: four
+        // instructions, the scriptCode after them the byte past the
+        // separator. Each marker is read on a forced `Bytes` run and on a
+        // `Chunks` run, so a marker that answers a constant is seen.
+        for force_bytes in [true, false] {
+            let mut spend =
+                build(&[0x51], &[0x76, 0xab, 0x87], 2, None, force_bytes).expect("built");
+            assert_eq!(spend.unlocking_is_bytes_program(), force_bytes);
+            assert_eq!(spend.locking_is_bytes_program(), force_bytes);
+            assert_eq!(spend.executed_steps(), 0, "before the run");
+            assert_eq!(spend.validate().ok(), Some(true));
+            assert_eq!(spend.executed_steps(), 4, "force_bytes {force_bytes}");
+            assert_eq!(
+                spend.script_code_bytes_for_test(&[]),
+                vec![0x87],
+                "force_bytes {force_bytes}"
+            );
+        }
+        // Without a separator the scriptCode is the whole locking script.
+        let mut whole = build(&[0x51], &[0x76, 0x87], 2, None, true).expect("built");
+        assert_eq!(whole.validate().ok(), Some(true));
+        assert_eq!(whole.executed_steps(), 3);
+        assert_eq!(whole.script_code_bytes_for_test(&[]), vec![0x76, 0x87]);
+    }
 }
