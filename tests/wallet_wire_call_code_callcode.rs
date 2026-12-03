@@ -255,3 +255,16 @@ async fn this_crates_answers_callcode() {
     let path = std::env::var("CALLCODE_OUT").expect("CALLCODE_OUT");
     std::fs::write(path, serde_json::to_string_pretty(&out).unwrap() + "\n").unwrap();
 }
+
+/// #705: a call is shown as its method name, the endpoint the HTTP wire posts
+/// to, for every one of the 28 codes.
+#[test]
+fn a_call_is_shown_as_its_method_name_705() {
+    assert_eq!(WalletCall::CreateAction.to_string(), "createAction");
+    assert_eq!(WalletCall::GetVersion.to_string(), "getVersion");
+    for code in 1..=28u8 {
+        let call = WalletCall::try_from(code).unwrap();
+        assert_eq!(call.to_string(), call.method_name(), "code {code}");
+        assert!(!call.to_string().is_empty(), "code {code}");
+    }
+}

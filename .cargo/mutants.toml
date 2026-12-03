@@ -498,4 +498,60 @@ exclude_re = [
   # tests/contacts_key_arguments.rs get_contact's. The entry goes if get_contact's order changes.
   # Three independent reads accept it as equivalent.
   '^src/identity/client_door_args\.rs:36:5: replace contact_key -> Result<\(\)> with Ok\(\(\)\)$',
+  # Eight survivors of the complete run 46886154726 (beta at 6d0e5577, 2026-12-02) in the wallet
+  # wire frames, the result byte readers and the BEEF link meters, stated as equivalent (#705);
+  # the group's other twenty-nine are killed by tests named `_705`. Each entry ends with the
+  # three independent reads that accepted it.
+  #
+  # src/transaction/beef/link_budget.rs:124:9, `LinkMeter::form_bounded` replaced by `true`. The
+  # answer only chooses whether the linker computes a node's form heap or passes 0
+  # (beef/link.rs, `enter` and the stub's `stub_form`); `charge` reads the form figure inside
+  # `if let Some(..) = form_budget` (`per_link_form` on a shared meter) alone, so with no ceiling
+  # set the figure is summed and never compared, and with one set the function answers `true`
+  # already. No verdict, byte or pool draw moves: the mutant costs the unbounded path the
+  # figure's arithmetic and one `to_binary` of each node it computes the figure for. The unset
+  # path's answers are pinned by
+  # `with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged` and
+  # `a_budget_without_a_form_ceiling_links_the_deep_chain_as_before`
+  # (tests/beef_link_form_bound.rs). Three independent reads accept it as equivalent.
+  '''^src/transaction/beef/link_budget\.rs:124:9: replace LinkMeter<'_>::form_bounded -> bool with true$''',
+  # src/transaction/beef/merge_graph.rs:67:67, `-` to `+` and to `/` in `Beef::merge_transaction`:
+  # the fallback of `self.position(&root).unwrap_or(self.txs().len() - 1)`. The walk's opening
+  # step stores the root under its txid (`push_transaction`, which answers the index it stored
+  # at) before the lookup, so `position(&root)` is `Some` on every call and the fallback's value
+  # is computed and dropped; with at least one entry held neither `len + 1` nor `len / 1`
+  # overflows or divides by zero. The root's place is pinned by
+  # tests/beef_merge_transaction_764.rs. Three independent reads accept the two as equivalent.
+  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with \+ in Beef::merge_transaction$',
+  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with / in Beef::merge_transaction$',
+  # src/wallet/wire/reader.rs:114:27, the guard `needed <= self.remaining()` of
+  # `WireReader::wire_length` replaced by `true`. Every caller hands the length straight to
+  # `read_bytes` (`read_length`'s thirteen callers and the two optional readers of encoding.rs),
+  # which refuses a length past the bytes remaining in the same words (`underflow()`,
+  # `ReaderUint8Array read exceeds available data`, through `reference_error`), with no
+  # allocation or other read between; the precision check ahead of the guard and the arm for a
+  # length that is no `usize` stay. The words are pinned by tests/wire_header_words_458.rs.
+  # Three independent reads accept it as equivalent.
+  '''^src/wallet/wire/reader\.rs:114:27: replace match guard needed <= self\.remaining\(\) with true in WireReader<'a>::wire_length$''',
+  # src/wallet/substrates/result_values/bytes.rs:71:9 (the arm `Ok((Some(bytes), _))` of `read`
+  # deleted), 117:17 (the arm `(Some(bytes), Some(n))` of the visitor deleted) and 98:9
+  # (`expecting` replaced by `Ok(())`). `read` has two readings of one array: the visitor, which
+  # holds no `Value` per byte, and the fallback through `byte_fields::byte_array`. Both take an
+  # entry as a byte exactly when it is a number from 0 to 255 with no fraction (`-0` and `1.0`
+  # among them; a number `serde_json` cannot hold fails both), and the length past the maximum
+  # is judged ahead of either arm, so with an arm deleted every array within the maximum is read
+  # by the fallback to the same bytes or the same refusal. `expecting` writes the text of a
+  # `serde` error that `read` drops (`_ =>`). The mutants cost memory alone, which
+  # tests/memory_profiling.rs holds (behind `dhat-profiling`, outside the mutation set); the
+  # readings' agreement is pinned by tests/wallet_http_json_result_values_408.rs. Three
+  # independent reads accept the three as equivalent.
+  '^src/wallet/substrates/result_values/bytes\.rs:71:9: delete match arm Ok\(\(Some\(bytes\), _\)\) in read$',
+  '''^src/wallet/substrates/result_values/bytes\.rs:117:17: delete match arm \(Some\(bytes\), Some\(n\)\) in <impl Visitor<'de> for ByteArray>::visit_seq$''',
+  '''^src/wallet/substrates/result_values/bytes\.rs:98:9: replace <impl Visitor<'de> for ByteArray>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$''',
+  # src/wallet/substrates/byte_fields.rs:139:32, the guard `items.len() <= MAX_BYTES` of
+  # `byte_array` replaced by `true`. The function's last line asks the same bound of the bytes
+  # read (`(bytes.len() <= MAX_BYTES).then_some(bytes)`), one byte an entry, so an array past
+  # the bound answers `None` either way; the guard only spares reading its entries. Three
+  # independent reads accept it as equivalent.
+  '^src/wallet/substrates/byte_fields\.rs:139:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
 ]
