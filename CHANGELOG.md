@@ -68,6 +68,14 @@ Migration: none: a fuzz target, its guard and a test door no consumer builds. On
 - **Migration.** None: tests and records. No line of non-test code under `src/` moves.
 - On `beta` alone: the stable line takes emergency fixes only.
 
+### Tests: the complete run's survivors in the HTTP JSON result checks are killed or stated (#705)
+
+- **What was wrong.** The complete mutation run of 2026-12-02 (`nightly.yml` run 46886154726 at `6d0e5577`) left 39 survivors in six files of the HTTP JSON result checks (`src/wallet/substrates/result_values/action_binding.rs` 12, `http_json/review_actions.rs` 7, `result_values/scalars.rs` 5, `result_values/beef.rs` 5, `result_values/identity.rs` 5, `result_values.rs` 5): no test told apart the requested-output count (both orders, a pair asked twice, the fixed position's amount and script), zero-fee conservation, a reference with three padding characters, a short or non-hex change outpoint, a 50-byte field name, a leading-zero key's place, the one-unit case folding of a named attribute, the space between `any`'s fields, an absent byte member, an error body's snapshot, and, behind doors no answer reaches, the spend-key and script guards of signAction's binding, the BEEF reader's four count bounds, the counterparty linkage's `self` arm and the code-5 reader's code and outpoint index checks; five mutants cannot change an answer.
+- **What changed.** `tests/wallet_http_json_result_values_705.rs` (12 tests, through `HttpWalletJson` on a wiremock ephemeral port) and two unit modules, `src/wallet/substrates/result_values/survivors_705_tests.rs` (8) and `src/wallet/substrates/http_json/review_actions_705_tests.rs` (2), kill 34, each RED by `cargo mutants` with its mutant applied and green on the tree. The five equivalents are entries of `.cargo/mutants.toml` with their rule and three reads: `action_binding.rs:274:28` (`>` to `>=`, only the hashing moves), `identity.rs:108:58` (a bare `-` has no terms either way), `identity.rs:156:16` (a count read only against zero), `review_actions.rs:273:9` and `274:9` (`Txid::from_hex` and the index parse refuse what the weakened check lets through, in the same words).
+- **Pinned by.** The 22 tests; `mutants_entries.py` (71 entries, each one listed mutant).
+- **Migration.** None: tests and records. No line of code under `src/` moves; two `#[cfg(test)]` module declarations are added.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ## [0.9.0-beta.13] - 2026-12-02
 
 The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` at `be55cdf3` after the stable line's 0.8.17 was synced in. 109 entries since beta.12.
