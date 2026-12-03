@@ -419,4 +419,40 @@ exclude_re = [
   # `an_outpoint_index_is_canonical_decimal_digits_705`).
   '^src/wallet/substrates/http_json/review_actions\.rs:273:9: replace \|\| with && in outpoint$',
   '^src/wallet/substrates/http_json/review_actions\.rs:274:9: replace \|\| with && in outpoint$',
+  # src/identity/contacts_actions.rs:11:42, `(1 << 53) - 1` written `+` (2^53 + 1) and `/`
+  # (2^53), `MAX_SAFE_SATOSHIS`, read only by `listed_source`'s filter on a source output's
+  # satoshis (#705, the complete run 46886154726 at 6d0e5577). The output is read from the
+  # listing's BEEF by `Transaction::from_beef_subject`, whose reader refuses an output past the
+  # node's `MoneyRange` (21e14, below 2^53 - 1) before the filter is reached (the BEEF row of
+  # #844; tests/transaction_numbers_844.rs
+  # `a_beef_whose_transaction_carries_such_an_output_is_refused_by_both_readers_844`), so no
+  # value between 2^53 - 1 and 2^53 + 1 meets the comparison. Three independent reads accept it
+  # as equivalent.
+  '^src/identity/contacts_actions\.rs:11:42: replace - with \+$',
+  '^src/identity/contacts_actions\.rs:11:42: replace - with /$',
+  # src/identity/contacts_actions.rs:63:28, `plaintext.len() > MAX_PLAINTEXT` written `==` and
+  # `>=` in `contact_lock` (#705). Every record `contact_lock` is given is built by
+  # `record::validate` (`record_of` and the 0.8 reader alike), whose bounds keep its JSON near
+  # 51,000 bytes at most: seven display fields of at most 7,966 bytes of input, written at most
+  # twice as long (a quote or a backslash escaped; no control but tab, LF and CR admitted) or
+  # three times for the click URL's percent-encoded path, and a metadata object of 32 KiB
+  # encoded; so the plaintext never reaches 65,536 bytes and the check refuses nothing either
+  # way. The reference checks the same bound (`MAX_CONTACT_PLAINTEXT_BYTES`,
+  # `ContactsManager.ts:32`). Its pin: src/identity/contacts_tests.rs
+  # `the_largest_valid_record_is_under_the_plaintext_bound_705`. Three independent reads accept
+  # it as equivalent.
+  '''^src/identity/contacts_actions\.rs:63:28: replace > with == in ContactsManager<W>::contact_lock$''',
+  '''^src/identity/contacts_actions\.rs:63:28: replace > with >= in ContactsManager<W>::contact_lock$''',
+  # src/identity/contacts_actions.rs:503:36, `SIGHASH_ALL | SIGHASH_FORKID` written `^` in
+  # `sign_bound` (#705): the two constants' bits are disjoint (0x01 and 0x40), so `^` and `|`
+  # are the same word, 0x41, the template.rs:233:36 entry's rule. Three independent reads accept
+  # it as equivalent.
+  '''^src/identity/contacts_actions\.rs:503:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
+  # src/identity/client.rs:404:21, 405:21 and 406:21, `protocol_id`, `key_id` and
+  # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
+  # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
+  # so the request is the same value either way. Three independent reads accept it as equivalent.
+  '^src/identity/client\.rs:404:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:405:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:406:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
 ]

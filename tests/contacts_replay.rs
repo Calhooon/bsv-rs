@@ -1103,3 +1103,42 @@ async fn the_by_key_door_answers_a_failed_cold_listing_with_the_wallets_error_95
     assert_eq!((resolved.unwrap().len(), calls), (0, vec!["listOutputs"]));
     assert_eq!(asked.load(Ordering::SeqCst), 2);
 }
+
+/// The identity client's own contact doors hand the call to its contacts
+/// manager: a contact saved through it is read back by its key, and once
+/// removed through it is read as none and its token spent (#705: the
+/// client's `get_contact` answering `Ok(None)` and its `remove_contact`
+/// answering `Ok(())` without a call passed every test until then).
+#[tokio::test]
+async fn the_identity_clients_contact_doors_read_and_remove_through_the_manager_705() {
+    use bsv_rs::identity::{DisplayableIdentity, IdentityClient};
+    use bsv_rs::overlay::{LookupResolver, LookupResolverConfig};
+    use std::sync::Arc;
+    let (wallet, keys) = (Basket::new(), keys());
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Counted(Arc::default()))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(std::collections::HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec!["https://ls-identity-705.invalid".to_string()],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
+    let client = IdentityClient::with_resolver(wallet.clone(), Default::default(), resolver);
+    let mut identity = DisplayableIdentity::from_key(&keys[0]);
+    identity.name = "Ada Example".to_string();
+    client.save_contact(identity, None).await.unwrap();
+    let read = client.get_contact(&keys[0]).await.unwrap();
+    assert_eq!(read.map(|c| c.name), Some("Ada Example".to_string()));
+    client.remove_contact(&keys[0]).await.unwrap();
+    assert!(client.get_contact(&keys[0]).await.unwrap().is_none());
+    // A fresh client over the same basket finds nothing either.
+    assert!(cold(&wallet)
+        .list_contacts_with_refresh(true)
+        .await
+        .unwrap()
+        .is_empty());
+}

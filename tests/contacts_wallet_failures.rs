@@ -1405,3 +1405,157 @@ async fn a_cold_plain_read_caches_what_it_loaded_904() {
         "the second plain read asked the wallet"
     );
 }
+
+/// The ciphertext the wallet answers to the save's encrypt is bounded as
+/// `#encryptAndLock` bounds it (`bytes(ciphertext, 'contact ciphertext', 1,
+/// MAX_CONTACT_CIPHERTEXT_BYTES)`, `ContactsManager.ts:200-216`, `:748-772`):
+/// none refused, 66,560 bytes kept, one more refused, each before the lock
+/// is asked (#705: the bound's `||` written `&&` and its `>` written `==` or
+/// `>=` passed every test until then). Read at the pin, not recorded.
+#[tokio::test]
+async fn the_saves_ciphertext_is_held_to_its_byte_bounds_705() {
+    let refusal = Error::IdentityError("contact ciphertext must contain 1-66560 bytes".into());
+    let cases: [(identity_reveal_wallet::SignatureForm, bool); 3] = [
+        (|_| Vec::new(), false),
+        (|_| vec![7; 66_560], true),
+        (|_| vec![7; 66_561], false),
+    ];
+    for (form, kept) in cases {
+        let wallet = Counting::answering_contacts(9);
+        *wallet.ciphertext_form.lock().unwrap() = Some(form);
+        let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
+        let saved = manager.add_contact(contact("Bob Example")).await;
+        let creates = wallet.creates.lock().unwrap().len();
+        if kept {
+            saved.unwrap();
+            assert_eq!(creates, 1);
+        } else {
+            assert_eq!(saved.unwrap_err(), refusal);
+            assert_eq!(creates, 0);
+            assert!(!wallet.calls().contains(&wallet_call!(create_signature)));
+        }
+    }
+}
+
+/// The update's signable transaction is bounded before it is read
+/// (`#parseAtomicTransaction`, `ContactsManager.ts:661-664`: `bytes(..,
+/// 1, MAX_CONTACT_BEEF_BYTES)`): an empty one is refused in those words and
+/// the action aborted (#705: the bound's `||` written `&&` handed the empty
+/// bytes to the reader, refused in its own words). Read at the pin, not
+/// recorded.
+#[tokio::test]
+async fn an_update_whose_signable_transaction_is_empty_is_refused_by_its_bound_705() {
+    let mut wallet = listing_token();
+    wallet.create_from_request = false;
+    wallet.signable = Some(bsv_rs::wallet::SignableTransaction {
+        tx: Vec::new(),
+        reference: b"RRRRRRRR".to_vec(),
+    });
+    let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
+    let err = manager
+        .add_contact(contact("Bob Updated"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        Error::IdentityError("contact signable transaction must contain 1-16777216 bytes".into())
+    );
+    assert_eq!(wallet.aborts.lock().unwrap().len(), 1);
+    assert!(wallet.signs.lock().unwrap().is_empty());
+}
+
+/// The update's template check (`#assertTransactionTemplate`,
+/// `ContactsManager.ts:699-727`) on a signed transaction that moves one
+/// thing alone: its lock time or its input count refused as a substituted
+/// template, an input's sequence as a substituted input, each aborting the
+/// action (#705: the check's `||` after the version, after the lock time
+/// and after the outpoint written `&&` passed every test until then, the
+/// recorded faults moving the version or an output with them). Read at the
+/// pin, not recorded.
+#[tokio::test]
+async fn an_update_whose_signed_transaction_moves_one_field_alone_is_aborted_705() {
+    for (mode, words) in [
+        (
+            "signed_lock_time",
+            "Signed contact transaction substituted the authorized transaction template",
+        ),
+        (
+            "signed_extra_input",
+            "Signed contact transaction substituted the authorized transaction template",
+        ),
+        (
+            "signed_sequence",
+            "Signed contact transaction substituted an authorized input",
+        ),
+    ] {
+        let wallet = listing_token();
+        *wallet.sign_mode.lock().unwrap() = mode;
+        let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
+        let err = manager
+            .add_contact(contact("Bob Updated"))
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::IdentityError(words.into()), "{mode}");
+        assert_eq!(wallet.aborts.lock().unwrap().len(), 1, "{mode}");
+    }
+}
+
+/// The recorded token's listing, its BEEF padded to `total` bytes by an
+/// unrelated transaction of one large output beside the token's.
+fn listing_token_of_beef_size(total: usize) -> Counting {
+    use bsv_rs::script::LockingScript;
+    use bsv_rs::transaction::{Beef, TransactionInput, TransactionOutput};
+    let wallet = listing_token();
+    let mut listed = wallet.listed.lock().unwrap();
+    let listing = listed.as_mut().unwrap();
+    let held = listing.beef.clone().unwrap();
+    let padded = |script_len: usize| {
+        let mut beef = Beef::from_binary(&held).unwrap();
+        let mut pad = Transaction::new();
+        let mut input = TransactionInput::new("33".repeat(32).parse().unwrap(), 0);
+        input.unlocking_script = Some(bsv_rs::script::UnlockingScript::from_binary(&[]).unwrap());
+        pad.add_input(input).unwrap();
+        // OP_FALSE OP_RETURN, then OP_PUSHDATA4 and the data.
+        let mut script = vec![0x00, 0x6a, 0x4e];
+        script.extend_from_slice(&(script_len as u32).to_le_bytes());
+        script.resize(script.len() + script_len, 0x5a);
+        pad.add_output(TransactionOutput::new(
+            0,
+            LockingScript::from_binary(&script).unwrap(),
+        ))
+        .unwrap();
+        beef.merge_transaction(pad);
+        beef.to_binary().unwrap()
+    };
+    let probe = padded(100_000).len();
+    let beef = padded(100_000 + total - probe);
+    assert_eq!(beef.len(), total);
+    listing.beef = Some(beef);
+    drop(listed);
+    wallet
+}
+
+/// The listed source's BEEF is bounded as `#readListedSource` bounds it
+/// (`bytes(outputs.BEEF, .., 1, MAX_CONTACT_BEEF_BYTES)`,
+/// `ContactsManager.ts:633-659`, 16 MiB): a removal over a BEEF of 16 MiB
+/// spends the token, over one byte more is refused before any action
+/// (#705: the bound's `16 * 1024 * 1024` written `16 + 1024 * 1024` and its
+/// `>` written `==` or `>=` passed every test until then). Read at the pin,
+/// not recorded.
+#[tokio::test]
+async fn a_removal_reads_a_listed_beef_of_16_mib_and_refuses_one_byte_more_705() {
+    let at_bound = listing_token_of_beef_size(16 * 1024 * 1024);
+    *at_bound.sign_mode.lock().unwrap() = "signed";
+    let manager = ContactsManager::new(at_bound.clone(), ContactsManagerConfig::default());
+    manager.remove_contact(&identity_key()).await.unwrap();
+    assert_eq!(at_bound.signs.lock().unwrap().len(), 1);
+
+    let past = listing_token_of_beef_size(16 * 1024 * 1024 + 1);
+    *past.sign_mode.lock().unwrap() = "signed";
+    let manager = ContactsManager::new(past.clone(), ContactsManagerConfig::default());
+    assert_eq!(
+        manager.remove_contact(&identity_key()).await.unwrap_err(),
+        Error::IdentityError("Unable to authenticate or remove a contact output".into())
+    );
+    assert!(past.creates.lock().unwrap().is_empty());
+}

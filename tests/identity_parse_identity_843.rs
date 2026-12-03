@@ -126,3 +126,38 @@ fn a_subject_that_is_no_key_is_abbreviated_by_character_843() {
     let shown = IdentityClient::<ProtoWallet>::parse_identity(cert);
     assert_eq!(shown.abbreviated_key, "02ab");
 }
+
+/// A cool certificate shows `Cool Person!` for a `cool` field of `true`
+/// alone, and an unknown type takes a lone first name ahead of an email
+/// (`IdentityClient.ts:1132` at `ts-stack@edf6e03`; `#genericIdentityName`,
+/// `:1181-1189`, the first and last names joined before the email is
+/// tried) (#705: the cool test written `!=` and the name rule's `||`
+/// written `&&` passed every test until then).
+#[test]
+fn a_cool_field_and_a_lone_first_name_display_as_the_reference_reads_them_705() {
+    let unknown = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let result = answer(vec![
+        entry(
+            KnownCertificateType::CoolCert.type_id(),
+            json!({ "cool": "true" }),
+        ),
+        entry(
+            KnownCertificateType::CoolCert.type_id(),
+            json!({ "cool": "false" }),
+        ),
+        entry(
+            unknown,
+            json!({ "firstName": "Ada", "email": "ada@example.com" }),
+        ),
+        entry(
+            unknown,
+            json!({ "lastName": "Lovelace", "email": "ada@example.com" }),
+        ),
+    ]);
+    let names: Vec<String> = result
+        .certificates
+        .iter()
+        .map(|c| IdentityClient::<ProtoWallet>::parse_identity(c).name)
+        .collect();
+    assert_eq!(names, ["Cool Person!", "Not cool!", "Ada", "Lovelace"]);
+}
