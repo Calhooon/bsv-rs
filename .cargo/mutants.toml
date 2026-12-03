@@ -455,4 +455,47 @@ exclude_re = [
   '^src/identity/client\.rs:404:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
   '^src/identity/client\.rs:405:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
   '^src/identity/client\.rs:406:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  # src/identity/reveal.rs:209:21, `padding > 0` to `>=`, and 210:46, `4 - padding` to `4 +
+  # padding`, in base64_parameter (#705, the complete run 46886154726 at 6d0e5577). The loop admits
+  # `=` in the last two places alone, so the padding is 0 to 2, and the three clauses together
+  # refuse exactly a length that is no multiple of 4: with padding 0 the third clause does (a
+  # remainder of 1 to 3 is never 4), with padding 1 or 2 the second; `>=` makes the second clause
+  # `remainder != 0`, and `4 + padding` makes the third the same, so neither moves a verdict or a
+  # word. The reference's validateBase64Padding has the same three clauses
+  # (validationHelpers.ts:456-462 at ts-stack@edf6e03). Three independent reads accept the two as
+  # equivalent.
+  '^src/identity/reveal\.rs:209:21: replace > with >= in base64_parameter$',
+  '^src/identity/reveal\.rs:210:46: replace - with \+ in base64_parameter$',
+  # src/identity/revoke.rs:370:33, `|` to `^` in the revocation's unlocking script (#705). The
+  # operands are SIGHASH_ALL 0x01 and SIGHASH_FORKID 0x40 (src/primitives/bsv/sighash.rs), whose
+  # bits are disjoint, so both give 0x41, as compute_sighash_scope's entry above. Three independent
+  # reads accept it as equivalent.
+  '''^src/identity/revoke\.rs:370:33: replace \| with \^ in Revocation<'_, W>::unlocking_script$''',
+  # src/identity/client_attributes.rs:112:18, `c == '\r'` to `!=` in lines (#705). The mutant
+  # changes only whether a `\n` after a line break is consumed: the consumed character is always
+  # `\n`, itself a break, so the lines differ by empty lines alone; `lines` is read only by
+  # fuzzy_matches, whose tokens are never empty (`keeps` drops an empty expectation and any_matches
+  # asks two units), and no token is found in an empty line. The reference's split is
+  # identityUtils.ts:147 at ts-stack@edf6e03. Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:112:18: replace == with != in lines$',
+  # src/identity/client_attributes.rs:137:24, `unit < 128` to `<=` in canonical (#705). The two
+  # differ at U+0080 alone, whose upper case is itself, so the other arm (`*only >= 128`) holds and
+  # the unit is answered unchanged either way (ECMA-262 Canonicalize without `u`). Three independent
+  # reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:137:24: replace < with <= in canonical$',
+  # src/identity/client_attributes.rs:260:54, `raw.len() > 1` to `>=` in part_match (#705). The two
+  # differ only for the part `-` alone, which query_parts gives with no phrase (a quoted part is at
+  # least three bytes); its source is `-` under the tree and the empty text under the mutant, and
+  # text_tokens finds no token in either (`-` is Dash), so the part is neutral both ways
+  # (identityQueryPartMatch and identityTextTokens, identityUtils.ts:169-188 at ts-stack@edf6e03).
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:260:54: replace > with >= in part_match$',
+  # src/identity/client_door_args.rs:36:5, contact_key replaced by `Ok(())` (#705). Its one caller,
+  # resolve_by_identity_key with contacts (client.rs), calls ContactsManager::get_contact next,
+  # which runs the same contact_identity_key check ahead of everything else, before any wallet call
+  # (contacts.rs), so the same refusal in the same words comes back with nothing done between;
+  # tests/identity_door_args_818b.rs pins the refusal at that door and
+  # tests/contacts_key_arguments.rs get_contact's. The entry goes if get_contact's order changes.
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_door_args\.rs:36:5: replace contact_key -> Result<\(\)> with Ok\(\(\)\)$',
 ]
