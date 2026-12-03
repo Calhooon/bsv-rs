@@ -238,4 +238,42 @@ exclude_re = [
   # module's tokens by `tests/arch_field_writes_843.rs`. Three independent reads accept it as
   # moving the cost alone.
   '''^src/transaction/beef/rows\.rs:246:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
+  # src/script/spend/bitwise.rs, five mutants of `shift_into`, the width-preserving byte shift of
+  # `OP_LSHIFT` and `OP_RSHIFT` (#705, the complete run 46886154726 at 6d0e5577). 105:20, `<` to
+  # `<=` in the guard `n < len * 8`: at the one count where the two differ, `n == len * 8`, the
+  # loop runs with a byte shift of `len` and a bit shift of 0, where the left shift reads every
+  # source index past the buffer as 0 and the right shift writes no byte (`i >= byte_shift` holds
+  # for no `i < len`), so the result is the `len` zero bytes the skipped loop leaves (bitcoin-sv
+  # v1.2.3 interpreter.cpp:65-116,1136-1137,1170-1171: a count of the width or more is zero
+  # bytes). 117:39 and 132:46, `bit_shift > 0` to `>= 0` in the choice of the neighbouring byte:
+  # at a bit shift of 0, the one value the two differ at, the neighbour is read and never used,
+  # the output byte being the source byte alone (the `if bit_shift == 0` arm five lines below
+  # each), and the read is in bounds by the clause beside it. 125:39 and 140:43, `|` to `^`
+  # joining the two halves of an output byte: for a bit shift `b` of 1 to 7 the `u8` value
+  # `hi << b` has its low `b` bits zero and `lo >> (8 - b)` only those (the mirror for the right
+  # shift), no bit in common, so `|` and `^` agree. Pinned beside them by
+  # tests/script_arithmetic_bitwise_mutants_705.rs (a count of 0, 4, 8, 12, 16, 23, the width
+  # and one past it, both opcodes, green under each of the five). Three independent reads
+  # accept it as equivalent.
+  '^src/script/spend/bitwise\.rs:105:20: replace < with <= in shift_into$',
+  '^src/script/spend/bitwise\.rs:117:39: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:125:39: replace \| with \^ in shift_into$',
+  '^src/script/spend/bitwise\.rs:132:46: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:140:43: replace \| with \^ in shift_into$',
+  # src/script/spend/pre_genesis.rs, three mutants of `Spend::pre_genesis_lock_time` (#705, the
+  # complete run 46886154726 at 6d0e5577). 184:24, the `-` of `unwrap_or(-1)` deleted: the
+  # operand is read under a length of 5 bytes (`read_number_within(.., Some(LOCK_TIME_NUMBER))`,
+  # two lines above; bitcoin-sv v1.2.3 interpreter.cpp:546,577), a magnitude below 2^39, so
+  # `to_i64` answers `Some` for every operand that reaches it and the default is never taken.
+  # The 5-byte bound is pinned by tests/pre_genesis_coin_rules.rs' cell `OP_CHECKLOCKTIMEVERIFY of
+  # a 6-byte operand`, refused before Genesis.
+  # 207:42 and 207:77, `|` to `^` in `TYPE_FLAG | MASK`: the two constants are bit 22 and bits 0
+  # to 15 (`SEQUENCE_LOCKTIME_TYPE_FLAG`, `SEQUENCE_LOCKTIME_MASK`, primitives/transaction.h),
+  # no bit in common, so both spellings are the one word 0x40ffff (`|` to `&` at 207:42, which
+  # gives 0, is killed by tests/pre_genesis_coin_rules.rs'
+  # `a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705`). Three independent
+  # reads accept it as equivalent.
+  '^src/script/spend/pre_genesis\.rs:184:24: delete - in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:207:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:207:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
 ]
