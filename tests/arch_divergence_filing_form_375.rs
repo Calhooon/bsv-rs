@@ -379,3 +379,28 @@ fn every_guides_theirs_clause_states_its_filing_in_one_of_three_forms_375() {
         found.join("\n")
     );
 }
+
+/// The `filed:` forms of the root guide's list, counted: a total that moves is a finding (a row
+/// that took a filing, or lost one). 29 since the empty ASM text's row took its issue.
+const FILED_FORMS: usize = 29;
+
+#[test]
+fn the_asm_text_row_names_its_public_filing_and_the_filed_total_is_pinned_375() {
+    let guide = root_guide();
+    let rows = rows(&guide);
+    let asm: Vec<&String> = rows
+        .iter()
+        .filter(|row| row.starts_with("TS's `Script.fromASM` splits the text on one space"))
+        .collect();
+    assert_eq!(asm.len(), 1, "the ASM text row, once");
+    assert!(
+        asm[0].contains("Theirs: ts-stack, filed: bsv-blockchain/ts-stack#1479"),
+        "the ASM text row names its public filing: {}",
+        asm[0]
+    );
+    let filed = rows
+        .iter()
+        .map(|row| row.matches(", filed: ").count())
+        .sum::<usize>();
+    assert_eq!(filed, FILED_FORMS, "the `filed:` forms of the list");
+}

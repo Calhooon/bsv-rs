@@ -109,8 +109,10 @@ App's check `sibling-judge`. A pull request that edits the judging files is clas
 the line's copy of them; one that moves the pin is class P;
 neither can change the rules its own verdict is read by. What remains is the manual's stated
 limit (below, "What the judge does not hold"): the raw output is written by the head's own code
-on the runner. `sibling-judge` is required by no protection until the owner's PATCH, after the
-witnesses and the soak (`RELEASING.md` step 25), so until then the sentence above stays true of
+on the runner. `sibling-judge` is required by no protection until it becomes a required check on
+`main` in the sitting of the minor's merge, after that pull request's own check reads GREEN and
+only when `RELEASING.md` step 16's precondition holds, and never on `beta` (`RELEASING.md` step
+25, by the comment of 2026-12-01 on issue #97), so until then the sentence above stays true of
 what a merge needs.
 
 Nor is `sibling`, the `ci.yml` job's own context, in beta's protection yet. Read live on
