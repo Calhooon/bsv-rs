@@ -137,6 +137,17 @@ async fn self_authored_token(
     certifier_in_json: Option<&str>,
 ) -> LockingScript {
     let cert_type: [u8; 32] = from_base64(XCERT).unwrap().try_into().unwrap();
+    token_of_type(cert_type, subject, certifier, user_name, certifier_in_json).await
+}
+
+/// `self_authored_token` of the certificate type `cert_type` (#705).
+async fn token_of_type(
+    cert_type: [u8; 32],
+    subject: &PrivateKey,
+    certifier: &PrivateKey,
+    user_name: &str,
+    certifier_in_json: Option<&str>,
+) -> LockingScript {
     let serial = [2u8; 32];
     let subject_pub = subject.public_key();
     let certifier_pub = certifier.public_key();
@@ -407,4 +418,27 @@ fn the_vouching_badge_is_minted_at_one_guarded_place() {
         0,
         "the door file must not mint the vouching label inline"
     );
+}
+
+// ---- the trust step keeps one certificate per type, serial and certifier
+
+/// Two certificates of one subject, serial number and certifier and of two
+/// types are two identities: the trust step drops a repeat of all three
+/// alone (`transformVerifiableCertificatesWithTrust`, `identityUtils.ts:313-382`)
+/// (#705: the revealed certificate's type answered as one text for every
+/// certificate passed every test until then, the second certificate
+/// dropped as a repeat).
+#[tokio::test]
+async fn two_types_of_one_serial_and_certifier_are_two_identities_705() {
+    let party = PrivateKey::random();
+    let party_cert_key = PrivateKey::random();
+    let x_type: [u8; 32] = from_base64(XCERT).unwrap().try_into().unwrap();
+    let x = token_of_type(x_type, &party, &party_cert_key, "Ada", None).await;
+    let other = token_of_type([9u8; 32], &party, &party_cert_key, "Ada", None).await;
+    let c = client("types-705", vec![output_of(x), output_of(other)]);
+    let ids = c
+        .resolve_by_identity_key(&party.public_key().to_hex(), false)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 2, "{ids:?}");
 }

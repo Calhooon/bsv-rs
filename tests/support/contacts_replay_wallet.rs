@@ -72,6 +72,10 @@ struct World {
     basket: Vec<Entry>,
     pending: Option<(CreateActionArgs, Transaction)>,
     step: Step,
+    /// #705: every getPublicKey's and decrypt's derivation, by the
+    /// reference's name, kept across steps and apart from the recorder's
+    /// arguments.
+    key_calls: Vec<Value>,
 }
 
 /// The wallet; clones share the basket.
@@ -164,6 +168,26 @@ impl Basket {
         }
     }
 
+    /// #705: the derivations getPublicKey and decrypt were asked, in order.
+    pub fn key_calls(&self) -> Vec<Value> {
+        self.world.lock().unwrap().key_calls.clone()
+    }
+
+    fn note_key(
+        &self,
+        call: &str,
+        protocol: Option<&Protocol>,
+        counterparty: &Option<Counterparty>,
+        for_self: Option<bool>,
+    ) {
+        self.world.lock().unwrap().key_calls.push(json!({
+            "call": call,
+            "protocol_id": protocol.map(protocol_json),
+            "counterparty": counterparty_json(counterparty),
+            "for_self": for_self,
+        }));
+    }
+
     fn note(&self, args: Value) {
         self.world.lock().unwrap().step.args.push(args);
     }
@@ -236,6 +260,26 @@ macro_rules! basket {
                     "data": bsv_rs::primitives::to_hex(&args.data),
                 }));
                 WalletInterface::create_hmac(&*self.inner, args, o).await
+            }
+
+            async fn get_public_key(
+                &self,
+                args: GetPublicKeyArgs,
+                o: Option<&str>,
+            ) -> bsv_rs::Result<GetPublicKeyResult> {
+                self.enter("getPublicKey")?;
+                self.note_key("getPublicKey", args.protocol_id.as_ref(), &args.counterparty, args.for_self);
+                WalletInterface::get_public_key(&*self.inner, args, o).await
+            }
+
+            async fn decrypt(
+                &self,
+                args: DecryptArgs,
+                o: Option<&str>,
+            ) -> bsv_rs::Result<DecryptResult> {
+                self.enter("decrypt")?;
+                self.note_key("decrypt", Some(&args.protocol_id), &args.counterparty, None);
+                WalletInterface::decrypt(&*self.inner, args, o).await
             }
 
             async fn encrypt(
@@ -497,10 +541,8 @@ macro_rules! basket {
 }
 
 basket! {
-    (get_public_key, "getPublicKey", GetPublicKeyArgs, GetPublicKeyResult),
     (create_signature, "createSignature", CreateSignatureArgs, CreateSignatureResult),
-    (verify_signature, "verifySignature", VerifySignatureArgs, VerifySignatureResult),
-    (decrypt, "decrypt", DecryptArgs, DecryptResult);
+    (verify_signature, "verifySignature", VerifySignatureArgs, VerifySignatureResult);
     (verify_hmac, VerifyHmacArgs, VerifyHmacResult),
     (reveal_counterparty_key_linkage, WalletRevealCounterpartyArgs, RevealCounterpartyKeyLinkageResult),
     (reveal_specific_key_linkage, WalletRevealSpecificArgs, RevealSpecificKeyLinkageResult),

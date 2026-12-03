@@ -340,3 +340,33 @@ async fn test_add_contact_replaces_existing() {
     let retrieved = manager.get_contact(ALICE).await.unwrap().unwrap();
     assert_eq!(retrieved.name, "Alice V2");
 }
+
+/// The largest record `validateContact` admits stays under the 64 KiB
+/// plaintext bound `contact_lock` checks (`ContactsManager.ts:32,527-528`),
+/// so that check refuses no record a save can reach (#705: the stated
+/// equivalence of its `>` written `==` or `>=`). Each display field at its
+/// byte bound in a character JSON writes as two bytes, the click URL's path
+/// in one the URL writer encodes as three, the metadata at its encoded
+/// bound of 32 KiB.
+#[test]
+fn the_largest_valid_record_is_under_the_plaintext_bound_705() {
+    let quotes = |n: usize| "\"".repeat(n);
+    let metadata = serde_json::json!({ "k": "a".repeat(32_768 - 8) });
+    assert_eq!(metadata.to_string().len(), 32_768);
+    let largest = serde_json::json!({
+        "name": quotes(500),
+        "avatarURL": quotes(2048),
+        "abbreviatedKey": quotes(256),
+        "identityKey": ALICE,
+        "badgeIconURL": quotes(2048),
+        "badgeLabel": quotes(1000),
+        "badgeClickURL": format!("https://a/{}", quotes(2048 - 10)),
+        "metadata": metadata,
+    });
+    let record = record::validate(&largest).unwrap();
+    let written = serde_json::to_vec(&record).unwrap().len();
+    assert!(
+        written < record::MAX_PLAINTEXT,
+        "the largest record writes {written} bytes"
+    );
+}

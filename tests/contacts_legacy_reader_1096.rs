@@ -728,3 +728,72 @@ async fn a_warm_removal_of_a_09_contact_makes_no_08_listing_1096() {
     assert_eq!(count(&calls, "signAction"), 1, "{calls:?}");
     assert!(field_counts(&wallet).await.is_empty());
 }
+
+/// Two identities each held in the 0.9 form beside a 0.8 token of it, after
+/// a load: the removal of one keeps the other noted, so its removal spends
+/// its 0.8 token too and the basket is left empty (#705: the note's
+/// `retain` written to keep the removed identity alone passed every test
+/// until then, a later removal of the other identity leaving its 0.8 token).
+#[tokio::test]
+async fn removing_one_of_two_identities_beside_08_tokens_keeps_the_other_noted_705() {
+    let wallet = Basket::new();
+    for (n, name) in [(26, "wes"), (27, "xia")] {
+        manager(&wallet)
+            .add_contact(Contact::new(format!("{name} (new)"), key(n)))
+            .await
+            .unwrap();
+        write_old_contact(&wallet, &old(n, &format!("{name} (old)"))).await;
+    }
+    let manager_ = manager(&wallet);
+    assert_eq!(
+        manager_
+            .list_contacts_with_refresh(false)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    manager_.remove_contact(&key(26)).await.unwrap();
+    manager_.remove_contact(&key(27)).await.unwrap();
+    assert!(field_counts(&wallet).await.is_empty());
+    assert!(manager(&wallet)
+        .list_contacts_with_refresh(false)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+/// The reader of the 0.8 form asks the wallet's key and its decryption
+/// under the 0.8 derivation as the 0.8 writer wrote them: counterparty self,
+/// the key for self (#705: each of the three members dropped from its
+/// request passed every test, the ProtoWallet answering the same key and
+/// plaintext for an absent counterparty and for self).
+#[tokio::test]
+async fn the_08_reader_asks_its_key_and_decryption_for_self_705() {
+    let wallet = Basket::new();
+    write_old_contact(&wallet, &old(28, "yan")).await;
+    let before = wallet.key_calls().len();
+    let found = manager(&wallet)
+        .list_contacts_with_refresh(false)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    let old_protocol = serde_json::json!([1, "contact"]);
+    let read: Vec<_> = wallet.key_calls()[before..]
+        .iter()
+        .filter(|c| c["protocol_id"] == old_protocol)
+        .cloned()
+        .collect();
+    let named = |call: &str| read.iter().filter(|c| c["call"] == call).count();
+    assert_eq!(
+        (named("getPublicKey"), named("decrypt")),
+        (1, 1),
+        "{read:?}"
+    );
+    for call in &read {
+        assert_eq!(call["counterparty"], "self", "{call}");
+        if call["call"] == "getPublicKey" {
+            assert_eq!(call["for_self"], true, "{call}");
+        }
+    }
+}

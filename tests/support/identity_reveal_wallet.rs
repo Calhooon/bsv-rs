@@ -147,6 +147,9 @@ pub struct Counting {
     /// #803: the form createSignature answers its signature in (the DER
     /// bytes rewritten), after the call is recorded.
     pub signature_form: Arc<Mutex<Option<SignatureForm>>>,
+    /// #705: the form encrypt answers its ciphertext in (the bytes
+    /// rewritten), after the call is recorded.
+    pub ciphertext_form: Arc<Mutex<Option<SignatureForm>>>,
     /// #904: the calls, by name, that answer `<name> failed` after being
     /// recorded.
     pub fail: Arc<Mutex<Vec<&'static str>>>,
@@ -222,6 +225,7 @@ impl Counting {
             key_form: Arc::default(),
             signature_error: Arc::default(),
             signature_form: Arc::default(),
+            ciphertext_form: Arc::default(),
             fail: Arc::default(),
             create_finished: Arc::default(),
             pending: Arc::default(),
@@ -419,6 +423,19 @@ macro_rules! counting {
                 }
                 Ok(answer)
             }
+            async fn encrypt(
+                &self,
+                args: EncryptArgs,
+                o: Option<&str>,
+            ) -> bsv_rs::Result<EncryptResult> {
+                self.note(wallet_call!(encrypt), o);
+                self.failing(wallet_call!(encrypt))?;
+                let mut answer = WalletInterface::encrypt(&*self.inner, args, o).await?;
+                if let Some(form) = *self.ciphertext_form.lock().unwrap() {
+                    answer.ciphertext = form(answer.ciphertext);
+                }
+                Ok(answer)
+            }
             async fn is_authenticated(&self, o: Option<&str>) -> bsv_rs::Result<AuthenticatedResult> {
                 self.note(wallet_call!(is_authenticated), o);
                 WalletInterface::is_authenticated(&*self.inner, o).await
@@ -447,7 +464,6 @@ macro_rules! counting {
 }
 
 counting! {
-    (encrypt, EncryptArgs, EncryptResult),
     (decrypt, DecryptArgs, DecryptResult),
     (create_hmac, CreateHmacArgs, CreateHmacResult),
     (verify_hmac, VerifyHmacArgs, VerifyHmacResult),
@@ -521,6 +537,14 @@ fn bound_sign_answer(
     for part in mode.split('+') {
         match part {
             "signed_version" => tx.set_version(2),
+            // #705: the lock time, the input count and a sequence, each moved alone.
+            "signed_lock_time" => tx.set_lock_time(tx.lock_time() + 1),
+            "signed_sequence" => tx.inputs_mut()[0].sequence = 0,
+            "signed_extra_input" => {
+                let mut other = tx.inputs()[0].clone();
+                other.source_output_index += 7;
+                tx.inputs_mut().push(other)
+            }
             "signed_output" => tx.outputs_mut()[0].satoshis = Some(0),
             "signed_script" => {
                 tx.inputs_mut()[0].unlocking_script =
