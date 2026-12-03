@@ -62,6 +62,8 @@ SURFACE_HOMES = {
 OUTSIDE_SETS = {
     "src/transaction/beef_stream/cursor_ranges_tests/coinbase.rs":
         "tests: a child module of the test-only `cursor_ranges_tests`",
+    "src/transaction/beef_stream/cursor_ranges_tests/held.rs":
+        "tests: a child module of the test-only `cursor_ranges_tests`",
 }
 # The surfaces the 80 percent floor holds whatever the record says (#602).
 GATE_SURFACES = ("script", "beef", "merkle")

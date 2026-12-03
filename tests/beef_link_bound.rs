@@ -544,3 +544,42 @@ fn a_shared_budget_caps_the_total_across_concurrent_links_and_refills_on_release
         .expect("after the first is dropped, the next link is admitted");
     assert_eq!(second.id(), subject);
 }
+
+/// `BeefLinkBudget::per_link_bytes` gives each link the budget it names, not
+/// the default's: the honest two-input shape the default links is refused
+/// under a budget of one byte (its repeat input's stub is larger), as a
+/// resource limit, and linked under the default's own figure named by hand
+/// (#817's complete run: the constructor answering the default survived).
+#[test]
+fn a_per_link_budget_of_named_bytes_bounds_each_link_by_them_817() {
+    let (honest, child) = shared_parent_beef(2, 2, &op_true());
+    let link = |budget: &BeefLinkBudget| Transaction::from_beef_with_budget(&honest, None, budget);
+    assert_eq!(link(&BeefLinkBudget::per_link()).unwrap().id(), child);
+    let err = link(&BeefLinkBudget::per_link_bytes(Some(1)))
+        .expect_err("a one-byte budget does not hold the repeat input's stub");
+    assert!(matches!(err, Error::BeefResourceLimit(_)), "not {err:?}");
+    let named = BeefLinkBudget::per_link_bytes(Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES));
+    assert_eq!(link(&named).unwrap().id(), child);
+    assert!(named.remaining().is_none(), "a per-link budget is no pool");
+}
+
+/// `LinkedTransaction::into_transaction` hands over the linked transaction
+/// itself, its inputs linked, and returns its share of a shared pool at once
+/// (#817's complete run: the door answering an empty transaction survived).
+#[test]
+fn a_linked_transaction_taken_out_is_the_subject_with_its_links_817() {
+    let (bytes, child) = shared_parent_beef(2, 2, &op_true());
+    let pool = BeefLinkBudget::shared(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES);
+    let linked = Transaction::from_beef_with_budget(&bytes, None, &pool).unwrap();
+    assert_eq!(linked.transaction().id(), child);
+    let drawn = pool.remaining().unwrap();
+    assert!(drawn < BeefLinkLimits::DEFAULT_MAX_LINK_BYTES);
+    let taken: Transaction = linked.into_transaction();
+    assert_eq!(taken.id(), child);
+    assert_eq!(linked_inputs(&taken), 2);
+    assert_eq!(
+        pool.remaining(),
+        Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES),
+        "the share is back once the transaction is taken out"
+    );
+}

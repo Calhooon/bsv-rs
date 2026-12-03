@@ -1411,3 +1411,31 @@ fn a_trim_keeps_the_parse_an_edit_gave_a_proven_entry_817() {
     );
     assert_eq!(beef.to_binary().unwrap(), written, "no byte moves");
 }
+
+/// A `Beef`'s `Debug` text names its rows, its header and its two marks, and
+/// tells a BEEF that holds an entry from an empty one (#817's complete run:
+/// a `Debug` that prints nothing survived). The members are named; the text
+/// of each is its own type's.
+#[test]
+fn a_beefs_debug_text_names_its_rows_its_header_and_its_marks_817() {
+    let empty = format!("{:?}", Beef::new());
+    let mut beef = Beef::new();
+    beef.merge_raw_tx(spending(0).to_binary(), None).unwrap();
+    let text = format!("{beef:?}");
+    for shown in [&empty, &text] {
+        assert!(shown.starts_with("Beef {"), "{shown}");
+        for member in [
+            "bumps: [",
+            "txs: [",
+            "version: 4022206466",
+            "atomic_txid: None",
+            "needs_sort: ",
+            "wire_order: ",
+        ] {
+            assert!(shown.contains(member), "no `{member}` in {shown}");
+        }
+    }
+    assert!(empty.contains("txs: []"), "{empty}");
+    assert!(!text.contains("txs: []"), "{text}");
+    assert_ne!(empty, text);
+}

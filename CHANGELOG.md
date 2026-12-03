@@ -29,6 +29,14 @@ Migration: none: the nightly's plan, its workflow and their tests.
 
 Migration: none: a fuzz target, its guard and a test door no consumer builds. On `beta` alone: the stable line takes emergency fixes only, and it has no such target.
 
+### Tests: the complete run's survivors in the BEEF stream's held set, the link doors, the rows and the merkle walk are killed or stated (#817)
+
+- **What was wrong.** The complete mutation run of the 0.9.0 release (`nightly.yml` run 46886154726 at `6d0e5577`, 2026-12-02: 7,067 mutants, 5,923 caught, 425 survivors after both stages) left 40 survivors in six files that read or hold a peer's BEEF bytes: 33 in `src/transaction/beef_stream/deferred.rs` (77.24 percent, under the 80 percent floor: the bytes a held entry counts, a held child's lock time, the guards of a pause and of its release, and the bounds of the held entries a cursor carries), two in `beef/link.rs` (`BeefLinkBudget::per_link_bytes`, `LinkedTransaction::into_transaction`), two in `beef/rows.rs`, one each in `beef/collect.rs`, `beef/proof_fold.rs` and `merkle_path_walk.rs`. No test told them apart from the code.
+- **What changed.** Twelve tests kill 38 of them, each RED on a scratch copy with its mutant applied by hand: seven in the new `src/transaction/beef_stream/cursor_ranges_tests/held.rs` (the 33 of `deferred.rs`, through `BeefIndex::deferred`, `verify_stream` and `Cursor::from_binary` on a cursor this crate's writer wrote), two in `tests/beef_link_bound.rs`, one in `tests/beef_rows_843b.rs` (`Beef`'s `Debug`), one in `src/transaction/beef/proof_fold_trim_tests.rs` (a target holding a BUMP and no entry is no empty target for `merge_beefs`) and one in `src/transaction/merkle_path_603_tests.rs` (the constructor's root check hashes a full level 0 in at most three pairs a leaf, a count and no clock: the `shared` field deletion #603 declared equivalent in answers is caught by its cost). Two cannot change an answer and are entries of `.cargo/mutants.toml` with their rule and three reads: `collect.rs:199:25` (a leaf offset written and read by nothing after) and `rows.rs:246:36` (the index emptied and filled again in place of a re-key, the cost alone). The nightly's `OUTSIDE_SETS` names the new test module. The record is `docs/lanes/surv-1202-01.md`.
+- **Pinned by.** The twelve tests; `mutants_entries.py` (33 entries, each one listed mutant); `.github/scripts/test_nightly_mutants.py`.
+- **Migration.** None: tests and records. No file of code under `src/` moves.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ## [0.9.0-beta.13] - 2026-12-02
 
 The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` at `be55cdf3` after the stable line's 0.8.17 was synced in. 109 entries since beta.12.

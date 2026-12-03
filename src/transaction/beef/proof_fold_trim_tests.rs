@@ -229,3 +229,38 @@ fn to_beef_keeps_a_path_whose_junk_pair_its_trim_drops_as_the_walk_keeps_it() {
         );
     }
 }
+
+/// A target that holds a BUMP and no entry is no empty target (#817's
+/// complete run: the one pass asks for a target with no BUMP and no entry,
+/// both). The target's BUMP holds T as a plain level-0 leaf; the sources are
+/// T raw and unproven, then T proven in a later block. The loop gives the
+/// unproven source's T the BUMP present when it is placed, the target's, and
+/// leaves it there; the one pass would place it after every source's BUMP is
+/// in and give it the later one. Into an empty target the same sources are
+/// a bundle the one pass takes, so the target alone decides.
+#[test]
+fn a_target_holding_a_bump_and_no_entry_is_merged_as_the_loop_merges_it_817() {
+    let t = tx(0x62, 0);
+    let id = t.id();
+    let held = Block::new(650_000, vec![to_hex(&[0xb1; 32]), id.clone()]);
+    let proving = Block::new(650_001, vec![id, to_hex(&[0xb2; 32])]);
+    let mut unproven = Beef::new();
+    unproven.merge_raw_tx(t.to_binary(), None).unwrap();
+    let mut proven = Beef::new();
+    let bi = proven.merge_bump(proving.path(0, true, false));
+    proven.merge_raw_tx(t.to_binary(), Some(bi)).unwrap();
+    let sources = [
+        Beef::from_binary(&unproven.to_binary().unwrap()).unwrap(),
+        Beef::from_binary(&proven.to_binary().unwrap()).unwrap(),
+    ];
+    assert!(compare("an empty target", &Beef::new(), &sources));
+
+    let mut target = Beef::new();
+    target.merge_bump(held.path(0, true, false));
+    assert!(target.txs().is_empty() && target.bumps().len() == 1);
+    assert!(!compare("a BUMP and no entry", &target, &sources));
+    let mut merged = target.clone();
+    merged.merge_beefs(&sources).unwrap();
+    assert_eq!(merged.bumps().len(), 2);
+    assert_eq!(merged.txs()[0].bump_index_as_written(), Some(0));
+}
