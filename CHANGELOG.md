@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs: the About fields are set before the tag that ships them, and the security page's database read is dated again (#1026)
+
+The release run of `v0.9.0-beta.13` ended red at its last job, `Front pages agree`, on three rules of `.github/scripts/front_pages.py check` (issue #1026). Two of them read the newest stable tag's README and manifest, so at the 0.9.0 tag they read `beta`'s: run over `beta`'s `README.md` with 0.9.0 as the stable version, the `readme` rule names nothing before `## Examples`, and the `about` rule reads the manifest's `documentation`, `https://docs.rs/bsv-rs`, which the repository's homepage already is. The manifest's description is new on this line, and the tag's own run judges the repository's About description against it in its last job, so `RELEASING.md` step 24 (e) now sets an About field by hand before the tag that ships it is pushed, on the release's own day right before that push (never days early: a patch tag on `main` pushed in between would read it), after the line's last prerelease tag has run; it said "in the sitting of the tag", which leaves that job red. The third rule, the advisory notices of the older Release pages, is mended by `front_pages.py notices --apply`, run by a hand that may write the pages, and moves no file. `SECURITY.md` dates its read of the GitHub Advisory Database again: on 2026-12-03 it listed none of the thirty-nine advisories this repository has published.
+
+- The pin: `tests/front_page.rs`' `the_about_fields_are_set_before_the_tag_that_ships_them_1026` (the manifest's link and the step's words), RED on `beta`'s `RELEASING.md`.
+- No code, no public item, no field of `Cargo.toml` and no file of the release pages' workflows or scripts moves. The change is on `beta` alone: the stable line takes emergency fixes only.
+
+Migration: none.
+
 ### Tests: the complete run's survivors in the HTTP JSON tail and the script templates are killed or stated (#705)
 
 - **What was wrong.** The complete mutation run of the 0.9.0 release (`nightly.yml` run 46886154726 at `6d0e5577`) left 34 survivors in sixteen files: the HTTP JSON result validator's timestamp, certificate, certificate-list, action and code-5 projection checks, the two HTTP substrates' request and frame bounds and their origin header, and the script module's address, P2PKH, multisig, chunk, script, unlocking-script, resource-name and PushDrop field-length code. No test told 33 of them apart; one cannot change an answer.

@@ -2030,6 +2030,36 @@ fn the_front_files_exist_and_the_manifest_owns_the_pages() {
     }
 }
 
+/// The `about` rule of `.github/scripts/front_pages.py check` compares the repository's About
+/// fields with the newest stable tag's manifest, its `documentation` (else its `homepage`), in
+/// the last job of that tag's own run (#1026: the run of `v0.9.0-beta.13` ended red there on the
+/// homepage of 0.8.17's manifest). So the link the rule reads (the `documentation`, else the
+/// `homepage`, as the rule reads them) is the documentation, and the release steps set an About
+/// field before the tag that ships it is pushed, never in the sitting after it.
+#[test]
+fn the_about_fields_are_set_before_the_tag_that_ships_them_1026() {
+    let manifest = read("Cargo.toml").unwrap();
+    let package = manifest.split("\n[").next().unwrap();
+    let field = |name: &str| {
+        package.lines().find_map(|l| {
+            let (key, value) = l.split_once('=')?;
+            (key.trim() == name).then(|| value.trim().trim_matches('"').to_string())
+        })
+    };
+    assert_eq!(
+        field("documentation").or_else(|| field("homepage")).as_deref(),
+        Some("https://docs.rs/bsv-rs"),
+        "the link the About rule reads in Cargo.toml (`documentation`, else `homepage`) is not the documentation"
+    );
+    let releasing = read("RELEASING.md").unwrap();
+    require(
+        &releasing,
+        "set by hand BEFORE the tag that ships a new manifest description or `documentation` is pushed",
+        "RELEASING.md",
+    )
+    .unwrap();
+}
+
 /// The advisories published through 2026-11-13, in the order of publication (#849): the GHSA id,
 /// the stable patch its record names, and the ids under which the public RustSec database lists
 /// it (none: it lists it under no id), as `crates/bsv-rs/` of `rustsec/advisory-db` read at
