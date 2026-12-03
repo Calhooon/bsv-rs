@@ -32,7 +32,9 @@
 //! (step 3); and (#1166) the three readers of a host's answer that
 //! `fuzz_host_answer_maps` drives: a `/submit` answer's STEAK, an upload
 //! answer's `requiredHeaders`, an identity token's record; and (#1165) the
-//! batch merge the fuzz target holds to a loop of `merge_beef`.
+//! batch merge the fuzz target holds to a loop of `merge_beef`; and (#1215)
+//! the WebSocket transport's reading of an upgrade answer held in memory,
+//! which `fuzz_websocket_upgrade` drives with no socket.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 mod arch_support;
@@ -90,6 +92,10 @@ fn the_doors_that_read_an_http_module_are_built_under_http_1166() {
 /// `src/script/spend/program.rs` and their two re-exports from
 /// `src/script/spend/mod.rs` and `src/script/mod.rs`.
 const DOORS: &[(&str, &str)] = &[
+    (
+        "src/auth/transports/websocket_transport.rs",
+        "upgrade_answer_for_test",
+    ),
     ("src/identity/mod.rs", "certificate_record_for_test"),
     ("src/overlay/mod.rs", "steak_answer_for_test"),
     (
@@ -343,5 +349,23 @@ impl Beef {
         refusals("inner.rs", inner).len(),
         1,
         "an inner cfg judges the file"
+    );
+}
+
+/// The upgrade door's unit tests are compiled with the library's: the module
+/// line that brings them in is pinned, so the door is never left without the
+/// tests that hold it to the connect (#1215).
+#[test]
+fn the_upgrade_doors_unit_tests_are_compiled_1215() {
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/auth/transports/websocket_transport.rs"
+    ))
+    .expect("the transport's source");
+    assert!(
+        src.contains(
+            "#[cfg(all(test, feature = \"websocket\"))]\n#[path = \"websocket_upgrade_door_1215_tests.rs\"]\nmod upgrade_door_1215_tests;"
+        ),
+        "the door's unit tests are compiled with the library's (#1215)"
     );
 }

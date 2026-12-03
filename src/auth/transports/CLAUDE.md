@@ -332,6 +332,7 @@ async fn test_auth_flow() {
 | Method | Purpose |
 |--------|---------|
 | `connect()` | Establishes WebSocket connection, spawns background receive loop |
+| `upgrade_answer_for_test(answer)` | The connect's reading of an upgrade answer held in memory (`#[doc(hidden)]`, `internal-test-doors` and the unit tests alone; #1215): the request `connect()` forms, the same handshake on a stream that swallows the request and reads `answer` to its end, a failure classed by `connect_error`; `Ok` an upgrade completed, `None` a handshake that waited (an in-memory stream makes none); no socket, no task, no time bound. The fuzz target `fuzz_websocket_upgrade` drives it; `websocket_upgrade_door_1215_tests.rs` holds it to `send` over a loopback socket on the fuzz seeds |
 
 ### Varint Encoding (Internal)
 

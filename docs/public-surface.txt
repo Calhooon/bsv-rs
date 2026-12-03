@@ -355,6 +355,7 @@ auth/transports/websocket_transport.rs	impl WebSocketTransport		pub fn connect_t
 auth/transports/websocket_transport.rs	impl WebSocketTransport		pub fn new(options: WebSocketTransportOptions) -> Result<Self>
 auth/transports/websocket_transport.rs	impl WebSocketTransport		pub fn read_deadline_secs(&self) -> u64
 auth/transports/websocket_transport.rs	impl WebSocketTransport		pub fn with_connect_timeout_ms(mut self, timeout_ms: u64) -> Self
+auth/transports/websocket_transport.rs	impl WebSocketTransport	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn upgrade_answer_for_test(&self, answer: &[u8]) -> Option<Result<()>>
 auth/transports/websocket_transport.rs	impl WebSocketTransportOptions		pub fn new(base_url: impl Into<String>) -> Self
 auth/transports/websocket_transport.rs	impl WebSocketTransportOptions		pub fn with_read_deadline_secs(mut self, value: Option<u64>) -> Self
 auth/transports/websocket_transport.rs	struct WebSocketTransportOptions		pub base_url: String

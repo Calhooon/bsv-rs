@@ -62,6 +62,15 @@ fn output_of(script: LockingScript) -> Option<OutputListItem> {
     Some(OutputListItem::new(beef.to_binary().ok()?, 0))
 }
 
+thread_local! {
+    /// One runtime for the process's inputs, not one an input (#1215): a
+    /// timer alone, no socket.
+    static RUNTIME: tokio::runtime::Runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime");
+}
+
 fuzz_target!(|data: &[u8]| {
     if data.len() < 32 {
         return;
@@ -90,11 +99,7 @@ fuzz_target!(|data: &[u8]| {
     let downloader = StorageDownloader::new(
         StorageDownloaderConfig::default().with_resolver(Some(Arc::new(resolver))),
     );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .expect("a runtime");
-    if let Ok(hosts) = runtime.block_on(downloader.resolve(&url)) {
+    if let Ok(hosts) = RUNTIME.with(|runtime| runtime.block_on(downloader.resolve(&url))) {
         assert!(
             hosts.len() <= 1,
             "one output names at most one host: {hosts:?}"
