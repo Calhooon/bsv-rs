@@ -14,12 +14,25 @@
 //!
 //! The clock moves when the connection takes the next chunk of the body
 //! (16 KiB) and when a chunk of the answer arrives. It does not see the last
-//! bytes of a body leave the connection's write buffer and the host's socket
-//! send buffer: after the connection has taken the last chunk, the drain of
-//! those buffers counts toward the gap, as it does for the reference's
-//! socket-inactivity timer once its last write is accepted. A link so slow
-//! that those buffers take longer than the bound to drain is read as idle;
-//! such a caller raises the bound.
+//! bytes of a body leave the two sockets' buffers: after the connection has
+//! taken the last chunk, up to a few megabytes may still be draining toward
+//! the host (the most when the host reads slower than its link, the case
+//! measured; on a slow link the sockets hold what the congestion window lets
+//! them, which is less). So from the body's last chunk until the answer's
+//! first byte the exchange is cut only once nothing has moved for the gap
+//! plus a drain allowance,
+//! `min(body length, DRAIN_WINDOW_BYTES) / FLOOR_RATE_BYTES_PER_SEC`
+//! (a 1 MiB body: the gap plus 131 s; 16 MiB or more: the gap plus about
+//! 35 minutes). The allowance follows the body's length, not the bytes still
+//! buffered, which no clock here sees: it is the longest an honest drain of
+//! that body takes at the floor rate, so on a fast link it is generous, and
+//! a host that stops moving is still cut, later after a large body. Any byte
+//! of the answer returns the clock to the plain gap for good: once one has
+//! come no allowance is armed again, also when the connection takes the
+//! body's last chunk after it (a host that answers early and then stalls is
+//! cut at the plain gap). The reference's socket-inactivity timer has no such
+//! allowance: it reads the drain as idle once its last write is accepted
+//! (read at the lines above, not run).
 //!
 //! Native-only (`http` is refused on wasm32, `build.rs`).
 
@@ -33,32 +46,115 @@ use tokio::time::Instant;
 /// The chunk the request body is handed to the connection in.
 const CHUNK_BYTES: usize = 16 * 1024;
 
-/// The instant a byte last moved, shared by the request body, the answer's
-/// reader and the watch.
+/// The most bytes a request body's drain is allowed for: above any default
+/// pair of kernel socket buffers (a sender's and a receiver's; macOS
+/// autotunes each to 4 MiB, Linux's `tcp_wmem` reaches 4 MiB and `tcp_rmem`
+/// 6 MiB), so the allowance covers whatever the sockets still hold when the
+/// connection has taken the body's last chunk (measured on 2026-12-02: up to
+/// 3.8 MB still buffered at the last chunk of a 16 MiB upload on loopback).
+const DRAIN_WINDOW_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The slowest link an upload is carried over, 64 kbit/s: the buffered bytes
+/// are allowed this long to drain. Measured on 2026-12-02 at the 30 s gap: a
+/// 1 MiB body was cut at 256 kbit/s and at 64 kbit/s, and 4 MiB at
+/// 256 kbit/s, each answered by the stable line (no bound there).
+const FLOOR_RATE_BYTES_PER_SEC: u64 = 8_000;
+
+/// How long a body of `length` bytes is allowed to drain after its last
+/// chunk is taken: `min(length, DRAIN_WINDOW_BYTES) / FLOOR_RATE_BYTES_PER_SEC`
+/// (125 microseconds a byte), never past the window's.
+fn drain_allowance(length: usize) -> Duration {
+    let bytes = u64::try_from(length)
+        .unwrap_or(u64::MAX)
+        .min(DRAIN_WINDOW_BYTES);
+    Duration::from_micros(bytes.saturating_mul(1_000_000) / FLOOR_RATE_BYTES_PER_SEC)
+}
+
+/// When the watch cuts: `last` plus the gap plus the drain allowance, `None`
+/// (no cut) past the clock's range; the sum saturates.
+fn deadline(last: Instant, idle: Duration, allowance: Duration) -> Option<Instant> {
+    last.checked_add(idle.saturating_add(allowance))
+}
+
+/// One exchange's clock: the instant a byte last moved, the drain allowance in
+/// force from it, and whether a byte of the answer has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct State {
+    at: Instant,
+    allowance: Duration,
+    answered: bool,
+}
+
+/// The clock of one exchange, shared by the request body, the answer's reader
+/// and the watch, and the watch's wake for a byte that ends an allowance (the
+/// deadline moving earlier, which the watch's sleep would not see until the
+/// later one).
 #[derive(Clone, Debug)]
-pub(crate) struct Activity(Arc<Mutex<Instant>>);
+pub(crate) struct Activity(Arc<(Mutex<State>, tokio::sync::Notify)>);
 
 impl Activity {
     /// A clock started now.
     pub(crate) fn new() -> Self {
-        Self(Arc::new(Mutex::new(Instant::now())))
+        Self(Arc::new((
+            Mutex::new(State {
+                at: Instant::now(),
+                allowance: Duration::ZERO,
+                answered: false,
+            }),
+            tokio::sync::Notify::new(),
+        )))
     }
 
-    /// A byte moved now.
+    /// A byte of the answer came now: the plain gap from now, and no drain
+    /// allowance for the rest of the exchange.
     pub(crate) fn touch(&self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        let ended_allowance = {
+            let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+            let draining = !state.allowance.is_zero();
+            *state = State {
+                at: Instant::now(),
+                allowance: Duration::ZERO,
+                answered: true,
+            };
+            draining
+        };
+        if ended_allowance {
+            self.0 .1.notify_waiters();
+        }
     }
 
-    fn last(&self) -> Instant {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    /// A chunk of the body before its last was taken now: the plain gap from
+    /// now.
+    fn chunk_taken(&self) {
+        let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        (state.at, state.allowance) = (Instant::now(), Duration::ZERO);
+    }
+
+    /// The last chunk of a body of `length` bytes was taken now: the gap plus
+    /// its drain allowance from now, until a byte of the answer. Where a byte
+    /// of the answer has come already (a host that answers before the
+    /// connection takes the last chunk), the plain gap from now.
+    fn body_taken(&self, length: usize) {
+        let mut state = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        let allowance = if state.answered {
+            Duration::ZERO
+        } else {
+            drain_allowance(length)
+        };
+        (state.at, state.allowance) = (Instant::now(), allowance);
+    }
+
+    fn last(&self) -> State {
+        *self.0 .0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
 /// A request body for `bytes`, handed to the connection in chunks of
-/// [`CHUNK_BYTES`], each chunk taken moving the [`Activity`] clock (a stream
-/// of frames, `http_body_util`'s `StreamBody` and `map_frame`); the empty body
-/// as `reqwest` writes it. Its length is not its size hint: [`with_body`]
-/// names it in a `Content-Length`.
+/// [`CHUNK_BYTES`], each chunk taken moving the [`Activity`] clock and the
+/// last one starting the body's drain allowance (a stream of frames,
+/// `http_body_util`'s `StreamBody` and `map_frame`); the empty body as
+/// `reqwest` writes it. Its length is not its size hint: [`with_body`] names
+/// it in a `Content-Length`.
 pub(crate) fn request_body(bytes: impl Into<Bytes>, activity: &Activity) -> reqwest::Body {
     use http_body_util::{BodyExt, StreamBody};
     let bytes = bytes.into();
@@ -73,8 +169,15 @@ pub(crate) fn request_body(bytes: impl Into<Bytes>, activity: &Activity) -> reqw
         start = end;
     }
     let activity = activity.clone();
+    let (count, length) = (frames.len(), bytes.len());
+    let mut taken = 0usize;
     let body = StreamBody::new(futures::stream::iter(frames)).map_frame(move |frame| {
-        activity.touch();
+        taken = taken.saturating_add(1);
+        if taken >= count {
+            activity.body_taken(length);
+        } else {
+            activity.chunk_taken();
+        }
         frame
     });
     reqwest::Body::wrap(body)
@@ -99,34 +202,59 @@ pub(crate) fn with_body(
 }
 
 /// Runs `exchange` until it ends or no byte has moved on `activity` for
-/// `idle`: `Some` of its output, or `None` when the gap ran out. `None` for
-/// `idle` is no bound. A gap of zero ends at the next tick a byte does not
-/// move.
+/// `idle`: `Some` of its output, or `None` when the gap ran out. From a
+/// request body's last chunk until the answer's first byte, the gap is
+/// `idle` plus the body's drain allowance. `None` for `idle` is no bound. A
+/// gap of zero ends at the next tick a byte does not move (no body
+/// draining).
 pub(crate) async fn within_idle_gap<F: Future>(
     activity: &Activity,
     idle: Option<Duration>,
     exchange: F,
 ) -> Option<F::Output> {
+    within_idle_gap_timed(activity, idle, exchange).await.ok()
+}
+
+/// [`within_idle_gap`], a gap that ran out answered as `Err` of the time that
+/// passed with no byte moved: `idle`, plus the drain allowance when the cut
+/// came after a request body's last chunk and before any byte of the answer.
+pub(crate) async fn within_idle_gap_timed<F: Future>(
+    activity: &Activity,
+    idle: Option<Duration>,
+    exchange: F,
+) -> Result<F::Output, Duration> {
     let Some(idle) = idle else {
-        return Some(exchange.await);
+        return Ok(exchange.await);
     };
     let watch = async {
         loop {
+            // Registered before the state is read, so a byte that ends an
+            // allowance after the read still wakes the watch.
+            let woken = activity.0 .1.notified();
+            futures::pin_mut!(woken);
+            woken.as_mut().enable();
             let last = activity.last();
-            match last.checked_add(idle) {
-                Some(deadline) => tokio::time::sleep_until(deadline).await,
-                None => std::future::pending::<()>().await,
-            }
-            if activity.last() == last {
-                return;
+            let sleep = async {
+                match deadline(last.at, idle, last.allowance) {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+            futures::pin_mut!(sleep);
+            if let futures::future::Either::Left(((), _)) =
+                futures::future::select(sleep, woken).await
+            {
+                if activity.last() == last {
+                    return idle.saturating_add(last.allowance);
+                }
             }
         }
     };
     futures::pin_mut!(exchange);
     futures::pin_mut!(watch);
     match futures::future::select(exchange, watch).await {
-        futures::future::Either::Left((output, _)) => Some(output),
-        futures::future::Either::Right(((), _)) => None,
+        futures::future::Either::Left((output, _)) => Ok(output),
+        futures::future::Either::Right((stood_still, _)) => Err(stood_still),
     }
 }
 
@@ -189,8 +317,10 @@ pub(crate) enum Exchanged {
     Answered(Answer),
     /// The request could not be sent, or no answer's head came back.
     NotSent(reqwest::Error),
-    /// No byte moved in either direction for the idle gap.
-    Idle,
+    /// No byte moved in either direction for this long: the idle gap, plus
+    /// the drain allowance when the cut came after a request body's last
+    /// chunk and before any byte of the answer.
+    Idle(Duration),
 }
 
 /// The reference uploader's refusal of a storage service answer past its size
@@ -212,7 +342,7 @@ pub(crate) async fn exchange(
 ) -> Exchanged {
     let activity = Activity::new();
     let request = build(&activity);
-    within_idle_gap(&activity, idle, async {
+    within_idle_gap_timed(&activity, idle, async {
         let response = match request.send().await {
             Ok(response) => response,
             Err(e) => return Exchanged::NotSent(e),
@@ -232,7 +362,7 @@ pub(crate) async fn exchange(
         })
     })
     .await
-    .unwrap_or(Exchanged::Idle)
+    .unwrap_or_else(Exchanged::Idle)
 }
 
 #[cfg(feature = "storage")]

@@ -152,8 +152,10 @@ impl<W: WalletInterface + 'static> AuthFetch<W> {
     /// The caller owns its redirect policy, as with the transport's `with_client`,
     /// and its time bounds: the fallback through this client carries none of
     /// its own, where the default client's fallback bounds its connect phase and
-    /// a 30 s idle gap (#1162); a client built with a total `timeout` bounds the
-    /// total.
+    /// a 30 s idle gap (#1162; from a request body's last chunk until the
+    /// answer's first byte, the gap plus `min(body length, 16 MiB) / 8,000`
+    /// seconds for the buffered bytes to drain); a client built with a total
+    /// `timeout` bounds the total.
     ///
     /// The client is named as `reqwest::Client` (the reference's `fetchClient`,
     /// `AuthFetch.ts:197` at `ts-stack@edf6e03`: the caller's own instance);

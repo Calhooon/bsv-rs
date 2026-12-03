@@ -292,8 +292,8 @@ fn the_storage_uploader_is_bounded_by_its_connect_and_idle_gap_1162() {
         .find("pub(crate) async fn exchange(")
         .expect("idle_gap::exchange");
     assert!(
-        gap[at..].contains("within_idle_gap("),
-        "idle_gap::exchange runs under the idle gap"
+        gap[at..].contains("within_idle_gap_timed("),
+        "idle_gap::exchange runs under the idle gap, a cut answering its time"
     );
     assert!(
         !code.contains(".json(&"),
