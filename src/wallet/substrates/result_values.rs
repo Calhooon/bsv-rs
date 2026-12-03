@@ -27,6 +27,8 @@ mod raw_tree;
 #[cfg(feature = "http")]
 mod review_projection;
 mod scalars;
+#[cfg(test)]
+mod survivors_705_tests;
 pub(crate) mod timestamp;
 mod wire;
 #[cfg(test)]

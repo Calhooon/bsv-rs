@@ -467,3 +467,7 @@ fn competing_beef(index: usize, value: &Value, txids: Option<&[String]>) -> Resu
 fn is_txid_hex(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
+
+#[cfg(test)]
+#[path = "review_actions_705_tests.rs"]
+mod survivors_705_tests;

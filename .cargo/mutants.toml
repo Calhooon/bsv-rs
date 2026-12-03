@@ -392,4 +392,31 @@ exclude_re = [
   # digits and 64-byte txids with signs, white space, a `0x` prefix and multi-byte text tried
   # against the source. Three independent reads accept it as equivalent.
   '^src/identity/client_record\.rs:154:9: replace \|\| with && in outpoint$',
+  # The complete run of 2026-12-02 (`nightly.yml` run 46886154726 at `6d0e5577`, #705), five
+  # survivors of the HTTP JSON result checks that cannot change an answer, read against
+  # WalletResultValidation.ts:1118-1150 and 1430-1441 and the toolbox's identityUtils.ts:177-213
+  # and 252-283 at ts-stack@edf6e03. Three independent reads accept the five as equivalent.
+  # src/wallet/substrates/result_values/action_binding.rs:274:28, `requested_count > 1` to `>=`
+  # in `outputs`: with one requested output the slice match finds it or misses, and the count
+  # the mutant also builds holds no entry the slice match missed, so the refusal and its words
+  # are the same; with none the loop never runs. Only the hashing moves.
+  '^src/wallet/substrates/result_values/action_binding\.rs:274:28: replace > with >= in outputs$',
+  # src/wallet/substrates/result_values/identity.rs:108:58, `raw.len() > 1` to `>=` in
+  # `text_matches`: the one query part of a byte starting `-` is `-` itself (a quoted part is
+  # two bytes or more), and its terms are empty read either way, `-` being `\p{Dash}`, which
+  # the token pattern leaves out; an empty term list neither refuses nor counts.
+  '^src/wallet/substrates/result_values/identity\.rs:108:58: replace > with >= in text_matches$',
+  # src/wallet/substrates/result_values/identity.rs:156:16, `usable += 1` to `-= 1` in `bind`:
+  # `usable` is an `i32` read only by `usable == 0`; counting down from 0 is non-zero once a
+  # usable attribute is counted, as counting up is, and no request carries 2^31 attributes, so
+  # it never wraps.
+  '^src/wallet/substrates/result_values/identity\.rs:156:16: replace \+= with -= in bind$',
+  # src/wallet/substrates/http_json/review_actions.rs:273:9 and 274:9, the `||` before the txid's
+  # hex check and the `||` before `index.is_empty()` to `&&` in `outpoint`: a txid either lets
+  # through is not 64 hex digits and `txid_of` (`Txid::from_hex`) refuses it, and an empty index
+  # fails `parse::<u32>`, each in the same `canonical()` words; `!digits` and the leading-zero
+  # clause still stand (their mutants, 275:9, 276:9 and 276:25, are killed by
+  # `an_outpoint_index_is_canonical_decimal_digits_705`).
+  '^src/wallet/substrates/http_json/review_actions\.rs:273:9: replace \|\| with && in outpoint$',
+  '^src/wallet/substrates/http_json/review_actions\.rs:274:9: replace \|\| with && in outpoint$',
 ]
