@@ -53,6 +53,14 @@ Migration: none: a fuzz target, its guard and a test door no consumer builds. On
 - **Migration.** None: tests and records. No public item, wire byte, verdict or error text moves.
 - On `beta` alone: the stable line takes emergency fixes only.
 
+### Tests: the complete run's survivors in the interpreter's stack, number and dispatch files are killed or stated (#705)
+
+- **What was wrong.** The complete mutation run of the 0.9.0 release (`nightly.yml` run 46886154726 at `6d0e5577`, 2026-12-02) left 42 survivors in nine files of `src/script/spend/` (`stack.rs` 7, `arithmetic_room.rs` 7, `stack_ops.rs` 7, `num.rs` 6, `mod.rs` 5, `push.rs` 3, `differential.rs` 3, `hash_type.rs` 2, `dispatch.rs` 2; 382 caught, 90.09 percent together): no test told apart the two-operand guard's own sentence, the alt stack's count and budget, a copying stack opcode over a deeper stack, the count of a rolled element, a small integer pushed by `OP_PUSHDATA1`, `2` or `4` under MINIMALDATA, a product's least length at the bound's edge and over a zero operand, the order of an operand's verdicts and the allocator's, the reference's read limit after its minimal-encoding check, or the differential's instruction count and its report of a disagreement.
+- **What changed.** Seventeen tests kill 32 of them, each RED on a scratch copy with its mutant applied by hand: nine in `src/script/spend/tests.rs`, six in `src/script/spend/arithmetic_room_tests.rs` and two in `differential.rs`' inline test module, all named `..._705`. Seven are entries of `.cargo/mutants.toml` with their rule and three reads: the dispatch's two push arms and their two handlers (an executed push never reaches the dispatch, as at the node, bitcoin-sv v1.2.3 `interpreter.cpp:473-484`), the two `|` of the hash type's disjoint modifier bits, and the differential's marker (both scripts always take the same program). Three stay open with their reasons: the two forms of the step's 1 GiB push bound (`mod.rs:708:28`) and the figure of a refused encoding's decline (`num.rs:143:39`). The record is `docs/lanes/surv-1202-06.md`, with each file's score before and after (99.28 percent together by its count).
+- **Pinned by.** The seventeen tests; `mutants_entries.py` (63 entries, each one listed mutant).
+- **Migration.** None: tests and records. No line of code under `src/` moves.
+- On `beta` alone: the stable line takes emergency fixes only.
+
 ## [0.9.0-beta.13] - 2026-12-02
 
 The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` at `be55cdf3` after the stable line's 0.8.17 was synced in. 109 entries since beta.12.
