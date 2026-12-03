@@ -9,11 +9,13 @@ This module provides secp256k1 elliptic curve operations for Bitcoin SV, includi
 
 | File | Purpose |
 |------|---------|
-| `mod.rs` | Module root; re-exports `PrivateKey`, `PublicKey`, `Signature`, `sign`, `verify`, `recover_public_key`, `calculate_recovery_id` |
+| `mod.rs` | Module root; re-exports `PrivateKey`, `PublicKey`, `SharedSecret`, `Signature`, `sign`, `verify`, `recover_public_key`, `calculate_recovery_id` |
 | `private_key.rs` | secp256k1 private key: generation, WIF encoding, signing, ECDH, BRC-42 child derivation |
 | `public_key.rs` | secp256k1 public key: serialization, address generation, verification, point arithmetic, BRC-42 child derivation |
+| `shared_secret.rs` | `SharedSecret`, the ECDH result (#843d6): one private field holding the point; `to_compressed`, `x` and `to_point` the three doors, each a reveal; a hand-written `Debug` (`SharedSecret { .. }`), `Clone`, constant-time `PartialEq`/`Eq`; no `Display`, `Hash`, serde, `Deref`, `AsRef`, `Default` or conversion into a `PublicKey`, no public constructor (`from_point` crate-only), the point not wiped on drop; five `compile_fail` doc tests (the fifth a struct expression from outside the crate, the field private, with its compiling twin); `tests/arch_shared_secret_843d6.rs` holds the surface |
+| `public_key_forms.rs` | `PublicKey::from_hex`'s reading: the reference's `PublicKey.fromString` forms (odd length, hybrid, coordinates at or above p reduced; #498); a `05` tag is `Unknown point format` here and, since #550, in `from_bytes` too |
 | `signature.rs` | ECDSA signature: DER/compact encoding, low-S normalization (BIP 62) |
-| `signature_der.rs` | The reference's `Signature.fromDER` reading (`ts-stack@edf6e03` `Signature.ts:44-97`), crate-visible, the one copy of its checks (#842): `read` answers R and S without the sign byte or the reference's words; `Signature::from_der` reads through it, and so does the interpreter's default-mode reading (`script::spend::signature_read::by_default`), its two callers on the stable line; unit cells in `signature_der_tests.rs` |
+| `signature_der.rs` | The reference's `Signature.fromDER` reading (`ts-stack@edf6e03` `Signature.ts:44-97`), crate-visible, the one copy of its checks (#842): `read` answers R and S without the sign byte or the reference's words; `Signature::from_der` and `wallet::wire::reference_der` (#305's re-encoding) read through it; unit cells in `signature_der_tests.rs` |
 | `ecdsa.rs` | Standalone ECDSA functions: `sign`, `verify`, `recover_public_key`, `calculate_recovery_id` |
 
 ## Key Exports
@@ -39,7 +41,7 @@ pub struct PrivateKey {
     // Operations
     pub fn public_key(&self) -> PublicKey             // G * self
     pub fn sign(&self, msg_hash: &[u8; 32]) -> Result<Signature>  // RFC 6979, low-S
-    pub fn derive_shared_secret(&self, other_pubkey: &PublicKey) -> Result<PublicKey>  // ECDH
+    pub fn derive_shared_secret(&self, other_pubkey: &PublicKey) -> Result<SharedSecret>  // ECDH (#843d6)
     pub fn derive_child(&self, other_pubkey: &PublicKey, invoice_number: &str) -> Result<PrivateKey>  // BRC-42
 }
 // Implements: Clone, Debug (shows public key only), PartialEq, Eq, Drop (zeros memory)
@@ -53,7 +55,7 @@ A point on the secp256k1 curve. Supports compressed (33 bytes) and uncompressed 
 pub struct PublicKey {
     // Construction
     pub fn from_bytes(bytes: &[u8]) -> Result<Self>   // 33 or 65 bytes; a SEC 1 tag 05 (k256's compact form) refused (#550)
-    pub fn from_hex(hex: &str) -> Result<Self>        // Compressed or uncompressed
+    pub fn from_hex(hex: &str) -> Result<Self>        // The reference's forms: also odd length, hybrid, x/y >= p reduced (#498)
     pub fn from_private_key(private_key: &PrivateKey) -> Self
     pub fn from_scalar_mul_generator(scalar: &[u8; 32]) -> Result<Self>  // G * scalar
 
@@ -80,11 +82,11 @@ pub struct PublicKey {
     pub fn is_valid(&self) -> bool                                    // Always true for parsed keys (Go/TS compat)
 
     // Point arithmetic
-    pub fn mul_scalar(&self, scalar: &[u8; 32]) -> Result<PublicKey>  // Point * scalar
+    pub fn mul_scalar(&self, scalar: &[u8; 32]) -> Result<PublicKey>  // Point * scalar; with a private scalar, the ECDH secret as a PublicKey (stated)
     pub fn add(&self, other: &PublicKey) -> Result<PublicKey>         // Point addition
 
     // ECDH and key derivation
-    pub fn derive_shared_secret(&self, other_privkey: &PrivateKey) -> Result<PublicKey>  // ECDH
+    pub fn derive_shared_secret(&self, other_privkey: &PrivateKey) -> Result<SharedSecret>  // ECDH (#843d6)
     pub fn derive_child(&self, other_privkey: &PrivateKey, invoice_number: &str) -> Result<PublicKey>  // BRC-42
 }
 // Implements: Clone, Debug, Display, PartialEq, Eq, Hash, Serialize, Deserialize
@@ -276,6 +278,8 @@ The BRC-42 key derivation enables hierarchical deterministic key generation betw
 
 The HMAC uses compressed shared secret as the key and invoice number bytes as the data. This matches the Go SDK's `Sha256HMAC(invoiceNumberBin, sharedSecret.Compressed())` where parameters are (data, key).
 
+`derive_child` takes no shared-secret cache callbacks (#912's third line, stated by the captain's ruling: a row in the root `CLAUDE.md`'s divergence list, no new public door): both doors (`private_key.rs:339`, `public_key.rs:247`) derive the ECDH point on every call, where `ts-stack@edf6e03` `deriveChild` takes two further optional parameters, `cacheSharedSecret` and `retrieveCachedSharedSecret` (`PrivateKey.ts:439-444`, `PublicKey.ts:205-210`), which at the pin `KeyDeriver` alone passes: its constructor's two, which the reference's own `CachedKeyDeriver` alone supplies (`wallet/CachedKeyDeriver.ts:50-58`), and in `derivePrivateKeys` closures of its own that reuse one point within a counterparty's group (`wallet/KeyDeriver.ts:226-241`). This crate's `CachedKeyDeriver` keeps its own caches, of the derived keys (`src/wallet/cached_key_deriver.rs:142-147`). A port of reference code that passes its own cache drops the two arguments, and no derived key differs wherever the retrieve callback answers the ECDH point of the two keys. go-sdk@2ca481c's `DeriveChild` takes no such parameter (`primitives/ec/privatekey.go:208`, `publickey.go:305`).
+
 ## DER Signature Format
 
 ```
@@ -292,7 +296,7 @@ The HMAC uses compressed shared secret as the key and invoice number bytes as th
 
 `PublicKey` implements serde `Serialize` and `Deserialize`:
 - Serializes as a compressed hex string (66 characters)
-- Deserializes from any valid hex public key (compressed or uncompressed)
+- Deserializes strictly (`from_strict_hex`: the hex decoded, then `from_bytes`), not through the lenient `from_hex` (#498's fold: the reference's argument validators are strict)
 
 ```rust
 use bsv_rs::primitives::ec::{PrivateKey, PublicKey};
@@ -310,7 +314,9 @@ let recovered: PublicKey = serde_json::from_str(&json).unwrap();
 
 - **Private Key Zeroization**: `k256::SecretKey` automatically zeros memory on drop
 - **Debug Output**: PrivateKey debug shows only the public key, not the secret
-- **Constant-Time Comparison**: PrivateKey equality uses `subtle::ConstantTimeEq`
+- **Constant-Time Comparison**: PrivateKey, SharedSecret and (since #912) PublicKey equality use `subtle::ConstantTimeEq`
+- **The scalar in a multiplication** (#912): a point is multiplied by a private key through the crate-private `PublicKey::mul_secret`, which reads `PrivateKey::secret_scalar()` (`Zeroizing<NonZeroScalar>`); no internal site passes `to_bytes()` to `mul_scalar`, and `Schnorr::generate_proof`'s `z = r + e*a` and the RPuzzle signer read their scalars through `secret_scalar` too (`tests/arch_ecdh_secret_hygiene_912.rs`). `SharedSecret`'s point is not wiped on drop
+- **ECDH result**: `SharedSecret`'s `Debug` writes `SharedSecret { .. }`; the secret leaves only through `to_compressed`, `x` and `to_point` (#843d6)
 - **RFC 6979**: Deterministic nonce prevents k-reuse vulnerabilities
 - **BIP 62 Low-S**: Prevents transaction malleability; S normalized to <= n/2
 
@@ -332,7 +338,7 @@ let recovered: PublicKey = serde_json::from_str(&json).unwrap();
 - `Clone` - Deep copy
 - `Debug` - Shows compressed hex
 - `Display` - Outputs compressed hex
-- `PartialEq`, `Eq` - Compares compressed bytes
+- `PartialEq`, `Eq` - Compares compressed bytes in constant time via `subtle::ConstantTimeEq` (#912)
 - `Hash` - Hash of compressed bytes
 - `Serialize`, `Deserialize` - Hex string format
 

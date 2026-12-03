@@ -13,6 +13,8 @@
 
 use crate::primitives::BigNumber;
 use crate::Result;
+use num_bigint::{BigInt, BigUint, Sign};
+use std::collections::TryReserveError;
 
 /// Bitcoin Script number utilities.
 ///
@@ -44,25 +46,17 @@ impl ScriptNum {
             ));
         }
 
-        // Extract sign bit from the last byte
-        let last_byte = bytes[bytes.len() - 1];
-        let is_negative = (last_byte & 0x80) != 0;
-
-        // Create magnitude bytes (clear sign bit from last byte)
-        let mut magnitude = bytes.to_vec();
-        if let Some(last) = magnitude.last_mut() {
-            *last &= 0x7f;
+        // The magnitude is read from the element itself, the sign bit cleared
+        // in place: no copy of the operand (bsv-rs#374)
+        let negative = bytes[bytes.len() - 1] & 0x80 != 0;
+        let mut magnitude = BigUint::from_bytes_le(bytes);
+        if negative {
+            magnitude.set_bit(bytes.len() as u64 * 8 - 1, false);
         }
-
-        // Convert from little-endian to BigNumber
-        let bn = BigNumber::from_bytes_le(&magnitude);
-
-        // Apply sign
-        if is_negative {
-            Ok(bn.neg())
-        } else {
-            Ok(bn)
-        }
+        let sign = if negative { Sign::Minus } else { Sign::Plus };
+        Ok(BigNumber::from_bigint(BigInt::from_biguint(
+            sign, magnitude,
+        )))
     }
 
     /// Converts a BigNumber to stack bytes (minimal encoding).
@@ -75,33 +69,43 @@ impl ScriptNum {
     ///
     /// The minimally-encoded byte array
     pub fn to_bytes(value: &BigNumber) -> Vec<u8> {
-        // Zero is represented as empty array
-        if value.is_zero() {
-            return Vec::new();
-        }
-
-        let is_negative = value.is_negative();
-        let abs_value = value.abs();
-
-        // Get magnitude bytes in little-endian
-        let mut bytes = abs_value.to_bytes_le_min();
-
-        // If the high bit of the last byte is set, we need an extra byte for the sign
-        if let Some(&last) = bytes.last() {
-            if (last & 0x80) != 0 {
-                bytes.push(if is_negative { 0x80 } else { 0x00 });
-            } else if is_negative {
-                // Set sign bit on existing last byte
-                if let Some(last_mut) = bytes.last_mut() {
-                    *last_mut |= 0x80;
-                }
-            }
-        } else if is_negative {
-            // Edge case: magnitude was zero but we're negative (shouldn't happen)
-            bytes.push(0x80);
-        }
-
+        let mut bytes = Vec::with_capacity(Self::encoded_len(value));
+        Self::write(value, &mut bytes);
         bytes
+    }
+
+    /// [`to_bytes`](Self::to_bytes) with its one allocation asked of the
+    /// allocator first: a refusal is an `Err`, never an abort (bsv-rs#374).
+    pub(crate) fn try_to_bytes(value: &BigNumber) -> std::result::Result<Vec<u8>, TryReserveError> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(Self::encoded_len(value))?;
+        Self::write(value, &mut bytes);
+        Ok(bytes)
+    }
+
+    /// The minimal encoding's length: one byte for each 8 bits of the
+    /// magnitude and the sign's room (0 for zero).
+    fn encoded_len(value: &BigNumber) -> usize {
+        match value.as_bigint().bits() {
+            0 => 0,
+            bits => crate::primitives::saturating_usize(bits / 8 + 1),
+        }
+    }
+
+    /// Writes the minimal encoding into `bytes`, whose capacity is already
+    /// [`encoded_len`](Self::encoded_len): the sign byte's room is reserved
+    /// before the magnitude is written, so nothing grows.
+    fn write(value: &BigNumber, bytes: &mut Vec<u8>) {
+        let len = Self::encoded_len(value);
+        bytes.resize(len, 0);
+        for (chunk, digit) in bytes.chunks_mut(8).zip(value.as_bigint().iter_u64_digits()) {
+            chunk.copy_from_slice(&digit.to_le_bytes()[..chunk.len()]);
+        }
+        if value.is_negative() {
+            if let Some(last) = bytes.last_mut() {
+                *last |= 0x80;
+            }
+        }
     }
 
     /// Checks if bytes are minimally encoded as a script number.
@@ -241,6 +245,25 @@ mod tests {
             let bytes = ScriptNum::to_bytes(&bn);
             let decoded = ScriptNum::from_bytes(&bytes, true).unwrap();
             assert_eq!(bn, decoded, "Roundtrip failed for {}", val);
+        }
+    }
+
+    #[test]
+    fn encoding_across_limb_boundaries_keeps_the_sign_and_exact_bytes() {
+        for len in [1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65] {
+            for high in [0x01, 0x7f, 0x80, 0xff] {
+                let mut magnitude = vec![0x5a; len];
+                magnitude[len - 1] = high;
+                let positive = BigNumber::from_bytes_le(&magnitude);
+                if high & 0x80 != 0 {
+                    magnitude.push(0);
+                }
+                assert_eq!(ScriptNum::to_bytes(&positive), magnitude);
+                assert_eq!(ScriptNum::try_to_bytes(&positive).unwrap(), magnitude);
+                *magnitude.last_mut().unwrap() |= 0x80;
+                assert_eq!(ScriptNum::to_bytes(&positive.neg()), magnitude);
+                assert_eq!(ScriptNum::try_to_bytes(&positive.neg()).unwrap(), magnitude);
+            }
         }
     }
 

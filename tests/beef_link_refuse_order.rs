@@ -88,27 +88,32 @@ fn op_true() -> LockingScript {
 fn shared_parent_beef() -> Vec<u8> {
     let script = filler_script(OUTPUT_BYTES);
     let mut parent = Transaction::new();
-    let mut funding = TransactionInput::new("aa".repeat(32), 0);
+    let mut funding = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
     funding.unlocking_script = Some(UnlockingScript::new());
-    parent.inputs.push(funding);
+    parent.inputs_mut().push(funding);
     for _ in 0..2 {
         parent
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(SATS, script.clone()));
     }
     let parent_txid = parent.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
-    beef.merge_raw_tx(parent.to_binary(), Some(bump));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
     let mut child = Transaction::new();
     for vout in 0..2u32 {
-        let mut input = TransactionInput::new(parent_txid.clone(), vout);
+        let mut input = TransactionInput::new(parent_txid.parse().unwrap(), vout);
         input.unlocking_script = Some(UnlockingScript::new());
-        child.inputs.push(input);
+        child.inputs_mut().push(input);
     }
-    child.outputs.push(TransactionOutput::new(SATS, op_true()));
-    beef.merge_raw_tx(child.to_binary(), None);
-    beef.to_binary()
+    child
+        .outputs_mut()
+        .push(TransactionOutput::new(SATS, op_true()));
+    beef.merge_raw_tx(child.to_binary(), None).unwrap();
+    beef.to_binary().unwrap()
 }
 
 #[test]

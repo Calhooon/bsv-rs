@@ -9,10 +9,33 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+async-trait = "0.1"
+futures = "0.3"
+reqwest = { version = "0.12", default-features = false }
+serde = "1"
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [dependencies.bsv-rs]
 path = ".."
-features = ["full"]
+# `internal-test-doors`: the crate's test doors, no part of its API (#869's fold).
+# The unstable `a8-read-in-place` is NOT on here: every interpreter target
+# (`fuzz_script_spend`, `fuzz_script_spend_default`, `fuzz_verify_input`, the
+# transaction and BEEF parsers) fuzzes the shipped chunk path, as a consumer
+# builds it (#601).
+# `websocket`: the WebSocket transport's upgrade reader `fuzz_websocket_upgrade`
+# reaches (#98).
+features = ["full", "http", "websocket", "internal-test-doors"]
+
+[features]
+# The feature set of a target that fuzzes the shipped crate (every target but
+# the three below); the nightly passes `--features shipped` when its matrix
+# names none. It turns nothing on.
+shipped = []
+# The unstable in-place cursor, selector primitive and the interpreter's Bytes
+# program (#601): `fuzz_script_cursor`, `fuzz_script_into_source_bytes` and
+# `fuzz_script_read_in_place` require it, each built alone under it.
+a8 = ["bsv-rs/a8-read-in-place"]
 
 [[bin]]
 name = "fuzz_script_parser"
@@ -51,7 +74,196 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_lookup_answer"
+path = "fuzz_targets/fuzz_lookup_answer.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_merkle_path"
+path = "fuzz_targets/fuzz_merkle_path.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_http_json_responses"
+path = "fuzz_targets/fuzz_http_json_responses.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_wire_decoders"
+path = "fuzz_targets/fuzz_wire_decoders.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_bip32"
+path = "fuzz_targets/fuzz_bip32.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_ecies"
+path = "fuzz_targets/fuzz_ecies.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_spend"
+path = "fuzz_targets/fuzz_script_spend.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_auth_messages"
+path = "fuzz_targets/fuzz_auth_messages.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_messages_signed"
+path = "fuzz_targets/fuzz_messages_signed.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_messages_sign_with_wallet"
+path = "fuzz_targets/fuzz_messages_sign_with_wallet.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_pushdrop_lock_with_wallet"
+path = "fuzz_targets/fuzz_pushdrop_lock_with_wallet.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_messages_encrypted"
+path = "fuzz_targets/fuzz_messages_encrypted.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_bsm"
+path = "fuzz_targets/fuzz_bsm.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_bip39"
+path = "fuzz_targets/fuzz_bip39.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_shamir_backup"
+path = "fuzz_targets/fuzz_shamir_backup.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_spend_default"
+path = "fuzz_targets/fuzz_script_spend_default.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_signature_der"
 path = "fuzz_targets/fuzz_signature_der.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_verify_input"
+path = "fuzz_targets/fuzz_verify_input.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_overlay_admin_token"
+path = "fuzz_targets/fuzz_overlay_admin_token.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_broadcast_answers"
+path = "fuzz_targets/fuzz_broadcast_answers.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_uhrp_advertisement"
+path = "fuzz_targets/fuzz_uhrp_advertisement.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_uhrp_url"
+path = "fuzz_targets/fuzz_uhrp_url.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_totp_validate"
+path = "fuzz_targets/fuzz_totp_validate.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_host_answer_maps"
+path = "fuzz_targets/fuzz_host_answer_maps.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_registry_record"
+path = "fuzz_targets/fuzz_registry_record.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_cursor_resume"
+path = "fuzz_targets/fuzz_cursor_resume.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_endpoint_constructors"
+path = "fuzz_targets/fuzz_endpoint_constructors.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_cursor"
+path = "fuzz_targets/fuzz_script_cursor.rs"
+required-features = ["a8"]
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_socketio_dispatch"
+path = "fuzz_targets/fuzz_socketio_dispatch.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_into_source_bytes"
+path = "fuzz_targets/fuzz_script_into_source_bytes.rs"
+required-features = ["a8"]
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_script_read_in_place"
+path = "fuzz_targets/fuzz_script_read_in_place.rs"
+required-features = ["a8"]
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_websocket_upgrade"
+path = "fuzz_targets/fuzz_websocket_upgrade.rs"
 test = false
 doc = false

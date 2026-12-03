@@ -10,12 +10,14 @@
 #![cfg(feature = "identity")]
 
 use bsv_rs::identity::{
-    BroadcastFailure, BroadcastResult, BroadcastSuccess, CertifierInfo, Contact,
-    ContactsManagerConfig, DefaultIdentityValues, DisplayableIdentity, IdentityClientConfig,
-    IdentityQuery, KnownCertificateType, StaticAvatarUrls, DEFAULT_SOCIALCERT_CERTIFIER,
+    Contact, ContactsManagerConfig, DefaultIdentityValues, DisplayableIdentity, IdentityCertifier,
+    IdentityClientConfig, IdentityQuery, KnownCertificateType, StaticAvatarUrls,
+    DEFAULT_SOCIALCERT_CERTIFIER,
 };
 use bsv_rs::overlay::NetworkPreset;
-use std::collections::HashMap;
+#[path = "support/identity_reveal_wallet.rs"]
+mod identity_reveal_wallet;
+use indexmap::IndexMap;
 
 // =================
 // KnownCertificateType Tests
@@ -253,15 +255,12 @@ fn test_displayable_identity_json_deserialization() {
 
 #[test]
 fn test_contact_creation() {
-    let contact = Contact {
-        identity_key: "02abc123".to_string(),
-        name: "Alice".to_string(),
-        avatar_url: Some("https://example.com/avatar.png".to_string()),
-        added_at: 1700000000000,
-        notes: Some("Met at conference".to_string()),
-        tags: vec!["work".to_string(), "friend".to_string()],
-        metadata: Some(serde_json::json!({"source": "import"})),
-    };
+    let contact = Contact::new("Alice", "02abc123")
+        .with_avatar_url("https://example.com/avatar.png")
+        .with_added_at(1700000000000)
+        .with_notes("Met at conference")
+        .with_tags(["work", "friend"])
+        .with_metadata(serde_json::json!({"source": "import"}));
 
     assert_eq!(contact.identity_key, "02abc123");
     assert_eq!(contact.name, "Alice");
@@ -270,8 +269,8 @@ fn test_contact_creation() {
 }
 
 #[test]
-fn test_contact_default() {
-    let contact = Contact::default();
+fn test_contact_new_defaults() {
+    let contact = Contact::new("", "");
 
     assert!(contact.identity_key.is_empty());
     assert!(contact.name.is_empty());
@@ -299,16 +298,12 @@ fn test_contact_from_identity() {
 
 #[test]
 fn test_contact_to_displayable_identity() {
-    let contact = Contact {
-        identity_key: "02abc123def456789012345678901234567890123456789012345678901234567890"
-            .to_string(),
-        name: "Test User".to_string(),
-        avatar_url: Some("https://example.com/avatar.png".to_string()),
-        added_at: 1700000000000,
-        notes: None,
-        tags: Vec::new(),
-        metadata: None,
-    };
+    let contact = Contact::new(
+        "Test User",
+        "02abc123def456789012345678901234567890123456789012345678901234567890",
+    )
+    .with_avatar_url("https://example.com/avatar.png")
+    .with_added_at(1700000000000);
 
     let identity = contact.to_displayable_identity();
 
@@ -316,20 +311,12 @@ fn test_contact_to_displayable_identity() {
     assert_eq!(identity.avatar_url, "https://example.com/avatar.png");
     assert_eq!(identity.identity_key, contact.identity_key);
     assert!(identity.abbreviated_key.contains("..."));
-    assert_eq!(identity.badge_label, "Personal contact");
+    assert_eq!(identity.badge_label, "");
 }
 
 #[test]
 fn test_contact_to_displayable_identity_no_avatar() {
-    let contact = Contact {
-        identity_key: "02abc123".to_string(),
-        name: "No Avatar User".to_string(),
-        avatar_url: None,
-        added_at: 0,
-        notes: None,
-        tags: Vec::new(),
-        metadata: None,
-    };
+    let contact = Contact::new("No Avatar User", "02abc123");
 
     let identity = contact.to_displayable_identity();
     assert_eq!(identity.avatar_url, DefaultIdentityValues::AVATAR_URL);
@@ -337,15 +324,11 @@ fn test_contact_to_displayable_identity_no_avatar() {
 
 #[test]
 fn test_contact_json_serialization() {
-    let contact = Contact {
-        identity_key: "02abc123".to_string(),
-        name: "Bob".to_string(),
-        avatar_url: Some("https://example.com/avatar.png".to_string()),
-        added_at: 1700000000000,
-        notes: Some("Friend".to_string()),
-        tags: vec!["work".to_string()],
-        metadata: None,
-    };
+    let contact = Contact::new("Bob", "02abc123")
+        .with_avatar_url("https://example.com/avatar.png")
+        .with_added_at(1700000000000)
+        .with_notes("Friend")
+        .with_tags(["work"]);
 
     let json = serde_json::to_string(&contact).unwrap();
 
@@ -362,15 +345,7 @@ fn test_contact_json_serialization() {
 
 #[test]
 fn test_contact_json_without_optional_fields() {
-    let contact = Contact {
-        identity_key: "02abc123".to_string(),
-        name: "Charlie".to_string(),
-        avatar_url: None,
-        added_at: 0,
-        notes: None,
-        tags: Vec::new(),
-        metadata: None,
-    };
+    let contact = Contact::new("Charlie", "02abc123");
 
     let json = serde_json::to_string(&contact).unwrap();
 
@@ -426,7 +401,7 @@ fn test_identity_query_by_attribute() {
 
 #[test]
 fn test_identity_query_by_attributes() {
-    let mut attrs = HashMap::new();
+    let mut attrs = IndexMap::new();
     attrs.insert("email".to_string(), "test@example.com".to_string());
     attrs.insert("firstName".to_string(), "Alice".to_string());
 
@@ -499,7 +474,7 @@ fn test_identity_client_config_default() {
 
 #[test]
 fn test_identity_client_config_with_originator() {
-    let config = IdentityClientConfig::with_originator("myapp.example.com");
+    let config = IdentityClientConfig::default().with_originator("myapp.example.com");
 
     assert_eq!(config.originator, Some("myapp.example.com".to_string()));
     assert_eq!(config.network_preset, NetworkPreset::Mainnet);
@@ -508,8 +483,9 @@ fn test_identity_client_config_with_originator() {
 
 #[test]
 fn test_identity_client_config_with_network() {
-    let config =
-        IdentityClientConfig::with_originator("myapp.com").with_network(NetworkPreset::Testnet);
+    let config = IdentityClientConfig::default()
+        .with_originator("myapp.com")
+        .with_network(NetworkPreset::Testnet);
 
     assert_eq!(config.network_preset, NetworkPreset::Testnet);
     assert_eq!(config.originator, Some("myapp.com".to_string()));
@@ -517,14 +493,17 @@ fn test_identity_client_config_with_network() {
 
 #[test]
 fn test_identity_client_config_with_token_amount() {
-    let config = IdentityClientConfig::with_originator("myapp.com").with_token_amount(100);
+    let config = IdentityClientConfig::default()
+        .with_originator("myapp.com")
+        .with_token_amount(100);
 
     assert_eq!(config.token_amount, 100);
 }
 
 #[test]
 fn test_identity_client_config_builder_chaining() {
-    let config = IdentityClientConfig::with_originator("myapp.com")
+    let config = IdentityClientConfig::default()
+        .with_originator("myapp.com")
         .with_network(NetworkPreset::Testnet)
         .with_token_amount(500);
 
@@ -548,30 +527,42 @@ fn test_contacts_manager_config_default() {
 
 #[test]
 fn test_contacts_manager_config_with_originator() {
-    let config = ContactsManagerConfig::with_originator("myapp.example.com");
+    let config = ContactsManagerConfig::default().with_originator("myapp.example.com");
 
     assert_eq!(config.originator, Some("myapp.example.com".to_string()));
     assert_eq!(config.protocol_id, (2, "contact".to_string()));
     assert_eq!(config.basket, "contacts");
 }
 
-// =================
-// CertifierInfo Tests
-// =================
-
+/// #843's setter rule: `with_originator` is a setter on the value it is
+/// called on, so the fields set before it in a chain are kept.
 #[test]
-fn test_certifier_info_default() {
-    let info = CertifierInfo::default();
-
-    assert_eq!(info.name, "Unknown Certifier");
-    assert_eq!(info.icon_url, DefaultIdentityValues::BADGE_ICON_URL);
-    assert_eq!(info.description, "No information available");
-    assert_eq!(info.trust, 0);
+fn with_originator_keeps_the_fields_set_before_it_843() {
+    let c = IdentityClientConfig::default()
+        .with_key_id("7".into())
+        .with_token_amount(9)
+        .with_originator("o");
+    assert_eq!(
+        (c.key_id.as_str(), c.token_amount, c.originator.as_deref()),
+        ("7", 9, Some("o"))
+    );
+    let m = ContactsManagerConfig::default()
+        .with_basket("b".into())
+        .with_originator("o");
+    assert_eq!(
+        (m.basket.as_str(), m.originator.as_deref()),
+        ("b", Some("o"))
+    );
 }
+
+// =================
+// IdentityCertifier Tests (the wallet's record, re-exported; `CertifierInfo`
+// and its `Default` went with #843: the wallet's certifier record has none)
+// =================
 
 #[test]
 fn test_certifier_info_creation() {
-    let info = CertifierInfo {
+    let info = IdentityCertifier {
         name: "SocialCert".to_string(),
         icon_url: "https://socialcert.net/icon.png".to_string(),
         description: "Social media certificate authority".to_string(),
@@ -584,7 +575,7 @@ fn test_certifier_info_creation() {
 
 #[test]
 fn test_certifier_info_json_serialization() {
-    let info = CertifierInfo {
+    let info = IdentityCertifier {
         name: "TestCert".to_string(),
         icon_url: "https://example.com/icon.png".to_string(),
         description: "Test certifier".to_string(),
@@ -596,80 +587,9 @@ fn test_certifier_info_json_serialization() {
     // Verify camelCase
     assert!(json.contains("\"iconUrl\":"));
 
-    let decoded: CertifierInfo = serde_json::from_str(&json).unwrap();
+    let decoded: IdentityCertifier = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded.name, "TestCert");
     assert_eq!(decoded.trust, 5);
-}
-
-// =================
-// BroadcastResult Tests
-// =================
-
-#[test]
-fn test_broadcast_success() {
-    let success = BroadcastSuccess {
-        txid: "abc123def456".to_string(),
-        message: Some("Transaction accepted".to_string()),
-    };
-
-    assert_eq!(success.txid, "abc123def456");
-    assert_eq!(success.message, Some("Transaction accepted".to_string()));
-}
-
-#[test]
-fn test_broadcast_failure() {
-    let failure = BroadcastFailure {
-        code: "REJECTED".to_string(),
-        description: "Transaction rejected by network".to_string(),
-    };
-
-    assert_eq!(failure.code, "REJECTED");
-}
-
-#[test]
-fn test_broadcast_result_success() {
-    let result = BroadcastResult::Success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: None,
-    });
-
-    assert!(result.is_success());
-    assert_eq!(result.txid(), Some("abc123"));
-}
-
-#[test]
-fn test_broadcast_result_failure() {
-    let result = BroadcastResult::Failure(BroadcastFailure {
-        code: "ERROR".to_string(),
-        description: "Test error".to_string(),
-    });
-
-    assert!(!result.is_success());
-    assert!(result.txid().is_none());
-}
-
-#[test]
-fn test_broadcast_result_into_result_success() {
-    let result = BroadcastResult::Success(BroadcastSuccess {
-        txid: "abc123".to_string(),
-        message: None,
-    });
-
-    let inner = result.into_result();
-    assert!(inner.is_ok());
-    assert_eq!(inner.unwrap().txid, "abc123");
-}
-
-#[test]
-fn test_broadcast_result_into_result_failure() {
-    let result = BroadcastResult::Failure(BroadcastFailure {
-        code: "ERROR".to_string(),
-        description: "Test error".to_string(),
-    });
-
-    let inner = result.into_result();
-    assert!(inner.is_err());
-    assert_eq!(inner.unwrap_err().code, "ERROR");
 }
 
 // =================
@@ -724,98 +644,107 @@ fn test_default_socialcert_certifier() {
 
 mod contacts_manager_tests {
     use super::*;
+
+    // Canonical compressed keys (1G, 2G, 3G): the reference's record admits
+    // no other identity key (`ContactsManager.ts:83-94`; #544).
+    const ALICE: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+    const BOB: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
+    const CHARLIE: &str = "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9";
     use bsv_rs::identity::ContactsManager;
-    use bsv_rs::wallet::ProtoWallet;
+    use identity_reveal_wallet::Counting;
 
     fn create_test_contact(key: &str, name: &str) -> Contact {
-        Contact {
-            identity_key: key.to_string(),
-            name: name.to_string(),
-            avatar_url: Some("https://example.com/avatar.png".to_string()),
-            added_at: 1700000000000,
-            notes: None,
-            tags: Vec::new(),
-            metadata: None,
-        }
+        Contact::new(name, key)
+            .with_avatar_url("https://example.com/avatar.png")
+            .with_added_at(1700000000000)
     }
 
     #[tokio::test]
     async fn test_add_and_get_contact() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let contact = create_test_contact("02abc123", "Alice");
+        let contact = create_test_contact(ALICE, "Alice");
         manager.add_contact(contact.clone()).await.unwrap();
 
-        let retrieved = manager.get_contact("02abc123").await.unwrap();
+        let retrieved = manager.get_contact(ALICE).await.unwrap();
         assert!(retrieved.is_some());
         assert_eq!(retrieved.unwrap().name, "Alice");
     }
 
     #[tokio::test]
     async fn test_get_nonexistent_contact() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let result = manager.get_contact("nonexistent").await.unwrap();
-        assert!(result.is_none());
+        // A text that is no key is refused, as the reference refuses it (#959)
+        assert!(manager.get_contact("nonexistent").await.is_err());
+        let absent = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
+        assert!(manager.get_contact(absent).await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_update_contact() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         // Add initial contact
-        let contact = create_test_contact("02abc123", "Alice");
+        let contact = create_test_contact(ALICE, "Alice");
         manager.add_contact(contact).await.unwrap();
 
         // Update the contact
-        let updated = Contact {
-            identity_key: "02abc123".to_string(),
-            name: "Alice Updated".to_string(),
-            notes: Some("Updated notes".to_string()),
-            ..Default::default()
-        };
-        manager.update_contact("02abc123", updated).await.unwrap();
+        let updated = Contact::new("Alice Updated", ALICE).with_notes("Updated notes");
+        manager.update_contact(ALICE, updated).await.unwrap();
 
         // Verify update
-        let retrieved = manager.get_contact("02abc123").await.unwrap().unwrap();
+        let retrieved = manager.get_contact(ALICE).await.unwrap().unwrap();
         assert_eq!(retrieved.name, "Alice Updated");
         assert_eq!(retrieved.notes, Some("Updated notes".to_string()));
     }
 
     #[tokio::test]
     async fn test_update_nonexistent_contact_fails() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let contact = create_test_contact("02abc123", "Alice");
+        let contact = create_test_contact(ALICE, "Alice");
         let result = manager.update_contact("nonexistent", contact).await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn test_remove_contact() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let contact = create_test_contact("02abc123", "Alice");
+        let contact = create_test_contact(ALICE, "Alice");
         manager.add_contact(contact).await.unwrap();
 
         // Verify contact exists
-        assert!(manager.get_contact("02abc123").await.unwrap().is_some());
+        assert!(manager.get_contact(ALICE).await.unwrap().is_some());
 
         // Remove contact
-        manager.remove_contact("02abc123").await.unwrap();
+        manager.remove_contact(ALICE).await.unwrap();
 
         // Verify contact is removed
-        assert!(manager.get_contact("02abc123").await.unwrap().is_none());
+        assert!(manager.get_contact(ALICE).await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_remove_nonexistent_contact_fails() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         let result = manager.remove_contact("nonexistent").await;
@@ -824,20 +753,22 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_list_contacts() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         // Add multiple contacts
         manager
-            .add_contact(create_test_contact("02abc123", "Alice"))
+            .add_contact(create_test_contact(ALICE, "Alice"))
             .await
             .unwrap();
         manager
-            .add_contact(create_test_contact("02def456", "Bob"))
+            .add_contact(create_test_contact(BOB, "Bob"))
             .await
             .unwrap();
         manager
-            .add_contact(create_test_contact("02ghi789", "Charlie"))
+            .add_contact(create_test_contact(CHARLIE, "Charlie"))
             .await
             .unwrap();
 
@@ -847,19 +778,21 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_search_contacts_by_name() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         manager
-            .add_contact(create_test_contact("02abc123", "Alice Smith"))
+            .add_contact(create_test_contact(ALICE, "Alice Smith"))
             .await
             .unwrap();
         manager
-            .add_contact(create_test_contact("02def456", "Bob Jones"))
+            .add_contact(create_test_contact(BOB, "Bob Jones"))
             .await
             .unwrap();
         manager
-            .add_contact(create_test_contact("02ghi789", "Alice Johnson"))
+            .add_contact(create_test_contact(CHARLIE, "Alice Johnson"))
             .await
             .unwrap();
 
@@ -869,11 +802,13 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_search_contacts_case_insensitive() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         manager
-            .add_contact(create_test_contact("02abc123", "ALICE"))
+            .add_contact(create_test_contact(ALICE, "ALICE"))
             .await
             .unwrap();
 
@@ -885,13 +820,15 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_search_contacts_by_tag() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let mut contact1 = create_test_contact("02abc123", "Alice");
+        let mut contact1 = create_test_contact(ALICE, "Alice");
         contact1.tags = vec!["work".to_string(), "engineering".to_string()];
 
-        let mut contact2 = create_test_contact("02def456", "Bob");
+        let mut contact2 = create_test_contact(BOB, "Bob");
         contact2.tags = vec!["personal".to_string()];
 
         manager.add_contact(contact1).await.unwrap();
@@ -904,10 +841,12 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_search_contacts_by_notes() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let mut contact = create_test_contact("02abc123", "Alice");
+        let mut contact = create_test_contact(ALICE, "Alice");
         contact.notes = Some("Met at the blockchain conference".to_string());
 
         manager.add_contact(contact).await.unwrap();
@@ -919,13 +858,15 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_get_contacts_by_tag() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let mut contact1 = create_test_contact("02abc123", "Alice");
+        let mut contact1 = create_test_contact(ALICE, "Alice");
         contact1.tags = vec!["work".to_string()];
 
-        let mut contact2 = create_test_contact("02def456", "Bob");
+        let mut contact2 = create_test_contact(BOB, "Bob");
         contact2.tags = vec!["personal".to_string()];
 
         manager.add_contact(contact1).await.unwrap();
@@ -943,14 +884,16 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_cache_management() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         assert!(!manager.is_cache_initialized().await);
         assert_eq!(manager.cached_count().await, 0);
 
         manager
-            .add_contact(create_test_contact("02abc123", "Alice"))
+            .add_contact(create_test_contact(ALICE, "Alice"))
             .await
             .unwrap();
         assert_eq!(manager.cached_count().await, 1);
@@ -962,34 +905,33 @@ mod contacts_manager_tests {
 
     #[tokio::test]
     async fn test_add_contact_replaces_existing() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
-        let contact1 = create_test_contact("02abc123", "Alice V1");
+        let contact1 = create_test_contact(ALICE, "Alice V1");
         manager.add_contact(contact1).await.unwrap();
 
-        let contact2 = Contact {
-            identity_key: "02abc123".to_string(),
-            name: "Alice V2".to_string(),
-            notes: Some("Updated".to_string()),
-            ..Default::default()
-        };
+        let contact2 = Contact::new("Alice V2", ALICE).with_notes("Updated");
         manager.add_contact(contact2).await.unwrap();
 
         let contacts = manager.list_contacts().await.unwrap();
         assert_eq!(contacts.len(), 1);
 
-        let retrieved = manager.get_contact("02abc123").await.unwrap().unwrap();
+        let retrieved = manager.get_contact(ALICE).await.unwrap().unwrap();
         assert_eq!(retrieved.name, "Alice V2");
     }
 
     #[tokio::test]
     async fn test_empty_search_returns_empty() {
-        let wallet = ProtoWallet::new(None);
+        // #904: a wallet answering the manager's listing and create, the
+        // manager returning the failures a ProtoWallet answers them with
+        let wallet = Counting::answering_contacts(1);
         let manager = ContactsManager::new(wallet, ContactsManagerConfig::default());
 
         manager
-            .add_contact(create_test_contact("02abc123", "Alice"))
+            .add_contact(create_test_contact(ALICE, "Alice"))
             .await
             .unwrap();
 
@@ -1025,7 +967,8 @@ mod identity_client_tests {
 
     #[test]
     fn test_identity_client_config_builder() {
-        let config = IdentityClientConfig::with_originator("test-app.example.com")
+        let config = IdentityClientConfig::default()
+            .with_originator("test-app.example.com")
             .with_network(NetworkPreset::Testnet)
             .with_token_amount(5);
 
@@ -1043,9 +986,10 @@ mod identity_client_tests {
         assert_eq!(config.protocol_id.1, "identity"); // Protocol name
     }
 
-    // Test parse_identity static method using a mock IdentityCertificate
-    // Note: This requires constructing a full IdentityCertificate which needs auth module types
-    // For now, we test the configuration and type exports
+    // `parse_identity` takes the wallet's `IdentityCertificate` since #843:
+    // a wallet's discovery answer is parsed in
+    // `tests/identity_parse_identity_843.rs` (untested until then, the
+    // identity module's own record needing auth types no test built).
 }
 
 // =================

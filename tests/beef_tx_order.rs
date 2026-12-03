@@ -62,12 +62,12 @@ fn absent_source(salt: u8) -> String {
 /// partial graph), one output, proven by a merkle path when `proven`.
 fn root(proven: bool, salt: u8) -> Transaction {
     let mut t = Transaction::new();
-    t.version = 1;
-    t.lock_time = salt as u32;
-    let mut input = TransactionInput::new(absent_source(salt), (salt % 4) as u32);
+    t.set_version(1);
+    t.set_lock_time(salt as u32);
+    let mut input = TransactionInput::new(absent_source(salt).parse().unwrap(), (salt % 4) as u32);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
-    t.inputs.push(input);
-    t.outputs.push(TransactionOutput::new(
+    t.inputs_mut().push(input);
+    t.outputs_mut().push(TransactionOutput::new(
         1000 + salt as u64,
         LockingScript::from_binary(&[0x51]).unwrap(),
     ));
@@ -76,7 +76,7 @@ fn root(proven: bool, salt: u8) -> Transaction {
         t.merkle_path = Some(
             MerklePath::new(
                 800_000 + salt as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
@@ -87,7 +87,7 @@ fn root(proven: bool, salt: u8) -> Transaction {
 /// An input spending `src`'s output `idx`, as the walk collects it.
 fn link(src: &Transaction, idx: u32) -> TransactionInput {
     let mut i = TransactionInput::with_source_transaction(src.clone(), idx);
-    i.source_txid = Some(src.id());
+    i.source_txid = Some(src.txid());
     i.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     i.sequence = 0xffffffff;
     i
@@ -96,12 +96,12 @@ fn link(src: &Transaction, idx: u32) -> TransactionInput {
 /// A mid of the shapes: one input per root, one output.
 fn mid(roots: &[Transaction], salt: u64) -> Transaction {
     let mut t = Transaction::new();
-    t.version = 1;
-    t.lock_time = salt as u32;
+    t.set_version(1);
+    t.set_lock_time(salt as u32);
     for src in roots {
-        t.inputs.push(link(src, 0));
+        t.inputs_mut().push(link(src, 0));
     }
-    t.outputs.push(TransactionOutput::new(
+    t.outputs_mut().push(TransactionOutput::new(
         500 + salt,
         LockingScript::from_binary(&[0x51]).unwrap(),
     ));
@@ -111,12 +111,12 @@ fn mid(roots: &[Transaction], salt: u64) -> Transaction {
 /// The subject of the shapes: one input per mid, one output.
 fn subject(mids: &[Transaction]) -> Transaction {
     let mut t = Transaction::new();
-    t.version = 2;
-    t.lock_time = 0x4243;
+    t.set_version(2);
+    t.set_lock_time(0x4243);
     for src in mids {
-        t.inputs.push(link(src, 0));
+        t.inputs_mut().push(link(src, 0));
     }
-    t.outputs.push(TransactionOutput::new(
+    t.outputs_mut().push(TransactionOutput::new(
         250,
         LockingScript::from_binary(&[0x51]).unwrap(),
     ));
@@ -174,7 +174,7 @@ fn ancestry(subject: &Transaction) -> Vec<Transaction> {
         if !seen.insert(tx.id()) {
             return;
         }
-        for input in tx.inputs.iter().rev() {
+        for input in tx.inputs().iter().rev() {
             if let Some(src) = input.source_transaction.as_deref() {
                 walk(src, seen, out);
             }
@@ -186,26 +186,39 @@ fn ancestry(subject: &Transaction) -> Vec<Transaction> {
     out
 }
 
+/// Holds each of `entries` in `beef` as a transaction alone, in the order
+/// given (the collected order: a source ahead of its spender), through
+/// `merge_transaction`, the door for such an entry since #843b; until then
+/// each was pushed by hand onto the public `txs` as `BeefTx::from_tx` with
+/// the index of its path's BUMP. A proven entry takes that index here too
+/// (its path is merged into the BUMP already held); the walk of an unproven
+/// entry's sources finds each held and stores it in its place, so no entry
+/// moves and the held order is the order given.
+fn merge_in_collected_order(beef: &mut Beef, entries: &[Transaction]) {
+    for tx in entries {
+        beef.merge_transaction(tx.clone());
+    }
+    let held: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
+    let given: Vec<String> = entries.iter().map(Transaction::id).collect();
+    assert_eq!(held, given, "the entries are held in the order given");
+}
+
 /// The same graph assembled by hand, a caller's Beef under the V1 word (the
 /// reference's `toBEEF` writes V1; the V1 word keeps the bytes comparable):
-/// the BUMPs merged, the entries pushed in the collected order, written by
+/// the BUMPs merged, the entries merged in the collected order, written by
 /// [`Beef::to_binary`], which sorts a BEEF a caller assembles — the
 /// dependency order every version before 0.8.8 also wrote at the
 /// transaction doors.
 fn assembled_by_hand(subject: &Transaction) -> Vec<u8> {
     let entries = ancestry(subject);
     let mut beef = Beef::with_version(BEEF_V1);
-    let mut bump_of: HashMap<String, usize> = HashMap::new();
     for tx in &entries {
         if let Some(path) = &tx.merkle_path {
-            bump_of.insert(tx.id(), beef.merge_bump(path.clone()));
+            beef.merge_bump(path.clone());
         }
     }
-    for tx in &entries {
-        beef.txs
-            .push(BeefTx::from_tx(tx.clone(), bump_of.get(&tx.id()).copied()));
-    }
-    beef.to_binary()
+    merge_in_collected_order(&mut beef, &entries);
+    beef.to_binary().unwrap()
 }
 
 /// The dependency order of the entries a door wrote, as the Beef-level sort
@@ -214,7 +227,7 @@ fn assembled_by_hand(subject: &Transaction) -> Vec<u8> {
 fn sorted_bytes(held: &[u8]) -> Vec<u8> {
     let mut beef = Beef::from_binary(held).unwrap();
     let _ = beef.sort_txs();
-    beef.to_binary()
+    beef.to_binary().unwrap()
 }
 
 /// The witnesses' recorded answers, `tests/vectors/beef_tx_order.json`.
@@ -248,14 +261,16 @@ fn a_beef_beside_a_proven_ancestor_ends_with_the_subject() {
             "the no-txid read takes the last entry: the subject"
         );
         assert_eq!(
-            Transaction::from_beef(&bytes, Some(&id)).unwrap().id(),
+            Transaction::from_beef(&bytes, Some(id.parse().unwrap()))
+                .unwrap()
+                .id(),
             id,
             "the named read"
         );
         assert_eq!(
             Beef::from_binary(&bytes)
                 .unwrap()
-                .txs
+                .txs()
                 .last()
                 .unwrap()
                 .txid(),
@@ -311,13 +326,13 @@ fn the_reference_writes_the_same_bytes_on_every_witness() {
         assert_eq!(
             Beef::from_binary(&v2)
                 .unwrap()
-                .txs
+                .txs()
                 .iter()
                 .map(|t| t.txid().to_string())
                 .collect::<Vec<_>>(),
             Beef::from_binary(&v1)
                 .unwrap()
-                .txs
+                .txs()
                 .iter()
                 .map(|t| t.txid().to_string())
                 .collect::<Vec<_>>(),
@@ -366,7 +381,9 @@ fn a_caller_assembled_beef_keeps_the_documented_dependency_sort() {
             );
         }
         assert_eq!(
-            Transaction::from_beef(&sorted, Some(&id)).unwrap().id(),
+            Transaction::from_beef(&sorted, Some(id.parse().unwrap()))
+                .unwrap()
+                .id(),
             id,
             "{name}: the named read of the sorted bytes"
         );
@@ -385,7 +402,9 @@ fn what_a_version_before_0_8_8_wrote_still_reads() {
         let held = tx.to_beef(true).unwrap();
         let sorted = sorted_bytes(&held);
         assert_eq!(
-            Transaction::from_beef(&sorted, Some(&id)).unwrap().id(),
+            Transaction::from_beef(&sorted, Some(id.parse().unwrap()))
+                .unwrap()
+                .id(),
             id,
             "{name}: the named read of the old order"
         );
@@ -413,18 +432,20 @@ fn a_merged_beef_keeps_the_documented_dependency_sort() {
         let id = tx.id();
         let held = tx.to_beef(true).unwrap();
         let mut target = Beef::new();
-        target.merge_beef(&Beef::from_binary(&held).unwrap());
-        let merged = target.to_binary();
+        target
+            .merge_beef(&Beef::from_binary(&held).unwrap())
+            .unwrap();
+        let merged = target.to_binary().unwrap();
         assert_eq!(
             Beef::from_binary(&merged)
                 .unwrap()
-                .txs
+                .txs()
                 .iter()
                 .map(BeefTx::txid)
                 .collect::<Vec<_>>(),
             Beef::from_binary(&sorted_bytes(&held))
                 .unwrap()
-                .txs
+                .txs()
                 .iter()
                 .map(BeefTx::txid)
                 .collect::<Vec<_>>(),
@@ -489,18 +510,18 @@ fn generated_root(r: &mut R, mode: u32) -> Transaction {
     for _ in 0..32 {
         txid.push_str(&format!("{:02x}", r.b(256)));
     }
-    let mut input = TransactionInput::new(txid, r.b(4) as u32);
+    let mut input = TransactionInput::new(txid.parse().unwrap(), r.b(4) as u32);
     input.unlocking_script = Some(UnlockingScript::from_binary(&generated_script(r)).unwrap());
-    t.inputs.push(input);
+    t.inputs_mut().push(input);
     for _ in 0..1 + r.b(3) {
-        t.outputs.push(generated_output(r));
+        t.outputs_mut().push(generated_output(r));
     }
     if mode == 1 && r.b(2) == 0 {
         let id = t.id();
         t.merkle_path = Some(
             MerklePath::new(
                 800_000 + r.b(1000) as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
@@ -513,9 +534,9 @@ fn generated_root(r: &mut R, mode: u32) -> Transaction {
 fn generated_link(r: &mut R, src: &Transaction) -> TransactionInput {
     let mut i = TransactionInput::with_source_transaction(
         src.clone(),
-        r.b(src.outputs.len() as u64) as u32,
+        r.b(src.outputs().len() as u64) as u32,
     );
-    i.source_txid = Some(src.id());
+    i.source_txid = Some(src.txid());
     i.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     i.sequence = if r.b(2) == 0 {
         0xffffffff
@@ -530,10 +551,10 @@ fn generated_mid(r: &mut R, mode: u32) -> Transaction {
     let mut t = Transaction::new();
     for _ in 0..1 + r.b(2) {
         let s = generated_root(r, mode);
-        t.inputs.push(generated_link(r, &s));
+        t.inputs_mut().push(generated_link(r, &s));
     }
     for _ in 0..1 + r.b(3) {
-        t.outputs.push(generated_output(r));
+        t.outputs_mut().push(generated_output(r));
     }
     t
 }
@@ -542,14 +563,14 @@ fn generated_mid(r: &mut R, mode: u32) -> Transaction {
 /// (the sweep's draw order, seed `0x869f_01d4`).
 fn generated_subject(r: &mut R, mode: u32) -> Transaction {
     let mut c = Transaction::new();
-    c.version = 1 + r.b(2) as u32;
-    c.lock_time = r.b(500_000) as u32;
+    c.set_version(1 + r.b(2) as u32);
+    c.set_lock_time(r.b(500_000) as u32);
     for _ in 0..1 + r.b(3) {
         let m = generated_mid(r, mode);
-        c.inputs.push(generated_link(r, &m));
+        c.inputs_mut().push(generated_link(r, &m));
     }
     for _ in 0..1 + r.b(3) {
-        c.outputs.push(generated_output(r));
+        c.outputs_mut().push(generated_output(r));
     }
     c
 }
@@ -560,11 +581,14 @@ fn generated_subject(r: &mut R, mode: u32) -> Transaction {
 /// outputs of any of them (seed `0xd1ff_c0de_2026`).
 fn generated_tree(r: &mut R, i: u64) -> Transaction {
     let mut root = Transaction::new();
-    let mut input = TransactionInput::new(format!("{i:02x}{}", "7a".repeat(31)), r.b(4) as u32);
+    let mut input = TransactionInput::new(
+        (format!("{i:02x}{}", "7a".repeat(31))).parse().unwrap(),
+        r.b(4) as u32,
+    );
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
-    root.inputs.push(input);
+    root.inputs_mut().push(input);
     for o in 0..1 + r.b(3) as usize {
-        root.outputs.push(TransactionOutput::new(
+        root.outputs_mut().push(TransactionOutput::new(
             1000 + o as u64,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
@@ -574,38 +598,40 @@ fn generated_tree(r: &mut R, i: u64) -> Transaction {
         root.merkle_path = Some(
             MerklePath::new(
                 800_000 + (i % 1000) as u32,
-                vec![vec![MerklePathLeaf::new_txid(0, id)]],
+                vec![vec![MerklePathLeaf::new_txid(0, id.parse().unwrap())]],
             )
             .unwrap(),
         );
     }
     let mut nodes = vec![root];
-    let mut pool: Vec<(usize, u32)> = (0..nodes[0].outputs.len()).map(|o| (0, o as u32)).collect();
+    let mut pool: Vec<(usize, u32)> = (0..nodes[0].outputs().len())
+        .map(|o| (0, o as u32))
+        .collect();
     for _ in 0..1 + r.b(4) {
         let mut mid = Transaction::new();
         for _ in 0..1 + r.b(2) {
             let (ni, oi) = pool[r.b(pool.len() as u64) as usize];
-            mid.inputs.push(link(&nodes[ni], oi));
+            mid.inputs_mut().push(link(&nodes[ni], oi));
         }
         for o in 0..1 + r.b(3) as usize {
-            mid.outputs.push(TransactionOutput::new(
+            mid.outputs_mut().push(TransactionOutput::new(
                 500 + o as u64,
                 LockingScript::from_binary(&[0x51]).unwrap(),
             ));
         }
         let at = nodes.len();
-        pool.extend((0..mid.outputs.len()).map(|o| (at, o as u32)));
+        pool.extend((0..mid.outputs().len()).map(|o| (at, o as u32)));
         nodes.push(mid);
     }
     let mut subject = Transaction::new();
-    subject.version = 1 + r.b(2) as u32;
-    subject.lock_time = r.b(500_000) as u32;
+    subject.set_version(1 + r.b(2) as u32);
+    subject.set_lock_time(r.b(500_000) as u32);
     for _ in 0..1 + r.b(3) {
         let (ni, oi) = pool[r.b(pool.len() as u64) as usize];
-        subject.inputs.push(link(&nodes[ni], oi));
+        subject.inputs_mut().push(link(&nodes[ni], oi));
     }
     for o in 0..1 + r.b(3) as usize {
-        subject.outputs.push(TransactionOutput::new(
+        subject.outputs_mut().push(TransactionOutput::new(
             250 + o as u64,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
@@ -636,14 +662,16 @@ fn one_graph_holds_the_invariant(tx: &Transaction, corpus: &mut Corpus) {
             "the no-txid read takes the subject"
         );
         assert_eq!(
-            Transaction::from_beef(&bytes, Some(&id)).unwrap().id(),
+            Transaction::from_beef(&bytes, Some(id.parse().unwrap()))
+                .unwrap()
+                .id(),
             id,
             "the named read takes the subject"
         );
         assert_eq!(
             Beef::from_binary(&bytes)
                 .unwrap()
-                .txs
+                .txs()
                 .last()
                 .unwrap()
                 .txid(),
@@ -817,12 +845,12 @@ fn the_atomic_bytes_of_the_finding_shape_are_pinned() {
     // The closure ends with the subject, and the entries read back.
     let beef = Beef::from_binary(&atomic).unwrap();
     assert_eq!(
-        beef.txs.last().unwrap().txid(),
+        beef.txs().last().unwrap().txid(),
         tx.id(),
         "the closure's last entry is the subject"
     );
     assert!(
-        beef.txs.len() >= 4,
+        beef.txs().len() >= 4,
         "the finding's shape holds both branches in the closure"
     );
 }
@@ -832,19 +860,15 @@ fn the_atomic_bytes_of_the_finding_shape_are_pinned() {
 fn beef_level_atomic_order(subject: &Transaction) -> Vec<String> {
     let entries = ancestry(subject);
     let mut beef = Beef::with_version(BEEF_V2);
-    let mut bump_of: HashMap<String, usize> = HashMap::new();
     for tx in &entries {
         if let Some(path) = &tx.merkle_path {
-            bump_of.insert(tx.id(), beef.merge_bump(path.clone()));
+            beef.merge_bump(path.clone());
         }
     }
-    for tx in &entries {
-        beef.txs
-            .push(BeefTx::from_tx(tx.clone(), bump_of.get(&tx.id()).copied()));
-    }
-    let atomic = beef.to_binary_atomic(&subject.id()).unwrap();
+    merge_in_collected_order(&mut beef, &entries);
+    let atomic = beef.to_binary_atomic(subject.txid()).unwrap();
     let closure = Beef::from_binary(&atomic).unwrap();
-    closure.txs.iter().map(|t| t.txid()).collect()
+    closure.txs().iter().map(|t| t.id()).collect()
 }
 
 /// The transaction door's atomic order on one graph, checked: its closure is
@@ -856,9 +880,9 @@ fn atomic_door_order_holds(name: &str, tx: &Transaction) -> bool {
     let atomic = tx.to_atomic_beef(true).unwrap();
     let written: Vec<String> = Beef::from_binary(&atomic)
         .unwrap()
-        .txs
+        .txs()
         .iter()
-        .map(|t| t.txid())
+        .map(|t| t.id())
         .collect();
     let mut expected: Vec<String> = beef_level_atomic_order(tx)
         .into_iter()
@@ -933,18 +957,15 @@ fn a_held_beef_written_by_to_writer_keeps_the_collected_order() {
     for (name, tx) in witnesses() {
         let entries = ancestry(&tx);
         let mut beef = Beef::with_version(BEEF_V2);
-        let mut bump_of: HashMap<String, usize> = HashMap::new();
         for t in &entries {
             if let Some(path) = &t.merkle_path {
-                bump_of.insert(t.id(), beef.merge_bump(path.clone()));
+                beef.merge_bump(path.clone());
             }
         }
-        for t in &entries {
-            beef.txs
-                .push(BeefTx::from_tx(t.clone(), bump_of.get(&t.id()).copied()));
-        }
+        merge_in_collected_order(&mut beef, &entries);
         let mut writer = bsv_rs::primitives::Writer::new();
-        beef.to_writer(&mut writer);
+        beef.to_writer(&mut writer)
+            .expect("the collected graph is writable");
         assert_eq!(
             writer.into_bytes(),
             tx.to_beef(true).unwrap(),
@@ -971,7 +992,7 @@ fn the_committed_fuzz_seed_reads_the_subject() {
     assert_eq!(
         Beef::from_binary(&bytes)
             .unwrap()
-            .txs
+            .txs()
             .last()
             .unwrap()
             .txid(),
@@ -1003,8 +1024,8 @@ fn two_proven_roots_under_one_bump_read_through_every_door() {
     let shared = MerklePath::new(
         800_007,
         vec![vec![
-            MerklePathLeaf::new_txid(0, root_a.id()),
-            MerklePathLeaf::new_txid(1, root_b.id()),
+            MerklePathLeaf::new_txid(0, root_a.txid()),
+            MerklePathLeaf::new_txid(1, root_b.txid()),
         ]],
     )
     .unwrap();
@@ -1028,12 +1049,12 @@ fn two_proven_roots_under_one_bump_read_through_every_door() {
     let atomic = tx.to_atomic_beef(true).unwrap();
     let beef = Beef::from_binary(&atomic).unwrap();
     assert_eq!(
-        beef.bumps.len(),
+        beef.bumps().len(),
         1,
         "the two roots share the one renumbered BUMP"
     );
     let index_of = |wanted: &String| {
-        beef.txs
+        beef.txs()
             .iter()
             .find(|t| &t.txid() == wanted)
             .unwrap()

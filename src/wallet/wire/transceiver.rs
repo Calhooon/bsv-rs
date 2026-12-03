@@ -4,16 +4,17 @@
 //! and deserializes the responses.
 
 use super::encoding::{WireReader, WireWriter};
+use super::result_validation::Binding;
 use super::{WalletCall, WalletWire};
 use crate::primitives::bounded_capacity;
-use crate::primitives::{from_base64, from_hex, to_base64, to_hex};
+use crate::primitives::{from_base64, from_hex, to_hex};
+use crate::wallet::key_args::default_protocol;
 use crate::wallet::types::Network;
 use crate::wallet::{
     AbortActionArgs, AbortActionResult, AcquireCertificateArgs, AcquisitionProtocol,
     CreateActionArgs, CreateActionResult, CreateHmacArgs, CreateHmacResult, CreateSignatureArgs,
-    CreateSignatureResult, DecryptArgs, DecryptResult, DiscoverByAttributesArgs,
-    DiscoverByIdentityKeyArgs, DiscoverCertificatesResult, EncryptArgs, EncryptResult,
-    GetHeaderArgs, GetHeaderResult, GetPublicKeyArgs, GetPublicKeyResult, InternalizeActionArgs,
+    CreateSignatureResult, DecryptArgs, DecryptResult, EncryptArgs, EncryptResult, GetHeaderArgs,
+    GetHeaderResult, GetPublicKeyArgs, GetPublicKeyResult, InternalizeActionArgs,
     InternalizeActionResult, KeyringRevealer, ListActionsArgs, ListActionsResult,
     ListCertificatesArgs, ListCertificatesResult, ListOutputsArgs, ListOutputsResult,
     ProveCertificateArgs, ProveCertificateResult, RelinquishCertificateArgs,
@@ -21,7 +22,37 @@ use crate::wallet::{
     SignActionResult, SignableTransaction, TrustSelf, VerifyHmacArgs, VerifyHmacResult,
     VerifySignatureArgs, VerifySignatureResult, WalletCertificate,
 };
-use crate::Error;
+use crate::{Error, WalletRefusalClass};
+
+/// The key-related parameters of an args value with a protocol and a key ID
+/// (`super::write_key_related_params`, #193).
+macro_rules! write_key_related {
+    ($writer:ident, $args:ident) => {
+        super::write_key_related_params(
+            &mut $writer,
+            &$args.protocol_id,
+            &$args.key_id,
+            $args.counterparty.as_ref(),
+            $args.privileged,
+            $args.privileged_reason.as_deref(),
+        )
+    };
+}
+
+/// `walletErrors.abortRefused` (`WalletError.ts:79` at `ts-stack@edf6e03`).
+const ABORT_REFUSED: u8 = 8;
+
+/// The error an error frame carries: a code 2 to 8 the reference's class and
+/// the words, as its client throws `new WalletError(message, code)`
+/// (`WalletWireTransceiver.ts:153` at `ts-stack@edf6e03`; #137); code 1
+/// (`unknownError`) and a code no class names the un-coded error, its code in
+/// the words.
+fn frame_error(code: u8, message: String) -> Error {
+    match WalletRefusalClass::from_code(code) {
+        Some(class) => Error::WalletRefusal { class, message },
+        None => Error::WalletError(format!("wallet error (code {}): {}", code, message)),
+    }
+}
 
 /// Client-side wallet wire protocol implementation.
 ///
@@ -40,11 +71,11 @@ use crate::Error;
 ///
 /// // Make wallet calls
 /// let result = transceiver.get_public_key(GetPublicKeyArgs {
-///     protocol_id: Protocol::new(SecurityLevel::App, "my app"),
-///     key_id: "key-1".to_string(),
-///     counterparty: None,
+///     protocol_id: Some(Protocol::new(SecurityLevel::App, "my app")),
+///     key_id: Some("key-1".to_string()),
 ///     for_self: Some(true),
-/// }, "originator").await?;
+///     ..Default::default()
+/// }, Some("example.com")).await?;
 /// ```
 pub struct WalletWireTransceiver<T: WalletWire> {
     wire: T,
@@ -62,27 +93,44 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     /// Transmits a message and handles the response.
-    async fn transmit(
+    pub(super) async fn transmit(
         &self,
         call: WalletCall,
-        originator: &str,
+        originator: Option<&str>,
         params: &[u8],
     ) -> Result<Vec<u8>, Error> {
+        self.exchange(call, originator, params)
+            .await?
+            .map_err(|(code, message)| frame_error(code, message))
+    }
+
+    /// Transmits a message and reads the response frame: the result's bytes,
+    /// or an error frame's code and message.
+    async fn exchange(
+        &self,
+        call: WalletCall,
+        originator: Option<&str>,
+        params: &[u8],
+    ) -> Result<Result<Vec<u8>, (u8, String)>, Error> {
+        let (originator_len, originator) = super::originator::encode(originator)?;
         let mut writer = WireWriter::new();
 
         // Write call code
         writer.write_u8(call.as_u8());
 
-        // Write originator
-        let originator_bytes = originator.as_bytes();
-        writer.write_u8(originator_bytes.len() as u8);
-        writer.write_bytes(originator_bytes);
+        // Write originator: `None` is the length-0 originator (#329)
+        writer.write_u8(originator_len);
+        writer.write_bytes(originator.as_bytes());
 
         // Write parameters
         writer.write_bytes(params);
 
+        // Refuse the complete frame before even allocating the transport future.
+        super::result_validation::request_length(writer.as_bytes().len())?;
+
         // Transmit
         let response = self.wire.transmit_to_wallet(writer.as_bytes()).await?;
+        super::result_validation::response_length(response.len())?;
 
         // Parse response
         let mut reader = WireReader::new(&response);
@@ -90,20 +138,15 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         if error_byte == 0 {
             // Success - return remaining bytes
-            Ok(reader.read_remaining().to_vec())
+            Ok(Ok(reader.read_remaining().to_vec()))
         } else {
             // Error
             let message = reader.read_string()?;
-            // Skip stack trace (Go uses VarInt(len) + bytes)
-            let stack_len = reader.read_var_int()?;
-            if stack_len > 0 && stack_len != u64::MAX {
-                let _stack = reader.read_bytes(stack_len as usize)?;
-            }
+            // Stack lengths are unsigned, including the precision check.
+            let stack_len = reader.read_length()?;
+            let _stack = reader.read_bytes(stack_len)?;
 
-            Err(Error::WalletError(format!(
-                "wallet error (code {}): {}",
-                error_byte, message
-            )))
+            Ok(Err((error_byte, message)))
         }
     }
 
@@ -115,24 +158,34 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<GetPublicKeyResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Identity key flag
-        writer.write_optional_bool(Some(args.identity_key));
-
-        // Protocol ID (optional)
-        writer.write_optional_protocol_id(args.protocol_id.as_ref());
-
-        // Key ID (optional)
-        writer.write_optional_string(args.key_id.as_deref());
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
-
-        // for_self
-        writer.write_optional_bool(args.for_self);
+        // The identityKey flag; for the identity key the privileged pair, else
+        // the key-related parameters (the reference's defaults for an absent
+        // protocol and key ID) and forSelf; then seekPermission
+        // (`WalletWireTransceiver.ts:756-779`; #193)
+        writer.write_u8(u8::from(args.identity_key));
+        if args.identity_key {
+            super::write_privileged_params(
+                &mut writer,
+                args.privileged,
+                args.privileged_reason.as_deref(),
+            )?;
+        } else {
+            let protocol = args.protocol_id.unwrap_or_else(default_protocol);
+            super::write_key_related_params(
+                &mut writer,
+                &protocol,
+                args.key_id.as_deref().unwrap_or_default(),
+                args.counterparty.as_ref(),
+                args.privileged,
+                args.privileged_reason.as_deref(),
+            )?;
+            writer.write_optional_bool(args.for_self);
+        }
+        writer.write_optional_bool(args.seek_permission);
 
         let response = self
             .transmit(WalletCall::GetPublicKey, originator, writer.as_bytes())
@@ -150,105 +203,87 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn encrypt(
         &self,
         args: EncryptArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<EncryptResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
-
-        // Key ID
-        writer.write_string(&args.key_id);
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
         // Plaintext
         writer.write_var_int(args.plaintext.len() as u64);
         writer.write_bytes(&args.plaintext);
 
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
+
         let response = self
             .transmit(WalletCall::Encrypt, originator, writer.as_bytes())
             .await?;
 
-        // Parse response
-        let mut reader = WireReader::new(&response);
-        let ciphertext_len = reader.read_var_int()? as usize;
-        let ciphertext = reader.read_bytes(ciphertext_len)?.to_vec();
-
-        Ok(EncryptResult { ciphertext })
+        // The rest of the frame (`WalletWireTransceiver.ts:953-957`; #197)
+        Ok(EncryptResult {
+            ciphertext: response,
+        })
     }
 
     /// Decrypts data using the wallet's derived key.
     pub async fn decrypt(
         &self,
         args: DecryptArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<DecryptResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
-
-        // Key ID
-        writer.write_string(&args.key_id);
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
         // Ciphertext
         writer.write_var_int(args.ciphertext.len() as u64);
         writer.write_bytes(&args.ciphertext);
 
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
+
         let response = self
             .transmit(WalletCall::Decrypt, originator, writer.as_bytes())
             .await?;
 
-        // Parse response
-        let mut reader = WireReader::new(&response);
-        let plaintext_len = reader.read_var_int()? as usize;
-        let plaintext = reader.read_bytes(plaintext_len)?.to_vec();
-
-        Ok(DecryptResult { plaintext })
+        // The rest of the frame (`WalletWireTransceiver.ts:988`; #197)
+        Ok(DecryptResult {
+            plaintext: response,
+        })
     }
 
     /// Creates an HMAC using the wallet's derived key.
     pub async fn create_hmac(
         &self,
         args: CreateHmacArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<CreateHmacResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
-
-        // Key ID
-        writer.write_string(&args.key_id);
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
         // Data
         writer.write_var_int(args.data.len() as u64);
         writer.write_bytes(&args.data);
 
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
+
         let response = self
             .transmit(WalletCall::CreateHmac, originator, writer.as_bytes())
             .await?;
 
-        // Parse response - HMAC is always 32 bytes
-        let mut reader = WireReader::new(&response);
-        let hmac_len = reader.read_var_int()? as usize;
-        if hmac_len != 32 {
-            return Err(Error::WalletError(format!(
-                "invalid HMAC length: expected 32, got {}",
-                hmac_len
-            )));
-        }
-        let hmac_bytes = reader.read_bytes(32)?;
+        // The rest of the frame, 32 bytes (`WalletWireTransceiver.ts:1019-1021`; #197)
+        super::require_response_length(&response, 32, "createHmac")?;
         let mut hmac = [0u8; 32];
-        hmac.copy_from_slice(hmac_bytes);
+        hmac.copy_from_slice(&response);
 
         Ok(CreateHmacResult { hmac })
     }
@@ -257,159 +292,157 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn verify_hmac(
         &self,
         args: VerifyHmacArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<VerifyHmacResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
-        // Key ID
-        writer.write_string(&args.key_id);
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
-
-        // Data
+        // The 32 bytes of the HMAC, then the data behind its length
+        // (`WalletWireTransceiver.ts:1048-1050`; BRC-100 `wallet/0100.md:2172-2174`
+        // at `5119a9b`; #199). `VerifyHmacArgs::hmac` is 32 bytes by its type,
+        // the length `validateVerifyHmacArgs` asks (`validationHelpers.ts:1774`).
+        writer.write_bytes(&args.hmac);
         writer.write_var_int(args.data.len() as u64);
         writer.write_bytes(&args.data);
 
-        // HMAC
-        writer.write_var_int(args.hmac.len() as u64);
-        writer.write_bytes(&args.hmac);
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
 
         let response = self
             .transmit(WalletCall::VerifyHmac, originator, writer.as_bytes())
             .await?;
 
-        // Parse response
-        let mut reader = WireReader::new(&response);
-        let valid = reader.read_optional_bool()?.unwrap_or(false);
-
-        Ok(VerifyHmacResult { valid })
+        // Nothing after the error byte: a false verdict is an error frame
+        // (`WalletWireTransceiver.ts:1053-1055`; #197)
+        super::require_response_length(&response, 0, "verifyHmac")?;
+        Ok(VerifyHmacResult { valid: true })
     }
 
     /// Creates a signature using the wallet's derived key.
     pub async fn create_signature(
         &self,
         args: CreateSignatureArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<CreateSignatureResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
-        // Key ID
-        writer.write_string(&args.key_id);
+        // The data-type flag and the data or the hash (#199)
+        super::write_data_or_hash(
+            &mut writer,
+            "hashToDirectlySign",
+            args.data.as_deref(),
+            args.hash_to_directly_sign.as_ref(),
+        )?;
 
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
-
-        // Data
-        writer.write_optional_bytes(args.data.as_deref());
-
-        // Hash to directly sign
-        writer.write_optional_bytes(args.hash_to_directly_sign.as_ref().map(|h| &h[..]));
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
 
         let response = self
             .transmit(WalletCall::CreateSignature, originator, writer.as_bytes())
             .await?;
 
-        // Parse response - DER-encoded signature
-        let mut reader = WireReader::new(&response);
-        let sig_len = reader.read_var_int()? as usize;
-        let signature = reader.read_bytes(sig_len)?.to_vec();
-
-        Ok(CreateSignatureResult { signature })
+        // The rest of the frame, the DER signature (`WalletWireTransceiver.ts:1093-1101`; #197)
+        super::result_validation::signature(&response)?;
+        Ok(CreateSignatureResult {
+            signature: response,
+        })
     }
 
     /// Verifies a signature using the wallet's derived key.
     pub async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<VerifySignatureResult, Error> {
         let mut writer = WireWriter::new();
 
-        // Protocol ID
-        writer.write_protocol_id(&args.protocol_id);
-
-        // Key ID
-        writer.write_string(&args.key_id);
-
-        // Counterparty
-        writer.write_counterparty(args.counterparty.as_ref());
+        // The key-related parameters, the privileged pair last
+        // (`#encodeKeyRelatedParams`; #193)
+        write_key_related!(writer, args)?;
 
         // for_self
         writer.write_optional_bool(args.for_self);
 
-        // Data
-        writer.write_optional_bytes(args.data.as_deref());
-
-        // Hash to directly verify
-        writer.write_optional_bytes(args.hash_to_directly_verify.as_ref().map(|h| &h[..]));
-
-        // Signature (already DER-encoded)
+        // Signature (already DER-encoded), ahead of the data
+        // (`WalletWireTransceiver.ts:1135-1136`; #199)
         writer.write_var_int(args.signature.len() as u64);
         writer.write_bytes(&args.signature);
+
+        // The data-type flag and the data or the hash (#199)
+        super::write_data_or_hash(
+            &mut writer,
+            "hashToDirectlyVerify",
+            args.data.as_deref(),
+            args.hash_to_directly_verify.as_ref(),
+        )?;
+
+        // seekPermission last (#193)
+        writer.write_optional_bool(args.seek_permission);
 
         let response = self
             .transmit(WalletCall::VerifySignature, originator, writer.as_bytes())
             .await?;
 
-        // Parse response
-        let mut reader = WireReader::new(&response);
-        let valid = reader.read_optional_bool()?.unwrap_or(false);
-
-        Ok(VerifySignatureResult { valid })
+        // Nothing after the error byte: a false verdict is an error frame
+        // (`WalletWireTransceiver.ts:1147-1149`; #197)
+        super::require_response_length(&response, 0, "verifySignature")?;
+        Ok(VerifySignatureResult { valid: true })
     }
 
     /// Checks if the wallet is authenticated.
-    pub async fn is_authenticated(&self, originator: &str) -> Result<bool, Error> {
+    pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error> {
         let response = self
             .transmit(WalletCall::IsAuthenticated, originator, &[])
             .await?;
 
-        let mut reader = WireReader::new(&response);
-        Ok(reader.read_optional_bool()?.unwrap_or(false))
+        // Exactly one byte, 0 or 1 (`WalletWireTransceiver.ts:1855-1858`; #1002)
+        super::flags::single_flag(
+            &response,
+            "isAuthenticated",
+            "Wallet returned an invalid authentication verdict",
+        )
     }
 
     /// Gets the current block height.
-    pub async fn get_height(&self, originator: &str) -> Result<u64, Error> {
+    pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error> {
         let response = self
             .transmit(WalletCall::GetHeight, originator, &[])
             .await?;
 
         let mut reader = WireReader::new(&response);
-        reader.read_var_int()
+        reader.read_height_result()
     }
 
     /// Gets the network the wallet is connected to.
     ///
     /// Go uses single byte: 0x00=mainnet, 0x01=testnet.
-    pub async fn get_network(&self, originator: &str) -> Result<Network, Error> {
+    pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error> {
         let response = self
             .transmit(WalletCall::GetNetwork, originator, &[])
             .await?;
 
-        let mut reader = WireReader::new(&response);
-        let code = reader.read_u8()?;
-
-        match code {
-            0 => Ok(Network::Mainnet),
-            1 => Ok(Network::Testnet),
-            _ => Err(Error::WalletError(format!(
-                "unknown network code: {}",
-                code
-            ))),
-        }
+        // Exactly one byte, 0 mainnet or 1 testnet
+        // (`WalletWireTransceiver.ts:1915-1919`; #1002)
+        let invalid = "Wallet returned an invalid network";
+        let testnet = super::flags::single_flag(&response, "getNetwork", invalid)?;
+        Ok(if testnet {
+            Network::Testnet
+        } else {
+            Network::Mainnet
+        })
     }
 
     /// Gets the wallet version.
     ///
     /// Go writes raw UTF-8 bytes with NO length prefix.
-    pub async fn get_version(&self, originator: &str) -> Result<String, Error> {
+    pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error> {
         let response = self
             .transmit(WalletCall::GetVersion, originator, &[])
             .await?;
@@ -427,8 +460,9 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn create_action(
         &self,
         args: CreateActionArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<CreateActionResult, Error> {
+        let binding = Binding::create_action(&args)?;
         let mut writer = WireWriter::new();
 
         // Description
@@ -517,7 +551,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.known_txids {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);
@@ -540,7 +574,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.send_with {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);
@@ -557,31 +591,16 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
-        // Parse txid
-        let txid_flag = reader.read_i8()?;
-        let txid = if txid_flag == 1 {
-            let bytes = reader.read_bytes(32)?;
-            let mut arr = [0u8; 32];
-            arr.copy_from_slice(bytes);
-            Some(arr)
-        } else {
-            None
-        };
-
-        // Parse tx
-        let tx_flag = reader.read_i8()?;
-        let tx = if tx_flag == 1 {
-            let len = reader.read_var_int()? as usize;
-            Some(reader.read_bytes(len)?.to_vec())
-        } else {
-            None
-        };
+        // The txid and the tx behind their presence flags, 0 or 1
+        // (`WalletWireTransceiver.ts:238-244`; #1002)
+        let (txid, tx) = reader.read_flagged_txid_and_tx("createAction")?;
 
         // Parse no_send_change (Go uses VarInt(MaxUint64) for nil)
-        let no_send_change_len = reader.read_var_int()?;
+        let no_send_change_len =
+            reader.read_response_count("createAction noSendChange", 100_000, 33)?;
         let no_send_change = if no_send_change_len != u64::MAX {
             let mut outpoints = Vec::with_capacity(bounded_capacity(
-                no_send_change_len as usize,
+                crate::primitives::saturating_usize(no_send_change_len),
                 reader.remaining(),
                 36,
             ));
@@ -596,12 +615,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // Parse send_with_results
         let send_with_results = reader.read_send_with_result_array()?;
 
-        // Parse signable_transaction
-        let signable_flag = reader.read_i8()?;
-        let signable_transaction = if signable_flag == 1 {
-            let tx_len = reader.read_var_int()? as usize;
+        // Parse signable_transaction, its presence flag 0 or 1 (`:263`; #1002)
+        let signable = reader.read_boolean_flag("createAction signableTransaction present")?;
+        let signable_transaction = if signable {
+            let tx_len = reader.read_length()?;
             let tx_bytes = reader.read_bytes(tx_len)?.to_vec();
-            let ref_len = reader.read_var_int()? as usize;
+            let ref_len = reader.read_length()?;
             let reference = reader.read_bytes(ref_len)?.to_vec();
             Some(SignableTransaction {
                 tx: tx_bytes,
@@ -611,7 +630,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             None
         };
 
-        Ok(CreateActionResult {
+        binding.check(CreateActionResult {
             txid,
             tx,
             no_send_change,
@@ -628,8 +647,9 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn sign_action(
         &self,
         args: SignActionArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<SignActionResult, Error> {
+        let binding = Binding::new("signAction", &args)?;
         let mut writer = WireWriter::new();
 
         // Spends map
@@ -651,7 +671,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             if let Some(txids) = &options.send_with {
                 writer.write_var_int(txids.len() as u64);
                 for txid in txids {
-                    writer.write_bytes(txid);
+                    writer.write_txid(txid);
                 }
             } else {
                 writer.write_var_int(u64::MAX);
@@ -666,30 +686,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
-        // Parse txid
-        let txid_flag = reader.read_i8()?;
-        let txid = if txid_flag == 1 {
-            let bytes = reader.read_bytes(32)?;
-            let mut arr = [0u8; 32];
-            arr.copy_from_slice(bytes);
-            Some(arr)
-        } else {
-            None
-        };
-
-        // Parse tx
-        let tx_flag = reader.read_i8()?;
-        let tx = if tx_flag == 1 {
-            let len = reader.read_var_int()? as usize;
-            Some(reader.read_bytes(len)?.to_vec())
-        } else {
-            None
-        };
+        // The txid and the tx behind their presence flags, 0 or 1
+        // (`WalletWireTransceiver.ts:310-315`; #1002)
+        let (txid, tx) = reader.read_flagged_txid_and_tx("signAction")?;
 
         // Parse send_with_results
         let send_with_results = reader.read_send_with_result_array()?;
 
-        Ok(SignActionResult {
+        binding.check(SignActionResult {
             txid,
             tx,
             send_with_results,
@@ -700,22 +704,33 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn abort_action(
         &self,
         args: AbortActionArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<AbortActionResult, Error> {
         let reference_bytes = from_base64(&args.reference)
             .map_err(|e| Error::WalletError(format!("invalid reference base64: {}", e)))?;
 
-        self.transmit(WalletCall::AbortAction, originator, &reference_bytes)
-            .await?;
-
-        Ok(AbortActionResult { aborted: true })
+        // Nothing after the error byte for an abort; code 8 (`abortRefused`)
+        // is the wallet's refusal, `aborted: false`, and every other error
+        // frame the error it is (`WalletWireTransceiver.ts:334-341` at
+        // `ts-stack@edf6e03`; bsv-rs#206)
+        match self
+            .exchange(WalletCall::AbortAction, originator, &reference_bytes)
+            .await?
+        {
+            Ok(response) => {
+                super::require_response_length(&response, 0, "abortAction")?;
+                Ok(AbortActionResult { aborted: true })
+            }
+            Err((ABORT_REFUSED, _)) => Ok(AbortActionResult { aborted: false }),
+            Err((code, message)) => Err(frame_error(code, message)),
+        }
     }
 
     /// Lists wallet actions (transactions).
     pub async fn list_actions(
         &self,
         args: ListActionsArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<ListActionsResult, Error> {
         let mut writer = WireWriter::new();
 
@@ -746,37 +761,24 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
-        let total_actions = reader.read_var_int_u32("listActions totalActions")?;
-        let mut actions = Vec::with_capacity(bounded_capacity(
-            total_actions as usize,
-            reader.remaining(),
-            1,
-        ));
-
-        for _ in 0..total_actions {
-            actions.push(reader.read_wallet_action()?);
-        }
-
-        Ok(ListActionsResult {
-            total_actions,
-            actions,
-        })
+        reader.read_actions_page(args.limit)
     }
 
     /// Internalizes an external transaction.
     pub async fn internalize_action(
         &self,
         args: InternalizeActionArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<InternalizeActionResult, Error> {
+        crate::wallet::validation::validate_internalize_action_args(&args)?;
         let mut writer = WireWriter::new();
-
         // Transaction
         writer.write_var_int(args.tx.len() as u64);
         writer.write_bytes(&args.tx);
 
         // Outputs
         writer.write_var_int(args.outputs.len() as u64);
+        // Validation above guarantees exactly the protocol's remittance (#393).
         for output in &args.outputs {
             writer.write_var_int(output.output_index as u64);
 
@@ -795,10 +797,6 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                     })?;
                     writer.write_var_int(suffix_bytes.len() as u64);
                     writer.write_bytes(&suffix_bytes);
-                } else {
-                    return Err(Error::WalletError(
-                        "payment_remittance required for wallet payment".to_string(),
-                    ));
                 }
             } else {
                 writer.write_u8(2); // basket insertion
@@ -807,10 +805,6 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                     writer.write_optional_string(insertion.custom_instructions.as_deref());
                     let tags = insertion.tags.as_deref().unwrap_or(&[]);
                     writer.write_string_array(tags);
-                } else {
-                    writer.write_string("");
-                    writer.write_var_int(u64::MAX);
-                    writer.write_var_int(0);
                 }
             }
         }
@@ -838,8 +832,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn list_outputs(
         &self,
         args: ListOutputsArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<ListOutputsResult, Error> {
+        crate::wallet::validation::client::limit(args.limit)?;
+        let binding = Binding::new("listOutputs", &args)?;
         let mut writer = WireWriter::new();
 
         // Basket
@@ -872,7 +868,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_bool(args.include_labels);
 
         writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
+        writer.write_signed_var_int("offset", args.offset.map_or(-1, i64::from))?;
         writer.write_optional_bool(args.seek_permission);
 
         let response = self
@@ -881,36 +877,15 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
-        let total_outputs = reader.read_var_int_u32("listOutputs totalOutputs")?;
-        // Go uses VarInt(MaxUint64) for nil BEEF, VarInt(len) for present
-        let beef_len = reader.read_var_int()?;
-        let beef = if beef_len == u64::MAX {
-            None
-        } else {
-            Some(reader.read_bytes(beef_len as usize)?.to_vec())
-        };
-
-        let mut outputs = Vec::with_capacity(bounded_capacity(
-            total_outputs as usize,
-            reader.remaining(),
-            1,
-        ));
-        for _ in 0..total_outputs {
-            outputs.push(reader.read_wallet_output()?);
-        }
-
-        Ok(ListOutputsResult {
-            total_outputs,
-            beef,
-            outputs,
-        })
+        let balance = crate::wallet::balance_query::is_balance_query(&args.basket);
+        binding.check(reader.read_outputs_page(args.limit, balance)?)
     }
 
     /// Relinquishes an output from a basket.
     pub async fn relinquish_output(
         &self,
         args: RelinquishOutputArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<RelinquishOutputResult, Error> {
         let mut writer = WireWriter::new();
 
@@ -931,8 +906,9 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn acquire_certificate(
         &self,
         args: AcquireCertificateArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<WalletCertificate, Error> {
+        let binding = Binding::new("acquireCertificate", &args)?;
         let mut writer = WireWriter::new();
 
         // Type (base64 -> bytes)
@@ -948,14 +924,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_string_map(&args.fields);
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         // Acquisition protocol
         writer.write_u8(match args.acquisition_protocol {
@@ -1044,15 +1017,17 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             .await?;
 
         // Parse certificate from binary
-        self.parse_certificate_from_binary(&response)
+        binding.check(self.parse_certificate_from_binary(&response)?)
     }
 
     /// Lists certificates.
     pub async fn list_certificates(
         &self,
         args: ListCertificatesArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<ListCertificatesResult, Error> {
+        crate::wallet::validation::client::limit(args.limit)?;
+        let binding = Binding::new("listCertificates", &args)?;
         let mut writer = WireWriter::new();
 
         // Certifiers
@@ -1076,14 +1051,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_optional_var_int(args.offset.map(|v| v as u64));
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         let response = self
             .transmit(WalletCall::ListCertificates, originator, writer.as_bytes())
@@ -1091,6 +1063,8 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
+        // The total of every page, then this page's entries to the end of
+        // the frame (`WalletWireTransceiver.ts:1501-1550`; bsv-rs#190)
         let total_certificates = reader.read_var_int_u32("listCertificates totalCertificates")?;
         let mut certificates = Vec::with_capacity(bounded_capacity(
             total_certificates as usize,
@@ -1098,39 +1072,32 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             1,
         ));
 
-        for _ in 0..total_certificates {
-            let cert_len = reader.read_var_int()? as usize;
+        while !reader.is_empty() {
+            super::require_page_capacity(certificates.len(), args.limit, "listCertificates")?;
+            let cert_len = reader.read_length()?;
             let cert_bytes = reader.read_bytes(cert_len)?;
             let certificate = self.parse_certificate_from_binary(cert_bytes)?;
 
-            // Keyring
-            let keyring = if reader.read_i8()? == 1 {
-                let num_fields = reader.read_var_int()? as usize;
-                let mut keyring = std::collections::HashMap::with_capacity(bounded_capacity(
-                    num_fields,
-                    reader.remaining(),
-                    1,
-                ));
-                for _ in 0..num_fields {
-                    let key = reader.read_string()?;
-                    let value_len = reader.read_var_int()? as usize;
-                    let value_bytes = reader.read_bytes(value_len)?;
-                    keyring.insert(key, to_base64(value_bytes));
-                }
-                Some(keyring)
+            // Keyring (`WalletWireTransceiver.ts:1513-1531` at `ts-stack@edf6e03`)
+            let keyring = if reader.read_boolean_flag("listCertificates keyring present")? {
+                Some(reader.read_counted_wire_record(
+                    "listCertificates keyring",
+                    WireReader::read_base64_value,
+                )?)
             } else {
                 None
             };
 
-            // Verifier
-            let verifier_len = reader.read_var_int()? as usize;
-            let verifier = if verifier_len > 0 {
-                Some(
-                    String::from_utf8(reader.read_bytes(verifier_len)?.to_vec())
-                        .map_err(|_| Error::WalletError("invalid verifier UTF-8".to_string()))?,
-                )
-            } else {
-                None
+            // Verifier: absent (length 0) or a 33-byte compressed key, as hex
+            // (`:1533-1542`)
+            let verifier = match reader.read_var_int_num_strict_u64()? {
+                0 => None,
+                33 => Some(reader.read_compressed_key("listCertificates verifier")?),
+                n => {
+                    return Err(Error::WalletError(format!(
+                        "Invalid listCertificates verifier length: expected 33 bytes, received {n}"
+                    )))
+                }
             };
 
             certificates.push(crate::wallet::CertificateResult {
@@ -1139,8 +1106,13 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                 verifier,
             });
         }
+        super::assert_page_count(
+            certificates.len(),
+            total_certificates.into(),
+            "listCertificates",
+        )?;
 
-        Ok(ListCertificatesResult {
+        binding.check(ListCertificatesResult {
             total_certificates,
             certificates,
         })
@@ -1150,8 +1122,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn prove_certificate(
         &self,
         args: ProveCertificateArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<ProveCertificateResult, Error> {
+        crate::wallet::validation::client::prove_certificate(&args)?;
+        let binding = Binding::new("proveCertificate", &args)?;
         let mut writer = WireWriter::new();
 
         // Certificate type
@@ -1191,14 +1165,11 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         writer.write_bytes(&verifier_bytes);
 
         // Privileged params
-        writer.write_optional_bool(args.privileged);
-        if let Some(reason) = &args.privileged_reason {
-            let reason_bytes = reason.as_bytes();
-            writer.write_i8(reason_bytes.len() as i8);
-            writer.write_bytes(reason_bytes);
-        } else {
-            writer.write_i8(-1);
-        }
+        super::write_privileged_params(
+            &mut writer,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
 
         let response = self
             .transmit(WalletCall::ProveCertificate, originator, writer.as_bytes())
@@ -1206,20 +1177,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         let mut reader = WireReader::new(&response);
 
-        let num_fields = reader.read_var_int()? as usize;
-        let mut keyring_for_verifier = std::collections::HashMap::with_capacity(bounded_capacity(
-            num_fields,
-            reader.remaining(),
-            1,
-        ));
-        for _ in 0..num_fields {
-            let key = reader.read_string()?;
-            let value_len = reader.read_var_int()? as usize;
-            let value_bytes = reader.read_bytes(value_len)?;
-            keyring_for_verifier.insert(key, to_base64(value_bytes));
-        }
+        let keyring_for_verifier = reader
+            .read_counted_wire_record("proveCertificate keyring", WireReader::read_base64_value)?;
 
-        Ok(ProveCertificateResult {
+        binding.check(ProveCertificateResult {
             keyring_for_verifier,
             certificate: None,
             verifier: None,
@@ -1230,7 +1191,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn relinquish_certificate(
         &self,
         args: RelinquishCertificateArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<RelinquishCertificateResult, Error> {
         let mut writer = WireWriter::new();
 
@@ -1259,67 +1220,6 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     }
 
     // =========================================================================
-    // Discovery methods
-    // =========================================================================
-
-    /// Discovers certificates by identity key.
-    pub async fn discover_by_identity_key(
-        &self,
-        args: DiscoverByIdentityKeyArgs,
-        originator: &str,
-    ) -> Result<DiscoverCertificatesResult, Error> {
-        let mut writer = WireWriter::new();
-
-        // Identity key
-        let key_bytes = from_hex(&args.identity_key)?;
-        writer.write_bytes(&key_bytes);
-
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
-        writer.write_optional_bool(args.seek_permission);
-
-        let response = self
-            .transmit(
-                WalletCall::DiscoverByIdentityKey,
-                originator,
-                writer.as_bytes(),
-            )
-            .await?;
-
-        self.parse_discovery_result(&response)
-    }
-
-    /// Discovers certificates by attributes.
-    pub async fn discover_by_attributes(
-        &self,
-        args: DiscoverByAttributesArgs,
-        originator: &str,
-    ) -> Result<DiscoverCertificatesResult, Error> {
-        let mut writer = WireWriter::new();
-
-        // Attributes
-        writer.write_var_int(args.attributes.len() as u64);
-        for (key, value) in &args.attributes {
-            writer.write_string(key);
-            writer.write_string(value);
-        }
-
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
-        writer.write_optional_bool(args.seek_permission);
-
-        let response = self
-            .transmit(
-                WalletCall::DiscoverByAttributes,
-                originator,
-                writer.as_bytes(),
-            )
-            .await?;
-
-        self.parse_discovery_result(&response)
-    }
-
-    // =========================================================================
     // Chain methods
     // =========================================================================
 
@@ -1327,7 +1227,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     pub async fn get_header(
         &self,
         args: GetHeaderArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<GetHeaderResult, Error> {
         let mut writer = WireWriter::new();
         writer.write_var_int(args.height as u64);
@@ -1339,16 +1239,20 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                 writer.as_bytes(),
             )
             .await?;
-
+        // `WalletWireTransceiver.ts:1903`: exactly 80 bytes (bsv-rs#183)
+        super::require_response_length(&response, 80, "getHeaderForHeight")?;
         Ok(GetHeaderResult {
             header: to_hex(&response),
         })
     }
 
     /// Waits for authentication.
-    pub async fn wait_for_authentication(&self, originator: &str) -> Result<bool, Error> {
-        self.transmit(WalletCall::WaitForAuthentication, originator, &[])
+    pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error> {
+        let response = self
+            .transmit(WalletCall::WaitForAuthentication, originator, &[])
             .await?;
+        // Nothing after the error byte (`WalletWireTransceiver.ts:1870-1872`; #197)
+        super::require_response_length(&response, 0, "waitForAuthentication")?;
         Ok(true)
     }
 
@@ -1356,126 +1260,10 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
     // Helper methods
     // =========================================================================
 
-    /// Parses a certificate from binary format.
+    /// Parses a certificate as `Certificate.fromBinary` does
+    /// (`WireReader::read_wallet_certificate`, bsv-rs#183).
     fn parse_certificate_from_binary(&self, data: &[u8]) -> Result<WalletCertificate, Error> {
-        let mut reader = WireReader::new(data);
-
-        // Type (32 bytes)
-        let type_bytes = reader.read_bytes(32)?;
-        let certificate_type = to_base64(type_bytes);
-
-        // Subject (33 bytes)
-        let subject_bytes = reader.read_bytes(33)?;
-        let subject = to_hex(subject_bytes);
-
-        // Serial number (32 bytes)
-        let serial_bytes = reader.read_bytes(32)?;
-        let serial_number = to_base64(serial_bytes);
-
-        // Certifier (33 bytes)
-        let certifier_bytes = reader.read_bytes(33)?;
-        let certifier = to_hex(certifier_bytes);
-
-        // Revocation outpoint
-        let revocation_outpoint = reader.read_outpoint_string()?;
-
-        // Signature
-        let sig_len = reader.read_var_int()? as usize;
-        let sig_bytes = reader.read_bytes(sig_len)?;
-        let signature = to_hex(sig_bytes);
-
-        // Fields
-        let fields = reader.read_string_map()?;
-
-        Ok(WalletCertificate {
-            certificate_type,
-            subject,
-            serial_number,
-            certifier,
-            revocation_outpoint,
-            signature,
-            fields,
-        })
-    }
-
-    /// Parses a discovery result.
-    fn parse_discovery_result(&self, data: &[u8]) -> Result<DiscoverCertificatesResult, Error> {
-        let mut reader = WireReader::new(data);
-
-        let total_certificates = reader.read_var_int_u32("discovery totalCertificates")?;
-        let mut certificates = Vec::with_capacity(bounded_capacity(
-            total_certificates as usize,
-            reader.remaining(),
-            1,
-        ));
-
-        for _ in 0..total_certificates {
-            let cert_len = reader.read_var_int()? as usize;
-            let cert_bytes = reader.read_bytes(cert_len)?;
-            let certificate = self.parse_certificate_from_binary(cert_bytes)?;
-
-            // Certifier info
-            let name = reader.read_string()?;
-            let icon_url = reader.read_optional_string()?;
-            let description = reader.read_optional_string()?;
-            let trust = reader.read_u8()?;
-
-            let certifier_info = crate::wallet::IdentityCertifier {
-                name,
-                icon_url,
-                description,
-                trust,
-            };
-
-            // Publicly revealed keyring
-            let num_public = reader.read_var_int()? as usize;
-            let publicly_revealed_keyring = if num_public > 0 {
-                let mut keyring = std::collections::HashMap::with_capacity(bounded_capacity(
-                    num_public,
-                    reader.remaining(),
-                    1,
-                ));
-                for _ in 0..num_public {
-                    let key = reader.read_string()?;
-                    let value_len = reader.read_var_int()? as usize;
-                    let value_bytes = reader.read_bytes(value_len)?;
-                    keyring.insert(key, to_base64(value_bytes));
-                }
-                Some(keyring)
-            } else {
-                None
-            };
-
-            // Decrypted fields
-            let num_decrypted = reader.read_var_int()? as usize;
-            let decrypted_fields = if num_decrypted > 0 {
-                let mut fields = std::collections::HashMap::with_capacity(bounded_capacity(
-                    num_decrypted,
-                    reader.remaining(),
-                    1,
-                ));
-                for _ in 0..num_decrypted {
-                    let key = reader.read_string()?;
-                    let value = reader.read_string()?;
-                    fields.insert(key, value);
-                }
-                Some(fields)
-            } else {
-                None
-            };
-
-            certificates.push(crate::wallet::IdentityCertificate {
-                certificate,
-                certifier_info: Some(certifier_info),
-                publicly_revealed_keyring,
-                decrypted_fields,
-            });
-        }
-
-        Ok(DiscoverCertificatesResult {
-            total_certificates,
-            certificates,
-        })
+        WireReader::new(data).read_wallet_certificate()
     }
 }
 
@@ -1519,8 +1307,9 @@ mod tests {
                     key_id: Some("test-key".to_string()),
                     counterparty: Some(Counterparty::Self_),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test.example.com",
+                Some("test.example.com"),
             )
             .await
             .unwrap();
@@ -1543,8 +1332,9 @@ mod tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "encryption test"),
                     key_id: "enc-key".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1557,8 +1347,9 @@ mod tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "encryption test"),
                     key_id: "enc-key".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1579,8 +1370,9 @@ mod tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac test"),
                     key_id: "hmac-key".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1594,8 +1386,9 @@ mod tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac test"),
                     key_id: "hmac-key".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1617,8 +1410,9 @@ mod tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "signature test"),
                     key_id: "sig-key".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1634,8 +1428,9 @@ mod tests {
                     key_id: "sig-key".to_string(),
                     counterparty: Some(Counterparty::Anyone),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -1646,21 +1441,21 @@ mod tests {
     #[tokio::test]
     async fn test_roundtrip_is_authenticated() {
         let transceiver = create_loopback();
-        let result = transceiver.is_authenticated("test").await.unwrap();
+        let result = transceiver.is_authenticated(Some("test")).await.unwrap();
         assert!(result);
     }
 
     #[tokio::test]
     async fn test_roundtrip_get_network() {
         let transceiver = create_loopback();
-        let result = transceiver.get_network("test").await.unwrap();
+        let result = transceiver.get_network(Some("test")).await.unwrap();
         assert_eq!(result, Network::Mainnet);
     }
 
     #[tokio::test]
     async fn test_roundtrip_get_version() {
         let transceiver = create_loopback();
-        let result = transceiver.get_version("test").await.unwrap();
+        let result = transceiver.get_version(Some("test")).await.unwrap();
         assert!(!result.is_empty());
     }
 }

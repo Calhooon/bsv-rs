@@ -2,7 +2,8 @@
 //!
 //! This module provides the [`Broadcaster`] trait that defines how transactions
 //! are broadcast to the BSV network. Implementations can use different broadcasting
-//! services such as ARC, WhatsOnChain, or custom endpoints.
+//! services such as Teranode, WhatsOnChain, or custom endpoints (ARC's
+//! broadcaster is deprecated since 0.9.0, bsv-rs#350).
 //!
 //! # Example
 //!
@@ -14,7 +15,7 @@
 //!     endpoint: String,
 //! }
 //!
-//! #[async_trait(?Send)]
+//! #[async_trait]
 //! impl Broadcaster for MyBroadcaster {
 //!     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
 //!         // Async HTTP POST to endpoint
@@ -23,6 +24,8 @@
 //! ```
 
 use super::transaction::Transaction;
+use super::txid::Txid;
+use crate::error::TransportFault;
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -31,36 +34,54 @@ use serde_json::Value;
 pub struct BroadcastResponse {
     /// The status of the response, indicating success.
     pub status: BroadcastStatus,
-    /// The transaction ID of the broadcasted transaction.
-    pub txid: String,
+    /// The id of the broadcast transaction: the submitted transaction's own
+    /// id, a [`Txid`] since #843 (text until then). A service that names
+    /// another id, or text that is no id, is answered as a failure
+    /// (`ERR_TXID_MISMATCH`), never held here.
+    pub txid: Txid,
     /// A human-readable success message.
     pub message: String,
-    /// TXIDs of competing transactions, if any.
+    /// TXIDs of competing transactions, if any: text, as the service wrote
+    /// them (#843 keeps them text; they are not this transaction's id).
     pub competing_txs: Option<Vec<String>>,
+    /// The service's transaction status word, as it wrote it, when it
+    /// reported one (the reference's `txStatus`, `Broadcaster.ts:118-131` at
+    /// `ts-stack@57c5f13`, #1065): set by the ARC broadcaster on every success,
+    /// and by the Teranode broadcaster when its 2xx body is ARC-style JSON
+    /// with a status word, read by the reference's rule for the word and the
+    /// number.
+    /// `RECEIVED` means taken in but not yet validated: the transaction may
+    /// still be rejected, so a caller that needs certainty reads this field
+    /// or asks the service again.
+    pub tx_status: Option<String>,
+    /// The numeric `status` of an ARC-style success body, when it carried one
+    /// a JavaScript number holds exactly (`Number.isSafeInteger`) beside its
+    /// status word (the reference's `arcStatus`, #1065).
+    pub arc_status: Option<i64>,
 }
 
 impl BroadcastResponse {
     /// Creates a new successful broadcast response.
-    pub fn success(txid: String, message: String) -> Self {
+    pub fn success(txid: Txid, message: String) -> Self {
         Self {
             status: BroadcastStatus::Success,
             txid,
             message,
             competing_txs: None,
+            tx_status: None,
+            arc_status: None,
         }
     }
 
     /// Creates a new successful broadcast response with competing transactions.
-    pub fn success_with_competing(
-        txid: String,
-        message: String,
-        competing_txs: Vec<String>,
-    ) -> Self {
+    pub fn success_with_competing(txid: Txid, message: String, competing_txs: Vec<String>) -> Self {
         Self {
             status: BroadcastStatus::Success,
             txid,
             message,
             competing_txs: Some(competing_txs),
+            tx_status: None,
+            arc_status: None,
         }
     }
 }
@@ -72,8 +93,9 @@ pub struct BroadcastFailure {
     pub status: BroadcastStatus,
     /// A machine-readable error code representing the type of error encountered.
     pub code: String,
-    /// The transaction ID, if available.
-    pub txid: Option<String>,
+    /// The submitted transaction's id, if available: a [`Txid`] since #843
+    /// (text until then).
+    pub txid: Option<Txid>,
     /// A detailed description of the error.
     pub description: String,
     /// Additional details from the broadcast service.
@@ -93,7 +115,7 @@ impl BroadcastFailure {
     }
 
     /// Creates a new broadcast failure with a transaction ID.
-    pub fn with_txid(code: String, txid: String, description: String) -> Self {
+    pub fn with_txid(code: String, txid: Txid, description: String) -> Self {
         Self {
             status: BroadcastStatus::Error,
             code,
@@ -113,6 +135,25 @@ impl BroadcastFailure {
             more: Some(more),
         }
     }
+
+    /// The transport fault this failure reports, read from its `code`
+    /// (`NEVER_SENT`, `MAY_HAVE_BEEN_RECEIVED`, `RATE_LIMITED`; the wait
+    /// from `more`'s `retry_after_ms`); `None` for the service's own codes.
+    #[must_use]
+    pub fn transport_fault(&self) -> Option<TransportFault> {
+        let retry_after_ms = self
+            .more
+            .as_ref()
+            .and_then(|more| more.get("retry_after_ms"))
+            .and_then(Value::as_u64);
+        [
+            TransportFault::NeverSent,
+            TransportFault::MayHaveBeenReceived,
+            TransportFault::RateLimited { retry_after_ms },
+        ]
+        .into_iter()
+        .find(|fault| fault.code() == self.code)
+    }
 }
 
 /// The status of a broadcast operation.
@@ -125,6 +166,55 @@ pub enum BroadcastStatus {
 }
 
 /// Result type for broadcast operations.
+///
+/// The one broadcast answer of the crate (#843): every broadcaster returns
+/// it, and so do the doors that broadcast for a caller,
+/// `IdentityClient::publicly_reveal_attributes` and the registry client's
+/// `register_definition`, `revoke_own_registry_entry` and
+/// `update_definition`, each as `crate::Result<BroadcastResult>`: `Ok(Ok(_))`
+/// a broadcast the service took, `Ok(Err(_))` one it refused (a returned
+/// value, as the reference returns `BroadcastResponse | BroadcastFailure`),
+/// `Err(_)` a call that did not reach its broadcast. The identity and
+/// registry modules' own answer types are removed, not re-pointed:
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::identity::BroadcastResult;
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::identity::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::registry::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::registry::{RegisterDefinitionResult, RevokeDefinitionResult, UpdateDefinitionResult};
+/// ```
+///
+/// ```compile_fail,E0432
+/// use bsv_rs::{BroadcastFailure, BroadcastSuccess};
+/// ```
+///
+/// The id an answer carries is a [`Txid`], never text:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::transaction::BroadcastResponse;
+/// let _ = BroadcastResponse::success("ab".repeat(32), "ok".to_string());
+/// ```
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::transaction::BroadcastFailure;
+/// let _ = BroadcastFailure::with_txid("CODE".to_string(), "ab".repeat(32), "words".to_string());
+/// ```
+///
+/// ```
+/// use bsv_rs::transaction::{BroadcastResponse, BroadcastResult, Txid};
+/// let id: Txid = "ab".repeat(32).parse().unwrap();
+/// let answer: BroadcastResult = Ok(BroadcastResponse::success(id, "ok".to_string()));
+/// assert_eq!(answer.unwrap().txid, id);
+/// ```
 pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 
 /// Represents the interface for a transaction broadcaster.
@@ -132,9 +222,23 @@ pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 /// This trait defines a standard async method for broadcasting transactions to the
 /// BSV network. Implementations can use different services such as:
 ///
-/// - ARC (TAAL's broadcast service)
+/// - Teranode
 /// - WhatsOnChain
+/// - ARC (deprecated since 0.9.0: ARC is deprecated, ARCade is the standard, bsv-rs#350)
 /// - Custom node endpoints
+///
+/// # `Send`
+///
+/// The future of each method is `Send`, on native and on wasm32 alike (#843:
+/// every public async trait of this crate is, with no `cfg` in a public
+/// signature), so a broadcast is spawned on a multi-threaded runtime and
+/// awaited inside another `Send` trait's method, as a `verify` is. An
+/// implementation is written under plain `#[async_trait]` and holds nothing
+/// that is not `Send` across an `.await`; one over a host's JS handles (a
+/// Worker's `fetch`) wraps the handle and the call in its platform's bridge
+/// (`worker::send::SendWrapper`, `worker::send::SendFuture`). The reference
+/// has no such notion: its `broadcast` returns a promise (`ts-stack@edf6e03`
+/// `Broadcaster.ts:148-151`).
 ///
 /// # Example
 ///
@@ -146,7 +250,7 @@ pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 ///     endpoint: String,
 /// }
 ///
-/// #[async_trait(?Send)]
+/// #[async_trait]
 /// impl Broadcaster for MyBroadcaster {
 ///     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
 ///         // Async HTTP POST to endpoint
@@ -154,7 +258,7 @@ pub type BroadcastResult = Result<BroadcastResponse, BroadcastFailure>;
 ///     // broadcast_many() has a default sequential implementation
 /// }
 /// ```
-#[async_trait(?Send)]
+#[async_trait]
 pub trait Broadcaster: Send + Sync {
     /// Broadcasts a transaction to the network asynchronously.
     ///
@@ -204,10 +308,10 @@ mod tests {
 
     #[test]
     fn test_broadcast_response_success() {
-        let response =
-            BroadcastResponse::success("abc123".to_string(), "Transaction accepted".to_string());
+        let id = Txid::from_hex(&"ab".repeat(32)).unwrap();
+        let response = BroadcastResponse::success(id, "Transaction accepted".to_string());
         assert_eq!(response.status, BroadcastStatus::Success);
-        assert_eq!(response.txid, "abc123");
+        assert_eq!(response.txid, id);
         assert!(response.competing_txs.is_none());
     }
 
@@ -225,7 +329,7 @@ mod tests {
     #[test]
     fn test_is_broadcast_success() {
         let success: BroadcastResult = Ok(BroadcastResponse::success(
-            "abc".to_string(),
+            Txid::from_hex(&"ab".repeat(32)).unwrap(),
             "ok".to_string(),
         ));
         let failure: BroadcastResult = Err(BroadcastFailure::new(

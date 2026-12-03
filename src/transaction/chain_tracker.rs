@@ -27,15 +27,48 @@
 //! ```
 
 use async_trait::async_trait;
-use std::collections::HashMap;
 use thiserror::Error;
 
+use super::beef_stream::{display_hex, ChainTip, Hash32, Headers};
+use crate::error::TransportFault;
+
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::ChainTrackerError;
 /// Errors that can occur during chain tracking operations.
+///
+/// A provider's error is an error, never a verdict: a tracker that could not
+/// ask its provider answers `Err`, never `Ok(false)`.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ChainTrackerError {
-    /// Network error occurred while communicating with the blockchain.
+    /// Network error occurred while communicating with the blockchain. The
+    /// HTTP trackers of this crate answer [`ChainTrackerError::TransportFault`]
+    /// for a fault of the way; this one stays for a tracker built without the
+    /// `http` feature and for a caller's own tracker.
     #[error("network error: {0}")]
     NetworkError(String),
+
+    /// A transport fault with its class (Calhooon/bsv-rs#87): the provider
+    /// gave no answer in its word, so the root is neither valid nor invalid.
+    ///
+    /// [`TransportFault::NeverSent`]: the connection was never made; asking
+    /// again is a new request. [`TransportFault::MayHaveBeenReceived`]:
+    /// a timeout, a connection lost or a body cut after the request was
+    /// written, or a 502, 503 or 504; a lookup is safe to repeat.
+    /// [`TransportFault::RateLimited`]: a 429, or a 503 with `Retry-After`;
+    /// ask again after its wait (the crate never retries by itself).
+    /// [`ChainTrackerError::transport_fault`] reads the class, and the
+    /// crate's [`crate::Error`] carries it as `Error::TransportFault`.
+    #[error("transport fault {fault}: {detail}")]
+    TransportFault {
+        /// What the caller may assume about the provider.
+        fault: TransportFault,
+        /// The HTTP status of the answer, when one arrived; `None` when no
+        /// answer arrived (a connection error, a timeout, a body cut).
+        status: Option<u16>,
+        /// What failed, in the transport's words.
+        detail: String,
+    },
 
     /// Invalid response received from the blockchain service.
     #[error("invalid response: {0}")]
@@ -48,6 +81,42 @@ pub enum ChainTrackerError {
     /// General chain tracker error.
     #[error("chain tracker error: {0}")]
     Other(String),
+}
+}
+
+impl ChainTrackerError {
+    /// The transport fault this error reports, if it is one:
+    /// [`ChainTrackerError::TransportFault`]'s class; every other variant is
+    /// `None`.
+    #[must_use]
+    pub fn transport_fault(&self) -> Option<TransportFault> {
+        match self {
+            Self::TransportFault { fault, .. } => Some(*fault),
+            _ => None,
+        }
+    }
+}
+
+/// A tracker's error as the crate's: [`ChainTrackerError::TransportFault`]
+/// is `Error::TransportFault` with its three fields (under `transaction`
+/// since #98; with `wallet` alone until then), so `Error::transport_fault()` reads
+/// the class; every other error is `Error::TransactionError` with
+/// `"Chain tracker error: {e}"`, as `Transaction::verify` answered it.
+impl From<ChainTrackerError> for crate::Error {
+    fn from(e: ChainTrackerError) -> Self {
+        match e {
+            ChainTrackerError::TransportFault {
+                fault,
+                status,
+                detail,
+            } => crate::Error::TransportFault {
+                fault,
+                status,
+                detail,
+            },
+            other => crate::Error::TransactionError(format!("Chain tracker error: {}", other)),
+        }
+    }
 }
 
 /// The Chain Tracker is responsible for verifying the validity of a given Merkle root
@@ -107,12 +176,12 @@ pub trait ChainTracker: Send + Sync {
     ///
     /// # Returns
     ///
-    /// The current block height.
+    /// The chain's tip height. `Transaction::verify` asks it for a proof at level-0 offset 0 and refuses one under 100 blocks deep, so a placeholder refuses such a proof (#734).
     async fn current_height(&self) -> Result<u32, ChainTrackerError>;
 
     /// Active tip, median time past and network activation heights for the streaming reader.
     /// Existing trackers default to no contextual evidence; current_height alone is insufficient.
-    async fn mining_tip(&self) -> Result<Option<super::beef_stream::ChainTip>, ChainTrackerError> {
+    async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
         Ok(None)
     }
 }
@@ -121,6 +190,13 @@ pub trait ChainTracker: Send + Sync {
 ///
 /// This tracker stores merkle roots in memory and can be configured with
 /// known valid roots for specific heights.
+///
+/// Its mining tip (both [`ChainTracker::mining_tip`] and the streaming
+/// reader's `Headers::mining_tip`) is a synthetic mainnet tip at `height`:
+/// median time past 1,700,000,000, mainnet's Genesis and CSV activation
+/// heights, no candidate block time. [`with_mining_tip`](Self::with_mining_tip)
+/// sets another, or `None` for a test of the hold.
+/// The heights are mainnet's: a mock below 620,537 is a pre-Genesis tip.
 ///
 /// # Example
 ///
@@ -132,22 +208,51 @@ pub trait ChainTracker: Send + Sync {
 ///
 /// assert!(tracker.is_valid_root_for_height("abc123...", 999).await?);
 /// assert_eq!(tracker.current_height().await?, 1000);
+/// assert_eq!(tracker.mining_tip().await?.unwrap().height, 1000);
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct MockChainTracker {
     /// The current block height.
     pub height: u32,
     /// Known valid merkle roots by block height.
-    pub roots: HashMap<u32, String>,
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    pub roots: std::collections::HashMap<u32, String>,
+    /// `None`: the synthetic tip at `height`; `Some` the tip set by
+    /// [`with_mining_tip`](Self::with_mining_tip).
+    tip: Option<Option<ChainTip>>,
 }
+
+/// The synthetic tip's median time past (2023-11-14T22:13:20Z).
+const MOCK_MEDIAN_TIME_PAST: u32 = 1_700_000_000;
 
 impl MockChainTracker {
     /// Creates a new mock chain tracker with the given current height.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn new(height: u32) -> Self {
         Self {
             height,
-            roots: HashMap::new(),
+            roots: std::collections::HashMap::new(),
+            tip: None,
         }
+    }
+
+    /// Sets the mining tip both trait methods answer: `None` declines every
+    /// check that needs the tip (the streaming reader's `Unverifiable`).
+    pub fn with_mining_tip(mut self, tip: Option<ChainTip>) -> Self {
+        self.tip = Some(tip);
+        self
+    }
+
+    /// The tip set, or the synthetic mainnet tip at `height`.
+    fn tip(&self) -> Option<ChainTip> {
+        self.tip
+            .unwrap_or(Some(ChainTip::new(self.height, MOCK_MEDIAN_TIME_PAST)))
     }
 
     /// Adds a known valid merkle root for a specific height.
@@ -174,16 +279,56 @@ impl ChainTracker for MockChainTracker {
     async fn current_height(&self) -> Result<u32, ChainTrackerError> {
         Ok(self.height)
     }
+
+    async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
+        Ok(self.tip())
+    }
+}
+
+/// The mock tracker's roots (display hex by height) and its mining tip, for
+/// the streaming reader.
+impl Headers for MockChainTracker {
+    fn carries(&self, height: u64, root: &Hash32) -> bool {
+        u32::try_from(height)
+            .ok()
+            .and_then(|h| self.roots.get(&h))
+            .is_some_and(|carried| carried.eq_ignore_ascii_case(&display_hex(root)))
+    }
+    /// The tracker's own answer (`ChainTracker::mining_tip`).
+    fn mining_tip(&self) -> Option<ChainTip> {
+        self.tip()
+    }
 }
 
 /// A chain tracker that always returns true for any merkle root.
 ///
-/// This is useful for testing when you want to skip chain validation.
+/// For tests that skip the root check; its `height` still decides the depth of an offset-0 proof in `Transaction::verify` (100 blocks, #734).
+///
+/// A configured double, so it is `#[non_exhaustive]` (#843): build it with
+/// [`AlwaysValidChainTracker::new`]; `height` stays readable and assignable.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::AlwaysValidChainTracker) -> bsv_rs::transaction::AlwaysValidChainTracker {
+///     bsv_rs::transaction::AlwaysValidChainTracker { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::AlwaysValidChainTracker) -> bsv_rs::transaction::AlwaysValidChainTracker {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AlwaysValidChainTracker {
     /// The current block height to report.
     pub height: u32,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    AlwaysValidChainTracker,
+    bsv_rs::transaction::AlwaysValidChainTracker
+);
 
 impl AlwaysValidChainTracker {
     /// Creates a new always-valid tracker with the given height.
@@ -232,6 +377,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_mock_answers_a_synthetic_mainnet_tip_at_its_height() {
+        let mut tracker = MockChainTracker::new(1000);
+        let expected = ChainTip::new(1000, 1_700_000_000);
+        assert_eq!(
+            (expected.csv_height, expected.next_block_time),
+            (419_328, None)
+        );
+        assert_eq!(ChainTracker::mining_tip(&tracker).await, Ok(Some(expected)));
+        assert_eq!(Headers::mining_tip(&tracker), Some(expected));
+        tracker.height = 1001;
+        assert_eq!(Headers::mining_tip(&tracker).map(|t| t.height), Some(1001));
+        let default = MockChainTracker::default();
+        assert_eq!(Headers::mining_tip(&default).map(|t| t.height), Some(0));
+    }
+
+    #[tokio::test]
+    async fn the_mock_with_a_mining_tip_answers_it_on_both_traits() {
+        let none = MockChainTracker::new(1000).with_mining_tip(None);
+        assert_eq!(ChainTracker::mining_tip(&none).await, Ok(None));
+        assert_eq!(Headers::mining_tip(&none), None);
+        let tip = ChainTip::new(7, 1)
+            .with_genesis_height(10_000)
+            .with_csv_height(0)
+            .with_next_block_time(2);
+        let set = MockChainTracker::new(1000).with_mining_tip(Some(tip));
+        assert_eq!(ChainTracker::mining_tip(&set).await, Ok(Some(tip)));
+        assert_eq!(Headers::mining_tip(&set), Some(tip));
+        // The tip's own Genesis height comes back, never mainnet's.
+        assert_eq!(
+            Headers::mining_tip(&set).map(|t| t.genesis_height),
+            Some(10_000)
+        );
+        assert_eq!(
+            ChainTracker::mining_tip(&set)
+                .await
+                .map(|t| t.map(|t| t.genesis_height)),
+            Ok(Some(10_000))
+        );
+    }
+
+    #[tokio::test]
     async fn test_always_valid_chain_tracker() {
         let tracker = AlwaysValidChainTracker::new(500);
 
@@ -249,5 +435,15 @@ mod tests {
 
         let err = ChainTrackerError::BlockNotFound(12345);
         assert_eq!(err.to_string(), "block not found at height: 12345");
+
+        let err = ChainTrackerError::TransportFault {
+            fault: TransportFault::MayHaveBeenReceived,
+            status: Some(503),
+            detail: "HTTP 503 Service Unavailable".to_string(),
+        };
+        assert_eq!(
+            err.to_string(),
+            "transport fault MAY_HAVE_BEEN_RECEIVED: HTTP 503 Service Unavailable"
+        );
     }
 }

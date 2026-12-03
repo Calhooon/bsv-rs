@@ -31,8 +31,8 @@ mod transaction_tests {
     #[test]
     fn test_transaction_from_hex() {
         let tx = Transaction::from_hex(TX_VALID_1).expect("Should parse valid transaction");
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.lock_time, 0);
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.lock_time(), 0);
     }
 
     #[test]
@@ -77,10 +77,10 @@ mod transaction_tests {
     #[test]
     fn test_new_transaction_defaults() {
         let tx = Transaction::new();
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.lock_time, 0);
-        assert!(tx.inputs.is_empty());
-        assert!(tx.outputs.is_empty());
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.lock_time(), 0);
+        assert!(tx.inputs().is_empty());
+        assert!(tx.outputs().is_empty());
     }
 
     // ===================
@@ -238,12 +238,12 @@ mod transaction_tests {
         should_succeed: bool,
     }
 
-    #[async_trait(?Send)]
+    #[async_trait]
     impl Broadcaster for TestBroadcaster {
         async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
             if self.should_succeed {
                 Ok(BroadcastResponse::success(
-                    tx.id(),
+                    tx.txid(),
                     "Transaction accepted".to_string(),
                 ))
             } else {
@@ -322,7 +322,9 @@ mod transaction_tests {
     fn test_merkle_path_roundtrip() {
         for bump_hex in BUMP_VALID_VECTORS {
             let bump = MerklePath::from_hex(bump_hex).expect("Should parse");
-            let result = bump.to_hex();
+            let result = bump
+                .to_hex()
+                .expect("the path holds only states a BUMP writes (#817)");
             assert_eq!(
                 result.to_lowercase(),
                 bump_hex.to_lowercase(),
@@ -334,10 +336,10 @@ mod transaction_tests {
     #[test]
     fn test_merkle_path_from_coinbase() {
         let txid = "a".repeat(64);
-        let bump = MerklePath::from_coinbase_txid(&txid, 100);
+        let bump = MerklePath::from_coinbase_txid(txid.parse().unwrap(), 100);
         assert_eq!(bump.block_height, 100);
         assert!(!bump.path.is_empty());
-        assert!(bump.contains(&txid));
+        assert!(bump.contains(txid.parse().unwrap()));
     }
 
     #[test]
@@ -347,9 +349,9 @@ mod transaction_tests {
 
         if !txids.is_empty() {
             let root = bump
-                .compute_root(Some(&txids[0]))
+                .compute_root(Some(txids[0]))
                 .expect("Should compute root");
-            assert_eq!(root.len(), 64); // 32 bytes = 64 hex chars
+            assert_eq!(root.to_string().len(), 64); // 32 bytes = 64 hex chars
         }
     }
 
@@ -397,29 +399,29 @@ mod transaction_tests {
     #[test]
     fn test_beef_new() {
         let beef = Beef::new();
-        assert!(beef.bumps.is_empty());
-        assert!(beef.txs.is_empty());
+        assert!(beef.bumps().is_empty());
+        assert!(beef.txs().is_empty());
     }
 
     #[test]
     fn test_beef_merge_txid_only() {
         let mut beef = Beef::new();
         let txid = "a".repeat(64);
-        beef.merge_txid_only(txid.clone());
+        beef.merge_txid_only(txid.parse().unwrap());
 
-        assert_eq!(beef.txs.len(), 1);
-        assert!(beef.txs[0].is_txid_only());
-        assert!(beef.find_txid(&txid).is_some());
+        assert_eq!(beef.txs().len(), 1);
+        assert!(beef.txs()[0].is_txid_only());
+        assert!(beef.find_txid(txid.parse().unwrap()).is_some());
     }
 
     #[test]
     fn test_beef_merge_bump() {
         let mut beef = Beef::new();
-        let bump = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
+        let bump = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
         let idx = beef.merge_bump(bump);
 
         assert_eq!(idx, 0);
-        assert_eq!(beef.bumps.len(), 1);
+        assert_eq!(beef.bumps().len(), 1);
     }
 
     #[test]
@@ -443,17 +445,17 @@ mod transaction_tests {
     fn test_large_tx_parses() {
         // Test that our LARGE_TX_HEX (a real coinbase transaction) parses
         let tx = Transaction::from_hex(LARGE_TX_HEX).expect("Should parse large transaction");
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.outputs.len(), 1);
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.outputs().len(), 1);
     }
 
     #[test]
     fn test_multi_io_tx_parses() {
         // Test transaction with multiple inputs/outputs
         let tx = Transaction::from_hex(MULTI_IO_TX_HEX).expect("Should parse multi-IO transaction");
-        assert_eq!(tx.inputs.len(), 2);
-        assert_eq!(tx.outputs.len(), 2);
+        assert_eq!(tx.inputs().len(), 2);
+        assert_eq!(tx.outputs().len(), 2);
         assert_eq!(tx.id(), MULTI_IO_TX_TXID);
     }
 
@@ -483,10 +485,10 @@ mod transaction_tests {
     #[test]
     fn test_add_input_with_txid() {
         let mut tx = Transaction::new();
-        let input = TransactionInput::new("a".repeat(64), 0);
+        let input = TransactionInput::new("a".repeat(64).parse().unwrap(), 0);
 
         assert!(tx.add_input(input).is_ok());
-        assert_eq!(tx.inputs.len(), 1);
+        assert_eq!(tx.inputs().len(), 1);
     }
 
     #[test]
@@ -495,7 +497,7 @@ mod transaction_tests {
         let output = TransactionOutput::new(100_000, LockingScript::new());
 
         assert!(tx.add_output(output).is_ok());
-        assert_eq!(tx.outputs.len(), 1);
+        assert_eq!(tx.outputs().len(), 1);
     }
 
     #[test]
@@ -504,8 +506,8 @@ mod transaction_tests {
         let output = TransactionOutput::new_change(LockingScript::new());
 
         assert!(tx.add_output(output).is_ok());
-        assert_eq!(tx.outputs.len(), 1);
-        assert!(tx.outputs[0].change);
+        assert_eq!(tx.outputs().len(), 1);
+        assert!(tx.outputs()[0].change);
     }
 
     #[test]
@@ -526,7 +528,7 @@ mod transaction_tests {
 
         fn create_test_transaction(n: u32) -> Transaction {
             let mut tx = Transaction::new();
-            tx.version = n;
+            tx.set_version(n);
             tx.add_output(TransactionOutput::new(1000, LockingScript::new()))
                 .unwrap();
             tx
@@ -559,16 +561,16 @@ mod transaction_tests {
 
             // Verify both are included
             assert!(
-                beef.find_txid(&parent.id()).is_some(),
+                beef.find_txid(parent.txid()).is_some(),
                 "Parent should be included"
             );
             assert!(
-                beef.find_txid(&child.id()).is_some(),
+                beef.find_txid(child.txid()).is_some(),
                 "Child should be included"
             );
 
             // Verify count
-            assert_eq!(beef.txs.len(), 2, "Should have 2 transactions");
+            assert_eq!(beef.txs().len(), 2, "Should have 2 transactions");
         }
 
         #[test]
@@ -584,15 +586,17 @@ mod transaction_tests {
             beef2.merge_transaction(tx2.clone());
 
             // Merge beef2 into beef1
-            beef1.merge_beef(&beef2);
+            beef1
+                .merge_beef(&beef2)
+                .expect("the source BEEF writes and reads back");
 
             // Both transactions should be in beef1
             assert!(
-                beef1.find_txid(&tx1.id()).is_some(),
+                beef1.find_txid(tx1.txid()).is_some(),
                 "tx1 should be in merged beef"
             );
             assert!(
-                beef1.find_txid(&tx2.id()).is_some(),
+                beef1.find_txid(tx2.txid()).is_some(),
                 "tx2 should be in merged beef"
             );
         }
@@ -613,7 +617,7 @@ mod transaction_tests {
             beef.sort_txs();
 
             // Verify order: grandparent, parent, child
-            let txids: Vec<String> = beef.txs.iter().map(|t| t.txid()).collect();
+            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
             let gp_idx = txids.iter().position(|t| t == &grandparent.id());
             let p_idx = txids.iter().position(|t| t == &parent.id());
             let c_idx = txids.iter().position(|t| t == &child.id());
@@ -633,13 +637,13 @@ mod transaction_tests {
             beef.merge_transaction(tx);
 
             // Serialize as atomic BEEF
-            let atomic = beef.to_binary_atomic(&txid).unwrap();
+            let atomic = beef.to_binary_atomic(txid.parse().unwrap()).unwrap();
 
             // Parse back
             let parsed = Beef::from_binary(&atomic).unwrap();
 
             // Verify atomic_txid is set
-            assert_eq!(parsed.atomic_txid, Some(txid));
+            assert_eq!(parsed.atomic_txid, Some(txid.parse().unwrap()));
         }
 
         #[test]
@@ -648,7 +652,7 @@ mod transaction_tests {
             let mut beef_v1 = Beef::with_version(BEEF_V1);
             beef_v1.merge_transaction(create_test_transaction(1));
 
-            let binary = beef_v1.to_binary();
+            let binary = beef_v1.to_binary().expect("the BEEF is writable");
             let parsed = Beef::from_binary(&binary).unwrap();
             assert_eq!(parsed.version, BEEF_V1);
 
@@ -656,7 +660,7 @@ mod transaction_tests {
             let mut beef_v2 = Beef::with_version(BEEF_V2);
             beef_v2.merge_transaction(create_test_transaction(2));
 
-            let binary = beef_v2.to_binary();
+            let binary = beef_v2.to_binary().expect("the BEEF is writable");
             let parsed = Beef::from_binary(&binary).unwrap();
             assert_eq!(parsed.version, BEEF_V2);
         }
@@ -672,9 +676,9 @@ mod transaction_tests {
             let mut beef = Beef::new();
 
             // Add multiple merkle paths
-            let bump1 = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
-            let bump2 = MerklePath::from_coinbase_txid(&"b".repeat(64), 200);
-            let bump3 = MerklePath::from_coinbase_txid(&"c".repeat(64), 300);
+            let bump1 = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
+            let bump2 = MerklePath::from_coinbase_txid("b".repeat(64).parse().unwrap(), 200);
+            let bump3 = MerklePath::from_coinbase_txid("c".repeat(64).parse().unwrap(), 300);
 
             let idx1 = beef.merge_bump(bump1);
             let idx2 = beef.merge_bump(bump2);
@@ -683,7 +687,7 @@ mod transaction_tests {
             assert_eq!(idx1, 0);
             assert_eq!(idx2, 1);
             assert_eq!(idx3, 2);
-            assert_eq!(beef.bumps.len(), 3);
+            assert_eq!(beef.bumps().len(), 3);
         }
 
         #[test]
@@ -700,7 +704,7 @@ mod transaction_tests {
         fn test_beef_txid_only_validation() {
             let mut beef = Beef::new();
             let txid = "a".repeat(64);
-            beef.merge_txid_only(txid.clone());
+            beef.merge_txid_only(txid.parse().unwrap());
 
             // No BUMP proves the txid: not valid, whatever the flag says
             // (0.4.2; through 0.4.1 `true` accepted it, bsv-stack-lean NL-8 W5).
@@ -721,7 +725,7 @@ mod transaction_tests {
         #[test]
         fn test_beef_find_transaction_not_found() {
             let beef = Beef::new();
-            let result = beef.find_txid(&"a".repeat(64));
+            let result = beef.find_txid("a".repeat(64).parse().unwrap());
             assert!(result.is_none(), "Should not find non-existent txid");
         }
 
@@ -730,11 +734,11 @@ mod transaction_tests {
             let mut beef = Beef::new();
             beef.merge_transaction(create_test_transaction(1));
 
-            let hex = beef.to_hex();
+            let hex = beef.to_hex().expect("the BEEF is writable");
             let parsed = Beef::from_hex(&hex).unwrap();
 
             assert_eq!(beef.version, parsed.version);
-            assert_eq!(beef.txs.len(), parsed.txs.len());
+            assert_eq!(beef.txs().len(), parsed.txs().len());
         }
 
         #[test]
@@ -743,11 +747,11 @@ mod transaction_tests {
             beef.merge_transaction(create_test_transaction(1));
             beef.merge_transaction(create_test_transaction(2));
 
-            let binary = beef.to_binary();
+            let binary = beef.to_binary().expect("the BEEF is writable");
             let parsed = Beef::from_binary(&binary).unwrap();
 
             assert_eq!(beef.version, parsed.version);
-            assert_eq!(beef.txs.len(), parsed.txs.len());
+            assert_eq!(beef.txs().len(), parsed.txs().len());
         }
 
         #[test]
@@ -761,7 +765,7 @@ mod transaction_tests {
             beef.merge_transaction(tx.clone());
 
             // Should only have one copy
-            let count = beef.txs.iter().filter(|t| t.txid() == txid).count();
+            let count = beef.txs().iter().filter(|t| t.txid() == txid).count();
             assert_eq!(count, 1, "Should deduplicate transactions");
         }
 
@@ -774,9 +778,13 @@ mod transaction_tests {
             let raw = tx.to_binary();
             let txid = tx.id();
 
-            beef.merge_raw_tx(raw, None);
+            beef.merge_raw_tx(raw, None)
+                .expect("the bytes are one transaction");
 
-            assert!(beef.find_txid(&txid).is_some(), "Raw tx should be merged");
+            assert!(
+                beef.find_txid(txid.parse().unwrap()).is_some(),
+                "Raw tx should be merged"
+            );
         }
 
         #[test]
@@ -785,14 +793,17 @@ mod transaction_tests {
 
             // Add bumps at different heights
             for height in [100u32, 1000, 10000, 100000, 1000000] {
-                let bump = MerklePath::from_coinbase_txid(&format!("{:064x}", height), height);
+                let bump = MerklePath::from_coinbase_txid(
+                    (format!("{:064x}", height)).parse().unwrap(),
+                    height,
+                );
                 beef.merge_bump(bump);
             }
 
-            assert_eq!(beef.bumps.len(), 5);
+            assert_eq!(beef.bumps().len(), 5);
 
             // Check that heights are preserved
-            for (i, bump) in beef.bumps.iter().enumerate() {
+            for (i, bump) in beef.bumps().iter().enumerate() {
                 let expected_height = match i {
                     0 => 100,
                     1 => 1000,
@@ -832,7 +843,7 @@ mod transaction_tests {
         /// Creates a test transaction with a unique version number
         fn create_test_tx(version: u32) -> Transaction {
             let mut tx = Transaction::new();
-            tx.version = version;
+            tx.set_version(version);
             tx.add_output(TransactionOutput::new(1000, LockingScript::new()))
                 .unwrap();
             tx
@@ -855,7 +866,10 @@ mod transaction_tests {
         fn create_proven_tx(version: u32, block_height: u32) -> Transaction {
             let mut tx = create_test_tx(version);
             let txid = tx.id();
-            tx.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, block_height));
+            tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                txid.parse().unwrap(),
+                block_height,
+            ));
             tx
         }
 
@@ -866,9 +880,9 @@ mod transaction_tests {
             let beef_bytes = tx.to_beef(true).unwrap();
 
             let beef = Beef::from_binary(&beef_bytes).unwrap();
-            assert_eq!(beef.txs.len(), 1, "Should have 1 transaction");
+            assert_eq!(beef.txs().len(), 1, "Should have 1 transaction");
             assert!(
-                beef.find_txid(&tx.id()).is_some(),
+                beef.find_txid(tx.txid()).is_some(),
                 "Should find the transaction"
             );
         }
@@ -884,17 +898,17 @@ mod transaction_tests {
             let beef_bytes = child.to_beef(true).unwrap();
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
-            assert_eq!(beef.txs.len(), 3, "Should have 3 transactions");
+            assert_eq!(beef.txs().len(), 3, "Should have 3 transactions");
             assert!(
-                beef.find_txid(&grandparent.id()).is_some(),
+                beef.find_txid(grandparent.txid()).is_some(),
                 "Should include grandparent"
             );
             assert!(
-                beef.find_txid(&parent.id()).is_some(),
+                beef.find_txid(parent.txid()).is_some(),
                 "Should include parent"
             );
             assert!(
-                beef.find_txid(&child.id()).is_some(),
+                beef.find_txid(child.txid()).is_some(),
                 "Should include child"
             );
         }
@@ -910,21 +924,21 @@ mod transaction_tests {
             let beef_bytes = child.to_beef(true).unwrap();
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
-            assert_eq!(beef.txs.len(), 4, "Should have 4 transactions");
+            assert_eq!(beef.txs().len(), 4, "Should have 4 transactions");
             assert!(
-                beef.find_txid(&great_grandparent.id()).is_some(),
+                beef.find_txid(great_grandparent.txid()).is_some(),
                 "Should include great-grandparent"
             );
             assert!(
-                beef.find_txid(&grandparent.id()).is_some(),
+                beef.find_txid(grandparent.txid()).is_some(),
                 "Should include grandparent"
             );
             assert!(
-                beef.find_txid(&parent.id()).is_some(),
+                beef.find_txid(parent.txid()).is_some(),
                 "Should include parent"
             );
             assert!(
-                beef.find_txid(&child.id()).is_some(),
+                beef.find_txid(child.txid()).is_some(),
                 "Should include child"
             );
         }
@@ -941,9 +955,10 @@ mod transaction_tests {
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
             // Should have grandparent's merkle proof
-            assert!(!beef.bumps.is_empty(), "Should have merkle proofs");
+            assert!(!beef.bumps().is_empty(), "Should have merkle proofs");
             assert_eq!(
-                beef.bumps[0].block_height, 100,
+                beef.bumps()[0].block_height,
+                100,
                 "Proof should be at height 100"
             );
         }
@@ -977,7 +992,7 @@ mod transaction_tests {
 
             // Should have merkle proofs at both heights
             assert!(
-                beef.bumps.len() >= 2,
+                beef.bumps().len() >= 2,
                 "Should have at least 2 merkle proofs"
             );
         }
@@ -988,7 +1003,7 @@ mod transaction_tests {
             let mut child = Transaction::new();
             let fake_txid = "a".repeat(64);
             child
-                .add_input(TransactionInput::new(fake_txid, 0))
+                .add_input(TransactionInput::new(fake_txid.parse().unwrap(), 0))
                 .unwrap();
             child
                 .add_output(TransactionOutput::new(500, LockingScript::new()))
@@ -1014,7 +1029,7 @@ mod transaction_tests {
             let mut child = Transaction::new();
             let fake_txid = "a".repeat(64);
             child
-                .add_input(TransactionInput::new(fake_txid, 0))
+                .add_input(TransactionInput::new(fake_txid.parse().unwrap(), 0))
                 .unwrap();
             child
                 .add_output(TransactionOutput::new(500, LockingScript::new()))
@@ -1028,7 +1043,11 @@ mod transaction_tests {
             );
 
             let beef = Beef::from_binary(&result.unwrap()).unwrap();
-            assert_eq!(beef.txs.len(), 1, "Should only have the child transaction");
+            assert_eq!(
+                beef.txs().len(),
+                1,
+                "Should only have the child transaction"
+            );
         }
 
         #[test]
@@ -1036,8 +1055,11 @@ mod transaction_tests {
             // Create diamond: A (with 2 outputs) -> B (from output 0), A -> C (from output 1), B -> D, C -> D
             // D should only include A once despite A being ancestor of both B and C
             let mut a = Transaction::new();
-            a.version = 1;
-            a.merkle_path = Some(MerklePath::from_coinbase_txid(&"a".repeat(64), 100));
+            a.set_version(1);
+            a.merkle_path = Some(MerklePath::from_coinbase_txid(
+                "a".repeat(64).parse().unwrap(),
+                100,
+            ));
             // A needs two outputs so B and C can each spend different ones
             a.add_output(TransactionOutput::new(1000, LockingScript::new()))
                 .unwrap();
@@ -1045,7 +1067,7 @@ mod transaction_tests {
                 .unwrap();
             // Update merkle path with actual txid
             let a_txid = a.id();
-            a.merkle_path = Some(MerklePath::from_coinbase_txid(&a_txid, 100));
+            a.merkle_path = Some(MerklePath::from_coinbase_txid(a_txid.parse().unwrap(), 100));
 
             let b = create_child_tx(&a, 0); // B spends A's output 0
             let c = create_child_tx(&a, 1); // C spends A's output 1
@@ -1063,14 +1085,14 @@ mod transaction_tests {
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
             // Count how many times A appears (should be exactly once)
-            let a_count = beef.txs.iter().filter(|t| t.txid() == a.id()).count();
+            let a_count = beef.txs().iter().filter(|t| t.txid() == a.id()).count();
             assert_eq!(
                 a_count, 1,
                 "Transaction A should appear exactly once (deduplication)"
             );
 
             // Total should be 4: A, B, C, D
-            assert_eq!(beef.txs.len(), 4, "Should have 4 unique transactions");
+            assert_eq!(beef.txs().len(), 4, "Should have 4 unique transactions");
         }
 
         #[test]
@@ -1083,7 +1105,7 @@ mod transaction_tests {
             let beef_bytes = child.to_beef(true).unwrap();
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
-            let txids: Vec<String> = beef.txs.iter().map(|t| t.txid()).collect();
+            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
 
             let gp_idx = txids.iter().position(|t| t == &grandparent.id()).unwrap();
             let p_idx = txids.iter().position(|t| t == &parent.id()).unwrap();
@@ -1110,13 +1132,13 @@ mod transaction_tests {
             assert!(beef.is_atomic(), "Should be atomic BEEF");
             assert_eq!(
                 beef.atomic_txid,
-                Some(child.id()),
+                Some(child.txid()),
                 "Atomic txid should be child's txid"
             );
 
             // Should include full ancestry
             assert_eq!(
-                beef.txs.len(),
+                beef.txs().len(),
                 3,
                 "Atomic BEEF should include all ancestors"
             );
@@ -1131,11 +1153,11 @@ mod transaction_tests {
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
             assert_eq!(
-                beef.txs.len(),
+                beef.txs().len(),
                 1,
                 "Proven tx with no unproven ancestors should have 1 tx"
             );
-            assert!(!beef.bumps.is_empty(), "Should have merkle proof");
+            assert!(!beef.bumps().is_empty(), "Should have merkle proof");
         }
 
         #[test]
@@ -1148,7 +1170,7 @@ mod transaction_tests {
             );
 
             let txid = tx.id();
-            tx.merkle_path = Some(MerklePath::from_coinbase_txid(&txid, 12345));
+            tx.merkle_path = Some(MerklePath::from_coinbase_txid(txid.parse().unwrap(), 12345));
             assert!(
                 tx.merkle_path.is_some(),
                 "Should have merkle_path after setting"
@@ -1187,10 +1209,10 @@ mod transaction_tests {
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
             // Should have all 5 transactions: 2 roots + 2 children + 1 merge
-            assert_eq!(beef.txs.len(), 5, "Should include both chains");
+            assert_eq!(beef.txs().len(), 5, "Should include both chains");
 
             // Should have proofs at both heights
-            let heights: Vec<u32> = beef.bumps.iter().map(|b| b.block_height).collect();
+            let heights: Vec<u32> = beef.bumps().iter().map(|b| b.block_height).collect();
             assert!(heights.contains(&100), "Should have proof at height 100");
             assert!(heights.contains(&200), "Should have proof at height 200");
         }
@@ -1249,7 +1271,7 @@ mod transaction_tests {
                 let beef = Beef::from_binary(&beef_bytes).unwrap();
 
                 // The consolidation TX must be the LAST transaction
-                let last_tx = beef.txs.last().expect("BEEF should have transactions");
+                let last_tx = beef.txs().last().expect("BEEF should have transactions");
                 assert_eq!(
                     last_tx.txid(),
                     consolidation_txid,
@@ -1259,7 +1281,7 @@ mod transaction_tests {
                 );
 
                 // Verify the order: proven roots should come before their children
-                let txids: Vec<String> = beef.txs.iter().map(|t| t.txid()).collect();
+                let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
                 let last_idx = txids.len() - 1;
                 let consolidation_idx =
                     txids.iter().position(|t| t == &consolidation_txid).unwrap();
@@ -1317,17 +1339,17 @@ mod transaction_tests {
             let beef = Beef::from_binary(&beef_bytes).unwrap();
 
             // We should have 7 TXs: 2 roots + 2 middles + 2 terminals + 1 consolidation
-            assert_eq!(beef.txs.len(), 7, "Should have 7 transactions");
+            assert_eq!(beef.txs().len(), 7, "Should have 7 transactions");
 
             // The consolidation TX MUST be last
-            let last_tx = beef.txs.last().expect("BEEF should have transactions");
-            let txids: Vec<String> = beef.txs.iter().map(|t| t.txid()).collect();
+            let last_tx = beef.txs().last().expect("BEEF should have transactions");
+            let txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
             assert_eq!(
                 last_tx.txid(),
                 consolidation_txid,
                 "Consolidation TX must be LAST in BEEF. Got {} at last position, expected {}. \
                  TX order (first 8 chars): {:?}",
-                &last_tx.txid()[..8],
+                &last_tx.id()[..8],
                 &consolidation_txid[..8],
                 txids.iter().map(|t| &t[..8]).collect::<Vec<_>>()
             );
@@ -1377,7 +1399,9 @@ mod transaction_tests {
         #[test]
         fn test_brc74_merkle_path_hex_roundtrip() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
-            let result = mp.to_hex();
+            let result = mp
+                .to_hex()
+                .expect("the path holds only states a BUMP writes (#817)");
             assert_eq!(
                 result.to_lowercase(),
                 BRC74_HEX.to_lowercase(),
@@ -1389,50 +1413,53 @@ mod transaction_tests {
         fn test_brc74_compute_root_txid1() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root for TXID1");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_brc74_compute_root_txid2() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID2))
+                .compute_root(Some(BRC74_TXID2.parse().unwrap()))
                 .expect("Should compute root for TXID2");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_brc74_compute_root_txid3() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
             let root = mp
-                .compute_root(Some(BRC74_TXID3))
+                .compute_root(Some(BRC74_TXID3.parse().unwrap()))
                 .expect("Should compute root for TXID3");
-            assert_eq!(root.to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(root.to_string().to_lowercase(), BRC74_ROOT.to_lowercase());
         }
 
         #[test]
         fn test_single_tx_block_merkle_path() {
             let mp = MerklePath::from_hex(SINGLE_TX_BUMP_HEX).expect("Should parse single-tx BUMP");
             let root = mp
-                .compute_root(Some(SINGLE_TX_COINBASE_TXID))
+                .compute_root(Some(SINGLE_TX_COINBASE_TXID.parse().unwrap()))
                 .expect("Should compute root");
             // For single-tx block, root equals txid
-            assert_eq!(root.to_lowercase(), SINGLE_TX_COINBASE_TXID.to_lowercase());
+            assert_eq!(
+                root.to_string().to_lowercase(),
+                SINGLE_TX_COINBASE_TXID.to_lowercase()
+            );
         }
 
         #[test]
         fn test_empty_beef_v1() {
             let mut beef = Beef::with_version(BEEF_V1);
-            let hex = beef.to_hex();
+            let hex = beef.to_hex().expect("the BEEF is writable");
             assert_eq!(hex.to_lowercase(), EMPTY_BEEF_V1_HEX.to_lowercase());
         }
 
         #[test]
         fn test_empty_beef_v2() {
             let mut beef = Beef::with_version(BEEF_V2);
-            let hex = beef.to_hex();
+            let hex = beef.to_hex().expect("the BEEF is writable");
             assert_eq!(hex.to_lowercase(), EMPTY_BEEF_V2_HEX.to_lowercase());
         }
 
@@ -1440,13 +1467,13 @@ mod transaction_tests {
         fn test_brc62_beef_from_hex() {
             let beef = Beef::from_hex(BRC62_HEX).expect("Should parse BRC62 BEEF");
             assert_eq!(beef.version, BEEF_V1);
-            assert!(!beef.txs.is_empty());
+            assert!(!beef.txs().is_empty());
         }
 
         #[test]
         fn test_brc62_beef_find_transaction() {
             let beef = Beef::from_hex(BRC62_HEX).expect("Should parse");
-            let tx = beef.find_txid(BRC62_EXPECTED_TXID);
+            let tx = beef.find_txid(BRC62_EXPECTED_TXID.parse().unwrap());
             assert!(
                 tx.is_some(),
                 "Should find transaction {}",
@@ -1458,14 +1485,14 @@ mod transaction_tests {
         fn test_beef_set_from_hex() {
             let beef = Beef::from_hex(BEEF_SET_HEX).expect("Should parse BEEF set");
             assert_eq!(beef.version, BEEF_V2);
-            assert!(beef.txs.len() >= 3, "Should have at least 3 transactions");
-            assert!(!beef.bumps.is_empty(), "Should have BUMPs");
+            assert!(beef.txs().len() >= 3, "Should have at least 3 transactions");
+            assert!(!beef.bumps().is_empty(), "Should have BUMPs");
         }
 
         #[test]
         fn test_beef_set_find_transaction() {
             let beef = Beef::from_hex(BEEF_SET_HEX).expect("Should parse");
-            let tx = beef.find_txid(BEEF_SET_FIND_TXID);
+            let tx = beef.find_txid(BEEF_SET_FIND_TXID.parse().unwrap());
             assert!(
                 tx.is_some(),
                 "Should find transaction {}",
@@ -1476,11 +1503,11 @@ mod transaction_tests {
         #[test]
         fn test_beef_set_roundtrip() {
             let mut beef = Beef::from_hex(BEEF_SET_HEX).expect("Should parse");
-            let binary = beef.to_binary();
+            let binary = beef.to_binary().expect("the BEEF is writable");
             let parsed = Beef::from_binary(&binary).expect("Should parse binary");
             assert_eq!(beef.version, parsed.version);
-            assert_eq!(beef.txs.len(), parsed.txs.len());
-            assert_eq!(beef.bumps.len(), parsed.bumps.len());
+            assert_eq!(beef.txs().len(), parsed.txs().len());
+            assert_eq!(beef.bumps().len(), parsed.bumps().len());
         }
     }
 
@@ -1513,7 +1540,7 @@ mod transaction_tests {
             // refuses one (0.4.3, bsv-stack-lean #59). A test that verifies
             // a spend of it proves it with a merkle path.
             let mut source_tx = Transaction::new();
-            let mut coin = TransactionInput::new("11".repeat(32), 0);
+            let mut coin = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
             coin.unlocking_script = Some(UnlockingScript::new());
             source_tx.add_input(coin).expect("add_input should work");
             source_tx
@@ -1561,7 +1588,7 @@ mod transaction_tests {
 
             // Verify change is not yet computed
             assert!(
-                spend_tx.outputs[1].satoshis.is_none(),
+                spend_tx.outputs()[1].satoshis.is_none(),
                 "Change output should not have satoshis before fee()"
             );
 
@@ -1573,11 +1600,11 @@ mod transaction_tests {
 
             // Verify change is now computed
             assert!(
-                spend_tx.outputs[1].satoshis.is_some(),
+                spend_tx.outputs()[1].satoshis.is_some(),
                 "Change output should have satoshis after fee()"
             );
 
-            let _change_sats = spend_tx.outputs[1].satoshis.unwrap();
+            let _change_sats = spend_tx.outputs()[1].satoshis.unwrap();
             let total_out = spend_tx.total_output_satoshis();
             // change = 100,000 - 1,000 - fee; total_out = 1,000 + change
             // total_out + fee should equal 100,000
@@ -1598,7 +1625,7 @@ mod transaction_tests {
             spend_tx.sign().await.expect("sign() should work");
 
             // Verify unlocking scripts are set
-            for (i, input) in spend_tx.inputs.iter().enumerate() {
+            for (i, input) in spend_tx.inputs().iter().enumerate() {
                 assert!(
                     input.unlocking_script.is_some(),
                     "Input {} should have unlocking_script after sign()",
@@ -1664,7 +1691,7 @@ mod transaction_tests {
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
             source_tx.merkle_path = Some(bsv_rs::transaction::MerklePath::from_coinbase_txid(
-                &source_txid,
+                source_txid.parse().unwrap(),
                 800_000,
             ));
 
@@ -1686,7 +1713,7 @@ mod transaction_tests {
 
             // Verify with AlwaysValidChainTracker
             let tracker = AlwaysValidChainTracker::new(800_100);
-            let result = spend_tx.verify(&tracker, None).await;
+            let result = spend_tx.verify(&tracker, None, None).await;
             assert!(
                 result.is_ok(),
                 "verify() should succeed, got error: {:?}",
@@ -1711,7 +1738,10 @@ mod transaction_tests {
             // Build source tx with a merkle_path so verify() treats it as mined/proven
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
-            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(&source_txid, 800_000));
+            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                source_txid.parse().unwrap(),
+                800_000,
+            ));
 
             let mut spend_tx = Transaction::new();
             let unlock_template = P2PKH::unlock(&private_key, SignOutputs::All, false);
@@ -1730,7 +1760,7 @@ mod transaction_tests {
             let tracker = AlwaysValidChainTracker::new(800_100);
             let fee_model = SatoshisPerKilobyte::new(100); // 100 sat/KB
 
-            let result = spend_tx.verify(&tracker, Some(&fee_model)).await;
+            let result = spend_tx.verify(&tracker, Some(&fee_model), None).await;
             assert!(
                 result.is_ok(),
                 "verify with fee model should succeed: {:?}",
@@ -1754,7 +1784,10 @@ mod transaction_tests {
             // Source tx needs a merkle_path so verify() doesn't fail on IT
             let mut source_tx = build_source_tx(&private_key, 50_000);
             let source_txid = source_tx.id();
-            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(&source_txid, 800_000));
+            source_tx.merkle_path = Some(MerklePath::from_coinbase_txid(
+                source_txid.parse().unwrap(),
+                800_000,
+            ));
 
             let mut spend_tx = Transaction::new();
             let unlock_template = P2PKH::unlock(&private_key, SignOutputs::All, false);
@@ -1774,7 +1807,7 @@ mod transaction_tests {
             // Use a very high fee rate: 100,000 sat/KB (requires ~20 sats for a ~200 byte tx)
             let fee_model = SatoshisPerKilobyte::new(100_000);
 
-            let result = spend_tx.verify(&tracker, Some(&fee_model)).await;
+            let result = spend_tx.verify(&tracker, Some(&fee_model), None).await;
             assert!(result.is_err(), "verify should fail with fee too low");
             let err = result.unwrap_err();
             assert!(
@@ -1819,7 +1852,7 @@ mod transaction_tests {
                 .expect("fee() should work");
 
             // 4000 in - 1000 out - 1033 fee = 1967 change
-            let change_sats = spend_tx.outputs[1].satoshis.unwrap();
+            let change_sats = spend_tx.outputs()[1].satoshis.unwrap();
             assert_eq!(
                 change_sats, 1967,
                 "Change should be 4000 - 1000 - 1033 = 1967"
@@ -1908,15 +1941,15 @@ mod transaction_tests {
             let unlocking_script = bsv_rs::script::UnlockingScript::from_binary(&input_script_data)
                 .unwrap_or_else(|_| bsv_rs::script::UnlockingScript::new());
 
-            let mut input = TransactionInput::new("a".repeat(64), 0);
+            let mut input = TransactionInput::new("a".repeat(64).parse().unwrap(), 0);
             input.unlocking_script = Some(unlocking_script);
-            tx.inputs.push(input);
+            tx.inputs_mut().push(input);
 
             // Create output with padded locking script
             let output_script_data = vec![0u8; output_script_len];
             let locking_script = LockingScript::from_binary(&output_script_data)
                 .unwrap_or_else(|_| LockingScript::new());
-            tx.outputs
+            tx.outputs_mut()
                 .push(TransactionOutput::new(1000, locking_script));
 
             tx
@@ -2077,8 +2110,8 @@ mod transaction_tests {
 
             // Verify invariant: input = payment + change + fee
             let input_sats: u64 = 100_000;
-            let payment_sats = spend_tx.outputs[0].satoshis.unwrap();
-            let change_sats = spend_tx.outputs[1].satoshis.unwrap();
+            let payment_sats = spend_tx.outputs()[0].satoshis.unwrap();
+            let change_sats = spend_tx.outputs()[1].satoshis.unwrap();
             let total_out = payment_sats + change_sats;
             let implied_fee = input_sats - total_out;
 
@@ -2141,7 +2174,7 @@ mod transaction_tests {
                 .await
                 .expect("fee() should work");
 
-            let change_sats = spend_tx.outputs[1].satoshis.unwrap();
+            let change_sats = spend_tx.outputs()[1].satoshis.unwrap();
             // 100,000 - 1,000 - 500 = 98,500
             assert_eq!(
                 change_sats, 98_500,
@@ -2164,11 +2197,11 @@ mod transaction_tests {
             let mut tx = Transaction::new();
 
             // Add input with no template and no unlocking script
-            let input = TransactionInput::new("a".repeat(64), 0);
-            tx.inputs.push(input);
+            let input = TransactionInput::new("a".repeat(64).parse().unwrap(), 0);
+            tx.inputs_mut().push(input);
 
             // Add output with amount (so sign() doesn't fail on "missing amount")
-            tx.outputs
+            tx.outputs_mut()
                 .push(TransactionOutput::new(1000, LockingScript::new()));
 
             // sign() should succeed but produce no unlocking script for the template-less input
@@ -2182,7 +2215,7 @@ mod transaction_tests {
                 "sign() should not error for template-less inputs"
             );
             assert!(
-                tx.inputs[0].unlocking_script.is_none(),
+                tx.inputs()[0].unlocking_script.is_none(),
                 "Input without template should still have no unlocking script after sign()"
             );
         }
@@ -2193,9 +2226,9 @@ mod transaction_tests {
             use bsv_rs::transaction::{FeeModel, SatoshisPerKilobyte};
 
             let mut tx = Transaction::new();
-            let input = TransactionInput::new("a".repeat(64), 0);
-            tx.inputs.push(input);
-            tx.outputs
+            let input = TransactionInput::new("a".repeat(64).parse().unwrap(), 0);
+            tx.inputs_mut().push(input);
+            tx.outputs_mut()
                 .push(TransactionOutput::new(1000, LockingScript::new()));
 
             let fee_model = SatoshisPerKilobyte::new(100);
@@ -2229,12 +2262,12 @@ mod transaction_tests {
 
             // Compute the root and verify against tracker
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
 
             // Verify the computed root matches what we expect
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2254,12 +2287,12 @@ mod transaction_tests {
 
             // Compute the root and verify against tracker with wrong root
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
 
             // Verification should fail - computed root doesn't match wrong tracker root
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2279,10 +2312,10 @@ mod transaction_tests {
 
             // Compute the root and verify - should fail because root is at wrong height
             let computed_root = mp
-                .compute_root(Some(BRC74_TXID1))
+                .compute_root(Some(BRC74_TXID1.parse().unwrap()))
                 .expect("Should compute root");
             let is_valid = tracker
-                .is_valid_root_for_height(&computed_root, mp.block_height)
+                .is_valid_root_for_height(&computed_root.to_string(), mp.block_height)
                 .await
                 .expect("Should check root");
 
@@ -2293,10 +2326,10 @@ mod transaction_tests {
         fn test_merkle_path_contains() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
 
-            assert!(mp.contains(BRC74_TXID1));
-            assert!(mp.contains(BRC74_TXID2));
-            assert!(mp.contains(BRC74_TXID3));
-            assert!(!mp.contains(&"f".repeat(64)));
+            assert!(mp.contains(BRC74_TXID1.parse().unwrap()));
+            assert!(mp.contains(BRC74_TXID2.parse().unwrap()));
+            assert!(mp.contains(BRC74_TXID3.parse().unwrap()));
+            assert!(!mp.contains("f".repeat(64).parse().unwrap()));
         }
 
         #[test]
@@ -2315,13 +2348,18 @@ mod transaction_tests {
             // Compute root without specifying txid (uses first found)
             let root = mp.compute_root(None);
             assert!(root.is_ok());
-            assert_eq!(root.unwrap().to_lowercase(), BRC74_ROOT.to_lowercase());
+            assert_eq!(
+                root.unwrap().to_string().to_lowercase(),
+                BRC74_ROOT.to_lowercase()
+            );
         }
 
         #[test]
         fn test_merkle_path_binary_roundtrip() {
             let mp = MerklePath::from_hex(BRC74_HEX).expect("Should parse");
-            let binary = mp.to_binary();
+            let binary = mp
+                .to_binary()
+                .expect("the path holds only states a BUMP writes (#817)");
             let parsed = MerklePath::from_binary(&binary).expect("Should parse binary");
 
             assert_eq!(mp.block_height, parsed.block_height);
@@ -2390,11 +2428,11 @@ mod transaction_tests {
             }
 
             // Verify change outputs have no satoshis before fee()
-            for (i, output) in spend_tx.outputs[1..=3].iter().enumerate() {
+            for i in 1..=3 {
                 assert!(
-                    output.satoshis.is_none(),
+                    spend_tx.outputs()[i].satoshis.is_none(),
                     "Change output {} should not have satoshis before fee()",
-                    i + 1
+                    i
                 );
             }
 
@@ -2405,28 +2443,31 @@ mod transaction_tests {
                 .expect("fee() should work");
 
             // Verify all change outputs now have satoshis
-            for (i, output) in spend_tx.outputs[1..=3].iter().enumerate() {
+            for i in 1..=3 {
                 assert!(
-                    output.satoshis.is_some(),
+                    spend_tx.outputs()[i].satoshis.is_some(),
                     "Change output {} should have satoshis after fee()",
-                    i + 1
+                    i
                 );
             }
 
             // Gather the 3 change amounts
             let change_amounts: Vec<u64> = (1..=3)
-                .map(|i| spend_tx.outputs[i].satoshis.unwrap())
+                .map(|i| spend_tx.outputs()[i].satoshis.unwrap())
                 .collect();
 
-            // Verify they are approximately equal (within 1 sat of each other)
-            let max_change = *change_amounts.iter().max().unwrap();
-            let min_change = *change_amounts.iter().min().unwrap();
+            // The reference's equal arm (`Transaction.ts:886-892` at ts-stack@edf6e03,
+            // #868): floor(change / 3) to each, the remainder (under 3) to the last.
+            let per_output = change_amounts[0];
+            assert_eq!(
+                change_amounts[1], per_output,
+                "amounts: {:?}",
+                change_amounts
+            );
             assert!(
-                max_change - min_change <= 1,
-                "Change amounts should be approximately equal (within 1 sat). \
-                 Got amounts: {:?}, diff: {}",
-                change_amounts,
-                max_change - min_change
+                change_amounts[2] >= per_output && change_amounts[2] - per_output < 3,
+                "the last change output takes the remainder: {:?}",
+                change_amounts
             );
 
             // Verify total output = total input (no sats lost)
@@ -2470,25 +2511,28 @@ mod transaction_tests {
 
             // BEEF should have 2 transactions: tx[0] is the parent, tx[1] is the child
             assert!(
-                beef.txs.len() >= 2,
+                beef.txs().len() >= 2,
                 "BRC62 BEEF should have at least 2 transactions, got {}",
-                beef.txs.len()
+                beef.txs().len()
             );
 
             // Get the parent (first) and child (last) transactions
-            let parent_tx = beef.txs[0]
+            let parent_tx = beef.txs()[0]
                 .tx()
                 .expect("Parent tx should be parsed")
                 .clone();
-            let mut child_tx = beef.txs[1].tx().expect("Child tx should be parsed").clone();
+            let mut child_tx = beef.txs()[1]
+                .tx()
+                .expect("Child tx should be parsed")
+                .clone();
 
             // Link the parent as source_transaction on the child's input
             // The child's input references the parent's output
             assert!(
-                !child_tx.inputs.is_empty(),
+                !child_tx.inputs().is_empty(),
                 "Child tx should have at least one input"
             );
-            child_tx.inputs[0].source_transaction = Some(Box::new(parent_tx));
+            child_tx.inputs_mut()[0].source_transaction = Some(Box::new(parent_tx));
 
             // Convert to EF hex
             let ef_hex = child_tx.to_hex_ef().expect("Should serialize to EF hex");
@@ -2546,7 +2590,7 @@ mod transaction_tests {
             // Input 1: no template (add manually without template)
             let input_no_template = TransactionInput::with_source_transaction(source_tx, 1);
             // Do NOT set unlocking_script_template
-            spend_tx.inputs.push(input_no_template);
+            spend_tx.inputs_mut().push(input_no_template);
 
             // Add output
             spend_tx
@@ -2563,13 +2607,13 @@ mod transaction_tests {
 
             // Input 0 should have an unlocking script
             assert!(
-                spend_tx.inputs[0].unlocking_script.is_some(),
+                spend_tx.inputs()[0].unlocking_script.is_some(),
                 "Input 0 (with template) should have unlocking script after sign()"
             );
 
             // Input 1 should NOT have an unlocking script
             assert!(
-                spend_tx.inputs[1].unlocking_script.is_none(),
+                spend_tx.inputs()[1].unlocking_script.is_none(),
                 "Input 1 (without template) should still lack unlocking script after sign()"
             );
         }

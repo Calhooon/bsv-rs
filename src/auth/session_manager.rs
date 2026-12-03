@@ -4,8 +4,11 @@
 //! using dual indexing by session nonce (unique) and identity key (multiple per peer).
 
 use crate::auth::types::PeerSession;
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
+
+#[path = "session_nonces.rs"]
+mod nonces;
 
 /// Manages multiple concurrent sessions per peer identity.
 ///
@@ -24,9 +27,10 @@ use std::collections::{HashMap, HashSet};
 #[derive(Debug, Default)]
 pub struct SessionManager {
     /// Primary index: session_nonce -> session
-    session_nonce_to_session: HashMap<String, PeerSession>,
+    session_nonce_to_session: SeededHashMap<String, PeerSession>,
     /// Secondary index: identity_key_hex -> set of session_nonces
-    identity_key_to_nonces: HashMap<String, HashSet<String>>,
+    identity_key_to_nonces: SeededHashMap<String, SeededHashSet<String>>,
+    nonce_claims: nonces::NonceClaims,
 }
 
 impl SessionManager {
@@ -133,6 +137,7 @@ impl SessionManager {
     /// Removes a session from the manager.
     pub fn remove_session(&mut self, session: &PeerSession) {
         if let Some(ref nonce) = session.session_nonce {
+            self.nonce_claims.remove_session(nonce);
             self.session_nonce_to_session.remove(nonce);
 
             // Remove from secondary index
@@ -150,6 +155,7 @@ impl SessionManager {
 
     /// Removes a session by its nonce.
     pub fn remove_by_nonce(&mut self, session_nonce: &str) {
+        self.nonce_claims.remove_session(session_nonce);
         if let Some(session) = self.session_nonce_to_session.remove(session_nonce) {
             // Remove from secondary index
             if let Some(ref identity_key) = session.peer_identity_key {
@@ -201,12 +207,13 @@ impl SessionManager {
     pub fn clear(&mut self) {
         self.session_nonce_to_session.clear();
         self.identity_key_to_nonces.clear();
+        self.nonce_claims = nonces::NonceClaims::default();
     }
 
     /// Selects the "best" session from a set of nonces.
     ///
     /// Prefers authenticated sessions, then most recently updated.
-    fn select_best_session(&self, nonces: &HashSet<String>) -> Option<&PeerSession> {
+    fn select_best_session(&self, nonces: &SeededHashSet<String>) -> Option<&PeerSession> {
         let mut best: Option<&PeerSession> = None;
 
         for nonce in nonces {
@@ -238,6 +245,7 @@ impl SessionManager {
     /// Returns the number of sessions removed.
     pub fn prune_stale_sessions(&mut self, max_age_ms: u64) -> usize {
         let now = crate::auth::types::current_time_ms();
+        self.nonce_claims.prune_initial(now);
         let cutoff = now.saturating_sub(max_age_ms);
 
         let stale_nonces: Vec<String> = self

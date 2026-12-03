@@ -32,14 +32,11 @@
 //! let transport = SimplifiedFetchTransport::new("https://example.com");
 //!
 //! // Create peer
-//! let peer = Peer::new(PeerOptions {
-//!     wallet,
-//!     transport,
-//!     certificates_to_request: None,
-//!     session_manager: None,
-//!     auto_persist_last_session: false,
-//!     originator: Some("myapp.com".into()),
-//! });
+//! let peer = Peer::new(
+//!     PeerOptions::new(wallet, transport)
+//!         .with_auto_persist_last_session(false)
+//!         .with_originator(Some("myapp.com".into())),
+//! );
 //!
 //! // Send authenticated message
 //! peer.to_peer(b"Hello!", Some(&recipient_key), None).await?;
@@ -62,29 +59,39 @@
 //! - **BRC-104**: HTTP headers for authenticated requests
 
 pub mod certificates;
+pub mod clients;
+mod header_debug;
 pub mod peer;
+mod requested_certificates_json;
+pub mod session_handle;
 pub mod session_manager;
 pub mod transports;
 pub mod types;
 pub mod utils;
 
 // Re-exports
-pub use certificates::{Certificate, MasterCertificate, VerifiableCertificate};
+pub use certificates::{Certificate, CertificateType, MasterCertificate, VerifiableCertificate};
+pub use clients::{AuthFetch, AuthFetchOptions, Response};
 pub use peer::{Peer, PeerOptions};
+pub use session_handle::{SessionManagerHandle, SessionManagerReadGuard, SessionManagerWriteGuard};
 pub use session_manager::SessionManager;
 #[cfg(feature = "socketio")]
 pub use transports::{
-    install_app_event_listener, run_dispatch, AppEvent, SocketIoFrameSource, SocketIoSink,
-    SocketIoTransport,
+    install_app_event_listener, run_dispatch, run_dispatch_with_idle_timeout_secs, AppEvent,
+    AppEventReceiver, SocketIoFrameSource, SocketIoSink, SocketIoTransport,
+    DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS,
 };
 pub use transports::{MockTransport, SimplifiedFetchTransport, Transport};
 #[cfg(feature = "websocket")]
-pub use transports::{WebSocketTransport, WebSocketTransportOptions};
+pub use transports::{
+    WebSocketTransport, WebSocketTransportOptions, DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS,
+};
 pub use types::{
     current_time_ms, AuthMessage, MessageType, PeerSession, RequestedCertificateSet,
-    AUTH_PROTOCOL_ID, AUTH_VERSION,
+    RequestedCertificateTypes, AUTH_PROTOCOL_ID, AUTH_VERSION,
 };
 pub use utils::{
-    create_nonce, validate_certificate_encoding, validate_certificates,
-    validate_requested_certificate_set, verify_nonce,
+    assert_auth_identity_key, assert_requested_certificate_set, create_nonce,
+    validate_certificate_encoding, validate_certificates, validate_requested_certificate_set,
+    verify_nonce,
 };

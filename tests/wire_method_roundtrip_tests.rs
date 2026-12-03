@@ -24,16 +24,16 @@ use bsv_rs::wallet::{
     AbortActionArgs, AcquireCertificateArgs, AcquisitionProtocol, ActionStatus, BasketInsertion,
     Counterparty, CreateActionArgs, CreateActionInput, CreateActionOptions, CreateActionOutput,
     CreateHmacArgs, CreateSignatureArgs, DecryptArgs, DiscoverByAttributesArgs,
-    DiscoverByIdentityKeyArgs, EncryptArgs, GetHeaderArgs, GetPublicKeyArgs, IdentityCertificate,
-    IdentityCertifier, InternalizeActionArgs, InternalizeOutput, ListActionsArgs,
-    ListCertificatesArgs, ListOutputsArgs, Network, Outpoint, OutputInclude, ProtoWallet, Protocol,
-    ProveCertificateArgs, QueryMode, RelinquishCertificateArgs, RelinquishOutputArgs,
-    SecurityLevel, SendWithResult, SendWithResultStatus, SignActionArgs, SignActionSpend,
-    TrustSelf, VerifyHmacArgs, VerifySignatureArgs, WalletAction, WalletActionInput,
-    WalletActionOutput, WalletCertificate, WalletOutput, WalletPayment,
+    DiscoverByIdentityKeyArgs, EncryptArgs, GetHeaderArgs, GetPublicKeyArgs, IdentityCertifier,
+    InternalizeActionArgs, InternalizeOutput, ListActionsArgs, ListCertificatesArgs,
+    ListOutputsArgs, Network, Outpoint, OutputInclude, ProtoWallet, Protocol, ProveCertificateArgs,
+    QueryMode, RelinquishCertificateArgs, RelinquishOutputArgs, SecurityLevel, SendWithResult,
+    SendWithResultStatus, SignActionArgs, SignActionSpend, TrustSelf, VerifyHmacArgs,
+    VerifySignatureArgs, WalletAction, WalletActionInput, WalletActionOutput, WalletCertificate,
+    WalletInterface, WalletOutput, WalletPayment,
 };
 use bsv_rs::Error;
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use std::sync::Arc;
 
 // ============================================================================
@@ -92,6 +92,11 @@ fn sample_txid() -> [u8; 32] {
     txid
 }
 
+/// The sample txid as the wallet types hold it (the bytes are its display order).
+fn sample_id() -> bsv_rs::transaction::Txid {
+    bsv_rs::transaction::Txid::from_display_bytes(sample_txid())
+}
+
 /// Helper to create a sample outpoint string.
 fn sample_outpoint_string() -> String {
     let txid = sample_txid();
@@ -108,9 +113,9 @@ fn sample_wallet_certificate() -> WalletCertificate {
         serial_number: to_base64(&[0xbb; 32]),
         certifier: sample_pubkey_hex(),
         revocation_outpoint: sample_outpoint_string(),
-        signature: "deadbeef".to_string(),
+        signature: "3006020101020101".to_string(),
         fields: {
-            let mut m = HashMap::new();
+            let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
             m.insert("name".to_string(), "Alice".to_string());
             m.insert("email".to_string(), "alice@example.com".to_string());
             m
@@ -137,8 +142,9 @@ mod get_public_key_tests {
                     key_id: None,
                     counterparty: None,
                     for_self: None,
+                    ..Default::default()
                 },
-                "test.app",
+                Some("test.app"),
             )
             .await
             .unwrap();
@@ -160,8 +166,9 @@ mod get_public_key_tests {
                     key_id: Some("key-42".to_string()),
                     counterparty: Some(Counterparty::Self_),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "originator.example.com",
+                Some("originator.example.com"),
             )
             .await
             .unwrap();
@@ -182,8 +189,9 @@ mod get_public_key_tests {
                     key_id: Some("pub-1".to_string()),
                     counterparty: Some(Counterparty::Anyone),
                     for_self: Some(false),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -207,8 +215,9 @@ mod get_public_key_tests {
                     key_id: Some("cp-key-1".to_string()),
                     counterparty: Some(Counterparty::Other(other_key)),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -228,8 +237,9 @@ mod get_public_key_tests {
                     key_id: None,
                     counterparty: None,
                     for_self: None,
+                    ..Default::default()
                 },
-                "",
+                None,
             )
             .await
             .unwrap();
@@ -254,8 +264,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "encryption roundtrip"),
                     key_id: "enc-1".to_string(),
                     counterparty: None, // defaults to Self_
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -270,8 +281,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "encryption roundtrip"),
                     key_id: "enc-1".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -292,8 +304,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "empty encryption"),
                     key_id: "emp-1".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -305,8 +318,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "empty encryption"),
                     key_id: "emp-1".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -327,8 +341,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "large encryption"),
                     key_id: "lg-1".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -340,8 +355,9 @@ mod encrypt_decrypt_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "large encryption"),
                     key_id: "lg-1".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -366,8 +382,9 @@ mod hmac_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac roundtrip"),
                     key_id: "hmac-1".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -383,8 +400,9 @@ mod hmac_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac roundtrip"),
                     key_id: "hmac-1".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -404,8 +422,9 @@ mod hmac_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac verify invalid"),
                     key_id: "hmac-2".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -418,8 +437,9 @@ mod hmac_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "hmac verify invalid"),
                     key_id: "hmac-2".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -461,8 +481,9 @@ mod signature_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "signature roundtrip"),
                     key_id: "sig-1".to_string(),
                     counterparty: None, // defaults to Anyone for create_signature
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -486,8 +507,9 @@ mod signature_tests {
                     key_id: "sig-1".to_string(),
                     counterparty: Some(Counterparty::Anyone),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -509,8 +531,9 @@ mod signature_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "direct hash signature"),
                     key_id: "sig-hash-1".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -527,8 +550,9 @@ mod signature_tests {
                     key_id: "sig-hash-1".to_string(),
                     counterparty: Some(Counterparty::Anyone),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -549,8 +573,9 @@ mod signature_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "invalid sig test"),
                     key_id: "sig-bad-1".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await
             .unwrap();
@@ -566,8 +591,9 @@ mod signature_tests {
                     key_id: "sig-bad-1".to_string(),
                     counterparty: Some(Counterparty::Anyone),
                     for_self: Some(true),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -579,13 +605,369 @@ mod signature_tests {
     }
 }
 
+/// #199: the frames the hmac and signature roundtrips carry are the
+/// reference's: verifyHmac's 32 raw HMAC bytes ahead of the data
+/// (`ts-stack@edf6e03` `WalletWireTransceiver.ts:1048-1050`), the signature
+/// calls' data-type flag, `01` then the data behind its length or `02` then
+/// the 32 bytes of the hash (`:1082-1090`, `:1137-1144`), verifySignature's
+/// signature ahead of the flag (`:1135-1136`). This crate writes no privileged
+/// pair or seekPermission yet (#193), so each frame ends with these bytes.
+mod reference_request_frames {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A loopback that keeps the last request it carried.
+    struct RecordingLoopback {
+        inner: LoopbackWire,
+        sent: Mutex<Vec<u8>>,
+    }
+
+    #[async_trait::async_trait]
+    impl WalletWire for RecordingLoopback {
+        async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+            *self
+                .sent
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = message.to_vec();
+            self.inner.transmit_to_wallet(message).await
+        }
+    }
+
+    fn recording_loopback() -> WalletWireTransceiver<RecordingLoopback> {
+        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
+        let inner = LoopbackWire {
+            processor: Arc::new(WalletWireProcessor::new(wallet)),
+        };
+        WalletWireTransceiver::new(RecordingLoopback {
+            inner,
+            sent: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn last_request(client: &WalletWireTransceiver<RecordingLoopback>) -> Vec<u8> {
+        client
+            .wire()
+            .sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn protocol() -> Protocol {
+        Protocol::new(SecurityLevel::App, "request frames")
+    }
+
+    #[tokio::test]
+    async fn verify_hmac_carries_the_raw_hmac_ahead_of_the_data() {
+        let client = recording_loopback();
+        let data = b"hmac frame".to_vec();
+        let hmac = client
+            .create_hmac(
+                CreateHmacArgs {
+                    data: data.clone(),
+                    protocol_id: protocol(),
+                    key_id: "k".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap()
+            .hmac;
+        let result = client
+            .verify_hmac(
+                VerifyHmacArgs {
+                    data: data.clone(),
+                    hmac,
+                    protocol_id: protocol(),
+                    key_id: "k".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(result.valid);
+        // seekPermission absent (`ff`) last (#193)
+        let tail = [&hmac[..], &[data.len() as u8], &data, &[0xff]].concat();
+        assert!(last_request(&client).ends_with(&tail));
+    }
+
+    #[tokio::test]
+    async fn the_signature_calls_carry_the_data_type_flag_in_both_forms() {
+        let client = recording_loopback();
+        let data = b"signature frame".to_vec();
+        let hash = bsv_rs::primitives::sha256(&data);
+        // Flag 1 and flag 2 sign the same digest: SHA-256 of the data.
+        for (sign_data, sign_hash, flag_tail) in [
+            (
+                Some(data.clone()),
+                None,
+                [&[1u8, data.len() as u8][..], &data].concat(),
+            ),
+            (None, Some(hash), [&[2u8][..], &hash].concat()),
+        ] {
+            let signature = client
+                .create_signature(
+                    CreateSignatureArgs {
+                        data: sign_data.clone(),
+                        hash_to_directly_sign: sign_hash,
+                        protocol_id: protocol(),
+                        key_id: "k".to_string(),
+                        counterparty: None,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await
+                .unwrap()
+                .signature;
+            // seekPermission absent (`ff`) last (#193)
+            assert!(last_request(&client).ends_with(&[&flag_tail[..], &[0xff]].concat()));
+
+            let result = client
+                .verify_signature(
+                    VerifySignatureArgs {
+                        data: sign_data,
+                        hash_to_directly_verify: sign_hash,
+                        signature: signature.clone(),
+                        protocol_id: protocol(),
+                        key_id: "k".to_string(),
+                        counterparty: Some(Counterparty::Anyone),
+                        for_self: Some(true),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+            assert!(result.valid);
+            let tail = [
+                &[signature.len() as u8][..],
+                &signature,
+                &flag_tail,
+                &[0xff],
+            ]
+            .concat();
+            assert!(last_request(&client).ends_with(&tail));
+        }
+    }
+
+    /// The reference refuses both or neither of the data and the hash before
+    /// it writes (`validationHelpers.ts:1777-1787`); so does this transceiver,
+    /// nothing sent.
+    #[tokio::test]
+    async fn the_signature_calls_refuse_both_or_neither_of_the_data_and_the_hash() {
+        let client = recording_loopback();
+        for (data, hash) in [(Some(vec![1]), Some([0u8; 32])), (None, None)] {
+            let signed = client
+                .create_signature(
+                    CreateSignatureArgs {
+                        data: data.clone(),
+                        hash_to_directly_sign: hash,
+                        protocol_id: protocol(),
+                        key_id: "k".to_string(),
+                        counterparty: None,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await;
+            assert_eq!(
+                signed.unwrap_err(),
+                Error::WalletError(
+                    "The data, hashToDirectlySign parameter must be exactly one value".into()
+                )
+            );
+            let verified = client
+                .verify_signature(
+                    VerifySignatureArgs {
+                        data,
+                        hash_to_directly_verify: hash,
+                        signature: vec![0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01],
+                        protocol_id: protocol(),
+                        key_id: "k".to_string(),
+                        counterparty: None,
+                        for_self: None,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await;
+            assert_eq!(
+                verified.unwrap_err(),
+                Error::WalletError(
+                    "The data, hashToDirectlyVerify parameter must be exactly one value".into()
+                )
+            );
+        }
+        assert!(last_request(&client).is_empty());
+    }
+}
+
+// =============================================================================
+// The seven key-related calls with their permission fields (#193)
+// =============================================================================
+
+mod permission_field_tests {
+    use super::*;
+
+    /// The three fields set, each the value the reference's default is not.
+    fn privileged<T>(mut args: T, set: impl FnOnce(&mut T)) -> T {
+        set(&mut args);
+        args
+    }
+
+    macro_rules! with_fields {
+        ($args:expr) => {
+            privileged($args, |a| {
+                a.privileged = Some(true);
+                a.privileged_reason = Some("roundtrip reason".to_string());
+                a.seek_permission = Some(false);
+            })
+        };
+    }
+
+    fn protocol() -> Protocol {
+        Protocol::new(SecurityLevel::App, "permission fields")
+    }
+
+    /// #193: each of the seven calls crosses the wire with the privileged
+    /// pair and seekPermission present and absent, and the ProtoWallet,
+    /// which reads neither (as the reference's ProtoWallet does not), answers
+    /// both alike: a field the processor misread would shift every byte after
+    /// it, as the privileged flag once became the plaintext's length.
+    #[tokio::test]
+    async fn the_seven_key_related_calls_roundtrip_with_and_without_the_permission_fields() {
+        let client = create_loopback();
+        let key = |for_self| GetPublicKeyArgs {
+            protocol_id: Some(protocol()),
+            key_id: Some("k".to_string()),
+            for_self,
+            ..Default::default()
+        };
+        let identity = GetPublicKeyArgs {
+            identity_key: true,
+            ..Default::default()
+        };
+        for args in [key(Some(true)), identity] {
+            let plain = client.get_public_key(args.clone(), None).await.unwrap();
+            let with = client
+                .get_public_key(with_fields!(args), None)
+                .await
+                .unwrap();
+            assert_eq!(plain.public_key, with.public_key);
+        }
+
+        let data = b"permission fields".to_vec();
+        let encrypt = EncryptArgs {
+            plaintext: data.clone(),
+            protocol_id: protocol(),
+            key_id: "k".to_string(),
+            ..Default::default()
+        };
+        for args in [encrypt.clone(), with_fields!(encrypt)] {
+            let ciphertext = client.encrypt(args, None).await.unwrap().ciphertext;
+            let decrypt = DecryptArgs {
+                ciphertext,
+                protocol_id: protocol(),
+                key_id: "k".to_string(),
+                ..Default::default()
+            };
+            for args in [decrypt.clone(), with_fields!(decrypt)] {
+                assert_eq!(client.decrypt(args, None).await.unwrap().plaintext, data);
+            }
+        }
+
+        let hmac_args = CreateHmacArgs {
+            data: data.clone(),
+            protocol_id: protocol(),
+            key_id: "k".to_string(),
+            ..Default::default()
+        };
+        let hmac = client
+            .create_hmac(hmac_args.clone(), None)
+            .await
+            .unwrap()
+            .hmac;
+        let with = client
+            .create_hmac(with_fields!(hmac_args), None)
+            .await
+            .unwrap();
+        assert_eq!(hmac, with.hmac);
+        let verify = VerifyHmacArgs {
+            data: data.clone(),
+            hmac,
+            protocol_id: protocol(),
+            key_id: "k".to_string(),
+            ..Default::default()
+        };
+        for args in [verify.clone(), with_fields!(verify)] {
+            assert!(client.verify_hmac(args, None).await.unwrap().valid);
+        }
+
+        let sign = CreateSignatureArgs {
+            data: Some(data.clone()),
+            protocol_id: protocol(),
+            key_id: "k".to_string(),
+            ..Default::default()
+        };
+        let signature = client.create_signature(sign.clone(), None).await.unwrap();
+        let with = client
+            .create_signature(with_fields!(sign), None)
+            .await
+            .unwrap();
+        assert_eq!(signature.signature, with.signature);
+        let verify = VerifySignatureArgs {
+            data: Some(data),
+            signature: signature.signature,
+            protocol_id: protocol(),
+            key_id: "k".to_string(),
+            counterparty: Some(Counterparty::Anyone),
+            for_self: Some(true),
+            ..Default::default()
+        };
+        for args in [verify.clone(), with_fields!(verify)] {
+            assert!(client.verify_signature(args, None).await.unwrap().valid);
+        }
+    }
+
+    /// A privileged reason the frame cannot carry (past 127 bytes, an `i8`
+    /// length) is refused before a byte is sent.
+    #[tokio::test]
+    async fn a_privileged_reason_past_127_bytes_is_refused_before_it_is_sent() {
+        let client = create_loopback();
+        let error = client
+            .encrypt(
+                EncryptArgs {
+                    plaintext: vec![1],
+                    protocol_id: protocol(),
+                    key_id: "k".to_string(),
+                    privileged_reason: Some("r".repeat(128)),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            Error::WalletError(
+                "Invalid privilegedReason length: expected 0 to 127 bytes, got 128".to_string()
+            )
+        );
+    }
+}
+
 mod key_linkage_tests {
     use super::*;
 
     /// Tests revealCounterpartyKeyLinkage roundtrip.
     /// This exercises the complex response type with encrypted linkage, proof, and public keys.
     #[tokio::test]
-    async fn test_roundtrip_reveal_counterparty_key_linkage() {
+    async fn test_roundtrip_reveal_counterparty_key_linkage_privileged() {
         let (_transceiver, _alice, bob) = create_two_party_loopback();
         let verifier_key = PrivateKey::random().public_key();
 
@@ -600,6 +982,11 @@ mod key_linkage_tests {
         let orig = b"test";
         writer.write_u8(orig.len() as u8);
         writer.write_bytes(orig);
+        // Privileged flag and reason ahead of the keys, as the reference
+        // writes them (`WalletWireTransceiver.ts:809-811`; #191)
+        writer.write_optional_bool(Some(true));
+        writer.write_i8(11);
+        writer.write_bytes(b"test-reason");
         // Counterparty (33-byte pubkey)
         writer.write_bytes(&bob.identity_key().to_compressed());
         // Verifier (33-byte pubkey)
@@ -618,28 +1005,51 @@ mod key_linkage_tests {
             "expected success for counterparty key linkage"
         );
 
-        // Parse response: encrypted_linkage_len + bytes, encrypted_proof_len + bytes,
-        // prover(33), verifier(33), counterparty(33), revelation_time(string)
-        let linkage_len = reader.read_var_int().unwrap() as usize;
-        let _linkage = reader.read_bytes(linkage_len).unwrap();
-        let proof_len = reader.read_var_int().unwrap() as usize;
-        let _proof = reader.read_bytes(proof_len).unwrap();
+        // Parse response in the reference's order (`WalletWireTransceiver.ts:818-836`;
+        // #194): prover(33), verifier(33), counterparty(33), revelation_time(string),
+        // encrypted_linkage_len + bytes, encrypted_proof_len + bytes
         let prover_bytes = reader.read_bytes(33).unwrap();
-        let _verifier_bytes = reader.read_bytes(33).unwrap();
+        let verifier_bytes = reader.read_bytes(33).unwrap();
         let counterparty_bytes = reader.read_bytes(33).unwrap();
         let revelation_time = reader.read_string().unwrap();
+        let linkage_len = reader.read_var_int().unwrap() as usize;
+        let linkage = reader.read_bytes(linkage_len).unwrap();
+        let proof_len = reader.read_var_int().unwrap() as usize;
+        let _proof = reader.read_bytes(proof_len).unwrap();
+        assert_eq!(reader.remaining(), 0, "the response is read to its end");
 
         // Verify the prover key is valid
         let _prover = PublicKey::from_bytes(prover_bytes).unwrap();
-        // Verify the counterparty matches bob
+        // The verifier and the counterparty are the request's
+        assert_eq!(verifier_bytes, verifier_key.to_compressed());
         assert_eq!(counterparty_bytes, bob.identity_key().to_compressed());
         // Revelation time should be a non-empty ISO timestamp
         assert!(!revelation_time.is_empty());
+        assert!(!linkage.is_empty());
+    }
+
+    /// The reason's length is an `i8`, -1 absent or 0 to 127; another negative
+    /// length is refused, as the reference's `#readOptionalInt8Length` refuses
+    /// it (`WalletWireProcessor.ts:54-61`; #191).
+    #[tokio::test]
+    async fn a_linkage_privileged_reason_length_below_minus_one_is_refused() {
+        let processor = WalletWireProcessor::new(ProtoWallet::new(Some(PrivateKey::random())));
+        let key = PrivateKey::random().public_key().to_compressed();
+        let mut writer = WireWriter::new();
+        writer.write_u8(WalletCall::RevealCounterpartyKeyLinkage.as_u8());
+        writer.write_u8(0);
+        writer.write_optional_bool(Some(true));
+        writer.write_i8(-2);
+        writer.write_bytes(&key).write_bytes(&key);
+        let response = processor.process_message(writer.as_bytes()).await.unwrap();
+        assert_ne!(response[0], 0, "an error frame");
+        let message = WireReader::new(&response[1..]).read_string().unwrap();
+        assert!(message.contains("privilegedReason length"), "{message}");
     }
 
     /// Tests revealSpecificKeyLinkage roundtrip.
     #[tokio::test]
-    async fn test_roundtrip_reveal_specific_key_linkage() {
+    async fn test_roundtrip_reveal_specific_key_linkage_privileged() {
         let bob_key = PrivateKey::random();
         let bob_pub = bob_key.public_key();
         let verifier_key = PrivateKey::random().public_key();
@@ -653,33 +1063,39 @@ mod key_linkage_tests {
         let orig = b"test";
         writer.write_u8(orig.len() as u8);
         writer.write_bytes(orig);
-        // Counterparty (Other)
-        writer.write_bytes(&bob_pub.to_compressed());
-        // Verifier
-        writer.write_bytes(&verifier_key.to_compressed());
-        // Protocol ID
+        // The key-related parameters, then the verifier, as the reference
+        // writes them (`WalletWireTransceiver.ts:874-883`; #191)
         writer.write_u8(SecurityLevel::App.as_u8());
         writer.write_string("linkage test app");
-        // Key ID
         writer.write_string("link-key-1");
+        writer.write_bytes(&bob_pub.to_compressed());
+        writer.write_optional_bool(Some(false));
+        writer.write_i8(-1);
+        writer.write_bytes(&verifier_key.to_compressed());
 
         let response = processor.process_message(writer.as_bytes()).await.unwrap();
         let mut reader = WireReader::new(&response);
         let error_byte = reader.read_u8().unwrap();
         assert_eq!(error_byte, 0, "expected success for specific key linkage");
 
-        // Parse response
-        let linkage_len = reader.read_var_int().unwrap() as usize;
-        let _linkage = reader.read_bytes(linkage_len).unwrap();
-        let proof_len = reader.read_var_int().unwrap() as usize;
-        let _proof = reader.read_bytes(proof_len).unwrap();
+        // Parse response in the reference's order (`WalletWireTransceiver.ts:890-908`;
+        // #194): the three keys, the protocol, the key ID, the linkage, the proof,
+        // the proof type
         let _prover = reader.read_bytes(33).unwrap();
-        let _verifier = reader.read_bytes(33).unwrap();
-        let _counterparty = reader.read_bytes(33).unwrap();
+        let verifier = reader.read_bytes(33).unwrap();
+        let counterparty = reader.read_bytes(33).unwrap();
         let protocol = reader.read_protocol_id().unwrap();
         let key_id = reader.read_string().unwrap();
+        let linkage_len = reader.read_var_int().unwrap() as usize;
+        let linkage = reader.read_bytes(linkage_len).unwrap();
+        let proof_len = reader.read_var_int().unwrap() as usize;
+        let _proof = reader.read_bytes(proof_len).unwrap();
         let proof_type = reader.read_u8().unwrap();
+        assert_eq!(reader.remaining(), 0, "the response is read to its end");
 
+        assert_eq!(verifier, verifier_key.to_compressed());
+        assert_eq!(counterparty, bob_pub.to_compressed());
+        assert!(!linkage.is_empty());
         assert_eq!(protocol.security_level, SecurityLevel::App);
         assert_eq!(protocol.protocol_name, "linkage test app");
         assert_eq!(key_id, "link-key-1");
@@ -699,7 +1115,7 @@ mod status_tests {
     #[tokio::test]
     async fn test_roundtrip_is_authenticated() {
         let transceiver = create_loopback();
-        let result = transceiver.is_authenticated("test").await.unwrap();
+        let result = transceiver.is_authenticated(Some("test")).await.unwrap();
         assert!(result);
     }
 
@@ -707,64 +1123,67 @@ mod status_tests {
     #[tokio::test]
     async fn test_roundtrip_wait_for_authentication() {
         let transceiver = create_loopback();
-        let result = transceiver.wait_for_authentication("test").await.unwrap();
+        let result = transceiver
+            .wait_for_authentication(Some("test"))
+            .await
+            .unwrap();
         assert!(result);
     }
 
-    /// Tests getHeight roundtrip (ProtoWallet returns 0).
+    /// Tests getHeight roundtrip: ProtoWallet answers 0, a height the
+    /// reference's result check refuses (`WalletResultValidation.ts:2293-2295`,
+    /// bsv-rs#216), so the client reads the processor's refusal.
     #[tokio::test]
     async fn test_roundtrip_get_height() {
         let transceiver = create_loopback();
-        let result = transceiver.get_height("test").await.unwrap();
-        assert_eq!(result, 0);
+        let error = transceiver.get_height(Some("test")).await.unwrap_err();
+        assert_eq!(
+            error,
+            Error::WalletError(
+                "wallet error (code 1): Invalid getHeight result height: expected an integer from 1 to 4294967295"
+                    .into()
+            )
+        );
     }
 
-    /// Tests getNetwork roundtrip (processor returns configured network).
+    /// Tests getNetwork roundtrip (the wallet's answer, ProtoWallet's mainnet; #222).
     #[tokio::test]
     async fn test_roundtrip_get_network_mainnet() {
         let transceiver = create_loopback();
-        let result = transceiver.get_network("test").await.unwrap();
+        let result = transceiver.get_network(Some("test")).await.unwrap();
         assert_eq!(result, Network::Mainnet);
     }
 
-    /// Tests getNetwork with testnet configuration.
+    /// getNetwork answers the wallet's own `get_network`, byte for byte (#222).
     #[tokio::test]
-    async fn test_roundtrip_get_network_testnet() {
+    async fn test_roundtrip_get_network_is_the_wallets_answer() {
         let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let processor = Arc::new(WalletWireProcessor::with_config(
-            wallet,
-            Network::Testnet,
-            "1.0.0",
-        ));
+        let expected = wallet.get_network(Some("test")).await.unwrap().network;
+        let processor = Arc::new(WalletWireProcessor::new(wallet));
         let wire = LoopbackWire { processor };
         let transceiver = WalletWireTransceiver::new(wire);
-        let result = transceiver.get_network("test").await.unwrap();
-        assert_eq!(result, Network::Testnet);
+        let result = transceiver.get_network(Some("test")).await.unwrap();
+        assert_eq!(result, expected);
     }
 
-    /// Tests getVersion roundtrip.
+    /// Tests getVersion roundtrip (the wallet's answer; #222).
     #[tokio::test]
     async fn test_roundtrip_get_version() {
         let transceiver = create_loopback();
-        let result = transceiver.get_version("test").await.unwrap();
-        assert!(!result.is_empty());
-        // Default processor version
-        assert_eq!(result, "0.1.0");
+        let result = transceiver.get_version(Some("test")).await.unwrap();
+        assert_eq!(result, concat!("bsv-rs-", env!("CARGO_PKG_VERSION")));
     }
 
-    /// Tests getVersion with custom version.
+    /// getVersion answers the wallet's own `get_version`, byte for byte (#222).
     #[tokio::test]
-    async fn test_roundtrip_get_version_custom() {
+    async fn test_roundtrip_get_version_is_the_wallets_answer() {
         let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let processor = Arc::new(WalletWireProcessor::with_config(
-            wallet,
-            Network::Mainnet,
-            "2.5.1-beta",
-        ));
+        let expected = wallet.get_version(Some("test")).await.unwrap().version;
+        let processor = Arc::new(WalletWireProcessor::new(wallet));
         let wire = LoopbackWire { processor };
         let transceiver = WalletWireTransceiver::new(wire);
-        let result = transceiver.get_version("test").await.unwrap();
-        assert_eq!(result, "2.5.1-beta");
+        let result = transceiver.get_version(Some("test")).await.unwrap();
+        assert_eq!(result, expected);
     }
 
     /// Tests getHeaderForHeight roundtrip. ProtoWallet doesn't support this,
@@ -773,7 +1192,7 @@ mod status_tests {
     async fn test_roundtrip_get_header_for_height_error() {
         let transceiver = create_loopback();
         let result = transceiver
-            .get_header(GetHeaderArgs { height: 100 }, "test")
+            .get_header(GetHeaderArgs { height: 100 }, Some("test"))
             .await;
 
         // ProtoWallet doesn't support get_header_for_height, so we expect an error
@@ -797,14 +1216,31 @@ mod action_tests {
     /// Tests createAction request serialization with all fields populated.
     #[tokio::test]
     async fn test_roundtrip_create_action_populated() {
+        use bsv_rs::script::{LockingScript, UnlockingScript};
+        use bsv_rs::transaction::{MerklePath, Transaction, TransactionInput, TransactionOutput};
+
+        // #487: use a framed source so this remains a serialization test,
+        // rather than an inputBEEF argument refusal before transmission.
+        let mut source = Transaction::new();
+        let mut funding = TransactionInput::new(hex::encode(sample_txid()).parse().unwrap(), 0);
+        funding.unlocking_script = Some(UnlockingScript::new());
+        source.add_input(funding).unwrap();
+        source
+            .add_output(TransactionOutput::new(
+                50_000,
+                LockingScript::from_binary(&[0x51]).unwrap(),
+            ))
+            .unwrap();
+        source.merkle_path = Some(MerklePath::from_coinbase_txid(source.txid(), 800_000));
+        let source_id = source.txid();
         let transceiver = create_loopback();
         let result = transceiver
             .create_action(
                 CreateActionArgs {
                     description: "test action description".to_string(),
-                    input_beef: Some(vec![0xDE, 0xAD, 0xBE, 0xEF]),
+                    input_beef: Some(source.to_atomic_beef(true).unwrap()),
                     inputs: Some(vec![CreateActionInput {
-                        outpoint: Outpoint::new(sample_txid(), 0),
+                        outpoint: Outpoint::new(source_id, 0),
                         input_description: "test input description".to_string(),
                         unlocking_script: Some(vec![0x00, 0x14, 0xab]),
                         unlocking_script_length: None,
@@ -825,20 +1261,24 @@ mod action_tests {
                         sign_and_process: Some(true),
                         accept_delayed_broadcast: Some(false),
                         trust_self: Some(TrustSelf::Known),
-                        known_txids: Some(vec![sample_txid()]),
+                        known_txids: Some(vec![sample_id()]),
                         return_txid_only: Some(true),
                         no_send: Some(false),
-                        no_send_change: Some(vec![Outpoint::new(sample_txid(), 1)]),
-                        send_with: Some(vec![sample_txid()]),
+                        no_send_change: Some(vec![Outpoint::new(sample_id(), 1)]),
+                        send_with: Some(vec![sample_id()]),
                         randomize_outputs: Some(true),
                     }),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
         // ProtoWallet returns error for createAction, but the request serialized OK
-        assert!(matches!(result, Err(Error::WalletError(_))));
+        assert!(
+            matches!(result, Err(Error::WalletError(ref words))
+            if words == "wallet error (code 1): createAction requires a full wallet implementation"),
+            "the valid request must reach the processor: {result:?}"
+        );
     }
 
     /// Tests createAction with minimal args (only description, no inputs/outputs/options).
@@ -857,7 +1297,7 @@ mod action_tests {
                     labels: None,
                     options: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -868,7 +1308,7 @@ mod action_tests {
     #[tokio::test]
     async fn test_roundtrip_sign_action() {
         let transceiver = create_loopback();
-        let mut spends = HashMap::new();
+        let mut spends = std::collections::HashMap::new();
         spends.insert(
             0,
             SignActionSpend {
@@ -893,10 +1333,10 @@ mod action_tests {
                         accept_delayed_broadcast: Some(true),
                         return_txid_only: Some(false),
                         no_send: Some(true),
-                        send_with: Some(vec![sample_txid()]),
+                        send_with: Some(vec![sample_id()]),
                     }),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -912,7 +1352,7 @@ mod action_tests {
                 AbortActionArgs {
                     reference: bsv_rs::primitives::to_base64(&[0xAA, 0xBB, 0xCC]),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -938,7 +1378,7 @@ mod action_tests {
                     offset: Some(10),
                     seek_permission: Some(true),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -964,7 +1404,7 @@ mod action_tests {
                     offset: None,
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -993,7 +1433,7 @@ mod action_tests {
                     labels: Some(vec!["income".to_string()]),
                     seek_permission: Some(false),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1024,7 +1464,7 @@ mod action_tests {
                     labels: None,
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1057,7 +1497,7 @@ mod output_tests {
                     offset: Some(0),
                     seek_permission: Some(true),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1082,7 +1522,7 @@ mod output_tests {
                     offset: None,
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1107,7 +1547,7 @@ mod output_tests {
                     offset: Some(-10),
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1122,9 +1562,9 @@ mod output_tests {
             .relinquish_output(
                 RelinquishOutputArgs {
                     basket: "tokens".to_string(),
-                    output: Outpoint::new(sample_txid(), 3),
+                    output: Outpoint::new(sample_id(), 3),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1151,7 +1591,7 @@ mod certificate_tests {
                     certifier: bsv_rs::primitives::to_hex(&certifier_key.to_compressed()),
                     acquisition_protocol: AcquisitionProtocol::Direct,
                     fields: {
-                        let mut m = HashMap::new();
+                        let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
                         m.insert("name".to_string(), "Test User".to_string());
                         m
                     },
@@ -1161,7 +1601,7 @@ mod certificate_tests {
                     certifier_url: None,
                     keyring_revealer: None, // defaults to certifier
                     keyring_for_subject: Some({
-                        let mut m = HashMap::new();
+                        let mut m = bsv_rs::SeededIndexMap::<String, String>::default();
                         m.insert(
                             "name".to_string(),
                             bsv_rs::primitives::to_base64(b"key-for-name"),
@@ -1171,7 +1611,7 @@ mod certificate_tests {
                     privileged: Some(false),
                     privileged_reason: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1189,7 +1629,7 @@ mod certificate_tests {
                     certificate_type: bsv_rs::primitives::to_base64(&[0xFFu8; 32]),
                     certifier: bsv_rs::primitives::to_hex(&certifier_key.to_compressed()),
                     acquisition_protocol: AcquisitionProtocol::Issuance,
-                    fields: HashMap::new(),
+                    fields: bsv_rs::SeededIndexMap::default(),
                     serial_number: None,
                     revocation_outpoint: None,
                     signature: None,
@@ -1199,7 +1639,7 @@ mod certificate_tests {
                     privileged: None,
                     privileged_reason: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1220,7 +1660,7 @@ mod certificate_tests {
                     privileged: Some(false),
                     privileged_reason: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1241,7 +1681,7 @@ mod certificate_tests {
                     privileged: None,
                     privileged_reason: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1262,7 +1702,7 @@ mod certificate_tests {
                     privileged: Some(false),
                     privileged_reason: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1281,7 +1721,7 @@ mod certificate_tests {
                     serial_number: bsv_rs::primitives::to_base64(&[1u8; 32]),
                     certifier: bsv_rs::primitives::to_hex(&certifier_key.to_compressed()),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1308,7 +1748,7 @@ mod discovery_tests {
                     offset: Some(5),
                     seek_permission: Some(true),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1327,7 +1767,7 @@ mod discovery_tests {
                     offset: None,
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1338,7 +1778,7 @@ mod discovery_tests {
     #[tokio::test]
     async fn test_roundtrip_discover_by_attributes_populated() {
         let transceiver = create_loopback();
-        let mut attributes = HashMap::new();
+        let mut attributes = bsv_rs::SeededIndexMap::<String, String>::default();
         attributes.insert("name".to_string(), "Alice".to_string());
         attributes.insert("email".to_string(), "alice@example.com".to_string());
 
@@ -1350,7 +1790,7 @@ mod discovery_tests {
                     offset: Some(0),
                     seek_permission: Some(false),
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1361,7 +1801,7 @@ mod discovery_tests {
     #[tokio::test]
     async fn test_roundtrip_discover_by_attributes_minimal() {
         let transceiver = create_loopback();
-        let mut attributes = HashMap::new();
+        let mut attributes = bsv_rs::SeededIndexMap::<String, String>::default();
         attributes.insert("key".to_string(), "value".to_string());
 
         let result = transceiver
@@ -1372,7 +1812,7 @@ mod discovery_tests {
                     offset: None,
                     seek_permission: None,
                 },
-                "test",
+                Some("test"),
             )
             .await;
 
@@ -1443,13 +1883,16 @@ mod complex_type_roundtrips {
     fn test_identity_certifier_roundtrip() {
         let certifier = IdentityCertifier {
             name: "BSV Authority".to_string(),
-            icon_url: Some("https://example.com/icon.png".to_string()),
-            description: Some("Official BSV certificate authority".to_string()),
+            icon_url: "https://example.com/icon.png".to_string(),
+            description: "Official BSV certificate authority".to_string(),
             trust: 9,
         };
 
         let mut writer = WireWriter::new();
-        writer.write_identity_certifier(&certifier);
+        writer.write_string(&certifier.name);
+        writer.write_string(&certifier.icon_url);
+        writer.write_string(&certifier.description);
+        writer.write_u8(certifier.trust);
 
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_identity_certifier().unwrap();
@@ -1460,92 +1903,26 @@ mod complex_type_roundtrips {
         assert_eq!(read.trust, certifier.trust);
     }
 
-    /// Tests optional IdentityCertifier roundtrip (Some with None fields).
+    /// Tests the optional IdentityCertifier read of a minimal entry: the
+    /// reference's layout has no present flag, an empty iconUrl or description
+    /// is length 0 and reads as `""`, as the transceiver reads it (#184).
     #[test]
     fn test_optional_identity_certifier_minimal_roundtrip() {
-        let certifier = IdentityCertifier {
-            name: "Minimal".to_string(),
-            icon_url: None,
-            description: None,
-            trust: 1,
-        };
-
         let mut writer = WireWriter::new();
-        writer.write_optional_identity_certifier(Some(&certifier));
+        writer.write_string("Minimal");
+        writer.write_string("");
+        writer.write_string("");
+        writer.write_u8(1);
 
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_optional_identity_certifier().unwrap();
         assert!(read.is_some());
         let read = read.unwrap();
         assert_eq!(read.name, "Minimal");
-        assert_eq!(read.icon_url, None);
-        assert_eq!(read.description, None);
+        assert_eq!(read.icon_url, "");
+        assert_eq!(read.description, "");
         assert_eq!(read.trust, 1);
-    }
-
-    /// Tests IdentityCertificate write/read roundtrip.
-    #[test]
-    fn test_identity_certificate_roundtrip() {
-        let cert = IdentityCertificate {
-            certificate: sample_wallet_certificate(),
-            certifier_info: Some(IdentityCertifier {
-                name: "Test Certifier".to_string(),
-                icon_url: Some("https://icon.example.com".to_string()),
-                description: None,
-                trust: 5,
-            }),
-            publicly_revealed_keyring: Some({
-                let mut m = HashMap::new();
-                m.insert("name".to_string(), "keyring-val-1".to_string());
-                m
-            }),
-            decrypted_fields: Some({
-                let mut m = HashMap::new();
-                m.insert("name".to_string(), "Alice Smith".to_string());
-                m.insert("email".to_string(), "alice@smith.com".to_string());
-                m
-            }),
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certificate(&cert).unwrap();
-
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certificate().unwrap();
-
-        assert_eq!(
-            read.certificate.certificate_type,
-            cert.certificate.certificate_type
-        );
-        assert!(read.certifier_info.is_some());
-        assert_eq!(read.certifier_info.as_ref().unwrap().name, "Test Certifier");
-        assert!(read.publicly_revealed_keyring.is_some());
-        assert!(read.decrypted_fields.is_some());
-        assert_eq!(
-            read.decrypted_fields.as_ref().unwrap().get("name").unwrap(),
-            "Alice Smith"
-        );
-    }
-
-    /// Tests IdentityCertificate with None optional fields.
-    #[test]
-    fn test_identity_certificate_minimal_roundtrip() {
-        let cert = IdentityCertificate {
-            certificate: sample_wallet_certificate(),
-            certifier_info: None,
-            publicly_revealed_keyring: None,
-            decrypted_fields: None,
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certificate(&cert).unwrap();
-
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certificate().unwrap();
-
-        assert!(read.certifier_info.is_none());
-        assert!(read.publicly_revealed_keyring.is_none());
-        assert!(read.decrypted_fields.is_none());
+        assert_eq!(reader.remaining(), 0);
     }
 
     /// Tests WalletPayment write/read roundtrip.
@@ -1650,7 +2027,7 @@ mod complex_type_roundtrips {
     #[test]
     fn test_wallet_action_input_roundtrip() {
         let input = WalletActionInput {
-            source_outpoint: Outpoint::new(sample_txid(), 2),
+            source_outpoint: Outpoint::new(sample_id(), 2),
             source_satoshis: 100000,
             source_locking_script: Some(vec![0x76, 0xa9, 0x14, 0xab]),
             unlocking_script: Some(vec![0x48, 0x30, 0x45, 0x02, 0x21]),
@@ -1677,7 +2054,10 @@ mod complex_type_roundtrips {
     #[test]
     fn test_wallet_action_input_minimal_roundtrip() {
         let input = WalletActionInput {
-            source_outpoint: Outpoint::new([0u8; 32], 0),
+            source_outpoint: Outpoint::new(
+                bsv_rs::transaction::Txid::from_display_bytes([0u8; 32]),
+                0,
+            ),
             source_satoshis: 0,
             source_locking_script: None,
             unlocking_script: None,
@@ -1730,7 +2110,7 @@ mod complex_type_roundtrips {
     #[test]
     fn test_wallet_action_full_roundtrip() {
         let action = WalletAction {
-            txid: sample_txid(),
+            txid: sample_id(),
             satoshis: -50000, // negative for outgoing
             status: ActionStatus::Completed,
             is_outgoing: true,
@@ -1739,7 +2119,7 @@ mod complex_type_roundtrips {
             version: 1,
             lock_time: 0,
             inputs: Some(vec![WalletActionInput {
-                source_outpoint: Outpoint::new(sample_txid(), 0),
+                source_outpoint: Outpoint::new(sample_id(), 0),
                 source_satoshis: 100000,
                 source_locking_script: Some(vec![0x76, 0xa9]),
                 unlocking_script: Some(vec![0x48, 0x30]),
@@ -1785,7 +2165,7 @@ mod complex_type_roundtrips {
     #[test]
     fn test_wallet_action_minimal_roundtrip() {
         let action = WalletAction {
-            txid: [0u8; 32],
+            txid: bsv_rs::transaction::Txid::from_display_bytes([0u8; 32]),
             satoshis: 0,
             status: ActionStatus::Unprocessed,
             is_outgoing: false,
@@ -1803,7 +2183,7 @@ mod complex_type_roundtrips {
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_wallet_action().unwrap();
 
-        assert_eq!(read.txid, [0u8; 32]);
+        assert!(read.txid.is_null());
         assert_eq!(read.satoshis, 0);
         assert_eq!(read.status, ActionStatus::Unprocessed);
         assert!(!read.is_outgoing);
@@ -1830,7 +2210,7 @@ mod complex_type_roundtrips {
 
         for status in statuses {
             let action = WalletAction {
-                txid: sample_txid(),
+                txid: sample_id(),
                 satoshis: 1000,
                 status,
                 is_outgoing: false,
@@ -1860,7 +2240,7 @@ mod complex_type_roundtrips {
             spendable: true,
             custom_instructions: Some("spend-with-r-puzzle".to_string()),
             tags: Some(vec!["p2pkh".to_string(), "received".to_string()]),
-            outpoint: Outpoint::new(sample_txid(), 5),
+            outpoint: Outpoint::new(sample_id(), 5),
             labels: Some(vec!["income".to_string()]),
         };
 
@@ -1889,7 +2269,7 @@ mod complex_type_roundtrips {
             spendable: false,
             custom_instructions: None,
             tags: None,
-            outpoint: Outpoint::new([0u8; 32], 0),
+            outpoint: Outpoint::new(bsv_rs::transaction::Txid::from_display_bytes([0u8; 32]), 0),
             labels: None,
         };
 
@@ -1913,15 +2293,15 @@ mod complex_type_roundtrips {
     fn test_send_with_result_roundtrip() {
         let results = vec![
             SendWithResult {
-                txid: sample_txid(),
+                txid: sample_id(),
                 status: SendWithResultStatus::Unproven,
             },
             SendWithResult {
-                txid: [0xFF; 32],
+                txid: bsv_rs::transaction::Txid::from_display_bytes([0xFF; 32]),
                 status: SendWithResultStatus::Sending,
             },
             SendWithResult {
-                txid: [0x00; 32],
+                txid: bsv_rs::transaction::Txid::from_display_bytes([0x00; 32]),
                 status: SendWithResultStatus::Failed,
             },
         ];
@@ -1934,7 +2314,7 @@ mod complex_type_roundtrips {
         assert!(read.is_some());
         let read = read.unwrap();
         assert_eq!(read.len(), 3);
-        assert_eq!(read[0].txid, sample_txid());
+        assert_eq!(read[0].txid, sample_id());
         assert_eq!(read[0].status, SendWithResultStatus::Unproven);
         assert_eq!(read[1].status, SendWithResultStatus::Sending);
         assert_eq!(read[2].status, SendWithResultStatus::Failed);
@@ -1954,7 +2334,7 @@ mod complex_type_roundtrips {
     /// Tests SignActionSpend map roundtrip.
     #[test]
     fn test_sign_action_spends_roundtrip() {
-        let mut spends = HashMap::new();
+        let mut spends = std::collections::HashMap::new();
         spends.insert(
             0,
             SignActionSpend {
@@ -1988,21 +2368,21 @@ mod complex_type_roundtrips {
     /// Tests optional string map roundtrip.
     #[test]
     fn test_optional_string_map_roundtrip() {
-        let mut map = HashMap::new();
+        let mut map = IndexMap::new();
         map.insert("key1".to_string(), "value1".to_string());
         map.insert("key2".to_string(), "value2".to_string());
 
-        // Some case
+        // Some case: a count and its pairs
         let mut writer = WireWriter::new();
-        writer.write_optional_string_map(Some(&map));
+        writer.write_string_map(&map);
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_optional_string_map().unwrap();
         assert!(read.is_some());
         assert_eq!(read.unwrap(), map);
 
-        // None case
+        // None case: the NIL sentinel
         let mut writer = WireWriter::new();
-        writer.write_optional_string_map(None);
+        writer.write_var_int(u64::MAX);
         let mut reader = WireReader::new(writer.as_bytes());
         let read = reader.read_optional_string_map().unwrap();
         assert!(read.is_none());
@@ -2083,23 +2463,6 @@ mod complex_type_roundtrips {
             let mut reader = WireReader::new(writer.as_bytes());
             let read = reader.read_optional_query_mode().unwrap();
             assert_eq!(read, mode, "query mode mismatch for {:?}", mode);
-        }
-    }
-
-    /// Tests output include mode roundtrip including optional variant.
-    #[test]
-    fn test_output_include_optional_roundtrip() {
-        let cases = [
-            None,
-            Some(OutputInclude::LockingScripts),
-            Some(OutputInclude::EntireTransactions),
-        ];
-        for mode in cases {
-            let mut writer = WireWriter::new();
-            writer.write_optional_output_include(mode);
-            let mut reader = WireReader::new(writer.as_bytes());
-            let read = reader.read_optional_output_include().unwrap();
-            assert_eq!(read, mode, "output include mismatch for {:?}", mode);
         }
     }
 
@@ -2196,8 +2559,8 @@ mod response_roundtrips {
         writer.write_bytes(&tx_bytes);
 
         // no_send_change (1 outpoint)
-        writer.write_signed_var_int(1);
-        writer.write_outpoint(&Outpoint::new(sample_txid(), 0));
+        writer.write_signed_var_int("noSendChange", 1).unwrap();
+        writer.write_outpoint(&Outpoint::new(sample_id(), 0));
 
         // send_with_results (None)
         writer.write_send_with_result_array(None);
@@ -2262,11 +2625,11 @@ mod response_roundtrips {
         // send_with_results with 2 entries
         writer.write_send_with_result_array(Some(&[
             SendWithResult {
-                txid: sample_txid(),
+                txid: sample_id(),
                 status: SendWithResultStatus::Sending,
             },
             SendWithResult {
-                txid: [0xBB; 32],
+                txid: bsv_rs::transaction::Txid::from_display_bytes([0xBB; 32]),
                 status: SendWithResultStatus::Failed,
             },
         ]));
@@ -2297,7 +2660,7 @@ mod response_roundtrips {
 
         // Write 2 WalletActions
         let action1 = WalletAction {
-            txid: sample_txid(),
+            txid: sample_id(),
             satoshis: 5000,
             status: ActionStatus::Completed,
             is_outgoing: false,
@@ -2311,7 +2674,7 @@ mod response_roundtrips {
         writer.write_wallet_action(&action1);
 
         let action2 = WalletAction {
-            txid: [0xFF; 32],
+            txid: bsv_rs::transaction::Txid::from_display_bytes([0xFF; 32]),
             satoshis: -3000,
             status: ActionStatus::Sending,
             is_outgoing: true,
@@ -2348,7 +2711,9 @@ mod response_roundtrips {
 
         // beef (present)
         let beef_data = vec![0xBE, 0xEF, 0x00, 0x01];
-        writer.write_signed_var_int(beef_data.len() as i64);
+        writer
+            .write_signed_var_int("beef", beef_data.len() as i64)
+            .unwrap();
         writer.write_bytes(&beef_data);
 
         // 1 WalletOutput
@@ -2358,7 +2723,7 @@ mod response_roundtrips {
             spendable: true,
             custom_instructions: None,
             tags: Some(vec!["utxo".to_string()]),
-            outpoint: Outpoint::new(sample_txid(), 0),
+            outpoint: Outpoint::new(sample_id(), 0),
             labels: None,
         };
         writer.write_wallet_output(&output);
@@ -2512,7 +2877,7 @@ mod request_frame_tests {
         assert_eq!(error, 0);
         // Go wire format: raw UTF-8 bytes (no length prefix)
         let version = std::str::from_utf8(reader.read_remaining()).unwrap();
-        assert_eq!(version, "0.1.0");
+        assert_eq!(version, concat!("bsv-rs-", env!("CARGO_PKG_VERSION")));
     }
 
     /// Tests that empty originator works.
@@ -2556,7 +2921,9 @@ mod request_frame_tests {
         assert_eq!(network_byte, 0x00); // mainnet
     }
 
-    /// Tests error response format when an error occurs.
+    /// Tests error response format when an error occurs: unknownError (1),
+    /// the refusal's bare words, an empty stack (bsv-rs#202,
+    /// `WalletWireProcessor.ts:2379-2396` at `ts-stack@edf6e03`).
     #[tokio::test]
     async fn test_error_response_format() {
         let wallet = ProtoWallet::new(Some(PrivateKey::random()));
@@ -2571,14 +2938,13 @@ mod request_frame_tests {
         let response = processor.process_message(writer.as_bytes()).await.unwrap();
 
         let mut reader = WireReader::new(&response);
-        let error_byte = reader.read_u8().unwrap();
-        // Should be non-zero (error)
-        assert_ne!(error_byte, 0);
-        // Should have error message
-        let message = reader.read_string().unwrap();
-        assert!(!message.is_empty());
-        // Should have stack trace length
-        let _stack = reader.read_signed_var_int().unwrap();
+        assert_eq!(reader.read_u8().unwrap(), 1);
+        assert_eq!(
+            reader.read_string().unwrap(),
+            "createAction requires a full wallet implementation"
+        );
+        assert_eq!(reader.read_var_int().unwrap(), 0);
+        assert_eq!(reader.remaining(), 0);
     }
 }
 
@@ -2603,8 +2969,9 @@ mod counterparty_variant_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "counterparty test"),
                     key_id: "cp-self".to_string(),
                     counterparty: Some(Counterparty::Self_),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
         assert!(result.is_ok());
@@ -2617,8 +2984,9 @@ mod counterparty_variant_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "counterparty test"),
                     key_id: "cp-anyone".to_string(),
                     counterparty: Some(Counterparty::Anyone),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
         assert!(result.is_ok());
@@ -2631,8 +2999,9 @@ mod counterparty_variant_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "counterparty test"),
                     key_id: "cp-none".to_string(),
                     counterparty: None,
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
         assert!(result.is_ok());
@@ -2646,10 +3015,443 @@ mod counterparty_variant_tests {
                     protocol_id: Protocol::new(SecurityLevel::App, "counterparty test"),
                     key_id: "cp-other".to_string(),
                     counterparty: Some(Counterparty::Other(other_key)),
+                    ..Default::default()
                 },
-                "test",
+                Some("test"),
             )
             .await;
         assert!(result.is_ok());
+    }
+}
+
+// ============================================================================
+// Index bounds (bsv-rs#120): a varint index above u32::MAX is refused
+// ============================================================================
+
+mod index_bounds_tests {
+    use super::*;
+
+    /// Replaces the writer's 5-byte varint for `u32::MAX` at `at` with the
+    /// writer's 9-byte varint for `u32::MAX + 1`, leaving every other byte.
+    fn widen_index_past_u32(frame: &[u8], at: usize) -> Vec<u8> {
+        let mut max = WireWriter::new();
+        max.write_var_int(u32::MAX as u64);
+        assert_eq!(&frame[at..at + 5], max.as_bytes());
+        let mut over = WireWriter::new();
+        over.write_var_int(u32::MAX as u64 + 1);
+        let mut out = frame[..at].to_vec();
+        out.extend_from_slice(over.as_bytes());
+        out.extend_from_slice(&frame[at + 5..]);
+        out
+    }
+
+    fn assert_index_refused(err: Error, field: &str) {
+        assert_eq!(
+            err,
+            Error::WalletError(format!(
+                "Invalid {}: expected an integer from 0 to 4294967295, received 4294967296",
+                field
+            ))
+        );
+    }
+
+    #[test]
+    fn an_outpoint_index_above_u32_max_is_refused_not_truncated() {
+        let mut writer = WireWriter::new();
+        writer.write_outpoint(&Outpoint::new(
+            bsv_rs::transaction::Txid::from_display_bytes([7u8; 32]),
+            u32::MAX,
+        ));
+        let frame = writer.into_bytes();
+
+        let outpoint = WireReader::new(&frame).read_outpoint().unwrap();
+        assert_eq!(
+            outpoint,
+            Outpoint::new(
+                bsv_rs::transaction::Txid::from_display_bytes([7u8; 32]),
+                u32::MAX
+            )
+        );
+
+        let over = widen_index_past_u32(&frame, 32);
+        let err = WireReader::new(&over).read_outpoint().unwrap_err();
+        assert_index_refused(err, "outpoint index");
+    }
+
+    #[test]
+    fn a_sign_action_spend_index_above_u32_max_is_refused_not_truncated() {
+        let mut spends = std::collections::HashMap::new();
+        spends.insert(
+            u32::MAX,
+            SignActionSpend {
+                unlocking_script: vec![0x51],
+                sequence_number: None,
+            },
+        );
+        let mut writer = WireWriter::new();
+        writer.write_sign_action_spends(&spends);
+        let frame = writer.into_bytes();
+
+        let read = WireReader::new(&frame).read_sign_action_spends().unwrap();
+        assert_eq!(read.keys().copied().collect::<Vec<_>>(), vec![u32::MAX]);
+        assert_eq!(read[&u32::MAX].unlocking_script, vec![0x51]);
+
+        // [count: varint 1][index: varint][spend]
+        let over = widen_index_past_u32(&frame, 1);
+        let err = WireReader::new(&over)
+            .read_sign_action_spends()
+            .unwrap_err();
+        assert_index_refused(err, "sign action spend input index");
+    }
+
+    #[test]
+    fn an_internalize_output_index_above_u32_max_is_refused_not_truncated() {
+        let output = InternalizeOutput {
+            output_index: u32::MAX,
+            protocol: "basket insertion".to_string(),
+            payment_remittance: None,
+            insertion_remittance: None,
+        };
+        let mut writer = WireWriter::new();
+        writer.write_internalize_output(&output);
+        let frame = writer.into_bytes();
+
+        let read = WireReader::new(&frame).read_internalize_output().unwrap();
+        assert_eq!(read.output_index, u32::MAX);
+        assert_eq!(read.protocol, "basket insertion");
+
+        let over = widen_index_past_u32(&frame, 0);
+        let err = WireReader::new(&over)
+            .read_internalize_output()
+            .unwrap_err();
+        assert_index_refused(err, "internalize output index");
+    }
+
+    #[test]
+    fn a_wallet_action_output_index_above_u32_max_is_refused_not_truncated() {
+        let output = WalletActionOutput {
+            satoshis: 1000,
+            locking_script: Some(vec![0x51]),
+            spendable: true,
+            custom_instructions: None,
+            tags: vec![],
+            output_index: u32::MAX,
+            output_description: "out".to_string(),
+            basket: "default".to_string(),
+        };
+        let mut writer = WireWriter::new();
+        writer.write_wallet_action_output(&output);
+        let frame = writer.into_bytes();
+
+        let read = WireReader::new(&frame).read_wallet_action_output().unwrap();
+        assert_eq!(read.output_index, u32::MAX);
+        assert_eq!(read.satoshis, 1000);
+
+        let over = widen_index_past_u32(&frame, 0);
+        let err = WireReader::new(&over)
+            .read_wallet_action_output()
+            .unwrap_err();
+        assert_index_refused(err, "listActions output outputIndex");
+    }
+}
+
+// ============================================================================
+// The seven result frames of #197, read to their last byte
+// ============================================================================
+
+mod result_frame_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A loopback that keeps the processor's last response frame.
+    struct TapeWire {
+        processor: WalletWireProcessor<ProtoWallet>,
+        tape: Mutex<Vec<u8>>,
+    }
+
+    #[async_trait::async_trait]
+    impl WalletWire for TapeWire {
+        async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+            let response = self.processor.process_message(message).await?;
+            if let Ok(mut tape) = self.tape.lock() {
+                *tape = response.clone();
+            }
+            Ok(response)
+        }
+    }
+
+    fn taped() -> WalletWireTransceiver<TapeWire> {
+        WalletWireTransceiver::new(TapeWire {
+            processor: WalletWireProcessor::new(ProtoWallet::new(Some(PrivateKey::random()))),
+            tape: Mutex::default(),
+        })
+    }
+
+    fn last_frame(client: &WalletWireTransceiver<TapeWire>) -> Vec<u8> {
+        client
+            .wire()
+            .tape
+            .lock()
+            .map(|tape| tape.clone())
+            .unwrap_or_default()
+    }
+
+    /// The error byte then `bytes`, nothing between and nothing after.
+    fn success(bytes: &[u8]) -> Vec<u8> {
+        let mut frame = vec![0];
+        frame.extend_from_slice(bytes);
+        frame
+    }
+
+    fn protocol() -> Protocol {
+        Protocol::new(SecurityLevel::App, "result frames")
+    }
+
+    /// Answers every request with one frame.
+    struct FrameWire(Vec<u8>);
+
+    #[async_trait::async_trait]
+    impl WalletWire for FrameWire {
+        async fn transmit_to_wallet(&self, _: &[u8]) -> Result<Vec<u8>, Error> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// #197: encrypt's frame is the error byte then the ciphertext alone,
+    /// decrypt's the error byte then the plaintext alone.
+    #[tokio::test]
+    async fn the_encrypt_and_decrypt_frames_carry_the_bytes_alone() {
+        let client = taped();
+        let plaintext = b"the rest of the frame".to_vec();
+        let encrypted = client
+            .encrypt(
+                EncryptArgs {
+                    plaintext: plaintext.clone(),
+                    protocol_id: protocol(),
+                    key_id: "frame-1".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(last_frame(&client), success(&encrypted.ciphertext));
+        let decrypted = client
+            .decrypt(
+                DecryptArgs {
+                    ciphertext: encrypted.ciphertext,
+                    protocol_id: protocol(),
+                    key_id: "frame-1".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(decrypted.plaintext, plaintext);
+        assert_eq!(last_frame(&client), success(&plaintext));
+    }
+
+    /// #197: createHmac's frame is 33 bytes, the error byte then the HMAC;
+    /// verifyHmac's is the error byte alone.
+    #[tokio::test]
+    async fn the_hmac_frames_carry_the_32_bytes_then_nothing() {
+        let client = taped();
+        let created = client
+            .create_hmac(
+                CreateHmacArgs {
+                    data: b"frame data".to_vec(),
+                    protocol_id: protocol(),
+                    key_id: "frame-2".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(last_frame(&client), success(&created.hmac));
+        assert_eq!(last_frame(&client).len(), 33);
+        let verified = client
+            .verify_hmac(
+                VerifyHmacArgs {
+                    data: b"frame data".to_vec(),
+                    hmac: created.hmac,
+                    protocol_id: protocol(),
+                    key_id: "frame-2".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert!(verified.valid);
+        assert_eq!(last_frame(&client), vec![0]);
+    }
+
+    /// #197: createSignature's frame is the error byte then the DER alone;
+    /// verifySignature's is the error byte alone.
+    #[tokio::test]
+    async fn the_signature_frames_carry_the_der_then_nothing() {
+        let client = taped();
+        let created = client
+            .create_signature(
+                CreateSignatureArgs {
+                    data: Some(b"frame message".to_vec()),
+                    hash_to_directly_sign: None,
+                    protocol_id: protocol(),
+                    key_id: "frame-3".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(last_frame(&client), success(&created.signature));
+        bsv_rs::primitives::Signature::from_der(&created.signature).expect("a DER signature");
+        let verified = client
+            .verify_signature(
+                VerifySignatureArgs {
+                    data: Some(b"frame message".to_vec()),
+                    hash_to_directly_verify: None,
+                    signature: created.signature,
+                    protocol_id: protocol(),
+                    key_id: "frame-3".to_string(),
+                    counterparty: Some(Counterparty::Anyone),
+                    for_self: Some(true),
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .unwrap();
+        assert!(verified.valid);
+        assert_eq!(last_frame(&client), vec![0]);
+    }
+
+    /// #197: waitForAuthentication's frame is the error byte alone.
+    #[tokio::test]
+    async fn the_wait_for_authentication_frame_is_the_error_byte_alone() {
+        let client = taped();
+        assert!(client.wait_for_authentication(Some("test")).await.unwrap());
+        assert_eq!(last_frame(&client), vec![0]);
+    }
+
+    /// The three verdict calls through a transceiver answered with `frame`.
+    async fn verdicts(frame: &[u8]) -> [Result<bool, Error>; 3] {
+        let client = WalletWireTransceiver::new(FrameWire(frame.to_vec()));
+        let hmac = client
+            .verify_hmac(
+                VerifyHmacArgs {
+                    data: vec![1],
+                    hmac: [0; 32],
+                    protocol_id: protocol(),
+                    key_id: "frame-4".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .map(|r| r.valid);
+        let signature = client
+            .verify_signature(
+                VerifySignatureArgs {
+                    data: Some(vec![1]),
+                    hash_to_directly_verify: None,
+                    signature: vec![0x30, 0x00],
+                    protocol_id: protocol(),
+                    key_id: "frame-4".to_string(),
+                    counterparty: None,
+                    for_self: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await
+            .map(|r| r.valid);
+        let authenticated = client.wait_for_authentication(Some("test")).await;
+        [hmac, signature, authenticated]
+    }
+
+    /// #197: the error byte alone reads as true for the three verdicts.
+    #[tokio::test]
+    async fn the_error_byte_alone_reads_as_a_true_verdict() {
+        for verdict in verdicts(&[0]).await {
+            assert_eq!(verdict, Ok(true));
+        }
+    }
+
+    /// #197: an error frame reads as the error for the three verdicts, never
+    /// as a false verdict.
+    #[tokio::test]
+    async fn an_error_frame_reads_as_the_error_for_a_verdict() {
+        let mut frame = WireWriter::new();
+        frame.write_u8(1);
+        frame.write_string("HMAC is not valid");
+        frame.write_var_int(0);
+        for verdict in verdicts(frame.as_bytes()).await {
+            assert_eq!(
+                verdict,
+                Err(Error::WalletError(
+                    "wallet error (code 1): HMAC is not valid".to_string()
+                ))
+            );
+        }
+    }
+
+    /// #197: a byte after the error byte is refused, as the reference's
+    /// `#requireEmptyResponse` refuses it: an older bsv-rs processor's `00 00`
+    /// (its false verdict) is never read as true, nor its `00 01`.
+    #[tokio::test]
+    async fn a_byte_after_a_verdicts_error_byte_is_refused() {
+        for frame in [[0u8, 0], [0, 1]] {
+            let [hmac, signature, authenticated] = verdicts(&frame).await;
+            for (verdict, call) in [
+                (hmac, "verifyHmac"),
+                (signature, "verifySignature"),
+                (authenticated, "waitForAuthentication"),
+            ] {
+                assert_eq!(
+                    verdict,
+                    Err(Error::WalletError(format!(
+                        "Wallet Wire {call} response has an invalid length"
+                    ))),
+                    "{frame:?}"
+                );
+            }
+        }
+    }
+
+    /// #197: createHmac's result is 32 bytes: an older bsv-rs processor's
+    /// length-prefixed 33 is refused, as the reference refuses it
+    /// (`WalletWireTransceiver.ts:1020`).
+    #[tokio::test]
+    async fn a_create_hmac_result_other_than_32_bytes_is_refused() {
+        let mut frame = vec![0, 0x20];
+        frame.extend([0x0d; 32]);
+        let client = WalletWireTransceiver::new(FrameWire(frame));
+        let result = client
+            .create_hmac(
+                CreateHmacArgs {
+                    data: vec![1],
+                    protocol_id: protocol(),
+                    key_id: "frame-5".to_string(),
+                    counterparty: None,
+                    ..Default::default()
+                },
+                Some("test"),
+            )
+            .await;
+        assert_eq!(
+            result.err(),
+            Some(Error::WalletError(
+                "Wallet Wire createHmac response has an invalid length".to_string()
+            ))
+        );
     }
 }

@@ -4,7 +4,7 @@
 //! including serialization, address generation, signature verification, and BRC-42 key derivation.
 
 use crate::error::{Error, Result};
-use crate::primitives::encoding::{from_hex, to_base58_check, to_hex};
+use crate::primitives::encoding::{to_base58_check, to_hex};
 use crate::primitives::hash::{hash160, sha256_hmac};
 use crate::primitives::BigNumber;
 use k256::elliptic_curve::group::CurveAffine;
@@ -59,7 +59,14 @@ impl PublicKey {
         Ok(Self { inner })
     }
 
-    /// Parses a public key from a hex string.
+    /// Parses a public key from a hex string, as the reference's
+    /// `PublicKey.fromString` reads it (#498).
+    ///
+    /// Beyond the compressed and uncompressed forms `from_bytes` reads, it
+    /// accepts an odd-length string read with a leading `0`, a hybrid key
+    /// (`06`/`07` + x + y) whose prefix names y's parity, and coordinates at or
+    /// above the field prime reduced modulo it. The key held is the reduced
+    /// point, so `to_hex` writes the strict compressed form back.
     ///
     /// # Arguments
     ///
@@ -69,8 +76,28 @@ impl PublicKey {
     ///
     /// The parsed public key, or an error if the format is invalid
     pub fn from_hex(hex: &str) -> Result<Self> {
-        let bytes = from_hex(hex)?;
-        Self::from_bytes(&bytes)
+        super::public_key_forms::from_reference_hex(hex)
+    }
+
+    /// Parses a public key from hex strictly, as `from_hex` read it before
+    /// #498: even-length hex, then `from_bytes`. Since #585 one site reads
+    /// through it: the serde reading of a `PublicKey` field (the reference's
+    /// JSON holds a `PubKeyHex` text and judges it, if at all, at the site
+    /// that uses it; strict by #498's fold), where none of the #579 helpers'
+    /// rules (`wallet::validate_public_key`, `auth::assert_auth_identity_key`,
+    /// `wallet::validate_result_public_key`) nor `Certificate.toBinary`'s
+    /// (`auth::certificates::read_to_binary_key`, the identity parsers'
+    /// subject and certifier since #585) is the reference's reading of that
+    /// text.
+    pub(crate) fn from_strict_hex(hex: &str) -> Result<Self> {
+        Self::from_bytes(&crate::primitives::encoding::from_hex(hex)?)
+    }
+
+    /// Reads key bytes as the reference's `Point.fromDER` does: `from_hex`'s
+    /// reading after the hex is decoded (#498).
+    #[cfg(any(feature = "overlay", feature = "script"))]
+    pub(crate) fn from_reference_der(bytes: &[u8]) -> Result<Self> {
+        super::public_key_forms::from_reference_der(bytes)
     }
 
     /// Creates a public key from a private key.
@@ -258,15 +285,30 @@ impl PublicKey {
 
     /// Performs scalar multiplication on this public key.
     ///
-    /// Returns: `this * scalar`
-    ///
-    /// This is used internally for ECDH.
+    /// Returns: `this * scalar`, a scalar multiple of a point. Given a private
+    /// key's scalar (named by its caller through `PrivateKey::to_bytes`), the
+    /// result is the ECDH shared secret as a `PublicKey`, which prints the
+    /// point; the derivation doors (`derive_shared_secret`) return a
+    /// [`SharedSecret`](super::SharedSecret) instead.
     pub fn mul_scalar(&self, scalar_bytes: &[u8; 32]) -> Result<PublicKey> {
         let scalar = bytes_to_scalar(scalar_bytes)?;
+        Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * scalar)
+    }
 
-        let point = ProjectivePoint::from(*self.inner.as_affine());
-        let result = point * scalar;
+    /// `this * key`, the scalar read from the private key in a wrapper that
+    /// wipes it when dropped (#912): the same point as
+    /// `mul_scalar(&key.to_bytes())`, with no byte copy of the scalar
+    /// exported and left behind. The product is the ECDH shared secret when
+    /// `self` is the other party's key.
+    pub(crate) fn mul_secret(&self, key: &super::PrivateKey) -> Result<PublicKey> {
+        let scalar = key.secret_scalar();
+        let secret: &Scalar = &scalar;
+        Self::from_product(ProjectivePoint::from(*self.inner.as_affine()) * secret)
+    }
 
+    /// The public key a scalar multiplication's product is, the identity
+    /// refused.
+    fn from_product(result: ProjectivePoint) -> Result<PublicKey> {
         let affine = result.to_affine();
         if affine.is_identity().into() {
             return Err(Error::PointAtInfinity);
@@ -288,10 +330,15 @@ impl PublicKey {
     ///
     /// # Returns
     ///
-    /// The shared secret as a public key (representing the resulting point)
-    pub fn derive_shared_secret(&self, other_privkey: &super::PrivateKey) -> Result<PublicKey> {
-        let scalar_bytes = other_privkey.to_bytes();
-        self.mul_scalar(&scalar_bytes)
+    /// The shared secret, a [`SharedSecret`](super::SharedSecret): its
+    /// `Debug` prints no secret, and it is revealed only through
+    /// `to_compressed`, `x` and `to_point`.
+    pub fn derive_shared_secret(
+        &self,
+        other_privkey: &super::PrivateKey,
+    ) -> Result<super::SharedSecret> {
+        self.mul_secret(other_privkey)
+            .map(super::SharedSecret::from_point)
     }
 
     /// Creates a public key by multiplying the generator point G by a scalar.
@@ -386,7 +433,10 @@ fn bytes_to_scalar(bytes: &[u8]) -> Result<Scalar> {
 
 impl PartialEq for PublicKey {
     fn eq(&self, other: &Self) -> bool {
-        self.to_compressed() == other.to_compressed()
+        // No early exit where two bytes differ (#912): a `PublicKey`
+        // can hold a secret point (`SharedSecret::to_point`, `mul_scalar`).
+        use subtle::ConstantTimeEq;
+        self.to_compressed().ct_eq(&other.to_compressed()).into()
     }
 }
 
@@ -440,7 +490,7 @@ impl<'de> serde::Deserialize<'de> for PublicKey {
             where
                 E: serde::de::Error,
             {
-                PublicKey::from_hex(v).map_err(serde::de::Error::custom)
+                PublicKey::from_strict_hex(v).map_err(serde::de::Error::custom)
             }
         }
 
@@ -534,6 +584,42 @@ mod tests {
     fn test_public_key_invalid_hex() {
         assert!(PublicKey::from_hex("invalid").is_err());
         assert!(PublicKey::from_hex("02").is_err());
+    }
+
+    /// #912: the door that reads the scalar from the key answers the point
+    /// `mul_scalar` answers for the key's bytes, and both ECDH doors with it.
+    #[test]
+    fn mul_secret_is_mul_scalar_of_the_keys_bytes_912() {
+        for (a, b) in [(1u8, 2u8), (2, 3), (7, 250), (255, 1)] {
+            let mut a_bytes = [0u8; 32];
+            a_bytes[31] = a;
+            let mut b_bytes = [0x11u8; 32];
+            b_bytes[0] = b;
+            let alice = crate::primitives::ec::PrivateKey::from_bytes(&a_bytes).unwrap();
+            let bob = crate::primitives::ec::PrivateKey::from_bytes(&b_bytes).unwrap();
+            let by_bytes = bob.public_key().mul_scalar(&alice.to_bytes()).unwrap();
+            let by_key = bob.public_key().mul_secret(&alice).unwrap();
+            assert_eq!(by_key.to_compressed(), by_bytes.to_compressed());
+            assert_eq!(
+                alice
+                    .derive_shared_secret(&bob.public_key())
+                    .unwrap()
+                    .to_compressed(),
+                by_bytes.to_compressed()
+            );
+            assert_eq!(
+                bob.public_key()
+                    .derive_shared_secret(&alice)
+                    .unwrap()
+                    .to_compressed(),
+                by_bytes.to_compressed()
+            );
+            // a * B = b * A
+            assert_eq!(
+                alice.public_key().mul_secret(&bob).unwrap().to_compressed(),
+                by_bytes.to_compressed()
+            );
+        }
     }
 
     #[test]

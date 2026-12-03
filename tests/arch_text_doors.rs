@@ -27,6 +27,7 @@ const DERIVES: &str = "reads the text as bytes into a derivation, an HMAC, a sig
 const URLS: &str = "keeps the text as a URL for later requests, no cut";
 const WRITES: &str = "writes the text whole, as bytes, into a field, no cut";
 const NAMES: &str = "names a field in an error message, no cut";
+const UNREACHED: &str = "a `pub` function of a `pub(crate)` module, no door of the crate";
 
 /// The doors of `src/` that take text and are not rows of the family table:
 /// a file, its doors (a name twice for two doors of that name), the reason.
@@ -39,6 +40,14 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         DERIVES,
     ),
     ("auth/certificates/verifiable.rs", "decrypt_field decrypt_fields", DERIVES),
+    ("auth/clients/auth_fetch.rs", "with_transport_factory fetch", SENDS),
+    (
+        "auth/clients/labels.rs",
+        "payment_labels",
+        "cuts the text at a `find` of an ASCII `=`: an edge by construction",
+    ),
+    ("auth/clients/response.rs", "header from_authenticated_payload", KEYS),
+    ("auth/clients/state.rs", "send_certificate_request", SENDS),
     (
         "auth/peer.rs",
         "to_peer get_authenticated_session request_certificates send_certificate_response",
@@ -49,7 +58,9 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "get_session get_session_mut remove_by_nonce has_session get_sessions_for_identity",
         KEYS,
     ),
+    ("auth/session_nonces.rs", "claim_message_nonce claim_initial_request_nonce", KEYS),
     ("auth/transports/http.rs", "new", URLS),
+    ("auth/transports/http/client.rs", "with_client", URLS),
     ("auth/transports/socketio/mod.rs", "build_envelope_payload", SENDS),
     (
         "auth/types.rs",
@@ -58,7 +69,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("auth/utils/nonce.rs", "create_nonce verify_nonce", DERIVES),
     ("auth/utils/validation.rs", "validate_certificates validate_certificate", KEYS),
-    ("auth/utils/validation.rs", "get_verifiable_certificates", SENDS),
+    ("auth/utils/verifiable.rs", "get_verifiable_certificates", SENDS),
     ("compat/bip32.rs", "generate_hd_key_from_mnemonic", DERIVES),
     ("compat/bip39/mnemonic.rs", "to_seed", DERIVES),
     (
@@ -66,11 +77,9 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "revoke_certificate_revelation resolve_by_identity_key discover_certificates discover_certificates_by_type get_contact remove_contact",
         "sends the text to an overlay or a wallet whole; its one cut is of a certificate subject's hex, ASCII",
     ),
-    (
-        "identity/contacts.rs",
-        "get_contact update_contact remove_contact search_contacts get_contacts_by_tag",
-        KEYS,
-    ),
+    ("identity/contacts.rs", "get_contact update_contact", KEYS),
+    ("identity/contacts_actions.rs", "remove_contact", KEYS),
+    ("identity/contacts_cache.rs", "search_contacts get_contacts_by_tag", KEYS),
     (
         "kvstore/global.rs",
         "get set remove get_by_controller batch_get batch_set batch_remove get_by_tags",
@@ -78,11 +87,12 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("kvstore/interpreter.rs", "verify_signature", DERIVES),
     ("kvstore/local.rs", "get get_entry set remove has batch_get batch_set batch_remove", SENDS),
+    ("messages/signed_wallet.rs", "sign_with_wallet", SENDS),
     ("overlay/host_reputation_tracker.rs", "record_success record_failure snapshot", KEYS),
-    ("overlay/lookup_resolver.rs", "find_competent_hosts", SENDS),
+    ("overlay/lookup_resolver/discovery.rs", "find_competent_hosts", SENDS),
     (
         "overlay/overlay_admin_token_template.rs",
-        "create_overlay_admin_token create_signed_overlay_admin_token",
+        "create_signed_overlay_admin_token",
         DERIVES,
     ),
     ("primitives/ec/private_key.rs", "derive_child", DERIVES),
@@ -92,26 +102,21 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "to_pushdrop_fields to_pushdrop_fields to_pushdrop_fields to_pushdrop_fields",
         WRITES,
     ),
+    ("script/templates/pushdrop_wallet.rs", "lock_with_wallet", SENDS),
+    (
+        "script/templates/pushdrop_wallet_unlock.rs",
+        "unlock_with_wallet unlock_with_wallet_defaults",
+        SENDS,
+    ),
     ("storage/downloader.rs", "resolve download download", URLS),
     ("storage/uploader.rs", "find_file find_file renew_file renew_file", URLS),
-    (
-        "transaction/beef.rs",
-        "find_txid_mut find_transaction_for_signing make_txid_only to_binary_atomic",
-        KEYS,
-    ),
-    (
-        "transaction/beef/link.rs",
-        "find_atomic_transaction find_atomic_transaction_limited find_atomic_transaction_with_budget from_beef_with_budget",
-        KEYS,
-    ),
     ("transaction/broadcasters/arc.rs", "new", URLS),
     ("transaction/broadcasters/teranode.rs", "new", URLS),
     ("transaction/broadcasters/whatsonchain.rs", "with_base_url", URLS),
     ("transaction/chain_trackers/block_headers_service.rs", "with_url", URLS),
     ("transaction/chain_trackers/whatsonchain.rs", "with_base_url", URLS),
     ("transaction/fee_models/live_policy.rs", "with_url", URLS),
-    ("transaction/merkle_path.rs", "contains_and_mark", KEYS),
-    ("transaction/transaction.rs", "from_beef from_beef_subject from_beef_with_limits add_input_from update_metadata", KEYS),
+    ("transaction/transaction.rs", "update_metadata", KEYS),
     (
         "wallet/key_deriver.rs",
         "derive_public_key derive_private_key derive_private_key_raw derive_symmetric_key reveal_specific_secret",
@@ -122,15 +127,24 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate discover_by_identity_key discover_by_attributes get_header wait_for_authentication reveal_counterparty_key_linkage reveal_specific_key_linkage",
         SENDS,
     ),
+    ("wallet/substrates/result_values/beef.rs", "subject", KEYS),
     ("wallet/types.rs", "validate_satoshis", NAMES),
     (
         "wallet/validation.rs",
         "validate_satoshis validate_integer validate_integer_u32 validate_positive_integer_or_zero",
         NAMES,
     ),
+    ("wallet/validation/crypto.rs", "validate_result_public_key", UNREACHED),
+    ("wallet/wire/discovery.rs", "discover_by_identity_key discover_by_attributes", SENDS),
+    ("wallet/wire/encoding.rs", "write_signed_var_int", NAMES),
+    (
+        "wallet/wire/linkage.rs",
+        "reveal_counterparty_key_linkage reveal_specific_key_linkage",
+        SENDS,
+    ),
     (
         "wallet/wire/transceiver.rs",
-        "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate discover_by_identity_key discover_by_attributes get_header wait_for_authentication",
+        "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate get_header wait_for_authentication",
         SENDS,
     ),
 ];
@@ -139,12 +153,30 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
 /// count of ASCII bytes (an edge by construction), or a cut of bytes or of
 /// a `Vec`.
 const SPLIT_AT: &[(&str, usize)] = &[
+    // at a `find`: an edge
+    ("auth/transports/socketio/packet_rules.rs", 1),
     // an HMAC's bytes
     ("compat/bip32.rs", 2),
+    // a wordlist's bytes, at an LF
+    ("compat/bip39/wordlists/mod.rs", 2),
+    // bytes, at `valid_up_to`
+    ("identity/client_record_lenient.rs", 1),
+    // a `Vec` of fields
+    ("kvstore/token_validation.rs", 1),
+    // at a `find`: an edge
+    ("overlay/admin_token_validation.rs", 1),
     // a ciphertext's bytes
     ("primitives/symmetric.rs", 1),
+    // a `Vec` of fields
+    ("registry/token.rs", 1),
     // a reader's bytes
     ("transaction/beef_stream.rs", 1),
+    // at a `find` of an ASCII byte: an edge
+    ("util/debug_redact.rs", 3),
+    // a compiled table's bytes
+    ("wallet/collation.rs", 4),
+    // six ASCII bytes checked first
+    ("wallet/substrates/result_values/timestamp.rs", 1),
 ];
 
 /// A crate file's text, `\r\n` read as `\n`, comments and the insides of

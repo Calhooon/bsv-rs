@@ -17,9 +17,9 @@
 //! this census runs bsv-rs's `Spend` interpreter in the ts-sdk *default*
 //! evaluation mode (no flag word passed). That mode enforces, for transaction
 //! version <= 1, MINIMALDATA (minimal pushes + minimally-encoded numbers),
-//! LOW_S, NULLDUMMY and CLEANSTACK, and at every version SIGPUSHONLY
-//! (push-only unlocking scripts), strict DER/pubkey encodings and
-//! SIGHASH_FORKID-required; it has no NULLFAIL, MINIMALIF or
+//! LOW_S, NULLDUMMY, CLEANSTACK and SIGPUSHONLY (push-only unlocking scripts,
+//! #816), and at every version strict DER/pubkey encodings. A signature
+//! without SIGHASH_FORKID uses the original digest (#429); it has no NULLFAIL, MINIMALIF or
 //! DISCOURAGE_UPGRADABLE_NOPS rule; and it runs the post-genesis BSV opcode
 //! set (OP_MUL/OP_CAT/OP_LSHIFT... enabled; a second OP_ELSE, an undefined
 //! opcode executed and a truncated push reached are failures; no pre-genesis
@@ -31,12 +31,24 @@
 //! flags (P2SH, STRICTENC, UTXO_AFTER_GENESIS, ...). Since 0.3.26
 //! `Spend::set_flags(ScriptFlags::from_names(..))` can express a node word
 //! (the rules above become the word's, with NULLFAIL, MINIMALIF and
-//! DISCOURAGE_UPGRADABLE_NOPS); driving the fixtures through it is the
-//! census's next step. Until then, vectors whose expected outcome depends on
-//! a flag configuration the default mode cannot express are counted per-class
-//! below, with the class totals pinned.
+//! DISCOURAGE_UPGRADABLE_NOPS); the node's own fixtures are driven through
+//! the era words by `tests/conformance_node_words_1059.rs` (#1059), read in
+//! place from a bitcoin-sv checkout. Here, in the default mode, vectors whose
+//! expected outcome depends on a flag configuration the default mode cannot
+//! express are counted per-class below, with the class totals pinned.
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
+
+#[path = "support/conformance_script_allowlist.rs"]
+mod conformance_script_allowlist;
+use conformance_script_allowlist::{classify_chronicle_hash_type, EVALUATION_UNSUPPORTED_PINS};
+#[path = "support/conformance_signature_words_417.rs"]
+mod conformance_signature_words_417;
+use conformance_signature_words_417::classify_signature_words_417;
+#[path = "support/conformance_door_855.rs"]
+mod conformance_door_855;
+#[path = "support/conformance_forkid_gate_429.rs"]
+mod conformance_forkid_gate_429;
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -184,7 +196,9 @@ fn silence_panics() -> Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send>
 /// 0xffffffff), one output carrying the locking script and amount, locktime 0.
 fn crediting_txid(locking_script: &LockingScript, amount: u64) -> [u8; 32] {
     let mut input = TransactionInput::new(
-        "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        "0000000000000000000000000000000000000000000000000000000000000000"
+            .parse()
+            .unwrap(),
         0xffff_ffff,
     );
     input.unlocking_script = Some(UnlockingScript::from_chunks(vec![
@@ -314,9 +328,9 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
                 Some("flag-dependent ELSE/ENDIF structure rules not expressible in bsv-rs")
             }
             // STRICTENC without SIGHASH_FORKID: a signature CARRYING the
-            // FORKID bit must be rejected. bsv-rs always requires FORKID.
+            // FORKID bit must be rejected. The default permits that bit.
             "ILLEGAL_FORKID" => {
-                Some("bsv-rs always requires SIGHASH_FORKID (cannot reject FORKID-bit sigs)")
+                Some("the default mode permits SIGHASH_FORKID (fixture forbids the bit)")
             }
             // node-transaction fixtures carry no result code; attribute via
             // flags.
@@ -353,9 +367,13 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
             );
         }
         if msg.contains("can only contain push operations") && !has("SIGPUSHONLY") {
-            return Some("bsv-rs always enforces SIGPUSHONLY (push-only unlocking scripts)");
+            // version <= 1 alone since #816 (`Spend.ts:365-369`)
+            return Some("the default mode enforces SIGPUSHONLY at version <= 1 (a word would express the fixture)");
         }
-        if (msg.contains("not minimally-encoded") || msg.contains("Invalid script number"))
+        // a non-minimal number in the reference's words since bsv-rs#397
+        if (msg.contains("not minimally-encoded")
+            || msg.contains("Invalid script number")
+            || msg == "non-minimally encoded script number")
             && !has("MINIMALDATA")
         {
             return Some("the default mode enforces MINIMALDATA at version <= 1 (a word would express the fixture)");
@@ -363,17 +381,16 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
         if msg.contains("clean stack") && !has("CLEANSTACK") {
             return Some("the default mode enforces CLEANSTACK at version <= 1 (a word would express the fixture)");
         }
-        if msg.contains("SIGHASH_FORKID") && !has("SIGHASH_FORKID") {
-            return Some("bsv-rs always requires SIGHASH_FORKID (legacy-signature fixtures)");
-        }
         // Since 0.3.29 the hash type's base is tested before the FORKID bit,
         // as the reference orders the two (interpreter.cpp:291-294, then
         // 305-306), so a legacy signature whose base is undefined (the node's
         // "undefined hashtype but no STRICTENC" fixtures) is refused at the
-        // base test first. The fixture is the same legacy-signature class:
-        // bsv-rs always requires FORKID and cannot run it either way.
+        // base test first. Since #429 legacy signatures run, so this class
+        // names only the undefined-type restriction still applied by default.
         if msg.starts_with("The signature's hash type (") && !has("SIGHASH_FORKID") {
-            return Some("bsv-rs always requires SIGHASH_FORKID (legacy-signature fixtures)");
+            return Some(
+                "the default mode enforces defined hash types (legacy fixtures without STRICTENC)",
+            );
         }
         if msg.contains("low S") && !has("LOW_S") {
             return Some("the default mode enforces LOW_S at version <= 1 (a word would express the fixture)");
@@ -381,7 +398,9 @@ fn classify_node_mismatch(ctx: &MismatchContext<'_>) -> Option<&'static str> {
         if msg.contains("dummy") && !has("NULLDUMMY") {
             return Some("the default mode enforces NULLDUMMY at version <= 1 (a word would express the fixture; the census runs the default mode)");
         }
-        if (msg.contains("signature format is invalid") || msg.contains("public key"))
+        if (msg.contains("signature format is invalid")
+            || msg.contains("public key")
+            || msg == "Public key is empty.")
             && !has("STRICTENC")
             && !has("DERSIG")
         {
@@ -417,14 +436,15 @@ fn is_p2sh_hex(script_pubkey_hex: &str) -> bool {
 /// (a new failure fails the test, and once a bug is fixed its entry goes
 /// stale and must be removed).
 ///
-/// *** BUG 1 (15 vectors): bsv-rs OP_CHECKMULTISIG validates the DER/pubkey
+/// *** BUG 1 (10 vectors after #429): bsv-rs OP_CHECKMULTISIG validates the DER/pubkey
 /// encoding of EVERY signature and public key up front
-/// (src/script/spend.rs::op_checkmultisig), while the node and ts-sdk only
+/// (src/script/spend/crypto.rs::op_checkmultisig), while the node and ts-sdk only
 /// check encodings for (sig, key) pairs actually evaluated — empty sigs and
 /// keys skipped after an early exit are never encoding-checked. Fixtures with
 /// e.g. 20 empty sigs against garbage pubkeys wrapped in NOT are consensus-
-/// VALID but bsv-rs rejects them ("OP_CHECKMULTISIG requires correct
-/// encoding..."). ***
+/// VALID but bsv-rs rejects them (since #657 in the encoding check's own
+/// words, as OP_CHECKSIG does; "OP_CHECKMULTISIG requires correct
+/// encoding..." until then). ***
 ///
 /// *** BUG 2 (script-012) — FIXED 2026-07-08: Script::from_binary([0x4c])
 /// (truncated OP_PUSHDATA1) used to PANIC; it now parses to an empty-data
@@ -441,18 +461,6 @@ const EVALUATION_KNOWN_FAILURES: &[(&str, &str)] = &[
         "TS-default multiple OP_ELSE; refused post-Genesis (0.3.27)",
     ),
     // BUG 1 — eager OP_CHECKMULTISIG encoding validation (see above):
-    (
-        "node.script.bitcoin-sv.0698",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.0699",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.bitcoin-sv.1433",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
     (
         "node.script.bitcoin-sv.1535",
         "eager CHECKMULTISIG encoding check (BUG 1)",
@@ -471,18 +479,6 @@ const EVALUATION_KNOWN_FAILURES: &[(&str, &str)] = &[
     ),
     (
         "node.script.bitcoin-sv.1541",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.0666",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.0667",
-        "eager CHECKMULTISIG encoding check (BUG 1)",
-    ),
-    (
-        "node.script.teranode.1384",
         "eager CHECKMULTISIG encoding check (BUG 1)",
     ),
     (
@@ -512,9 +508,12 @@ fn conformance_scripts_evaluation() {
     let Some(dir) = corpus_dir() else { return };
     let file = load_json(&dir.join("vectors/sdk/scripts/evaluation.json"));
     let vectors = file["vectors"].as_array().expect("vectors array");
+    // The corpus at `ts-stack@57c5f130` (evaluation.json 3.0.2), CI's pin since
+    // #1080: 5,116 at `edf6e03` and the six splice-operand vectors `script-034`
+    // to `script-039` beside them, all six run and passed (none unsupported).
     assert_eq!(
         vectors.len(),
-        5116,
+        5122,
         "evaluation.json vector count changed — review new vectors and update the pins"
     );
 
@@ -560,6 +559,36 @@ fn conformance_scripts_evaluation() {
     }
 
     finish_evaluation(summary);
+}
+
+/// The door as a second runner over the same vectors (#855): every
+/// `node-script` vector and every `node-transaction` input with its prevout
+/// judged through `transaction::verify_input` on the spending transaction's
+/// bytes answers what the `Spend` runner answers, valid or refused in the
+/// same words. Its counts are its own; `conformance_scripts_evaluation`'s
+/// pinned totals are untouched.
+#[test]
+fn conformance_scripts_through_the_door_855() {
+    let Some(dir) = corpus_dir() else { return };
+    let file = load_json(&dir.join("vectors/sdk/scripts/evaluation.json"));
+    let vectors = file["vectors"].as_array().expect("vectors array");
+    let prev_hook = silence_panics();
+    let census = conformance_door_855::door_census(vectors);
+    std::panic::set_hook(prev_hook);
+    eprintln!(
+        "through the door: {} node-script vectors, {} node-transaction inputs, {} not expressed ({:?})",
+        census.scripts,
+        census.inputs,
+        census.not_expressed.len(),
+        census.not_expressed
+    );
+    assert!(census.scripts > 0 && census.inputs > 0);
+    assert!(
+        census.differences.is_empty(),
+        "{} differ:\n{}",
+        census.differences.len(),
+        census.differences.join("\n")
+    );
 }
 
 /// Applies mismatch classification for node-script; returns a debug line on
@@ -622,7 +651,10 @@ fn eval_node_script_vector(
 
 /// Shared mismatch recording: unsupported class, known failure, or failure.
 fn record_mismatch(id: &str, ctx: &MismatchContext<'_>, got: bool, summary: &mut Summary) {
-    if let Some(class) = classify_node_mismatch(ctx) {
+    if let Some(class) = classify_chronicle_hash_type(id, ctx)
+        .or_else(|| classify_signature_words_417(id, ctx))
+        .or_else(|| classify_node_mismatch(ctx))
+    {
         summary
             .unsupported
             .entry(class)
@@ -647,71 +679,61 @@ fn record_mismatch(id: &str, ctx: &MismatchContext<'_>, got: bool, summary: &mut
 // sdk.scripts.evaluation — node-sighash fixtures
 // ============================================================================
 
-/// Executes one node-sighash fixture.
+/// Executes both recorded hashes of one node-sighash fixture.
 ///
-/// The fixture's `regular_hash` is the TS `TransactionSignature.format()`
-/// output: BIP-143 (FORKID) preimage when the scope has SIGHASH_FORKID set and
-/// the Chronicle bit is not honored, otherwise the original (legacy/OTDA)
-/// digest algorithm. The fixture's `original_hash` is always OTDA.
-///
-/// bsv-rs implements ONLY the BIP-143/FORKID preimage
-/// (`build_sighash_preimage`); it has no legacy-sighash API. So:
-///   - regular_hash with an effective-FORKID scope → executed and compared.
-///   - regular_hash with an effective-OTDA scope   → unsupported (counted).
-///   - original_hash                                → unsupported (counted via
-///     the same vector: a vector is counted "run" only when its regular hash
-///     is executable; the missing original_hash check is reported once as a
-///     suite-level gap, see `finish_evaluation`).
+/// `regular_hash` uses BIP143 for FORKID without an honored CHRONICLE bit,
+/// otherwise the original digest. Teranode fixtures ignore CHRONICLE.
+/// `original_hash` always uses the original digest, including its `one`
+/// sentinel for an absent input or a SINGLE output beyond the outputs.
 fn eval_node_sighash_vector(
     id: &str,
     input: &Value,
     expected: &Value,
     summary: &mut Summary,
 ) -> Option<String> {
-    const SIGHASH_CHRONICLE: u32 = 0x20;
-    const SIGHASH_FORKID: u32 = 0x40;
+    use bsv_rs::primitives::bsv::sighash::{
+        compute_sighash_original_for_signing, SighashParams, SIGHASH_CHRONICLE, SIGHASH_FORKID,
+    };
 
     let scope = n(input, "hash_type") as u32;
     let ignore_chronicle = input["sources"]
         .as_array()
         .map(|a| a.iter().any(|v| v.as_str() == Some("teranode")))
         .unwrap_or(false);
-    let has_forkid = scope & SIGHASH_FORKID != 0;
-    let has_chronicle = !ignore_chronicle && (scope & SIGHASH_CHRONICLE != 0);
+    let use_original =
+        scope & SIGHASH_FORKID == 0 || (!ignore_chronicle && scope & SIGHASH_CHRONICLE != 0);
 
-    if !has_forkid || has_chronicle {
-        // TS format() falls back to the original transaction digest algorithm
-        // (OTDA) here; bsv-rs has no legacy sighash implementation.
-        summary
-            .unsupported
-            .entry("legacy/OTDA sighash not implemented in bsv-rs")
-            .or_default()
-            .push(id.to_string());
-        return None;
-    }
-
-    let computed = catch(|| -> Result<String, String> {
+    let computed = catch(|| -> Result<[String; 2], String> {
         let raw_tx = from_hex(s(input, "tx_hex"));
         let tx = parse_transaction(&raw_tx).map_err(|e| format!("tx parse failed: {}", e))?;
         let subscript = from_hex(s(input, "script_hex"));
-        // The census sighash path runs through the midstate-reuse cache API —
-        // the same code path `build_sighash_preimage` wraps — so the 5,116
-        // vectors pin the cache implementation directly.
-        let mut sighash_cache = SighashCache::new(&tx);
-        let preimage = sighash_cache
-            .preimage(
-                n(input, "input_index") as usize,
-                &subscript,
-                0, // fixture context: no amount (matches the TS runner)
-                scope,
-            )
-            .map_err(|e| format!("sighash preimage failed: {}", e))?;
-        let mut digest = sha256d(&preimage);
-        digest.reverse(); // display order, as in the fixture
-        Ok(to_hex(&digest))
+        let index = n(input, "input_index") as usize;
+        let original = compute_sighash_original_for_signing(&SighashParams {
+            version: tx.version,
+            inputs: &tx.inputs,
+            outputs: &tx.outputs,
+            locktime: tx.locktime,
+            input_index: index,
+            subscript: &subscript,
+            satoshis: 0, // fixture context: no amount (matches the TS runner)
+            scope,
+        });
+        let regular = if use_original {
+            original
+        } else {
+            // Keep the BIP143 side on the midstate-reuse cache API.
+            let preimage = SighashCache::new(&tx)
+                .preimage(index, &subscript, 0, scope)
+                .map_err(|e| format!("sighash preimage failed: {}", e))?;
+            sha256d(&preimage)
+        };
+        Ok([regular, original].map(|mut digest| {
+            digest.reverse(); // display order, as in the fixture
+            to_hex(&digest)
+        }))
     });
     let got = match computed {
-        Some(Ok(hex)) => hex,
+        Some(Ok(hashes)) => hashes,
         Some(Err(e)) => {
             summary.run += 1;
             summary.failures.push(format!("{}: {}", id, e));
@@ -726,18 +748,19 @@ fn eval_node_sighash_vector(
             return None;
         }
     };
-    let want = s(expected, "regular_hash");
+    let want = [s(expected, "regular_hash"), s(expected, "original_hash")];
 
     summary.run += 1;
     if got == want {
         summary.passed += 1;
         None
     } else {
-        summary.failures.push(format!(
-            "{}: FORKID sighash mismatch: expected {}, got {}",
-            id, want, got
-        ));
-        Some(format!("{}\tsighash expected={} got={}", id, want, got))
+        let detail = format!(
+            "{}: sighash mismatch: regular_hash expected={}, got={}; original_hash expected={}, got={}",
+            id, want[0], got[0], want[1], got[1]
+        );
+        summary.failures.push(detail.clone());
+        Some(detail)
     }
 }
 
@@ -770,8 +793,13 @@ fn eval_node_transaction_vector(
     // always echoes the input. Re-serialize from the parsed fields instead so
     // a lenient parse of a malformed tx cannot round-trip vacuously.
     let reserialized = |t: &Transaction| {
-        Transaction::with_params(t.version, t.inputs.clone(), t.outputs.clone(), t.lock_time)
-            .to_hex()
+        Transaction::with_params(
+            t.version(),
+            t.inputs().to_vec(),
+            t.outputs().to_vec(),
+            t.lock_time(),
+        )
+        .to_hex()
     };
     let tx = match parsed {
         Ok(t) if reserialized(&t) == tx_hex => t,
@@ -797,9 +825,9 @@ fn eval_node_transaction_vector(
     let mut first_error = String::new();
     let mut any_p2sh_prevout = false;
 
-    for (vin, txin) in tx.inputs.iter().enumerate() {
+    for (vin, txin) in tx.inputs().iter().enumerate() {
         let prevout = prevouts.iter().find(|p| {
-            Some(s(p, "txid")) == txin.source_txid.as_deref()
+            txin.source_txid.is_some_and(|t| t == s(p, "txid"))
                 && (n(p, "vout") as u32) == txin.source_output_index
         });
         let Some(prevout) = prevout else {
@@ -869,7 +897,7 @@ fn eval_node_transaction_vector(
 fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<(), String> {
     use bsv_rs::primitives::bsv::sighash::TxInput;
 
-    let txin = &tx.inputs[vin];
+    let txin = &tx.inputs()[vin];
     let locking = LockingScript::from_hex(s(prevout, "script_pubkey_hex"))
         .map_err(|e| format!("prevout script parse: {}", e))?;
     let unlocking = txin
@@ -878,7 +906,7 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
         .ok_or_else(|| "missing unlocking script".to_string())?;
 
     let other_inputs: Vec<TxInput> = tx
-        .inputs
+        .inputs()
         .iter()
         .enumerate()
         .filter(|(i, _)| *i != vin)
@@ -894,7 +922,7 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
         })
         .collect();
     let outputs: Vec<TxOutput> = tx
-        .outputs
+        .outputs()
         .iter()
         .map(|o| TxOutput {
             satoshis: o.satoshis.unwrap_or(0),
@@ -907,13 +935,13 @@ fn validate_tx_input(tx: &Transaction, vin: usize, prevout: &Value) -> Result<()
         source_output_index: txin.source_output_index,
         source_satoshis: n(prevout, "amount_satoshis") as u64,
         locking_script: locking,
-        transaction_version: tx.version as i32,
+        transaction_version: tx.version() as i32,
         other_inputs,
         outputs,
         input_index: vin,
         unlocking_script: unlocking,
         input_sequence: txin.sequence,
-        lock_time: tx.lock_time,
+        lock_time: tx.lock_time(),
         memory_limit: None,
         work_limit: None,
     });
@@ -1263,7 +1291,7 @@ fn finish_evaluation(summary: Summary) {
     // No silent drops: every vector is accounted for.
     assert_eq!(
         summary.run + summary.unsupported_total() + summary.skipped.len(),
-        5116,
+        5122,
         "vector accounting mismatch"
     );
     // 2 × skip:true + 35 × vector-level parity_class:"intended" (the
@@ -1283,92 +1311,6 @@ fn finish_evaluation(summary: Summary) {
         summary.panics
     );
 }
-
-/// Pinned per-class unsupported counts for sdk.scripts.evaluation.
-/// Audited empirically against corpus stats (5,116 vectors, META.json
-/// last_updated 2026-05-19) — see classify_node_mismatch for what each class
-/// means. THESE ARE NOT FAILURES — they are enumerated capability gaps of
-/// the default mode (strict at version <= 1, post-genesis) and its
-/// FORKID-only sighash. Any drift (corpus update, SDK behavior change) fails
-/// the assert and forces a re-audit.
-const EVALUATION_UNSUPPORTED_PINS: &[(&str, usize)] = &[
-    // 2026-09-23 repin (0.3.27, the five residual consensus rules): the class
-    // "UTXO_AFTER_CHRONICLE opcode semantics not implemented" (5) is gone, the
-    // census now sets the Chronicle gate from each fixture's flags and the five
-    // fixtures execute; "flag-dependent ELSE/ENDIF structure rules" (30) is
-    // gone, the post-Genesis fixtures expecting the single-ELSE refusal now
-    // pass and the pre-Genesis ones that assert a second OP_ELSE inverting the
-    // branch are the new class below (26); "flag-dependent opcode set"
-    // 12 -> 4 (undefined opcodes and unexecuted OP_VERIF now judged as the
-    // node does); "pre-genesis OP_RETURN semantics" 34 -> 28 and CLEANSTACK
-    // 195 -> 194 (a RETURN inside a conditional no longer clears the
-    // conditional stack, so those fixtures now match). Zero new mismatches;
-    // script-021 (the TS default's multiple OP_ELSE) is a known failure.
-    // 2026-07-09 repin (225 -> 195): Spend now mirrors ts-sdk's version-based
-    // relaxed mode (tx version > 1 disables CLEANSTACK/LOW_S/MINIMALDATA).
-    // 30 version-2 fixtures that previously died at the always-on clean-stack
-    // check now execute; 27 pass conformantly (moved to `run`) and 3 progress
-    // to the CLTV/CSV gap below (5 -> 8). Zero new mismatches.
-    ("the default mode enforces CLEANSTACK at version <= 1 (a word would express the fixture)", 194),
-    ("the default mode enforces LOW_S at version <= 1 (a word would express the fixture)", 9),
-    ("the default mode enforces MINIMALDATA at version <= 1 (a word would express the fixture)", 181),
-    ("the default mode enforces NULLDUMMY at version <= 1 (a word would express the fixture; the census runs the default mode)", 4),
-    (
-        "bsv-rs always enforces SIGPUSHONLY (push-only unlocking scripts)",
-        319,
-    ),
-    // 2026-11-18 repin (strict-DER 54 -> 55, legacy-signature 36 -> 35; net 0,
-    // zero new mismatches): #397 adds the default-mode Chronicle version gate,
-    // so a no-FORKID signature that also carries the Chronicle bit at version 1
-    // is now refused by that gate ("The signature format is invalid.") before
-    // the FORKID requirement it used to hit ("must use SIGHASH_FORKID"). The
-    // fixture is unchanged and still unsupported; its refusal MESSAGE moved it
-    // from the FORKID bucket to the signature-format bucket. One fixture, the
-    // total unsupported and the pass count unchanged.
-    (
-        "strict DER/pubkey encodings are always enforced (SIGHASH_FORKID implies STRICTENC on the reference too)",
-        55,
-    ),
-    (
-        "bsv-rs always requires SIGHASH_FORKID (cannot reject FORKID-bit sigs)",
-        6,
-    ),
-    (
-        "bsv-rs always requires SIGHASH_FORKID (legacy-signature fixtures)",
-        35,
-    ),
-    (
-        "flag-dependent opcode set (pre-genesis/Chronicle) not expressible in bsv-rs",
-        4,
-    ),
-    (
-        "pre-genesis multiple OP_ELSE (bsv-rs runs the post-genesis single-ELSE rule)",
-        26,
-    ),
-    // NOTE: this is HALF the sighash corpus. The fixture's `regular_hash`
-    // uses the original (legacy) digest algorithm whenever the FORKID bit is
-    // absent (or the Chronicle bit applies), and `original_hash` is ALWAYS
-    // legacy. bsv-rs has no legacy-sighash API at all
-    // (`build_sighash_preimage` is BIP-143-only), so the 756 executed
-    // sighash vectors cover the FORKID `regular_hash` side only.
-    ("legacy/OTDA sighash not implemented in bsv-rs", 1244),
-    ("no CLTV/CSV enforcement in bsv-rs (post-genesis NOPs)", 8),
-    ("DISCOURAGE_UPGRADABLE_NOPS is not in the default mode (only under a word)", 20),
-    ("MINIMALIF is not in the default mode (only under a word)", 6),
-    (
-        "no P2SH redeem-script evaluation in bsv-rs (post-genesis rules)",
-        72,
-    ),
-    ("no isRelaxed evaluation mode in bsv-rs", 3),
-    (
-        "pre-genesis OP_RETURN semantics (bsv-rs implements post-genesis skip)",
-        28,
-    ),
-    (
-        "pre-genesis limits (bsv-rs runs post-genesis/unlimited rules)",
-        14,
-    ),
-];
 
 // ============================================================================
 // Script-domain regression vectors
@@ -1452,20 +1394,15 @@ fn shift_via_interpreter(value: &[u8], shift_bits: i64, shift_op: u8, want: &[u8
 /// `BigNumber::mul(1<<n)` + `to_bytes_be(buf.len())`, and `to_bytes_be`
 /// PANICS ("BigNumber requires N bytes, but only M requested") whenever the
 /// shifted value overflows the original width, instead of dropping the high
-/// bits like the node and the fixed ts-sdk/go-sdk do. src/script/spend.rs
-/// (OP_LSHIFT arm) + src/primitives/bignum.rs::to_bytes_be. ***
+/// bits like the node and the fixed ts-sdk/go-sdk do. src/script/spend/bitwise.rs
+/// (`shifted`) + src/primitives/bignum.rs::to_bytes_be. ***
 const REGRESSION_KNOWN_FAILURES: &[(&str, &str)] = &[
     // (lshift-truncation.0001/.0003 FIXED 2026-07-08: OP_LSHIFT/OP_RSHIFT are
     // now width-preserving bitwise byte shifts — no BigNumber, no panic, no
-    // 63-bit clamp. src/script/spend.rs.)
-    // *** BUG (ASM parity): ScriptChunk::to_asm renders OP_0 as "0" (and
-    // OP_1NEGATE as "-1"), while ts-sdk renders "OP_0"/"OP_1NEGATE". Scripts
-    // round-tripped through ASM across the two SDKs disagree.
-    // src/script/chunk.rs::to_asm. ***
-    (
-        "regression.script.writebin-empty.0001",
-        "writeBin([]).toASM() must be 'OP_0'; bsv-rs renders '0' (ts-sdk ASM parity bug)",
-    ),
+    // 63-bit clamp. src/script/spend/bitwise.rs, `shifted`.)
+    // (writebin-empty.0001 FIXED by #723: ScriptChunk::to_asm writes OP_0
+    // and OP_1NEGATE by the reference's names, OP.ts:6-7,11 at edf6e03,
+    // where it wrote "0" and "-1". src/script/chunk.rs::to_asm.)
 ];
 
 #[test]

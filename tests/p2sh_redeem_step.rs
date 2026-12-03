@@ -4,9 +4,12 @@
 //! bitcoin-sv v1.2.2 `src/script/interpreter.cpp:2380-2420`: a coin created
 //! before Genesis whose locking script is `OP_HASH160 <20 bytes> OP_EQUAL` is
 //! spent only when the unlocking script is push-only and its last push, run as
-//! a script on the stack the other pushes leave, succeeds. `Transaction::verify`
-//! and the streaming reader now run that step; until this fix neither did, and
-//! a spend the node refuses was answered valid. `Spend` itself is unchanged.
+//! a script on the stack the other pushes leave, succeeds. Every default-mode
+//! door of this crate (the whole-transaction verifier, the streaming reader,
+//! the one-input door) now runs that step; until this fix none did, and a
+//! spend the node refuses was answered valid. A word carries
+//! `UTXO_AFTER_GENESIS`, for which the node runs no step, and is unchanged; a
+//! chain's `ChainParams` declines a pre-Genesis coin, as before.
 //!
 //! The fixtures are this crate's writer's: a parent proven at height 600,000
 //! (below mainnet's Genesis, 620,538) paying the coin, and an unproven child
@@ -17,12 +20,16 @@
 
 use std::io::Cursor;
 
+use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{hash160, to_hex, PrivateKey};
-use bsv_rs::script::{LockingScript, Script, SigningContext, UnlockingScript};
-use bsv_rs::transaction::beef_stream::{ChainTip, Hash32, Headers, SpendRefusal};
+use bsv_rs::script::{
+    LockingScript, ProtocolEra, Script, ScriptFlags, SigningContext, UnlockingScript,
+};
+use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
-    verify_stream, verify_stream_two_pass, AsyncByteSource, AsyncStreamVerifier, MerklePath,
-    MockChainTracker, StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict,
+    verify_input, verify_stream, verify_stream_two_pass, AsyncByteSource, AsyncStreamVerifier,
+    DefaultMode, InputRefusal, InputRules, MerklePath, MockChainTracker, SpendingTransaction,
+    StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
 };
 
 const COIN_HEIGHT: u32 = 600_000;
@@ -56,7 +63,7 @@ fn push(data: &[u8]) -> Vec<u8> {
 /// The parent, proven at `COIN_HEIGHT`, its one output `lock`.
 fn parent(lock: &str) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("ab".repeat(32), 0);
+    let mut input = TransactionInput::new("ab".repeat(32).parse().unwrap(), 0);
     input.set_unlocking_script(UnlockingScript::new());
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(
@@ -64,14 +71,14 @@ fn parent(lock: &str) -> Transaction {
         LockingScript::from_hex(lock).unwrap(),
     ))
     .unwrap();
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&tx.id(), COIN_HEIGHT));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), COIN_HEIGHT));
     tx
 }
 
 /// The unproven child of `version` spending `parent:0` with `unlocking`.
 fn child(parent: Transaction, version: u32, unlocking: &[u8]) -> Transaction {
     let mut tx = Transaction::new();
-    tx.version = version;
+    tx.set_version(version);
     let mut input = TransactionInput::with_source_transaction(parent, 0);
     input.set_unlocking_script(UnlockingScript::from_binary(unlocking).unwrap());
     tx.add_input(input).unwrap();
@@ -81,13 +88,6 @@ fn child(parent: Transaction, version: u32, unlocking: &[u8]) -> Transaction {
     ))
     .unwrap();
     tx
-}
-
-/// The same child, built anew with `unlocking` (this line's transaction
-/// keeps the bytes it serialized first; the signature never reads them).
-fn relocked(tx: &Transaction, unlocking: &[u8]) -> Transaction {
-    let parent = tx.inputs[0].source_transaction.as_ref().unwrap();
-    child(parent.as_ref().clone(), tx.version, unlocking)
 }
 
 /// A FORKID-ALL signature by `key` over input 0 of `tx` with `script_code`.
@@ -110,7 +110,7 @@ fn p2sh_spend(version: u32, redeem: &[u8], signer: Option<&PrivateKey>) -> Trans
     if let Some(signer) = signer {
         let mut unlocking = push(&signature(&tx, signer, redeem));
         unlocking.extend(push(redeem));
-        tx = relocked(&tx, &unlocking);
+        tx.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_binary(&unlocking).unwrap());
     }
     tx
 }
@@ -125,7 +125,7 @@ fn refused_by_the_node() -> Vec<(&'static str, Transaction)> {
     let redeem = checksig_redeem(&key());
     let mut unlocking = push(&signature(&wrong, &other, &redeem));
     unlocking.extend(push(&redeem));
-    wrong = relocked(&wrong, &unlocking);
+    wrong.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_binary(&unlocking).unwrap());
     // An unlocking script that is not push-only, version 2 (the default mode
     // waives push-only above version 1; the step does not): `OP_NOP <51>`.
     let mut nop = vec![0x61];
@@ -150,7 +150,7 @@ fn accepted_by_the_node() -> Vec<(&'static str, Transaction)> {
     let code = LockingScript::from_hex(&lock).unwrap().to_binary();
     let mut unlocking = push(&signature(&p2pkh, &key(), &code));
     unlocking.extend(push(&key().public_key().to_compressed()));
-    p2pkh = relocked(&p2pkh, &unlocking);
+    p2pkh.inputs_mut()[0].set_unlocking_script(UnlockingScript::from_binary(&unlocking).unwrap());
     vec![
         ("a signed P2SH spend, version 2", signed),
         ("a P2SH of OP_1 spent by its push", anyone),
@@ -158,52 +158,16 @@ fn accepted_by_the_node() -> Vec<(&'static str, Transaction)> {
     ]
 }
 
-/// The parent's proof, read by the streaming doors, with a tip.
-struct Facts {
-    height: u64,
-    root: Hash32,
-}
-
-impl Headers for Facts {
-    fn carries(&self, height: u64, root: &Hash32) -> bool {
-        height == self.height && *root == self.root
-    }
-    fn mining_tip(&self) -> Option<ChainTip> {
-        Some(ChainTip {
-            height: NEXT_BLOCK - 1,
-            median_time_past: 1_700_000_000,
-            genesis_height: 620_538,
-            csv_height: 419_328,
-            next_block_time: None,
-        })
-    }
-}
-
-fn parent_of(tx: &Transaction) -> &Transaction {
-    tx.inputs[0].source_transaction.as_ref().unwrap()
-}
-
-fn root_hex(tx: &Transaction) -> String {
-    let parent = parent_of(tx);
-    let proof = parent.merkle_path.as_ref().unwrap();
-    proof.compute_root(Some(&parent.id())).unwrap()
-}
-
-fn facts(tx: &Transaction) -> Facts {
-    let mut root: Hash32 = bsv_rs::primitives::from_hex(&root_hex(tx))
-        .unwrap()
-        .try_into()
-        .unwrap();
-    root.reverse();
-    Facts {
-        height: u64::from(COIN_HEIGHT),
-        root,
-    }
-}
-
+// The tip is mainnet's: the default doors judge by mainnet's heights (#843).
 fn tracker(tx: &Transaction) -> MockChainTracker {
-    let mut tracker = MockChainTracker::new(NEXT_BLOCK - 1);
-    tracker.add_root(COIN_HEIGHT, root_hex(tx));
+    let tip = ChainTip::new(NEXT_BLOCK - 1, 1_700_000_000);
+    let mut tracker = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(Some(tip));
+    let parent = tx.inputs()[0].source_transaction.as_ref().unwrap();
+    let proof = parent.merkle_path.as_ref().unwrap();
+    tracker.add_root(
+        proof.block_height,
+        proof.compute_root(Some(parent.txid())).unwrap().to_string(),
+    );
     tracker
 }
 
@@ -248,37 +212,90 @@ fn whole_answer(result: bsv_rs::Result<bool>) -> Answer {
     }
 }
 
-/// Every default-mode door of this line, named, on `tx`.
+fn input_answer(result: Result<bsv_rs::transaction::InputVerified, InputRefusal>) -> Answer {
+    match result {
+        Ok(_) => Answer::Valid,
+        Err(InputRefusal::Invalid(_)) => Answer::Refused,
+        Err(other) => Answer::Other(format!("{other:?}")),
+    }
+}
+
+/// The input-0 door's arguments: the coin's locking script and value, the
+/// child's bytes.
+fn coin(tx: &Transaction) -> (Vec<u8>, u64, Vec<u8>) {
+    let parent = tx.inputs()[0].source_transaction.as_ref().unwrap();
+    let output = &parent.outputs()[0];
+    (
+        output.locking_script.to_binary(),
+        output.satoshis.unwrap(),
+        tx.to_binary(),
+    )
+}
+
+/// Every default-mode door, named, on `tx`.
 async fn every_default_door(tx: &Transaction) -> Vec<(&'static str, Answer)> {
+    let tracker = tracker(tx);
     let beef = tx.to_beef(false).unwrap();
-    let headers = facts(tx);
+    let (lock, value, raw) = coin(tx);
+    let waived =
+        InputRules::reference_default_with(DefaultMode::new().with_require_push_only(false));
+    let prepared = SpendingTransaction::from_bytes(&raw).unwrap();
     let mut verifier = AsyncStreamVerifier::new(None);
-    let streamed = verifier
-        .run(&mut Chunk(Some(beef.clone())), &tracker(tx))
-        .await;
+    let streamed = verifier.run(&mut Chunk(Some(beef.clone())), &tracker).await;
     vec![
-        ("verify", whole_answer(tx.verify(&tracker(tx), None).await)),
+        (
+            "verify",
+            whole_answer(tx.verify(&tracker, None, None).await),
+        ),
+        (
+            "verify_with_work_budget",
+            whole_answer(
+                tx.verify_with_work_budget(&tracker, None, None, Some(u64::MAX))
+                    .await,
+            ),
+        ),
+        (
+            "verify_with_work_budgets",
+            whole_answer(
+                tx.verify_with_work_budgets(&tracker, None, None, WorkBudget::new())
+                    .await,
+            ),
+        ),
         (
             "verify_stream",
-            stream_answer(&verify_stream(beef.as_slice(), &headers, None).unwrap(), tx),
+            stream_answer(&verify_stream(beef.as_slice(), &tracker, None).unwrap(), tx),
         ),
         (
             "verify_stream_two_pass",
             stream_answer(
-                &verify_stream_two_pass(Cursor::new(&beef), &headers, None).unwrap(),
+                &verify_stream_two_pass(Cursor::new(&beef), &tracker, None).unwrap(),
                 tx,
             ),
         ),
         (
             "StreamVerifier",
             stream_answer(
-                &StreamVerifier::new(beef.as_slice(), &headers, None)
+                &StreamVerifier::new(beef.as_slice(), &tracker, None)
                     .run()
                     .unwrap(),
                 tx,
             ),
         ),
         ("AsyncStreamVerifier", stream_answer(&streamed.unwrap(), tx)),
+        (
+            "verify_input",
+            input_answer(verify_input(
+                &lock,
+                value,
+                &raw,
+                0,
+                &InputRules::reference_default(),
+            )),
+        ),
+        (
+            "SpendingTransaction::verify_input, push-only waived",
+            input_answer(prepared.verify_input(0, &lock, value, &waived)),
+        ),
     ]
 }
 
@@ -324,58 +341,70 @@ async fn a_redeem_script_runs_without_the_chronicle_opcodes_at_every_default_doo
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The least work bound per input under which the stream judges `tx` valid.
-fn least_bound(tx: &Transaction) -> u64 {
-    let beef = tx.to_beef(false).unwrap();
-    let headers = facts(tx);
-    let run = |limit: u64| {
-        let mut verifier = StreamVerifier::new(beef.as_slice(), &headers, None);
-        verifier.set_work_limit(Some(limit));
-        verifier.run().unwrap()
-    };
-    let (mut low, mut high) = (1u64, 1_000_000u64);
-    assert_eq!(stream_answer(&run(high), tx), Answer::Valid);
-    while low < high {
-        let mid = low + (high - low) / 2;
-        if stream_answer(&run(mid), tx) == Answer::Valid {
-            high = mid;
-        } else {
-            low = mid + 1;
-        }
-    }
-    let short = run(low - 1);
-    assert!(
-        matches!(
-            short,
-            Verdict::SpendRefused {
-                why: SpendRefusal::Resource(_),
-                ..
-            }
-        ),
-        "one unit short of the least bound: {short:?}"
-    );
-    low
-}
-
-/// The step is charged to the stream's work bound per input: the least bound
-/// that judges the signed spend valid covers the first evaluation and the
-/// step's signature check together, and one unit less is a decline, never a
-/// verdict. The step runs on what the first evaluation left of the bound: the
-/// least bound is more than a coin locked by the redeem script itself needs.
+/// The step is charged to the input's work budget: the signed spend's whole
+/// work is the first evaluation's and the step's together, so one unit less
+/// is a decline, never a verdict.
 #[test]
 fn the_redeem_step_is_charged_to_the_inputs_work_budget_fr33() {
-    let redeem = checksig_redeem(&key());
-    let low = least_bound(&p2sh_spend(2, &redeem, Some(&key())));
+    let tx = p2sh_spend(2, &checksig_redeem(&key()), Some(&key()));
+    let (lock, value, raw) = coin(&tx);
+    let prepared = SpendingTransaction::from_bytes(&raw).unwrap();
+    let rules = InputRules::reference_default();
+    let whole = prepared
+        .verify_input(0, &lock, value, &rules)
+        .unwrap()
+        .work_spent;
+    let alone = SpendingTransaction::from_bytes(&raw)
+        .unwrap()
+        .verify_input(0, &lock, value, &rules.with_work_limit(whole))
+        .unwrap();
+    assert_eq!(alone.work_spent, whole);
+    let short = SpendingTransaction::from_bytes(&raw).unwrap().verify_input(
+        0,
+        &lock,
+        value,
+        &rules.with_work_limit(whole - 1),
+    );
+    assert!(
+        matches!(short, Err(InputRefusal::Declined(_))),
+        "one unit short of the first evaluation and the step: {short:?}"
+    );
     // The step's checksig alone hashes a preimage: the first evaluation
     // (a push, OP_HASH160 of 35 bytes, a push, OP_EQUAL) spends far less.
-    assert!(low > 200, "the step's signature check is counted: {low}");
-    // The same signature check as the whole of a spend: a coin locked by
-    // the redeem script, signed by its key over it.
-    let bare = child(parent(&to_hex(&redeem)), 2, &[]);
-    let bare = relocked(&bare, &push(&signature(&bare, &key(), &redeem)));
-    let alone = least_bound(&bare);
     assert!(
-        low > alone,
-        "the first evaluation and the step share one bound: {low} against {alone}"
+        whole > 200,
+        "the step's signature check is counted: {whole}"
     );
+}
+
+/// A word carries `UTXO_AFTER_GENESIS` (the coin is post-Genesis by the
+/// caller's word), for which the node runs no step: the word's answers are
+/// unchanged, the attack cells included.
+#[test]
+fn a_word_runs_no_redeem_step_fr33() {
+    let word = InputRules::under(ScriptFlags::block(ProtocolEra::PostChronicle)).unwrap();
+    for (cell, tx) in refused_by_the_node().into_iter().take(2) {
+        let (lock, value, raw) = coin(&tx);
+        let answer = input_answer(verify_input(&lock, value, &raw, 0, &word));
+        assert_eq!(answer, Answer::Valid, "{cell} under the block word");
+    }
+}
+
+/// A chain's `ChainParams` declines a coin below its Genesis height before any
+/// script runs, as before this fix.
+#[tokio::test]
+async fn chain_params_still_decline_a_pre_genesis_coin_fr33() {
+    let main = ChainParams::mainnet();
+    for (cell, tx) in refused_by_the_node()
+        .into_iter()
+        .chain(accepted_by_the_node())
+    {
+        let answer = tx
+            .verify_with_chain_params(&tracker(&tx), None, None, &main)
+            .await;
+        assert!(
+            matches!(answer, Err(bsv_rs::Error::TransactionNotJudged { .. })),
+            "{cell}: {answer:?}"
+        );
+    }
 }

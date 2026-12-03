@@ -1,7 +1,17 @@
 //! Live Policy Fee Model
 //!
 //! This module provides the [`LivePolicy`] fee model that fetches the current
-//! fee rate from an ARC (Avalanche Relay Client) service's policy endpoint.
+//! fee rate from a policy endpoint in ARC's schema (`GET /v1/policy`, its
+//! `miningFee`), such as ARCade's (`arcade@1dbd889`
+//! `services/api_server/routes.go:296-297`).
+//!
+//! The endpoint is the caller's: [`LivePolicy::with_url`] or
+//! [`LivePolicy::with_config`]. The reference reads ARC's GorillaPool policy
+//! and takes no URL (`ts-stack@edf6e03` `LivePolicy.ts:10`); ARC is deprecated
+//! and nowhere a default here (bsv-rs#350, the owner's word of 2026-10-27), so
+//! [`LivePolicy::new`] and [`DEFAULT_POLICY_URL`] are deprecated, and the
+//! `Default`s, which cannot carry `#[deprecated]`, take no URL:
+//! [`LivePolicy::refresh`] refuses until one is given.
 //!
 //! The fee rate is cached to avoid excessive API calls, with a configurable TTL.
 //!
@@ -12,8 +22,8 @@
 //!
 //! #[tokio::main]
 //! async fn main() {
-//!     // Use default GorillaPool ARC endpoint
-//!     let fee_model = LivePolicy::default();
+//!     // The policy endpoint is the caller's (ARCade serves ARC's schema)
+//!     let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy")?;
 //!
 //!     // Refresh the cached fee rate (fetches from API)
 //!     fee_model.refresh().await?;
@@ -26,18 +36,37 @@
 //!
 //! # Reference
 //!
-//! - [ARC Policy Endpoint](https://arc.gorillapool.io/v1/policy)
+//! - `ts-stack@edf6e03` `packages/sdk/src/transaction/fee-models/LivePolicy.ts`
 
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
+use crate::transaction::endpoint_text::is_http_url;
 use crate::transaction::fee_model::FeeModel;
 use crate::transaction::fee_models::SatoshisPerKilobyte;
 use crate::transaction::transaction::Transaction;
 use crate::Result;
 
-/// Default ARC policy endpoint URL.
+/// ARC's GorillaPool policy endpoint, the reference's (`LivePolicy.ts:10`).
+/// No default of this crate's since 0.9.0: [`LivePolicy::new`] alone reads it.
+#[deprecated(
+    since = "0.9.0",
+    note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27): pass the policy URL to LivePolicy::with_url"
+)]
 pub const DEFAULT_POLICY_URL: &str = "https://arc.gorillapool.io/v1/policy";
+
+/// The refusal of a `refresh` with no policy URL.
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+const NO_POLICY_URL: &str =
+    "No policy URL: build the LivePolicy with with_url (ARC is deprecated and no default, bsv-rs#350)";
+
+/// The refusal of [`LivePolicy::with_url`] and [`LivePolicy::with_config`]
+/// for a policy URL that is not an absolute `http:` or `https:` URL with a
+/// host, the reference constructor's words (`ts-stack@57c5f13`
+/// `LivePolicy.ts:56-57`, `isHttpUrl` at `:159-166`; #1066).
+const NOT_AN_HTTP_URL: &str = "policyUrl must be an http(s) URL";
 
 /// Default cache TTL (5 minutes).
 pub const DEFAULT_CACHE_TTL_SECS: u64 = 300;
@@ -46,9 +75,27 @@ pub const DEFAULT_CACHE_TTL_SECS: u64 = 300;
 pub const DEFAULT_FALLBACK_RATE: u64 = 100;
 
 /// Live policy fee model configuration.
-#[derive(Debug, Clone)]
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::LivePolicyConfig) -> bsv_rs::transaction::LivePolicyConfig {
+///     bsv_rs::transaction::LivePolicyConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::LivePolicyConfig) -> bsv_rs::transaction::LivePolicyConfig {
+///     value
+/// }
+/// ```
+// Debug redacts the key (credential_debug.rs)
+#[derive(Clone)]
+#[non_exhaustive]
 pub struct LivePolicyConfig {
-    /// URL for the ARC policy endpoint
+    /// URL of the policy endpoint (ARC's schema); empty in the `Default`,
+    /// which `refresh` refuses
     pub policy_url: String,
     /// API key for authentication (optional)
     pub api_key: Option<String>,
@@ -60,15 +107,57 @@ pub struct LivePolicyConfig {
     pub timeout_ms: u64,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    LivePolicyConfig,
+    bsv_rs::transaction::LivePolicyConfig
+);
+
 impl Default for LivePolicyConfig {
     fn default() -> Self {
         Self {
-            policy_url: DEFAULT_POLICY_URL.to_string(),
+            policy_url: String::new(),
             api_key: None,
             cache_ttl: Duration::from_secs(DEFAULT_CACHE_TTL_SECS),
             fallback_rate: DEFAULT_FALLBACK_RATE,
             timeout_ms: 10_000,
         }
+    }
+}
+
+impl LivePolicyConfig {
+    /// Sets `policy_url`.
+    #[must_use]
+    pub fn with_policy_url(mut self, policy_url: String) -> Self {
+        self.policy_url = policy_url;
+        self
+    }
+
+    /// Sets `api_key`.
+    #[must_use]
+    pub fn with_api_key(mut self, api_key: Option<String>) -> Self {
+        self.api_key = api_key;
+        self
+    }
+
+    /// Sets `cache_ttl`.
+    #[must_use]
+    pub fn with_cache_ttl(mut self, cache_ttl: Duration) -> Self {
+        self.cache_ttl = cache_ttl;
+        self
+    }
+
+    /// Sets `fallback_rate`.
+    #[must_use]
+    pub fn with_fallback_rate(mut self, fallback_rate: u64) -> Self {
+        self.fallback_rate = fallback_rate;
+        self
+    }
+
+    /// Sets `timeout_ms`.
+    #[must_use]
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = timeout_ms;
+        self
     }
 }
 
@@ -80,7 +169,7 @@ struct CachedRate {
 
 /// Live policy fee model.
 ///
-/// Fetches the current fee rate from an ARC policy endpoint and caches it
+/// Fetches the current fee rate from a policy endpoint and caches it
 /// for a configurable duration. Falls back to a default rate if the API
 /// is unavailable.
 ///
@@ -89,7 +178,7 @@ struct CachedRate {
 /// ```rust,ignore
 /// use bsv_rs::transaction::{LivePolicy, FeeModel};
 ///
-/// let fee_model = LivePolicy::default();
+/// let fee_model = LivePolicy::with_url("https://arcade.example.com/v1/policy")?;
 ///
 /// // Refresh the cached rate
 /// fee_model.refresh().await?;
@@ -102,26 +191,50 @@ pub struct LivePolicy {
     cached_rate: RwLock<Option<CachedRate>>,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on the configured policy service's response body before it is
+    /// buffered (default 8 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
+/// No policy URL: [`LivePolicy::refresh`] refuses until one is configured,
+/// and [`FeeModel::compute_fee`] uses the fallback rate. Before 0.9.0 this
+/// read ARC's GorillaPool policy (bsv-rs#350).
 impl Default for LivePolicy {
     fn default() -> Self {
-        Self::new()
+        Self::holding(LivePolicyConfig::default())
     }
 }
 
 impl LivePolicy {
-    /// Create a new live policy fee model with default configuration.
+    /// Create a live policy fee model reading ARC's GorillaPool policy
+    /// ([`DEFAULT_POLICY_URL`]), the reference's endpoint.
+    #[deprecated(
+        since = "0.9.0",
+        note = "ARC is deprecated; ARCade is the standard (the owner's word of 2026-10-27): use LivePolicy::with_url"
+    )]
     pub fn new() -> Self {
-        Self::with_config(LivePolicyConfig::default())
+        #[allow(deprecated)] // the deprecated constructor reads the deprecated URL
+        Self::holding(LivePolicyConfig {
+            policy_url: DEFAULT_POLICY_URL.to_string(),
+            ..Default::default()
+        })
     }
 
     /// Create a live policy fee model with a custom policy URL.
     ///
+    /// # Errors
+    ///
+    /// A text that is not an absolute `http:` or `https:` URL with a host,
+    /// the empty text included, is refused as
+    /// `Error::FeeModelError("policyUrl must be an http(s) URL")`, as the
+    /// reference's constructor refuses it (#1066).
+    ///
     /// # Arguments
     ///
-    /// * `policy_url` - The URL for the ARC policy endpoint
-    pub fn with_url(policy_url: &str) -> Self {
+    /// * `policy_url` - The URL of the policy endpoint (ARC's schema, as
+    ///   ARCade's `/v1/policy` serves it)
+    pub fn with_url(policy_url: &str) -> Result<Self> {
         Self::with_config(LivePolicyConfig {
             policy_url: policy_url.to_string(),
             ..Default::default()
@@ -129,13 +242,46 @@ impl LivePolicy {
     }
 
     /// Create a live policy fee model with full configuration.
-    pub fn with_config(config: LivePolicyConfig) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The configuration's `policy_url` is judged as [`LivePolicy::with_url`]
+    /// judges it (#1066).
+    pub fn with_config(config: LivePolicyConfig) -> Result<Self> {
+        if !is_http_url(&config.policy_url) {
+            return Err(crate::Error::FeeModelError(NOT_AN_HTTP_URL.to_string()));
+        }
+        Ok(Self::holding(config))
+    }
+
+    /// The configuration held as given: the `Default` (no URL, which
+    /// `refresh` refuses) and the deprecated `new` (its constant URL).
+    fn holding(config: LivePolicyConfig) -> Self {
         Self {
             config,
             cached_rate: RwLock::new(None),
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
+    }
+
+    /// Set the cap on the configured policy service's response body before it
+    /// is buffered (default 8 MiB, the reference's `maxResponseBytes`).
+    ///
+    /// The body is read with a `Content-Length` pre-check then chunk by chunk,
+    /// and a response past the bound is refused before it is buffered.
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused as [`crate::Error::FeeModelError`], as the reference's http
+    /// client throws `RangeError`.
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Result<Self> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| crate::Error::FeeModelError(m.to_string()))?;
+        Ok(self)
     }
 
     /// Get the configured policy URL.
@@ -176,13 +322,22 @@ impl LivePolicy {
 
     /// Refresh the cached fee rate from the policy endpoint.
     ///
-    /// This method fetches the current fee rate from the configured ARC
-    /// policy endpoint and updates the cache.
+    /// This method fetches the current fee rate from the configured policy
+    /// endpoint and updates the cache. A `LivePolicy` with no policy URL (the
+    /// `Default`) is refused before any request; every other URL a
+    /// `LivePolicy` holds was judged at its construction (#1066).
     ///
     /// # Returns
     ///
     /// The fetched fee rate in satoshis per kilobyte, or an error if the
     /// request fails.
+    ///
+    /// # Errors
+    ///
+    /// A fault of the way (a refused connection, a timeout, a body cut, an
+    /// answer 429, 502, 503 or 504) is [`crate::Error::TransportFault`] (#98);
+    /// a status the host states, a body that is not the policy and a policy
+    /// refused are [`crate::Error::FeeModelError`].
     #[cfg(feature = "http")]
     pub async fn refresh(&self) -> Result<u64> {
         use serde::Deserialize;
@@ -206,28 +361,65 @@ impl LivePolicy {
             bytes: Option<u64>,
         }
 
+        if self.config.policy_url.is_empty() {
+            return Err(crate::Error::FeeModelError(NO_POLICY_URL.to_string()));
+        }
+
         let mut request = self.client.get(&self.config.policy_url);
 
         if let Some(ref api_key) = self.config.api_key {
             request = request.header("Authorization", format!("Bearer {}", api_key));
         }
 
+        // A fault of the way is the one classifier's class (#98), in the
+        // words of before; a host's own status, a body that is not the
+        // policy, and every refusal below stay `FeeModelError`
         let response = request
             .timeout(Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| crate::Error::FeeModelError(format!("Policy fetch failed: {}", e)))?;
+            .map_err(|e| {
+                fault::fault_or(
+                    fault::error_fault(&e),
+                    None,
+                    format!("Policy fetch failed: {}", e),
+                    crate::Error::FeeModelError,
+                )
+            })?;
 
-        if !response.status().is_success() {
-            return Err(crate::Error::FeeModelError(format!(
-                "Policy endpoint returned HTTP {}",
-                response.status()
-            )));
+        let status = response.status();
+        if !status.is_success() {
+            return Err(fault::fault_or(
+                fault::status_fault(status, response.headers()),
+                Some(status),
+                format!("Policy endpoint returned HTTP {}", status),
+                crate::Error::FeeModelError,
+            ));
         }
 
-        let policy: Policy = response
-            .json()
-            .await
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation; a
+        // body cut on the way is read by the one classifier (#98).
+        let bytes = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || {
+                crate::Error::FeeModelError(format!(
+                    "Policy response exceeds the {}-byte response limit",
+                    self.max_response_bytes
+                ))
+            },
+            |e| {
+                fault::fault_or(
+                    fault::error_fault(&e),
+                    None,
+                    format!("Failed to parse policy: {}", e),
+                    crate::Error::FeeModelError,
+                )
+            },
+        )
+        .await?;
+        let policy: Policy = serde_json::from_slice(&bytes)
             .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {}", e)))?;
 
         // Try to extract the fee rate from various possible locations
@@ -324,7 +516,7 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = LivePolicyConfig::default();
-        assert_eq!(config.policy_url, DEFAULT_POLICY_URL);
+        assert_eq!(config.policy_url, "", "no default policy URL (bsv-rs#350)");
         assert!(config.api_key.is_none());
         assert_eq!(
             config.cache_ttl,
@@ -334,6 +526,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // pins the deprecated constructor's ARC URL
     fn test_new() {
         let fee_model = LivePolicy::new();
         assert_eq!(fee_model.policy_url(), DEFAULT_POLICY_URL);
@@ -345,20 +538,20 @@ mod tests {
 
     #[test]
     fn test_with_url() {
-        let fee_model = LivePolicy::with_url("https://custom.arc.com/v1/policy");
+        let fee_model = LivePolicy::with_url("https://custom.arc.com/v1/policy").unwrap();
         assert_eq!(fee_model.policy_url(), "https://custom.arc.com/v1/policy");
     }
 
     #[test]
     fn test_fallback_rate() {
-        let fee_model = LivePolicy::new();
+        let fee_model = LivePolicy::default();
         // Without any cached rate, should use fallback
         assert_eq!(fee_model.effective_rate(), DEFAULT_FALLBACK_RATE);
     }
 
     #[test]
     fn test_set_rate() {
-        let fee_model = LivePolicy::new();
+        let fee_model = LivePolicy::default();
         fee_model.set_rate(200);
         assert_eq!(fee_model.cached_rate(), Some(200));
         assert_eq!(fee_model.effective_rate(), 200);
@@ -366,7 +559,7 @@ mod tests {
 
     #[test]
     fn test_compute_fee_with_fallback() {
-        let fee_model = LivePolicy::new();
+        let fee_model = LivePolicy::default();
         let tx = Transaction::new();
         // Empty transaction: 10 bytes * 100 sat/KB / 1000 = 1 sat (ceiling)
         let fee = fee_model.compute_fee(&tx).unwrap();
@@ -375,12 +568,22 @@ mod tests {
 
     #[test]
     fn test_compute_fee_with_cached_rate() {
-        let fee_model = LivePolicy::new();
+        let fee_model = LivePolicy::default();
         fee_model.set_rate(1000); // 1 sat/byte
         let tx = Transaction::new();
         // Empty transaction: 10 bytes * 1000 sat/KB / 1000 = 10 sats
         let fee = fee_model.compute_fee(&tx).unwrap();
         assert_eq!(fee, 10);
+    }
+
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_live_policy_with_no_policy_url_refuses_to_refresh() {
+        let fee_model = LivePolicy::default();
+        assert_eq!(fee_model.policy_url(), "");
+        let err = fee_model.refresh().await.unwrap_err();
+        assert_eq!(err, crate::Error::FeeModelError(NO_POLICY_URL.to_string()));
+        assert_eq!(fee_model.effective_rate(), DEFAULT_FALLBACK_RATE);
     }
 
     #[test]
@@ -392,7 +595,7 @@ mod tests {
             fallback_rate: 50,
             timeout_ms: 5_000,
         };
-        let fee_model = LivePolicy::with_config(config);
+        let fee_model = LivePolicy::with_config(config).unwrap();
         assert_eq!(fee_model.policy_url(), "https://test.arc.com/policy");
         assert_eq!(fee_model.cache_ttl(), Duration::from_secs(60));
         assert_eq!(fee_model.effective_rate(), 50); // Using fallback since no cache

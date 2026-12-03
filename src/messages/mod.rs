@@ -67,9 +67,11 @@
 
 mod encrypted;
 mod signed;
+mod signed_wallet;
 
-pub use encrypted::{decrypt, encrypt};
-pub use signed::{sign, verify};
+pub use encrypted::{decrypt, encrypt, encrypt_with};
+pub use signed::{sign, sign_with, verify};
+pub use signed_wallet::sign_with_wallet;
 
 /// Version bytes for signed messages (BRC-77): 0x42423301
 pub const SIGNED_VERSION: [u8; 4] = [0x42, 0x42, 0x33, 0x01];

@@ -6,7 +6,7 @@ use bsv_rs::primitives::PrivateKey;
 use bsv_rs::script::templates::P2PKH;
 use bsv_rs::script::{SignOutputs, UnlockingScript};
 use bsv_rs::transaction::{
-    MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput,
+    MerklePath, MockChainTracker, Transaction, TransactionInput, TransactionOutput, Txid,
 };
 
 fn main() {
@@ -19,7 +19,8 @@ fn main() {
     // transaction with no input, or with no output, is no transaction, and
     // `verify` refuses one.
     let mut funding = Transaction::new();
-    let mut mined = TransactionInput::new("11".repeat(32), 0);
+    let coin = Txid::from_hex(&"11".repeat(32)).expect("64 hex digits");
+    let mut mined = TransactionInput::new(coin, 0);
     mined.unlocking_script = Some(UnlockingScript::new());
     funding.add_input(mined).unwrap();
     funding
@@ -29,7 +30,7 @@ fn main() {
         ))
         .unwrap();
     let funding_txid = funding.id();
-    funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+    funding.merkle_path = Some(MerklePath::from_coinbase_txid(funding.txid(), 800_000));
 
     // The spend: one input sourcing the funding output (the whole source
     // transaction rides along, which is what SPV-style verification needs),
@@ -55,7 +56,7 @@ fn main() {
     // tip must be 100 blocks past it, as the reference reads it.
     let mut tracker = MockChainTracker::new(800_100);
     tracker.add_root(800_000, funding_txid);
-    let ok = futures::executor::block_on(spend.verify(&tracker, None)).unwrap();
+    let ok = futures::executor::block_on(spend.verify(&tracker, None, None)).unwrap();
     assert!(ok);
     println!("verified {ok}");
 }

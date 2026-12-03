@@ -565,10 +565,10 @@ fn subtract_mod_n(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
     for i in (0..32).rev() {
         let diff = (a[i] as i16) - (b[i] as i16) - borrow;
         if diff < 0 {
-            result[i] = (diff + 256) as u8;
+            result[i] = u8::try_from(diff + 256).unwrap_or(u8::MAX);
             borrow = 1;
         } else {
-            result[i] = diff as u8;
+            result[i] = u8::try_from(diff).unwrap_or(u8::MAX);
             borrow = 0;
         }
     }

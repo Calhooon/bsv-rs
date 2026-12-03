@@ -1,0 +1,212 @@
+#![no_main]
+//! The BRC-103 message decoders (`auth`) on arbitrary input, as each
+//! transport reads it: an `AuthMessage` from JSON (the HTTP and WebSocket
+//! transports' `serde_json::from_str`, the Socket.IO transport's
+//! `from_str` on an event's second argument as its text, and `from_value`
+//! on it as a `Value`, as the message box reads it), then its `validate`,
+//! `signing_data` and key id, the signed bytes the same after a write and a
+//! read (#280); the Engine.IO and Socket.IO frames; the
+//! General message's HTTP request and response payloads (bytes); a
+//! certificate from bytes and from JSON; a requested certificate set (its
+//! JSON a fixed point, `types` in insertion order, #288; both validators,
+//! `Peer`'s the reference's, #294); the
+//! auth headers; a 402's payment-transport header (#1084); a nonce's format
+//! and its verification under both sets of HMAC inputs (#1098). The assertion
+//! is that each returns; the target also checks round trips: a payload, a
+//! certificate and a frame that
+//! parse encode to bytes that parse back to the same encoding.
+use bsv_rs::auth::clients::{
+    parse_known_txids_header, payment_transports_header, AuthFetchOptions, Response,
+};
+use bsv_rs::auth::transports::socketio::codec::{
+    decode_event_args_text, decode_polling_batch, EngineIoPacket, SocketIoPacket,
+};
+use bsv_rs::auth::transports::socketio::parse_app_event_payload;
+use bsv_rs::auth::transports::{HttpRequest, HttpResponse, SimplifiedFetchTransport};
+use bsv_rs::auth::utils::{get_nonce_random, validate_nonce_format, verify_nonce};
+use bsv_rs::auth::{
+    assert_requested_certificate_set, validate_certificate_encoding,
+    validate_requested_certificate_set, AuthMessage, Certificate, RequestedCertificateSet,
+    VerifiableCertificate,
+};
+use libfuzzer_sys::fuzz_target;
+use std::sync::OnceLock;
+
+fn message(message: &AuthMessage) {
+    let _ = message.validate();
+    if let Some(ref requested) = message.requested_certificates {
+        let _ = assert_requested_certificate_set(requested);
+    }
+    let _ = message.signing_data();
+    let _ = message.get_key_id(None);
+    let _ = message.get_key_id(Some("peer"));
+    let text = serde_json::to_string(message).expect("a message serializes");
+    let again: AuthMessage = serde_json::from_str(&text).expect("a message's JSON parses");
+    assert_eq!(again.signing_data(), message.signing_data());
+    assert_eq!(
+        serde_json::to_string(&again).expect("a message serializes"),
+        text
+    );
+    let _ = transport().message_to_headers(message);
+}
+
+fn transport() -> &'static SimplifiedFetchTransport {
+    static TRANSPORT: OnceLock<SimplifiedFetchTransport> = OnceLock::new();
+    TRANSPORT.get_or_init(|| SimplifiedFetchTransport::new("http://127.0.0.1:9"))
+}
+
+fn wallet() -> &'static bsv_rs::wallet::ProtoWallet {
+    static WALLET: OnceLock<bsv_rs::wallet::ProtoWallet> = OnceLock::new();
+    WALLET.get_or_init(|| {
+        bsv_rs::wallet::ProtoWallet::new(Some(
+            bsv_rs::primitives::PrivateKey::from_hex(&"01".repeat(32)).expect("key"),
+        ))
+    })
+}
+
+/// `verify_nonce` under both sets of HMAC inputs (#1098): it returns on any
+/// text, and a nonce of either size it reads is a verdict, never an error,
+/// from a wallet that cannot fail.
+fn nonce(text: &str) -> Result<bool, bsv_rs::Error> {
+    futures::executor::block_on(verify_nonce(text, wallet(), None, None))
+}
+
+fn certificate(certificate: &Certificate) {
+    let _ = validate_certificate_encoding(certificate);
+    let _ = certificate.verify();
+    let _ = certificate.signing_hash();
+    let _ = certificate.to_wallet_certificate();
+    for signed in [false, true] {
+        // A value over the 1 MiB bound (bsv-rs#275), more than 100,000
+        // fields or a name outside 1 to 50 bytes or unsafe (bsv-rs#297), a
+        // signature over 72 bytes or a frame over 16 MiB (bsv-rs#301) is
+        // refused; the reader refuses each, so only a JSON-read certificate
+        // meets one.
+        let Ok(bytes) = certificate.to_binary(signed) else {
+            continue;
+        };
+        // The unsigned prefix reads back byte for byte; the signature as
+        // `toDER` re-encodes it (bsv-rs#305), so the whole frame only where
+        // the signature read back is the one written.
+        if let Ok(again) = Certificate::from_binary(&bytes) {
+            assert_eq!(
+                again.to_binary(false).ok(),
+                certificate.to_binary(false).ok()
+            );
+            if again.signature == certificate.signature || !signed {
+                assert_eq!(again.to_binary(signed).ok(), Some(bytes));
+            }
+        }
+    }
+}
+
+fuzz_target!(|data: &[u8]| {
+    // Match the nonce to reach all of the new bounded response parser, rather
+    // than returning at the correlation check for every random input (#423).
+    let mut request_id = [0; 32];
+    if let Some(id) = data.get(..32) {
+        request_id.copy_from_slice(id);
+    }
+    let _ = Response::from_authenticated_payload(data, &request_id, "sender", 16 * 1024 * 1024);
+    // Bytes: the General message's HTTP payloads and a certificate.
+    if let Ok(request) = HttpRequest::from_payload(data) {
+        let bytes = request.to_payload();
+        let again = HttpRequest::from_payload(&bytes).expect("a request's payload parses");
+        assert_eq!(again.to_payload(), bytes);
+        let _ = request.url_postfix();
+    }
+    if let Ok(response) = HttpResponse::from_payload(data) {
+        let bytes = response.to_payload();
+        let again = HttpResponse::from_payload(&bytes).expect("a response's payload parses");
+        assert_eq!(again.to_payload(), bytes);
+    }
+    if let Ok(parsed) = Certificate::from_binary(data) {
+        certificate(&parsed);
+    }
+    let _ = parse_app_event_payload(data);
+    // A nonce of each size `verify_nonce` reads, from the input's bytes (#1098).
+    for size in [48, 32] {
+        if let Some(bytes) = data.get(..size) {
+            let text = bsv_rs::primitives::to_base64(bytes);
+            assert!(nonce(&text).is_ok(), "a {size}-byte nonce is a verdict");
+        }
+    }
+
+    // JSON: the message as each transport reads it.
+    if let Ok(parsed) = serde_json::from_slice::<AuthMessage>(data) {
+        message(&parsed);
+    }
+    if let Ok(parsed) = serde_json::from_slice::<Certificate>(data) {
+        certificate(&parsed);
+    }
+    if let Ok(parsed) = serde_json::from_slice::<VerifiableCertificate>(data) {
+        let _ = parsed.revealable_fields();
+        certificate(&parsed.certificate);
+    }
+    if let Ok(parsed) = serde_json::from_slice::<RequestedCertificateSet>(data) {
+        let _ = validate_requested_certificate_set(&parsed);
+        let _ = assert_requested_certificate_set(&parsed);
+        // `types` in insertion order (#288): written, read and written again,
+        // the same bytes
+        let text = serde_json::to_string(&parsed).expect("a set serializes");
+        let again: RequestedCertificateSet =
+            serde_json::from_str(&text).expect("a set's JSON parses");
+        assert_eq!(
+            serde_json::to_string(&again).expect("a set serializes"),
+            text
+        );
+    }
+
+    let Ok(text) = std::str::from_utf8(data) else {
+        return;
+    };
+    let _ = parse_known_txids_header(Some(text));
+    // A 402's transport header (#1084): an answer names at least one known
+    // transport, and nothing past 256 UTF-16 units is read.
+    if let Ok((header, multipart)) = payment_transports_header(Some(text)) {
+        assert!(header || multipart);
+        assert!(text.encode_utf16().count() <= 256);
+    }
+    assert_eq!(payment_transports_header(None), Ok((true, false)));
+    let _ = AuthFetchOptions::default().payment_labels(text, text);
+    // Text: the frames, the headers and a nonce.
+    if let Ok(packet) = EngineIoPacket::decode(text) {
+        let encoded = packet.encode();
+        assert_eq!(EngineIoPacket::decode(&encoded).ok(), Some(packet));
+    }
+    if let Ok(packets) = decode_polling_batch(text) {
+        for packet in &packets {
+            let _ = packet.encode();
+        }
+    }
+    if let Ok(packet) = SocketIoPacket::decode(text) {
+        // Every decoded frame's encoding reads back to the packet (bsv-rs#110)
+        let encoded = packet.encode();
+        let again = SocketIoPacket::decode(&encoded).expect("a frame's encoding decodes");
+        assert_eq!(again, packet);
+        assert_eq!(again.encode(), encoded);
+        if let SocketIoPacket::Event { data: args, .. } = &packet {
+            if let Some(value) = args.get(1) {
+                if let Ok(parsed) = serde_json::from_value::<AuthMessage>(value.clone()) {
+                    message(&parsed);
+                }
+            }
+        }
+    }
+    if let Ok(args) = decode_event_args_text(text) {
+        if let Some(arg) = args.get(1) {
+            if let Ok(parsed) = serde_json::from_str::<AuthMessage>(arg.get()) {
+                message(&parsed);
+            }
+        }
+    }
+    let headers: Vec<(String, String)> = text
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let _ = transport().headers_to_message_fields(&headers);
+    let _ = validate_nonce_format(text);
+    let _ = get_nonce_random(text);
+    let _ = nonce(text);
+});

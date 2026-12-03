@@ -18,6 +18,17 @@
 
 use serde_json::Value;
 
+/// Whether the shared vector `filename` exists.
+#[cfg(feature = "http")]
+fn vector_exists(filename: &str) -> bool {
+    std::path::Path::new(&format!(
+        "{}/tests/vectors/wallet_wire/{}",
+        env!("CARGO_MANIFEST_DIR"),
+        filename
+    ))
+    .exists()
+}
+
 /// Load a vector file and return (json_value, wire_bytes).
 fn load_vector(filename: &str) -> (Value, Vec<u8>) {
     let path = format!(
@@ -807,7 +818,7 @@ fn test_list_actions_result_cross_sdk() {
     let action = reader.read_wallet_action().unwrap();
     let expected = &json["actions"][0];
 
-    assert_eq!(hex::encode(action.txid), expected["txid"].as_str().unwrap());
+    assert_eq!(action.txid.to_string(), expected["txid"].as_str().unwrap());
     assert_eq!(action.satoshis, expected["satoshis"].as_i64().unwrap());
     assert_eq!(
         action.is_outgoing,
@@ -1015,12 +1026,14 @@ async fn test_process_go_get_height_request() {
     // Process Go-encoded request through Rust processor
     let response = processor.process_message(&wire).await.unwrap();
 
-    // Should get a valid response (error byte 0 + varint height)
-    assert_eq!(response[0], 0x00, "should be success");
-    let mut reader = WireReader::new(&response[1..]);
-    let height = reader.read_var_int().unwrap();
-    // ProtoWallet returns 0 for height
-    assert_eq!(height, 0);
+    // ProtoWallet answers height 0, a result the reference refuses
+    // (`WalletResultValidation.ts:2293-2295`, bsv-rs#216): the Go request is
+    // read and the wallet's answer framed as the refusal, code 1
+    let words = b"Invalid getHeight result height: expected an integer from 1 to 4294967295";
+    let mut expected = vec![1, words.len() as u8];
+    expected.extend(words);
+    expected.push(0);
+    assert_eq!(response, expected);
 }
 
 #[tokio::test]
@@ -1112,4 +1125,857 @@ async fn test_process_go_get_header_for_height_request() {
     let response = processor.process_message(&wire).await.unwrap();
     // Error byte should be non-zero (ProtoWallet doesn't support this)
     assert_ne!(response[0], 0x00);
+}
+
+// ============================================================================
+// Every Go args vector decoded through the processor to its json (#191)
+// ============================================================================
+
+#[cfg(feature = "http")]
+#[allow(dead_code)]
+#[path = "support/fixtures/mod.rs"]
+mod fixtures;
+
+/// Every `*-args.json` under `tests/vectors/wallet_wire/`, by call.
+#[cfg(feature = "http")]
+const ARGS_VECTORS: [&str; 27] = [
+    "abortAction-simple-args.json",
+    "acquireCertificate-issuance-args.json",
+    "acquireCertificate-simple-args.json",
+    "createAction-1-out-args.json",
+    "createHmac-simple-args.json",
+    "createSignature-simple-args.json",
+    "decrypt-simple-args.json",
+    "discoverByAttributes-simple-args.json",
+    "discoverByIdentityKey-simple-args.json",
+    "encrypt-simple-args.json",
+    "getHeaderForHeight-simple-args.json",
+    "getHeight-simple-args.json",
+    "getPublicKey-simple-args.json",
+    "internalizeAction-simple-args.json",
+    "isAuthenticated-simple-args.json",
+    "listActions-simple-args.json",
+    "listCertificates-simple-args.json",
+    "listOutputs-simple-args.json",
+    "proveCertificate-simple-args.json",
+    "relinquishCertificate-simple-args.json",
+    "relinquishOutput-simple-args.json",
+    "revealCounterpartyKeyLinkage-simple-args.json",
+    "revealSpecificKeyLinkage-simple-args.json",
+    "signAction-simple-args.json",
+    "verifyHmac-simple-args.json",
+    "verifySignature-simple-args.json",
+    "waitForAuthentication-simple-args.json",
+];
+
+/// The args vectors the processor cannot decode to their json, with the
+/// reason. A vector that leaves this list, or joins it, moves the count (21
+/// at #191; the seven key-related requests of #193 left it; abortAction's
+/// left it with #206).
+#[cfg(feature = "http")]
+const PROCESSOR_ARGS_UNSUPPORTED: [(&str, &str); 13] = [
+    (
+        "acquireCertificate-issuance-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "acquireCertificate-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "createAction-1-out-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "discoverByAttributes-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "discoverByIdentityKey-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "internalizeAction-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listActions-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listCertificates-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listOutputs-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "proveCertificate-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "relinquishCertificate-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "relinquishOutput-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "signAction-simple-args.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+];
+
+/// Sends a Go args vector through `WalletWireProcessor` to a wallet that
+/// records what it is handed, and compares that to the vector's json: a field
+/// absent on one side reads as null.
+#[cfg(feature = "http")]
+async fn processor_decodes_to_json(filename: &str) -> Result<(), String> {
+    use bsv_rs::wallet::wire::WalletWireProcessor;
+    let (json, wire) = load_vector(filename);
+    let mut stub = fixtures::wallet::Stub::new(Value::Null);
+    stub.error = Some(bsv_rs::Error::WalletError("observed".into()));
+    let observed = stub.observed.clone();
+    let response = WalletWireProcessor::new(stub)
+        .process_message(&wire)
+        .await
+        .map_err(|e| format!("no response: {e}"))?;
+    let Some(seen) = observed.lock().unwrap().take() else {
+        let mut reader = WireReader::new(&response[1..]);
+        return Err(format!(
+            "the wallet was not called: {}",
+            reader.read_string().unwrap_or_default()
+        ));
+    };
+    let (seen, want) = (&seen["args"], json.as_object().unwrap());
+    let mut names: Vec<&String> = want.keys().collect();
+    names.extend(seen.as_object().into_iter().flat_map(|args| args.keys()));
+    names.sort();
+    names.dedup();
+    for name in names {
+        let (got, expected) = (&seen[name.as_str()], &json[name.as_str()]);
+        if got != expected {
+            return Err(format!("{name}: read {got}, the vector says {expected}"));
+        }
+    }
+    Ok(())
+}
+
+/// The keeper's general form of #191's witness: `test_all_request_call_codes`
+/// read each vector's call code alone, which is how the linkage frames passed.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn every_go_args_vector_decodes_through_the_processor_to_its_json() {
+    let mut on_disk: Vec<String> = std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/vectors/wallet_wire"
+    ))
+    .unwrap()
+    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+    .filter(|name| name.ends_with("-args.json"))
+    .collect();
+    on_disk.sort();
+    assert_eq!(on_disk, ARGS_VECTORS, "the table is every args vector");
+
+    let mut failing = Vec::new();
+    for filename in ARGS_VECTORS {
+        if let Err(why) = processor_decodes_to_json(filename).await {
+            println!("{filename}: {why}");
+            failing.push(filename);
+        }
+    }
+    let allowed: Vec<&str> = PROCESSOR_ARGS_UNSUPPORTED.iter().map(|(f, _)| *f).collect();
+    assert_eq!(failing, allowed, "the vectors the processor cannot decode");
+    assert_eq!(ARGS_VECTORS.len() - failing.len(), 14, "passing rows");
+}
+
+/// #191: Go's privileged revealCounterpartyKeyLinkage request (`09 00 01 0b
+/// "test-reason"` then the two keys) reaches the wallet with its flag, its
+/// reason and its keys, read in the reference's order.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_go_counterparty_linkage_request_reads_its_privileged_params_ahead_of_the_keys() {
+    let (json, _) = load_vector("revealCounterpartyKeyLinkage-simple-args.json");
+    assert_eq!(json["privileged"], true);
+    assert_eq!(json["privilegedReason"], "test-reason");
+    processor_decodes_to_json("revealCounterpartyKeyLinkage-simple-args.json")
+        .await
+        .unwrap();
+}
+
+/// #191, the same defect beside it: revealSpecificKeyLinkage's request is the
+/// key-related parameters (protocol, key ID, counterparty, privileged, reason),
+/// then the verifier.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_go_specific_linkage_request_reads_the_key_related_params_then_the_verifier() {
+    processor_decodes_to_json("revealSpecificKeyLinkage-simple-args.json")
+        .await
+        .unwrap();
+}
+
+// ============================================================================
+// Every Go result vector written through the processor to its wire (#194)
+// ============================================================================
+
+/// Every `*-result.json` under `tests/vectors/wallet_wire/`, by call.
+#[cfg(feature = "http")]
+const RESULT_VECTORS: [&str; 27] = [
+    "abortAction-simple-result.json",
+    "acquireCertificate-simple-result.json",
+    "createHmac-simple-result.json",
+    "createSignature-simple-result.json",
+    "decrypt-simple-result.json",
+    "discoverByAttributes-simple-result.json",
+    "discoverByIdentityKey-simple-result.json",
+    "encrypt-simple-result.json",
+    "getHeaderForHeight-simple-result.json",
+    "getHeight-simple-result.json",
+    "getNetwork-simple-result.json",
+    "getPublicKey-simple-result.json",
+    "getVersion-simple-result.json",
+    "internalizeAction-simple-result.json",
+    "isAuthenticated-simple-result.json",
+    "listActions-simple-result.json",
+    "listCertificates-full-result.json",
+    "listCertificates-simple-result.json",
+    "listOutputs-simple-result.json",
+    "proveCertificate-simple-result.json",
+    "relinquishCertificate-simple-result.json",
+    "relinquishOutput-simple-result.json",
+    "revealCounterpartyKeyLinkage-simple-result.json",
+    "revealSpecificKeyLinkage-simple-result.json",
+    "verifyHmac-simple-result.json",
+    "verifySignature-simple-result.json",
+    "waitForAuthentication-simple-result.json",
+];
+
+/// The result vectors the processor cannot write as their wire, with the
+/// reason. A vector that leaves this list, or joins it, moves the count (19
+/// at #194; the seven result writers of #197 left it; getVersion's joined it
+/// with #222; abortAction's left it with #206).
+#[cfg(feature = "http")]
+const PROCESSOR_RESULTS_UNSUPPORTED: [(&str, &str); 12] = [
+    (
+        "acquireCertificate-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "discoverByAttributes-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "discoverByIdentityKey-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "getVersion-simple-result.json",
+        "Go's version \"1.0.0\" is 5 bytes: the processor forwards the wallet's answer and \
+         refuses it as the reference's result check does (7 to 30 UTF-8 bytes, \
+         WalletResultValidation.ts:2304-2306; bsv-rs#222)",
+    ),
+    (
+        "internalizeAction-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listActions-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listCertificates-full-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listCertificates-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "listOutputs-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "proveCertificate-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "relinquishCertificate-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+    (
+        "relinquishOutput-simple-result.json",
+        "a processor refusal stub (docs/FIXTURES.md F1): the wallet is never called",
+    ),
+];
+
+/// Sends the call's recorded request (`tests/fixtures/wire/<call>.json`, its
+/// case 0: a frame the processor reads) to a wallet that answers with the
+/// Go result vector's json, and compares the processor's whole response, the
+/// error byte included, to the vector's wire.
+#[cfg(feature = "http")]
+async fn processor_writes_the_vector_wire(filename: &str) -> Result<(), String> {
+    use bsv_rs::wallet::wire::WalletWireProcessor;
+    let call = filename.split('-').next().unwrap();
+    let (json, wire) = load_vector(filename);
+    let recording: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/tests/fixtures/wire/{call}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    // The call's own Go args vector where there is one, so the result answers
+    // the request it was made for (the processor checks a linkage result
+    // against its request, bsv-rs#216); else the recording's case 0 request
+    let args_vector = format!("{}-simple-args.json", call);
+    let request = if vector_exists(&args_vector) {
+        load_vector(&args_vector).1
+    } else {
+        hex::decode(
+            recording["cases"][0]["expected"]["request_hex"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    // The vector's json is the result types' serde form, the linkage
+    // results flat with byte arrays since #105
+    let stub = fixtures::wallet::Stub::new(json.clone());
+    let observed = stub.observed.clone();
+    // The stub's reply decoder panics on a json its type does not read: a
+    // spawned task turns that into a row of the table.
+    let response = tokio::spawn(async move {
+        WalletWireProcessor::new(stub)
+            .process_message(&request)
+            .await
+    })
+    .await
+    .map_err(|_| "the vector's json is not the result type's".to_string())?
+    .map_err(|e| format!("no response: {e}"))?;
+    if observed.lock().unwrap().is_none() {
+        let mut reader = WireReader::new(&response[1..]);
+        return Err(format!(
+            "the wallet was not called: {}",
+            reader.read_string().unwrap_or_default()
+        ));
+    }
+    if response != wire {
+        return Err(format!(
+            "wrote {}, the vector says {}",
+            hex::encode(&response),
+            hex::encode(&wire)
+        ));
+    }
+    Ok(())
+}
+
+/// The general form of #194's witness: every Go result vector whose call the
+/// processor answers, written through its result writer, is the vector's wire.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn every_go_result_vector_is_the_processors_wire_for_its_json() {
+    let mut on_disk: Vec<String> = std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/vectors/wallet_wire"
+    ))
+    .unwrap()
+    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+    .filter(|name| name.ends_with("-result.json"))
+    .collect();
+    on_disk.sort();
+    assert_eq!(on_disk, RESULT_VECTORS, "the table is every result vector");
+
+    let mut failing = Vec::new();
+    for filename in RESULT_VECTORS {
+        if let Err(why) = processor_writes_the_vector_wire(filename).await {
+            println!("{filename}: {why}");
+            failing.push(filename);
+        }
+    }
+    let allowed: Vec<&str> = PROCESSOR_RESULTS_UNSUPPORTED
+        .iter()
+        .map(|(f, _)| *f)
+        .collect();
+    assert_eq!(failing, allowed, "the vectors the processor cannot write");
+    assert_eq!(RESULT_VECTORS.len() - failing.len(), 15, "passing rows");
+}
+
+/// #194: revealCounterpartyKeyLinkage's response is the error byte, the
+/// prover, verifier and counterparty (33 bytes each), then revelationTime,
+/// encryptedLinkage and encryptedLinkageProof, each behind its length.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_counterparty_linkage_response_writes_the_three_keys_ahead_of_everything() {
+    processor_writes_the_vector_wire("revealCounterpartyKeyLinkage-simple-result.json")
+        .await
+        .unwrap();
+}
+
+/// #194: revealSpecificKeyLinkage's response is the error byte, the three
+/// keys, the protocol, keyID, encryptedLinkage, encryptedLinkageProof, then
+/// proofType as one byte.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_specific_linkage_response_writes_the_three_keys_ahead_of_everything() {
+    processor_writes_the_vector_wire("revealSpecificKeyLinkage-simple-result.json")
+        .await
+        .unwrap();
+}
+
+// ============================================================================
+// The seven result frames of #197, both sides
+// ============================================================================
+
+/// The four byte-array results and the three verdicts of #197.
+#[cfg(feature = "http")]
+const RESULT_BYTES_VECTORS: [&str; 7] = [
+    "encrypt-simple-result.json",
+    "decrypt-simple-result.json",
+    "createHmac-simple-result.json",
+    "createSignature-simple-result.json",
+    "verifyHmac-simple-result.json",
+    "verifySignature-simple-result.json",
+    "waitForAuthentication-simple-result.json",
+];
+
+/// #197: encrypt, decrypt, createHmac and createSignature answer the error
+/// byte then the bytes alone, no length ahead of them; verifyHmac,
+/// verifySignature and waitForAuthentication answer the error byte alone.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_seven_result_writers_write_the_vectors_wire_byte_for_byte() {
+    for filename in RESULT_BYTES_VECTORS {
+        processor_writes_the_vector_wire(filename)
+            .await
+            .unwrap_or_else(|why| panic!("{filename}: {why}"));
+    }
+}
+
+/// Answers every request with one recorded frame.
+#[cfg(feature = "http")]
+struct FrameWire(Vec<u8>);
+
+#[cfg(feature = "http")]
+#[async_trait::async_trait]
+impl bsv_rs::wallet::wire::WalletWire for FrameWire {
+    async fn transmit_to_wallet(&self, _: &[u8]) -> Result<Vec<u8>, bsv_rs::Error> {
+        Ok(self.0.clone())
+    }
+}
+
+/// #197, the reader's side: this crate's transceiver reads each of the seven
+/// Go result vectors' wire as the vector's json (the rest of the frame as the
+/// bytes; an empty result as a true verdict).
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_transceiver_reads_the_seven_vectors_wire_as_their_json() {
+    use bsv_rs::wallet::wire::WalletWireTransceiver;
+    use bsv_rs::wallet::{
+        CreateHmacArgs, CreateSignatureArgs, DecryptArgs, EncryptArgs, Protocol, SecurityLevel,
+        VerifyHmacArgs, VerifySignatureArgs,
+    };
+    let protocol = || Protocol::new(SecurityLevel::App, "fixture keys");
+    let key = || "fixture".to_string();
+    for filename in RESULT_BYTES_VECTORS {
+        let (json, wire) = load_vector(filename);
+        let client = WalletWireTransceiver::new(FrameWire(wire));
+        let read = match filename.split('-').next().unwrap() {
+            "encrypt" => {
+                let r = client
+                    .encrypt(
+                        EncryptArgs {
+                            plaintext: vec![0],
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"ciphertext": r.ciphertext})
+            }
+            "decrypt" => {
+                let r = client
+                    .decrypt(
+                        DecryptArgs {
+                            ciphertext: vec![0],
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"plaintext": r.plaintext})
+            }
+            "createHmac" => {
+                let r = client
+                    .create_hmac(
+                        CreateHmacArgs {
+                            data: vec![0],
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"hmac": r.hmac.to_vec()})
+            }
+            "createSignature" => {
+                let r = client
+                    .create_signature(
+                        CreateSignatureArgs {
+                            data: Some(vec![0]),
+                            hash_to_directly_sign: None,
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"signature": r.signature})
+            }
+            "verifyHmac" => {
+                let r = client
+                    .verify_hmac(
+                        VerifyHmacArgs {
+                            data: vec![0],
+                            hmac: [0; 32],
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"valid": r.valid})
+            }
+            "verifySignature" => {
+                let r = client
+                    .verify_signature(
+                        VerifySignatureArgs {
+                            data: Some(vec![0]),
+                            hash_to_directly_verify: None,
+                            signature: vec![0],
+                            protocol_id: protocol(),
+                            key_id: key(),
+                            counterparty: None,
+                            for_self: None,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                serde_json::json!({"valid": r.valid})
+            }
+            "waitForAuthentication" => {
+                serde_json::json!({"authenticated": client.wait_for_authentication(None).await.unwrap()})
+            }
+            other => unreachable!("{other}"),
+        };
+        assert_eq!(read, json, "{filename}");
+    }
+}
+
+/// #197: a wallet's false verdict is the reference's error frame, never the
+/// error byte alone (which the reference's transceiver, and this one, read as
+/// true), its words bare (#202): `HMAC is not valid` (`WalletWireProcessor.ts:1520`), `Signature is
+/// not valid` (`:1597`), `Wallet did not affirmatively authenticate` (`:1636-1638`).
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn a_false_verdict_is_answered_with_an_error_frame() {
+    use bsv_rs::wallet::wire::WalletWireProcessor;
+    for (call, reply, refusal) in [
+        (
+            "verifyHmac",
+            serde_json::json!({"valid": false}),
+            "HMAC is not valid",
+        ),
+        (
+            "verifySignature",
+            serde_json::json!({"valid": false}),
+            "Signature is not valid",
+        ),
+        (
+            "waitForAuthentication",
+            serde_json::json!({"authenticated": false}),
+            "Wallet did not affirmatively authenticate",
+        ),
+    ] {
+        let recording: Value = serde_json::from_str(
+            &std::fs::read_to_string(format!(
+                "{}/tests/fixtures/wire/{call}.json",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let request = hex::decode(
+            recording["cases"][1]["expected"]["request_hex"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let stub = fixtures::wallet::Stub::new(reply);
+        let observed = stub.observed.clone();
+        let response = WalletWireProcessor::new(stub)
+            .process_message(&request)
+            .await
+            .unwrap();
+        assert!(
+            observed.lock().unwrap().is_some(),
+            "{call}: the wallet was called"
+        );
+        let mut expected = WireWriter::new();
+        expected.write_u8(1);
+        expected.write_string(refusal);
+        expected.write_var_int(0);
+        assert_eq!(
+            hex::encode(&response),
+            hex::encode(expected.as_bytes()),
+            "{call}"
+        );
+    }
+}
+
+// ============================================================================
+// verifyHmac's raw HMAC ahead of the data, the signature calls' data-type flag (#199)
+// ============================================================================
+
+/// Sends a frame through `WalletWireProcessor` to the recording stub and
+/// compares the args it hands the wallet to `want`, a field absent on one
+/// side read as null (`processor_decodes_to_json` over a given frame).
+#[cfg(feature = "http")]
+async fn processor_reads_frame_as(wire: &[u8], want: &Value) -> Result<(), String> {
+    use bsv_rs::wallet::wire::WalletWireProcessor;
+    let mut stub = fixtures::wallet::Stub::new(Value::Null);
+    stub.error = Some(bsv_rs::Error::WalletError("observed".into()));
+    let observed = stub.observed.clone();
+    let response = WalletWireProcessor::new(stub)
+        .process_message(wire)
+        .await
+        .map_err(|e| format!("no response: {e}"))?;
+    let Some(seen) = observed.lock().unwrap().take() else {
+        let mut reader = WireReader::new(&response[1..]);
+        return Err(format!(
+            "the wallet was not called: {}",
+            reader.read_string().unwrap_or_default()
+        ));
+    };
+    let seen = &seen["args"];
+    let mut names: Vec<&String> = want.as_object().unwrap().keys().collect();
+    names.extend(seen.as_object().into_iter().flat_map(|args| args.keys()));
+    names.sort();
+    names.dedup();
+    for name in names {
+        let (got, expected) = (&seen[name.as_str()], &want[name.as_str()]);
+        if got != expected {
+            return Err(format!("{name}: read {got}, the vector says {expected}"));
+        }
+    }
+    Ok(())
+}
+
+/// #199: Go's verifyHmac, createSignature and verifySignature requests reach
+/// the wallet with every field equal to the vector's json: verifyHmac's 32 raw
+/// HMAC bytes ahead of the data (`WalletWireProcessor.ts:1502-1509` at
+/// `ts-stack@edf6e03`), the signature calls' flag `01` then the data
+/// (`:1533-1543`, `:1566-1586`); the privileged pair and seekPermission read
+/// as the reference reads them (#193).
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_go_hmac_and_signature_requests_read_as_their_json() {
+    for filename in [
+        "verifyHmac-simple-args.json",
+        "createSignature-simple-args.json",
+        "verifySignature-simple-args.json",
+    ] {
+        let (json, wire) = load_vector(filename);
+        processor_reads_frame_as(&wire, &json)
+            .await
+            .unwrap_or_else(|why| panic!("{filename}: {why}"));
+    }
+}
+
+/// #199: a data-type flag other than 1 or 2 is refused in the reference's
+/// words (`WalletWireProcessor.ts:1540-1542`, `:1583-1585`), the wallet never
+/// called.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn a_signature_data_type_flag_of_three_is_refused() {
+    for (filename, call) in [
+        ("createSignature-simple-args.json", "createSignature"),
+        ("verifySignature-simple-args.json", "verifySignature"),
+    ] {
+        let (_, wire) = load_vector(filename);
+        let mut frame = wire;
+        // The flag sits ahead of the data's length and its four bytes and
+        // seekPermission: `01 04 0b16212c 01`.
+        let flag = frame.len() - 7;
+        assert_eq!(&frame[flag..flag + 2], &[1, 4], "{filename}");
+        frame[flag] = 3;
+        let why = processor_reads_frame_as(&frame, &Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            why,
+            format!(
+                "the wallet was not called: Invalid {call} data type flag: expected 1 or 2, received 3"
+            ),
+            "{filename}"
+        );
+    }
+}
+
+/// Records the transceiver's request and answers with one frame.
+#[cfg(feature = "http")]
+struct RequestWire {
+    reply: Vec<u8>,
+    sent: std::sync::Mutex<Vec<u8>>,
+}
+
+#[cfg(feature = "http")]
+#[async_trait::async_trait]
+impl bsv_rs::wallet::wire::WalletWire for RequestWire {
+    async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, bsv_rs::Error> {
+        *self.sent.lock().unwrap() = message.to_vec();
+        Ok(self.reply.clone())
+    }
+}
+
+/// #199 and #193, the writer's side: this crate's transceiver, handed each of
+/// the seven key-related Go vectors' json, writes the vector's wire whole, byte
+/// for byte: the privileged pair after the counterparty
+/// (`#encodeKeyRelatedParams`, `WalletWireTransceiver.ts:1351-1376` at
+/// `ts-stack@edf6e03`), seekPermission last (`:780`, `:951`, `:983`, `:1016`,
+/// `:1051`, `:1092`, `:1146`), getPublicKey's identityKey flag ahead and forSelf
+/// after (`:756-779`); verifyHmac's HMAC raw ahead of the data (`:1048-1050`),
+/// the signature calls' flag `01` and the data behind its length
+/// (`:1082-1085`), verifySignature's signature ahead of the flag (`:1135-1140`).
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn the_transceiver_writes_the_seven_key_related_go_requests_whole() {
+    use bsv_rs::wallet::wire::WalletWireTransceiver;
+    use bsv_rs::wallet::*;
+    use fixtures::wallet_json::FixtureJson;
+    for call in KEY_RELATED_CALLS {
+        let (json, wire) = load_vector(&format!("{call}-simple-args.json"));
+        let (_, reply) = load_vector(&format!("{call}-simple-result.json"));
+        let client = WalletWireTransceiver::new(RequestWire {
+            reply,
+            sent: Default::default(),
+        });
+        let sent = match call {
+            "getPublicKey" => client
+                .get_public_key(GetPublicKeyArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            "encrypt" => client
+                .encrypt(EncryptArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            "decrypt" => client
+                .decrypt(DecryptArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            "createHmac" => client
+                .create_hmac(CreateHmacArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            "verifyHmac" => client
+                .verify_hmac(VerifyHmacArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            "createSignature" => client
+                .create_signature(CreateSignatureArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+            _ => client
+                .verify_signature(VerifySignatureArgs::from_fixture(json), None)
+                .await
+                .map(drop),
+        };
+        sent.unwrap_or_else(|e| panic!("{call}: {e}"));
+        assert_eq!(
+            hex::encode(&*client.wire().sent.lock().unwrap()),
+            hex::encode(&wire),
+            "{call}"
+        );
+    }
+}
+
+/// The seven calls whose requests carry the key-related parameters (#193).
+#[cfg(feature = "http")]
+const KEY_RELATED_CALLS: [&str; 7] = [
+    "getPublicKey",
+    "encrypt",
+    "decrypt",
+    "createHmac",
+    "verifyHmac",
+    "createSignature",
+    "verifySignature",
+];
+
+/// #193: a request with a byte after its last field is refused in the
+/// reference's words (`#assertRequestConsumed`, `WalletWireProcessor.ts:2433-2437`
+/// at `ts-stack@edf6e03`), the wallet never called: the seven key-related
+/// calls, the two linkage calls, getHeaderForHeight and the five calls with no
+/// parameters. Each vector unchanged reaches the wallet.
+#[cfg(feature = "http")]
+#[tokio::test]
+async fn a_request_with_a_byte_after_its_last_field_is_refused() {
+    let mut calls: Vec<&str> = KEY_RELATED_CALLS.to_vec();
+    calls.extend([
+        "revealCounterpartyKeyLinkage",
+        "revealSpecificKeyLinkage",
+        "getHeaderForHeight",
+        "getHeight",
+        "isAuthenticated",
+        "waitForAuthentication",
+    ]);
+    for call in calls {
+        let (_, wire) = load_vector(&format!("{call}-simple-args.json"));
+        if let Err(why) = processor_reads_frame_as(&wire, &serde_json::json!({})).await {
+            assert!(
+                !why.starts_with("the wallet was not called"),
+                "{call}: {why}"
+            );
+        }
+        let frame = [wire.as_slice(), &[0]].concat();
+        let why = processor_reads_frame_as(&frame, &serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            why,
+            format!("the wallet was not called: Wallet Wire {call} request contains trailing data"),
+            "{call}"
+        );
+    }
+    // getNetwork and getVersion have no args vector: their bare frames
+    for (code, call) in [(27u8, "getNetwork"), (28, "getVersion")] {
+        let why = processor_reads_frame_as(&[code, 0, 0], &serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            why,
+            format!("the wallet was not called: Wallet Wire {call} request contains trailing data"),
+            "{call}"
+        );
+    }
 }

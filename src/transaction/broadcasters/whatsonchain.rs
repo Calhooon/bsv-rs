@@ -31,15 +31,20 @@ use async_trait::async_trait;
 #[cfg(feature = "http")]
 use crate::transaction::broadcasters::acknowledged::acknowledged_txid;
 #[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
+#[cfg(feature = "http")]
 use crate::transaction::BroadcastResponse;
 use crate::transaction::{
     BroadcastFailure, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
 };
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::broadcasters::WocBroadcastNetwork;
 /// WhatsOnChain broadcast network selection.
 ///
 /// Supports mainnet, testnet, and STN (Scaling Test Network).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum WocBroadcastNetwork {
     /// BSV Mainnet
     #[default]
@@ -48,6 +53,7 @@ pub enum WocBroadcastNetwork {
     Testnet,
     /// BSV Scaling Test Network
     Stn,
+}
 }
 
 impl WocBroadcastNetwork {
@@ -70,7 +76,24 @@ impl WocBroadcastNetwork {
 }
 
 /// WhatsOnChain broadcaster configuration.
-#[derive(Debug, Clone)]
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::WocBroadcastConfig) -> bsv_rs::transaction::WocBroadcastConfig {
+///     bsv_rs::transaction::WocBroadcastConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::WocBroadcastConfig) -> bsv_rs::transaction::WocBroadcastConfig {
+///     value
+/// }
+/// ```
+// Debug redacts the key (credential_debug.rs)
+#[derive(Clone)]
+#[non_exhaustive]
 pub struct WocBroadcastConfig {
     /// Network to broadcast to
     pub network: WocBroadcastNetwork,
@@ -83,6 +106,11 @@ pub struct WocBroadcastConfig {
     pub base_url: Option<String>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    WocBroadcastConfig,
+    bsv_rs::transaction::WocBroadcastConfig
+);
+
 impl Default for WocBroadcastConfig {
     fn default() -> Self {
         Self {
@@ -91,6 +119,36 @@ impl Default for WocBroadcastConfig {
             timeout_ms: 30_000,
             base_url: None,
         }
+    }
+}
+
+impl WocBroadcastConfig {
+    /// Sets `network`.
+    #[must_use]
+    pub fn with_network(mut self, network: WocBroadcastNetwork) -> Self {
+        self.network = network;
+        self
+    }
+
+    /// Sets `api_key`.
+    #[must_use]
+    pub fn with_api_key(mut self, api_key: Option<String>) -> Self {
+        self.api_key = api_key;
+        self
+    }
+
+    /// Sets `timeout_ms`.
+    #[must_use]
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Sets `base_url`.
+    #[must_use]
+    pub fn with_base_url(mut self, base_url: Option<String>) -> Self {
+        self.base_url = base_url;
+        self
     }
 }
 
@@ -119,6 +177,10 @@ pub struct WhatsOnChainBroadcaster {
     config: WocBroadcastConfig,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    /// The cap on a configured host's response body before it is buffered
+    /// (default 8 MiB); changed with [`Self::with_max_response_bytes`].
+    #[cfg(feature = "http")]
+    max_response_bytes: usize,
 }
 
 impl Default for WhatsOnChainBroadcaster {
@@ -150,15 +212,11 @@ impl WhatsOnChainBroadcaster {
     /// * `network` - The network to broadcast to
     /// * `api_key` - Optional API key for higher rate limits
     pub fn new(network: WocBroadcastNetwork, api_key: Option<String>) -> Self {
-        Self {
-            config: WocBroadcastConfig {
-                network,
-                api_key,
-                ..Default::default()
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+        Self::with_config(WocBroadcastConfig {
+            network,
+            api_key,
+            ..Default::default()
+        })
     }
 
     /// Create with full configuration.
@@ -167,6 +225,9 @@ impl WhatsOnChainBroadcaster {
             config,
             #[cfg(feature = "http")]
             client: reqwest::Client::new(),
+            #[cfg(feature = "http")]
+            max_response_bytes:
+                crate::transaction::broadcasters::http_response::DEFAULT_MAX_RESPONSE_BYTES,
         }
     }
 
@@ -184,16 +245,12 @@ impl WhatsOnChainBroadcaster {
         network: WocBroadcastNetwork,
         api_key: Option<String>,
     ) -> Self {
-        Self {
-            config: WocBroadcastConfig {
-                network,
-                api_key,
-                timeout_ms: 30_000,
-                base_url: Some(base_url.to_string()),
-            },
-            #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
-        }
+        Self::with_config(WocBroadcastConfig {
+            network,
+            api_key,
+            base_url: Some(base_url.to_string()),
+            ..Default::default()
+        })
     }
 
     /// Get the configured network.
@@ -205,9 +262,26 @@ impl WhatsOnChainBroadcaster {
     pub fn api_key(&self) -> Option<&str> {
         self.config.api_key.as_deref()
     }
+
+    /// Set the cap on this configured host's response body before it is
+    /// buffered (default 8 MiB, the reference's `maxResponseBytes`).
+    ///
+    /// Raise it to accept a larger honest answer; the body is read with a
+    /// `Content-Length` pre-check then chunk by chunk, and a response past the
+    /// bound is refused with a broadcast failure before it is buffered.
+    /// Zero, and a value above JavaScript's maximum safe integer (2^53 - 1), are
+    /// refused as [`crate::Error::TransactionError`], as the reference's http
+    /// client throws `RangeError`.
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> crate::Result<Self> {
+        self.max_response_bytes =
+            crate::transaction::broadcasters::http_response::validate_max(max_response_bytes)
+                .map_err(|m| crate::Error::TransactionError(m.to_string()))?;
+        Ok(self)
+    }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl Broadcaster for WhatsOnChainBroadcaster {
     #[cfg(feature = "http")]
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
@@ -220,7 +294,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             None => self.config.network.broadcast_url(),
         };
         let raw_tx = tx.to_hex();
-        let txid = tx.id();
+        let txid = tx.txid();
 
         let mut request = self
             .client
@@ -236,22 +310,21 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             .timeout(std::time::Duration::from_millis(self.config.timeout_ms))
             .send()
             .await
-            .map_err(|e| BroadcastFailure {
-                status: BroadcastStatus::Error,
-                code: "NETWORK_ERROR".to_string(),
-                txid: Some(txid.clone()),
-                description: format!("Network error: {}", e),
-                more: None,
-            })?;
+            .map_err(|e| fault::send_failure(&e, txid))?;
 
+        // The status before the body: a fault is not the service's word
+        let response = fault::answered(response, txid, self.max_response_bytes).await?;
         let status_code = response.status();
-        let body = response.text().await.map_err(|e| BroadcastFailure {
-            status: BroadcastStatus::Error,
-            code: "PARSE_ERROR".to_string(),
-            txid: Some(txid.clone()),
-            description: format!("Failed to read response: {}", e),
-            more: None,
-        })?;
+        // Bound the body before buffering it (the configured-party response
+        // reader): an over-bound answer is refused before the allocation.
+        let body = crate::transaction::broadcasters::http_response::bounded_body(
+            response,
+            self.max_response_bytes,
+            || fault::broadcast_body_too_large(txid, self.max_response_bytes),
+            |e| fault::body_failure(&e, txid, "Failed to read response"),
+        )
+        .await
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?;
 
         if status_code.is_success() {
             // WhatsOnChain names the txid it accepted; a success answers the
@@ -259,7 +332,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
             let named = body.trim().trim_matches('"');
             let txid = acknowledged_txid(
                 (!named.is_empty()).then_some(named),
-                &txid,
+                txid,
                 "Broadcaster acknowledged a transaction other than the submitted transaction",
             )?;
             Ok(BroadcastResponse {
@@ -267,6 +340,8 @@ impl Broadcaster for WhatsOnChainBroadcaster {
                 txid,
                 message: "Transaction broadcast successfully".to_string(),
                 competing_txs: None,
+                tx_status: None,
+                arc_status: None,
             })
         } else {
             Err(BroadcastFailure {
@@ -284,7 +359,7 @@ impl Broadcaster for WhatsOnChainBroadcaster {
         Err(BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "NO_HTTP".to_string(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: "HTTP feature not enabled. Add 'http' feature to Cargo.toml".to_string(),
             more: None,
         })
@@ -356,6 +431,63 @@ mod tests {
         assert_eq!(config.network, WocBroadcastNetwork::Mainnet);
         assert!(config.api_key.is_none());
         assert_eq!(config.timeout_ms, 30_000);
+    }
+
+    /// Every door that takes no timeout carries `WocBroadcastConfig::default`'s,
+    /// so the figure lives in one place (#1044): `with_base_url` wrote its own
+    /// 30,000 ms beside the default's.
+    #[test]
+    fn every_door_without_a_timeout_carries_the_configs_default_1044() {
+        let expected = WocBroadcastConfig::default().timeout_ms;
+        let doors = [
+            (
+                WhatsOnChainBroadcaster::default(),
+                WocBroadcastNetwork::Mainnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::mainnet(),
+                WocBroadcastNetwork::Mainnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::testnet(),
+                WocBroadcastNetwork::Testnet,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::stn(),
+                WocBroadcastNetwork::Stn,
+                None,
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::new(WocBroadcastNetwork::Testnet, Some("k".to_string())),
+                WocBroadcastNetwork::Testnet,
+                Some("k"),
+                None,
+            ),
+            (
+                WhatsOnChainBroadcaster::with_base_url(
+                    "http://mock.invalid",
+                    WocBroadcastNetwork::Stn,
+                    Some("k".to_string()),
+                ),
+                WocBroadcastNetwork::Stn,
+                Some("k"),
+                Some("http://mock.invalid"),
+            ),
+        ];
+        for (broadcaster, network, api_key, base_url) in doors {
+            let config = &broadcaster.config;
+            assert_eq!(config.network, network);
+            assert_eq!(config.api_key.as_deref(), api_key);
+            assert_eq!(config.base_url.as_deref(), base_url);
+            assert_eq!(config.timeout_ms, expected, "{network:?} {base_url:?}");
+        }
     }
 
     #[test]

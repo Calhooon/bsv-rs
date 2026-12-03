@@ -13,9 +13,10 @@ This module provides BSV blockchain-specific operations including transaction si
 | `sighash.rs` | 623 | BIP-143 style sighash computation for transaction signing |
 | `tx_signature.rs` | 309 | Transaction signatures with sighash scope (checksig format) |
 | `schnorr.rs` | 413 | Schnorr ZK proofs for ECDH shared secret verification |
-| `polynomial.rs` | 394 | Polynomial operations for Lagrange interpolation |
-| `shamir.rs` | 484 | Shamir Secret Sharing for private key backup; the reader's refusals before interpolating (#854's security fix) |
-| `shamir_tests.rs` | 604 | `shamir.rs`'s unit tests (moved out for the file-size ratchet by #854's port, beta's bsv-rs#180 the class) |
+| `polynomial.rs` | 469 | Polynomial operations for Lagrange interpolation, `value_at` with one modular inverse for the whole call (#880); `PointInFiniteField::from_string` the reference's bounded canonical reading (#854) |
+| `shamir.rs` | 612 | BRC-140 Shamir backup, the reference's writer and reader (#854); `split_private_key_with` (bsv-rs#180); `refuse_degenerate_xs` reads the whole set's x values (no zero, no repeat, #854's security fix) |
+| `shamir_legacy.rs` | 150 | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, read by a deliberate call, each share bounded at the 65 bytes the old writer could write (#854) |
+| `shamir_tests.rs` | 642 | `shamir.rs`'s unit tests (moved for the file-size ratchet, bsv-rs#180) |
 
 ## Key Exports
 
@@ -198,45 +199,64 @@ All points serialized in 33-byte compressed format for the challenge hash.
 
 ### Shamir Secret Sharing
 
+BRC-140 (`key-derivation/0140.md` at `BRCs@f7f1520`), written and read as the reference does (`ts-stack@edf6e03` `PrivateKey.ts:12-118,478-623`, `Polynomial.ts:32-49`; #854).
+
 ```rust
-/// A collection of key shares for recovery (derives Clone, Debug)
+/// A collection of key shares for recovery (derives Clone; Debug shows the
+/// share count, threshold and integrity, never a share)
 pub struct KeyShares {
     pub points: Vec<PointInFiniteField>,
     pub threshold: usize,
-    pub integrity: String,  // First 4 chars of base58(sha256(secret))
+    pub integrity: String,  // hex(HASH160(compressed public key))[0:8]
 }
 
 impl KeyShares {
     pub fn new(points: Vec<PointInFiniteField>, threshold: usize, integrity: String) -> Self
-    pub fn from_backup_format(shares: &[String]) -> Result<Self>
-    pub fn to_backup_format(&self) -> Vec<String>
-    pub fn recover_private_key(&self) -> Result<PrivateKey>
+    pub fn from_backup_format(shares: &[String]) -> Result<Self>   // fromBackupFormat, cell for cell
+    pub fn to_backup_format(&self) -> Result<Vec<String>>          // toBackupFormat: refuses what the reader refuses
+    pub fn recover_private_key(&self) -> Result<PrivateKey>        // fromKeyShares
 }
 
-/// Split a private key into shares
+/// Split a private key into shares (toKeyShares)
 pub fn split_private_key(
     key: &PrivateKey,
-    threshold: usize,  // Minimum shares needed (2..=255)
-    total: usize,      // Total shares to generate (>= threshold)
+    threshold: usize,  // 2..=255
+    total: usize,      // threshold..=255
 ) -> Result<KeyShares>
+
+/// The same split with its draws given (`split_private_key` draws them and
+/// calls the same code; bsv-rs#180, #854): the coefficients a_1..a_{t-1}
+/// (32 bytes big-endian, reduced mod p; a count other than threshold - 1 is
+/// InvalidDataLength, a coefficient 0 mod p CryptoError), the split's HMAC
+/// seed and one 32-byte draw per coordinate attempt (running out is
+/// `Shamir coordinate draws exhausted`)
+pub fn split_private_key_with(
+    key: &PrivateKey,
+    threshold: usize,
+    total: usize,
+    coefficients: &[[u8; 32]],
+    seed: &[u8; 64],
+    draws: &[[u8; 32]],
+) -> Result<KeyShares>
+
+/// A backup bsv-rs 0.8.5 or earlier wrote (a 4-base58-character tag): the
+/// key, never a KeyShares, so the old form is never written again. This
+/// crate's addition, kept, not deprecated.
+pub fn recover_private_key_from_legacy_backup(shares: &[String]) -> Result<PrivateKey>
 ```
 
-**Parameter constraints**:
-- `threshold` must be >= 2 (1-of-N is just copying the secret)
-- `threshold` must be <= 255
-- `total` must be >= `threshold`
+**The writer** (`toKeyShares`, `PrivateKey.ts:478-538`): the secret the constant term of a polynomial of random coefficients; each share's x by BRC-140's procedure, `HMAC-SHA-512(seed, [i, attempt, 32 fresh bytes]) mod p` over a 64-byte seed per split, drawn again when 0 or already used, the attempt after the fifth refused (`Failed to generate unique x coordinate after 5 attempts`); the tag `hex(HASH160(compressed public key))[0:8]`. The parameters refused in the reference's words and order: `threshold must be at least 2`, `totalShares must be at least 2`, `threshold should be less than or equal to totalShares`, `threshold and totalShares cannot exceed 255`.
 
-**Recovery validation**:
-- `from_backup_format` validates that all shares have matching threshold and integrity values
-- Both doors refuse, before interpolating (#854's security fix, `refuse_degenerate_xs` one scan each): a share whose x is zero (whose y the interpolation answers as the secret), a repeated x, and — at the backup door, `decode_field` — a coordinate field that is empty, over 64 base58 characters, or not the canonical base58 of a value below the field prime (a leading `1`, a coordinate at or above the prime; the prime itself a non-canonical zero x)
-- `recover_private_key` checks that `points.len() >= threshold` before interpolation
-- After recovery, the integrity checksum is verified against the recovered key
+**The reader** (`fromBackupFormat`, `PrivateKey.ts:55-102`), each refusal naming the share by its index, never its text: 1 to 255 shares (`shares must contain from 1 to 255 entries`); a share over 256 UTF-16 code units (`Invalid share format in share N`); four fields (`Invalid share format in share N. Expected format: "x.y.t.i"`); x and y 1 to 64 base58 characters, the threshold 2 to 255 with no sign or leading zero, the tag 8 lowercase hex digits (`Invalid canonical share data in share N`); `Threshold mismatch in share N`, then `Integrity mismatch in share N`; the point through `PointInFiniteField::from_string` (129 characters at most, its own text again: a leading `1` or a coordinate at or above p refused, `Finite-field point must use a bounded canonical Base58 representation`). Recovery (`fromKeyShares`, `:575-623`): the collection checked as the writer checks it, `At least T shares are required to reconstruct the private key`, the leading T points' coordinates in `[0, p)` (`share coordinates must be canonical field elements`), every share's x non-zero and distinct in the whole set, past the threshold window (#854's security fix: `Zero x coordinate in share N`, `Duplicate share detected, each must be unique.`, one scan `refuse_degenerate_xs` shared with the reader and the legacy door), `f(0)` read modulo n, `Integrity hash mismatch` (a secret of 0 modulo n refused in those words, never returned, #854's fold). Shares past the threshold are not interpolated, but their x values are read. Refused at the door besides: the reader reads the same scan after every share parses.
+
+**The legacy reader** (`shamir_legacy.rs`): only what the old writer wrote: 1 to 255 shares, each at most 65 bytes (refused on its length before it is split: `Share N is longer than any legacy share (65 bytes): check it for spaces or a line break around or inside it; a share with an 8-hex-digit tag is BRC-140's, read with KeyShares::from_backup_format`) and of four fields, canonical base58 x and y, a threshold of 2 to 255, a tag of exactly 4 base58 characters (`base58(sha256(key bytes))[..4]`) the same on every share; refuses a BRC-140 share in words naming `KeyShares::from_backup_format`, a zero x (`Zero x coordinate in legacy share N`) and duplicates in the whole set (`Duplicate legacy share detected, each must be unique.`, #854's security fix) and too few shares, and checks the old tag. Pinned by `tests/shamir_backup_854.rs` (16 tests) on six share sets the published 0.8.5 wrote; the writer's coordinates by the reference's `toKeyShares` fed the same draws (the vector's `fold_854.coordinates` and, of counting bytes, `fold2_854.coordinates`); `coordinate`'s retry arms at its seam (`shamir_tests.rs`). A secret of 0 modulo n is refused in the legacy reader's own words, `Legacy integrity check failed`. Whitespace that keeps an old share within 65 bytes is refused as `Invalid legacy share data in share N`.
 
 ### Polynomial Operations
 
 ```rust
 /// A point in a finite field (for Shamir shares)
-/// Derives Clone, Debug, PartialEq, Eq. Implements Display (same as to_point_string).
+/// Derives Clone, PartialEq, Eq. Implements Display (same as to_point_string, the
+/// share's text) and a Debug showing x and `y: <redacted>`.
 pub struct PointInFiniteField {
     pub x: BigNumber,
     pub y: BigNumber,
@@ -244,11 +264,12 @@ pub struct PointInFiniteField {
 
 impl PointInFiniteField {
     pub fn new(x: BigNumber, y: BigNumber) -> Self   // Reduces mod secp256k1 prime
-    pub fn from_string(s: &str) -> Result<Self>       // "base58(x).base58(y)"
+    pub fn from_string(s: &str) -> Result<Self>       // "base58(x).base58(y)", the reference's bounded canonical reading (#854)
     pub fn to_point_string(&self) -> String
 }
 
-/// Polynomial for Lagrange interpolation (derives Clone, Debug)
+/// Polynomial for Lagrange interpolation (derives Clone; Debug shows the point
+/// count and threshold, never a point)
 pub struct Polynomial {
     pub points: Vec<PointInFiniteField>,
     pub threshold: usize,
@@ -260,7 +281,7 @@ impl Polynomial {
 }
 ```
 
-**Lagrange interpolation formula**: `y = Σ(i=0..t-1) y_i * Π(j≠i) (x - x_j) / (x_i - x_j)`, all arithmetic mod secp256k1 prime. Uses modular inverse for division; returns zero if inverse fails (e.g., duplicate x coordinates).
+**Lagrange interpolation formula**: `y = Σ(i=0..t-1) y_i * Π(j≠i) (x - x_j) / (x_i - x_j)`, all arithmetic mod secp256k1 prime, over the leading `min(points.len(), threshold)` points. Since #880 `value_at` takes ONE modular inverse per call where the reference's `valueAt` (`ts-stack@edf6e03` `Polynomial.ts:120-136`) and go-sdk (`primitives/keyshares/polynomial.go:82-106` at `2ca481c`) take one per ordered pair: `N_i = Π(j≠i) (x - x_j)` by prefix and suffix products, `D_i = Π(j≠i) (x_i - x_j)`, the non-zero `D_i` inverted together (Montgomery's batch inversion), `term_i = y_i * N_i * D_i^-1`. The value is the pairwise loop's on every input: a point whose x repeats another used point's (`D_i` = 0, never fed to the batch) contributes 0, as the per-pair zero inverse did; no points answers 0, one its `y mod p`; unreduced or negative coordinates and any `x` reduced as before. Not constant time (it never was: `num-bigint`); every inverse's input and the one data branch (`D_i == 0`) are functions of the x coordinates alone, a `y` entering only as a factor. Pinned by `tests/shamir_interpolation_880.rs` (the pairwise loop kept there as the oracle).
 
 ## Internal Functions
 
@@ -273,8 +294,11 @@ These are not publicly exported but are key to understanding the implementation:
 | `compute_hash_outputs()` | sighash.rs | SHA256d of outputs (all, single, or zeros depending on scope) |
 | `compute_challenge()` | schnorr.rs | Fiat-Shamir challenge: `SHA256(A\|\|B\|\|S\|\|S'\|\|R) mod n` |
 | `evaluate_polynomial()` | shamir.rs | Horner's method polynomial evaluation mod prime |
-| `compute_integrity()` | shamir.rs | First 4 chars of `base58(sha256(key_bytes))` |
-| `decode_share()` | shamir.rs | Parse backup format string into point + threshold + integrity |
+| `integrity_of()` | shamir.rs | BRC-140's tag: `hex(HASH160(compressed public key))[0:8]` |
+| `coordinate()` | shamir.rs | BRC-140's x: `HMAC-SHA-512(seed, [i, attempt, draw]) mod p`, at most 5 attempts |
+| `interpolate()` | shamir.rs | `fromKeyShares`' checks and `f(0) mod n`, `None` for 0, shared with the legacy reader |
+| `refuse_degenerate_xs()` | shamir.rs | #854's security fix: the whole set's x values, no zero and no repeat, at the reader and both recovery doors |
+| `legacy_integrity()` | shamir_legacy.rs | The old tag: leading 4 chars of `base58(sha256(key_bytes))` |
 
 ## Usage
 
@@ -343,7 +367,7 @@ let alice = PrivateKey::random();
 let bob = PrivateKey::random();
 
 // Alice computes shared secret
-let shared = alice.derive_shared_secret(&bob.public_key()).unwrap();
+let shared = alice.derive_shared_secret(&bob.public_key()).unwrap().to_point(); // SharedSecret to PublicKey (#843d6)
 
 // Alice generates a proof she knows her private key and computed S correctly
 let proof = Schnorr::generate_proof(
@@ -376,7 +400,7 @@ let key = PrivateKey::random();
 let shares = split_private_key(&key, 3, 5).unwrap();
 
 // Export to backup format for storage
-let backup: Vec<String> = shares.to_backup_format();
+let backup: Vec<String> = shares.to_backup_format().unwrap();
 // Each string: "base58(x).base58(y).threshold.integrity"
 
 // Later, recover from any 3 shares
@@ -421,20 +445,20 @@ Base type extraction uses `SIGHASH_BASE_MASK` (0x1F) internally.
 
 ## Backup Format
 
-Shamir shares use this string format for storage:
+Shamir shares use BRC-140's text for storage:
 
 ```
 base58(x).base58(y).threshold.integrity
 ```
 
-Example: `2.8hKJ7vP...3.ABCD`
+Example (BRC-140's, threshold 3): `45s4vLL2hFvqmxrarvbRT2vZoQYGZGocsmaEksZ64o5M.A7nZrGux15nEsQGNZ1mbfnMKugNnS6SYYEQwfhfbDZG8.3.2f804d43`
 
-- `2`: x-coordinate (share index, starting at 1)
-- `8hKJ7vP...`: y-coordinate (the share value in base58)
-- `3`: threshold (minimum shares needed)
-- `ABCD`: integrity checksum (first 4 chars of base58(sha256(secret)))
+- `45s4vL...`: the x-coordinate, drawn by BRC-140's HMAC procedure (never 1..n)
+- `A7nZrG...`: the y-coordinate (the share's value)
+- `3`: threshold (minimum shares needed), 2 to 255
+- `2f804d43`: the integrity tag, the leading 8 hex digits of HASH160 of the compressed public key
 
-The integrity field allows verification that shares belong together and that recovery succeeded. `from_backup_format` validates that all shares have consistent threshold and integrity values.
+A share whose tag is 4 base58 characters (`...2.GuMr`) was written by bsv-rs 0.8.5 or earlier; `from_backup_format` refuses it and `recover_private_key_from_legacy_backup` recovers its key.
 
 ## Security Notes
 
@@ -457,10 +481,12 @@ The integrity field allows verification that shares belong together and that rec
 ### Shamir Secret Sharing
 - Threshold must be >= 2 and <= 255 (1-of-N is just copying)
 - All arithmetic is modulo the secp256k1 field prime
-- Polynomial coefficients generated from `PrivateKey::random()` for cryptographic randomness
+- Polynomial coefficients generated from `PrivateKey::random()`, the coordinates' seed and draws from `OsRng`
 - Store shares in separate secure locations
 - Never store more than (threshold - 1) shares together
-- Duplicate shares are refused at both doors before interpolating (`Duplicate share detected, each must be unique.`, the words the reference's reader also uses), where the Lagrange weights would divide by zero; a zero x is refused beside them (`Zero x coordinate in share <idx>`, #854's security fix)
+- No share is printed by `Debug` (`KeyShares`, `PointInFiniteField`, `Polynomial`; `tests/secret_debug.rs`, the secret Debug lane of 2026-11-10); `to_backup_format` and `Display` are the explicit conversions
+- No share is printed by an error: every refusal of either reader names the share by its index, in the reference's words (the legacy reader's in this crate's); `tests/secret_debug.rs`' door table runs both readers on malformed forms of a real share
+- Duplicate shares among the leading `threshold` are refused (`Duplicate share detected, each must be unique.`)
 - Providing more shares than threshold works (only first `threshold` points are used)
 
 ## Testing
@@ -471,7 +497,7 @@ The integrity field allows verification that shares belong together and that rec
 | `tx_signature.rs` | 6 unit tests | Roundtrip, blank sig, scope values, low-S |
 | `schnorr.rs` | 7 unit tests | Roundtrip, wrong inputs, mutual verification, deterministic challenge |
 | `polynomial.rs` | 8 unit tests | Linear/quadratic/constant polys, large numbers, string roundtrip, invalid format |
-| `shamir_tests.rs` | 34 unit tests | Split/recover, backup format, edge cases, parameter validation, cross-SDK parity |
+| `shamir_tests.rs` | 34 unit tests | Split/recover, backup format, edge cases, parameter validation, the share fields' grammars and the BRC-140 tag, `coordinate`'s retry arms at its seam (#854) |
 
 Cross-SDK sighash test vectors (500 vectors) are in `tests/vectors/` and exercised by integration tests.
 

@@ -56,7 +56,12 @@ fn the_bump_index_proof_doors_judge_a_claim_through_the_shared_helper() {
     ]
     .iter()
     .filter_map(|p| src(p))
-    .any(|t| t.contains("compute_root(Some(txid))") || t.contains("compute_root(Some(&txid))"));
+    .any(|t| {
+        // `compute_root(Some(tx.txid()))` since #843's typed doors.
+        t.contains("compute_root(Some(tx.txid()))")
+            || t.contains("compute_root(Some(txid))")
+            || t.contains("compute_root(Some(&txid))")
+    });
     assert!(
         guarded,
         "the transaction door refuses a non-binding 64-byte path before the set-aside"
@@ -136,12 +141,14 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
         "src/transaction/beef/link.rs",
     ];
     const AS_WRITTEN_READERS: &[&str] = &[
-        "src/transaction/beef_tx.rs", // defines `bump_index_as_written`
+        "src/transaction/beef_tx_bump_index.rs", // defines `bump_index_as_written`
         "src/transaction/beef.rs",
         "src/transaction/beef_atomic.rs",
         "src/transaction/beef/in_memory.rs",
         "src/transaction/beef/index.rs",
         "src/transaction/beef/merge_graph.rs",
+        // The rows re-point every entry's index as written (#843b).
+        "src/transaction/beef/rows.rs",
     ];
 
     let allowed = |path: &Path, list: &[&str]| {

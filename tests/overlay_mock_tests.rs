@@ -53,7 +53,7 @@ impl MockLookupFacilitator {
     }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl OverlayLookupFacilitator for MockLookupFacilitator {
     async fn lookup(
         &self,
@@ -118,7 +118,7 @@ impl MockBroadcastFacilitator {
     }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl OverlayBroadcastFacilitator for MockBroadcastFacilitator {
     async fn send(&self, url: &str, _tagged_beef: &TaggedBEEF) -> Result<Steak> {
         self.call_count.fetch_add(1, Ordering::SeqCst);
@@ -133,7 +133,7 @@ impl OverlayBroadcastFacilitator for MockBroadcastFacilitator {
         let responses = self.responses.read().await;
         match responses.get(url) {
             Some(steak) => Ok(steak.clone()),
-            None => Ok(HashMap::new()),
+            None => Ok(Steak::default()),
         }
     }
 }
@@ -208,7 +208,7 @@ async fn test_mock_broadcast_facilitator_basic() {
     let mock = MockBroadcastFacilitator::new();
 
     // Create a STEAK response
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test".to_string(),
         AdmittanceInstructions {
@@ -281,19 +281,19 @@ async fn test_lookup_resolver_with_mock() {
         vec!["http://mock-host:8080".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let question = LookupQuestion::new("ls_test_service", serde_json::json!({"query": "abc"}));
     let result = resolver.query(&question, None).await;
@@ -325,19 +325,19 @@ async fn test_lookup_resolver_empty_result() {
         vec!["http://mock-host:8080".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let question = LookupQuestion::new("ls_empty_service", serde_json::json!({}));
     let result = resolver.query(&question, None).await;
@@ -368,19 +368,19 @@ async fn test_lookup_resolver_find_competent_hosts_cached() {
         vec!["http://mock-a:8080".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     // Query twice
     let q = LookupQuestion::new("ls_cached_svc", serde_json::json!({}));
@@ -407,7 +407,7 @@ async fn test_topic_broadcaster_with_mock_local() {
     // without SHIP discovery. We use a mock broadcast facilitator.
     let mock = Arc::new(MockBroadcastFacilitator::new());
 
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test_topic".to_string(),
         AdmittanceInstructions {
@@ -420,27 +420,26 @@ async fn test_topic_broadcaster_with_mock_local() {
 
     // Create a mock lookup resolver that won't be used (local preset skips SHIP lookup)
     let lookup_mock = Arc::new(MockLookupFacilitator::new());
-    let resolver_config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: None,
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
-    let resolver = Arc::new(LookupResolver::new(resolver_config));
+    let resolver_config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(None)
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
+    let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
-    let config = TopicBroadcasterConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>),
-        resolver: Some(resolver),
-        require_ack_from_all_hosts: RequireAck::None,
-        require_ack_from_any_host: RequireAck::None,
-        require_ack_from_specific_hosts: HashMap::new(),
-    };
+    let config = TopicBroadcasterConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>))
+        .with_resolver(Some(resolver))
+        .with_require_ack_from_all_hosts(RequireAck::None)
+        .with_require_ack_from_any_host(RequireAck::None)
+        .with_require_ack_from_specific_hosts(HashMap::new());
 
     let broadcaster = TopicBroadcaster::new(vec!["tm_test_topic".to_string()], config).unwrap();
 
@@ -478,27 +477,26 @@ async fn test_topic_broadcaster_all_reject() {
     let mock = Arc::new(MockBroadcastFacilitator::with_failure());
 
     let lookup_mock = Arc::new(MockLookupFacilitator::new());
-    let resolver_config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: None,
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
-    let resolver = Arc::new(LookupResolver::new(resolver_config));
+    let resolver_config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(lookup_mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(None)
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
+    let resolver = Arc::new(LookupResolver::new(resolver_config).expect("a resolver"));
 
-    let config = TopicBroadcasterConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>),
-        resolver: Some(resolver),
-        require_ack_from_all_hosts: RequireAck::None,
-        require_ack_from_any_host: RequireAck::None,
-        require_ack_from_specific_hosts: HashMap::new(),
-    };
+    let config = TopicBroadcasterConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayBroadcastFacilitator>))
+        .with_resolver(Some(resolver))
+        .with_require_ack_from_all_hosts(RequireAck::None)
+        .with_require_ack_from_any_host(RequireAck::None)
+        .with_require_ack_from_specific_hosts(HashMap::new());
 
     let broadcaster = TopicBroadcaster::new(vec!["tm_test_topic".to_string()], config).unwrap();
 
@@ -527,9 +525,11 @@ async fn test_request_coalescing() {
     // how many times the mock facilitator is called when 5 sequential
     // queries are made for the same service.
     //
-    // Note: The OverlayLookupFacilitator trait uses `async_trait(?Send)`,
-    // so we cannot use `tokio::spawn` with it. We test sequential queries
-    // instead, which still validates the caching and coalescing mechanism.
+    // Note: when this test was written the OverlayLookupFacilitator trait was
+    // `async_trait(?Send)`, so a query could not be handed to `tokio::spawn`
+    // (it can since #843: `tests/send_rule_843.rs` spawns one). The queries
+    // here stay sequential, which still validates the caching and coalescing
+    // mechanism.
 
     let mock = Arc::new(MockLookupFacilitator::new());
 
@@ -539,19 +539,19 @@ async fn test_request_coalescing() {
     };
     mock.add_response("http://localhost:8080", answer).await;
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: None,
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(None)
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     // Run 5 sequential queries for the same service
     let mut successes = 0;
@@ -604,19 +604,19 @@ async fn test_lookup_resolver_multiple_hosts() {
         ],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock.clone() as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
     let q = LookupQuestion::new("ls_multi_host", serde_json::json!({}));
     let result = resolver.query(&q, None).await;
 
@@ -643,9 +643,9 @@ async fn test_lookup_resolver_records_reputation() {
     // global reputation tracker.
     let mock = Arc::new(MockLookupFacilitator::new());
 
-    let answer = LookupAnswer::Freeform {
-        result: serde_json::json!({"ok": true}),
-    };
+    // An empty output list is a success, as the reference records it; a
+    // freeform answer records nothing (#760).
+    let answer = LookupAnswer::OutputList { outputs: vec![] };
     mock.add_response("http://rep-host:8080", answer).await;
 
     let mut host_overrides = HashMap::new();
@@ -654,19 +654,19 @@ async fn test_lookup_resolver_records_reputation() {
         vec!["http://rep-host:8080".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let q = LookupQuestion::new("ls_rep_test", serde_json::json!({}));
     let _ = resolver.query(&q, None).await;
@@ -674,13 +674,9 @@ async fn test_lookup_resolver_records_reputation() {
     // Check the global reputation tracker recorded the interaction
     let tracker = get_overlay_host_reputation_tracker();
     let snapshot = tracker.snapshot("http://rep-host:8080");
-    // The host should have been recorded (either success or it might
-    // not match since the Freeform answer validation is nuanced)
-    // We verify the tracker is accessible and functional
-    assert!(
-        snapshot.is_some(),
-        "Reputation tracker should have a record for the host"
-    );
+    let snapshot = snapshot.expect("Reputation tracker should have a record for the host");
+    assert_eq!(snapshot.total_successes, 1);
+    assert_eq!(snapshot.consecutive_failures, 0);
 }
 
 // =============================================================================
@@ -697,19 +693,19 @@ async fn test_lookup_resolver_all_hosts_fail() {
         vec!["http://fail-host:8080".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(mock as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        additional_hosts: None,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 128,
-        tx_memo_ttl_ms: 60_000,
-        tx_memo_max_entries: 100,
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Local)
+        .with_facilitator(Some(mock as Arc<dyn OverlayLookupFacilitator>))
+        .with_slap_trackers(Some(vec![]))
+        .with_host_overrides(Some(host_overrides))
+        .with_additional_hosts(None)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(128)
+        .with_tx_memo_ttl_ms(60_000)
+        .with_tx_memo_max_entries(100)
+        .with_limits(Default::default());
 
-    let resolver = LookupResolver::new(config);
+    let resolver = LookupResolver::new(config).expect("a resolver");
 
     let q = LookupQuestion::new("ls_failing_svc", serde_json::json!({}));
     let result = resolver.query(&q, None).await;
@@ -732,22 +728,28 @@ async fn test_lookup_resolver_all_hosts_fail() {
 
 #[tokio::test]
 async fn test_topic_broadcaster_validation() {
-    // Topic names must start with "tm_"
+    // A topic is a canonical `tm_` name, in the reference's words
+    // (`SHIPBroadcaster.ts:156-179`, `:420`, #815)
     let result = TopicBroadcaster::new(
         vec!["invalid_topic".to_string()],
         TopicBroadcasterConfig::default(),
     );
-    assert!(result.is_err());
     match result {
-        Err(e) => assert!(e.to_string().contains("tm_")),
+        Err(e) => assert_eq!(
+            e.to_string(),
+            "overlay error: Broadcast topics must contain unique canonical tm_ topic names."
+        ),
         Ok(_) => panic!("Expected error for invalid topic"),
     }
 
-    // Empty topics rejected
+    // Empty topics rejected, in the reference's words (#815; until then
+    // `At least one topic is required for broadcast.`)
     let result = TopicBroadcaster::new(vec![], TopicBroadcasterConfig::default());
-    assert!(result.is_err());
     match result {
-        Err(e) => assert!(e.to_string().contains("At least one topic")),
+        Err(e) => assert_eq!(
+            e.to_string(),
+            "overlay error: Broadcast topics must be a bounded array of canonical topic names."
+        ),
         Ok(_) => panic!("Expected error for empty topics"),
     }
 }
@@ -795,11 +797,7 @@ async fn test_mock_broadcast_call_count_tracking() {
 async fn test_mock_lookup_output_list_response() {
     let mock = MockLookupFacilitator::new();
 
-    let output = OutputListItem {
-        beef: vec![0xbe, 0xef, 0x01],
-        output_index: 0,
-        context: Some(vec![0x42]),
-    };
+    let output = OutputListItem::new(vec![0xbe, 0xef, 0x01], 0).with_context(vec![0x42]);
     let answer = LookupAnswer::OutputList {
         outputs: vec![output],
     };

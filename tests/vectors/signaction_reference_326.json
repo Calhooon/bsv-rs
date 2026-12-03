@@ -1,0 +1,417 @@
+{
+  "description": "the signAction arguments the reference's ContactsManager (updating and removing a contact) and its GlobalKVStore and LocalKVStore (through completeBoundAction: a set with no token, an update, a removal) send their wallet: the reference as createAction answered it, its base64 text; the contacts manager no options; the stores { acceptDelayedBroadcast, returnTXIDOnly: false, noSend, sendWith } carried from the createAction (#326)",
+  "reference": "@bsv/sdk at ts-stack@edf6e03 (bundled with bun build, an entry re-exporting mod.ts and ContactsManager as ContactsManager326), run under Node v22.18.0 by tests/support/signaction_reference_326.mjs",
+  "site": "ts-stack@edf6e03 packages/sdk/src/identity/ContactsManager.ts:776-834,941-1001; packages/sdk/src/wallet/completeBoundAction.ts:1022-1032,1111-1120; packages/sdk/src/kvstore/GlobalKVStore.ts:319-389,473-488; packages/sdk/src/kvstore/LocalKVStore.ts:413-425,515-537",
+  "wallet_key": 9,
+  "signable_reference": "UlJSUlJSUlI=",
+  "contacts": {
+    "update": {
+      "stopped": "Failed to update contact output",
+      "create_signature_json": [
+        "{\"data\":[107,85,247,28,11,152,226,15,168,192,10,173,76,37,70,56,11,209,164,15,148,184,100,180,218,195,49,66,16,33,30,113,154,174,39,198,162,65,11,113,57,251,81,11,244,75,52,118,9,198,224,118,155,100,123,199,154,138,7,239,107,49,7,151,84,210,15,94,96,47,191,231,60,93,240,124,130,191,23,53,183,170,192,111,176,247,199,162,86,65,117,86,127,244,36,9,75,212,128,135,253,228,139,62,135,26,14,78,12,152,140,37,6,242,3,166,192,76,203,136,27,14,153,70,85,121,38,65,169,161,241,69,246,114,238,131,168,148,10,28,195,200,160,25,184,19,169,217,207,8,26,89,166,186,200,16,92,102,207,174,189,233,18,129,221,121,30,220,127,4,64,92,58,223,177,81,213,26,242,185,65,48,215,149,27,56,148,171,100,225,55,0,169,148,254,239,68,105,234,189,28,200,12,237,44,85,112,178,36,85,100,75,253,238,76,33,208,29,239,117,46,71,19,210,213,22,168,78,254,146,249,202,185,41,243,89,227,113,210,154,88,187,232,60,166,82,19,110,39,100,96,128,126,118,208,166,128,229,163,253,192,127,4,195,55,64,70,190],\"protocolID\":[2,\"contact\"],\"keyID\":\"WR/jKT0LHZItUgadyQWR5ypSRrWbcgg/HFv2ld9fTFk=\",\"counterparty\":\"self\"}",
+        "{\"data\":[116,59,117,189,71,153,3,3,176,78,119,129,109,16,127,1,187,190,66,130,92,54,112,195,244,246,119,36,199,137,83,87,103,47,128,134,48,155,167,125,108,171,67,130,212,153,83,117,178,153,50,229,128,236,196,50,189,92,79,142,187,141,93,187,132,208,184,61,45,81,227,157,30,124,103,149,238,48,193,159,71,176,89,142,110,171,30,219,131,62,61,195,194,174,249,85,13,160,252,214,40,54,108,5,170,98,225,205,207,158,119,43,202,181,246,146,184,246,208,180,110,216,206,13,223,51,91,146,32,251,200,244,211,22,94,24,193,248,154,109,232,3,10,5,94,3,209,85,55,105,120,39,149,113,177,250,15,100,86,31,143,36,223,133,175,99,75,69,253,169,86,99,191,97,35,252,101,99,209,43,202,238,98,87,140,51,134,255,103,39,128,157,26,121,74,136,164,100,45,228,226,54,201,97,125,246,121,77,170,73,62,217,144,98,203,135,217,174,170,56,44,52,177,26,19,17,180,91,141,219,246,19,157,27,249,151,131,195,210,77,253,245,125,47,72,17,212,118,142,115,252,154,54,225,148,55,183,139,3,247,42,139,79,234,184,20,206,14],\"protocolID\":[2,\"contact\"],\"keyID\":\"WR/jKT0LHZItUgadyQWR5ypSRrWbcgg/HFv2ld9fTFk=\",\"counterparty\":\"self\"}",
+        "{\"data\":[208,25,133,213,29,163,204,250,37,173,16,17,220,173,90,27,132,121,240,210,115,124,182,21,171,77,226,112,204,217,108,21],\"protocolID\":[2,\"contact\"],\"keyID\":\"WR/jKT0LHZItUgadyQWR5ypSRrWbcgg/HFv2ld9fTFk=\",\"counterparty\":\"self\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "473044022066718d7fc81946bcc4e25b9a9c6f8c63d6273654fcffabd7f0df5f31a9108779022036627be0d5a40a10bc02914365fc7092ce1121ab0f96569df6ec7eaca100f8dc41"
+          }
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"473044022066718d7fc81946bcc4e25b9a9c6f8c63d6273654fcffabd7f0df5f31a9108779022036627be0d5a40a10bc02914365fc7092ce1121ab0f96569df6ec7eaca100f8dc41\"}}}",
+      "sign_action_members": [
+        "reference",
+        "spends"
+      ],
+      "sign_action_option_members": null,
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [
+        {
+          "satoshis": 1,
+          "lockingScript": "2102facba6435b7a40579a20ceffc3c5111f76d38c3e60c9cb6c5855b6cfa1a9a732ac4d0c01743b75bd47990303b04e77816d107f01bbbe42825c3670c3f4f67724c7895357672f8086309ba77d6cab4382d4995375b29932e580ecc432bd5c4f8ebb8d5dbb84d0b83d2d51e39d1e7c6795ee30c19f47b0598e6eab1edb833e3dc3c2aef9550da0fcd628366c05aa62e1cdcf9e772bcab5f692b8f6d0b46ed8ce0ddf335b9220fbc8f4d3165e18c1f89a6de8030a055e03d155376978279571b1fa0f64561f8f24df85af634b45fda95663bf6123fc6563d12bcaee62578c3386ff6727809d1a794a88a4642de4e236c9617df6794daa493ed99062cb87d9aeaa382c34b11a1311b45b8ddbf6139d1bf99783c3d24dfdf57d2f4811d4768e73fc9a36e19437b78b03f72a8b4feab814ce0e46304402202e9780f6143f934b199437f00c2544881f1177f431849ba08843cc65822e35cf022043c7ecabed0ac52ffe04246567f3a9b02e748f3ebf8277ed42002cbcece260496d"
+        }
+      ],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "randomizeOutputs": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "randomizeOutputs"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    },
+    "remove": {
+      "stopped": "Unable to authenticate or remove a contact output",
+      "create_signature_json": [
+        "{\"data\":[194,143,102,235,95,94,232,242,160,113,147,146,218,156,81,230,76,192,187,244,24,150,181,172,202,35,108,222,153,186,244,64],\"protocolID\":[2,\"contact\"],\"keyID\":\"WR/jKT0LHZItUgadyQWR5ypSRrWbcgg/HFv2ld9fTFk=\",\"counterparty\":\"self\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "48304502210085210bf36637b5a69a5508fe17427e8d4447ae32b820f826809a47fdd4c85ea4022004288bd9a707dc188745cf902161dc9856546965731870129b3792ea24593bb141"
+          }
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"48304502210085210bf36637b5a69a5508fe17427e8d4447ae32b820f826809a47fdd4c85ea4022004288bd9a707dc188745cf902161dc9856546965731870129b3792ea24593bb141\"}}}",
+      "sign_action_members": [
+        "reference",
+        "spends"
+      ],
+      "sign_action_option_members": null,
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "randomizeOutputs": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "randomizeOutputs"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    }
+  },
+  "global": {
+    "set_new": {
+      "stopped": "Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[91,49,44,34,107,118,115,116,111,114,101,34,93,97,108,112,104,97,111,110,101,3,172,212,132,226,240,199,246,83,9,173,23,138,159,85,154,189,224,151,150,151,76,87,231,20,195,95,17,13,252,39,204,190],\"protocolID\":[1,\"kvstore\"],\"keyID\":\"alpha\",\"counterparty\":\"anyone\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {},
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false,
+          "noSend": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false,\"noSend\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [],
+      "create_action_outputs": [
+        {
+          "satoshis": 1,
+          "lockingScript": "21033d374ff0f563951a30254cd93444373589c71bbcc30882e05e0c1fe09a83b46aac0d5b312c226b7673746f7265225d05616c706861036f6e652103acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe46304402206b4d628da3fcf495b6806a1ff053991d7883192f0ee8b447adb2f9873cd918450220129f8c3c5900eed31da50b8df0c2b85dc209cbc753b16a44cbdfaba5e27477ad6d6d75"
+        }
+      ],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "noSend": false,
+        "randomizeOutputs": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "noSend",
+        "randomizeOutputs",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    },
+    "set_update": {
+      "stopped": "Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[91,49,44,34,107,118,115,116,111,114,101,34,93,97,108,112,104,97,116,119,111,3,172,212,132,226,240,199,246,83,9,173,23,138,159,85,154,189,224,151,150,151,76,87,231,20,195,95,17,13,252,39,204,190],\"protocolID\":[1,\"kvstore\"],\"keyID\":\"alpha\",\"counterparty\":\"anyone\"}",
+        "{\"data\":[243,46,172,117,174,28,7,69,114,18,244,43,159,96,75,19,107,188,116,207,199,175,170,175,231,103,79,254,74,160,42,255],\"protocolID\":[1,\"kvstore\"],\"keyID\":\"alpha\",\"counterparty\":\"anyone\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "48304502210092d517e49002da05d17cbded2eca049b1269daeec17a6a0e2f92c415304ace230220322518c1dde8f2603ceb3e54ca4fb51ddffa46f606eae8504addd825934a66a941"
+          }
+        },
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false,
+          "noSend": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"48304502210092d517e49002da05d17cbded2eca049b1269daeec17a6a0e2f92c415304ace230220322518c1dde8f2603ceb3e54ca4fb51ddffa46f606eae8504addd825934a66a941\"}},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false,\"noSend\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [
+        {
+          "satoshis": 1,
+          "lockingScript": "21033d374ff0f563951a30254cd93444373589c71bbcc30882e05e0c1fe09a83b46aac0d5b312c226b7673746f7265225d05616c7068610374776f2103acd484e2f0c7f65309ad178a9f559abde09796974c57e714c35f110dfc27ccbe473045022100c1681fe3dd4a9d50b6b812021a8b22ae5f230c36f11ec5f3db99235d76698d0a022019d03134a404093126dbd8cc98a17706db7e91607241edcd6e97cf17b4d87cbf6d6d75"
+        }
+      ],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "noSend": false,
+        "randomizeOutputs": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "noSend",
+        "randomizeOutputs",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    },
+    "remove": {
+      "stopped": "Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[208,143,208,167,126,233,131,213,156,91,29,250,211,185,198,219,32,224,17,13,213,110,163,47,189,123,251,185,234,13,113,23],\"protocolID\":[1,\"kvstore\"],\"keyID\":\"alpha\",\"counterparty\":\"anyone\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "473044022031c996c270bbf582bd8741f3a7279588dbc362bd531140b72a98debed2dce19c0220139df2e96caed73d5f44158983c38119380f7a4ba71ee56ef274f4686941745f41"
+          }
+        },
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false,
+          "noSend": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"473044022031c996c270bbf582bd8741f3a7279588dbc362bd531140b72a98debed2dce19c0220139df2e96caed73d5f44158983c38119380f7a4ba71ee56ef274f4686941745f41\"}},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false,\"noSend\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "randomizeOutputs": false,
+        "noSend": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "randomizeOutputs",
+        "noSend",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    }
+  },
+  "local": {
+    "set_new": {
+      "stopped": "There are 0 outputs with tag alpha that cannot be unlocked. Original error: Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[89,31,227,41,61,11,29,146,45,82,6,157,201,5,145,231,42,82,70,181,155,114,8,63,28,91,246,149,223,95,76,89,194,6,222,185,38,225,83,81,33,44,109,108,67,11,153,112,199,6,143],\"protocolID\":[2,\"kvstore default\"],\"keyID\":\"alpha\",\"counterparty\":\"self\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {},
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [],
+      "create_action_outputs": [
+        {
+          "satoshis": 1,
+          "lockingScript": "2102a29308e5590d4656f5592107744ea41c2a317e5e04d919d6bc54c195d3a61bcdac33591fe3293d0b1d922d52069dc90591e72a5246b59b72083f1c5bf695df5f4c59c206deb926e15351212c6d6c430b9970c7068f47304502210097fc18f71f2863f7a55df49735bd9835b400f94e7d6c5b336a223ce95f24e86c022005fce9cda1088a3a11c83d38531317e564198eec5b3c76a4abee76d5f7678fa46d"
+        }
+      ],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "randomizeOutputs": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "randomizeOutputs",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    },
+    "set_update": {
+      "stopped": "There are 1 outputs with tag alpha that cannot be unlocked. Original error: Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[107,85,247,28,11,152,226,15,168,192,10,173,76,37,70,56,11,209,164,15,148,184,100,180,218,195,49,66,16,33,30,113,191,8,80,147,135,83,165,3,58,231,123,194,35,162,146,173,219,251,230],\"protocolID\":[2,\"kvstore default\"],\"keyID\":\"alpha\",\"counterparty\":\"self\"}",
+        "{\"data\":[60,15,88,72,144,62,127,27,221,164,93,215,82,230,154,36,90,118,122,158,23,244,126,250,230,113,99,167,20,75,10,207],\"protocolID\":[2,\"kvstore default\"],\"keyID\":\"alpha\",\"counterparty\":\"self\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "4730440220175fbf7fb316dca50759a811a45d83414af6e67fe85f9fdd5aaf375fb4432722022077b6f60693abb1f1ac5eaa28861ed7eb7ad249bfe1e4f4bbc143019980f26c1141"
+          }
+        },
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"4730440220175fbf7fb316dca50759a811a45d83414af6e67fe85f9fdd5aaf375fb4432722022077b6f60693abb1f1ac5eaa28861ed7eb7ad249bfe1e4f4bbc143019980f26c1141\"}},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [
+        {
+          "satoshis": 1,
+          "lockingScript": "2102a29308e5590d4656f5592107744ea41c2a317e5e04d919d6bc54c195d3a61bcdac336b55f71c0b98e20fa8c00aad4c2546380bd1a40f94b864b4dac3314210211e71bf0850938753a5033ae77bc223a292addbfbe64630440220613795dad852cc492fe1c7f0b147c1717b499355aa423f03157b884c4e92176b02204ddacb819c9fb821bc37bc6e2b29747b93aa281baf0015a4a5a9d2b6f5d156296d"
+        }
+      ],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "randomizeOutputs": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "randomizeOutputs",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    },
+    "remove": {
+      "stopped": "There are 1 outputs with tag alpha that cannot be unlocked. Original error: Wallet signed transaction must be a bounded non-empty byte array",
+      "create_signature_json": [
+        "{\"data\":[202,123,58,206,2,215,97,79,96,116,79,134,151,206,183,2,26,97,29,26,241,28,6,1,108,39,132,164,81,84,81,215],\"protocolID\":[2,\"kvstore default\"],\"keyID\":\"alpha\",\"counterparty\":\"self\"}"
+      ],
+      "sign_action": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "47304402207ce5332a05c71d05fbef3c7ce664a6a7f796e2f0892f6d2f35a22e58f93c3d140220065659a5f2f99fad35df035a5317d7980210aed78110f98acc7a5222736c6b5741"
+          }
+        },
+        "options": {
+          "acceptDelayedBroadcast": false,
+          "returnTXIDOnly": false
+        }
+      },
+      "sign_action_json": "{\"reference\":\"UlJSUlJSUlI=\",\"spends\":{\"0\":{\"unlockingScript\":\"47304402207ce5332a05c71d05fbef3c7ce664a6a7f796e2f0892f6d2f35a22e58f93c3d140220065659a5f2f99fad35df035a5317d7980210aed78110f98acc7a5222736c6b5741\"}},\"options\":{\"acceptDelayedBroadcast\":false,\"returnTXIDOnly\":false}}",
+      "sign_action_members": [
+        "reference",
+        "spends",
+        "options"
+      ],
+      "sign_action_option_members": [
+        "acceptDelayedBroadcast",
+        "returnTXIDOnly",
+        "noSend",
+        "sendWith"
+      ],
+      "spend_indexes": [
+        "0"
+      ],
+      "create_action_outputs": [],
+      "create_action_options": {
+        "acceptDelayedBroadcast": false,
+        "signAndProcess": false,
+        "returnTXIDOnly": false
+      },
+      "create_action_option_members": [
+        "acceptDelayedBroadcast",
+        "signAndProcess",
+        "returnTXIDOnly"
+      ],
+      "abort_action": [
+        {
+          "reference": "UlJSUlJSUlI="
+        }
+      ]
+    }
+  }
+}

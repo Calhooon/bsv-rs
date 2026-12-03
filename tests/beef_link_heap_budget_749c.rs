@@ -18,7 +18,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::script::LockingScript;
-use bsv_rs::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use bsv_rs::transaction::{Beef, Transaction, TransactionInput, TransactionOutput, Txid};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -29,10 +29,10 @@ fn op_true() -> LockingScript {
 
 /// A BEEF of one unproven parent of `n` one-byte outputs and a child spending
 /// `m` of them. Built by this crate's own writer; returns the bytes and child id.
-fn fanin_beef(n: u32, m: u32) -> (Vec<u8>, String) {
+fn fanin_beef(n: u32, m: u32) -> (Vec<u8>, Txid) {
     let mut parent = Transaction::new();
     parent
-        .add_input(TransactionInput::new("11".repeat(32), 0))
+        .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     for _ in 0..n {
         parent
@@ -43,17 +43,19 @@ fn fanin_beef(n: u32, m: u32) -> (Vec<u8>, String) {
     let mut child = Transaction::new();
     for k in 0..m {
         child
-            .add_input(TransactionInput::new(pid.clone(), k))
+            .add_input(TransactionInput::new(pid.parse().unwrap(), k))
             .unwrap();
     }
     child
         .add_output(TransactionOutput::new(1, op_true()))
         .unwrap();
-    let cid = child.id();
+    let cid = child.txid();
     let mut beef = Beef::new();
-    beef.merge_raw_tx(parent.to_binary(), None);
-    beef.merge_raw_tx(child.to_binary(), None);
-    (beef.to_binary(), cid)
+    beef.merge_raw_tx(parent.to_binary(), None)
+        .expect("the parent is one transaction");
+    beef.merge_raw_tx(child.to_binary(), None)
+        .expect("the child is one transaction");
+    (beef.to_binary().expect("the BEEF is writable"), cid)
 }
 
 /// Half the 128 MB Worker isolate: well above the small multiple of the 16 MiB
@@ -66,10 +68,10 @@ fn the_default_bounds_the_heap_held_linking_a_wide_fan_in_749c() {
 
     // Warm one-time initializers (hashers, lazily-built tables) before the
     // profiler so the measured peak is the link's own heap, not a first-call cost.
-    let _ = Transaction::from_beef(&bytes, Some(&subject));
+    let _ = Transaction::from_beef(&bytes, Some(subject));
 
     let profiler = dhat::Profiler::builder().testing().build();
-    let result = Transaction::from_beef(&bytes, Some(&subject));
+    let result = Transaction::from_beef(&bytes, Some(subject));
     let peak = dhat::HeapStats::get().max_bytes;
     drop(result);
     drop(profiler);

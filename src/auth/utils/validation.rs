@@ -30,7 +30,7 @@ pub async fn validate_certificates<W: WalletInterface>(
     verifier_wallet: &W,
     message: &AuthMessage,
     certificates_requested: Option<&RequestedCertificateSet>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<()> {
     let certs = match &message.certificates {
         Some(c) if !c.is_empty() => c,
@@ -76,7 +76,7 @@ pub async fn validate_certificate<W: WalletInterface>(
     cert: &VerifiableCertificate,
     sender_key: &PublicKey,
     certificates_requested: Option<&RequestedCertificateSet>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<()> {
     // 1. Verify subject matches sender
     if &cert.certificate.subject != sender_key {
@@ -85,9 +85,13 @@ pub async fn validate_certificate<W: WalletInterface>(
         ));
     }
 
-    // 2. Verify certificate signature
+    // 2. Verify certificate signature: `false` for every failure under it,
+    // refused in the reference's words (`validateCertificates.ts:99-104`; #299)
     if !cert.verify()? {
-        return Err(Error::AuthError("Certificate signature invalid".into()));
+        return Err(Error::AuthError(format!(
+            "The signature for the certificate with serial number {} is invalid!",
+            cert.certificate.serial_number_base64()
+        )));
     }
 
     // 3. If we have requirements, check them
@@ -124,156 +128,14 @@ pub async fn validate_certificate<W: WalletInterface>(
                 }
 
                 // Attempt to decrypt fields to verify keyring is valid
-                let mut cert_clone = cert.clone();
-                cert_clone
-                    .decrypt_fields(verifier_wallet, &cert.certificate.subject, originator)
+                cert.clone()
+                    .decrypt_fields(verifier_wallet, None, None, originator)
                     .await?;
             }
         }
     }
 
     Ok(())
-}
-
-/// Retrieves verifiable certificates matching a request.
-///
-/// Queries the wallet for certificates matching the requested certifiers
-/// and types, then creates verifiable certificates with keyrings for
-/// the specified verifier.
-///
-/// # Arguments
-/// * `wallet` - Wallet to query for certificates
-/// * `requested` - Certificate requirements
-/// * `verifier_identity_key` - Verifier's public key (for keyring creation)
-/// * `originator` - Application originator
-pub async fn get_verifiable_certificates<W: WalletInterface>(
-    wallet: &W,
-    requested: &RequestedCertificateSet,
-    verifier_identity_key: &PublicKey,
-    originator: &str,
-) -> Result<Vec<VerifiableCertificate>> {
-    use crate::wallet::{ListCertificatesArgs, ProveCertificateArgs};
-
-    // Build certifiers list for query
-    let certifiers: Vec<String> = requested.certifiers.clone();
-
-    // Build types list for query
-    let types: Vec<String> = requested.types.keys().cloned().collect();
-
-    // Query wallet for matching certificates
-    let list_result = wallet
-        .list_certificates(
-            ListCertificatesArgs {
-                certifiers,
-                types,
-                limit: None,
-                offset: None,
-                privileged: None,
-                privileged_reason: None,
-            },
-            originator,
-        )
-        .await?;
-
-    let mut verifiable_certs = Vec::new();
-
-    for cert_result in list_result.certificates {
-        // Get fields to reveal for this certificate type
-        let fields_to_reveal = requested
-            .types
-            .get(&cert_result.certificate.certificate_type)
-            .cloned()
-            .unwrap_or_default();
-
-        // Create verifiable certificate with keyring
-        let prove_result = wallet
-            .prove_certificate(
-                ProveCertificateArgs {
-                    certificate: cert_result.certificate.clone(),
-                    fields_to_reveal,
-                    verifier: verifier_identity_key.to_hex(),
-                    privileged: None,
-                    privileged_reason: None,
-                },
-                originator,
-            )
-            .await?;
-
-        // Convert to VerifiableCertificate
-        let cert_type = crate::primitives::from_base64(&cert_result.certificate.certificate_type)?;
-        let serial_number = crate::primitives::from_base64(&cert_result.certificate.serial_number)?;
-
-        if cert_type.len() != 32 || serial_number.len() != 32 {
-            continue; // Skip malformed certificates
-        }
-
-        let mut type_arr = [0u8; 32];
-        let mut serial_arr = [0u8; 32];
-        type_arr.copy_from_slice(&cert_type);
-        serial_arr.copy_from_slice(&serial_number);
-
-        // Parse subject and certifier from hex strings
-        let subject = match PublicKey::from_hex(&cert_result.certificate.subject) {
-            Ok(pk) => pk,
-            Err(_) => continue, // Skip if invalid
-        };
-        let certifier = match PublicKey::from_hex(&cert_result.certificate.certifier) {
-            Ok(pk) => pk,
-            Err(_) => continue, // Skip if invalid
-        };
-
-        // Parse revocation outpoint
-        let revocation_outpoint = if cert_result.certificate.revocation_outpoint.is_empty() {
-            None
-        } else {
-            crate::wallet::types::Outpoint::from_string(
-                &cert_result.certificate.revocation_outpoint,
-            )
-            .ok()
-        };
-
-        // Parse signature
-        let signature = if cert_result.certificate.signature.is_empty() {
-            None
-        } else {
-            crate::primitives::from_hex(&cert_result.certificate.signature).ok()
-        };
-
-        let base_cert = crate::auth::certificates::Certificate {
-            cert_type: type_arr,
-            serial_number: serial_arr,
-            subject,
-            certifier,
-            revocation_outpoint,
-            fields: cert_result
-                .certificate
-                .fields
-                .iter()
-                .filter_map(|(k, v)| {
-                    crate::primitives::from_base64(v)
-                        .ok()
-                        .map(|decoded| (k.clone(), decoded))
-                })
-                .collect(),
-            signature,
-        };
-
-        // Convert keyring
-        let keyring: std::collections::HashMap<String, Vec<u8>> = prove_result
-            .keyring_for_verifier
-            .iter()
-            .filter_map(|(k, v)| {
-                crate::primitives::from_base64(v)
-                    .ok()
-                    .map(|decoded| (k.clone(), decoded))
-            })
-            .collect();
-
-        let verifiable = VerifiableCertificate::new(base_cert, keyring);
-        verifiable_certs.push(verifiable);
-    }
-
-    Ok(verifiable_certs)
 }
 
 /// Checks if certificates match the requested requirements.
@@ -353,7 +215,16 @@ pub fn certificates_match_request(
 /// validate_certificate_encoding(&cert)?;
 /// ```
 pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certificate) -> Result<()> {
-    // cert_type is always [u8; 32], so it's always valid by construction.
+    // The type is 32 bytes: by construction until #843, a check since (a
+    // `CertificateType` holds an existing certificate's 1 to 128, which can
+    // verify: this refuses its encoding as a new certificate, not its
+    // signature).
+    if cert.cert_type.as_array().is_none() {
+        return Err(Error::CertificateValidationError(format!(
+            "Certificate type must be 32 bytes, got {}",
+            cert.cert_type.as_bytes().len()
+        )));
+    }
     // serial_number is always [u8; 32], so it's always valid by construction.
 
     // Validate subject is a valid public key by checking it round-trips.
@@ -408,7 +279,7 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
     // Validate revocation outpoint if present.
     if let Some(ref outpoint) = cert.revocation_outpoint {
         // Outpoint txid should be 32 bytes (always is by type) and vout should be reasonable
-        if outpoint.txid == [0u8; 32] && outpoint.vout == 0 {
+        if outpoint.txid.is_null() && outpoint.vout == 0 {
             return Err(Error::CertificateValidationError(
                 "Revocation outpoint is the null sentinel (all-zero txid, vout 0)".into(),
             ));
@@ -450,6 +321,11 @@ pub fn validate_certificate_encoding(cert: &crate::auth::certificates::Certifica
 ///
 /// validate_requested_certificate_set(&req)?;
 /// ```
+///
+/// The reference's `Peer` calls [`assert_requested_certificate_set`](super::assert_requested_certificate_set) (its
+/// `assertRequestedCertificateSet`, in its words) on its own policy and on
+/// a received certificateRequest (#294); this checker is the stricter one
+/// kept for callers that want it, and `Peer` does not call it.
 pub fn validate_requested_certificate_set(requested: &RequestedCertificateSet) -> Result<()> {
     // Must have at least one type specified to be useful.
     if requested.types.is_empty() {
@@ -540,7 +416,7 @@ mod tests {
     use super::*;
     use crate::auth::certificates::Certificate;
     use crate::primitives::PrivateKey;
-    use std::collections::HashMap;
+    use indexmap::IndexMap;
 
     fn make_test_cert(certifier_key: &PrivateKey, subject: &PublicKey) -> VerifiableCertificate {
         let mut cert = Certificate::new(
@@ -623,9 +499,9 @@ mod tests {
         );
         cert_inner.sign(&certifier).unwrap();
 
-        let mut keyring = HashMap::new();
-        keyring.insert("name".to_string(), vec![1, 2, 3]);
-        keyring.insert("email".to_string(), vec![4, 5, 6]);
+        let mut keyring = IndexMap::new();
+        keyring.insert("name".to_string(), "AQID".to_string());
+        keyring.insert("email".to_string(), "BAUG".to_string());
 
         let cert = VerifiableCertificate::new(cert_inner, keyring);
 
@@ -648,7 +524,7 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.set_field("name", b"encrypted_value".to_vec());
+        cert.set_field("name", "encrypted_value");
         cert.sign(&certifier).unwrap();
 
         validate_certificate_encoding(&cert).unwrap();
@@ -671,7 +547,7 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.fields.insert("".to_string(), vec![1, 2, 3]);
+        cert.fields.insert("".to_string(), "AQID".to_string());
 
         let result = validate_certificate_encoding(&cert);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));
@@ -688,7 +564,7 @@ mod tests {
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
         let long_name = "a".repeat(51);
-        cert.fields.insert(long_name, vec![1, 2, 3]);
+        cert.fields.insert(long_name, "AQID".to_string());
 
         let result = validate_certificate_encoding(&cert);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));
@@ -733,7 +609,10 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.revocation_outpoint = Some(crate::wallet::types::Outpoint::new([3u8; 32], 5));
+        cert.revocation_outpoint = Some(crate::wallet::types::Outpoint::new(
+            crate::transaction::Txid::from_display_bytes([3u8; 32]),
+            5,
+        ));
         cert.sign(&certifier).unwrap();
 
         validate_certificate_encoding(&cert).unwrap();
@@ -746,7 +625,10 @@ mod tests {
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
         // Set the null sentinel outpoint explicitly
-        cert.revocation_outpoint = Some(crate::wallet::types::Outpoint::new([0u8; 32], 0));
+        cert.revocation_outpoint = Some(crate::wallet::types::Outpoint::new(
+            crate::transaction::Txid::from_display_bytes([0u8; 32]),
+            0,
+        ));
 
         let result = validate_certificate_encoding(&cert);
         assert!(matches!(result, Err(Error::CertificateValidationError(_))));
@@ -760,7 +642,7 @@ mod tests {
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
         let exactly_50 = "a".repeat(50);
-        cert.fields.insert(exactly_50, vec![1, 2, 3]);
+        cert.fields.insert(exactly_50, "AQID".to_string());
 
         // Exactly 50 bytes should be valid
         validate_certificate_encoding(&cert).unwrap();
@@ -772,9 +654,9 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.set_field("name", b"alice".to_vec());
-        cert.set_field("email", b"alice@example.com".to_vec());
-        cert.set_field("phone", b"+1234567890".to_vec());
+        cert.set_field("name", "alice");
+        cert.set_field("email", "alice@example.com");
+        cert.set_field("phone", "+1234567890");
         cert.sign(&certifier).unwrap();
 
         validate_certificate_encoding(&cert).unwrap();

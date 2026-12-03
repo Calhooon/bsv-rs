@@ -6,10 +6,11 @@
 #![cfg(feature = "auth")]
 
 use bsv_rs::auth::certificates::Certificate;
-use bsv_rs::primitives::{from_base64, from_hex, to_base64, to_hex, PublicKey};
+use bsv_rs::primitives::{from_base64, from_hex, sha256, to_base64, to_hex, PublicKey, Signature};
 use bsv_rs::wallet::types::Outpoint;
+use bsv_rs::wallet::{Counterparty, KeyDeriver, Protocol, SecurityLevel};
+use indexmap::IndexMap;
 use serde::Deserialize;
-use std::collections::HashMap;
 use std::fs;
 
 // =================
@@ -27,7 +28,7 @@ struct CertificateVector {
     certifier: String,
     revocation_outpoint: Option<String>,
     signature: Option<String>,
-    fields: HashMap<String, String>,
+    fields: IndexMap<String, String>,
 }
 
 // =================
@@ -47,9 +48,7 @@ fn parse_outpoint(s: &str) -> Outpoint {
     let txid_hex = parts[0];
     let vout: u32 = parts[1].parse().expect("Invalid vout");
 
-    let mut txid = [0u8; 32];
-    let txid_bytes = from_hex(txid_hex).expect("Invalid txid hex");
-    txid.copy_from_slice(&txid_bytes);
+    let txid: bsv_rs::transaction::Txid = txid_hex.parse().expect("Invalid txid hex");
 
     Outpoint { txid, vout }
 }
@@ -72,15 +71,9 @@ fn vector_to_certificate(v: &CertificateVector) -> Certificate {
     // Parse revocation outpoint
     let revocation_outpoint = v.revocation_outpoint.as_ref().map(|s| parse_outpoint(s));
 
-    // Parse fields (base64 encoded values)
-    let fields: HashMap<String, Vec<u8>> = v
-        .fields
-        .iter()
-        .map(|(k, v)| {
-            let value = from_base64(v).expect("Invalid field value base64");
-            (k.clone(), value)
-        })
-        .collect();
+    // A field value is its base64 text, never the decoded ciphertext
+    // (BRC-52 `0052.md:97`; #251, #261)
+    let fields = v.fields.clone();
 
     // Parse signature if present
     let signature = v
@@ -88,15 +81,10 @@ fn vector_to_certificate(v: &CertificateVector) -> Certificate {
         .as_ref()
         .map(|s| from_hex(s).expect("Invalid signature hex"));
 
-    Certificate {
-        cert_type,
-        serial_number,
-        subject,
-        certifier,
-        revocation_outpoint,
-        fields,
-        signature,
-    }
+    Certificate::new(cert_type, serial_number, subject, certifier)
+        .with_revocation_outpoint(revocation_outpoint)
+        .with_fields(fields)
+        .with_signature(signature)
 }
 
 // =================
@@ -113,7 +101,7 @@ fn test_certificate_vector_parsing() {
 
         // Verify basic fields match
         assert_eq!(
-            to_base64(&cert.cert_type),
+            cert.type_base64(),
             v.cert_type,
             "Vector {}: cert_type mismatch",
             i
@@ -161,7 +149,7 @@ fn test_certificate_binary_roundtrip() {
         let cert = vector_to_certificate(v);
 
         // Test binary serialization without signature
-        let binary_no_sig = cert.to_binary(false);
+        let binary_no_sig = cert.to_binary(false).unwrap();
         let parsed_no_sig = Certificate::from_binary(&binary_no_sig)
             .unwrap_or_else(|_| panic!("Vector {}: failed to parse binary (no sig)", i));
 
@@ -179,7 +167,7 @@ fn test_certificate_binary_roundtrip() {
 
         // Test binary serialization with signature
         if cert.signature.is_some() {
-            let binary_with_sig = cert.to_binary(true);
+            let binary_with_sig = cert.to_binary(true).unwrap();
             let parsed_with_sig = Certificate::from_binary(&binary_with_sig)
                 .unwrap_or_else(|_| panic!("Vector {}: failed to parse binary (with sig)", i));
 
@@ -198,8 +186,8 @@ fn test_certificate_deterministic_serialization() {
         let cert = vector_to_certificate(v);
 
         // Serialize twice and verify identical output
-        let binary1 = cert.to_binary(false);
-        let binary2 = cert.to_binary(false);
+        let binary1 = cert.to_binary(false).unwrap();
+        let binary2 = cert.to_binary(false).unwrap();
 
         assert_eq!(
             binary1, binary2,
@@ -209,7 +197,7 @@ fn test_certificate_deterministic_serialization() {
 
         // Parse and re-serialize
         let parsed = Certificate::from_binary(&binary1).unwrap();
-        let binary3 = parsed.to_binary(false);
+        let binary3 = parsed.to_binary(false).unwrap();
 
         assert_eq!(binary1, binary3, "Vector {}: roundtrip changed binary", i);
 
@@ -230,7 +218,7 @@ fn test_certificate_fields_sorted_alphabetically() {
 
     if let Some(v) = multi_field_vector {
         let cert = vector_to_certificate(v);
-        let binary = cert.to_binary(false);
+        let binary = cert.to_binary(false).unwrap();
 
         // Parse it back
         let parsed = Certificate::from_binary(&binary).unwrap();
@@ -282,6 +270,131 @@ fn test_certificate_with_signature_has_valid_format() {
             println!("Vector {}: signature format valid", i);
         }
     }
+}
+
+// =================
+// Vector 0's Provenance (#252)
+// =================
+
+#[derive(Debug, Deserialize)]
+struct OriginFile {
+    original: OriginalCertificate,
+    vector_0: ChangedValues,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OriginalCertificate {
+    #[serde(rename = "type")]
+    cert_type: String,
+    subject: String,
+    serial_number: String,
+    certifier: String,
+    revocation_outpoint: String,
+    signature: String,
+    fields: IndexMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangedValues {
+    #[serde(rename = "type")]
+    cert_type: String,
+    serial_number: String,
+}
+
+fn load_origin() -> OriginFile {
+    let data = fs::read_to_string("tests/vectors/auth_certificate_origin_252.json")
+        .expect("Failed to read auth_certificate_origin_252.json");
+    serde_json::from_str(&data).expect("Failed to parse auth_certificate_origin_252.json")
+}
+
+/// Verifies vector 0's signature under BRC-52's derivation over vector 0's
+/// preimage with its leading 64 bytes (type and serial) replaced by the
+/// given type and serial, the keyID their base64 text. The rest of the
+/// preimage is this crate's writer's.
+fn verifies_derived_with(cert: &Certificate, type_b64: &str, serial_b64: &str) -> bool {
+    let mut preimage = from_base64(type_b64).unwrap();
+    preimage.extend(from_base64(serial_b64).unwrap());
+    preimage.extend_from_slice(&cert.to_binary(false).unwrap()[64..]);
+    let child = KeyDeriver::new(None)
+        .derive_public_key(
+            &Protocol::new(SecurityLevel::Counterparty, "certificate signature"),
+            &format!("{type_b64} {serial_b64}"),
+            &Counterparty::Other(cert.certifier.clone()),
+            false,
+        )
+        .unwrap();
+    let sig = Signature::from_der(cert.signature.as_ref().unwrap()).unwrap();
+    child.verify(&sha256(&preimage), &sig)
+}
+
+/// `auth_certificate.json` vector 0 is `@bsv/sdk`'s `fromObject` parse
+/// fixture (`Certificate.test.ts`, added at ts-sdk@27a93752, 2025-11-19;
+/// `ts-stack@edf6e03` `packages/sdk/src/auth/certificates/__tests/Certificate.test.ts:311-339`),
+/// copied by 91dacc5 with its type replaced by 32 x 0x01 and its serial's
+/// 37th base64 character changed from `h` to `+`. Its signature is the
+/// certifier's BRC-52 signature over the ORIGINAL type and serial, so over
+/// vector 0's bytes it verifies under no reading: not under the derived key
+/// (`verify`), not under the certifier's raw key, here or in the reference
+/// at `ts-stack@edf6e03` (`tests/vectors/auth_certificate_origin_252.json`,
+/// recorded by `tests/support/certificate_origin_252.mjs`). The vector is
+/// shared and stays as it is (rule 3).
+#[test]
+fn vector_0_signature_verifies_under_no_known_reading() {
+    let vectors = load_certificate_vectors();
+    let cert = vector_to_certificate(&vectors[0]);
+    assert!(cert.signature.is_some());
+
+    assert_eq!(cert.verify(), Ok(false));
+    let sig = Signature::from_der(cert.signature.as_ref().unwrap()).unwrap();
+    assert!(!cert.certifier.verify(&cert.signing_hash().unwrap(), &sig));
+}
+
+/// The signature vector 0 carries is the reference fixture's, and it
+/// verifies under BRC-52's derivation over the fixture's own type (21 bytes,
+/// `CommonSource identity`) and serial, the rest of the preimage vector 0's,
+/// as `@bsv/sdk` 1.9.10's `verify()` at ts-sdk@27a93752 reads it (`true`).
+/// Either change alone breaks it. `ts-stack@edf6e03` refuses the 21-byte
+/// type in `toBinary` (`Certificate.ts:233`), so the reference at the pin
+/// verifies the original under no reading either: no reference regenerates
+/// this certificate (no private key is published) and this crate's
+/// `[u8; 32]` type cannot hold the original (#252).
+#[test]
+fn vector_0_signature_is_the_reference_fixture_signed_over_its_original_type_and_serial() {
+    let origin = load_origin();
+    let o = &origin.original;
+    let vectors = load_certificate_vectors();
+    let v0 = &vectors[0];
+    assert_eq!(origin.vector_0.cert_type, v0.cert_type);
+    assert_eq!(origin.vector_0.serial_number, v0.serial_number);
+    assert_eq!(o.subject, v0.subject);
+    assert_eq!(o.certifier, v0.certifier);
+    assert_eq!(
+        Some(&o.revocation_outpoint),
+        v0.revocation_outpoint.as_ref()
+    );
+    assert_eq!(Some(&o.signature), v0.signature.as_ref());
+    assert_eq!(o.fields, v0.fields);
+    assert_eq!(from_base64(&o.cert_type).unwrap(), b"CommonSource identity");
+
+    let cert = vector_to_certificate(v0);
+    assert!(verifies_derived_with(&cert, &o.cert_type, &o.serial_number));
+    assert!(!verifies_derived_with(
+        &cert,
+        &o.cert_type,
+        &v0.serial_number
+    ));
+    assert!(!verifies_derived_with(
+        &cert,
+        &v0.cert_type,
+        &o.serial_number
+    ));
+    assert!(!verifies_derived_with(
+        &cert,
+        &v0.cert_type,
+        &v0.serial_number
+    ));
 }
 
 // =================
@@ -381,7 +494,7 @@ fn test_certificate_outpoint_parsing() {
 
     let expected_txid =
         from_hex("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef").unwrap();
-    assert_eq!(outpoint.txid.to_vec(), expected_txid);
+    assert_eq!(outpoint.txid.to_display_bytes().to_vec(), expected_txid);
 
     // Test with vout 0
     let outpoint0 =
@@ -405,7 +518,7 @@ fn test_certificate_empty_fields() {
         assert!(cert.fields.is_empty());
 
         // Should still serialize/deserialize correctly
-        let binary = cert.to_binary(false);
+        let binary = cert.to_binary(false).unwrap();
         let parsed = Certificate::from_binary(&binary).unwrap();
         assert!(parsed.fields.is_empty());
 
@@ -427,7 +540,7 @@ fn test_certificate_without_revocation_outpoint() {
         assert!(cert.revocation_outpoint.is_none());
 
         // Should still serialize/deserialize correctly
-        let binary = cert.to_binary(false);
+        let binary = cert.to_binary(false).unwrap();
         let parsed = Certificate::from_binary(&binary).unwrap();
         assert!(parsed.revocation_outpoint.is_none());
 
@@ -463,27 +576,19 @@ fn test_certificate_binary_format_structure() {
     // Create outpoint with known txid
     let txid =
         from_hex("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef").unwrap();
-    let mut txid_arr = [0u8; 32];
-    txid_arr.copy_from_slice(&txid);
     let outpoint = Outpoint {
-        txid: txid_arr,
+        txid: bsv_rs::transaction::Txid::from_display_bytes(txid.clone().try_into().unwrap()),
         vout: 1,
     };
 
     let subject_compressed = subject.to_compressed();
     let certifier_compressed = certifier.to_compressed();
 
-    let cert = Certificate {
-        cert_type,
-        serial_number,
-        subject,
-        certifier,
-        revocation_outpoint: Some(outpoint),
-        fields: std::collections::HashMap::new(), // No fields for simpler verification
-        signature: None,
-    };
+    // No fields for simpler verification
+    let cert = Certificate::new(cert_type, serial_number, subject, certifier)
+        .with_revocation_outpoint(Some(outpoint));
 
-    let binary = cert.to_binary(false);
+    let binary = cert.to_binary(false).unwrap();
 
     // Verify structure:
     // Offset 0-31: type (32 bytes)
@@ -511,7 +616,7 @@ fn test_certificate_binary_format_structure() {
     );
 
     // Offset 130-161: TXID (32 bytes) - TypeScript format: no marker byte!
-    assert_eq!(&binary[130..162], &txid_arr, "TXID mismatch");
+    assert_eq!(&binary[130..162], &txid[..], "TXID mismatch");
 
     // Offset 162: vout as varint (value 1 = single byte 0x01)
     assert_eq!(binary[162], 0x01, "Vout varint mismatch");
@@ -537,17 +642,10 @@ fn test_certificate_no_outpoint_sentinel_value() {
         PublicKey::from_hex("02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9")
             .unwrap();
 
-    let cert = Certificate {
-        cert_type,
-        serial_number,
-        subject,
-        certifier,
-        revocation_outpoint: None, // No outpoint
-        fields: std::collections::HashMap::new(),
-        signature: None,
-    };
+    // No outpoint
+    let cert = Certificate::new(cert_type, serial_number, subject, certifier);
 
-    let binary = cert.to_binary(false);
+    let binary = cert.to_binary(false).unwrap();
 
     // Offset 130-161: should be all zeros (sentinel value)
     assert_eq!(

@@ -55,12 +55,12 @@ fn op_true() -> LockingScript {
 fn spend(spends: &[(String, u32)], outputs: usize) -> Transaction {
     let mut tx = Transaction::new();
     for (txid, vout) in spends {
-        let mut input = TransactionInput::new(txid.clone(), *vout);
+        let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
         input.unlocking_script = Some(UnlockingScript::new());
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
     }
     for _ in 0..outputs {
-        tx.outputs
+        tx.outputs_mut()
             .push(TransactionOutput::new(beef_chain::SATS, op_true()));
     }
     tx
@@ -70,8 +70,12 @@ fn funded_beef() -> (Beef, String) {
     let funding = spend(&[("aa".repeat(32), 0)], 2);
     let txid = funding.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, 800_000));
-    beef.merge_raw_tx(funding.to_binary(), Some(bump));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(funding.to_binary(), Some(bump))
+        .expect("the bytes are one transaction");
     (beef, txid)
 }
 
@@ -81,7 +85,8 @@ fn chain_beef(n: usize) -> (Beef, String) {
     for _ in 1..n {
         let tx = spend(&[(prev, 0)], 1);
         prev = tx.id();
-        beef.merge_raw_tx(tx.to_binary(), None);
+        beef.merge_raw_tx(tx.to_binary(), None)
+            .expect("the bytes are one transaction");
     }
     (beef, prev)
 }
@@ -89,7 +94,7 @@ fn chain_beef(n: usize) -> (Beef, String) {
 #[test]
 fn the_source_writes_the_p0_5_chain() {
     let (mut beef, subject_hex) = chain_beef(50);
-    let expected = beef.to_binary();
+    let expected = beef.to_binary().expect("the BEEF is writable");
     let mut written = Vec::new();
     ChainSource::new(50).read_to_end(&mut written).unwrap();
     assert_eq!(to_hex(&written), to_hex(&expected));
@@ -329,7 +334,11 @@ fn full_tree(k: u32) -> Vec<Vec<[u8; 32]>> {
 fn beef_of_bump(bump: &MerklePath) -> Vec<u8> {
     let mut bytes = 0xEFBE_0001u32.to_le_bytes().to_vec();
     bytes.push(1);
-    bytes.extend_from_slice(&bump.to_binary());
+    bytes.extend_from_slice(
+        &bump
+            .to_binary()
+            .expect("the path holds only states a BUMP writes (#817)"),
+    );
     bytes.push(0);
     bytes
 }
@@ -342,7 +351,7 @@ fn flat_probe(k: u32) -> (Vec<u8>, Hash32) {
     path[0] = tree[0]
         .iter()
         .enumerate()
-        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h)))
+        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h).parse().unwrap()))
         .collect();
     let bump = MerklePath {
         block_height: 800_000,
@@ -376,9 +385,9 @@ fn compound_bump(k: u32, count: usize) -> (Vec<u8>, Hash32) {
         for o in nodes.union(&needed) {
             let hash = display(&level_hashes[*o as usize]);
             if h == 0 && nodes.contains(o) {
-                level.push(MerklePathLeaf::new_txid(*o, hash));
+                level.push(MerklePathLeaf::new_txid(*o, hash.parse().unwrap()));
             } else if !nodes.contains(o) {
-                level.push(MerklePathLeaf::new(*o, hash));
+                level.push(MerklePathLeaf::new(*o, hash.parse().unwrap()));
             }
         }
         path.push(level);
@@ -448,7 +457,7 @@ fn the_wide_bump_is_accepted_at_8_192_and_16_384_leaves_when_its_root_checks() {
         read_wide("flat", 1 << k, &bytes, root);
         // The in-memory reader computes the same root.
         let beef = Beef::from_binary(&bytes).unwrap();
-        assert_eq!(beef.bumps[0].compute_root(None).unwrap(), display(&root));
+        assert_eq!(beef.bumps()[0].compute_root(None).unwrap(), display(&root));
     }
     for count in [8_192usize, 16_384] {
         let k = if count == 16_384 { 15 } else { 14 };
@@ -477,15 +486,20 @@ fn the_stream_and_the_in_memory_reader_compute_the_same_roots() {
             let beef = Beef::from_binary(&bytes).unwrap();
             // A walk per txid is the in-memory reader's cost, not the
             // stream's: a few of them say the same thing.
-            for txid in beef.bumps[0].txids().into_iter().take(4) {
+            for txid in beef.bumps()[0].txids().into_iter().take(4) {
                 assert_eq!(
-                    beef.bumps[0].compute_root(Some(&txid)).unwrap(),
+                    beef.bumps()[0].compute_root(Some(txid)).unwrap(),
                     display(&root)
                 );
             }
             assert_eq!(
-                bump.to_merkle_path().unwrap().to_binary(),
-                beef.bumps[0].to_binary()
+                bump.to_merkle_path()
+                    .unwrap()
+                    .to_binary()
+                    .expect("the path holds only states a BUMP writes (#817)"),
+                beef.bumps()[0]
+                    .to_binary()
+                    .expect("the path holds only states a BUMP writes (#817)")
             );
             read += 1;
         }

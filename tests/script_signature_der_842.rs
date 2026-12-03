@@ -330,21 +330,6 @@ fn base(cell: &str, lock: Lock, word: ScriptFlags, version: i32) -> Result<bool,
     node(cell, lock, word, version)
 }
 
-/// The node's verdict in this line's words (the stable line's port): the two
-/// CHECKMULTISIG sites wrap the encoding check's refusal in
-/// `<op> requires correct encoding for the public key and signature.`, where
-/// beta returns the encoding check's own words since #657, which this line
-/// does not take. The verdict is the node's either way.
-fn in_this_lines_words(lock: Lock, verdict: Result<bool, String>) -> Result<bool, String> {
-    match (lock, verdict) {
-        (Lock::MultiSigNot | Lock::MultiSigVerify, Err(words)) if words == REFUSED => Err(format!(
-            "{} requires correct encoding for the public key and signature.",
-            lock.opcode()
-        )),
-        (_, verdict) => verdict,
-    }
-}
-
 /// Every cell named by `select` under every word at versions 1 and 2:
 /// this crate's verdict and words against the node's, and against the
 /// base's save the cells `differs_from_base` names.
@@ -359,8 +344,8 @@ fn assert_cells_under_words(select: &[&str], differs_from_base: bool) {
                 }
                 for (era, word) in words() {
                     let got = run(&shaped, lock, Some(word), version);
-                    let want = in_this_lines_words(lock, node(name, lock, word, version));
-                    let was = in_this_lines_words(lock, base(name, lock, word, version));
+                    let want = node(name, lock, word, version);
+                    let was = base(name, lock, word, version);
                     if got != want || (got != was) != differs_from_base {
                         wrong.push(format!(
                             "{name} {lock:?} {era} {:#x} v{version}: got {got:?}, node {want:?}, base {was:?}",
@@ -455,14 +440,6 @@ fn the_default_mode_answers_as_the_reference_recorded_842_847() {
             "{name} {lock:?} v{version}: the recorded bytes"
         );
         let want = match cell["default"].as_str().unwrap() {
-            // The stable line's port: an S past 32 bytes at version 1 is the
-            // reference's refusal at its low-S check, which its wrapper words
-            // `The signature format is invalid.`; this line has no such
-            // wrapper (#417 is beta's) and refuses every high S at version 1
-            // in its low-S words. The verdict is the reference's.
-            _ if name == "s_past_32_bytes" && version == 1 => {
-                Err("The signature must have a low S value.".to_string())
-            }
             "true" => Ok(true),
             words => Err(words.strip_prefix("ERR:").unwrap().to_string()),
         };

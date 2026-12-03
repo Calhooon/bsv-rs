@@ -118,18 +118,3 @@ pub(super) fn by_default(checksig: &[u8]) -> Result<ScriptSignature, &'static st
         low_s,
     })
 }
-
-impl super::Spend {
-    /// The signature as the mode's judge reads it, at the encoding check and
-    /// at the signature check alike: under a word the node's lax parse,
-    /// without one the reference's `fromDER`. `None` is a reading that
-    /// refuses: the reference's refusal in the default mode, the lax parse's 0
-    /// under a word (which BIP 66 leaves no signature to reach).
-    pub(super) fn read_signature(&self, sig: &[u8]) -> Option<ScriptSignature> {
-        if self.flags.is_some() {
-            under_word(sig)
-        } else {
-            by_default(sig).ok()
-        }
-    }
-}

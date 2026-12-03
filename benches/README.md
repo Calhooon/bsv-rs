@@ -1,0 +1,412 @@
+# Benchmark measurements and gate
+
+The five added benches use Criterion, as do the four existing ones. None judges
+an interpreter verdict. A refusal is timed and black-boxed; conformance belongs
+to the sibling evaluator and this crate's witness tests.
+
+| bench | one timed operation |
+|---|---|
+| `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |
+| `merkle_path` | Compute and check 10,000 distinct depth-20 paths against one synthetic block root |
+| `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
+| `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
+| `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
+
+Build output and measurements must be outside this checkout:
+
+```sh
+export CARGO_TARGET_DIR=/Volumes/Lanes/targets/bsv-rs-oracle-benches
+export BSV_BENCH_ARTIFACT_DIR=/Volumes/Lanes/out/bsv-rs/oracle-benches/runs
+export BSV_SCRIPT_CORPUS=/path/to/bsv-script-lean/corpus/seed
+cargo generate-lockfile   # this library does not commit Cargo.lock
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml
+```
+
+The tool runs `cargo bench --locked`, so the root lockfile must exist; CI
+resolves it in the job, as the deny step of `ci.yml`'s `lint` job does. The tool's own lockfile is
+committed (`tools/bench-compare/Cargo.lock`).
+
+On a host without `/Volumes/Lanes`, select an external target and artifact
+directory under that host's `$TMPDIR`. `--output DIR` names a fresh directory;
+reusing one is refused. `--from-run DIR/run.json` compares saved evidence
+without measuring or recording. It uses the saved platform and hardware.
+
+## Percentiles
+
+The tool uses 100 Criterion samples, a 1-second warm-up and a 3-second requested
+measurement interval per benchmark, with `--features wallet`. Slow workloads
+can exceed that requested interval to obtain all samples. For each sample it
+divides `times` (nanoseconds) by `iters`, sorts those normalized times and takes
+the linearly interpolated 50th and 99th percentiles. These are **percentiles of
+Criterion sample averages**, not a distribution of individual request latencies.
+For the script, proof and signing batches the unit is the entire batch. Original
+`sample.json` files remain in the run's `criterion` directory for inspection.
+
+## The A/B gate (#1107)
+
+The regression gate compares like for like: the base's tree and the head's,
+measured back to back on one machine, their medians (`p50_ns`) compared, so
+the CPU model and the machine's load cancel.
+
+```sh
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --repo <base worktree> --output <dir>/base1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --output <dir>/head1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --ab <dir>/base1/run.json <dir>/head1/run.json
+```
+
+`--measure` runs the benches of `--repo DIR` (default this checkout) and writes
+`run.json`; it compares nothing. The head is held to the whole inventory; a
+base tree to sound rows alone, so a row the base lacks is printed `NEW` and not
+compared, and a row the head lacks `GONE`. A base tree that has no file
+`benches/<name>.rs` for one of the nine benches is measured without it: the
+bench is printed `ABSENT` and not handed to `cargo bench`, which refuses a
+target its manifest does not declare, and the head's rows of it are `NEW`.
+A bench the head skips (`--skip`) is named `SKIPPED` after the verdict.
+`--ab BASE HEAD` judges one attempt: no median over +5% exits 0; any row over
+exits 4, measure again. Given twice (`--ab B1 H1 --ab B2 H2`), a row fails
+(exit 1) only when its median is over +5% and over 50 ns in both attempts; a
+row over +5% in one alone is printed `NOISE` and passes. A row over +5% in
+both attempts and not over 50 ns in both is printed
+`UNRESOLVED <row>: +a% (+x ns) then +b% (+y ns); ...` and, with no
+regression, the tool exits 5: not a pass and not a regression. Each attempt's
+table marks such a row `OVER <50 ns`. The base and the head of every attempt must be
+one machine, with one settings block and one corpus, or exit 2. CI builds
+the base without `-Dwarnings`: the base is measured, not gated, so a lint a
+newer stable adds since the base's commit does not stop the A/B. CI measures
+attempt 1 the base before the head and attempt 2 the head before the base, and
+runs attempt 2 only when
+attempt 1 exits 4.
+
+The 50 ns floor (#1107's reopening) is the hosted runner's resolution, measured
+on the check's run 46375297132 (`c827d3ac` against `v0.9.0-beta.12`, an
+Intel Xeon 6975P-C, 4 cores, nothing changed on the rows below). The same
+build measured twice moved a row under a microsecond by a median 0.8% and up
+to 29.9%; two builds of one source moved
+`wire_codec/proveCertificate/request_decode` (550 ns) by +29.2 ns, then
++35.4 ns, while each build repeated itself to 1%: a shift of the build's
+layout, which a second attempt repeats and a row's own spread does not show.
+At +5% alone the run put 8 rows over in attempt 1 and 13 in attempt 2, 1 in
+both, and the size bands' rows counted as independent expect 0.69 such rows a
+run, so about one run in two went red on a change of nothing. The largest
+change of an unchanged row under a microsecond was 42.3 ns in one attempt and
+29.2 ns in both; at 50 ns no row of the run is over in both, and the expected
+count by the same reckoning is 0. So the gate fails any row of a microsecond or
+more at +5% and a smaller row once it slows by 50 ns (a 100 ns row at +50%, a
+550 ns row at +9.1%), and names, never passes, a smaller row between the two.
+To read an `UNRESOLVED` row: its four numbers are the two attempts' changes;
+measure the two commits on the quiet host (the entry below) and compare that
+row's medians there, where a build's repeats agree to under 1% on most rows.
+In CI the job's warning gives the count, the run's summary lists the rows,
+and the `A/B every row resolved` job is skipped (never green); it runs, green,
+only where the gate succeeded and no row is unresolved. The run concludes
+success either way, so `weekly.yml` and `nightly.yml` read that job of a
+successful run and warn when it is skipped or failed. A row under 50 ns
+(about thirty of the 212) fails only once it more than doubles; under 1 us
+the floor, not 5%, decides.
+
+## The record comparison
+
+Without `--ab` the tool compares a run's p99 with its machine's entry in
+`benches/baseline.json`, the record the scoreboard reads. An increase strictly
+greater than 5% in any sample p99 exits 1. Setup errors,
+missing/invalid samples, absent corpus, changed benchmark inventory, a changed
+corpus digest, or a different CPU model/core count exit 2. A platform, CPU
+model and core count with no baseline entry exits 3 and prints
+`NO BASELINE ENTRY: <key>`: nothing was compared, never a pass. A run must include
+all four codec operations for all 28 calls and all added workloads. No result
+can pass merely because a benchmark stopped being registered. The machine
+line contains only the CPU model and available logical core count. The run
+also records its platform, Rust version, source commit and sampling settings.
+
+`run.json` contains every p50/p99 in nanoseconds and the RSS observations;
+`baseline.json` is the same run alone in the baseline's shape (the scoreboard
+job reads it from the artifact; it is never written over `benches/baseline.json`);
+`bench.log` contains the benchmark output. CI retains each measurement's
+directory under `bench-results/` (`base1` and `head1`; `head2` and `base2`
+when attempt 2 runs; `record` for a record), its `run.json`, `bench.log` and
+Criterion samples, even when the A/B fails the job. When attempt 2 runs, the
+artifact carries two proposed entries, `head1/` and `head2/`, and the
+scoreboard records both. The console prints the complete comparison table.
+
+## Workload scope
+
+The BEEF writer builds a chain of approximately 1 KB transactions with one
+proof, a push-only padding unlock and an `OP_DROP OP_TRUE` lock. The final
+transaction is adjusted to the exact byte count. Each file is serialized by
+`Beef::to_binary`, then read through a 64 KiB buffer. File open, reads, decoding,
+indexing and verification are timed; fixture generation is excluded. The file
+is read repeatedly and is normally in the operating system's page cache.
+
+RSS uses `memory_stats::memory_stats().physical_mem`, the same API as
+`memory_bench`. Each size/mode is measured in a fresh child process without
+the writer's allocations or a resident BEEF byte vector. A sampler observes
+RSS every 100 microseconds and at completion while the index is still alive.
+The JSON records starting RSS, sampled high water, their difference, byte
+count, wall time and index entry count. Sampling can miss shorter transient
+allocations; it is not an allocator-level peak. The memory slope is
+`(peak_10_MB - peak_1_MB) / 9_000_000` bytes of RSS per byte of BEEF, separately
+for each mode. The ancestry index grows with transaction count; this workload
+measures that growth rather than assuming constant memory.
+
+The proof fixture has 2^20 distinct synthetic leaves. All 10,000 paths belong
+to that single block. Building the tree and paths is excluded. The signing
+fixture has a proven funding transaction with 100 outputs. Its key exists
+only in memory. Transaction cloning and installation of all 100 signing
+callbacks are outside the signing interval. Cloning drops callbacks, so each
+iteration's setup reinstalls them. All
+signature creation, source resolution, sighash work and template execution
+remain inside the measured operation. Verification includes checking the
+funding proof against a local `MockChainTracker`.
+The proof and signing benches print their prepared workload observations
+outside timing; they do not assert an acceptance verdict.
+
+The wire bench's bytes are #76's recordings, not a schema of its own (#138):
+for each of the 28 calls it reads the `full` case of
+`tests/fixtures/wire/<method>.json`, the request frame the transceiver wrote
+(`request_hex`) and the result frame the wallet side wrote (`response_hex`:
+the processor's, or `WireWriter`'s type writers for the 13 calls the processor
+does not answer), outside timing. A per-call layout (`wire_codec/support.rs`)
+names the public `WireReader`/`WireWriter` call of each field and carries no
+value: the decode op reads the recorded frame through it, the encode op writes
+the values read back to the same bytes, and the bench asserts that before it
+times. It measures field serialization and decoding, including walker
+overhead; it does not measure asynchronous dispatch or a wallet operation.
+`tests/wire_codec_bench_bytes.rs` pins every layout to both recorded cases
+(the frame consumed exactly, re-encoded byte for byte), and `fixtures_replay`
+pins the recordings to the crate's writers, so a wire change that re-records
+the fixtures turns the test red until the layout follows. The layouts follow
+the recorded bytes where the transceiver reads them otherwise: the
+certificate results carry `write_wallet_certificate`'s order (type, serial,
+subject, certifier, outpoint, fields, the signature unprefixed), which the
+transceiver's parser does not read (the recordings pin its underflow), and
+getHeaderForHeight's result carries the processor's length prefix, which the
+transceiver keeps as the header's leading byte. The recordings' keys are fixed
+public curve points.
+
+`BSV_SCRIPT_CORPUS` accepts `corpus/seed` or its `seed.jsonl`. Absence prints
+`SKIP script_spend` when that bench is run alone; the comparison tool requires
+it and fails closed unless given `--skip script_spend`. `--skip <bench>`
+(repeatable; one of `beef_stream`, `merkle_path`, `transaction_sign_verify`,
+`wire_codec`, `script_spend`, whose ids carry the bench's name) does not run
+that bench, records it as `skipped` in `run.json`, leaves its rows out of the
+table and names it in the summary as `SKIPPED`: not measured, never a pass
+and never a regression. `--record` refuses `--skip`. Bad paths and malformed/empty input fail. The adapter
+follows `harness/src/engine.rs` at sibling commit
+`8840488cc7922fa908ebcaa6333e885a49c6ca7c`: each input's spend height chooses
+the block word, and the UTXO height chooses its Chronicle marker. The
+transaction's own version is retained. Parsing/preparing the corpus is outside
+timing; constructing `Spend` and executing every input is inside. The run
+records the source bytes' SHA256, row count, input count and block words.
+
+## Recording and CI
+
+An explicit baseline update is:
+
+```sh
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --record
+```
+
+This replaces the measured machine's entry in `benches/baseline.json`,
+keyed by platform, CPU model and core count, and writes the file again (the
+other entries are read and printed again: the paragraph on recording Linux
+below says what that moves).
+Use it only in a run that requests a baseline update (the dispatch input below). The table
+and retained run show exactly what changed. Ordinary comparisons never write
+the baseline. A run on a CPU model or core count with no entry exits 3 and names
+the recorded entries; hosted runners draw from several CPUs, so each one the
+job lands on needs its own reviewed entry.
+
+The `benchmarks` job (Benchmark Regression Check) lives in
+[`.github/workflows/bench.yml`](../.github/workflows/bench.yml) with
+`benchmarks-build` (every bench compiled with all features) and the
+scoreboard. No branch push and no pull request runs it: it judges the runner's load
+as much as the commit (beta's push run went red on it alone, and the owner's
+word of 2026-10-27 took it off the push run). It runs on a dispatch
+(`gh workflow run bench.yml --ref <line>`). Every version tag's `release.yml`
+calls the workflow beside the publish, which it does not hold, but only builds
+the benchmarks and collects the scoreboard: comparisons reject tag refs,
+including a tag selected for manual dispatch (#515).
+The job is the A/B above (#1107): its base is the dispatch's `bench_base`
+input (`gh workflow run bench.yml --ref <line> -f bench_base=<rev>`), else a
+pull request's merge base, else the newest `v*` tag before the head; the base
+is a worktree of the checkout at that commit, given the head's lockfile and
+benched by the head's tool, and a base equal to the head is refused. Attempt 1
+measures the base then the head; only when it exits 4 does attempt 2 measure
+the head then the base, so a run costs two measurements of the suite, four
+when a row is over the threshold. The record comparison is the workflow's
+`baseline` job: it reads the head's saved run and runs only where the
+runner's key has an entry in `benches/baseline.json`; a p99 over +5% there is
+a warning, since the A/B is the gate. Its tool run names an output directory
+under `$RUNNER_TEMP` (`--output`), as the tool requires of every run (a
+measuring run checks it is outside the checkout); a hosted runner sets none of `BSV_BENCH_ARTIFACT_DIR`,
+`CARGO_TARGET_DIR` or `TMPDIR` for that job, so until it named one the job ended
+at once, exit 2, and compared nothing. The run's summary says each comparison
+in one line, so a red run names which of its two failed:
+`A/B: PASS | FAIL | UNRESOLVED (<n> rows over in both attempts; <n> unresolved)`
+(`A/B: PASS (0 rows over in attempt 1; 0 unresolved)` where attempt 1 alone ran,
+`A/B: TOOLING FAILURE` where no attempt reached a verdict, a step that failed
+before attempt 1 included) and
+`baseline: compared (<n> rows; ...) | NO ENTRY for <key> | TOOLING FAILURE (...)`.
+A runner with no entry writes `baseline: NO ENTRY for <key>` and skips the
+`baseline` job; were the job to reach the tool's exit 3 it ends red, never green.
+The seed repository `Calgooon/bsv-script-lean` is private. The captain must
+provision `BSV_SCRIPT_CORPUS_TOKEN` with read access; CI downloads only
+`corpus/seed/seed.jsonl` at the named commit. No wallet or network request is
+made by a benchmark. Where the token is absent (a fork, a PR from outside, a
+repository without the secret) the job warns
+`script_spend skipped: BSV_SCRIPT_CORPUS_TOKEN not set (the script corpus is private)`
+and compares the other eight benches with `--skip script_spend` on both sides.
+Where the runner's platform/CPU/cores key has no entry the `benchmarks` job
+writes the notice
+`no baseline entry for <key>: the baseline comparison is skipped, nothing is compared with the record (record one with gh workflow run bench.yml -f bench_baseline_record=true)`
+and the `baseline` job is skipped, its name `Baseline comparison (<key>)`:
+nothing was compared with the record, and it never shows green (until #1107
+that case was a warning on a green job, so the record compared nothing on the
+CPU models the runner pool assigns most).
+
+A machine's entry is recorded whole, in one run of `--record`, and the record
+is the captain's act (the dispatch below for Linux, one `--record` in a quiet
+window on any other machine), never row by row, one bench at a time or by
+hand, which is the form pull request #993 used for the M1 Max entry (its nine
+bench binaries measured one at a time with the tool's own cargo line, the
+entry put together by a script and checked by `--from-run`; #911). An entry
+carries one `source_commit`, one `rustc` and one time, so its rows are one
+run's. `--record` measures the machine it runs on. To record Linux, the captain
+dispatches the bench workflow on the baseline PR's branch with the record input:
+`gh workflow run bench.yml --ref <branch> -f bench_baseline_record=true` (`ci.yml`
+carried the input until 2026-10-27; until
+2026-10-26 a `[bench-baseline-record]` marker in the PR's description did this;
+no pull request runs the job now). That run proposes `linux-baseline.json` as an artifact; it does not commit or
+publish it. Review the machine line and measurements, commit the Linux entry,
+and dispatch the run again to exercise the comparison path. Commit the
+entry's own lines from the artifact, never the artifact's file whole:
+`--record` reads every other entry and prints it again, the keys sorted, and
+its reader is not the round-trip one, so some of their numbers come back one
+unit in the last place off (38 of the M1 Max entry's 636 in the record of
+2026-11-15; `docs/lanes/bench-245-linux-entry.md` gives the script). Record that
+run's URL in the landing report. If three Linux repeats demonstrate noise
+above 5%, report their numbers before proposing a wider threshold. The tool
+has no option to silently widen it.
+
+## The three entries and the quiet local host
+
+`benches/baseline.json` holds three entries, each read only by a run on its
+own platform, CPU model and core count:
+
+| entry | what it is for |
+|---|---|
+| `linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores` | CI's record: a dispatch of `bench.yml` on a runner of that CPU model compares with it (one hosted CPU model of several; a run that draws another answers exit 3); no pull request or push runs it |
+| `macos-aarch64 / Apple M1 / 8 cores` | The trusted local measure: a quiet local host (an Apple M1, 8 cores, 8 GB, macOS 26.6.2) that runs nothing else, where a change's before and after are measured |
+| `macos-aarch64 / Apple M1 Max / 10 cores` | Kept as recorded, a reference and no verdict: a busy development host, recorded row by row (#993), whose three quiet samples differed by more than the 5% tolerance in p99 on 5 to 12 percent of their rows (#245). The next change of the benchmark inventory removes it instead of recording it again |
+
+The Apple M1 entry was recorded on 2026-11-30 at `1cff1a8a`, `rustc 1.100.1`
+(the stable `bench.yml` resolved that week), the lockfile resolved once and
+kept for every run, the seed corpus at the commit `bench.yml` pins
+(sha256 `bc0651d0...54b0`). Three full runs one after another, the one-minute
+load 1.77, 1.99 and 1.56 before each (the host idles at about 1.5 with nothing
+but its desktop running), the third the `--record`:
+
+| over 212 rows | p50 | p99 |
+|---|---:|---:|
+| median spread of the three runs (greatest over least) | 0.73% | 0.96% |
+| widest spread | 5.91% (`Shamir Secret Sharing/recover_private_key (3 of 5)`) | 9.04% (`Memory/Shamir/recover_3_of_5`) |
+| rows spread more than 5% | 2 | 8 |
+| rows spread more than 10% | 0 | 0 |
+
+A fourth run of the same commit, compared with the recorded entry by the
+plain gate (load 1.68 before it), answered `FAIL` on 2 of 212 rows:
+`sha256` +15.81% in p99 (its p50 moved by the same amount, 28.5 ns to
+33.1 ns, a shift of the whole distribution, where the three repeats agreed to
+0.03%) and `Memory/Shamir/recover_3_of_5` +9.41% (a row whose own three
+repeats spread 9.04%). A second comparison of the same commit, four benches
+and `merkle_path`, flagged two others (`Symmetric Encryption/encrypt/4096 bytes`
++7.56%, `Verification/P256PublicKey::verify` +5.17%). So on this host a
+flagged row is read as a change only when a second run flags it again; the
+threshold is not widened.
+
+To compare a commit on that host (no build output or measurement inside the
+checkout; the corpus is the seed file at `bench.yml`'s pinned commit; the
+lockfile is the one the entry was recorded with, so the graph is the same):
+
+```sh
+export RUSTUP_TOOLCHAIN=1.100.1
+export CARGO_TARGET_DIR=$HOME/bench-out/target
+export BSV_SCRIPT_CORPUS=$HOME/bench-out/corpus/seed.jsonl
+git checkout --detach <commit>
+cp $HOME/bench-out/Cargo.lock Cargo.lock
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --output $HOME/bench-out/runs/<fresh name>
+```
+
+Each run takes about seventeen minutes; start it only when the one-minute
+load reads under 2 and no other build runs. To record the entry again (the
+inventory changed, or the toolchain), the same lines with
+`cargo generate-lockfile` in place of the copy, three runs, the third with
+`--record --output <fresh name>`; then place that run's `run.json`, indented,
+as the entry's text, leaving the other entries' bytes as they are (the
+paragraph above on `--record` printing them again).
+
+## What the tests hold of the entries
+
+`tools/bench-compare` has twenty-nine tests. Nineteen (`src/tests.rs`) judge a
+fixture built in the test and never open `benches/baseline.json`; three of
+them hold the 50 ns floor (#1107's reopening): the red run's two tables
+(`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
+`tests/fixtures/ab_tables_from_log.py`) answer unresolved, slowdowns planted
+on those tables (a 550 ns row at +20%, a 78 ns row at +80%, rows of 1.6 us,
+37 us and over 1 ms at +6%) fail, and the floor's boundary holds on both
+sides; seven of
+them hold the A/B (#1107): both sides slowed by one factor pass, the head alone
+slowed asks for a second attempt and fails in two, a row over in one attempt
+alone is noise, the threshold is inclusive at +5% on the median, a move of the
+p99 alone passes, two machines or corpora are refused, and a row on one side
+alone is not compared; an eighth holds that a base tree lacking a bench's file
+is measured without it. Six (`tests/ab.rs`) run the binary: four its `--ab`
+on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
+entry names (exit 3, never 0); a fifth holds that the new modes refuse each
+other and their misuse with exit 2; a sixth gives it the red run's two tables
+and reads exit 5 with the unresolved row's line. Four
+(`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
+of every other (today the Linux one) as a saved run: the binary must answer
+exit 3 with that run's key against an empty baseline and exit 0 against a
+baseline holding that entry alone. The third,
+`every_committed_baseline_entry_is_a_run_the_tool_passes_against_the_file_911`,
+reads every entry (#911): the file's keys are the three it lists, each entry is
+filed under its own platform, CPU model and core count, every entry holds the
+same benchmark rows, and each entry, given to the binary as a saved run
+against the committed file whole, answers `PASS (9 of 9 benches measured)`,
+exit 0. So a hand edit to any entry that deletes a row, puts a p99 under its
+p50, adds an unknown member (the tool would refuse the whole file), files it
+under another machine's key or deletes the entry fails that test; each was run
+on a scratch copy with a hand edit to the M1 Max entry, and the other two
+tests passed each time (`docs/lanes/b-bench911.md`). A record on a machine with
+no entry adds its key to the test's list in the same pull request. The
+fourth, `the_baseline_jobs_command_compares_only_with_an_output_named`, runs
+the `baseline` job's command with `BSV_BENCH_ARTIFACT_DIR`, `CARGO_TARGET_DIR`
+and `TMPDIR` removed: without `--output` it exits 2 in the output rule's
+words, and with one it compares every row of the entry.
+
+What they do not hold:
+
+- Any number of an entry that keeps p50 at or under p99. With a p99 of the
+  M1 Max entry multiplied by ten, all eleven pass, and the gate passes a run
+  that much slower on that machine.
+- That an entry is the measurement of a run. Nothing compares an entry with
+  its run's evidence; the review of a record's pull request does (the
+  artifact's entry against the committed one, byte for byte).
+- Any pull request. (The workflow's A/B shape is held on every pull request
+  by `tests/arch_bench_ab_1107.rs`, a test of the crate.) The tool's tests run in `bench.yml` alone (its
+  `benchmarks` job, on a dispatch and before every tag), not in `ci.yml`, so a
+  hand edit to the file is caught at the next dispatch or tag, not by the
+  required set.
+
+## Stack alignment
+
+T1 (scale with use): file-backed BEEF with explicit byte and entry counts.
+T2 (headers and proof): the proof and funding fixtures check known local roots.
+T3 (fast and cheap): time, throughput, RSS and the p99 gate are executable.
+T4 (script or math): the block-word adapter and proof hashing call this crate.
+T5 (fewer trusted claims): committed sampling settings, source digests and raw
+samples explain each number; external setup failures never pass as measurements.
+T6 (executable): the benches and standalone comparison tool are the commands.
+The corpus/gate choices address T3/T4/T5/T6, BEEF T1/T3/T6, proof workloads
+T2/T3/T4/T6, and signing/wire T3/T4/T5/T6.

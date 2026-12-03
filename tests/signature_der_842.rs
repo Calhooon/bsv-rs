@@ -6,10 +6,8 @@
 //! `TransactionSignature::from_checksig_format` (`TransactionSignature.ts:460-472`),
 //! `messages::verify` (`SignedMessage.ts:65-105`), `compat::bsm::verify_message_der`
 //! (`Signature.fromDER` then `BSM.verify`, `BSM.ts:71-74`; the reference's BSM
-//! takes a parsed signature). On the stable line the file has no
-//! `ProtoWallet::verify_signature` test: beta's pins the reference's argument
-//! validator ahead of the reader (`ProtoWallet.ts:358-394`), which this line
-//! does not have. Every signature the
+//! takes a parsed signature) and `ProtoWallet::verify_signature`
+//! (`ProtoWallet.ts:358-394`, its argument validator ahead of the reader). Every signature the
 //! cells are built from is this crate's signer's, equal to the recording's,
 //! and every shape is rebuilt here from it and compared with the recorded
 //! bytes. Until #842 bytes after a signature, a wrong sequence length and an
@@ -27,9 +25,9 @@ use bsv_rs::compat::bsm;
 use bsv_rs::messages;
 use bsv_rs::primitives::bsv::tx_signature::TransactionSignature;
 use bsv_rs::primitives::ec::{PrivateKey, Signature};
-use bsv_rs::primitives::{sha256, to_base64, BigNumber};
+use bsv_rs::primitives::{sha256, BigNumber};
 use bsv_rs::wallet::{
-    Counterparty, CreateSignatureArgs, KeyDeriver, ProtoWallet, Protocol, SecurityLevel,
+    Counterparty, CreateSignatureArgs, ProtoWallet, Protocol, SecurityLevel, VerifySignatureArgs,
 };
 use bsv_rs::Error;
 use serde_json::Value;
@@ -68,6 +66,7 @@ fn value(bytes: &[u8; 32]) -> String {
 fn words(error: Error) -> String {
     match error {
         Error::InvalidSignature(words) => format!("ERR:{words}"),
+        Error::WalletRefusal { message, .. } => format!("ERR:{message}"),
         other => format!("OTHER:{other}"),
     }
 }
@@ -173,30 +172,10 @@ fn wallet_args() -> (Protocol, String, Counterparty) {
     )
 }
 
-/// BRC-77's signed message for anyone with a chosen key ID, written from this
-/// crate's public parts as `messages::sign` writes it (the stable line has no
-/// `messages::sign_with`, beta's fixed-key-ID door; this port's adapter).
-fn sign_with_key_id(message: &[u8], signer: &PrivateKey, key_id: [u8; 32]) -> Vec<u8> {
-    let invoice = format!("2-message signing-{}", to_base64(&key_id));
-    let (_, anyone) = KeyDeriver::anyone_key();
-    let der = signer
-        .derive_child(&anyone, &invoice)
-        .unwrap()
-        .sign(&sha256(message))
-        .unwrap()
-        .to_der();
-    let mut out = messages::SIGNED_VERSION.to_vec();
-    out.extend_from_slice(&signer.public_key().to_compressed());
-    out.push(0x00);
-    out.extend_from_slice(&key_id);
-    out.extend_from_slice(&der);
-    out
-}
-
 #[test]
 fn the_three_signatures_are_this_crates_signers_and_the_shapes_its_builders_842() {
     let vector = vector();
-    let signed = sign_with_key_id(MESSAGE, &key(), [1; 32]);
+    let signed = messages::sign_with(MESSAGE, &key(), None, [1; 32]).unwrap();
     let recorded = [
         vector["signed_message"]["prefix"].as_str().unwrap(),
         vector["signed_message"]["der"].as_str().unwrap(),
@@ -212,7 +191,7 @@ fn the_three_signatures_are_this_crates_signers_and_the_shapes_its_builders_842(
             protocol_id,
             key_id,
             counterparty: Some(counterparty),
-            hash_to_directly_sign: None,
+            ..Default::default()
         })
         .unwrap()
         .signature;
@@ -367,6 +346,28 @@ fn a_bsm_signature_with_bytes_after_it_does_not_verify_842() {
             assert_eq!(got, TOO_LARGE);
             continue;
         }
+        assert_eq!(got, case["verify"].as_str().unwrap(), "{name}");
+    }
+}
+
+#[test]
+fn a_proto_wallet_refuses_every_shape_at_its_argument_check_as_the_reference_does_842() {
+    let vector = vector();
+    let wallet = ProtoWallet::new(Some(key()));
+    for case in cases(&vector, "proto_wallet") {
+        let name = case["name"].as_str().unwrap();
+        let (protocol_id, key_id, counterparty) = wallet_args();
+        let got = match wallet.verify_signature(VerifySignatureArgs {
+            data: Some(vec![1, 2, 3]),
+            signature: der_of(case),
+            protocol_id,
+            key_id,
+            counterparty: Some(counterparty),
+            ..Default::default()
+        }) {
+            Ok(result) => result.valid.to_string(),
+            Err(error) => words(error),
+        };
         assert_eq!(got, case["verify"].as_str().unwrap(), "{name}");
     }
 }

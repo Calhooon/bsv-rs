@@ -49,12 +49,11 @@ impl<W: WalletInterface> IdentityClient<W> {
         ProtoWallet::anyone()
             .verify_signature(VerifySignatureArgs {
                 data: Some(token.fields[0].clone()),
-                hash_to_directly_verify: None,
                 signature: token.fields[1].clone(),
                 protocol_id: protocol,
                 key_id: self.config.key_id.clone(),
                 counterparty: Some(counterparty),
-                for_self: None,
+                ..Default::default()
             })
             .is_ok_and(|verified| verified.valid)
     }

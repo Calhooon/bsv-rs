@@ -5,8 +5,12 @@
 
 use crate::auth::VerifiableCertificate;
 use crate::overlay::NetworkPreset;
+use crate::primitives::SeededIndexMap;
+
+/// The wallet's discovery record and its certifier, re-exported (#843; this
+/// module's own `IdentityCertificate` and `CertifierInfo` until then).
+pub use crate::wallet::{IdentityCertificate, IdentityCertifier};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // ============================================================================
 // Type Aliases (matching Go SDK)
@@ -30,11 +34,14 @@ pub type Base64String = String;
 // Known Certificate Types
 // ============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::identity::KnownCertificateType;
 /// Known certificate types for identity verification.
 ///
 /// Each certificate type has a unique 32-byte type ID (base64-encoded)
 /// that identifies the certificate schema and field structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KnownCertificateType {
     /// IdentiCert - Government ID verification.
     /// Fields: firstName, lastName, profilePhoto
@@ -61,6 +68,7 @@ pub enum KnownCertificateType {
     /// CoolCert - Example/demo certificate type.
     /// Fields: cool (boolean)
     CoolCert,
+}
 }
 
 impl KnownCertificateType {
@@ -168,7 +176,8 @@ pub struct DisplayableIdentity {
     pub abbreviated_key: String,
     /// Badge icon URL for the certifier.
     pub badge_icon_url: String,
-    /// Badge label: a recognized certifier's, or the "not verified" default (bsv-rs#1118s).
+    /// Badge label: the recognized certifier's, or that the identity is not
+    /// verified by a certifier this crate anchors on (bsv-rs#1118s).
     pub badge_label: String,
     /// Badge link URL for more information.
     pub badge_click_url: String,
@@ -235,8 +244,42 @@ impl Default for DisplayableIdentity {
 ///
 /// A contact is a displayable identity with optional metadata and tracking
 /// information for when it was added.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+///
+/// The reference's contact record has grown and will grow again, so the type
+/// is closed (#552, the keeper's word of 2026-10-31 13:1xZ): build one with
+/// [`Contact::new`], the two members `validateContact` requires non-empty
+/// (`ts-stack@edf6e03` `ContactsManager.ts:183`, `:186`), and a `with_`
+/// setter for each optional member; the fields stay `pub` to read and to
+/// assign. `new` holds its values as given: the record is validated where
+/// the reference validates it, at the save (`add_contact`) and the read.
+///
+/// ```
+/// use bsv_rs::identity::Contact;
+///
+/// let contact = Contact::new("Alice", "02abc123")
+///     .with_avatar_url("https://example.com/alice.png")
+///     .with_badge_label("Met in person");
+/// assert_eq!(contact.name, "Alice");
+/// assert_eq!(contact.badge_label, "Met in person");
+/// ```
+///
+/// No struct expression builds one outside the crate, a functional update
+/// that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::identity::Contact) -> bsv_rs::identity::Contact {
+///     bsv_rs::identity::Contact { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::identity::Contact) -> bsv_rs::identity::Contact {
+///     value
+/// }
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Contact {
     /// Contact's identity key (hex-encoded compressed public key).
     pub identity_key: String,
@@ -257,25 +300,139 @@ pub struct Contact {
     /// Additional metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
+    /// Badge icon URL, the reference record's `badgeIconURL`, empty where
+    /// unset (#552).
+    #[serde(default)]
+    pub badge_icon_url: String,
+    /// Badge label, the reference record's `badgeLabel`, empty where unset
+    /// (#552).
+    #[serde(default)]
+    pub badge_label: String,
+    /// Badge click URL, the reference record's `badgeClickURL`, empty where
+    /// unset (#552).
+    #[serde(default)]
+    pub badge_click_url: String,
+    /// The record's `abbreviatedKey` as stored (#559): `Some` for a contact
+    /// read from a token, written back unchanged on an update, as the
+    /// reference's `saveContact` writes the value it is given
+    /// (`ContactsManager.ts:185,527-528,748`); `None` for a contact built
+    /// here, whose record carries `to_displayable_identity`'s form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abbreviated_key: Option<String>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(Contact, bsv_rs::identity::Contact);
+
 impl Contact {
-    /// Create a new contact from a displayable identity.
-    pub fn from_identity(identity: DisplayableIdentity) -> Self {
+    /// A contact of `name` and `identity_key`, the two members the
+    /// reference's `validateContact` requires non-empty; every other display
+    /// member empty, no metadata, `added_at` 0. Neither value is judged here:
+    /// `add_contact` refuses an empty name or a key that is not a canonical
+    /// compressed key, in the reference's words, before any wallet call.
+    #[must_use]
+    pub fn new(name: impl Into<String>, identity_key: impl Into<String>) -> Self {
         Self {
-            identity_key: identity.identity_key,
-            name: identity.name,
-            avatar_url: Some(identity.avatar_url),
-            added_at: crate::auth::current_time_ms(),
+            identity_key: identity_key.into(),
+            name: name.into(),
+            avatar_url: None,
+            added_at: 0,
             notes: None,
             tags: Vec::new(),
             metadata: None,
+            badge_icon_url: String::new(),
+            badge_label: String::new(),
+            badge_click_url: String::new(),
+            abbreviated_key: None,
         }
     }
 
-    /// Convert this contact to a displayable identity.
+    /// The avatar URL, the record's `avatarURL`.
+    #[must_use]
+    pub fn with_avatar_url(mut self, avatar_url: impl Into<String>) -> Self {
+        self.avatar_url = Some(avatar_url.into());
+        self
+    }
+
+    /// When the contact was added (Unix milliseconds), kept beside the token.
+    #[must_use]
+    pub fn with_added_at(mut self, added_at: u64) -> Self {
+        self.added_at = added_at;
+        self
+    }
+
+    /// Notes, carried in the record's `metadata`.
+    #[must_use]
+    pub fn with_notes(mut self, notes: impl Into<String>) -> Self {
+        self.notes = Some(notes.into());
+        self
+    }
+
+    /// Tags, carried in the record's `metadata`.
+    #[must_use]
+    pub fn with_tags<T: Into<String>>(mut self, tags: impl IntoIterator<Item = T>) -> Self {
+        self.tags = tags.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The record's `metadata`, an object.
+    #[must_use]
+    pub fn with_metadata(mut self, metadata: serde_json::Value) -> Self {
+        self.metadata = Some(metadata);
+        self
+    }
+
+    /// The badge icon URL, the record's `badgeIconURL`.
+    #[must_use]
+    pub fn with_badge_icon_url(mut self, badge_icon_url: impl Into<String>) -> Self {
+        self.badge_icon_url = badge_icon_url.into();
+        self
+    }
+
+    /// The badge label, the record's `badgeLabel`.
+    #[must_use]
+    pub fn with_badge_label(mut self, badge_label: impl Into<String>) -> Self {
+        self.badge_label = badge_label.into();
+        self
+    }
+
+    /// The badge click URL, the record's `badgeClickURL`.
+    #[must_use]
+    pub fn with_badge_click_url(mut self, badge_click_url: impl Into<String>) -> Self {
+        self.badge_click_url = badge_click_url.into();
+        self
+    }
+
+    /// The record's `abbreviatedKey`, written as given (#559).
+    #[must_use]
+    pub fn with_abbreviated_key(mut self, abbreviated_key: impl Into<String>) -> Self {
+        self.abbreviated_key = Some(abbreviated_key.into());
+        self
+    }
+
+    /// Create a new contact from a displayable identity, its badges and its
+    /// `abbreviated_key` carried as given: the reference's contact is the
+    /// identity (`ContactsManager.ts:28`), its `saveContact` keeping every
+    /// display field (`:171-198`; #558, #568).
+    pub fn from_identity(identity: DisplayableIdentity) -> Self {
+        Self::new(identity.name, identity.identity_key)
+            .with_avatar_url(identity.avatar_url)
+            .with_added_at(crate::auth::current_time_ms())
+            .with_badge_icon_url(identity.badge_icon_url)
+            .with_badge_label(identity.badge_label)
+            .with_badge_click_url(identity.badge_click_url)
+            .with_abbreviated_key(identity.abbreviated_key)
+    }
+
+    /// Convert this contact to a displayable identity, its badges the ones
+    /// stored (`""` where unset), as the reference's `resolveByIdentityKey`
+    /// returns a contact read (`IdentityClient.ts:575-576`; #558), and its
+    /// `abbreviated_key` the stored one (#568); a contact built here with
+    /// none takes this crate's form, the one its saved record carries.
     pub fn to_displayable_identity(&self) -> DisplayableIdentity {
-        let abbreviated = abbreviate_key(&self.identity_key);
+        let abbreviated = self
+            .abbreviated_key
+            .clone()
+            .unwrap_or_else(|| abbreviate_key(&self.identity_key));
 
         DisplayableIdentity {
             name: self.name.clone(),
@@ -285,9 +442,9 @@ impl Contact {
                 .unwrap_or_else(|| DefaultIdentityValues::AVATAR_URL.to_string()),
             identity_key: self.identity_key.clone(),
             abbreviated_key: abbreviated,
-            badge_icon_url: DefaultIdentityValues::BADGE_ICON_URL.to_string(),
-            badge_label: "Personal contact".to_string(),
-            badge_click_url: DefaultIdentityValues::BADGE_CLICK_URL.to_string(),
+            badge_icon_url: self.badge_icon_url.clone(),
+            badge_label: self.badge_label.clone(),
+            badge_click_url: self.badge_click_url.clone(),
         }
     }
 }
@@ -300,22 +457,25 @@ impl Contact {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityQuery {
-    /// Filter by identity key (hex-encoded public key).
+    /// Filter by identity key: `02`/`03` and 64 hex digits, a point (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity_key: Option<String>,
-    /// Filter by attribute name and value.
+    /// Filter by attribute: 1 to 32, names of 1 to 50 bytes without `.`, `$`,
+    /// NUL or `__proto__`, `constructor`, `prototype`, values at most 500 bytes
+    /// (#756); matched on the answer as the reference wallet matches (#751).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub attributes: Option<HashMap<String, String>>,
-    /// Filter by certificate type (base64 type ID).
+    pub attributes: Option<SeededIndexMap<String, String>>,
+    /// Filter by certificate type: base64 of 32 bytes, padded, at most 44
+    /// bytes of text; `query` refuses another before the network (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate_type: Option<String>,
-    /// Filter by certifier (hex-encoded public key).
+    /// Filter by certifier: `02`/`03` and 64 hex digits, a point (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certifier: Option<String>,
-    /// Maximum results to return.
+    /// Maximum results to return: 1 to 100 (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// Offset for pagination.
+    /// Offset for pagination: at most 100000 (#756).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u32>,
 }
@@ -330,16 +490,16 @@ impl IdentityQuery {
     }
 
     /// Create a query to find identities by attributes.
-    pub fn by_attributes(attributes: HashMap<String, String>) -> Self {
+    pub fn by_attributes(attributes: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
-            attributes: Some(attributes),
+            attributes: Some(attributes.into_iter().collect()),
             ..Default::default()
         }
     }
 
     /// Create a query to find identities by a single attribute.
     pub fn by_attribute(key: impl Into<String>, value: impl Into<String>) -> Self {
-        let mut attributes = HashMap::new();
+        let mut attributes = SeededIndexMap::default();
         attributes.insert(key.into(), value.into());
         Self {
             attributes: Some(attributes),
@@ -347,13 +507,13 @@ impl IdentityQuery {
         }
     }
 
-    /// Set the maximum number of results.
+    /// Set the maximum number of results; `query` refuses one outside 1 to 100 (#756).
     pub fn with_limit(mut self, limit: u32) -> Self {
         self.limit = Some(limit);
         self
     }
 
-    /// Set the offset for pagination.
+    /// Set the offset for pagination; `query` refuses one above 100000 (#756).
     pub fn with_offset(mut self, offset: u32) -> Self {
         self.offset = Some(offset);
         self
@@ -371,7 +531,24 @@ impl IdentityQuery {
 // ============================================================================
 
 /// Result of identity resolution containing the identity and associated certificates.
+///
+/// A record this crate produces, so it is `#[non_exhaustive]` (#843): read
+/// the fields, end a pattern over it in `..`, and build one (a test
+/// double's) with [`IdentityResolutionResult::new`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::identity::IdentityResolutionResult) -> bsv_rs::identity::IdentityResolutionResult {
+///     bsv_rs::identity::IdentityResolutionResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::identity::IdentityResolutionResult) -> bsv_rs::identity::IdentityResolutionResult {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct IdentityResolutionResult {
     /// The resolved displayable identity.
     pub identity: DisplayableIdentity,
@@ -379,55 +556,55 @@ pub struct IdentityResolutionResult {
     pub certificates: Vec<VerifiableCertificate>,
 }
 
-// ============================================================================
-// Certifier Info
-// ============================================================================
+crate::util::non_exhaustive::assert_no_drop!(
+    IdentityResolutionResult,
+    bsv_rs::identity::IdentityResolutionResult
+);
 
-/// Information about a certificate certifier.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CertifierInfo {
-    /// Certifier's display name.
-    pub name: String,
-    /// Certifier's icon URL.
-    pub icon_url: String,
-    /// Description of the certifier.
-    pub description: String,
-    /// Trust level (1-10).
-    pub trust: u8,
-}
-
-impl Default for CertifierInfo {
-    fn default() -> Self {
+impl IdentityResolutionResult {
+    /// The identity and the certificates it was read from.
+    #[must_use]
+    pub fn new(identity: DisplayableIdentity, certificates: Vec<VerifiableCertificate>) -> Self {
         Self {
-            name: "Unknown Certifier".to_string(),
-            icon_url: DefaultIdentityValues::BADGE_ICON_URL.to_string(),
-            description: "No information available".to_string(),
-            trust: 0,
+            identity,
+            certificates,
         }
     }
 }
 
 // ============================================================================
-// Identity Certificate (enriched)
+// A revealed certificate, as the lookup parsers hold it
 // ============================================================================
 
-/// An identity certificate with decrypted fields and certifier information.
-///
-/// This extends the base certificate with information needed for display.
+/// The certifier a lookup parser could name nothing about: the display
+/// defaults the reference's `parseIdentity` falls back on, and the neutral
+/// certifier the badge path attaches to a record whose certifier is not the
+/// anchored key (bsv-rs#1118s).
+pub(crate) fn unknown_certifier() -> IdentityCertifier {
+    IdentityCertifier {
+        name: "Unknown Certifier".to_string(),
+        icon_url: DefaultIdentityValues::BADGE_ICON_URL.to_string(),
+        description: "No information available".to_string(),
+        trust: 0,
+    }
+}
+
+/// A revealed certificate as the `ls_identity` parsers hold it: the
+/// verifiable certificate read from the token (its keyring with it), its
+/// certifier's display record and the decrypted fields. Crate-private since
+/// #843: the public record is the wallet's `IdentityCertificate`
+/// (`Wallet.interfaces.ts:877`), which `parse_identity` takes.
 #[derive(Debug, Clone)]
-pub struct IdentityCertificate {
+pub(crate) struct RevealedCertificate {
     /// The base verifiable certificate.
     pub certificate: VerifiableCertificate,
     /// Information about the certifier.
-    pub certifier_info: CertifierInfo,
-    /// Publicly revealed keyring for field decryption.
-    pub publicly_revealed_keyring: HashMap<String, Vec<u8>>,
+    pub certifier_info: IdentityCertifier,
     /// Decrypted field values.
-    pub decrypted_fields: HashMap<String, String>,
+    pub decrypted_fields: SeededIndexMap<String, String>,
 }
 
-impl IdentityCertificate {
+impl RevealedCertificate {
     /// Get the certificate type as a base64 string.
     pub fn type_base64(&self) -> String {
         self.certificate.certificate.type_base64()
@@ -442,11 +619,6 @@ impl IdentityCertificate {
     pub fn certifier_hex(&self) -> String {
         self.certificate.certifier().to_hex()
     }
-
-    /// Check if this is a known certificate type.
-    pub fn known_type(&self) -> Option<KnownCertificateType> {
-        KnownCertificateType::from_type_id(&self.type_base64())
-    }
 }
 
 // ============================================================================
@@ -454,7 +626,23 @@ impl IdentityCertificate {
 // ============================================================================
 
 /// Configuration for the IdentityClient.
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::identity::IdentityClientConfig) -> bsv_rs::identity::IdentityClientConfig {
+///     bsv_rs::identity::IdentityClientConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::identity::IdentityClientConfig) -> bsv_rs::identity::IdentityClientConfig {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct IdentityClientConfig {
     /// Network preset for overlay operations.
     pub network_preset: NetworkPreset,
@@ -464,11 +652,16 @@ pub struct IdentityClientConfig {
     pub key_id: String,
     /// Token amount for revelation outputs (satoshis).
     pub token_amount: u64,
-    /// Output index for the identity token.
+    /// Output index for the identity token; unread since #327 (the revocation spends the lookup's index).
     pub output_index: u32,
     /// Originator domain for audit trails.
     pub originator: Option<String>,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    IdentityClientConfig,
+    bsv_rs::identity::IdentityClientConfig
+);
 
 impl Default for IdentityClientConfig {
     fn default() -> Self {
@@ -484,12 +677,35 @@ impl Default for IdentityClientConfig {
 }
 
 impl IdentityClientConfig {
-    /// Create a new configuration with the given originator.
-    pub fn with_originator(originator: impl Into<String>) -> Self {
-        Self {
-            originator: Some(originator.into()),
-            ..Default::default()
-        }
+    /// Sets `protocol_id`.
+    #[must_use]
+    pub fn with_protocol_id(mut self, protocol_id: (u8, String)) -> Self {
+        self.protocol_id = protocol_id;
+        self
+    }
+
+    /// Sets `key_id`.
+    #[must_use]
+    pub fn with_key_id(mut self, key_id: String) -> Self {
+        self.key_id = key_id;
+        self
+    }
+
+    /// Sets `output_index`.
+    #[must_use]
+    pub fn with_output_index(mut self, output_index: u32) -> Self {
+        self.output_index = output_index;
+        self
+    }
+}
+
+impl IdentityClientConfig {
+    /// Sets `originator` (`IdentityClientConfig::default().with_originator(..)`
+    /// for the construction this function gave before 0.9.0).
+    #[must_use]
+    pub fn with_originator(mut self, originator: impl Into<String>) -> Self {
+        self.originator = Some(originator.into());
+        self
     }
 
     /// Set the network preset.
@@ -510,7 +726,23 @@ impl IdentityClientConfig {
 // ============================================================================
 
 /// Configuration for the ContactsManager.
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::identity::ContactsManagerConfig) -> bsv_rs::identity::ContactsManagerConfig {
+///     bsv_rs::identity::ContactsManagerConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::identity::ContactsManagerConfig) -> bsv_rs::identity::ContactsManagerConfig {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ContactsManagerConfig {
     /// Protocol ID for contacts encryption.
     pub protocol_id: (u8, String),
@@ -519,6 +751,11 @@ pub struct ContactsManagerConfig {
     /// Originator domain for audit trails.
     pub originator: Option<String>,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    ContactsManagerConfig,
+    bsv_rs::identity::ContactsManagerConfig
+);
 
 impl Default for ContactsManagerConfig {
     fn default() -> Self {
@@ -531,12 +768,28 @@ impl Default for ContactsManagerConfig {
 }
 
 impl ContactsManagerConfig {
-    /// Create a new configuration with the given originator.
-    pub fn with_originator(originator: impl Into<String>) -> Self {
-        Self {
-            originator: Some(originator.into()),
-            ..Default::default()
-        }
+    /// Sets `protocol_id`.
+    #[must_use]
+    pub fn with_protocol_id(mut self, protocol_id: (u8, String)) -> Self {
+        self.protocol_id = protocol_id;
+        self
+    }
+
+    /// Sets `basket`.
+    #[must_use]
+    pub fn with_basket(mut self, basket: String) -> Self {
+        self.basket = basket;
+        self
+    }
+}
+
+impl ContactsManagerConfig {
+    /// Sets `originator` (`ContactsManagerConfig::default().with_originator(..)`
+    /// for the construction this function gave before 0.9.0).
+    #[must_use]
+    pub fn with_originator(mut self, originator: impl Into<String>) -> Self {
+        self.originator = Some(originator.into());
+        self
     }
 }
 
@@ -562,325 +815,13 @@ impl StaticAvatarUrls {
 // Default Certifier
 // ============================================================================
 
-/// The one certifier this crate anchors on (bsv-rs#1118s): the default a
-/// resolve asks for, and the only one whose verified records show its badge.
+/// The one certifier this crate anchors on: the default certifier a resolve
+/// asks the overlay for when a caller names none, and the only certifier
+/// whose verified records are shown with its vouching badge; a record of any
+/// other certifier carries the neutral badge (bsv-rs#1118s).
 pub const DEFAULT_SOCIALCERT_CERTIFIER: &str =
     "02cf6cdf466951d8dfc9e7c9367511d0007ed6fba35ed42d425cc412fd6cfd4a17";
 
-// ============================================================================
-// Broadcast Result Types
-// ============================================================================
-
-/// Result of a successful broadcast to the overlay network.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BroadcastSuccess {
-    /// Transaction ID of the broadcast transaction.
-    pub txid: String,
-    /// Optional message from the overlay node.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
-
-/// Result of a failed broadcast to the overlay network.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BroadcastFailure {
-    /// Error code.
-    pub code: String,
-    /// Human-readable description of the failure.
-    pub description: String,
-}
-
-/// Result of a broadcast operation - either success or failure.
-#[derive(Debug, Clone)]
-pub enum BroadcastResult {
-    /// Successful broadcast.
-    Success(BroadcastSuccess),
-    /// Failed broadcast.
-    Failure(BroadcastFailure),
-}
-
-impl BroadcastResult {
-    /// Returns true if the broadcast was successful.
-    pub fn is_success(&self) -> bool {
-        matches!(self, Self::Success(_))
-    }
-
-    /// Returns the transaction ID if successful.
-    pub fn txid(&self) -> Option<&str> {
-        match self {
-            Self::Success(s) => Some(&s.txid),
-            Self::Failure(_) => None,
-        }
-    }
-
-    /// Converts to Result, returning an error for broadcast failures.
-    pub fn into_result(self) -> Result<BroadcastSuccess, BroadcastFailure> {
-        match self {
-            Self::Success(s) => Ok(s),
-            Self::Failure(f) => Err(f),
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_known_certificate_type_names() {
-        assert_eq!(KnownCertificateType::IdentiCert.name(), "IdentiCert");
-        assert_eq!(KnownCertificateType::DiscordCert.name(), "DiscordCert");
-        assert_eq!(KnownCertificateType::PhoneCert.name(), "PhoneCert");
-        assert_eq!(KnownCertificateType::XCert.name(), "XCert");
-        assert_eq!(KnownCertificateType::Registrant.name(), "Registrant");
-        assert_eq!(KnownCertificateType::EmailCert.name(), "EmailCert");
-        assert_eq!(KnownCertificateType::Anyone.name(), "Anyone");
-        assert_eq!(KnownCertificateType::SelfCert.name(), "Self");
-        assert_eq!(KnownCertificateType::CoolCert.name(), "CoolCert");
-    }
-
-    #[test]
-    fn test_known_certificate_type_ids() {
-        // Verify IDs match TypeScript/Go SDKs
-        assert_eq!(
-            KnownCertificateType::IdentiCert.type_id(),
-            "z40BOInXkI8m7f/wBrv4MJ09bZfzZbTj2fJqCtONqCY="
-        );
-        assert_eq!(
-            KnownCertificateType::XCert.type_id(),
-            "vdDWvftf1H+5+ZprUw123kjHlywH+v20aPQTuXgMpNc="
-        );
-        assert_eq!(
-            KnownCertificateType::Anyone.type_id(),
-            "mfkOMfLDQmrr3SBxBQ5WeE+6Hy3VJRFq6w4A5Ljtlis="
-        );
-        assert_eq!(
-            KnownCertificateType::SelfCert.type_id(),
-            "Hkge6X5JRxt1cWXtHLCrSTg6dCVTxjQJJ48iOYd7n3g="
-        );
-    }
-
-    #[test]
-    fn test_known_certificate_type_from_id() {
-        assert_eq!(
-            KnownCertificateType::from_type_id("z40BOInXkI8m7f/wBrv4MJ09bZfzZbTj2fJqCtONqCY="),
-            Some(KnownCertificateType::IdentiCert)
-        );
-        assert_eq!(
-            KnownCertificateType::from_type_id("vdDWvftf1H+5+ZprUw123kjHlywH+v20aPQTuXgMpNc="),
-            Some(KnownCertificateType::XCert)
-        );
-        assert_eq!(KnownCertificateType::from_type_id("unknown"), None);
-    }
-
-    #[test]
-    fn test_known_certificate_type_roundtrip() {
-        for cert_type in KnownCertificateType::all() {
-            let type_id = cert_type.type_id();
-            let parsed = KnownCertificateType::from_type_id(type_id);
-            assert_eq!(parsed, Some(*cert_type));
-        }
-    }
-
-    #[test]
-    fn test_displayable_identity_from_key() {
-        // 66 hex chars = 33 bytes compressed public key
-        let identity = DisplayableIdentity::from_key(
-            "02abc123def456789012345678901234567890123456789012345678901234abcd",
-        );
-        assert!(identity.abbreviated_key.contains("..."));
-        assert_eq!(identity.identity_key.len(), 66);
-        assert_eq!(identity.abbreviated_key, "02abc1...abcd");
-    }
-
-    #[test]
-    fn test_displayable_identity_from_short_key() {
-        let identity = DisplayableIdentity::from_key("short");
-        assert_eq!(identity.abbreviated_key, "short");
-        assert_eq!(identity.identity_key, "short");
-    }
-
-    #[test]
-    fn test_displayable_identity_serialization() {
-        let identity = DisplayableIdentity {
-            name: "Alice".to_string(),
-            avatar_url: "https://example.com/avatar.png".to_string(),
-            identity_key: "02abc123".to_string(),
-            abbreviated_key: "02ab...".to_string(),
-            badge_icon_url: "https://example.com/badge.png".to_string(),
-            badge_label: "Verified".to_string(),
-            badge_click_url: "https://example.com/verify".to_string(),
-        };
-
-        let json = serde_json::to_string(&identity).unwrap();
-        assert!(json.contains("\"name\":\"Alice\""));
-        assert!(json.contains("\"avatarUrl\":")); // camelCase
-
-        let decoded: DisplayableIdentity = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.name, "Alice");
-        assert_eq!(decoded.identity_key, "02abc123");
-    }
-
-    #[test]
-    fn test_contact_serialization() {
-        let contact = Contact {
-            identity_key: "02abc123".to_string(),
-            name: "Bob".to_string(),
-            avatar_url: Some("https://example.com/avatar.png".to_string()),
-            added_at: 1700000000000,
-            notes: Some("Friend".to_string()),
-            tags: vec!["work".to_string(), "friend".to_string()],
-            metadata: None,
-        };
-
-        let json = serde_json::to_string(&contact).unwrap();
-        assert!(json.contains("\"name\":\"Bob\""));
-        assert!(json.contains("\"identityKey\":\"02abc123\"")); // camelCase
-
-        let decoded: Contact = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.name, "Bob");
-        assert_eq!(decoded.tags.len(), 2);
-    }
-
-    #[test]
-    fn test_contact_without_optional_fields() {
-        let contact = Contact {
-            identity_key: "02abc123".to_string(),
-            name: "Charlie".to_string(),
-            avatar_url: None,
-            added_at: 0,
-            notes: None,
-            tags: Vec::new(),
-            metadata: None,
-        };
-
-        let json = serde_json::to_string(&contact).unwrap();
-        // Optional fields should not be serialized when None
-        assert!(!json.contains("avatarUrl"));
-        assert!(!json.contains("notes"));
-        assert!(!json.contains("metadata"));
-    }
-
-    #[test]
-    fn test_identity_query_default() {
-        let query = IdentityQuery::default();
-        assert!(query.identity_key.is_none());
-        assert!(query.attributes.is_none());
-        assert!(query.certificate_type.is_none());
-        assert!(query.certifier.is_none());
-        assert!(query.limit.is_none());
-    }
-
-    #[test]
-    fn test_identity_query_by_identity_key() {
-        let query = IdentityQuery::by_identity_key("02abc123");
-        assert_eq!(query.identity_key, Some("02abc123".to_string()));
-        assert!(query.attributes.is_none());
-    }
-
-    #[test]
-    fn test_identity_query_by_attributes() {
-        let mut attrs = HashMap::new();
-        attrs.insert("email".to_string(), "test@example.com".to_string());
-
-        let query = IdentityQuery::by_attributes(attrs);
-        assert!(query.identity_key.is_none());
-        assert!(query.attributes.is_some());
-        assert_eq!(
-            query.attributes.as_ref().unwrap().get("email"),
-            Some(&"test@example.com".to_string())
-        );
-    }
-
-    #[test]
-    fn test_identity_query_builder() {
-        let query = IdentityQuery::by_attribute("email", "test@example.com")
-            .with_limit(10)
-            .with_offset(5)
-            .with_certifier("02certifier");
-
-        assert_eq!(query.limit, Some(10));
-        assert_eq!(query.offset, Some(5));
-        assert_eq!(query.certifier, Some("02certifier".to_string()));
-    }
-
-    #[test]
-    fn test_identity_query_serialization() {
-        let query = IdentityQuery::by_attribute("email", "test@example.com").with_limit(10);
-
-        let json = serde_json::to_string(&query).unwrap();
-        assert!(json.contains("test@example.com"));
-        assert!(json.contains("\"limit\":10"));
-
-        let decoded: IdentityQuery = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.limit, Some(10));
-    }
-
-    #[test]
-    fn test_identity_client_config_default() {
-        let config = IdentityClientConfig::default();
-        assert_eq!(config.network_preset, NetworkPreset::Mainnet);
-        assert_eq!(config.protocol_id, (1, "identity".to_string()));
-        assert_eq!(config.key_id, "1");
-        assert_eq!(config.token_amount, 1);
-        assert_eq!(config.output_index, 0);
-        assert!(config.originator.is_none());
-    }
-
-    #[test]
-    fn test_identity_client_config_builder() {
-        let config = IdentityClientConfig::with_originator("myapp.com")
-            .with_network(NetworkPreset::Testnet)
-            .with_token_amount(100);
-
-        assert_eq!(config.originator, Some("myapp.com".to_string()));
-        assert_eq!(config.network_preset, NetworkPreset::Testnet);
-        assert_eq!(config.token_amount, 100);
-    }
-
-    #[test]
-    fn test_contacts_manager_config_default() {
-        let config = ContactsManagerConfig::default();
-        assert_eq!(config.protocol_id, (2, "contact".to_string()));
-        assert_eq!(config.basket, "contacts");
-        assert!(config.originator.is_none());
-    }
-
-    #[test]
-    fn test_certifier_info_default() {
-        let info = CertifierInfo::default();
-        assert_eq!(info.name, "Unknown Certifier");
-        assert_eq!(info.trust, 0);
-    }
-
-    #[test]
-    fn test_contact_from_identity() {
-        let identity = DisplayableIdentity::from_key("02abc123");
-        let contact = Contact::from_identity(identity.clone());
-
-        assert_eq!(contact.identity_key, identity.identity_key);
-        assert_eq!(contact.name, identity.name);
-        assert!(contact.added_at > 0);
-    }
-
-    #[test]
-    fn test_contact_to_displayable_identity() {
-        let contact = Contact {
-            identity_key: "02abc123def456789012345678901234567890123456789012345678901234567890"
-                .to_string(),
-            name: "Test User".to_string(),
-            avatar_url: Some("https://example.com/avatar.png".to_string()),
-            added_at: 1700000000000,
-            notes: None,
-            tags: Vec::new(),
-            metadata: None,
-        };
-
-        let identity = contact.to_displayable_identity();
-        assert_eq!(identity.name, "Test User");
-        assert_eq!(identity.avatar_url, "https://example.com/avatar.png");
-        assert!(identity.abbreviated_key.contains("..."));
-    }
-}
+#[path = "types_tests.rs"]
+mod tests;

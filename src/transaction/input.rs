@@ -3,6 +3,7 @@
 //! Represents an input to a Bitcoin transaction, referencing a previous
 //! transaction output (UTXO) that is being spent.
 
+use super::{TransactionOutput, Txid};
 use crate::script::{LockingScript, ScriptTemplateUnlock, UnlockingScript};
 
 /// Represents an unspent transaction output (UTXO).
@@ -13,21 +14,42 @@ use crate::script::{LockingScript, ScriptTemplateUnlock, UnlockingScript};
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use bsv_rs::transaction::Utxo;
+/// ```
 /// use bsv_rs::script::LockingScript;
+/// use bsv_rs::transaction::{Txid, Utxo};
 ///
 /// let utxo = Utxo {
-///     txid: "abc123...".to_string(),
+///     // Text is parsed where the caller holds it (#843).
+///     txid: Txid::from_hex(&"ab".repeat(32))?,
 ///     vout: 0,
 ///     satoshis: 100_000,
-///     locking_script: LockingScript::from_hex("76a914...88ac")?,
+///     locking_script: LockingScript::from_hex("51")?,
+/// };
+/// assert_eq!(utxo.txid.to_string(), "ab".repeat(32));
+/// # Ok::<(), bsv_rs::Error>(())
+/// ```
+///
+/// The txid is a [`Txid`] since #843, so a text no longer builds one:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::script::LockingScript;
+/// use bsv_rs::transaction::Utxo;
+///
+/// let utxo = Utxo {
+///     txid: "ab".repeat(32),
+///     vout: 0,
+///     satoshis: 1,
+///     locking_script: LockingScript::new(),
 /// };
 /// ```
 #[derive(Debug, Clone)]
 pub struct Utxo {
     /// The transaction ID (TXID) of the transaction containing this output.
-    pub txid: String,
+    ///
+    /// A [`Txid`] since #843 (a `String` until then, parsed by
+    /// `add_inputs_from_utxos`): a caller with text parses it with
+    /// [`Txid::from_hex`].
+    pub txid: Txid,
 
     /// The index of this output in the source transaction.
     pub vout: u32,
@@ -48,13 +70,10 @@ pub struct Utxo {
 /// # Example
 ///
 /// ```rust,ignore
-/// use bsv_rs::transaction::TransactionInput;
+/// use bsv_rs::transaction::{TransactionInput, Txid};
 ///
 /// // Create an input referencing a specific UTXO
-/// let input = TransactionInput::new(
-///     "abc123...".to_string(),
-///     0,
-/// );
+/// let input = TransactionInput::new(Txid::from_hex("abc123...")?, 0);
 /// ```
 ///
 /// `Debug` prints a linked `source_transaction` as its txid
@@ -70,12 +89,28 @@ pub struct TransactionInput {
 
     /// The transaction ID (TXID) of the source transaction.
     ///
-    /// This is the hex string representation of the reversed hash.
-    /// Either `source_txid` or `source_transaction` must be provided.
-    pub source_txid: Option<String>,
+    /// A [`Txid`] since #845 (a `String` nothing checked until then, which
+    /// the serializer wrote as 32 zero bytes when it was not 64 hex digits):
+    /// text enters through [`Txid::from_hex`], so what is held here is what
+    /// is written. Either `source_txid` or `source_transaction` must be
+    /// provided; with `None` the serializer writes the linked source's hash.
+    pub source_txid: Option<Txid>,
 
     /// The index of the output being spent in the source transaction.
     pub source_output_index: u32,
+
+    /// The one output this input spends, held aside.
+    ///
+    /// When set, this carries the spent output's amount and locking script
+    /// directly, without a stand-in `source_transaction` built to hold it at
+    /// `source_output_index`. The convenience builders
+    /// ([`Transaction::add_input_from`](super::Transaction::add_input_from),
+    /// [`Transaction::add_inputs_from_utxos`](super::Transaction::add_inputs_from_utxos))
+    /// and the Extended Format reader set it, as the Go SDK keeps the spent
+    /// output on the input (go-sdk@2ca481c `transaction/txinput.go:81-122`,
+    /// `transaction/input.go:231-233`, `SetSourceTxOutput`). When
+    /// `source_transaction` is also set it wins (see [`spent_output`](Self::spent_output)).
+    pub source_output: Option<TransactionOutput>,
 
     /// The unlocking script (scriptSig) that satisfies the locking conditions.
     ///
@@ -100,22 +135,26 @@ impl TransactionInput {
     ///
     /// # Arguments
     ///
-    /// * `source_txid` - The hex string TXID of the source transaction
+    /// * `source_txid` - The TXID of the source transaction
     /// * `source_output_index` - The index of the output being spent
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// let input = TransactionInput::new(
-    ///     "abc123def456...".to_string(),
-    ///     0,
-    /// );
     /// ```
-    pub fn new(source_txid: String, source_output_index: u32) -> Self {
+    /// use bsv_rs::transaction::{TransactionInput, Txid};
+    ///
+    /// let txid = Txid::from_hex(&"ab".repeat(32)).unwrap();
+    /// let input = TransactionInput::new(txid, 0);
+    /// assert_eq!(input.source_txid, Some(txid));
+    /// // A text that is no txid never becomes an input's (#845).
+    /// assert!(Txid::from_hex("abcd").is_err());
+    /// ```
+    pub fn new(source_txid: Txid, source_output_index: u32) -> Self {
         Self {
             source_transaction: None,
             source_txid: Some(source_txid),
             source_output_index,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -143,6 +182,7 @@ impl TransactionInput {
             source_transaction: Some(Box::new(tx)),
             source_txid: None,
             source_output_index: output_index,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -152,18 +192,42 @@ impl TransactionInput {
     /// Gets the source transaction ID (TXID).
     ///
     /// Returns the TXID from either `source_txid` or by computing it from
-    /// `source_transaction` if available.
+    /// `source_transaction` if available. A [`Txid`] since #843 (its text
+    /// until then): a caller that needs the text writes `.to_string()`,
+    /// 64 lower-case hex digits, the text this door answered.
+    ///
+    /// When both are set the named `source_txid` is answered, whatever the
+    /// linked source's id; this door does not compare them
+    /// (`Transaction::verify` refuses a disagreement, and `Transaction::sign`
+    /// one whose source carries inputs or a merkle path).
+    ///
+    /// ```
+    /// use bsv_rs::transaction::{TransactionInput, Txid};
+    ///
+    /// let txid = Txid::from_hex(&"AB".repeat(32))?;
+    /// let input = TransactionInput::new(txid, 0);
+    /// assert_eq!(input.get_source_txid()?, txid);
+    /// assert_eq!(input.get_source_txid()?.to_string(), "ab".repeat(32));
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    ///
+    /// ```compile_fail,E0308
+    /// use bsv_rs::transaction::{TransactionInput, Txid};
+    ///
+    /// let input = TransactionInput::new(Txid::from_hex(&"ab".repeat(32)).unwrap(), 0);
+    /// let text: String = input.get_source_txid().unwrap();
+    /// ```
     ///
     /// # Errors
     ///
     /// Returns an error if neither `source_txid` nor `source_transaction` is set.
-    pub fn get_source_txid(&self) -> crate::Result<String> {
-        if let Some(ref txid) = self.source_txid {
-            return Ok(txid.clone());
+    pub fn get_source_txid(&self) -> crate::Result<Txid> {
+        if let Some(txid) = self.source_txid {
+            return Ok(txid);
         }
 
         if let Some(ref tx) = self.source_transaction {
-            return Ok(tx.id());
+            return Ok(tx.txid());
         }
 
         Err(crate::Error::TransactionError(
@@ -176,42 +240,56 @@ impl TransactionInput {
     /// Used for transaction serialization where the TXID is stored in
     /// internal byte order (reversed from display order).
     pub fn get_source_txid_bytes(&self) -> crate::Result<[u8; 32]> {
-        let txid = self.get_source_txid()?;
-        let bytes = crate::primitives::from_hex(&txid)?;
-
-        if bytes.len() != 32 {
-            return Err(crate::Error::TransactionError(format!(
-                "Invalid TXID length: expected 32, got {}",
-                bytes.len()
-            )));
+        if let Some(txid) = self.source_txid {
+            return Ok(*txid.as_wire_bytes());
         }
 
-        let mut result = [0u8; 32];
-        // Reverse to get internal byte order
-        for (i, byte) in bytes.iter().enumerate() {
-            result[31 - i] = *byte;
+        if let Some(ref tx) = self.source_transaction {
+            return Ok(tx.hash());
         }
-        Ok(result)
+
+        Err(crate::Error::TransactionError(
+            "Input has neither sourceTXID nor sourceTransaction".to_string(),
+        ))
+    }
+
+    /// The one output this input spends: the output at `source_output_index`
+    /// of a linked `source_transaction` when one is set (the source wins, so a
+    /// linked source whose output at that index is missing answers `None` and
+    /// never falls through), otherwise the held [`source_output`](Self::source_output).
+    /// The Go SDK's `SourceTxOutput` falls back to the held output where a
+    /// linked source has none at the index (`go-sdk@2ca481c`
+    /// `transaction/input.go:43-51`); this method answers `None` there.
+    ///
+    /// Returns `None` when neither is set.
+    pub fn spent_output(&self) -> Option<&TransactionOutput> {
+        if let Some(tx) = self.source_transaction.as_deref() {
+            return tx.outputs().get(self.source_output_index as usize);
+        }
+        self.source_output.as_ref()
     }
 
     /// Returns the satoshi value of the source output.
     ///
-    /// Returns `None` if the source transaction is not available.
+    /// Returns `None` if neither a source transaction nor a held source output
+    /// is available.
     pub fn source_satoshis(&self) -> Option<u64> {
-        self.source_transaction
-            .as_ref()
-            .and_then(|tx| tx.outputs.get(self.source_output_index as usize))
-            .and_then(|out| out.satoshis)
+        self.spent_output().and_then(|out| out.satoshis)
     }
 
     /// Returns a reference to the locking script of the source output.
     ///
-    /// Returns `None` if the source transaction is not available.
+    /// Returns `None` if neither a source transaction nor a held source output
+    /// is available.
     pub fn source_locking_script(&self) -> Option<&LockingScript> {
-        self.source_transaction
-            .as_ref()
-            .and_then(|tx| tx.outputs.get(self.source_output_index as usize))
-            .map(|out| &out.locking_script)
+        self.spent_output().map(|out| &out.locking_script)
+    }
+
+    /// Holds the one spent output aside, as the Go SDK's `SetSourceTxOutput`
+    /// does (`transaction/input.go:231-233`), so the input carries its amount
+    /// and locking script without a stand-in `source_transaction`.
+    pub fn set_source_output(&mut self, output: TransactionOutput) {
+        self.source_output = Some(output);
     }
 
     /// Sets the unlocking script template for this input.
@@ -237,8 +315,9 @@ impl TransactionInput {
     pub(crate) fn clone_without_source(&self) -> Self {
         Self {
             source_transaction: None,
-            source_txid: self.source_txid.clone(),
+            source_txid: self.source_txid,
             source_output_index: self.source_output_index,
+            source_output: self.source_output.clone(),
             unlocking_script: self.unlocking_script.clone(),
             // Templates are not cloned - they contain closures
             unlocking_script_template: None,
@@ -246,6 +325,12 @@ impl TransactionInput {
         }
     }
 }
+
+/// Shared across threads: a `RefCell` added under it fails every build (#843d1).
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<TransactionInput>();
+};
 
 impl Clone for TransactionInput {
     fn clone(&self) -> Self {
@@ -269,6 +354,7 @@ impl std::fmt::Debug for TransactionInput {
             )
             .field("source_txid", &self.source_txid)
             .field("source_output_index", &self.source_output_index)
+            .field("source_output", &self.source_output)
             .field("unlocking_script", &self.unlocking_script)
             .field("unlocking_script_template", &self.unlocking_script_template)
             .field("sequence", &self.sequence)
@@ -282,6 +368,7 @@ impl Default for TransactionInput {
             source_transaction: None,
             source_txid: None,
             source_output_index: 0,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -293,10 +380,12 @@ impl Default for TransactionInput {
 mod tests {
     use super::*;
 
+    const TXID: &str = "abc123def456789012345678901234567890123456789012345678901234abcd";
+
     #[test]
     fn test_new_input() {
-        let txid = "abc123def456789012345678901234567890123456789012345678901234abcd".to_string();
-        let input = TransactionInput::new(txid.clone(), 0);
+        let txid = Txid::from_hex(TXID).unwrap();
+        let input = TransactionInput::new(txid, 0);
 
         assert_eq!(input.source_txid, Some(txid));
         assert_eq!(input.source_output_index, 0);
@@ -306,21 +395,24 @@ mod tests {
 
     #[test]
     fn test_get_source_txid() {
-        let txid = "abc123def456789012345678901234567890123456789012345678901234abcd".to_string();
-        let input = TransactionInput::new(txid.clone(), 0);
+        let input = TransactionInput::new(Txid::from_hex(TXID).unwrap(), 0);
 
-        assert_eq!(input.get_source_txid().unwrap(), txid);
+        assert_eq!(input.get_source_txid().unwrap(), TXID);
+        let mut wire: [u8; 32] = hex::decode(TXID).unwrap().try_into().unwrap();
+        wire.reverse();
+        assert_eq!(input.get_source_txid_bytes().unwrap(), wire);
     }
 
     #[test]
     fn test_get_source_txid_missing() {
         let input = TransactionInput::default();
         assert!(input.get_source_txid().is_err());
+        assert!(input.get_source_txid_bytes().is_err());
     }
 
     #[test]
     fn test_source_satoshis_none() {
-        let input = TransactionInput::new("abc123".repeat(11), 0);
+        let input = TransactionInput::new(Txid::from_hex(TXID).unwrap(), 0);
         assert!(input.source_satoshis().is_none());
     }
 }

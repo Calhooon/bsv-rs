@@ -1,9 +1,9 @@
 //! The reference's DER signature reading, one implementation for the crate
 //! (#842): `Signature.fromDER` (`ts-stack@edf6e03`
 //! `packages/sdk/src/primitives/Signature.ts:44-97`), its checks in its order
-//! and its words. [`Signature::from_der`](super::Signature::from_der) and the
-//! interpreter's default-mode reading (`signature_read::by_default`) read
-//! through it (beta's `wallet::wire::reference_der`, #305, is not here).
+//! and its words. [`Signature::from_der`](super::Signature::from_der) reads
+//! through it, and so does the wire's and the certificate's re-encoding
+//! (`wallet::wire::reference_der`, #305).
 //!
 //! Every byte is read with `get`: an input of any length, the empty one
 //! included, is an answer, never a panic. A read past the end is the

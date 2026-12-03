@@ -1,0 +1,3414 @@
+"""Exercise score math and rejection of incomplete or inconsistent evidence."""
+
+import argparse
+from datetime import datetime, timezone
+
+from collections import Counter
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import nightly_mutants as nightly
+
+# #791: a plan's hour, inside this crate's window and outside every window.
+INSIDE = datetime(2026, 11, 5, 7, 0, tzinfo=timezone.utc)
+OUTSIDE = datetime(2026, 11, 5, 12, 30, tzinfo=timezone.utc)
+
+
+class ScoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.file = "src/transaction/merkle_path.rs"
+
+    def fixture(self, outcomes, surface="merkle", shard="0/1", commit="abc123"):
+        path = self.root / f"{surface}-{shard.replace('/', '-')}"
+        path.mkdir()
+        mutants = [{"file": self.file, "name": f"mutant {i}"}
+                   for i in range(len(outcomes))]
+        counts = {key: outcomes.count(kind) for kind, key in nightly.OUTCOMES.items()}
+        nightly.write_json(path / "run.json", {
+            "surface": surface, "shard": shard, "commit": commit, "exit_code": 0,
+            "files": [self.file],
+            "command": ["cargo", "mutants", "--shard", shard],
+        })
+        nightly.write_json(path / "candidates.json", mutants)
+        nightly.write_json(path / "outcomes.json", {
+            "cargo_mutants_version": "27.1.0", "end_time": "2026-10-23T03:00:00Z",
+            "outcomes": [{"scenario": "Baseline", "summary": "Success"}] + [
+                {"scenario": {"Mutant": mutant}, "summary": outcome}
+                for mutant, outcome in zip(mutants, outcomes)
+            ], "total_mutants": len(mutants), **counts,
+        })
+        return path
+
+    def change(self, path, name, edit):
+        data = json.loads((path / name).read_text())
+        edit(data)
+        nightly.write_json(path / name, data)
+
+    def collect(self, shards=None, floors=None):
+        return nightly.collect(self.root, shards, floors or {})
+
+    def test_exact_floor_and_unviable_exclusion(self):
+        self.fixture(["CaughtMutant"] * 4 + ["MissedMutant", "Unviable"])
+        result = self.collect()
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["files"][0]["score_percent"], 80)
+
+    def test_timeout_is_not_caught(self):
+        self.fixture(["CaughtMutant"] * 3 + ["Timeout"] * 2)
+        result = self.collect()
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["files"][0]["score_percent"], 60)
+
+    def test_no_viable_mutants_is_not_a_pass(self):
+        self.fixture(["Unviable"])
+        self.assertFalse(self.collect()["passed"])
+
+    def test_display_rounding_does_not_pass_below_floor(self):
+        self.fixture(["CaughtMutant"] * 7999 + ["MissedMutant"] * 2000)
+        result = self.collect()
+        self.assertEqual(round(result["files"][0]["score_percent"], 2), 80.0)
+        self.assertFalse(result["passed"])
+
+    def test_incomplete_run_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d.update(end_time=None))
+        result = self.collect()
+        self.assertFalse(result["complete"])
+        self.assertIsNone(result["files"][0]["passed"])
+
+    def test_missing_candidate_result_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d["outcomes"].pop())
+        self.assertFalse(self.collect()["complete"])
+
+    def test_failed_baseline_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d["outcomes"][0].update(summary="Failure"))
+        self.assertFalse(self.collect()["complete"])
+
+    def test_missing_shards_are_not_a_score(self):
+        self.fixture(["CaughtMutant"])
+        self.assertFalse(self.collect(shards=4)["complete"])
+
+    def test_local_sample_cannot_establish_a_floor(self):
+        self.fixture(["CaughtMutant"], shard="0/16")
+        result = self.collect()
+        self.assertFalse(result["complete"])
+        self.assertIsNone(result["files"][0]["passed"])
+        self.assertFalse(result["files"][0]["scope_complete"])
+
+    def test_candidate_outside_inventory_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "run.json", lambda d: d.update(files=[]))
+        self.assertFalse(self.collect()["complete"])
+
+    def test_count_mismatch_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d.update(caught=100))
+        self.assertFalse(self.collect()["complete"])
+
+    def test_unknown_outcome_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d["outcomes"][1].update(summary="Success"))
+        self.assertFalse(self.collect()["complete"])
+
+    def test_all_twenty_shards_can_pass(self):
+        for surface in nightly.SURFACES:
+            for i in range(4):
+                path = self.fixture(["CaughtMutant"], surface=surface, shard=f"{i}/4")
+                def rename(data):
+                    for mutant in data:
+                        mutant["name"] = path.name
+                self.change(path, "candidates.json", rename)
+                self.change(path, "outcomes.json", lambda d: rename(
+                    [entry["scenario"]["Mutant"] for entry in d["outcomes"][1:]]))
+        self.assertTrue(self.collect(shards=4)["passed"])
+
+    def test_duplicate_mutants_are_not_a_score(self):
+        self.fixture(["CaughtMutant"], shard="0/2")
+        self.fixture(["CaughtMutant"], shard="1/2")
+        self.assertFalse(self.collect()["complete"])
+
+    def test_different_test_commands_are_not_a_score(self):
+        self.fixture(["CaughtMutant"], shard="0/2")
+        path = self.fixture(["CaughtMutant"], shard="1/2")
+        self.change(path, "run.json", lambda d: d["command"].append("--check"))
+        self.assertTrue(any("inconsistent mutation or test command" in e
+                            for e in self.collect()["errors"]))
+
+    def test_mixed_commits_are_not_a_score(self):
+        self.fixture(["CaughtMutant"], shard="0/2")
+        self.fixture(["CaughtMutant"], shard="1/2", commit="def456")
+        self.assertIn("results must describe exactly one source commit", self.collect()["errors"])
+
+    def test_wrong_tool_version_is_not_a_score(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "outcomes.json", lambda d: d.update(cargo_mutants_version="unknown"))
+        self.assertFalse(self.collect()["complete"])
+
+    def test_lower_floor_requires_an_improvement_issue(self):
+        self.fixture(["CaughtMutant", "MissedMutant"])
+        with self.assertRaises(ValueError):
+            self.collect(floors={self.file: {"percent": 50}})
+        result = self.collect(floors={self.file: {
+            "percent": 50, "issue": "https://github.com/Calhooon/bsv-rs/issues/81",
+        }})
+        self.assertTrue(result["passed"])
+
+    def test_floors_are_read_from_the_ratchets_record(self):
+        self.fixture(["CaughtMutant", "MissedMutant"])
+        record = self.root.parent / f"{self.root.name}-ratchets.json"
+        self.addCleanup(record.unlink)
+        record.write_text(json.dumps({"schema": 1, "mutation_floors": {self.file: {
+            "percent": 50, "issue": "https://github.com/Calhooon/bsv-rs/issues/602"}}}))
+        output = self.root.parent / f"{self.root.name}-score.json"
+        self.addCleanup(output.unlink)
+        self.addCleanup(output.with_suffix(".md").unlink)
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            args = argparse.Namespace(input=self.root, output=output,
+                                      expected_shards=None, floors=record)
+            # merkle_path.rs is a gate path: the record cannot lower it.
+            self.assertEqual(nightly.report(args), 1)
+            self.assertIn("a gate path carries no floor of its own",
+                          json.loads(output.read_text())["errors"][0])
+        self.assertTrue(nightly.is_gate_path("src/script/spend/bitwise.rs"))
+        self.assertTrue(nightly.is_gate_path("src/transaction/beef_stream.rs"))
+        self.assertFalse(nightly.is_gate_path("src/transaction/broadcaster.rs"))
+        self.assertFalse(nightly.is_gate_path("src/wallet/wire/reader.rs"))
+        record.write_text(json.dumps({"schema": 1}))
+        self.assertEqual(nightly.load_floors(record), {})
+
+    def test_the_beef_selection_runs_the_streams_603_files(self):
+        # #685: the BEEF and the Merkle readers are one module's, so one set.
+        for surface in ("beef", "merkle"):
+            args = nightly.mutation_args(surface, "0/4")
+            self.assertIn("--cargo-arg=--test=beef_stream_603_s3", args)
+            self.assertIn("--cargo-arg=--test=beef_stream_603_s1", args)
+            self.assertIn("--cargo-arg=--test=beef_stream", args)
+
+    def test_603_the_wire_surface_compiles_the_tracing_gated_diagnostics_and_runs_its_sink(self):
+        # #603: `src/wallet/wire/diagnostics.rs` is `mod diagnostics;` under
+        # `#[cfg(feature = "tracing")]` and `tracing` is outside `full`, so under
+        # `full,http` every mutant of it rewrote unbuilt text and read `missed`; its
+        # kills live in `tests/wire_tracing_sink.rs`, a binary run apart (`APART`).
+        def word(args):
+            return args[args.index("--features") + 1]
+        diagnostics = ["src/wallet/wire/diagnostics.rs"]
+        for args in (nightly.mutation_args("wire", "0/1", diagnostics),
+                     nightly.mutation_args("wire", "0/3"),
+                     nightly.mutation_args("wire", "0/1", diagnostics, [])):
+            self.assertEqual(word(args).split(","), ["full", "http", "tracing"])
+            self.assertEqual(args.count("--cargo-arg=--test=wire_tracing_sink"), 1)
+        # #601: the script surface builds the cursor's feature and the test doors the
+        # differential and the peak pin compile under, nothing else.
+        self.assertEqual(word(nightly.mutation_args("script", "0/4")),
+                         "full,http,a8-read-in-place,internal-test-doors")
+        self.assertNotIn("--cargo-arg=--test=wire_tracing_sink",
+                         nightly.mutation_args("script", "0/4"))
+        # #601 step 3: the differential and the peak pin, run apart in CI, ride on the
+        # script surface, once each.
+        for binary in ("script_read_in_place_differential_601", "script_read_in_place_peak_601"):
+            self.assertEqual(nightly.mutation_args("script", "0/4")
+                             .count(f"--cargo-arg=--test={binary}"), 1, binary)
+        for surface in ("substrates", "beef", "merkle"):
+            args = nightly.mutation_args(surface, "0/4")
+            self.assertEqual(word(args), "full,http", surface)
+            self.assertNotIn("--cargo-arg=--test=wire_tracing_sink", args, surface)
+        # The selection keys by module and the wire and substrates surfaces are both
+        # `wallet`'s: the sink rides on the surface, never in a file's set.
+        import affected_tests
+        self.assertIn("wire_tracing_sink", affected_tests.APART)
+        chosen = nightly.selection(nightly.measured_files())
+        self.assertFalse([f for f, t in chosen.items() if "wire_tracing_sink" in t])
+
+    def test_a_file_whose_mutants_are_all_unviable_has_no_score(self):
+        path = self.fixture(["CaughtMutant", "Unviable"])
+        other = "src/transaction/merkle_path_extra.rs"
+        def split(data):
+            data[1]["file"] = other
+        self.change(path, "candidates.json", split)
+        self.change(path, "outcomes.json", lambda d: d["outcomes"][2]["scenario"]["Mutant"]
+                    .update(file=other))
+        self.change(path, "run.json", lambda d: d["files"].append(other))
+        result = self.collect()
+        row = {r["file"]: r for r in result["files"]}[other]
+        self.assertTrue(result["passed"], result["errors"])
+        self.assertIsNone(row["passed"])
+        self.assertTrue(row["no_viable"])
+        # A floor cannot be set on a file with nothing a test can catch.
+        result = self.collect(floors={other: {
+            "percent": 0, "issue": "https://github.com/Calhooon/bsv-rs/issues/602"}})
+        self.assertIn(f"floor has no measured file: {other}", result["errors"])
+
+    def test_corrupt_evidence_still_publishes_a_failure_report(self):
+        path = self.fixture(["CaughtMutant"])
+        (path / "outcomes.json").write_text("incomplete JSON")
+        output = self.root / "score.json"
+        record = self.root / "ratchets.json"
+        record.write_text("{}")
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            status = nightly.report(argparse.Namespace(
+                input=self.root, output=output, expected_shards=None, floors=record))
+        self.assertEqual(status, 1)
+        self.assertFalse(json.loads(output.read_text())["complete"])
+        self.assertTrue(output.with_suffix(".md").is_file())
+
+    def test_files_without_mutants_are_explicit(self):
+        path = self.fixture(["CaughtMutant"])
+        self.change(path, "run.json", lambda d: d["files"].append("src/wallet/wire/mod.rs"))
+        rows = self.collect()["files"]
+        self.assertIsNone(rows[1]["passed"])
+        self.assertIsNone(rows[1]["score_percent"])
+
+    def test_artifact_omits_host_metadata_and_test_output(self):
+        path = self.fixture(["CaughtMutant"])
+        raw = path / "mutants.out"
+        raw.mkdir()
+        (raw / "diff").mkdir()
+        (raw / "diff" / "mutant.diff").write_text("- true\n+ false\n")
+        (raw / "lock.json").write_text("host metadata")
+        (raw / "test.log").write_text("arbitrary test output")
+        nightly.package(argparse.Namespace(run=path, output=self.root / "artifact"))
+        files = {p.name for p in (self.root / "artifact").rglob("*") if p.is_file()}
+        self.assertNotIn("lock.json", files)
+        self.assertNotIn("test.log", files)
+        self.assertIn("mutant.diff", files)
+
+    def test_existing_output_cannot_reuse_stale_evidence(self):
+        with self.assertRaises(FileExistsError):
+            nightly.run(argparse.Namespace(output=self.root))
+
+
+class TimeoutReRun781(unittest.TestCase):
+    """#781 (the keeper's word of 2026-11-04 15:2xZ): a mutant that times out is re-run
+    once alone; a second timeout is a row outside the denominator, never a survivor nor a
+    kill. The witness: a file floored at 100 with one injected timeout."""
+
+    FILE = "src/wallet/wire/encoding.rs"
+    NAME = "src/wallet/wire/encoding.rs:9:5: replace f -> usize with 1"
+    # Literals, not the module's names, so the evidence reads on a tree before #781.
+    MARK, METHOD = 1, "re-run once alone (#781)"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "shards"
+        self.floors = Path(self.temp.name) / "ratchets.json"
+        nightly.write_json(self.floors, {"mutation_floors": {self.FILE: {"percent": 100}}})
+
+    @staticmethod
+    def mutant(name, file=FILE):
+        line = int(name.split(":")[1])
+        return {"file": file, "name": name, "span": {"start": {"line": line, "column": 5}},
+                "genre": "FnValue", "replacement": "1", "function": {"function_name": "f"}}
+
+    @staticmethod
+    def outcomes(entries, seconds=60.0):
+        def phases(took):
+            return [{"phase": "Build", "duration": 10.0}, {"phase": "Test", "duration": took}]
+        counts = Counter(nightly.OUTCOMES[summary] for _, summary in entries)
+        return {"cargo_mutants_version": "27.1.0", "start_time": "2026-11-04T01:00:00Z",
+                "end_time": "2026-11-04T02:00:00Z", "total_mutants": len(entries),
+                **{kind: counts[kind] for kind in nightly.OUTCOMES.values()},
+                "outcomes": [{"scenario": "Baseline", "summary": "Success",
+                              "phase_results": phases(30.0)}] + [
+                    {"scenario": {"Mutant": mutant}, "summary": summary,
+                     "log_path": f"log/{i}.log", "phase_results": phases(seconds)}
+                    for i, (mutant, summary) in enumerate(entries)]}
+
+    def shard(self, rerun="Timeout", method=True, label="wire-0-1", shard="0/1"):
+        """Three kills and one timeout in the pass; `rerun` the lone re-run's outcome
+        (None: the method's mark without its re-run)."""
+        path = self.root / label
+        path.mkdir(parents=True)
+        kills = [self.mutant(f"{self.FILE}:{i}:5: replace g with {i}") for i in (1, 2, 3)]
+        hung = self.mutant(self.NAME)
+        nightly.write_json(path / "candidates.json", kills + [hung])
+        nightly.write_json(path / "outcomes.json", self.outcomes(
+            [(m, "CaughtMutant") for m in kills] + [(hung, "Timeout")], seconds=360.0))
+        metadata = {"surface": "wire", "shard": shard, "commit": "c" * 40, "exit_code": 3,
+                    "files": [self.FILE], "command": ["cargo", "mutants", "--shard", shard]}
+        if method:
+            metadata["timeout_rerun"] = self.MARK
+            metadata["reruns"] = []
+        if method and rerun is not None:
+            again = path / "rerun" / "0"
+            again.mkdir(parents=True)
+            nightly.write_json(again / "outcomes.json",
+                               self.outcomes([(hung, rerun)], seconds=380.0))
+            kind = nightly.OUTCOMES[rerun]
+            metadata["reruns"] = [{
+                "index": 0, "file": self.FILE, "mutant": self.NAME,
+                "method": self.METHOD, "exit_code": 3 if kind == "timeout" else 0,
+                "command": [], "pass": {"outcome": "timeout", "seconds": 370.0,
+                                        "log": "log/3.log", "test_timeout": 360.0,
+                                        "named": None},
+                "rerun": {"outcome": kind, "seconds": 390.0, "log": "log/0.log",
+                          "test_timeout": 380.0,
+                          "named": {"binary": "wire_codec-1a2b",
+                                    "tests": ["a_frame_that_never_ends"]}}}]
+        nightly.write_json(path / "run.json", metadata)
+        return path
+
+    def report(self):
+        output = Path(self.temp.name) / "score.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.report(argparse.Namespace(
+                input=self.root, output=output, expected_shards=None, floors=self.floors))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+    def test_781_a_floor_at_100_with_a_second_timeout_passes_and_writes_the_row(self):
+        self.shard("Timeout")
+        status, result, markdown = self.report()
+        row = result["files"][0]
+        self.assertEqual(status, 0, result["errors"])
+        self.assertTrue(result["passed"])
+        self.assertEqual((row["caught"], row["missed"], row["timeout"], row["viable"]),
+                         (3, 0, 1, 3))
+        self.assertEqual((row["score_percent"], row["passed"]), (100, True))
+        self.assertEqual(result["timeouts"], [{
+            "file": self.FILE, "mutant": self.NAME, "shard": "wire 0/1",
+            "method": self.METHOD, "pass_seconds": 370.0, "rerun_seconds": 390.0,
+            "pass_limit": 360.0, "rerun_limit": 380.0,
+            "binary": "wire_codec-1a2b", "tests": ["a_frame_that_never_ends"]}])
+        self.assertIn("Score = caught / (caught + missed)", markdown)
+        self.assertIn(f"| `{self.FILE}` | `{self.NAME}` | wire 0/1 | 370.0, 360.0 "
+                      f"| 390.0, 380.0 |", markdown)
+
+    def test_781_a_timeout_caught_alone_reads_caught(self):
+        self.shard("CaughtMutant")
+        status, result, _ = self.report()
+        row = result["files"][0]
+        self.assertEqual(status, 0, result["errors"])
+        self.assertEqual((row["caught"], row["timeout"], row["viable"]), (4, 0, 4))
+        self.assertEqual(result["timeouts"], [])
+
+    def test_781_a_timeout_missed_alone_reads_missed(self):
+        self.shard("MissedMutant")
+        status, result, _ = self.report()
+        row = result["files"][0]
+        self.assertEqual(status, 1)
+        self.assertEqual((row["caught"], row["missed"], row["timeout"], row["viable"]),
+                         (3, 1, 0, 4))
+        self.assertEqual((row["score_percent"], row["passed"]), (75, False))
+
+    def test_781_a_timeout_without_its_lone_re_run_fails_closed(self):
+        self.shard(None)
+        status, result, _ = self.report()
+        self.assertEqual(status, 1)
+        self.assertFalse(result["complete"])
+        self.assertIn(f"('wire', '0/1'): timeout without its lone re-run: {self.NAME}",
+                      result["errors"])
+
+    def test_781_evidence_before_the_method_keeps_the_old_rule(self):
+        self.shard(method=False)
+        status, result, markdown = self.report()
+        row = result["files"][0]
+        self.assertEqual(status, 1)
+        self.assertTrue(result["complete"])
+        self.assertEqual((row["timeout"], row["viable"], row["score_percent"]), (1, 4, 75))
+        self.assertIn("Score = caught / (caught + missed + timeout)", markdown)
+
+    def test_781_shards_under_two_rules_fail_closed(self):
+        self.shard("Timeout")
+        self.shard(method=False, label="wire-1-2", shard="1/2")
+        result = nightly.collect(self.root, None, {})
+        self.assertIn("shards judged under different timeout rules (#781): "
+                      "some ran the lone re-run, some did not", result["errors"])
+
+    def test_781_a_re_run_that_ran_more_than_its_mutant_fails_closed(self):
+        path = self.shard("Timeout")
+        data = json.loads((path / "rerun" / "0" / "outcomes.json").read_text())
+        extra = self.mutant(f"{self.FILE}:20:5: delete field x")
+        data["outcomes"].append({"scenario": {"Mutant": extra}, "summary": "CaughtMutant"})
+        nightly.write_json(path / "rerun" / "0" / "outcomes.json", data)
+        result = nightly.collect(self.root, None, {})
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} did not run it alone",
+                      result["errors"])
+
+    def test_781_the_lone_command_drops_the_sharding_and_names_the_mutant_and_its_line(self):
+        command = ["cargo", "mutants", "--no-shuffle", "--sharding", "round-robin",
+                   "--shard", "3/8", "--file", "src/script/**/*.rs", "--cargo-arg=--lib"]
+        name = "src/script/script.rs:708:13: replace += with *= in Snapshot<'a>::read"
+        lone = nightly.lone_command(command, {"name": name}, Path("/r/line.diff"))
+        self.assertEqual(lone, [
+            "cargo", "mutants", "--no-shuffle", "--file", "src/script/**/*.rs",
+            "--cargo-arg=--lib", "--re",
+            r"^src/script/script\.rs:708:13: replace \+= with \*= in Snapshot<'a>::read$",
+            "--in-diff", "/r/line.diff"])
+
+    def test_781_the_shard_re_runs_each_timeout_alone_and_packages_its_evidence(self):
+        root = Path(self.temp.name) / "run"
+        (root / "mutants.out" / "log").mkdir(parents=True)
+        source = Path(self.temp.name) / "src.rs"
+        source.write_text("fn f() -> usize {\n    0\n}\n")
+        hung = self.mutant(f"{source}:2:5: replace f -> usize with 1", file=str(source))
+        kill = self.mutant(f"{source}:1:1: replace f with 2", file=str(source))
+        nightly.write_json(root / "mutants.out" / "outcomes.json", self.outcomes(
+            [(kill, "CaughtMutant"), (hung, "Timeout")]))
+        (root / "mutants.out" / "log" / "1.log").write_text("the pass's log\n")
+        calls = []
+
+        def cargo_mutants(command, **_):
+            calls.append(command)
+            out = Path(command[command.index("--output") + 1]) / "mutants.out"
+            (out / "log").mkdir(parents=True)
+            nightly.write_json(out / "outcomes.json", self.outcomes([(hung, "Timeout")]))
+            (out / "log" / "0.log").write_text(
+                "     Running `/home/runner/target/debug/build/x-1/build-script-build`\n"
+                "     Running `/home/runner/target/debug/deps/wire_codec-1a2b '--skip=x'`\n"
+                "test a_frame_that_never_ends has been running for over 60 seconds\n")
+            (out / "debug.log").write_text("INFO timeouts.rs:68: Auto-set test timeout to 380s\n")
+            (out / "lock.json").write_text("host metadata")
+            return subprocess.CompletedProcess(command, 3)
+
+        with patch("subprocess.run", side_effect=cargo_mutants), \
+                patch("sys.stdout", new=io.StringIO()):
+            reruns, status = nightly.lone_reruns(
+                root, ["cargo", "mutants", "--shard", "1/2"], nightly.timeout_args("wire"), {})
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][calls[0].index("--re") + 1], nightly.exact_name(hung["name"]))
+        self.assertNotIn("--shard", calls[0])
+        self.assertEqual((root / "rerun" / "0" / "line.diff").read_text(),
+                         f"--- a/{source}\n+++ b/{source}\n@@ -2,1 +2,1 @@\n-    0\n+    0\n")
+        self.assertEqual(reruns[0]["rerun"]["outcome"], "timeout")
+        self.assertEqual(reruns[0]["rerun"]["named"],
+                         {"binary": "wire_codec-1a2b", "tests": ["a_frame_that_never_ends"]})
+        self.assertEqual(reruns[0]["rerun"]["test_timeout"], 380.0)
+        nightly.write_json(root / "run.json", {"reruns": reruns})
+        nightly.write_json(root / "candidates.json", [])
+        nightly.package(argparse.Namespace(run=root, output=Path(self.temp.name) / "artifact"))
+        kept = Path(self.temp.name) / "artifact" / "run" / "rerun" / "0"
+        # No log (host paths, the rustc line, libtest's output): its reading is `named`.
+        self.assertEqual(sorted(str(p.relative_to(kept)) for p in kept.rglob("*") if p.is_file()),
+                         ["line.diff", "outcomes.json"])
+
+    def test_781_the_record_lists_a_second_timeout_as_a_row_not_a_survivor(self):
+        import mutants_record as record
+        run_dir = Path(self.temp.name)
+        self.shard("Timeout")
+        nightly.write_json(run_dir / "jobs.json", [{
+            "name": "Mutants (wire, 0/1)", "status": "completed", "conclusion": "success",
+            "started_at": "2026-11-04T00:58:00Z", "completed_at": "2026-11-04T03:10:00Z"}])
+        found = record.survivors(run_dir)
+        self.assertEqual(found[self.NAME]["outcome"], "timeout")
+        self.assertEqual(found[self.NAME]["pass_outcome"], "timeout")
+        self.assertEqual([m for m in found.values() if m["outcome"] in record.survived("rerun")],
+                         [])
+        shards = record.shard_rows(run_dir)
+        self.assertEqual((shards[0]["caught"], shards[0]["missed"], shards[0]["timeout"]),
+                         (3, 0, 1))
+        # The pass's 370 s and the re-run's 390 s under their own heading, not survived.
+        self.assertEqual(shards[0]["minutes_by_outcome"],
+                         {"baseline": 0.7, "caught": 18.5, "survived": 0.0, "unviable": 0.0,
+                          "timed_out": 12.7, "rerun_baseline": 0.7})
+        term = record.survivor_term(shards)["wire"]
+        self.assertEqual((term["survived"], term["timed_out"], term["minutes_per_timeout"]),
+                         (0, 1, 12.7))
+        self.assertEqual(term["survivor_share_of_viable"], 0.0)
+
+    # The strength read of c32facb9 (2026-11-04): a witness for each fail-closed line
+    # that a one-line mutation of the judge left green.
+
+    def errors_with(self, edit=None, rerun="Timeout", record=None):
+        """The witness's errors after `edit(metadata, outcomes)` on its lone re-run."""
+        path = self.shard(rerun)
+        metadata = json.loads((path / "run.json").read_text())
+        again = json.loads((path / "rerun" / "0" / "outcomes.json").read_text())
+        if record is not None:
+            metadata["reruns"][0]["rerun"]["outcome"] = record
+        if edit:
+            edit(metadata, again)
+        nightly.write_json(path / "run.json", metadata)
+        nightly.write_json(path / "rerun" / "0" / "outcomes.json", again)
+        return nightly.collect(self.root, None, {})["errors"]
+
+    def test_781_strength_a_red_re_timed_baseline_is_refused(self):
+        def red(_, again):
+            again["outcomes"][0]["summary"] = "Failure"
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} has no re-timed baseline",
+                      self.errors_with(red))
+
+    def test_781_strength_an_unviable_re_run_is_refused(self):
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} reads Unviable, "
+                      f"its record unviable", self.errors_with(rerun="Unviable"))
+
+    def test_781_strength_the_re_run_s_outcome_must_be_its_record_s(self):
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} reads CaughtMutant, "
+                      f"its record timeout", self.errors_with(rerun="CaughtMutant",
+                                                              record="timeout"))
+
+    def test_781_strength_a_record_naming_another_file_or_mutant_is_refused(self):
+        def elsewhere(metadata, _):
+            metadata["reruns"][0]["file"] = "src/wallet/wire/framing.rs"
+        errors = self.errors_with(elsewhere)
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} did not run it alone", errors)
+        self.assertIn(f"('wire', '0/1'): timeout without its lone re-run: {self.NAME}", errors)
+
+    def test_781_strength_a_re_run_of_a_mutant_its_pass_did_not_time_out_is_refused(self):
+        kill = f"{self.FILE}:1:5: replace g with 1"
+        def of_a_kill(metadata, again):
+            metadata["reruns"][0]["mutant"] = kill
+            again["outcomes"][1]["scenario"]["Mutant"] = self.mutant(kill)
+        self.assertIn(f"('wire', '0/1'): a lone re-run of a mutant its pass did not time out: "
+                      f"{kill}", self.errors_with(of_a_kill))
+
+    def test_781_strength_the_re_run_s_exit_code_is_read(self):
+        def failed(metadata, _):
+            metadata["reruns"][0]["exit_code"] = 101
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} failed (101)",
+                      self.errors_with(failed))
+
+    def test_781_strength_an_unfinished_re_run_is_refused(self):
+        def unfinished(_, again):
+            again["end_time"] = None
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.NAME} unfinished or another tool",
+                      self.errors_with(unfinished))
+
+    def test_781_strength_two_re_runs_of_one_mutant_are_refused(self):
+        def twice(metadata, _):
+            metadata["reruns"].append(dict(metadata["reruns"][0]))
+        self.assertIn(f"('wire', '0/1'): two lone re-runs of {self.NAME}", self.errors_with(twice))
+
+    def test_781_strength_an_unknown_mark_is_refused(self):
+        def other(metadata, _):
+            metadata["timeout_rerun"] = 2
+        self.assertIn("('wire', '0/1'): unknown timeout method 2", self.errors_with(other))
+
+    def run_shard(self, pass_code=3, rerun_code=3):
+        """`run` on one shard whose pass times one mutant out, cargo and git faked: the
+        mark read from `run.json` when the pass starts, every command, the status."""
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.temp.name)
+        source = Path("src.rs")
+        source.write_text("fn f() -> usize {\n    0\n}\n")
+        hung = self.mutant(f"{source}:2:5: replace f -> usize with 1", file=str(source))
+        output, seen, calls = Path(self.temp.name) / "run", {}, []
+
+        def cargo(command, stdout=None, **_):
+            calls.append(command)
+            if "--list" in command:
+                stdout.write(json.dumps([hung]))
+                return subprocess.CompletedProcess(command, 0)
+            out = Path(command[command.index("--output") + 1]) / "mutants.out"
+            out.mkdir(parents=True)
+            if "--shard" in command:
+                seen["mark"] = json.loads((output / "run.json").read_text()).get("timeout_rerun")
+            nightly.write_json(out / "outcomes.json", self.outcomes([(hung, "Timeout")]))
+            return subprocess.CompletedProcess(command, pass_code if "--shard" in command
+                                               else rerun_code)
+
+        shard = ["cargo", "mutants", "--sharding", "round-robin", "--shard", "0/1"]
+        with patch("subprocess.run", side_effect=cargo), \
+                patch("subprocess.check_output", return_value="c" * 40), \
+                patch.object(nightly, "mutation_args", return_value=shard), \
+                patch("sys.stdout", new=io.StringIO()):
+            # The one-pass path (#705 keeps it for `--stages 1`): #781's re-run on its pass.
+            status = nightly.run(argparse.Namespace(
+                output=output, file=[str(source)], plan=None, surface="wire", shard="0/1",
+                commit=None, stages=1))
+        return status, seen, calls, json.loads((output / "run.json").read_text())
+
+    def test_781_strength_run_writes_the_mark_before_the_pass(self):
+        status, seen, calls, metadata = self.run_shard()
+        self.assertEqual(seen["mark"], 1)
+        self.assertEqual(metadata["timeout_rerun"], 1)
+        self.assertEqual((status, metadata["exit_code"], len(metadata["reruns"])), (3, 3, 1))
+
+    def test_781_strength_the_lone_command_carries_the_shard_s_limits(self):
+        _, _, calls, _ = self.run_shard()
+        lone = calls[-1]
+        self.assertNotIn("--shard", lone)
+        # Each once: `run` stores the pass's command with its limits, and clap refuses an
+        # option given twice (the lone command composed through `run`, not by hand).
+        self.assertEqual([lone.count(flag) for flag in (
+            "--minimum-test-timeout", "--timeout-multiplier", "--build-timeout", "--jobs",
+            "--output")], [1, 1, 1, 1, 1])
+        pairs = {lone[i]: lone[i + 1] for i in range(len(lone) - 1)}
+        self.assertEqual({flag: pairs.get(flag) for flag in (
+            "--minimum-test-timeout", "--timeout-multiplier", "--build-timeout", "--jobs")},
+            {"--minimum-test-timeout": str(nightly.MINIMUM_TEST_TIMEOUT["wire"]),
+             "--timeout-multiplier": str(nightly.TEST_TIMEOUT_MULTIPLIER),
+             "--build-timeout": "300", "--jobs": "1"})
+        # The pass's limits are the same words.
+        self.assertEqual(calls[1][calls[1].index("--minimum-test-timeout"):
+                                  calls[1].index("--output")], nightly.timeout_args("wire"))
+
+    def test_781_strength_a_failed_re_run_is_the_run_s_status(self):
+        status, _, _, metadata = self.run_shard(rerun_code=101)
+        self.assertEqual((status, metadata["exit_code"]), (101, 3))
+        self.assertEqual(metadata["reruns"][0]["exit_code"], 101)
+
+    def test_781_strength_a_failed_pass_runs_no_re_run(self):
+        status, _, calls, metadata = self.run_shard(pass_code=1)
+        self.assertEqual((status, len(calls)), (1, 2))
+        self.assertNotIn("reruns", metadata)
+
+    def test_781_strength_no_mutant_log_is_packaged(self):
+        for outcome in ("Timeout", "CaughtMutant"):
+            with self.subTest(outcome=outcome):
+                run = Path(self.temp.name) / f"run-{outcome}"
+                where = run / "rerun" / "0"
+                (where / "mutants.out" / "log").mkdir(parents=True)
+                (where / "line.diff").write_text("--- a/x\n")
+                nightly.write_json(where / "mutants.out" / "outcomes.json", {})
+                (where / "mutants.out" / "log" / "0.log").write_text(
+                    "Running `/home/runner/target/debug/deps/wire_codec-1a2b`\n")
+                (where / "mutants.out" / "debug.log").write_text("host\n")
+                nightly.write_json(run / "run.json", {"reruns": [{
+                    "index": 0, "rerun": {"outcome": nightly.OUTCOMES[outcome],
+                                          "log": "log/0.log"}}]})
+                nightly.write_json(run / "candidates.json", [])
+                artifact = Path(self.temp.name) / f"artifact-{outcome}"
+                nightly.package(argparse.Namespace(run=run, output=artifact))
+                kept = sorted(str(p.relative_to(artifact / run.name))
+                              for p in (artifact / run.name).rglob("*") if p.is_file())
+                self.assertEqual(kept, ["candidates.json", "rerun/0/line.diff",
+                                        "rerun/0/outcomes.json", "run.json"])
+
+    def test_781_strength_the_previous_record_s_survivors_read_under_its_own_rule(self):
+        import mutants_record as record
+        before = {"src/script/a.rs": {"missed": 1, "timeout": 2},
+                  "src/wallet/b.rs": {"missed": 3, "timeout": 4}}
+        self.assertEqual(record.previous_survivors({}, before), 10)
+        self.assertEqual(record.previous_survivors({}, before, gate=True), 3)
+        self.assertEqual(record.previous_survivors({"timeout_rule": "rerun"}, before), 4)
+        self.assertEqual(record.previous_survivors({"timeout_rule": "rerun"}, before, True), 1)
+
+    def test_781_strength_every_metacharacter_a_name_carries_is_escaped(self):
+        import re
+        name = r"src/a.rs:1:2: replace f(x) <T> + * | [i] . ? ^ $ {n} \ with -~#&"
+        self.assertEqual(nightly.exact_name(name),
+                         r"^src/a\.rs:1:2: replace f\(x\) <T> \+ \* \| \[i\] \. \? \^ \$ "
+                         r"\{n\} \\ with \-\~\#\&$")
+        # `<` and `>` stay as they are: Rust's `regex::escape` leaves them, and `\<`, `\>`
+        # are word boundaries since regex 1.10.
+        self.assertTrue(re.fullmatch(nightly.exact_name(name), name))
+
+    # The keeper's word of 2026-11-04 16:1xZ, refined: a timeout-only file is UNJUDGED.
+    OTHER = "src/wallet/wire/framing.rs"
+    OTHER_NAME = "src/wallet/wire/framing.rs:4:5: replace h -> usize with 0"
+
+    # The keeper's word of 16:2xZ: a gate path is floored (GATE_FLOOR), never unclaimed.
+    GATE = "src/script/spend/key_point.rs"
+    GATE_NAME = "src/script/spend/key_point.rs:4:5: replace h -> usize with 0"
+
+    def split_shard(self, rerun="Timeout", gate=False):
+        """The witness's shard with its hung mutant moved to OTHER (`gate`: to GATE): its
+        one mutant timed out in the pass and, under `rerun`, again alone (Unviable: the
+        compiler's)."""
+        if gate:
+            self.OTHER, self.OTHER_NAME = self.GATE, self.GATE_NAME
+        path = self.shard("Timeout")
+        hung = self.mutant(self.OTHER_NAME, file=self.OTHER)
+        candidates = json.loads((path / "candidates.json").read_text())
+        nightly.write_json(path / "candidates.json", candidates[:3] + [hung])
+        outcomes = json.loads((path / "outcomes.json").read_text())
+        outcomes["outcomes"][4]["scenario"]["Mutant"] = hung
+        if rerun == "Unviable":
+            outcomes["outcomes"][4]["summary"] = "Unviable"
+            outcomes["timeout"], outcomes["unviable"] = 0, 1
+        nightly.write_json(path / "outcomes.json", outcomes)
+        metadata = json.loads((path / "run.json").read_text())
+        metadata["files"].append(self.OTHER)
+        if rerun == "Unviable":
+            metadata["reruns"] = []
+            shutil.rmtree(path / "rerun")
+        else:
+            metadata["reruns"][0].update(file=self.OTHER, mutant=self.OTHER_NAME)
+            again = json.loads((path / "rerun" / "0" / "outcomes.json").read_text())
+            again["outcomes"][1]["scenario"]["Mutant"] = hung
+            nightly.write_json(path / "rerun" / "0" / "outcomes.json", again)
+        nightly.write_json(path / "run.json", metadata)
+
+    def other_row(self, result):
+        return {row["file"]: row for row in result["files"]}[self.OTHER]
+
+    def test_781_an_unfloored_timeout_only_file_fails_on_the_default_floor(self):
+        # The keeper's word of 16:2xZ: the default the judge reds a file elsewhere below
+        # (GATE_FLOOR, no `mutation_floors` entry) is a number the night enforces.
+        import mutants_record as record
+        self.split_shard("Timeout")
+        status, result, markdown = self.report()
+        row = self.other_row(result)
+        self.assertEqual(status, 1)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["errors"], [f"floor has no measured file: {self.OTHER}"])
+        self.assertEqual((row["generated"], row["timeout"], row["viable"]), (1, 1, 0))
+        self.assertTrue(row.get("unjudged"))
+        self.assertIs(row["passed"], False)
+        self.assertFalse(row["no_viable"])
+        self.assertIn(f"| `{self.OTHER}` | 0 | 0 | 1 | 0 | n/a | 80% | FAIL |", markdown)
+        self.assertNotIn("NO VIABLE MUTANTS |", markdown)
+        self.assertEqual([r["mutant"] for r in result["timeouts"]], [self.OTHER_NAME])
+        self.assertEqual(record.status(row), "FAIL")
+        # UNJUDGED and green is a carried row's alone (`merge`: the night reds no carried
+        # figure), counted apart under the re-run rule.
+        self.assertEqual(record.status(dict(row, passed=None)), "UNJUDGED")
+        self.assertIn("UNJUDGED", record.statuses("rerun"))
+        self.assertNotIn("UNJUDGED", record.statuses("counted"))
+
+    def test_781_a_timeout_only_gate_path_is_floored_and_fails(self):
+        import mutants_record as record
+        self.split_shard("Timeout", gate=True)
+        self.assertTrue(nightly.is_gate_path(self.OTHER))
+        status, result, markdown = self.report()
+        row = self.other_row(result)
+        self.assertEqual(status, 1)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["errors"], [f"floor has no measured file: {self.OTHER}"])
+        self.assertTrue(row.get("unjudged"))
+        self.assertIs(row["passed"], False)
+        self.assertEqual(row["floor_percent"], nightly.GATE_FLOOR)
+        self.assertIn(f"| `{self.OTHER}` | 0 | 0 | 1 | 0 | n/a | 80% | FAIL |", markdown)
+        self.assertEqual(record.status(row), "FAIL")
+
+    def test_781_a_floored_timeout_only_file_fails_on_its_floor_alone(self):
+        nightly.write_json(self.floors, {"mutation_floors": {
+            self.FILE: {"percent": 100}, self.OTHER: {"percent": 100}}})
+        self.split_shard("Timeout")
+        status, result, markdown = self.report()
+        row = self.other_row(result)
+        self.assertEqual(status, 1)
+        self.assertTrue(result["complete"])
+        self.assertIs(row["passed"], False)
+        self.assertEqual(result["errors"], [f"floor has no measured file: {self.OTHER}"])
+        self.assertIn(f"| `{self.OTHER}` | 0 | 0 | 1 | 0 | n/a | 100% | FAIL |", markdown)
+
+    def test_781_a_file_the_compiler_refuses_whole_stays_no_viable_under_the_re_run(self):
+        self.split_shard("Unviable")
+        status, result, markdown = self.report()
+        row = self.other_row(result)
+        self.assertEqual(status, 0, result["errors"])
+        self.assertEqual(result["timeout_rule"], "rerun")
+        self.assertTrue(row["no_viable"])
+        self.assertFalse(row.get("unjudged", False))
+        self.assertIn(f"| `{self.OTHER}` | 0 | 0 | 0 | 1 | n/a | 80% | NO VIABLE MUTANTS |",
+                      markdown)
+
+
+class PinIsTheDispatchCommit(unittest.TestCase):
+    """#629: a run dispatched at A whose pin job dequeues after B lands measures A."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = Path(self.temp.name)
+        environment = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        self.git_env = dict(os.environ, **environment)
+        self.git("init", "-q", "-b", "beta")
+        self.dispatched = self.commit("A")
+        # The line moves on (B lands) after the dispatch and before the pin job.
+        self.landed = self.commit("B")
+        self.git("update-ref", "refs/remotes/origin/beta", self.landed)
+        self.git("checkout", "-q", "-b", "side", self.dispatched)
+        self.off_line = self.commit("C")
+        self.output = self.repo / "github_output"
+        patcher = patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.output)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def git(self, *args):
+        return nightly.subprocess.check_output(["git", *args], cwd=self.repo, text=True,
+                                               env=self.git_env).strip()
+
+    def commit(self, message):
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def pin(self, commit, head=None, requested=None, probe_base="origin/beta"):
+        return nightly.pin(argparse.Namespace(commit=commit, line="beta", repo=self.repo,
+                                              head=head, requested=requested,
+                                              probe_base=probe_base))
+
+    def test_705_a_probe_s_head_is_a_branch_of_this_repository_or_a_sha_on_one(self):
+        # A pull request's branch, fetched by the pin job's checkout as every branch is.
+        self.git("update-ref", "refs/remotes/origin/pull-request", self.off_line)
+        for head in ("pull-request", self.off_line):
+            if self.output.exists():
+                self.output.unlink()
+            with patch("sys.stdout", new=io.StringIO()):
+                self.assertEqual(self.pin(self.dispatched, head=head), 0, head)
+            self.assertEqual(self.output.read_text(), f"commit={self.off_line}\n", head)
+
+    def test_705_a_head_from_another_repository_is_refused_in_words(self):
+        # A commit no branch of this repository holds: a fork's head, as the checkout sees it.
+        self.git("checkout", "-q", "-b", "fork", self.dispatched)
+        foreign = self.commit("D")
+        for head in (foreign, "fork", "pull/7/head", "--all", "beta..side", "-x", "a b"):
+            out = io.StringIO()
+            with patch("sys.stdout", new=out):
+                self.assertEqual(self.pin(self.dispatched, head=head), 1, head)
+            self.assertIn(f"the probe's head {head!r} is no branch of this repository and no "
+                          "commit on one (a head from another repository is refused) (#705)",
+                          out.getvalue(), head)
+        self.git("update-ref", "refs/remotes/origin/pull-request", self.off_line)
+        for kwargs, words in (({"requested": self.dispatched}, "dispatch probe_head or commit"),
+                              ({"probe_base": ""}, "dispatch probe_head with probe_base")):
+            out = io.StringIO()
+            with patch("sys.stdout", new=out):
+                self.assertEqual(self.pin(self.dispatched, head="pull-request", **kwargs), 1)
+            self.assertIn(words, out.getvalue())
+        self.assertFalse(self.output.exists())
+
+    def test_a_queued_run_pins_the_dispatch_commit_not_the_line_tip_at_dequeue(self):
+        self.assertEqual(self.pin(self.dispatched), 0)
+        self.assertEqual(self.output.read_text(), f"commit={self.dispatched}\n")
+        self.assertNotIn(self.landed, self.output.read_text())
+
+    def test_a_dispatch_naming_a_commit_not_on_the_line_is_refused(self):
+        self.assertEqual(self.pin(self.off_line), 1)
+        self.assertFalse(self.output.exists())
+
+    def test_a_pin_that_is_not_a_full_sha_is_refused(self):
+        for name in ("beta", "origin/beta", "HEAD", self.dispatched[:12]):
+            self.assertEqual(self.pin(name), 1, name)
+        self.assertFalse(self.output.exists())
+
+    def test_a_shard_records_the_pin_and_refuses_another_checkout(self):
+        pinned = "a" * 40
+        with patch.object(nightly.subprocess, "check_output", return_value=pinned + "\n"):
+            self.assertEqual(nightly.checkout_commit(pinned), pinned)
+        with patch.object(nightly.subprocess, "check_output", return_value="b" * 40 + "\n"):
+            with self.assertRaises(SystemExit):
+                nightly.checkout_commit(pinned)
+
+    def test_the_report_names_the_pin_and_refuses_another_commit(self):
+        scores = ScoreTests("test_exact_floor_and_unviable_exclusion")
+        scores.setUp()
+        self.addCleanup(scores.doCleanups)
+        scores.fixture(["CaughtMutant"] * 4, commit=self.landed)
+        output = self.repo / "summary.json"
+        floors = self.repo / "ratchets.json"
+        floors.write_text("{}")
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            status = nightly.report(argparse.Namespace(
+                input=scores.root, output=output, expected_shards=None,
+                floors=floors, commit=self.dispatched))
+        self.assertEqual(status, 1)
+        self.assertIn(f"not the pinned commit {self.dispatched}",
+                      json.loads(output.read_text())["errors"][-1])
+        self.assertIn(f"Source commit: `{self.dispatched}`", output.with_suffix(".md").read_text())
+
+
+class DerivedFloorsOnlyRise(unittest.TestCase):
+    def test_floors_are_the_score_rounded_down_outside_the_gate_and_never_lowered(self):
+        import mutants_record as record
+        def row(file, caught, viable):
+            return {"file": file, "caught": caught, "viable": viable}
+        result = {"files": [
+            row("src/wallet/wire/reader.rs", 29, 40),     # 72.5 -> 72
+            row("src/wallet/wire/mod.rs", 50, 155),       # 32.3, recorded 60: kept
+            row("src/wallet/wire/calls.rs", 32, 33),      # at or above 80: no entry
+            row("src/wallet/wire/bounds.rs", 45, 47),     # recorded 68, now 95: raised
+            row("src/script/script.rs", 1, 10),           # gate path: never an entry
+            row("src/wallet/substrates/http_json/answer.rs", 0, 0),  # nothing viable
+        ]}
+        issue = "https://github.com/Calhooon/bsv-rs/issues/602"
+        recorded = {"src/wallet/wire/mod.rs": {"percent": 60, "issue": issue},
+                    "src/wallet/wire/bounds.rs": {"percent": 68, "issue": issue}}
+        floors = record.derived_floors(result, recorded)
+        self.assertEqual({k: v["percent"] for k, v in floors.items()}, {
+            "src/wallet/wire/bounds.rs": 95, "src/wallet/wire/mod.rs": 60,
+            "src/wallet/wire/reader.rs": 72})
+        self.assertEqual(recorded["src/wallet/wire/bounds.rs"]["percent"], 68)
+
+
+class TheCompleteRunsSurvivorTerm(unittest.TestCase):
+    def test_the_survivor_term_sums_each_shards_outcomes_measured_and_by_its_rate(self):
+        import mutants_record as record
+        self.assertEqual(record.minutes("2026-11-04T01:27:06Z",
+                                        "2026-11-04T01:30:10.480419729Z"), 184.480419 / 60)
+        def shard(surface, mutants, caught, missed, timeout, unviable, took, spent):
+            return {"surface": surface, "total_mutants": mutants, "caught": caught,
+                    "missed": missed, "timeout": timeout, "unviable": unviable,
+                    "job_minutes": took + 3, "mutants_minutes": took,
+                    "minutes_by_outcome": spent}
+        shards = [
+            shard("wire", 10, 6, 2, 1, 1, 20.0,
+                  {"baseline": 1.0, "caught": 9.0, "survived": 9.5, "unviable": 0.5}),
+            shard("wire", 5, 4, 0, 0, 1, 5.0,
+                  {"baseline": 1.0, "caught": 3.5, "survived": 0.0, "unviable": 0.5}),
+        ]
+        wire = record.survivor_term(shards)["wire"]
+        self.assertEqual((wire["shards"], wire["mutants"], wire["caught"], wire["survived"],
+                          wire["unviable"]), (2, 15, 10, 3, 2))
+        self.assertEqual(wire["measured_minutes"],
+                         {"baseline": 2.0, "caught": 12.5, "survived": 9.5, "unviable": 1.0})
+        # By the rate: one shard's 2.0 minutes a mutant, the other's 1.0.
+        self.assertEqual(wire["rate_minutes"], {"caught": 16.0, "survived": 6.0, "unviable": 3.0})
+        self.assertEqual((wire["minutes_per_kill"], wire["minutes_per_survivor"]), (1.25, 3.17))
+        self.assertEqual(wire["survivor_share_of_viable"], round(3 / 13, 4))
+        self.assertEqual(wire["survivor_share_of_minutes"], round(9.5 / 25, 4))
+        self.assertEqual(record.survivor_term(shards, whole=True)["all"]["mutants"], 15)
+
+
+class SkipsNeverMatchInsideTheKeptRoot(unittest.TestCase):
+    def test_skips_never_match_inside_the_kept_root(self):
+        import re
+        from pathlib import Path
+        for surface, root in (("script", "script"), ("beef", "transaction"), ("merkle", "transaction"), ("wire", "wallet"), ("substrates", "wallet")):
+            kept = [f"{root}::{m}::" for m in re.findall(r"^(?:pub(?:\([^)]*\))? )?mod (\w+)\s*[;{]", Path(f"src/{root}/mod.rs").read_text(), re.MULTILINE) if m != "tests"]
+            for skip in nightly.test_skips(surface):
+                if skip.startswith(f"{root}::"):
+                    continue
+                for path in kept:
+                    self.assertNotIn(skip, path, f"{surface}: skip {skip!r} matches inside kept {path!r}")
+
+
+class MerkleSurfaceKeepsItsSiblingTests(unittest.TestCase):
+    def test_the_merkle_surface_runs_merkle_path_603_tests(self):
+        skips = nightly.test_skips("merkle")
+        name = "transaction::merkle_path_603_tests::a_test"
+        self.assertFalse(any(skip in name for skip in skips), skips)
+        self.assertIn("transaction::beef::", skips)
+
+    def test_the_merkle_walk_is_a_gate_path_of_the_merkle_surface_93(self):
+        measured = nightly.measured_files()
+        for file in ("src/transaction/merkle_path.rs", "src/transaction/merkle_path_walk.rs"):
+            self.assertEqual(measured[file], "merkle")
+            self.assertTrue(nightly.is_gate_path(file))
+        self.assertFalse(nightly.is_gate_path("src/transaction/broadcaster.rs"))
+
+    def test_705_the_merkle_reader_s_split_siblings_are_measured_gate_paths(self):
+        # RED before #705: `merkle_node.rs` and the four `merkle_path_*` siblings the
+        # splits moved the reader's code into were in no surface's set.
+        measured = nightly.measured_files()
+        for name in ("merkle_node", "merkle_path_batch", "merkle_path_legal",
+                     "merkle_path_tsc", "merkle_path_verify"):
+            file = f"src/transaction/{name}.rs"
+            self.assertEqual(measured.get(file), "merkle", file)
+            self.assertTrue(nightly.is_gate_path(file), file)
+        # Their unit tests are the Merkle surface's: every `transaction::merkle_` module kept.
+        skips = nightly.test_skips("merkle")
+        self.assertFalse(any(s in "transaction::merkle_node::tests::a" for s in skips), skips)
+        # The siblings' own test files stay tests, never measured files.
+        self.assertNotIn("src/transaction/merkle_path_batch_tests.rs", measured)
+
+
+class ReachRuleFixture(unittest.TestCase):
+    """Cut 7: a small tree in a git repository, the reach rule run on its diffs."""
+
+    FILES = {
+        "Cargo.toml": "[package]\nname = 'fixture'\n",
+        "src/lib.rs": "pub mod script;\npub mod transaction;\npub mod wallet;\npub mod primitives;\n",
+        "src/error.rs": "pub enum Error {}\n",
+        "src/script/mod.rs": "mod script;\nmod spend;\n",
+        "src/script/script.rs": "fn parse() {}\n",
+        "src/script/spend/flow.rs": "fn flow() {}\n",
+        "src/transaction/mod.rs": "mod beef;\nmod merkle_path;\nmod broadcaster;\n",
+        "src/transaction/beef.rs": "fn beef() {}\n",
+        "src/transaction/beef_tx.rs": "fn beef_tx() {}\n",
+        "src/transaction/merkle_path.rs": "fn path() {}\n",
+        "src/transaction/broadcaster.rs": "fn broadcast() {}\n",
+        "src/transaction/beef/reference_tests.rs": "const V: &str = \"vectors/beef_only.json\";\n",
+        "src/wallet/mod.rs": "mod wire;\nmod substrates;\n",
+        "src/wallet/wire/mod.rs": "fn wire() {}\n",
+        "src/wallet/substrates/mod.rs": "fn substrates() {}\n",
+        "src/primitives/hash.rs": "fn sha256() {}\n",
+        "tests/CLAUDE.md": "\n".join([
+            "# Tests", "", "## Files", "",
+            "| File | Tests | Feature Gate | Description |",
+            "|------|------:|-------------|-------------|",
+            "| `script_parse_603.rs` | 2 | default | #603: `src/script/script.rs`'s survivors |",
+            "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow |",
+            "| `script_row_less.rs` | 1 | default | a witness that names no file |",
+            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs` |",
+            "", "## Test Vectors", "", "| File | Contents |", "|---|---|",
+            "| `script_parse_603.rs` | a vectors table never read as a test row: `src/wallet/wire/mod.rs` |",
+            ""]),
+        "tests/script_parse_603.rs": "// reads vectors/script_parse_603.json, recorded by support/script_parse_603.mjs\n",
+        "tests/script_flow_603.rs": "#[test] fn flow() {}\n",
+        "tests/script_row_less.rs": "use bsv_rs::script::Script;\n#[test] fn row_less() {}\n",
+        "tests/transaction_tests.rs": "use bsv_rs::transaction::Beef;\n// vectors/beef_shared.json\n",
+        "tests/wallet_tests.rs": "use bsv_rs::wallet::Wallet;\n"
+                                 "#[path = \"support/wallet_helper.rs\"]\nmod wallet_helper;\n",
+        "tests/unrelated_tests.rs": "// vectors/beef_shared.json\n",
+        "tests/doc_lint.rs": "// vectors/beef_shared.json, no crate path, no row\n",
+        "tests/support/script_parse_603.mjs": "// the recorder\n",
+        "tests/support/recorder_only.mjs": "// a recorder no test names\n",
+        "tests/support/wallet_helper.rs": "pub fn helper() {}\n",
+        "tests/vectors/script_parse_603.json": "[]\n",
+        "tests/vectors/beef_shared.json": "[]\n",
+        "tests/vectors/beef_only.json": "[]\n",
+        ".cargo/mutants.toml": "exclude_re = [\n  '^src/script/script\\.rs:1:1: replace parse',\n]\n",
+        "docs/NIGHTLY.md": "# the doc\n",
+    }
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = Path(self.temp.name)
+        for path, body in self.FILES.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(body)
+        environment = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        self.git_env = dict(os.environ, **environment)
+        self.git("init", "-q", "-b", "beta")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the complete run's commit")
+        self.base = self.git("rev-parse", "HEAD")
+
+    def git(self, *args):
+        return nightly.subprocess.check_output(["git", *args], cwd=self.repo, text=True,
+                                               env=self.git_env).strip()
+
+    def reach(self, *changed, base_mutants=None, head_mutants=None):
+        if base_mutants is None:
+            base_mutants = self.FILES[".cargo/mutants.toml"]
+        return nightly.reach(changed, self.repo, base_mutants, head_mutants)
+
+    def files(self, *changed, **kwargs):
+        everything, _, files = self.reach(*changed, **kwargs)
+        self.assertIsNone(everything)
+        return files
+
+    SCRIPT = {"src/script/mod.rs", "src/script/script.rs", "src/script/spend/flow.rs"}
+    TRANSACTION = {"src/transaction/beef.rs", "src/transaction/beef_tx.rs",
+                   "src/transaction/merkle_path.rs"}
+
+    def test_the_measured_files_are_the_surfaces_globs(self):
+        self.assertEqual(nightly.measured_files(self.repo), {
+            **{f: "script" for f in self.SCRIPT}, "src/transaction/beef.rs": "beef",
+            "src/transaction/beef_tx.rs": "beef", "src/transaction/merkle_path.rs": "merkle",
+            "src/wallet/wire/mod.rs": "wire", "src/wallet/substrates/mod.rs": "substrates"})
+
+    def test_a_changed_measured_file_is_re_measured_alone(self):
+        self.assertEqual(self.files("src/transaction/beef.rs"), {"src/transaction/beef.rs"})
+
+    def test_a_changed_source_of_a_module_re_measures_the_modules_measured_files(self):
+        self.assertEqual(self.files("src/transaction/broadcaster.rs"), self.TRANSACTION)
+
+    def test_a_changed_test_re_measures_the_files_its_row_names(self):
+        self.assertEqual(self.files("tests/script_parse_603.rs"), {"src/script/script.rs"})
+
+    def test_a_row_naming_a_module_re_measures_the_modules_files(self):
+        self.assertEqual(self.files("tests/script_flow_603.rs"), self.SCRIPT)
+
+    def test_a_selection_test_whose_row_names_nothing_re_measures_its_surfaces(self):
+        self.assertEqual(self.files("tests/script_row_less.rs"), self.SCRIPT)
+        # transaction_tests is in the BEEF and the Merkle selections and has no row.
+        self.assertEqual(self.files("tests/transaction_tests.rs"), self.TRANSACTION)
+
+    def test_a_test_no_selection_runs_re_measures_nothing(self):
+        # No crate path and no row: no file's selection runs it, so it never meets a mutant.
+        self.assertEqual(self.files("tests/doc_lint.rs"), set())
+        # #685: a row naming a module's source puts the binary in that module's files'
+        # selection (until #685 no fixed list held it, and it reached nothing).
+        self.assertEqual(self.files("tests/unrelated_tests.rs"), self.TRANSACTION)
+
+    def test_a_vector_or_support_file_reaches_through_what_names_it(self):
+        self.assertEqual(self.files("tests/vectors/script_parse_603.json"), {"src/script/script.rs"})
+        self.assertEqual(self.files("tests/support/script_parse_603.mjs"), {"src/script/script.rs"})
+        # Named by a selection test and by one no selection runs.
+        self.assertEqual(self.files("tests/vectors/beef_shared.json"), self.TRANSACTION)
+        # Named by a test-only source beside the BEEF reader: the file it tests.
+        self.assertEqual(self.files("tests/vectors/beef_only.json"), {"src/transaction/beef.rs"})
+        # A support module by its `mod` name, through the test that includes it.
+        self.assertEqual(self.files("tests/support/wallet_helper.rs"),
+                         {"src/wallet/wire/mod.rs", "src/wallet/substrates/mod.rs"})
+        self.assertEqual(self.files("tests/support/recorder_only.mjs"), set())
+
+    def test_the_build_and_the_oracle_re_measure_everything(self):
+        for path in ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/error.rs",
+                     ".github/workflows/nightly.yml", ".github/scripts/nightly_mutants.py",
+                     ".github/scripts/test-runner-memory-ceiling.sh", ".cargo/config.toml"):
+            everything, reasons, files = self.reach(path, "docs/NIGHTLY.md")
+            self.assertEqual(everything, path)
+            self.assertEqual(reasons[path]["files"], "everything")
+            self.assertEqual(len(files), 8)
+
+    def test_documentation_re_measures_nothing(self):
+        self.assertEqual(self.files("docs/NIGHTLY.md", "CHANGELOG.md", "src/script/CLAUDE.md",
+                                    "tests/CLAUDE.md", "fuzz/fuzz_targets/x.rs",
+                                    ".github/scripts/test_nightly_mutants.py"), set())
+
+    def test_an_exclusion_re_measures_the_file_it_names_and_another_setting_everything(self):
+        head = self.FILES[".cargo/mutants.toml"].replace(
+            "]", "  '^src/transaction/beef\\.rs:9:9: replace < with <=',\n]")
+        self.assertEqual(self.files(".cargo/mutants.toml", head_mutants=head),
+                         {"src/transaction/beef.rs"})
+        everything, _, _ = self.reach(".cargo/mutants.toml",
+                                      head_mutants=head + "timeout_multiplier = 2\n")
+        self.assertEqual(everything, ".cargo/mutants.toml")
+        everything, _, _ = self.reach(".cargo/mutants.toml",
+                                      head_mutants=head.replace("^src", "src", 1))
+        self.assertEqual(everything, ".cargo/mutants.toml")
+
+    def plan(self, mode="incremental", record=True, at=OUTSIDE, max_parallel=None, probe=None):
+        commit = self.git("rev-parse", "HEAD")
+        base_dir = self.repo / ("base" if record else "no-record")
+        if record:
+            nightly.write_json(base_dir / "record.json", {
+                "schema_version": 1, "commit": self.base,
+                "complete_run": {"run_id": "100", "commit": self.base},
+                "runs": [{"run_id": "100", "commit": self.base, "mode": "complete"}],
+                "files": {f: {"surface": s, "generated": 400 if s == "script" else 10}
+                          for f, s in nightly.measured_files(self.repo).items()}})
+        output = self.repo / "plan.json"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}):
+            nightly.plan(argparse.Namespace(commit=commit, mode=mode, base_record=base_dir,
+                                            repo=self.repo, output=output, at=at,
+                                            max_parallel=max_parallel, probe=probe))
+        return json.loads(output.read_text())
+
+    def test_705_a_probe_plans_its_one_file_in_one_shard_and_carries_nothing(self):
+        self.land("src/transaction/beef.rs")
+        planned = self.plan(probe="src/script/script.rs")
+        self.assertEqual((planned["mode"], planned["probe"], planned["files"]),
+                         ("probe", "src/script/script.rs", {"script": ["src/script/script.rs"]}))
+        # One shard whatever its size, its lockfile resolved, the record and the reach unread.
+        self.assertEqual([(m["surface"], m["shard"], m["label"]) for m in planned["matrix"]],
+                         [("script", "0/1", "script-0-1")])
+        self.assertEqual((planned["lockfile"], planned["base"], planned["carried"],
+                          planned["changed"]), ("generate", None, [], []))
+        self.assertEqual(planned["stage_one"]["src/script/script.rs"],
+                         nightly.stage_one(nightly.selection(nightly.measured_files(self.repo),
+                                                             self.repo), self.repo)
+                         ["src/script/script.rs"])
+        self.assertEqual(self.plan(probe="")["mode"], "incremental")
+        with self.assertRaisesRegex(SystemExit, "no measured file: src/script/absent.rs"):
+            self.plan(probe="src/script/absent.rs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the incremental mode"):
+            self.plan(mode="complete", probe="src/script/script.rs")
+
+    def land(self, path, body="changed\n"):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(body)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"change {path}")
+
+    def test_the_plan_diffs_from_the_complete_run_and_sizes_the_night(self):
+        self.land("tests/script_parse_603.rs")
+        self.land("src/transaction/beef.rs")
+        planned = self.plan()
+        self.assertEqual(planned["mode"], "incremental")
+        self.assertEqual(planned["base"]["commit"], self.base)
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs"],
+                                            "beef": ["src/transaction/beef.rs"]})
+        # #685: the night's script shard runs its file's three targets, the BEEF one its two.
+        self.assertEqual(planned["surface_tests"], {
+            "script": ["script_flow_603", "script_parse_603", "script_row_less"],
+            "beef": ["transaction_tests", "unrelated_tests"]})
+        # 400 script mutants at the minutes of three targets each: two shards of 45 minutes.
+        self.assertEqual(nightly.minutes_per_mutant("script", 3), 0.125)
+        self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]], [
+            ("script", "0/2"), ("script", "1/2"), ("beef", "0/1")])
+        self.assertEqual(planned["max_parallel"], nightly.SHARED_PARALLEL)
+        self.assertEqual(len(planned["carried"]), 6)
+        self.assertEqual(planned["lockfile"], "carry")
+
+    def test_a_documentation_night_plans_no_shard(self):
+        self.land("docs/NIGHTLY.md")
+        planned = self.plan()
+        self.assertEqual((planned["mode"], planned["shards"], planned["matrix"]),
+                         ("incremental", 0, []))
+        self.assertEqual(len(planned["carried"]), 8)
+
+    def test_a_reach_of_everything_or_no_record_plans_the_complete_run(self):
+        self.land("Cargo.toml", "[package]\nname = 'bumped'\n")
+        planned = self.plan()
+        self.assertEqual(planned["mode"], "complete")
+        self.assertIn("Cargo.toml changed", planned["why_complete"])
+        self.assertEqual(planned["lockfile"], "generate")
+        self.assertEqual(sum(1 for m in planned["matrix"]), 9 + 4 + 1 + 3 + 8)
+        self.assertEqual(planned["max_parallel"], nightly.SHARED_PARALLEL)
+        self.assertEqual(self.plan(record=False)["why_complete"],
+                         "no record of a complete run on the line to carry from")
+        self.assertEqual(self.plan(mode="complete")["mode"], "complete")
+
+    def test_the_complete_run_is_twenty_six_shards_under_the_cap(self):
+        # The method's twenty and the ceiling's three more (#703's second fold), the
+        # identity surface's one (#907 line 4), which moves no other surface's count, and
+        # the BEEF surface's fourth and the script surface's ninth (#705's fold, the slope
+        # over each set as it is).
+        self.assertEqual(nightly.SLOT_LIMIT, 20)
+        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 26)
+        self.assertEqual(set(nightly.COMPLETE_SHARDS), set(nightly.SURFACES))
+        # #791 at the account's sixty slots (2026-12-02): forty inside the run's window,
+        # twenty otherwise, the input's bound the forty; twenty always left to pull
+        # requests. RED on the base: (14, 6) and (1, 20), the figures of twenty slots.
+        self.assertEqual((nightly.WINDOW_PARALLEL, nightly.SHARED_PARALLEL), (40, 20))
+        self.assertEqual(nightly.PARALLEL_BOUNDS, (1, 40))
+        self.assertEqual((nightly.ACCOUNT_SLOTS, nightly.RESERVED_SLOTS), (60, 20))
+        heavy = nightly.ACCOUNT_SLOTS - nightly.RESERVED_SLOTS
+        self.assertEqual((nightly.WINDOW_PARALLEL, nightly.PARALLEL_BOUNDS[1]), (heavy, heavy))
+        self.assertLessEqual(nightly.SHARED_PARALLEL, heavy)
+
+    # #791, the owner's word of 2026-11-04 17:1xZ: the heavy-run cap by window.
+    def test_the_complete_run_inside_the_window_takes_forty_of_the_sixty_791(self):
+        self.land("Cargo.toml", "[package]\nname = 'bumped'\n")
+        planned = self.plan(at=INSIDE)
+        self.assertEqual((planned["mode"], planned["max_parallel"]), ("complete", 40))
+        self.assertTrue(planned["max_parallel_reason"].startswith(
+                         "at 07:00Z, inside this crate's window (bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the waves of 40 "
+                         "projected from the plan estimates end at "), planned["max_parallel_reason"])
+        # A night is a heavy run by the word: the same figure in its window.
+        self.assertEqual(self.plan(mode="incremental", at=INSIDE)["max_parallel"], 40)
+
+    def test_outside_the_window_or_in_another_runs_the_run_takes_twenty_791(self):
+        planned = self.plan(mode="complete", at=OUTSIDE)
+        self.assertEqual((planned["max_parallel"], planned["max_parallel_reason"]),
+                         (20, "at 12:30Z, outside every window"))
+        cli = self.plan(mode="complete", at=datetime(2026, 11, 5, 17, 5, tzinfo=timezone.utc))
+        self.assertEqual(cli["max_parallel"], 20)
+        self.assertIn("inside another heavy run's window (bsv-wallet-cli", cli["max_parallel_reason"])
+        # The keeper's table of 2026-11-04 18:0xZ: the CLI's night 17:00Z to 20:00Z, the
+        # other's 20:00Z to 01:00Z (past midnight), the day at twenty outside every window.
+        late = self.plan(mode="complete", at=datetime(2026, 11, 5, 19, 30, tzinfo=timezone.utc))
+        self.assertIn("inside another heavy run's window (bsv-wallet-cli: its night, 17:00Z to 20:00Z",
+                      late["max_parallel_reason"])
+        for hour, minute in ((20, 0), (23, 30), (0, 59)):
+            toolbox = nightly.heavy_max_parallel(datetime(2026, 11, 5, hour, minute, tzinfo=timezone.utc))
+            self.assertEqual(toolbox[0], 20)
+            self.assertIn("inside another heavy run's window (wallet-toolbox: its night, 20:00Z to 01:00Z",
+                          toolbox[1])
+        # The window's edges: 01:00Z in, 00:59Z and 09:00Z out.
+        at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
+        self.assertEqual([nightly.heavy_max_parallel(at(*t))[0]
+                          for t in ((0, 59), (1, 0), (8, 59), (9, 0))], [20, 40, 40, 20])
+
+    def test_the_dispatch_input_overrides_the_window_bounded_to_the_slots_791(self):
+        planned = self.plan(mode="complete", at=INSIDE, max_parallel="3")
+        self.assertEqual(planned["max_parallel"], 3)
+        self.assertTrue(planned["max_parallel_reason"].startswith(
+            "the dispatch input heavy_max_parallel=3; the waves of 3 projected"))
+        self.assertEqual(self.plan(mode="complete", at=OUTSIDE, max_parallel="40")["max_parallel"], 40)
+        # Empty (the input's default) is the window's figure.
+        self.assertEqual(self.plan(mode="complete", at=INSIDE, max_parallel="")["max_parallel"], 40)
+        # Forty-one would leave nineteen of the sixty to pull requests.
+        for bad in ("0", "41", "60", "-1", "six", "1.5"):
+            with self.assertRaises(SystemExit) as refused:
+                nightly.heavy_max_parallel(INSIDE, bad)
+            self.assertIn("is not an integer from 1 to 40 (a heavy run's share of the "
+                          "account's 60 slots, 20 left to pull requests)", str(refused.exception))
+
+    def test_the_plan_writes_the_figure_and_its_reason_to_the_step_output_791(self):
+        self.land("Cargo.toml", "[package]\nname = 'bumped'\n")
+        out = self.repo / "github_output"
+        out.write_text("")
+        commit = self.git("rev-parse", "HEAD")
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out)}):
+            nightly.plan(argparse.Namespace(commit=commit, mode="complete",
+                                            base_record=self.repo / "none", repo=self.repo,
+                                            output=self.repo / "p.json", at=INSIDE,
+                                            max_parallel=None))
+        lines = out.read_text().splitlines()
+        self.assertIn("max_parallel=40", lines)
+        self.assertIn("max_parallel_reason=at 07:00Z, inside this crate's window (bsv-rs: the "
+                      "complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the "
+                      "waves of 40 projected from the plan estimates end at 07:35Z: every "
+                      "wave ends by 09:00Z, all 25 shards at 40", lines)
+        # #791's tail: none on the fixture's estimates, the tail job's matrix empty.
+        self.assertIn("shards_tail=0", lines)
+        self.assertIn("max_parallel_tail=20", lines)
+        self.assertIn("max_parallel_fuzz=40", lines)
+        self.assertIn("matrix_tail=[]", lines)
+
+    # #791's fold, the keeper's word of 2026-11-04 18:0xZ: the waves projected past the
+    # window's end run at six, from the last complete record's minutes in the tree.
+    RECORD = Path(__file__).resolve().parents[2] / "docs/census/mutants-2026-11-04.json"
+
+    def with_record(self):
+        self.put("docs/census/mutants-2026-11-04.json", self.RECORD.read_text())
+
+    def labels(self, rows):
+        return [row["label"] for row in rows]
+
+    def test_a_complete_run_tails_the_waves_projected_past_the_window_at_twenty_791(self):
+        self.with_record()
+        at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
+        # The record's 25 shards are one wave of forty, its longest wire 2/3's 244.8
+        # minutes: a run dispatched by 04:55Z ends by 09:00Z whole at forty.
+        for clock, ends in (((1, 0), "05:04Z"), ((4, 55), "08:59Z")):
+            planned = self.plan(mode="complete", at=at(*clock))
+            self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
+                              planned["max_parallel"], planned["max_parallel_fuzz"]),
+                             (25, 0, 40, 40))
+            self.assertTrue(planned["max_parallel_reason"].endswith(
+                f"the waves of 40 projected from docs/census/mutants-2026-11-04.json end at "
+                f"{ends}: every wave ends by 09:00Z, all 25 shards at 40"),
+                planned["max_parallel_reason"])
+        # A minute later the wave ends at 09:00.8Z, past the end: the whole run at twenty.
+        planned = self.plan(mode="complete", at=at(4, 56))
+        self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
+                          planned["max_parallel"], planned["max_parallel_fuzz"]), (25, 0, 20, 20))
+        self.assertTrue(planned["max_parallel_reason"].endswith(
+            "end at 09:00Z: the opening wave ends past the window, every one of the "
+            "25 shards at 20"), planned["max_parallel_reason"])
+        # Waves of 14 by the input: the opening wave's longest is script 0/8's 212.8
+        # minutes, the second's wire 2/3's 244.8. At 03:00Z the second wave ends at
+        # 10:37Z: its eleven shards are the tail, at the run's own fourteen (under twenty).
+        planned = self.plan(mode="complete", at=at(3), max_parallel="14")
+        self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
+                          planned["max_parallel"], planned["max_parallel_tail"],
+                          planned["max_parallel_fuzz"]), (14, 11, 14, 14, 14))
+        self.assertEqual(self.labels(planned["matrix_window"] + planned["matrix_tail"]),
+                         self.labels(planned["matrix"]))
+        self.assertEqual(self.labels(planned["matrix_tail"]),
+                         [f"wire-{i}-3" for i in range(3)] + [f"substrates-{i}-8" for i in range(8)])
+        self.assertEqual(planned["max_parallel_reason"],
+                         "the dispatch input heavy_max_parallel=14; the waves of 14 "
+                         "projected from docs/census/mutants-2026-11-04.json end at 06:32Z, "
+                         "10:37Z (the input sets the window's waves; the tail stays 14): the "
+                         "14 shards of the waves ending by 09:00Z at 14, the 11 after "
+                         "them the tail at 14")
+        # At 01:22Z both waves of 14 end by 09:00Z (04:54Z, 08:59Z); a minute later the
+        # second ends at 09:00.6Z, past the end.
+        self.assertEqual(self.plan(mode="complete", at=at(1, 22), max_parallel="14")["shards_tail"], 0)
+        self.assertEqual(self.plan(mode="complete", at=at(1, 23), max_parallel="14")["shards_tail"], 11)
+
+    def test_outside_the_window_no_tail_and_twenty_791(self):
+        self.with_record()
+        planned = self.plan(mode="complete", at=OUTSIDE)
+        self.assertEqual((planned["max_parallel"], planned["max_parallel_reason"],
+                          planned["shards_tail"], planned["max_parallel_fuzz"]),
+                         (20, "at 12:30Z, outside every window", 0, 20))
+        self.assertEqual(planned["matrix_window"], planned["matrix"])
+        # Another repository's window: twenty, no projection.
+        cli = self.plan(mode="complete", at=datetime(2026, 11, 5, 18, 0, tzinfo=timezone.utc))
+        self.assertEqual((cli["max_parallel"], cli["shards_tail"]), (20, 0))
+
+    def test_the_input_sets_the_windows_waves_and_the_tail_stays_twenty_791(self):
+        self.with_record()
+        at = datetime(2026, 11, 5, 3, 0, tzinfo=timezone.utc)
+        # Waves of 30 by the input: the opening one's 25 shards end at 07:04Z, no tail;
+        # waves of 22: the three substrates shards after the opening wave end at 10:59Z,
+        # the tail at the shared twenty, under the input.
+        planned = self.plan(mode="complete", at=at, max_parallel="22")
+        self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
+                          planned["max_parallel"], planned["max_parallel_tail"],
+                          planned["max_parallel_fuzz"]), (22, 3, 22, 20, 20))
+        self.assertEqual(planned["max_parallel_reason"],
+                         "the dispatch input heavy_max_parallel=22; the waves of 22 projected "
+                         "from docs/census/mutants-2026-11-04.json end at 07:04Z, 10:59Z (the "
+                         "input sets the window's waves; the tail stays 20): the 22 shards of "
+                         "the waves ending by 09:00Z at 22, the 3 after them the tail at 20")
+        # Outside the window the input is the whole run's figure, as before the fold.
+        outside = self.plan(mode="complete", at=OUTSIDE, max_parallel="40")
+        self.assertEqual((outside["max_parallel"], outside["shards_tail"]), (40, 0))
+
+    def test_an_input_under_the_shared_figure_holds_the_tail_and_the_late_run_too(self):
+        # The tail and a run whose opening wave ends past the window ran at
+        # SHARED_PARALLEL whatever the input, six until 2026-12-02; at twenty an input of
+        # 6 would run its tail, and such a run whole, at twenty. RED on a scratch copy of
+        # the tip with the two `min` of `split_tail` and `plan` taken out.
+        self.with_record()
+        at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
+        planned = self.plan(mode="complete", at=at(1), max_parallel="6")
+        self.assertGreater(planned["shards_tail"], 0)
+        self.assertEqual((planned["max_parallel"], planned["max_parallel_tail"],
+                          planned["max_parallel_fuzz"]), (6, 6, 6))
+        self.assertIn("the tail at 6", planned["max_parallel_reason"])
+        late = self.plan(mode="complete", at=at(8), max_parallel="6")
+        self.assertEqual((late["max_parallel"], late["shards_tail"], late["max_parallel_fuzz"]),
+                         (6, 0, 6))
+        self.assertTrue(late["max_parallel_reason"].endswith(
+            "the opening wave ends past the window, every one of the 25 shards at 6"),
+            late["max_parallel_reason"])
+
+    def test_a_shard_the_record_does_not_name_reads_as_its_surfaces_longest_791(self):
+        self.with_record()
+        source, minutes = nightly.recorded_shard_minutes(self.repo)
+        self.assertEqual((source, len(minutes)), ("docs/census/mutants-2026-11-04.json", 23))
+        estimate = lambda surface, shard: nightly.shard_estimate(  # noqa: E731
+            {"surface": surface, "shard": shard, "estimated_minutes": 1}, minutes)
+        self.assertEqual(estimate("script", "0/8"), 212.8)
+        self.assertEqual(estimate("script", "0/9"), 212.8)
+        self.assertEqual(estimate("wire", "0/4"), 244.8)
+        self.assertEqual(estimate("substrates", "3/9"), 237.4)
+        # No record in the tree: the plan's own estimate.
+        self.assertEqual(nightly.shard_estimate({"surface": "script", "shard": "0/8",
+                                                 "estimated_minutes": 31}, {}), 31)
+        # A ninth script shard is the surface's longest: its wave is projected so.
+        rows = [{"surface": "script", "shard": f"{i}/9", "label": f"script-{i}-9"}
+                for i in range(9)]
+        waves = nightly.project_waves(rows, minutes, datetime(2026, 11, 5, 1, 0,
+                                                              tzinfo=timezone.utc), 40)
+        self.assertEqual([end.strftime("%H:%MZ") for _, end in waves], ["04:32Z"])
+
+    def test_a_wave_ending_at_the_windows_end_is_inside_it_791(self):
+        rows = [{"surface": "beef", "shard": f"{i}/90", "label": f"beef-{i}-90",
+                 "estimated_minutes": 60} for i in range(90)]
+        window, tail, figure, reason = nightly.split_tail(
+            rows, INSIDE, 40, "r", recorded=(None, {}))
+        # Waves end at 08:00Z, 09:00Z (at the end: inside) and 10:00Z.
+        self.assertEqual((len(window), len(tail), figure), (80, 10, 40))
+        self.assertEqual(reason, "r; the waves of 40 projected from the plan estimates end at "
+                                 "08:00Z, 09:00Z, 10:00Z: the 80 shards of the waves ending by "
+                                 "09:00Z at 40, the 10 after them the tail at 20")
+        self.assertEqual(nightly.split_tail([], INSIDE, 40, "r"), ([], [], 40, "r"))
+
+    # PR #666's fold: the five holes the reads found, each on the fixture tree.
+    def put(self, path, body):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(body)
+
+    def test_fold_1_a_deleted_selection_test_re_measures_what_its_base_row_named(self):
+        self.git("rm", "-q", "tests/script_parse_603.rs", "tests/script_row_less.rs",
+                 "tests/doc_lint.rs")
+        self.git("commit", "-q", "-m", "three tests deleted")
+        planned = self.plan()
+        # script_parse_603's base row names script.rs; script_row_less's names
+        # nothing (its base text's `bsv_rs::script`: the module's files); doc_lint
+        # was in no selection (nothing).
+        self.assertEqual(planned["files"], {"script": sorted(self.SCRIPT)})
+        self.assertIn("removed", planned["reach"]["tests/script_parse_603.rs"]["why"])
+        self.assertEqual(planned["reach"]["tests/script_parse_603.rs"]["files"],
+                         ["src/script/script.rs"])
+        self.assertEqual(planned["reach"]["tests/script_row_less.rs"]["files"],
+                         sorted(self.SCRIPT))
+        self.assertEqual(planned["reach"]["tests/doc_lint.rs"]["files"], [])
+
+    def test_fold_2_a_fixture_read_through_a_built_path_reaches_through_its_directory(self):
+        self.put("tests/fixtures/wire/createAction.json", "{}\n")
+        self.put("tests/vectors/read_by_none.json", "[]\n")
+        self.put("tests/support/fixtures/mod.rs", "mod binary;\n")
+        self.put("tests/support/fixtures/binary.rs", "// a builder\n")
+        # The words `fixtures` and `binary` in the crate root name no module.
+        self.put("src/lib.rs", self.FILES["src/lib.rs"] + "// fixtures, binary, vectors/\n")
+        self.assertEqual(self.files("tests/support/fixtures/binary.rs"), set())
+        self.put("tests/wallet_tests.rs", self.FILES["tests/wallet_tests.rs"]
+                 + '#[path = "support/fixtures/mod.rs"]\nmod fixtures;\n'
+                 + 'fn load(call: &str) -> String {\n'
+                 + '    format!("{}/tests/fixtures/wire/{call}.json", env!("CARGO_MANIFEST_DIR"))\n}\n')
+        wallet = {"src/wallet/wire/mod.rs", "src/wallet/substrates/mod.rs"}
+        self.assertEqual(self.files("tests/fixtures/wire/createAction.json"), wallet)
+        self.assertEqual(self.files("tests/support/fixtures/binary.rs"), wallet)
+        self.assertEqual(self.files("tests/support/fixtures/mod.rs"), wallet)
+        # One directory deep (`vectors/`) is every vector's: a name is needed.
+        self.assertEqual(self.files("tests/vectors/read_by_none.json"), set())
+
+    def test_fold_3_a_callee_modules_change_re_measures_its_callers_one_level(self):
+        self.put("src/script/caller.rs", "use crate::primitives::hash::sha256;\n")
+        self.put("src/wallet/wire/group.rs", "use crate::{\n    primitives::hash,\n    Error,\n};\n")
+        self.put("src/transaction/beef_tx.rs", "// primitives, not by a crate path\n")
+        callers = {"src/script/caller.rs", "src/wallet/wire/group.rs"}
+        self.assertEqual(self.files("src/primitives/hash.rs"), callers)
+        _, reasons, _ = self.reach("src/primitives/hash.rs")
+        self.assertIn("the 2 whose crate::primitives paths call it",
+                      reasons["src/primitives/hash.rs"]["why"])
+        with patch.object(nightly, "CALLEE_RULE", False):
+            self.assertEqual(self.files("src/primitives/hash.rs"), set())
+
+    def test_fold_4_a_row_naming_a_test_only_file_reaches_the_file_it_tests(self):
+        self.put("src/script/spend/flow.rs",
+                 'fn flow() {}\n#[cfg(test)]\n#[path = "flow_room_tests.rs"]\nmod tests;\n')
+        self.put("src/script/spend/flow_room_tests.rs", "#![cfg(test)]\nuse super::*;\n")
+        self.put("tests/script_room_374.rs", "#[test] fn room() {}\n")
+        self.put("tests/CLAUDE.md", self.FILES["tests/CLAUDE.md"].replace(
+            "| `unrelated_tests.rs`",
+            "| `script_room_374.rs` | 1 | default | its vectors in "
+            "`src/script/spend/flow_room_tests.rs` |\n| `unrelated_tests.rs`"))
+        self.assertEqual(self.files("tests/script_room_374.rs"), {"src/script/spend/flow.rs"})
+
+    def test_fold_5_a_test_only_module_is_a_test_of_its_surface_never_measured(self):
+        self.land("src/script/mod.rs", "mod script;\nmod spend;\n#[cfg(test)]\nmod length_tests;\n")
+        self.land("src/script/length_tests.rs", "//! the length, by the reference\n#![cfg(test)]\n")
+        planned = self.plan()
+        self.assertNotIn("src/script/length_tests.rs", planned["measured"])
+        self.assertNotIn("src/script/length_tests.rs", planned["carried"])
+        # The files it tests: its directory's measured files, its parent's mod.rs among them.
+        self.assertEqual(planned["files"], {"script": ["src/script/mod.rs", "src/script/script.rs"]})
+        self.assertEqual(planned["reach"]["src/script/length_tests.rs"]["files"],
+                         ["src/script/mod.rs", "src/script/script.rs"])
+        self.assertTrue(nightly.is_test_only("src/script/length_tests.rs", self.repo))
+        self.assertTrue(nightly.is_test_only("src/script/spend/tests.rs", self.repo))
+        self.assertFalse(nightly.is_test_only("src/script/script.rs", self.repo))
+        # A complete run's glob still lists it, with no mutant: no row, no figure.
+        def row(file, generated):
+            return {"file": file, "generated": generated, "caught": generated, "missed": 0,
+                    "timeout": 0, "unviable": 0, "viable": generated,
+                    "score_percent": 100.0 if generated else None, "no_viable": False}
+        night = {"files": [row(f, 0 if f.endswith("_tests.rs") else 4)
+                           for f in [*planned["measured"], "src/script/length_tests.rs"]]}
+        rows, _, errors, record = nightly.merge(
+            night, {"commit": "c" * 40, "measured": planned["measured"], "mode": "complete"},
+            None, {}, "200")
+        self.assertEqual(errors, [])
+        self.assertNotIn("src/script/length_tests.rs", record["files"])
+        self.assertEqual(len(rows), len(planned["measured"]))
+
+    # PR #666's second fold: the callee rule's letter and its count per night.
+    def test_fold2_a_changed_measured_file_re_measures_the_measured_files_naming_its_module(self):
+        self.put("src/wallet/substrates/mod.rs", "use crate::transaction::Beef;\n")
+        self.put("src/wallet/wire/mod.rs", "use crate::script::Script;\n")
+        self.assertEqual(self.files("src/transaction/beef.rs"),
+                         {"src/transaction/beef.rs", "src/wallet/substrates/mod.rs"})
+        _, reasons, _ = self.reach("src/transaction/beef.rs")
+        self.assertIn("the 1 whose crate::transaction paths call it",
+                      reasons["src/transaction/beef.rs"]["why"])
+        self.assertEqual(self.files("src/script/spend/flow.rs"),
+                         {"src/script/spend/flow.rs", "src/wallet/wire/mod.rs"})
+        # A test-only source compiles into no caller: the files it tests alone.
+        self.put("src/transaction/beef/x_tests.rs", "#![cfg(test)]\n")
+        self.assertEqual(self.files("src/transaction/beef/x_tests.rs"), {"src/transaction/beef.rs"})
+        with patch.object(nightly, "CALLEE_RULE", False):
+            self.assertEqual(self.files("src/transaction/beef.rs"), {"src/transaction/beef.rs"})
+
+    def test_fold2_the_plan_counts_the_files_the_callee_rule_added_tonight(self):
+        self.land("src/wallet/substrates/mod.rs", "use crate::transaction::Beef;\n")
+        self.base = self.git("rev-parse", "HEAD")
+        # A night where the rule adds a file: a BEEF landing reaches its caller.
+        self.land("src/transaction/beef.rs", "fn beef() { /* changed */ }\n")
+        planned = self.plan()
+        self.assertEqual((planned["callee_rule"], planned["callee_added"]),
+                         (True, ["src/wallet/substrates/mod.rs"]))
+        # A file another path reaches is not the rule's addition.
+        self.land("src/wallet/substrates/mod.rs", "use crate::transaction::Beef; // and changed\n")
+        self.assertEqual(self.plan()["callee_added"], [])
+        # A night where the rule adds none.
+        self.base = self.git("rev-parse", "HEAD")
+        self.land("tests/script_parse_603.rs")
+        planned = self.plan()
+        self.assertEqual((planned["mode"], planned["callee_added"]), ("incremental", []))
+        # A complete run: every file is measured, none of them the rule's addition.
+        self.assertEqual(self.plan(mode="complete")["callee_added"], [])
+        with patch.object(nightly, "CALLEE_RULE", False):
+            self.assertEqual(self.plan()["callee_rule"], False)
+
+
+    # #685: a measured file's targets are the reach rule's, not a list per surface.
+    def test_685_a_file_s_targets_are_the_binaries_naming_its_module(self):
+        chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
+        self.assertEqual(chosen["src/script/script.rs"],
+                         ["script_flow_603", "script_parse_603", "script_row_less"])
+        # A row naming a module's source (`src/transaction/broadcaster.rs`) selects it.
+        self.assertEqual(chosen["src/transaction/merkle_path.rs"],
+                         ["transaction_tests", "unrelated_tests"])
+
+    def test_685_fold_a_module_s_callers_binaries_are_not_in_its_files_selection(self):
+        # The keeper's word (11-03 16:1xZ): the run takes the direct reading; a wallet
+        # source naming `crate::script` brings no wallet binary into a script file's set,
+        # which a pull request's plan still reaches (the callers' level is the plan's).
+        import affected_tests
+        self.put("src/wallet/wire/mod.rs", "use crate::script::Script;\n")
+        chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
+        self.assertNotIn("wallet_tests", chosen["src/script/spend/flow.rs"])
+        pull = affected_tests.reach(["src/script/spend/flow.rs"], self.repo)["binaries"]
+        self.assertIn("wallet_tests", pull)
+        # A changed test reaches the files whose run selects it: the wallet's alone.
+        self.assertEqual(self.files("tests/wallet_tests.rs"),
+                         {"src/wallet/wire/mod.rs", "src/wallet/substrates/mod.rs"})
+
+    def test_685_a_module_no_binary_reaches_keeps_the_lib_alone_and_the_plan_names_it(self):
+        self.land("tests/wallet_tests.rs", self.FILES["tests/wallet_tests.rs"].replace(
+            "use bsv_rs::wallet::Wallet;\n", ""))
+        planned = self.plan(mode="complete")
+        wallet = ["src/wallet/substrates/mod.rs", "src/wallet/wire/mod.rs"]
+        self.assertEqual(planned["lib_only"], wallet)
+        self.assertEqual({f: planned["selection"][f] for f in wallet}, {f: [] for f in wallet})
+        self.assertEqual((planned["surface_tests"]["wire"], planned["surface_tests"]["substrates"]),
+                         ([], []))
+        self.assertIn("--lib alone: `src/wallet/substrates/mod.rs`, `src/wallet/wire/mod.rs`",
+                      nightly.selection_line(planned))
+        args = nightly.mutation_args("wire", "0/1", wallet[1:], [])
+        self.assertIn("--cargo-arg=--lib", args)
+        # #603: the wire surface runs its tracing sink beside an empty selection.
+        self.assertEqual([a for a in args if a.startswith("--cargo-arg=--test=")],
+                         ["--cargo-arg=--test=wire_tracing_sink"])
+        args = nightly.mutation_args("substrates", "0/1", wallet[:1], [])
+        self.assertFalse([a for a in args if a.startswith("--cargo-arg=--test=")])
+
+    def test_685_a_source_text_walker_a_cost_check_and_an_apart_binary_are_never_selected(self):
+        import affected_tests
+        self.put("tests/arch_walk.rs", 'fn walk() { std::fs::read_dir("src").unwrap(); }\n')
+        self.put("tests/beef_deep_chain.rs", "use bsv_rs::transaction::Beef;\n")
+        self.put("tests/memory_profiling.rs", "use bsv_rs::script::Script;\n")
+        # A pull request changing the file runs all three (the walker reads its text).
+        pull = affected_tests.reach(["src/script/script.rs"], self.repo)["binaries"]
+        self.assertIn("arch_walk", pull)
+        chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
+        for stem in ("arch_walk", "beef_deep_chain", "memory_profiling"):
+            self.assertFalse([f for f, t in chosen.items() if stem in t], stem)
+            self.assertEqual(self.files(f"tests/{stem}.rs"), set())
+        # #603: the tracing sink, run apart and in no file's set, rides on the wire
+        # surface: a change to it re-measures the wire files alone.
+        self.put("tests/wire_tracing_sink.rs", "use bsv_rs::wallet::Wallet;\n")
+        chosen = nightly.selection(nightly.measured_files(self.repo), self.repo)
+        self.assertFalse([f for f, t in chosen.items() if "wire_tracing_sink" in t])
+        self.assertEqual(self.files("tests/wire_tracing_sink.rs"), {"src/wallet/wire/mod.rs"})
+
+    def test_685_a_row_whose_modules_change_re_measures_the_files_they_select(self):
+        self.land("tests/CLAUDE.md", self.FILES["tests/CLAUDE.md"].replace(
+            "| `unrelated_tests.rs`",
+            "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n| `unrelated_tests.rs`"))
+        planned = self.plan()
+        self.assertEqual(planned["files"], {"wire": ["src/wallet/wire/mod.rs"],
+                                            "substrates": ["src/wallet/substrates/mod.rs"]})
+        # A row whose words change and whose modules do not moves no selection.
+        self.base = self.git("rev-parse", "HEAD")
+        self.land("tests/CLAUDE.md", (self.repo / "tests/CLAUDE.md").read_text().replace(
+            "lints `src/wallet/` docs", "lints the `src/wallet/` docs"))
+        self.assertEqual(self.plan()["files"], {})
+
+    def test_685_the_timeout_scales_with_the_shard_s_baseline_over_the_old_floor(self):
+        self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
+                         {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
+                          "substrates": 120, "identity": 120})
+        self.assertEqual(set(nightly.MINIMUM_TEST_TIMEOUT), set(nightly.SURFACES))
+        self.assertGreater(nightly.TEST_TIMEOUT_MULTIPLIER, 1)
+
+
+    # One surface of the complete run alone (the dispatch's `surface` input): its files in
+    # its own shards; without the input the complete run is as it was.
+    def surface_plan(self, surface, mode="complete", **more):
+        commit = self.git("rev-parse", "HEAD")
+        output = self.repo / "surface-plan.json"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.plan(argparse.Namespace(
+                commit=commit, mode=mode, base_record=self.repo / "none", repo=self.repo,
+                output=output, at=OUTSIDE, max_parallel=None, surface=surface, **more))
+        return json.loads(output.read_text())
+
+    def test_the_plan_filters_the_complete_run_to_the_surface(self):
+        # RED before the change: the plan took no surface (every surface's shards).
+        whole = self.surface_plan("")
+        alone = self.surface_plan("beef")
+        self.assertEqual((alone["mode"], alone["surface"], alone["lockfile"]),
+                         ("complete", "beef", "generate"))
+        self.assertEqual(alone["files"], {"beef": whole["files"]["beef"]})
+        self.assertEqual(alone["matrix"], [m for m in whole["matrix"] if m["surface"] == "beef"])
+        self.assertEqual(alone["surface_tests"], {"beef": whole["surface_tests"]["beef"]})
+        self.assertEqual((alone["carried"], alone["shards"]), ([], len(alone["matrix"])))
+        self.assertEqual(alone["why_complete"], "dispatched complete (a release that moves the "
+                         "minor version, or by hand), the beef surface alone")
+        self.assertEqual(nightly.callee_line(alone), "The callee rule added 0 files tonight "
+                         "(complete: the beef surface alone).")
+        # Every measured file is still the plan's `measured`, the selection's reading.
+        self.assertEqual(alone["measured"], whole["measured"])
+
+    def test_without_the_input_the_complete_run_is_unchanged(self):
+        self.assertEqual(self.surface_plan(""), self.surface_plan(None))
+        whole = self.surface_plan("")
+        self.assertNotIn("surface", whole)
+        self.assertEqual(set(whole["files"]), {m["surface"] for m in whole["matrix"]})
+        self.assertGreater(len(whole["files"]), 1)
+        self.assertEqual(whole["why_complete"],
+                         "dispatched complete (a release that moves the minor version, or by hand)")
+
+    def test_a_surface_that_is_none_an_incremental_mode_and_a_probe_are_refused(self):
+        with self.assertRaisesRegex(SystemExit, "the surface `beefs` is none of the measured "
+                                                "surfaces: script, beef, merkle, wire, "
+                                                "substrates, identity"):
+            self.surface_plan("beefs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the complete mode"):
+            self.surface_plan("beef", mode="incremental")
+        with self.assertRaisesRegex(SystemExit, "one surface alone is no probe"):
+            self.surface_plan("beef", probe="src/transaction/beef.rs")
+        with self.assertRaisesRegex(SystemExit, "one surface alone is no probe"):
+            self.surface_plan("beef", probe_base="HEAD")
+
+    def test_the_workflow_hands_the_input_to_the_plan_and_runs_the_mutants_alone(self):
+        workflow = Path(__file__).resolve().parents[1].joinpath("workflows/nightly.yml").read_text()
+        self.assertIn("\n      surface:\n", workflow)
+        self.assertIn("          ONE_SURFACE: ${{ inputs.surface }}\n", workflow)
+        self.assertIn('            --surface "$ONE_SURFACE"\n', workflow)
+        # The fuzz targets, both full-set dispatches and the bench do not run beside it.
+        self.assertEqual(workflow.count("inputs.probe_base == '' && inputs.surface == '' }}"), 4)
+
+
+class IdentitySurface907(unittest.TestCase):
+    """#907 line 4: the five identity files one run measured are floored in the record at
+    their measured scores, so a night that mutates them holds each to that; since #705 the
+    module's every other file is in the set too, held at GATE_FLOOR."""
+
+    FLOORED = {"src/identity/client_attributes.rs": 93,
+               "src/identity/query_bounds.rs": 100,
+               "src/identity/evidence.rs": 100,
+               "src/identity/contacts.rs": 100,
+               "src/identity/contacts_cache.rs": 86}
+
+    def test_the_identity_surface_is_the_five_floored_files_907(self):
+        measured = nightly.measured_files()
+        floors = nightly.load_floors(nightly.FLOORS_RECORD)
+        for file in self.FLOORED:
+            self.assertEqual(measured.get(file), "identity", file)
+        self.assertEqual({f: floors[f]["percent"] for f in floors if f.startswith("src/identity/")},
+                         self.FLOORED)
+        self.assertEqual(nightly.complete_split(nightly.ESTIMATE_TARGETS)["identity"], 1)
+
+    def test_705_every_identity_file_is_measured_the_split_contacts_actions_among_them(self):
+        # RED before #705: `contacts_actions.rs`, split off `contacts.rs`, and the module's
+        # seventeen other files were in no set.
+        measured = nightly.measured_files()
+        files = sorted(str(p) for p in Path("src/identity").glob("*.rs")
+                       if not nightly.is_test_only(str(p)))
+        self.assertIn("src/identity/contacts_actions.rs", files)
+        self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
+        self.assertEqual(len(files), 23)
+        self.assertFalse(any(nightly.is_gate_path(f) for f in files))
+
+    def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
+        skips = nightly.test_skips("identity")
+        self.assertNotIn("identity::", skips)
+        self.assertIn("wallet::", skips)
+
+
+class SelectionWitnesses685(unittest.TestCase):
+    """#685's two findings on the tree: the tests that kill a file's mutants are in its
+    shard's command. Until #685 the script surface's fixed list held neither."""
+
+    def targets(self, file):
+        return [a.removeprefix("--cargo-arg=--test=") for a in nightly.mutation_args(
+            "script", "0/1", [file]) if a.startswith("--cargo-arg=--test=")]
+
+    def test_key_point_s_shard_runs_the_660_tests(self):
+        targets = self.targets("src/script/spend/key_point.rs")
+        self.assertIn("pubkey_encoding_660", targets)
+        self.assertIn("pubkey_point_shapes_660_adv", targets)
+
+    def test_multisig_s_shard_runs_the_625_tests(self):
+        self.assertIn("p2pk_hybrid_625", self.targets("src/script/templates/multisig.rs"))
+
+    def test_the_complete_run_s_shards_stay_under_the_job_s_minutes_by_the_estimate(self):
+        measured = nightly.measured_files()
+        chosen = nightly.selection(measured)
+        by_surface = {}
+        for file, surface in sorted(measured.items()):
+            by_surface.setdefault(surface, []).append(file)
+        matrix = nightly.shard_matrix(by_surface, "complete", None, {
+            s: len(nightly.shard_tests(chosen, f)) for s, f in by_surface.items()})
+        self.assertEqual(len(matrix), sum(nightly.COMPLETE_SHARDS.values()))
+        late = [m for m in matrix if m["estimated_minutes"] >= nightly.JOB_MINUTES]
+        self.assertEqual(late, [])
+
+    def test_703_fold_2_the_complete_split_is_the_record_s_method_over_the_direct_reading(self):
+        # The record's largest remainder over the fold's estimate (8, 3, 1, 3, 5), each
+        # surface raised to its two-part ceiling (substrates 8); the fold before kept 9, 3,
+        # 1, 3, 4 from the callers' level, which the method does not give.
+        # #705's fold: the BEEF and script surfaces raised to the slope's need over each set
+        # as it is.
+        self.assertEqual({**nightly.complete_split(nightly.ESTIMATE_TARGETS), **nightly.SLOPE_RAISED},
+                         nightly.COMPLETE_SHARDS)
+
+    def test_703_fold_2_no_complete_shard_s_two_part_estimate_passes_the_ceiling(self):
+        self.assertLess(nightly.SHARD_CEILING_MINUTES, nightly.JOB_MINUTES)
+        over = {s: round(nightly.COMPLETE_RUN_MUTANTS[s] * nightly.two_part_minutes_per_mutant(
+                    s, nightly.ESTIMATE_TARGETS[s]) / nightly.COMPLETE_SHARDS[s])
+                for s in nightly.SURFACES}
+        self.assertEqual({s: m for s, m in over.items() if m >= nightly.SHARD_CEILING_MINUTES}, {})
+
+    def test_685_fold_transaction_s_binaries_are_in_a_script_file_s_set_only_by_naming_script(self):
+        # The direct reading (the keeper's word, 11-03 16:1xZ): a binary that uses
+        # `transaction` (a caller of `script`) and names `script` neither by a path nor
+        # in its row is not in a script file's set; the branch's callers' level put it there.
+        import affected_tests
+        tree = affected_tests.Tree(Path("."))
+        targets = set(self.targets("src/script/templates/multisig.rs"))
+        transaction_only = {b for b in tree.direct("transaction") if "script" not in tree.uses[b]}
+        self.assertTrue(transaction_only - affected_tests.APART - nightly.COST_CHECKS)
+        self.assertEqual(targets & transaction_only, set())
+        self.assertEqual({t for t in targets if "script" not in tree.uses[t]}, set())
+
+    def test_705_a_binary_whose_honest_run_passes_the_memory_ceiling_is_a_cost_check(self):
+        # The probe of 2026-11-30 (run 46372808784): the script shard's whole-set
+        # baseline aborted in `overlay_ship_discovery_804` on a refused allocation under
+        # the job's `ulimit -v 4000000`; its honest run peaks at about 3.2 GB resident
+        # (three tests of 16 MiB BEEFs at once), the next binary of the set at 0.8 GB.
+        # A baseline that cannot pass is no verdict on any mutant: the binary is a cost
+        # check, left to the full-suite gate, and no shard's command names it.
+        self.assertIn("overlay_ship_discovery_804", nightly.COST_CHECKS)
+        for file in ("src/script/templates/p2pkh.rs", "src/script/spend/key_point.rs"):
+            self.assertNotIn("overlay_ship_discovery_804", self.targets(file))
+
+    def test_the_fixed_lists_targets_are_all_in_the_reach_sets(self):
+        # The script surface's former named five and every `tests/script_*.rs` among them.
+        targets = set(self.targets("src/script/spend/key_point.rs"))
+        former = {"template_tests", "sighash_tests", "resource_limits", "conformance_scripts",
+                  "identity_spend_witness", *(p.stem for p in Path("tests").glob("script_*.rs"))}
+        self.assertEqual(former - targets, set())
+        self.assertFalse(targets & nightly.COST_CHECKS)
+
+
+class RecordCarriesTheFigures(unittest.TestCase):
+    """Cut 7: the night's rows over the record, each figure's provenance named."""
+
+    ISSUE = "https://github.com/Calhooon/bsv-rs/issues/602"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.measured = {"src/transaction/beef.rs": "beef", "src/script/script.rs": "script",
+                         "src/wallet/wire/reader.rs": "wire"}
+        self.base = {"schema_version": 1, "commit": "c" * 40,
+                     "complete_run": {"run_id": "100", "commit": "c" * 40,
+                                      "lockfile_sha256": "d" * 64},
+                     "runs": [{"run_id": "100", "commit": "c" * 40, "mode": "complete", "files": 3}],
+                     "files": {
+                         "src/transaction/beef.rs": self.row(8, 2, "100"),     # 80%, at its floor
+                         "src/script/script.rs": self.row(6, 4, "100"),      # 60%, below 80
+                         "src/wallet/wire/reader.rs": self.row(9, 1, "100"),
+                         "src/wallet/wire/gone.rs": self.row(9, 1, "100"),   # no longer measured
+                     }}
+
+    def row(self, caught, missed, run_id, commit="c" * 40):
+        return {"surface": "x", "generated": caught + missed, "caught": caught, "missed": missed,
+                "timeout": 0, "unviable": 0, "viable": caught + missed,
+                "score_percent": 100 * caught / (caught + missed), "no_viable": False,
+                "provenance": "night", "run_id": run_id, "commit": commit}
+
+    def night(self, *outcomes):
+        scores = ScoreTests("test_exact_floor_and_unviable_exclusion")
+        scores.setUp()
+        self.addCleanup(scores.doCleanups)
+        scores.file = "src/transaction/beef.rs"
+        scores.fixture(list(outcomes), surface="beef", shard="0/1", commit="e" * 40)
+        return scores.root
+
+    def plan(self, matrix, files):
+        return {"mode": "incremental", "commit": "e" * 40, "measured": self.measured,
+                "files": files, "matrix": matrix}
+
+    def test_the_night_merges_onto_the_complete_run(self):
+        night = nightly.collect(self.night(*["CaughtMutant"] * 9, "MissedMutant"), None, {},
+                                planned={("beef", "0/1")}, floor_files=False)
+        plan = self.plan([{"surface": "beef", "shard": "0/1"}], {"beef": ["src/transaction/beef.rs"]})
+        rows, findings, errors, record = nightly.merge(night, plan, self.base, {}, "200")
+        self.assertEqual(errors, [])
+        by_file = {row["file"]: row for row in rows}
+        self.assertEqual(set(by_file), set(self.measured))
+        self.assertEqual((by_file["src/transaction/beef.rs"]["provenance"],
+                          by_file["src/transaction/beef.rs"]["run_id"],
+                          by_file["src/transaction/beef.rs"]["score_percent"]), ("night", "200", 90))
+        self.assertEqual((by_file["src/wallet/wire/reader.rs"]["provenance"],
+                          by_file["src/wallet/wire/reader.rs"]["run_id"],
+                          by_file["src/wallet/wire/reader.rs"]["commit"]), ("carried", "100", "c" * 40))
+        self.assertEqual(record["complete_run"], self.base["complete_run"])
+        self.assertEqual([r["run_id"] for r in record["runs"]], ["100", "200"])
+        self.assertEqual(record["files"]["src/transaction/beef.rs"]["commit"], "e" * 40)
+        self.assertNotIn("src/wallet/wire/gone.rs", record["files"])
+        # The next night carries tonight's figure with tonight's run named.
+        later = nightly.merge({"files": []}, dict(plan, commit="f" * 40), record, {}, "300")[0]
+        row = {r["file"]: r for r in later}["src/transaction/beef.rs"]
+        self.assertEqual((row["provenance"], row["run_id"], row["commit"]), ("carried", "200", "e" * 40))
+
+    def test_the_record_names_the_slots_the_run_held_and_why_791(self):
+        plan = dict(self.plan([], {}), max_parallel=14,
+                    max_parallel_reason="at 07:00Z, inside this crate's window")
+        run = nightly.merge({"files": []}, plan, self.base, {}, "200")[3]["runs"][-1]
+        self.assertEqual((run["max_parallel"], run["max_parallel_reason"]),
+                         (14, "at 07:00Z, inside this crate's window"))
+        # A plan before #791 names none, and the record adds none.
+        older = nightly.merge({"files": []}, self.plan([], {}), self.base, {}, "200")[3]
+        self.assertNotIn("max_parallel", older["runs"][-1])
+
+    def test_a_run_with_a_tail_names_the_tail_in_the_record_sentence_791(self):
+        import mutants_record as record
+        window = {"max_parallel": 14, "max_parallel_reason": "at 03:00Z, inside this crate's window"}
+        self.assertEqual(record.slots(window), "at 14 at a time, at 03:00Z, inside this crate's window; ")
+        tail = dict(window, shards_tail=9, max_parallel_tail=6)
+        self.assertEqual(record.slots(tail),
+                         "at 14 at a time for the window's shards and the 9 after them at 6 (the tail "
+                         "matrix, #791), at 03:00Z, inside this crate's window; ")
+        self.assertEqual(record.slots({}), "at six at a time, ")
+
+    def test_a_record_before_791_is_rewritten_byte_for_byte_791(self):
+        import mutants_record as record
+        census = Path(__file__).resolve().parents[2] / "docs" / "census"
+        doc = json.loads((census / "mutants-2026-11-04.json").read_text())
+        self.assertNotIn("max_parallel_reason", doc["runs"]["complete"])
+        self.assertEqual(record.markdown_complete(doc),
+                         (census / "mutants-2026-11-04.md").read_text())
+        doc["runs"]["complete"].update(max_parallel=14, max_parallel_reason="at 07:00Z, inside this crate's window",
+                          github_waits=["the macos-26-arm64 image failure | run 41861794622"])
+        text = record.markdown_complete(doc)
+        self.assertIn("(23 shards at 14 at a time, at 07:00Z, inside this crate's window; ", text)
+        self.assertIn("\n- the macos-26-arm64 image failure | run 41861794622\n", text)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            record.one_line("an incident\n## a heading")
+
+    def test_a_carried_figure_below_its_floor_is_a_finding_not_a_failure(self):
+        plan = self.plan([], {})
+        rows, findings, errors, _ = nightly.merge({"files": []}, plan, self.base, {}, "200")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(findings), 1)
+        self.assertIn("src/script/script.rs: carried 60.00% below its 80% floor, measured by "
+                      f"run 100 at {'c' * 40}", findings[0])
+        script = {r["file"]: r for r in rows}["src/script/script.rs"]
+        self.assertIs(script["passed"], False)
+        # Below its floor tonight, the same file fails the night.
+        night = {"files": [dict(script, provenance=None, passed=False)], "errors": ["x: below"]}
+        self.assertEqual(nightly.merge(night, plan, self.base, {}, "200")[1], [])
+
+    def test_a_carried_floor_is_judged_by_the_record(self):
+        floors = {"src/wallet/wire/reader.rs": {"percent": 95, "issue": self.ISSUE}}
+        _, findings, errors, _ = nightly.merge({"files": []}, self.plan([], {}), self.base,
+                                               floors, "200")
+        self.assertEqual(errors, [])
+        self.assertTrue(any(f.startswith("src/wallet/wire/reader.rs: carried 90.00% below its 95%")
+                            for f in findings))
+        floors = {"src/wallet/wire/absent.rs": {"percent": 50, "issue": self.ISSUE}}
+        errors = nightly.merge({"files": []}, self.plan([], {}), self.base, floors, "200")[2]
+        self.assertEqual(errors, ["floor has no measured file: src/wallet/wire/absent.rs"])
+
+    def report(self, plan, results):
+        (self.root / "base").mkdir(exist_ok=True)
+        nightly.write_json(self.root / "base" / "record.json", self.base)
+        nightly.write_json(self.root / "plan.json", plan)
+        (self.root / "Cargo.lock").write_text("# the lock\n")
+        (self.root / "ratchets.json").write_text("{}")
+        (self.root / "record").mkdir(exist_ok=True)
+        output = self.root / "summary.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            status = nightly.report(argparse.Namespace(
+                input=results, output=output, expected_shards=None,
+                floors=self.root / "ratchets.json", commit="e" * 40, plan=self.root / "plan.json",
+                base_record=self.root / "base", record_output=self.root / "record" / "record.json",
+                lockfile=self.root / "Cargo.lock", run_id="200"))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+    def test_705_a_probe_is_judged_and_writes_no_record(self):
+        plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}),
+                    mode="probe", probe="src/transaction/beef.rs")
+        status, result, markdown = self.report(plan, self.night(*["CaughtMutant"] * 9,
+                                                                "MissedMutant"))
+        self.assertEqual((status, result["complete"], result["mode"]), (0, True, "probe"))
+        self.assertEqual([row["file"] for row in result["files"]], ["src/transaction/beef.rs"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        self.assertIn("Mode: a probe of `src/transaction/beef.rs` alone in one shard (#705)",
+                      markdown)
+
+    def test_the_scoreboard_names_each_figures_provenance(self):
+        status, result, markdown = self.report(
+            self.plan([{"surface": "beef", "shard": "0/1"}], {"beef": ["src/transaction/beef.rs"]}),
+            self.night(*["CaughtMutant"] * 9, "MissedMutant"))
+        self.assertEqual(status, 0, result["errors"])
+        self.assertIn("| Result | Figure |", markdown)
+        self.assertIn("| `src/transaction/beef.rs` | 9 | 1 | 0 | 0 | 90.00% | 80% | PASS | night |",
+                      markdown)
+        self.assertIn(f"| FAIL | carried: run 100 at `{'c' * 8}` |", markdown)
+        self.assertIn(f"the complete run 100 at `{'c' * 40}`", markdown)
+        self.assertIn("Carried below their floors", markdown)
+        record = json.loads((self.root / "record" / "record.json").read_text())
+        self.assertEqual(record["lockfile_sha256"], nightly.lockfile_digest(self.root / "Cargo.lock"))
+        self.assertTrue((self.root / "record" / "Cargo.lock").is_file())
+
+    def test_fold2_the_record_and_the_scoreboard_name_the_callee_rules_files(self):
+        plan = dict(self.plan([{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}),
+                    callee_rule=True, callee_added=["src/wallet/wire/reader.rs"])
+        status, result, markdown = self.report(plan, self.night(*["CaughtMutant"] * 9, "MissedMutant"))
+        self.assertEqual(status, 0, result["errors"])
+        run = json.loads((self.root / "record" / "record.json").read_text())["runs"][-1]
+        self.assertEqual((run["run_id"], run["commit"], run["callee_added"]), ("200", "e" * 40, 1))
+        self.assertIn("The callee rule added 1 file tonight (incremental): "
+                      "`src/wallet/wire/reader.rs`.", markdown)
+        # A night where it adds none, and a complete run, print 0 with the mode named.
+        empty = self.root / "no-shards"
+        empty.mkdir()
+        _, _, markdown = self.report(dict(self.plan([], {}), callee_rule=True, callee_added=[]),
+                                     empty)
+        self.assertIn("The callee rule added 0 files tonight (incremental).", markdown)
+        self.assertEqual(json.loads((self.root / "record" / "record.json").read_text())
+                         ["runs"][-1]["callee_added"], 0)
+        night = nightly.merge({"files": []}, {"mode": "complete", "commit": "e" * 40,
+                                              "measured": {}, "callee_added": []}, None, {}, "300")[3]
+        self.assertEqual(night["runs"], [{"run_id": "300", "commit": "e" * 40, "mode": "complete",
+                                          "files": 0, "callee_added": 0}])
+        self.assertIn("The callee rule added 0 files tonight (complete: every file measured).",
+                      nightly.callee_line({"mode": "complete", "callee_rule": True,
+                                           "callee_added": []}))
+        self.assertIn("The callee rule is off (`CALLEE_RULE`): it added 0 files tonight (incremental).",
+                      nightly.callee_line({"mode": "incremental", "callee_rule": False,
+                                           "callee_added": []}))
+
+    def test_an_empty_plan_carries_every_figure(self):
+        empty = self.root / "no-shards"
+        empty.mkdir()
+        status, result, markdown = self.report(self.plan([], {}), empty)
+        self.assertEqual(status, 0, result["errors"])
+        self.assertEqual({r["provenance"] for r in result["files"]}, {"carried"})
+        self.assertEqual(len(json.loads((self.root / "record" / "record.json").read_text())
+                             ["runs"]), 2)
+
+    def test_a_missing_shard_fails_the_night_and_writes_no_record(self):
+        status, result, _ = self.report(
+            self.plan([{"surface": "beef", "shard": "0/2"}, {"surface": "beef", "shard": "1/2"}],
+                      {"beef": ["src/transaction/beef.rs"]}),
+            self.night("CaughtMutant"))
+        self.assertEqual(status, 1)
+        self.assertFalse(result["complete"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+
+    def test_an_incremental_shard_with_no_mutant_is_complete(self):
+        root = self.night("CaughtMutant")
+        shard = root / "beef-1-2"
+        shard.mkdir()
+        nightly.write_json(shard / "run.json", {
+            "surface": "beef", "shard": "1/2", "commit": "e" * 40, "exit_code": 0, "empty": True,
+            "files": ["src/transaction/beef.rs"], "command": ["cargo", "mutants", "--shard", "1/2"]})
+        nightly.write_json(shard / "candidates.json", [])
+        self.change_shard(root, "0/2")
+        result = nightly.collect(root, None, {}, planned={("beef", "0/2"), ("beef", "1/2")},
+                                 floor_files=False)
+        self.assertTrue(result["passed"], result["errors"])
+        # Without the runner's mark, a shard with no candidates is broken evidence.
+        self.change_json(shard / "run.json", lambda d: d.pop("empty"))
+        self.assertFalse(nightly.collect(root, None, {}, planned={("beef", "0/2"), ("beef", "1/2")},
+                                         floor_files=False)["complete"])
+
+    def change_json(self, path, edit):
+        data = json.loads(path.read_text())
+        edit(data)
+        nightly.write_json(path, data)
+
+    def change_shard(self, root, shard):
+        for run in root.glob("beef-0-1/run.json"):
+            self.change_json(run, lambda d: d.update(shard=shard, command=["cargo", "mutants",
+                                                                           "--shard", shard]))
+
+    def test_the_newest_record_of_the_line_on_the_pins_ancestry_is_carried(self):
+        def artifact(id, created, branch="beta", expired=False):
+            return {"id": id, "name": nightly.RECORD_ARTIFACT, "expired": expired,
+                    "created_at": created, "workflow_run": {"id": id * 10, "head_branch": branch}}
+        bodies = {1: "a", 2: "b", 3: "c", 4: "d", 5: "e"}
+        listing = [artifact(1, "2026-11-01"), artifact(2, "2026-11-03"),
+                   artifact(3, "2026-11-04", branch="main"), artifact(4, "2026-11-05", expired=True),
+                   artifact(5, "2026-11-02")]
+        def fetch(a):
+            commit = bodies[a["id"]] * 40
+            return {"record.json": json.dumps({"commit": commit,
+                                               "complete_run": {"commit": "a" * 40}}).encode()}
+        # Run 2's commit is not on the pin's ancestry (it measured a later commit).
+        ancestors = {"a" * 40, "e" * 40}
+        found, files = nightly.newest_record(listing, "beta", "f" * 40, fetch,
+                                             lambda old, new: old in ancestors)
+        self.assertEqual(found["id"], 5)
+        self.assertEqual(nightly.newest_record([], "beta", "f" * 40, fetch, lambda o, n: True),
+                         (None, None))
+
+
+
+    # One surface of the complete run alone: judged against its floors, recorded nowhere.
+    def alone(self, *outcomes, matrix=None):
+        plan = dict(self.plan(matrix or [{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}),
+                    mode="complete", surface="beef")
+        return self.report(plan, self.night(*outcomes))
+
+    def test_a_surface_alone_is_judged_against_its_floors_and_writes_no_record(self):
+        # RED before the change: a complete plan of one surface failed on every other
+        # surface's files (`measured, but neither tonight's nor the record's`).
+        status, result, markdown = self.alone(*["CaughtMutant"] * 9, "MissedMutant")
+        self.assertEqual((status, result["errors"]), (0, []))
+        self.assertEqual((result["complete"], result["mode"], result["surface"]),
+                         (True, "complete", "beef"))
+        self.assertEqual([(row["file"], row["passed"]) for row in result["files"]],
+                         [("src/transaction/beef.rs", True)])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        self.assertIn("Mode: the beef surface of the complete run alone: its files judged "
+                      "against their floors, nothing carried, no record written", markdown)
+        self.assertIn("| `src/transaction/beef.rs` | 9 | 1 | 0 | 0 | 90.00% | 80% | PASS |",
+                      markdown)
+
+    def test_a_surface_alone_below_its_floor_or_short_of_a_shard_is_red(self):
+        status, result, _ = self.alone(*["CaughtMutant"] * 7, *["MissedMutant"] * 3)
+        self.assertEqual(status, 1)
+        self.assertIn("src/transaction/beef.rs: below 80% or no viable mutants", result["errors"])
+        status, result, _ = self.alone(
+            *["CaughtMutant"] * 9, "MissedMutant",
+            matrix=[{"surface": "beef", "shard": "0/2"}, {"surface": "beef", "shard": "1/2"}])
+        self.assertEqual(status, 1)
+        self.assertTrue(any("missing or unexpected shards against the plan" in e
+                            for e in result["errors"]), result["errors"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        # A plan of one surface that names another's shard is refused.
+        status, result, _ = self.alone(
+            *["CaughtMutant"] * 9, "MissedMutant",
+            matrix=[{"surface": "beef", "shard": "0/1"}, {"surface": "wire", "shard": "0/1"}])
+        self.assertIn("a plan of the beef surface alone names shards of wire", result["errors"])
+
+
+class TwoStageConfirmation705(unittest.TestCase):
+    """#705: a survivor is confirmed in two stages, stage one `--lib` and the file's reaching
+    rows, stage two the shard's whole set on stage one's survivors alone; a timeout of either
+    is #781's lone re-run on the shard's command, and the record names the stage of each
+    kill. The witness: two files, a kill in each stage, a survivor of both, a timeout."""
+
+    A, B = "src/wallet/wire/a.rs", "src/wallet/wire/b.rs"
+    SHARD = ["cargo", "mutants", "--sharding", "round-robin", "--shard", "0/1",
+             "--cargo-arg=--lib", "--cargo-arg=--test=t_a", "--cargo-arg=--test=t_b",
+             "--cargo-arg=--test=wire_tracing_sink"]
+    WHOLE = ["t_a", "t_b", "wire_tracing_sink"]
+    # Each mutant's outcome in stage one, stage two and its lone re-run.
+    PLAN = {"a1": ("CaughtMutant", None, None), "a2": ("MissedMutant", "CaughtMutant", None),
+            "b1": ("MissedMutant", "MissedMutant", None), "b2": ("Timeout", None, "CaughtMutant")}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.temp.name)
+        for file in (self.A, self.B):
+            Path(file).parent.mkdir(parents=True, exist_ok=True)
+            Path(file).write_text("fn f() -> usize {\n    0\n}\n")
+        self.mutants = {key: {"file": self.A if key[0] == "a" else self.B,
+                              "name": f"{self.A if key[0] == 'a' else self.B}:{key[1]}:5: "
+                                      f"replace f with {key}",
+                              "span": {"start": {"line": int(key[1]), "column": 5}},
+                              "genre": "FnValue", "replacement": "1",
+                              "function": {"function_name": "f"}}
+                        for key in self.PLAN}
+        self.key = {m["name"]: k for k, m in self.mutants.items()}
+
+    def outcomes(self, entries):
+        return TimeoutReRun781.outcomes([(self.mutants[k], s) for k, s in entries])
+
+    def run_night(self, plan=None, exit_of=None, night_plan=None, args_of=None, listing=None,
+                  deadline=None, bound_at=None):
+        """`run` on the witness's shard, cargo faked: its calls, status and `run.json`;
+        `exit_of(stage, code)` the fake's exit code for a pass of that stage; `listing` the
+        listing's text, else the witness's mutants as JSON."""
+        plan = plan or dict(self.PLAN)
+        night = Path(self.temp.name) / "plan.json"
+        nightly.write_json(night, night_plan or {"mode": "incremental",
+                                                 "files": {"wire": [self.A, self.B]},
+                                                 "surface_tests": {"wire": self.WHOLE},
+                                                 "stage_one": {self.A: ["t_a"], self.B: []}})
+        output, calls = Path(self.temp.name) / "run", []
+
+        def cargo(command, stdout=None, timeout=None, **_):
+            calls.append(command)
+            if "--list" in command:
+                stdout.write(json.dumps(list(self.mutants.values())) if listing is None
+                             else listing)
+                return subprocess.CompletedProcess(command, 0)
+            where = command[command.index("--output") + 1]
+            stage = 1 if "/stage/1/" in where else 2 if "/stage/2/" in where else 3
+            if timeout is not None and stage == bound_at:
+                raise subprocess.TimeoutExpired(command, timeout)
+            given = [self.key[n] for n in self.key
+                     if nightly.exact_name(n) in command]
+            entries = [(k, plan[k][stage - 1]) for k in given]
+            out = Path(where) / "mutants.out"
+            out.mkdir(parents=True)
+            nightly.write_json(out / "outcomes.json", self.outcomes(entries))
+            codes = {"MissedMutant": 2, "Timeout": 3}
+            code = max([codes.get(s, 0) for _, s in entries], default=0)
+            return subprocess.CompletedProcess(
+                command, exit_of(stage, code) if exit_of else code)
+
+        # A pass under a deadline is a process of its own session (`bounded_run`, #705's
+        # review): the fake records what it is given and what it is sent.
+        self.popens, self.killed = [], []
+        test = self
+
+        class Pass:
+            def __init__(self, command, env=None, start_new_session=False):
+                self.command, self.pid, self.signals = command, 4242, []
+                self.result = None
+                test.popens.append({"command": command, "session": start_new_session,
+                                    "timeouts": [], "signals": self.signals})
+
+            def wait(self, timeout=None):
+                test.popens[-1]["timeouts"].append(timeout)
+                if self.signals:
+                    return -2
+                self.result = cargo(self.command, timeout=timeout)
+                return self.result.returncode
+
+            def send_signal(self, number):
+                self.signals.append(number)
+
+        with patch("subprocess.run", side_effect=cargo), \
+                patch("subprocess.Popen", side_effect=Pass), \
+                patch.object(nightly.os, "killpg",
+                             side_effect=lambda pid, sig: self.killed.append((pid, sig))), \
+                patch("subprocess.check_output", return_value="c" * 40), \
+                patch.object(nightly, "mutation_args",
+                             side_effect=args_of or (lambda *_, **__: list(self.SHARD))), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.run(argparse.Namespace(
+                output=output, file=[], plan=night, surface="wire", shard="0/1",
+                commit=None, deadline_minutes=deadline))
+        return status, calls, json.loads((output / "run.json").read_text())
+
+    def packaged(self):
+        """The witness's shard run, packaged as the score job reads it."""
+        self.run_night()
+        artifact = Path(self.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.temp.name) / "run", output=artifact))
+        return artifact
+
+    def test_705_stage_one_runs_each_file_s_reaching_rows_and_stage_two_its_survivors(self):
+        status, calls, metadata = self.run_night()
+        self.assertEqual((status, metadata["exit_code"], metadata["confirmation"]), (3, 3, 2))
+        lists, one_empty, one_a, two, rerun = calls
+        self.assertIn("--list", lists)
+        # Stage one: one pass per set, in place (no --jobs, no shard), each mutant by name.
+        for call in (one_empty, one_a, two):
+            self.assertIn("--in-place", call)
+            self.assertNotIn("--jobs", call)
+            self.assertNotIn("--shard", call)
+        tests = [[a.removeprefix("--cargo-arg=--test=") for a in c
+                  if a.startswith("--cargo-arg=--test=")] for c in (one_empty, one_a, two)]
+        self.assertEqual(tests, [[], ["t_a"], self.WHOLE])
+        self.assertEqual([[self.key[n] for n in self.key if nightly.exact_name(n) in c]
+                          for c in (one_empty, one_a, two)], [["b1", "b2"], ["a1", "a2"],
+                                                               ["a2", "b1"]])
+        # The timeout's lone re-run is the shard's whole command (#781), not a stage's.
+        self.assertNotIn("--in-place", rerun)
+        self.assertIn("--cargo-arg=--test=t_b", rerun)
+        self.assertEqual(rerun[rerun.index("--re") + 1],
+                         nightly.exact_name(self.mutants["b2"]["name"]))
+        self.assertEqual([(s["stage"], s["index"]) for s in metadata["stages"]],
+                         [(1, 0), (1, 1), (2, 0)])
+        diff = (Path(self.temp.name) / "run" / "stage" / "1" / "0" / "lines.diff").read_text()
+        self.assertEqual(diff, f"--- a/{self.B}\n+++ b/{self.B}\n@@ -1,1 +1,1 @@\n"
+                               f"-fn f() -> usize {{\n+fn f() -> usize {{\n"
+                               f"@@ -2,1 +2,1 @@\n-    0\n+    0\n")
+
+    def test_705_no_survivor_of_stage_one_runs_no_stage_two(self):
+        plan = {k: ("CaughtMutant", None, None) for k in self.PLAN}
+        status, calls, metadata = self.run_night(plan)
+        self.assertEqual((status, len(calls)), (0, 3))
+        self.assertEqual([s["stage"] for s in metadata["stages"]], [1, 1])
+
+    def test_705_the_record_names_the_stage_of_each_kill(self):
+        result = nightly.collect(self.packaged(), None, {})
+        self.assertEqual(result["errors"], [f"{self.B}: below 80% or no viable mutants"])
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["confirmation"], "two stages")
+        rows = {row["file"]: row for row in result["files"]}
+        self.assertEqual((rows[self.A]["caught"], rows[self.A]["missed"]), (2, 0))
+        self.assertEqual((rows[self.B]["caught"], rows[self.B]["missed"]), (1, 1))
+        self.assertEqual(rows[self.A]["caught_by_stage"], {"one": 1, "two": 1, "rerun": 0})
+        self.assertEqual(rows[self.B]["caught_by_stage"], {"one": 0, "two": 0, "rerun": 1})
+        self.assertEqual([(self.key[r["mutant"]], r["stage"]) for r in result["stage_kills"]],
+                         [("a1", "one"), ("a2", "two"), ("b2", "rerun")])
+        self.assertEqual([r.get("timed_out_in") for r in result["stage_kills"]],
+                         [None, None, "one"])
+        self.assertIn("stage one caught 1, stage two 1, the lone re-runs 1",
+                      nightly.stage_text(result))
+
+    def errors_with(self, edit):
+        artifact = self.packaged()
+        path = artifact / "run" / "run.json"
+        metadata = json.loads(path.read_text())
+        edit(metadata, artifact / "run")
+        nightly.write_json(path, metadata)
+        return nightly.collect(artifact, None, {})["errors"]
+
+    def test_705_a_survivor_without_stage_two_fails_closed(self):
+        def drop(metadata, _):
+            metadata["stages"] = metadata["stages"][:2]
+        self.assertIn("('wire', '0/1'): 2 stage-one survivors and no stage two",
+                      self.errors_with(drop))
+
+    def test_705_stage_two_on_less_than_the_whole_set_fails_closed(self):
+        def narrow(metadata, _):
+            metadata["stages"][2]["tests"] = ["t_a"]
+        self.assertIn("('wire', '0/1'): stage two runs 1 binaries, not the shard's whole set "
+                      "of 3", self.errors_with(narrow))
+
+    def test_705_stage_two_on_other_mutants_than_the_survivors_fails_closed(self):
+        def other(metadata, _):
+            metadata["stages"][2]["mutants"] = metadata["stages"][2]["mutants"][:1]
+        self.assertIn("('wire', '0/1'): stage two ran 1 mutants, not stage one's 2 survivors",
+                      self.errors_with(other))
+
+    def test_705_a_stage_one_binary_outside_the_shard_s_set_fails_closed(self):
+        def outside(metadata, _):
+            metadata["stages"][1]["tests"] = ["t_a", "elsewhere"]
+            metadata["stage_one"][TwoStageConfirmation705.A] = ["t_a", "elsewhere"]
+        self.assertIn("('wire', '0/1'): stage 1 pass 1 runs a binary outside the shard's "
+                      "set: ['elsewhere']", self.errors_with(outside))
+
+    def test_705_a_mutant_no_stage_one_pass_ran_fails_closed(self):
+        def lost(metadata, _):
+            metadata["stages"][1]["mutants"] = metadata["stages"][1]["mutants"][1:]
+        errors = self.errors_with(lost)
+        self.assertIn("('wire', '0/1'): stage one gave 3 of the shard's 4 mutants", errors)
+
+    def test_705_a_stage_that_tested_fewer_than_it_was_given_fails_closed(self):
+        def short(_, run):
+            path = run / "stage" / "2" / "0" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"] = data["outcomes"][:2]
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 2 pass 0: 2 given, 1 tested",
+                      self.errors_with(short))
+
+    def test_705_a_red_stage_baseline_fails_closed(self):
+        def red(_, run):
+            path = run / "stage" / "1" / "1" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"][0]["summary"] = "Failure"
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 1 pass 1: expected one successful baseline",
+                      self.errors_with(red))
+
+    def test_705_another_shard_s_mutant_on_a_stage_s_line_is_left_out(self):
+        def extra(_, run):
+            path = run / "stage" / "1" / "1" / "outcomes.json"
+            data = json.loads(path.read_text())
+            data["outcomes"].append({"scenario": {"Mutant": dict(
+                self.mutants["a1"], name=f"{self.A}:1:9: delete field x")},
+                "summary": "MissedMutant"})
+            nightly.write_json(path, data)
+        self.assertEqual(self.errors_with(extra), [f"{self.B}: below 80% or no viable mutants"])
+
+    def test_705_shards_under_two_confirmations_fail_closed(self):
+        artifact = self.packaged()
+        # A second shard of the surface, judged in one pass: its pass's outcomes at the top.
+        other = artifact / "wire-1-2"
+        other.mkdir()
+        mutant = dict(self.mutants["a1"], name=f"{self.A}:3:1: replace f with 7")
+        nightly.write_json(other / "candidates.json", [mutant])
+        nightly.write_json(other / "outcomes.json", TimeoutReRun781.outcomes(
+            [(mutant, "CaughtMutant")]))
+        nightly.write_json(other / "run.json", {
+            "surface": "wire", "shard": "1/2", "commit": "c" * 40, "exit_code": 0,
+            "files": [self.A, self.B], "timeout_rerun": 1, "reruns": [],
+            "command": json.loads((artifact / "run" / "run.json").read_text())["command"]})
+        self.assertIn("shards confirmed under different rules (#705): some in two stages, "
+                      "some in one pass", nightly.collect(artifact, None, {})["errors"])
+
+    def staged_run_dir(self):
+        """The witness's shard as `mutants_record.py fetch` lays a run out: the shard's
+        artifact, the score job's scoreboard (`report`, its own writer), the jobs' listing
+        and the run's provenance."""
+        artifact = self.packaged()
+        run_dir = Path(self.temp.name) / "fetched"
+        shutil.copytree(artifact, run_dir / "shards" / "mutants-wire-0-1")
+        floors = Path(self.temp.name) / "ratchets.json"
+        nightly.write_json(floors, {})
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.report(argparse.Namespace(
+                input=run_dir / "shards", output=run_dir / "summary" / "mutation-summary.json",
+                expected_shards=None, floors=floors))
+        nightly.write_json(run_dir / "plan" / "plan.json", {
+            "matrix": [{"surface": "wire", "shard": "0/1"}],
+            "measured": {self.A: "wire", self.B: "wire"}})
+        nightly.write_json(run_dir / "jobs.json", [
+            {"name": "Mutants (wire, 0/1)", "status": "completed", "conclusion": "success",
+             "started_at": "2026-11-04T00:58:00Z", "completed_at": "2026-11-04T04:10:00Z"},
+            {"name": "Mutation score floor", "status": "completed", "conclusion": "failure",
+             "started_at": "2026-11-04T04:11:00Z", "completed_at": "2026-11-04T04:12:00Z"}])
+        nightly.write_json(run_dir / "meta.json", {
+            "run_id": 1, "commit": "c" * 40, "branch": "beta",
+            "dispatched": "2026-11-04T00:57:00Z", "status_at_fetch": "completed",
+            "artifacts": {"mutants-wire-0-1": 2, "mutation-summary": 3}})
+        return run_dir, floors
+
+    def test_705_the_record_reads_a_staged_shard_as_its_verdicts(self):
+        import mutants_record as record
+        run_dir, _ = self.staged_run_dir()
+        found = record.survivors(run_dir)
+        by_key = {self.key[name]: m for name, m in found.items()}
+        self.assertEqual({k: (m["outcome"], m["stage"]) for k, m in by_key.items()},
+                         {"a1": ("caught", "one"), "a2": ("caught", "two"),
+                          "b1": ("missed", "two"), "b2": ("caught", "rerun")})
+        self.assertEqual((by_key["b2"]["pass_outcome"], by_key["b2"]["timed_out_in"]),
+                         ("timeout", "one"))
+        # A survivor is one of the whole set: stage one's two misses, stage two's one.
+        self.assertEqual([self.key[m["name"]] for m in found.values()
+                          if m["outcome"] in record.survived("rerun")], ["b1"])
+        shard = record.shard_rows(run_dir)[0]
+        self.assertEqual({k: shard[k] for k in ("total_mutants", "caught", "missed", "timeout",
+                                                "unviable")},
+                         {"total_mutants": 4, "caught": 3, "missed": 1, "timeout": 0,
+                          "unviable": 0})
+        self.assertEqual((shard["confirmation"], shard["stage_passes"], shard["stage_minutes"],
+                          shard["caught_by_stage"], shard["mutants_minutes"]),
+                         ("two stages", 3, {"one": 120.0, "two": 60.0},
+                          {"one": 1, "two": 1, "rerun": 1}, 180.0))
+        # Each pass's minutes under its mutant's verdict: a2's stage-one miss with its kill,
+        # b1's two passes with the survivors, b2's timed-out pass under its own heading.
+        self.assertEqual(shard["minutes_by_outcome"],
+                         {"baseline": 2.0, "caught": 4.7, "survived": 2.3, "unviable": 0.0,
+                          "timed_out": 1.2, "rerun_baseline": 0.7})
+        self.assertEqual(record.survivor_term([shard])["wire"]["survived"], 1)
+
+    def test_705_a_complete_staged_run_is_judged_and_recorded(self):
+        import mutants_record as record
+        run_dir, floors = self.staged_run_dir()
+        previous = Path(self.temp.name) / "previous.json"
+        nightly.write_json(previous, {"runs": {"complete": {}}, "files": [],
+                                      "timeout_rule": "rerun"})
+        out = Path(self.temp.name) / "record" / "mutants-2026-11-04"
+        out.parent.mkdir()
+        with patch.object(record.subprocess, "check_output", return_value=(
+                "MUTANTS_TEST_VMEM_KB=4000000\n")), patch("sys.stdout", new=io.StringIO()):
+            self.assertEqual(record.write_complete(argparse.Namespace(
+                record=floors, widened=run_dir, previous=previous, out=out,
+                checkpoint=None, github_wait=[])), 0)
+        document = json.loads(out.with_suffix(".json").read_text())
+        self.assertEqual(document["confirmation"], "two stages")
+        self.assertEqual([(self.key[k["mutant"]], k["stage"]) for k in document["stage_kills"]],
+                         [("a1", "one"), ("a2", "two"), ("b2", "rerun")])
+        self.assertEqual(document["totals"]["caught_by_stage"], {"one": 1, "two": 1, "rerun": 1})
+        self.assertEqual(document["totals"]["survivors"], 1)
+        self.assertEqual([(g["file"], [self.key[m["name"]] for m in g["mutants"]])
+                          for g in document["survivors"]], [(self.B, ["b1"])])
+        self.assertIn("- Confirmation (#705): two stages; stage one caught 1, stage two 1, the "
+                      "lone re-runs 1", out.with_suffix(".md").read_text())
+
+    def test_705_the_record_refuses_a_staged_shard_the_judge_refuses(self):
+        import mutants_record as record
+        run_dir, _ = self.staged_run_dir()
+        path = run_dir / "shards" / "mutants-wire-0-1" / "run" / "run.json"
+        metadata = json.loads(path.read_text())
+        metadata["stages"] = metadata["stages"][:2]
+        nightly.write_json(path, metadata)
+        with self.assertRaisesRegex(SystemExit, r"2 stage-one survivors and no stage two"):
+            record.survivors(run_dir)
+        with self.assertRaisesRegex(SystemExit, r"2 stage-one survivors and no stage two"):
+            record.shard_rows(run_dir)
+        metadata["confirmation"] = 3
+        nightly.write_json(path, metadata)
+        with self.assertRaisesRegex(SystemExit, r"unknown confirmation 3"):
+            record.survivors(run_dir)
+
+    def test_705_a_mutant_in_two_stage_one_passes_fails_closed(self):
+        def twice(metadata, _):
+            metadata["stages"][0]["mutants"].append(metadata["stages"][1]["mutants"][0])
+        self.assertTrue(any("in 2 stage-one passes" in e for e in self.errors_with(twice)))
+
+    def test_705_a_stage_two_timeout_is_re_run_alone_on_the_shard_s_command(self):
+        plan = dict(self.PLAN, b1=("MissedMutant", "Timeout", "CaughtMutant"))
+        status, calls, metadata = self.run_night(plan)
+        reruns = [c for c in calls if "--output" in c and "/rerun/" in c[c.index("--output") + 1]]
+        self.assertEqual(sorted(r["mutant"] for r in metadata["reruns"]),
+                         sorted([self.mutants["b1"]["name"], self.mutants["b2"]["name"]]))
+        self.assertEqual(len(reruns), 2)
+        self.assertTrue(all("--in-place" not in r and "--cargo-arg=--test=t_b" in r
+                            for r in reruns))
+        self.assertEqual(status, 3)
+
+    def test_705_a_lone_rerun_on_less_than_the_whole_set_fails_closed(self):
+        def narrow(metadata, _):
+            metadata["reruns"][0]["command"].remove("--cargo-arg=--test=t_b")
+        self.assertIn(f"('wire', '0/1'): lone re-run of {self.mutants['b2']['name']} runs "
+                      f"less than the shard's whole set (#705)", self.errors_with(narrow))
+
+    def test_705_a_stage_command_other_than_its_record_s_fails_closed(self):
+        def other(metadata, _):
+            metadata["stages"][0]["command"].remove("--cargo-arg=--lib")
+        self.assertIn("('wire', '0/1'): stage 1 pass 0: its command is not its record's",
+                      self.errors_with(other))
+
+    def test_705_a_mutant_run_by_another_file_s_rows_fails_closed(self):
+        def moved(metadata, _):
+            metadata["stage_one"][TwoStageConfirmation705.A] = ["t_b"]
+        self.assertTrue(any("by another file's reaching rows" in e
+                            for e in self.errors_with(moved)))
+
+    def test_705_two_stage_two_passes_fail_closed(self):
+        def doubled(metadata, _):
+            metadata["stages"].append(dict(metadata["stages"][2], index=1))
+        self.assertIn("('wire', '0/1'): 2 stage-two passes", self.errors_with(doubled))
+
+    def test_705_a_failed_stage_pass_fails_closed(self):
+        def failed(metadata, _):
+            metadata["stages"][0]["exit_code"] = 101
+        self.assertIn("('wire', '0/1'): stage 1 pass 0 failed (101)", self.errors_with(failed))
+
+    def test_705_an_unfinished_stage_pass_fails_closed(self):
+        def unfinished(_, run):
+            path = run / "stage" / "1" / "0" / "outcomes.json"
+            data = json.loads(path.read_text())
+            del data["end_time"]
+            nightly.write_json(path, data)
+        self.assertIn("('wire', '0/1'): stage 1 pass 0 unfinished or another tool",
+                      self.errors_with(unfinished))
+
+    def test_705_an_unknown_confirmation_fails_closed(self):
+        def unknown(metadata, _):
+            metadata["confirmation"] = 3
+        self.assertIn("('wire', '0/1'): unknown confirmation 3", self.errors_with(unknown))
+
+    def test_705_two_stages_without_the_lone_re_run_fail_closed(self):
+        def unmarked(metadata, _):
+            del metadata["timeout_rerun"]
+        self.assertIn("('wire', '0/1'): two stages without the lone re-run (#705, #781)",
+                      self.errors_with(unmarked))
+
+    def test_705_a_probe_s_shard_mutates_its_one_file_alone(self):
+        passed = {}
+
+        def args(surface, shard, files=(), tests=None):
+            passed.update(files=list(files), tests=tests)
+            return list(self.SHARD)
+        _, _, metadata = self.run_night(args_of=args, night_plan={
+            "mode": "probe", "probe": self.A, "files": {"wire": [self.A]},
+            "surface_tests": {"wire": self.WHOLE},
+            "stage_one": {self.A: ["t_a"], self.B: []}})
+        self.assertEqual((passed["files"], metadata["files"]), ([self.A], [self.A]))
+
+    def test_705_a_failed_stage_one_stops_the_shard_before_stage_two(self):
+        status, calls, metadata = self.run_night(
+            exit_of=lambda stage, code: 4 if stage == 1 else code)
+        outputs = [c[c.index("--output") + 1] for c in calls if "--output" in c]
+        self.assertFalse(any("/stage/2/" in o or "/rerun/" in o for o in outputs))
+        self.assertEqual((status, metadata["exit_code"]), (4, 4))
+
+
+    # The six-hour finding (run 46809018009): a shard never runs to the runner's limit.
+    def test_705_six_hours_a_shard_its_deadline_reaches_writes_a_record_incomplete_by_time(self):
+        status, calls, metadata = self.run_night(deadline=315, bound_at=2)
+        self.assertEqual((status, metadata["exit_code"]), (nightly.INCOMPLETE_BY_TIME, 124))
+        self.assertEqual(metadata["incomplete"], {"by": "time", "deadline_minutes": 315,
+                                                  "reached_in": "stage 2 pass 0"})
+        # The passes that ended are kept; nothing runs after the deadline (no re-run).
+        self.assertEqual([(s["stage"], s["index"]) for s in metadata["stages"]], [(1, 0), (1, 1)])
+        self.assertFalse(any("/rerun/" in c[c.index("--output") + 1]
+                             for c in calls if "--output" in c))
+
+    def test_705_six_hours_a_deadline_in_stage_one_keeps_the_passes_before_it(self):
+        _, _, metadata = self.run_night(deadline=315, bound_at=1)
+        self.assertEqual((metadata["stages"], metadata["incomplete"]["reached_in"]),
+                         ([], "stage 1 pass 0"))
+
+    def test_705_six_hours_the_judge_reads_a_shard_stopped_by_time_as_incomplete(self):
+        self.run_night(deadline=315, bound_at=2)
+        artifact = Path(self.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.temp.name) / "run", output=artifact))
+        result = nightly.collect(artifact, None, {})
+        self.assertFalse(result["passed"])
+        self.assertIn("('wire', '0/1'): incomplete by time: the shard reached its 315-minute "
+                      "deadline in stage 2 pass 0; a complete run needs more shards of wire "
+                      "(`derived_shards`)", result["errors"])
+
+    def test_705_six_hours_no_deadline_runs_the_shard_as_before(self):
+        status, _, metadata = self.run_night()
+        self.assertEqual((status, "incomplete" in metadata), (3, False))
+        self.assertEqual(self.popens, [])
+
+    def test_705_six_hours_the_pass_the_deadline_reaches_is_interrupted_then_its_session_killed(self):
+        # #705's review: the timeout of `subprocess.run` killed cargo-mutants alone, its
+        # `cargo test` children ran on and an in-place pass's source stayed mutated.
+        self.run_night(deadline=315, bound_at=2)
+        stopped = self.popens[-1]
+        self.assertTrue(all(p["session"] for p in self.popens))
+        self.assertEqual(stopped["signals"], [nightly.signal.SIGINT])
+        self.assertEqual(stopped["timeouts"][1:], [nightly.STOP_GRACE_SECONDS, None])
+        self.assertEqual(self.killed, [(4242, nightly.signal.SIGKILL)])
+        # The passes before it ended on their own: no signal, no kill of theirs.
+        self.assertTrue(all(not p["signals"] for p in self.popens[:-1]))
+
+    def test_705_six_hours_a_pass_is_given_the_deadline_in_seconds(self):
+        self.run_night(deadline=315)
+        given = self.popens[0]["timeouts"][0]
+        self.assertTrue(315 * 60 - 5 < given <= 315 * 60, given)
+
+
+class ShardsFromMeasuredMinutes705(unittest.TestCase):
+    """The six-hour finding (run 46809018009 of 2026-12-02 on `beta` e83693d1): four of the
+    script surface's nine shards ran into the hosted runner's six hours. A complete run's
+    counts are derived from the measured minutes in the tree, so its longest shard is
+    expected inside two thirds of the limit."""
+
+    def rows(self, surface, n, mutants, minutes, fixed, stages=2):
+        return [{"surface": surface, "shard": f"{i}/{n}", "ended": "complete",
+                 "mutants": mutants, "mutant_minutes": minutes, "fixed_minutes": fixed,
+                 "stages": stages} for i in range(n)]
+
+    def test_705_six_hours_the_bound_is_two_thirds_of_the_runner_s_limit_and_the_job_s_under_it(self):
+        self.assertEqual(nightly.SHARD_BOUND_MINUTES, 240)
+        self.assertLess(nightly.SHARD_BOUND_MINUTES, nightly.SHARD_DEADLINE_MINUTES)
+        self.assertLess(nightly.SHARD_DEADLINE_MINUTES, nightly.JOB_TIMEOUT_MINUTES)
+        self.assertLess(nightly.JOB_TIMEOUT_MINUTES, nightly.RUNNER_LIMIT_MINUTES)
+        workflow = Path(__file__).resolve().parents[1].joinpath("workflows/nightly.yml").read_text()
+        self.assertEqual(workflow.count(
+            f"&& 60 || {nightly.JOB_TIMEOUT_MINUTES} }}}}"), 2)
+        self.assertEqual(workflow.count(
+            f"--stages 2 --deadline-minutes {nightly.SHARD_DEADLINE_MINUTES} "), 2)
+        self.assertNotIn("&& 60 || 360 }}", workflow)
+
+    def test_705_six_hours_a_measured_longest_shard_over_the_bound_gives_its_surface_more_shards(self):
+        # Two shards of 100 mutants at 3 minutes each and 20 fixed: 320 minutes, past 240.
+        derived = nightly.derived_shards(sources=[("t.json", self.rows("script", 2, 100, 300, 20))])
+        self.assertEqual(derived["script"]["shards"], 3)
+        self.assertLessEqual(derived["script"]["longest"], nightly.SHARD_BOUND_MINUTES)
+        self.assertEqual(derived["script"]["longest"], 20 + 67 * 3.0)
+
+    def test_705_six_hours_a_complete_record_s_two_stage_shards_count_as_well(self):
+        record = {"shards": [{"surface": "beef", "shard": f"{i}/2", "total_mutants": 100,
+                              "job_minutes": 330.0, "mutants_minutes": 315.0,
+                              "minutes_by_outcome": {"baseline": 15.0},
+                              "confirmation": "two stages"} for i in range(2)]}
+        rows = nightly.record_timing_rows(record)
+        self.assertEqual((rows[0]["mutant_minutes"], rows[0]["fixed_minutes"], rows[0]["stages"]),
+                         (300.0, 30.0, 2))
+        derived = nightly.derived_shards(sources=[("r.json", rows)])
+        # (240 - 30) / 3 = 70 mutants a shard: 200 in three.
+        self.assertEqual(derived["beef"]["shards"], 3)
+
+    def test_705_six_hours_a_one_pass_surface_is_scaled_by_the_growth_measured_on_another(self):
+        sources = [("new.json", self.rows("script", 1, 100, 200, 10)),
+                   ("old.json", self.rows("script", 1, 100, 100, 5, stages=1)
+                    + self.rows("wire", 1, 100, 50, 5, stages=1))]
+        derived = nightly.derived_shards(sources=sources)
+        self.assertEqual((derived["wire"]["per_mutant"], derived["wire"]["fixed"]), (1.0, 10))
+        self.assertEqual(derived["wire"]["basis"], "old.json, one pass, times 2.00")
+        self.assertEqual(derived["identity"]["basis"], "no measurement: COMPLETE_SHARDS")
+        # A tree with no two-stage measurement keeps COMPLETE_SHARDS.
+        self.assertIsNone(nightly.derived_shards(sources=sources[1:]))
+
+    def test_705_six_hours_a_cancelled_shard_s_projection_is_its_slowest(self):
+        derived = nightly.derived_shards(sources=[("t.json", self.rows("merkle", 1, 100, 100, 30) + [
+            {"surface": "merkle", "shard": "1/2", "ended": "cancelled", "mutants": 100,
+             "mutant_minutes": 200, "fixed_minutes": None, "stages": 2}])])
+        self.assertEqual((derived["merkle"]["per_mutant"], derived["merkle"]["fixed"]), (2.0, 30))
+
+    def test_705_six_hours_no_count_fits_a_shard_of_one_mutant_past_the_bound(self):
+        with self.assertRaisesRegex(SystemExit, "no count of shards fits"):
+            nightly.shards_within(10, 5.0, 236.0)
+
+    # The run's own measurement, named (#705's review: a test of the newest measurement in
+    # the tree turns red when the next record lands): the shard minutes of run 46809018009
+    # and the complete record of 2026-11-04 for the one-pass surfaces.
+    CENSUS = ("docs/census/shard-minutes-2026-12-02.json", "docs/census/mutants-2026-11-04.json")
+
+    def run_sources(self):
+        root = Path(__file__).resolve().parents[2]
+        return [s for s in nightly.measured_sources(root) if s[0] in self.CENSUS]
+
+    def test_705_six_hours_the_run_s_figures_give_the_script_surface_eighteen_shards(self):
+        # docs/census/shard-minutes-2026-12-02.json (as `timing` reads it since #705's review,
+        # the shard's own mutants alone): the slowest script shard 2/9 at 373.4 minutes for
+        # its 284 mutants (stage one 108.7, its 76 survivors at 3.48 minutes, shard 0/9's rate
+        # in stage two), 1.315 a mutant; the largest fixed 50.8 (3/9). (240 - 50.8) / 1.315 =
+        # 143.9 mutants a shard: 2,556 in eighteen of 142, 237.5. The measured counts alone,
+        # no listing.
+        derived = nightly.derived_shards(sources=self.run_sources(), listed={})
+        self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
+                         {"script": (18, 237.5), "beef": (3, 227.4), "merkle": (1, 56.9),
+                          "wire": (7, 225.0), "substrates": (17, 236.2),
+                          "identity": (1, None)})
+        self.assertEqual((derived["script"]["mutants"], derived["script"]["per_mutant"],
+                          derived["script"]["fixed"]), (2556, 1.315, 50.8))
+
+    def test_705_the_split_files_raise_their_surfaces_counts_from_the_listing(self):
+        # RED before #705: the counts read the measured mutants alone, 765 BEEF, 87 Merkle
+        # and no identity figure, where the sets with the split files list 1,449, 175 and
+        # 981: three BEEF shards, one identity shard of 981 mutants.
+        self.assertEqual(set(nightly.SET_MUTANTS), set(nightly.SURFACES))
+        derived = nightly.derived_shards(sources=self.run_sources(),
+                                         listed=nightly.SET_MUTANTS)
+        self.assertEqual({s: (d["shards"], d["mutants"]) for s, d in derived.items()},
+                         {"script": (18, 2556), "beef": (6, 1449), "merkle": (1, 175),
+                          "wire": (7, 793), "substrates": (17, 1162), "identity": (8, 981)})
+        self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES
+                            for d in derived.values()))
+        self.assertEqual(derived["identity"]["basis"],
+                         "no measurement: the two-part estimate at 53 targets, times 1.70")
+        self.assertEqual(derived["beef"]["basis"], "docs/census/shard-minutes-2026-12-02.json, "
+                         "two stages, 1449 mutants listed over 765 measured")
+
+    def test_705_a_listing_larger_than_the_measurement_takes_more_shards(self):
+        rows = self.rows("beef", 1, 100, 100, 20)
+        self.assertEqual(nightly.derived_shards(sources=[("t.json", rows)])["beef"]["shards"], 1)
+        # 300 mutants at a minute and 20 fixed: (240 - 20) a shard, two shards.
+        grown = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 300})
+        self.assertEqual((grown["beef"]["shards"], grown["beef"]["longest"]), (2, 170.0))
+        # A listing smaller than the measurement moves nothing.
+        same = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 10})
+        self.assertEqual(same["beef"]["mutants"], 100)
+
+    def test_705_no_two_stage_shard_that_ended_is_refused_by_name(self):
+        # #705's review: every two-stage shard cancelled, `max` of nothing raised ValueError.
+        rows = [dict(r, ended="cancelled", fixed_minutes=None)
+                for r in self.rows("script", 2, 100, 300, 20)]
+        with self.assertRaisesRegex(SystemExit, "no two-stage shard in docs/census ended"):
+            nightly.derived_shards(sources=[("t.json", rows)])
+
+    def plan_at(self, at, max_parallel=None):
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "plan.json"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                    patch("sys.stdout", new=io.StringIO()):
+                nightly.plan(argparse.Namespace(
+                    commit="c" * 40, mode="complete", base_record=None, repo=Path("."),
+                    output=output, at=at, max_parallel=max_parallel, probe=None))
+            return json.loads(output.read_text())
+
+    def test_705_six_hours_the_plan_on_the_tree_gives_a_complete_run_the_derived_counts(self):
+        # RED before the fix: the plan on the base gives the script surface nine.
+        planned = self.plan_at(OUTSIDE)
+        counts = Counter(m["surface"] for m in planned["matrix"])
+        self.assertEqual(dict(counts), {s: d["shards"] for s, d in
+                                        nightly.derived_shards(Path(".")).items()})
+        self.assertGreaterEqual(counts["script"], 18)
+        self.assertTrue(all(m["estimated_minutes"] <= nightly.SHARD_BOUND_MINUTES
+                            for m in planned["matrix"]))
+
+    def test_705_six_hours_the_derived_plan_s_waves_read_its_own_estimates(self):
+        # #705's review: inside the window the waves are projected from the derived
+        # estimates, and the window's last wave ends where 14-wide waves of them end.
+        start = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)
+        planned = self.plan_at(start)
+        self.assertIn("projected from the measured shard minutes in docs/census",
+                      planned["max_parallel_reason"])
+        estimates = {(m["surface"], m["shard"]): m["estimated_minutes"]
+                     for m in planned["matrix"]}
+        waves = nightly.project_waves(planned["matrix"], estimates, start,
+                                      nightly.WINDOW_PARALLEL)
+        inside = [w for w, ends in waves if ends <= start.replace(hour=9)]
+        self.assertEqual(planned["matrix_window"], [r for w in inside for r in w])
+        self.assertEqual(len(planned["matrix_window"]) + len(planned["matrix_tail"]),
+                         len(planned["matrix"]))
+
+
+class StageOneOnTheTree705(unittest.TestCase):
+    """#705 on the tree: a file's stage one is inside its direct set (the oracle's reach kept
+    whole: stage two runs the rest), and holds the binaries that name the file itself."""
+
+    @classmethod
+    def setUpClass(cls):
+        import affected_tests
+        cls.tree = affected_tests.Tree(Path("."))
+        cls.measured = nightly.measured_files()
+        cls.chosen = nightly.selection(cls.measured, tree=cls.tree)
+        cls.stage = nightly.stage_one(cls.chosen, tree=cls.tree, surfaces=cls.measured)
+
+    def test_705_every_file_s_stage_one_is_inside_its_shard_s_set(self):
+        """True by `stage_one`'s construction: this pins the plan's reading alone; the
+        judge's subset check (`test_705_a_stage_one_binary_outside_the_shard_s_set_fails_
+        closed`) is the guard over a run's record."""
+        for file, tests in self.stage.items():
+            surface = self.measured[file]
+            self.assertLessEqual(set(tests), {*self.chosen[file],
+                                              *nightly.SURFACE_TESTS.get(surface, ())}, file)
+
+    def test_705_multisig_s_stage_one_holds_the_625_tests_and_not_its_whole_module(self):
+        stage = self.stage["src/script/templates/multisig.rs"]
+        self.assertIn("p2pk_hybrid_625", stage)
+        self.assertLess(len(stage), len(self.chosen["src/script/templates/multisig.rs"]) // 4)
+
+    def test_705_a_row_naming_the_file_puts_its_binary_in_stage_one(self):
+        self.assertIn("wire_tracing_sink", self.stage["src/wallet/wire/diagnostics.rs"])
+
+    def test_705_a_nested_group_names_its_items(self):
+        self.assertTrue({"Multisig", "P2PK", "templates"} <= nightly.crate_names(
+            "use bsv_rs::script::templates::{Multisig, P2PK};"))
+        self.assertTrue({"Script", "op"} <= nightly.crate_names(
+            "use bsv_rs::{script::{Script, op}, // Address\n};"))
+        self.assertNotIn("Address", nightly.crate_names("use bsv_rs::{x, // Address\n};"))
+
+    def test_705_the_stage_command_names_its_mutants_runs_in_place_and_keeps_the_limits(self):
+        mutant = {"file": "src/wallet/wire/x.rs", "name": "src/wallet/wire/x.rs:3:1: replace f"}
+        command = nightly.stage_command("wire", [mutant], ["t_a"], Path("/r/lines.diff"))
+        self.assertEqual(command[:8], ["cargo", "mutants", "--no-shuffle", "--features",
+                                       "full,http,tracing", "--file", "src/wallet/wire/x.rs",
+                                       "--cargo-arg=--locked"])
+        self.assertIn("--cargo-arg=--test=t_a", command)
+        self.assertEqual(command[command.index("--re") + 1], nightly.exact_name(mutant["name"]))
+        self.assertNotIn("--jobs", command)
+        self.assertEqual(command[command.index("--in-diff"):],
+                         ["--in-diff", "/r/lines.diff", "--in-place", "--minimum-test-timeout",
+                          str(nightly.MINIMUM_TEST_TIMEOUT["wire"]), "--timeout-multiplier",
+                          str(nightly.TEST_TIMEOUT_MULTIPLIER), "--build-timeout", "300"])
+
+
+class ProbeOfADiff705(unittest.TestCase):
+    """#705's probe of a pull request's own diff (`probe_base`): only the mutants on the lines
+    the dispatched commit adds or changes against the merge base with the base, cargo-mutants'
+    own `--in-diff` on the shard's listing, one shard a surface, the two stages unchanged; the
+    score lists every missed mutant and judges the evidence alone, no floor."""
+
+    def setUp(self):
+        self.fixture = ReachRuleFixture("test_the_plan_diffs_from_the_complete_run_and_sizes_the_night")
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.repo = self.fixture.repo
+
+    def plan(self, probe_base, probe=None, mode="incremental"):
+        output = self.repo / "plan" / "plan.json"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), patch("sys.stdout", new=io.StringIO()):
+            nightly.plan(argparse.Namespace(
+                commit=self.fixture.git("rev-parse", "HEAD"), mode=mode, base_record=None,
+                repo=self.repo, output=output, at=OUTSIDE, max_parallel=None, probe=probe,
+                probe_base=probe_base))
+        return json.loads(output.read_text())
+
+    def edit(self, path, line):
+        source = self.repo / path
+        source.write_text(source.read_text() + line)
+
+    def test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard(self):
+        self.fixture.git("checkout", "-q", "-b", "change")
+        self.edit("src/script/script.rs", "pub fn added() -> bool { true }\n")
+        self.edit("src/script/spend/flow.rs", "pub fn more() -> u8 { 1 }\n")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+        planned = self.plan("beta")
+        self.assertEqual(planned["mode"], "probe")
+        self.assertIsNone(planned["probe"])
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs",
+                                                       "src/script/spend/flow.rs"]})
+        self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]],
+                         [("script", "0/1")])
+        diff = planned["probe_base"]
+        self.assertEqual((diff["ref"], diff["merge_base"], diff["diff"]),
+                         ("beta", self.fixture.base, "probe.diff"))
+        text = (self.repo / "plan" / "probe.diff").read_text()
+        self.assertEqual(diff["diff_sha256"], nightly.hashlib.sha256(text.encode()).hexdigest())
+        # The diff is `src/` alone, with the prefixes cargo-mutants strips.
+        self.assertIn("+++ b/src/script/script.rs\n", text)
+        self.assertIn("+pub fn added() -> bool { true }\n", text)
+        self.assertNotIn("NIGHTLY", text)
+        self.assertEqual((planned["lockfile"], planned["base"], planned["carried"]),
+                         ("generate", None, []))
+
+    def test_705_a_diff_with_no_line_of_src_plans_no_shard_and_says_so(self):
+        self.fixture.git("checkout", "-q", "-b", "docs")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.edit("tests/script_parse_603.rs", "// a comment\n")
+        self.fixture.git("commit", "-q", "-am", "documents and tests alone")
+        planned = self.plan("beta")
+        self.assertEqual((planned["files"], planned["matrix"], planned["shards"]), ({}, [], 0))
+        out = self.repo / "github_output"
+        summary = self.repo / "summary.md"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}), \
+                patch("sys.stdout", new=io.StringIO()):
+            status = nightly.probe_diff_step(argparse.Namespace(
+                base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
+                probe=None, mode="incremental"))
+        self.assertEqual(status, 0)
+        self.assertEqual(out.read_text(), "skip=true\n")
+        self.assertIn("adds or changes no line of `src/` (a deleted file is left out): "
+                      "nothing to mutate", summary.read_text())
+        # A line of `src/` outside the six surfaces: said by name, no shard either.
+        self.edit("src/lib.rs", "// a comment\n")
+        self.fixture.git("commit", "-q", "-am", "the crate root")
+        out.unlink()
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.probe_diff_step(argparse.Namespace(
+                base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
+                probe=None, mode="incremental"))
+        self.assertEqual(out.read_text(), "skip=true\n")
+        self.assertIn("`src/lib.rs`, no measured file", summary.read_text())
+
+    def test_705_both_probe_inputs_at_once_are_refused(self):
+        with self.assertRaisesRegex(SystemExit, "dispatch probe_file or probe_base, not both"):
+            self.plan("beta", probe="src/script/script.rs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the incremental mode"):
+            self.plan("beta", mode="complete")
+        with self.assertRaisesRegex(SystemExit, "the probe's base 'nowhere' names no commit "
+                                    "\\(a branch is `origin/<name>` in the runner's checkout\\)"):
+            self.plan("nowhere")
+        # A base that reads as an option is a revision to resolve, never an option of git.
+        with self.assertRaisesRegex(SystemExit, "the probe's base '--all' names no commit"):
+            self.plan("--all")
+
+    def test_705_both_inputs_are_refused_at_the_pin_step_even_on_an_unmeasured_diff(self):
+        self.fixture.git("checkout", "-q", "-b", "docs")
+        self.edit("docs/NIGHTLY.md", "a line\n")
+        self.fixture.git("commit", "-q", "-am", "documents alone")
+        out = self.repo / "github_output"
+        for kwargs, words in (({"probe": "src/script/script.rs"}, "probe_base, not both"),
+                              ({"mode": "complete"}, "dispatch it with the incremental mode")):
+            args = dict(base="beta", commit=self.fixture.git("rev-parse", "HEAD"),
+                        repo=self.repo, probe=None, mode="incremental", **{})
+            args.update(kwargs)
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": ""}), \
+                    patch("sys.stdout", new=io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, words):
+                    nightly.probe_diff_step(argparse.Namespace(**args))
+            # No skip written: the refusal is the step's red, never a green skip.
+            self.assertFalse(out.exists())
+
+    def test_705_a_base_that_is_not_an_ancestor_is_read_from_the_merge_base(self):
+        self.fixture.git("checkout", "-q", "-b", "side")
+        self.edit("src/transaction/beef.rs", "pub fn side() {}\n")
+        self.fixture.git("commit", "-q", "-am", "the base moved on")
+        self.fixture.git("checkout", "-q", "beta")
+        self.edit("src/script/script.rs", "pub fn mine() {}\n")
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+        planned = self.plan("side")
+        self.assertEqual(planned["probe_base"]["merge_base"], self.fixture.base)
+        self.assertNotEqual(planned["probe_base"]["base_commit"], self.fixture.base)
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs"]})
+        self.assertNotIn("beef", (self.repo / "plan" / "probe.diff").read_text())
+
+
+class ProbeOfADiffShard705(unittest.TestCase):
+    """The diff probe's shard on #705's witness: the listing filtered by the plan's diff, the
+    stages and the lone re-run as they are, the judge and the score reading its evidence."""
+
+    def setUp(self):
+        self.w = TwoStageConfirmation705("test_705_no_survivor_of_stage_one_runs_no_stage_two")
+        self.w.setUp()
+        self.addCleanup(self.w.doCleanups)
+
+    def diff_plan(self, text="--- a/x\n+++ b/x\n"):
+        where = Path(self.w.temp.name)
+        (where / "probe.diff").write_text(text)
+        return {"mode": "probe", "probe": None, "files": {"wire": [self.w.A, self.w.B]},
+                "surface_tests": {"wire": self.w.WHOLE},
+                "stage_one": {self.w.A: ["t_a"], self.w.B: []},
+                "probe_base": {"ref": "beta", "base_commit": "b" * 40, "merge_base": "b" * 40,
+                               "files": [self.w.A, self.w.B], "src_files": [self.w.A, self.w.B],
+                               "diff": "probe.diff",
+                               "diff_sha256": nightly.hashlib.sha256(text.encode()).hexdigest()}}
+
+    def test_705_the_shard_lists_by_the_plan_s_diff_and_the_re_run_names_one_diff(self):
+        status, calls, metadata = self.w.run_night(night_plan=self.diff_plan())
+        listing, rerun = calls[0], calls[-1]
+        self.assertIn("--list", listing)
+        self.assertEqual(listing[listing.index("--in-diff") + 1],
+                         str((Path(self.w.temp.name) / "probe.diff").resolve()))
+        self.assertEqual(rerun.count("--in-diff"), 1)
+        self.assertTrue(rerun[rerun.index("--in-diff") + 1].endswith("line.diff"))
+        self.assertEqual(metadata["probe_base"]["merge_base"], "b" * 40)
+        self.assertEqual(status, 3)
+
+    def test_705_a_diff_that_is_not_the_plan_s_is_refused(self):
+        plan = self.diff_plan()
+        (Path(self.w.temp.name) / "probe.diff").write_text("another\n")
+        with self.assertRaisesRegex(SystemExit, "the probe's diff is not the plan's"):
+            self.w.run_night(night_plan=plan)
+
+    def test_705_a_diff_that_reaches_no_mutant_lists_nothing_and_runs_nothing(self):
+        # cargo-mutants 27.1.0 prints nothing for `--list --json` when the diff meets no
+        # mutant (`in_diff.rs`'s `NoMutants`, exit 0, before the listing).
+        status, calls, metadata = self.w.run_night(night_plan=self.diff_plan(), listing="")
+        self.assertEqual((status, len(calls), metadata.get("empty")), (0, 1, True))
+
+    def test_705_the_judge_and_the_score_read_a_diff_probe_without_a_floor(self):
+        artifact = self.packaged_diff()
+        # The floor is not judged: the survivor b1 is listed, not an error.
+        result = nightly.collect(artifact, None, {}, floors_judged=False)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual([(r["file"], r["line"], self.w.key[r["mutant"]], r["stage"])
+                          for r in result["survivors"]], [(self.w.B, 1, "b1", "two")])
+        self.assertTrue(all(row["passed"] is None for row in result["files"]))
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["passed"], summary["mode"]), (0, True, "probe"))
+        self.assertIn("Mode: a probe of the diff against beta (2 files, 4 mutants)", markdown)
+        self.assertIn(f"- MISSED `{self.w.B}` line 1: `{self.w.mutants['b1']['name']}` (its "
+                      "span meets a changed line; survived stage one and stage two, the "
+                      "shard's whole set)", markdown)
+        self.assertIn("stage two's `missed.txt` (`stage/2/0/`) is the survivors", markdown)
+        self.assertIn("Caught 3, missed 1, timeout 0, unviable 0.", markdown)
+        self.assertIn("| PROBED |", markdown)
+        self.assertFalse((Path(self.w.temp.name) / "record" / "record.json").exists())
+        # Broken evidence is the probe's one red: a survivor stage two never read.
+        metadata = json.loads((artifact / "run" / "run.json").read_text())
+        metadata["stages"] = metadata["stages"][:2]
+        nightly.write_json(artifact / "run" / "run.json", metadata)
+        status, summary, _ = self.report(artifact)
+        self.assertEqual(status, 1)
+        self.assertIn("('wire', '0/1'): 2 stage-one survivors and no stage two", summary["errors"])
+
+    def test_705_the_package_keeps_the_tool_s_missed_txt(self):
+        artifact = self.packaged_diff()
+        self.assertEqual((artifact / "run" / "stage" / "2" / "0" / "missed.txt").read_text(),
+                         self.w.mutants["b1"]["name"] + "\n")
+
+    def test_705_a_shard_without_the_plan_s_diff_is_red(self):
+        artifact = self.packaged_diff()
+        metadata = json.loads((artifact / "run" / "run.json").read_text())
+        del metadata["probe_base"]
+        nightly.write_json(artifact / "run" / "run.json", metadata)
+        status, summary, _ = self.report(artifact)
+        self.assertEqual((status, summary["passed"]), (1, False))
+        self.assertIn("run: a shard not run on the plan's diff (#705)", summary["errors"])
+
+    def test_705_a_missed_mutant_spanning_lines_is_printed_with_its_span(self):
+        self.w.mutants["b1"]["span"]["end"] = {"line": 2, "column": 2}
+        _, _, markdown = self.report(self.packaged_diff())
+        self.assertIn(f"- MISSED `{self.w.B}` line 1-2: `{self.w.mutants['b1']['name']}`",
+                      markdown)
+
+    def test_705_no_survivor_and_a_timeout_twice_says_the_timeout(self):
+        plan = dict(self.w.PLAN, b1=("CaughtMutant", None, None),
+                    b2=("Timeout", None, "Timeout"))
+        artifact = self.packaged_diff(plan=plan)
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual(summary["survivors"], [])
+        self.assertIn("- No mutant missed; 1 timed out twice and are not judged (see the "
+                      "timeout table).", markdown)
+        self.assertNotIn("- No mutant missed.\n", markdown)
+
+    def test_705_a_diff_meeting_no_mutant_in_any_shard_scores_green(self):
+        self.w.run_night(night_plan=self.diff_plan(), listing="")
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        status, summary, markdown = self.report(artifact)
+        self.assertEqual((status, summary["passed"]), (0, True), summary["errors"])
+        self.assertIn("Caught 0, missed 0", markdown)
+        self.assertIn("- No mutant missed.\n", markdown)
+
+    def packaged_diff(self, plan=None):
+        self.w.run_night(night_plan=self.diff_plan(), plan=plan)
+        out = Path(self.w.temp.name) / "run" / "stage" / "2" / "0" / "mutants.out"
+        (out / "missed.txt").write_text(self.w.mutants["b1"]["name"] + "\n")
+        artifact = Path(self.w.temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=Path(self.w.temp.name) / "run", output=artifact))
+        return artifact
+
+    def report(self, artifact):
+        where = Path(self.w.temp.name)
+        plan = dict(self.diff_plan(), commit="c" * 40,
+                    matrix=[{"surface": "wire", "shard": "0/1"}])
+        nightly.write_json(where / "plan.json", plan)
+        (where / "ratchets.json").write_text("{}")
+        output = where / "summary.json"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), patch("sys.stdout", new=io.StringIO()):
+            status = nightly.report(argparse.Namespace(
+                input=artifact, output=output, expected_shards=None,
+                floors=where / "ratchets.json", commit="c" * 40, plan=where / "plan.json",
+                base_record=None, record_output=where / "record" / "record.json",
+                lockfile=None, run_id="1"))
+        return status, json.loads(output.read_text()), output.with_suffix(".md").read_text()
+
+
+class TimingOfAPartialRun705(unittest.TestCase):
+    """#705's review of `timing`: a tail shard's job found by its own name, a pass's other
+    shards' mutants left out, and a shard the runner stopped inside stage one or two
+    projected from the shards that ended."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def shard(self, surface, shard, mutants, passes):
+        """A packaged shard: `passes` {stage: [(name, summary, seconds), ...]}."""
+        where = self.root / "art" / f"mutants-{surface}-{shard.replace('/', '-')}" / "run"
+        nightly.write_json(where / "run.json", {"surface": surface, "shard": shard,
+                                                "confirmation": 2})
+        nightly.write_json(where / "candidates.json", [{"name": n} for n in mutants])
+        for stage, entries in passes.items():
+            nightly.write_json(where / "stage" / str(stage) / "0" / "outcomes.json", {
+                "outcomes": [{"scenario": "Baseline", "summary": "Success",
+                              "phase_results": [{"duration": 600}]}]
+                + [{"scenario": {"Mutant": {"name": n}}, "summary": s,
+                    "phase_results": [{"duration": seconds}]} for n, s, seconds in entries]})
+
+    def timing(self, jobs):
+        nightly.write_json(self.root / "jobs.json", {"jobs": [
+            {"name": name, "conclusion": conclusion, "startedAt": "2026-12-02T01:00:00Z",
+             "completedAt": f"2026-12-02T0{1 + minutes // 60}:{minutes % 60:02d}:00Z"}
+            for name, conclusion, minutes in jobs]})
+        out = self.root / "timing.json"
+        nightly.timing(argparse.Namespace(artifacts=self.root / "art",
+                                          jobs=self.root / "jobs.json", run_id="1",
+                                          commit="c" * 40, output=out))
+        return {(r["surface"], r["shard"]): r for r in json.loads(out.read_text())["shards"]}
+
+    def test_705_timing_projects_a_cancelled_shard_from_its_surface_s_rate(self):
+        # RED before #705's review: the tail shard's job was looked up under the window
+        # job's name (KeyError); another shard's mutant in a pass was counted (a minute
+        # and a survivor more); a shard cancelled inside stage two kept its part.
+        twenty = [f"m{i}" for i in range(20)]
+        stage_one = [(n, "MissedMutant" if i < 10 else "CaughtMutant", 60)
+                     for i, n in enumerate(twenty)]
+        self.shard("script", "0/3", twenty, {
+            1: stage_one + [("other", "MissedMutant", 600)],
+            2: [(n, "CaughtMutant", 180) for n in twenty[:10]]})
+        self.shard("script", "1/3", twenty, {
+            1: [(n, "MissedMutant" if i < 5 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)]})
+        self.shard("script", "2/3", twenty, {
+            1: [(n, "MissedMutant" if i < 6 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)],
+            2: [(n, "CaughtMutant", 60) for n in twenty[:2]]})
+        rows = self.timing([("Mutants (script, 0/3)", "success", 60),
+                            ("Mutants tail (script, 1/3)", "cancelled", 300),
+                            ("Mutants tail (script, 2/3)", "cancelled", 300)])
+        done = rows[("script", "0/3")]
+        self.assertEqual((done["stage_one_minutes"], done["survivors"],
+                          done["stage_two_minutes"], done["mutant_minutes"],
+                          done["fixed_minutes"]), (20.0, 10, 30.0, 50.0, 10.0))
+        # Ten survivors at 3 minutes each in stage two: five are 15, six 18 (its 2 of part).
+        self.assertEqual((rows[("script", "1/3")]["stage_two_projected"],
+                          rows[("script", "1/3")]["mutant_minutes"],
+                          rows[("script", "1/3")]["fixed_minutes"]), (15.0, 35.0, None))
+        self.assertEqual((rows[("script", "2/3")]["stage_two_projected"],
+                          rows[("script", "2/3")]["mutant_minutes"]), (18.0, 38.0))
+
+    def test_705_timing_reads_a_shard_stopped_inside_stage_one_for_all_its_mutants(self):
+        # RED before #705's review: ten of twenty mutants judged in stage one read as the
+        # shard's whole minutes, half its rate.
+        twenty = [f"m{i}" for i in range(20)]
+        self.shard("script", "0/2", twenty, {
+            1: [(n, "MissedMutant" if i < 10 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty)],
+            2: [(n, "CaughtMutant", 180) for n in twenty[:10]]})
+        self.shard("script", "1/2", twenty, {
+            1: [(n, "MissedMutant" if i < 2 else "CaughtMutant", 60)
+                for i, n in enumerate(twenty[:10])]})
+        rows = self.timing([("Mutants (script, 0/2)", "success", 60),
+                            ("Mutants (script, 1/2)", "cancelled", 300)])
+        stopped = rows[("script", "1/2")]
+        # Stage one 10 minutes for 10 of 20: 20; its 2 survivors read as 4, at 3 minutes.
+        self.assertEqual((stopped["stage_one_minutes"], stopped["stage_one_projected"],
+                          stopped["stage_two_projected"], stopped["mutant_minutes"]),
+                         (10.0, 20.0, 12.0, 32.0))
+        measure = nightly.surface_measure([rows[("script", "0/2")], stopped])
+        self.assertEqual(measure["per_mutant"], 2.5)
+
+
+class RecordOfATailShard705(unittest.TestCase):
+    """#705's review: the record writer finds a tail shard's job by its own name."""
+
+    def test_705_the_record_finds_a_tail_shard_s_job(self):
+        # RED before #705's review: `shard_rows` looked the job up under the window
+        # job's name alone, so a run with a tail could not be recorded.
+        witness = TwoStageConfirmation705("test_705_the_record_reads_a_staged_shard_as_its_verdicts")
+        witness.setUp()
+        try:
+            import mutants_record as record
+            run_dir, _ = witness.staged_run_dir()
+            jobs = json.loads((run_dir / "jobs.json").read_text())
+            jobs[0]["name"] = "Mutants tail (wire, 0/1)"
+            nightly.write_json(run_dir / "jobs.json", jobs)
+            shard = record.shard_rows(run_dir)[0]
+            self.assertEqual((shard["surface"], shard["shard"], shard["total_mutants"]),
+                             ("wire", "0/1", 4))
+        finally:
+            witness.doCleanups()
+
+
+class EverySplitFileStaysInItsSurface705(unittest.TestCase):
+    """#705: a file split off a measured file stays in its surface. Every `.rs` file of a
+    surface's home is in its set, test-only, or a row of OUTSIDE_SETS with its reason."""
+
+    def test_705_every_file_of_a_surface_s_home_is_in_a_set(self):
+        # RED before #705: the 13 files of `beef/`, the 11 of `beef_stream/`, the five
+        # Merkle siblings and 18 identity files were in no set.
+        self.assertEqual(nightly.files_outside_sets(), [])
+
+    def test_705_each_row_outside_the_sets_is_a_file_of_a_home_and_no_set_s(self):
+        measured = nightly.measured_files()
+        homes = [h for paths in nightly.SURFACE_HOMES.values() for h in paths]
+        self.assertEqual(set(nightly.SURFACE_HOMES), set(nightly.SURFACES))
+        for file, reason in nightly.OUTSIDE_SETS.items():
+            self.assertTrue(Path(file).is_file(), file)
+            self.assertTrue(any(file.startswith(h) for h in homes), file)
+            self.assertNotIn(file, measured)
+            self.assertTrue(reason.startswith(("tests:", "re-exports:")), reason)
+            if reason.startswith("tests:"):
+                self.assertTrue(nightly.is_test_only(str(Path(file).parent) + ".rs"), file)
+
+    def test_705_each_surface_s_globs_lie_inside_its_home(self):
+        for surface, patterns in nightly.SURFACES.items():
+            for pattern in patterns:
+                self.assertTrue(any(pattern.startswith(h)
+                                    for h in nightly.SURFACE_HOMES[surface]), pattern)
+
+    def test_705_a_new_file_under_a_home_and_in_no_set_is_named(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for file in ("src/transaction/beef.rs", "src/transaction/beef/rows.rs",
+                         "src/transaction/beef/deep/split.rs",
+                         "src/transaction/beef/rows_tests.rs",
+                         "src/transaction/broadcaster.rs", "src/identity/client.rs"):
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                (root / file).write_text("pub fn f() {}\n")
+            self.assertEqual(nightly.files_outside_sets(root),
+                             ["src/transaction/beef/deep/split.rs"])
+
+    def test_705_set_mutants_were_listed_over_the_sets_of_the_tree(self):
+        # A file joining a set without a recount of SET_MUTANTS turns this red.
+        self.assertEqual(dict(Counter(nightly.measured_files().values())),
+                         {"script": 56, "beef": 32, "merkle": 7, "wire": 17,
+                          "substrates": 23, "identity": 23})
+
+    def test_705_the_gate_paths_are_the_three_surfaces_files(self):
+        measured = nightly.measured_files()
+        self.assertEqual({f for f in measured if nightly.is_gate_path(f)},
+                         {f for f, s in measured.items() if s in nightly.GATE_SURFACES})
+        for file in ("src/transaction/beef/rows.rs", "src/transaction/beef_stream/deferred.rs"):
+            self.assertTrue(nightly.is_gate_path(file), file)
+
+
+class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
+    """The complete run of 2026-12-02 (run 46886154726 on `beta` 6d0e5577): four of the six
+    BEEF shards ran past the plan's 240-minute bound and shard 5/6 reached its 315-minute
+    deadline inside the lone re-run of one timed-out mutant. Its shard minutes, read by
+    `timing`, are `docs/census/shard-minutes-2026-12-02b.json` (named, so the next record
+    in the tree does not turn these red)."""
+
+    CENSUS = "docs/census/shard-minutes-2026-12-02b.json"
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def rows(self, surface=None):
+        rows = json.loads((self.ROOT / self.CENSUS).read_text())["shards"]
+        return [r for r in rows if surface in (None, r["surface"])]
+
+    def derived(self, listed=None):
+        return nightly.derived_shards(sources=[(self.CENSUS, self.rows())],
+                                      listed=nightly.SET_MUTANTS if listed is None else listed)
+
+    def test_the_plan_of_six_was_wrong_by_the_survivors_of_the_split_files(self):
+        # What the plan assumed: 0.714 minutes a mutant, the slowest BEEF shard of run
+        # 46809018009 (1/4's 131.4 minutes for 191 mutants of the three `beef*.rs` files,
+        # 2 to 6 stage-one survivors a shard), over the 1,449 mutants the set lists since
+        # the split files came in: six shards of 242, 218 minutes each.
+        old = json.loads((self.ROOT / "docs/census/shard-minutes-2026-12-02.json").read_text())
+        before = nightly.surface_measure([r for r in old["shards"] if r["surface"] == "beef"])
+        self.assertEqual((round(before["per_mutant"], 3), before["fixed"]), (0.714, 45.4))
+        self.assertEqual(nightly.shards_within(1449, before["per_mutant"], before["fixed"]),
+                         (6, 218.1))
+        # What the run measured: 27 to 39 stage-one survivors a shard, each run against the
+        # whole set in stage two, 1.157 minutes a mutant on the slowest shard.
+        beef = self.rows("beef")
+        self.assertEqual([r["survivors"] for r in beef], [28, 27, 35, 39, 31, 37])
+        self.assertEqual([r["mutant_minutes"] for r in beef],
+                         [178.5, 150.3, 214.9, 269.0, 205.7, 278.8])
+        self.assertEqual(sum(r["job_minutes"] > nightly.SHARD_BOUND_MINUTES for r in beef), 3)
+        self.assertEqual([(r["shard"], r["ended"], r["job_minutes"]) for r in beef
+                          if r["ended"] != "complete"], [("5/6", "failure", 318.2)])
+        measure = nightly.surface_measure(beef)
+        self.assertEqual((round(measure["per_mutant"], 3), measure["fixed"], measure["rerun"]),
+                         (1.157, 24.1, 28.0))
+
+    def test_the_run_s_minutes_give_the_beef_surface_eleven_shards_inside_the_bound(self):
+        # RED before the change: six. 132 mutants a shard at 1.157 minutes, 24.1 fixed and
+        # two lone re-runs of 28.0 reserved: 232.8 minutes, inside the 240.
+        derived = self.derived()
+        self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
+                          derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
+                         (11, 232.8, 1449, 56.0))
+        self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
+                         "reserved, 1449 mutants listed over 1446 measured")
+        # Every surface is counted from the same run, the newest measurement of each.
+        self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
+                         {"script": (24, 237.9), "beef": (11, 232.8), "merkle": (2, 182.4),
+                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 204.3)})
+        self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
+        # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
+        self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],
+                           nightly.SHARD_DEADLINE_MINUTES - 28.0)
+
+    def test_the_tree_s_newest_measurement_is_that_run_s(self):
+        # The later measurement of 2026-12-02 sorts ahead of the earlier one by its name.
+        sources = [path for path, _ in nightly.measured_sources(self.ROOT)]
+        self.assertLess(sources.index(self.CENSUS),
+                        sources.index("docs/census/shard-minutes-2026-12-02.json"))
+        self.assertGreaterEqual(nightly.derived_shards(self.ROOT)["beef"]["shards"], 11)
+
+    def synthetic(self, **more):
+        return [{"surface": "beef", "shard": f"{i}/2", "ended": "complete", "mutants": 100,
+                 "mutant_minutes": 100.0, "fixed_minutes": 20.0, "stages": 2, **more}
+                for i in range(2)]
+
+    def test_a_timeout_s_lone_re_runs_are_reserved_inside_every_shard_s_bound(self):
+        # RED before the change: no reserve, so a shard planned at the bound had only the
+        # slower runner's margin for a re-run, and a surface whose measured shards met no
+        # timeout planned for none. A whole-set baseline of 6 minutes: one re-run is the
+        # baseline again and three of it, 24 minutes (BEEF's minimum of 300 seconds under).
+        self.assertEqual(nightly.rerun_minutes("beef", 6.0), 24.0)
+        self.assertEqual(nightly.rerun_minutes("beef", 1.0), 6.0)   # the 300-second minimum
+        self.assertEqual(nightly.rerun_minutes("script", 1.0), 4.0)
+        self.assertEqual(nightly.RERUN_RESERVE, 2)
+        rows = self.synthetic(whole_set_baseline_minutes=6.0, rerun_minutes=0.0, reruns=0)
+        derived = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 400})
+        # (240 - 20 - 48) / 1 = 172 mutants a shard: 400 in three of 134.
+        self.assertEqual((derived["beef"]["shards"], derived["beef"]["rerun_reserve"],
+                          derived["beef"]["longest"]), (3, 48.0, 134 + 20 + 48.0))
+        # The re-runs a measured shard met are not counted twice: its fixed minutes are
+        # read without them.
+        met = self.synthetic(whole_set_baseline_minutes=6.0, rerun_minutes=0.0, reruns=0)
+        met[1].update(fixed_minutes=44.0, rerun_minutes=24.0, reruns=1)
+        self.assertEqual(nightly.surface_measure(met)["fixed"], 20.0)
+        self.assertEqual(nightly.derived_shards(sources=[("t.json", met)],
+                                                listed={"beef": 400})["beef"], derived["beef"])
+        # A measurement that names no whole-set baseline (the rows before the reserve, a
+        # record's) plans as before.
+        plain = nightly.derived_shards(sources=[("t.json", self.synthetic())],
+                                       listed={"beef": 400})
+        self.assertEqual((plain["beef"]["shards"], plain["beef"]["rerun_reserve"]), (2, 0.0))
+
+    def test_one_more_re_run_than_the_reserve_still_ends_before_the_deadline(self):
+        # A third timeout in the slowest planned shard, on the slowest runner measured,
+        # spends the margin between the bound and the deadline and is still judged.
+        for surface, plan in self.derived().items():
+            one = plan["rerun_reserve"] / nightly.RERUN_RESERVE
+            self.assertLessEqual(plan["longest"] + one, nightly.SHARD_DEADLINE_MINUTES, surface)
+
+    def test_no_limit_a_mutant_is_judged_under_moved(self):
+        # The bound on a timeout's cost is the plan's reserve; the limits stay, since a
+        # lower one reads a slow survivor as a timeout row, outside the denominator.
+        self.assertEqual((nightly.TEST_TIMEOUT_MULTIPLIER, nightly.TIMEOUT_RERUN), (3, 1))
+        self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
+                         {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
+                          "substrates": 120, "identity": 120})
+        self.assertEqual(nightly.timeout_args("beef"),
+                         ["--minimum-test-timeout", "300", "--timeout-multiplier", "3",
+                          "--build-timeout", "300", "--jobs", "1"])
+        # The run's 17 timeouts in a pass: 16 lone re-runs ended, the seventeenth the one
+        # the deadline cut (BEEF 5/6); at most two in one shard.
+        self.assertEqual(sum(r["reruns"] for r in self.rows()), 16)
+        self.assertEqual(max(r["reruns"] for r in self.rows()), nightly.RERUN_RESERVE)
+
+    def test_timing_reads_a_shard_s_lone_re_runs_and_its_whole_set_baseline(self):
+        # RED before the change: neither was read, so a shard's re-runs were fixed minutes.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            where = root / "art" / "mutants-beef-0-1" / "run"
+            nightly.write_json(where / "run.json", {"surface": "beef", "shard": "0/1",
+                                                    "confirmation": 2})
+            names = [f"m{i}" for i in range(4)]
+            nightly.write_json(where / "candidates.json", [{"name": n} for n in names])
+
+            def outcomes(path, baseline, entries):
+                nightly.write_json(where / path / "outcomes.json", {"outcomes": [
+                    {"scenario": "Baseline", "summary": "Success",
+                     "phase_results": [{"duration": baseline}]}]
+                    + [{"scenario": {"Mutant": {"name": n}}, "summary": kind,
+                        "phase_results": [{"duration": seconds}]}
+                       for n, kind, seconds in entries]})
+            outcomes("stage/1/0", 60, [("m0", "CaughtMutant", 60), ("m1", "MissedMutant", 60),
+                                       ("m2", "MissedMutant", 60), ("m3", "Timeout", 300)])
+            outcomes("stage/2/0", 360, [("m1", "CaughtMutant", 240), ("m2", "MissedMutant", 360)])
+            outcomes("rerun/0", 420, [("m3", "Timeout", 1080)])
+            # A re-run the deadline cut has no outcomes: it is no minutes read.
+            (where / "rerun" / "1").mkdir(parents=True)
+            nightly.write_json(root / "jobs.json", {"jobs": [
+                {"name": "Mutants (beef, 0/1)", "conclusion": "success",
+                 "startedAt": "2026-12-02T01:00:00Z", "completedAt": "2026-12-02T02:00:00Z"}]})
+            nightly.timing(argparse.Namespace(artifacts=root / "art", jobs=root / "jobs.json",
+                                              run_id="1", commit="c" * 40,
+                                              output=root / "timing.json"))
+            row = json.loads((root / "timing.json").read_text())["shards"][0]
+        self.assertEqual((row["reruns"], row["rerun_minutes"],
+                          row["whole_set_baseline_minutes"]), (1, 25.0, 6.0))
+        # 8 minutes of stage one, 10 of stage two; the hour's other 42 are fixed, 25 of
+        # them the re-run: 17 without it.
+        self.assertEqual((row["mutant_minutes"], row["fixed_minutes"]), (18.0, 42.0))
+        measure = nightly.surface_measure([row])
+        self.assertEqual((measure["fixed"], measure["rerun"]), (17.0, 24.0))
+
+    def test_the_census_file_is_what_timing_writes(self):
+        # Every row of the measurement carries the fields the reserve reads.
+        rows = self.rows()
+        self.assertEqual(Counter(r["surface"] for r in rows),
+                         {"script": 18, "beef": 6, "merkle": 1, "wire": 7, "substrates": 17,
+                          "identity": 8})
+        for row in rows:
+            self.assertGreaterEqual(row["rerun_minutes"], 0, row)
+            self.assertIsNotNone(row["whole_set_baseline_minutes"], row)
+
+
+if __name__ == "__main__":
+    unittest.main()

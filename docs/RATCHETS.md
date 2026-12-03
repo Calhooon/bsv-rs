@@ -1,6 +1,6 @@
 # Code-health ratchets
 
-The `ratchet` job in [.github/workflows/ci.yml](../.github/workflows/ci.yml)
+The ratchet step of the `lint` job in [.github/workflows/ci.yml](../.github/workflows/ci.yml)
 measures the library and compares it with [ratchets.json](ratchets.json).
 An increase fails with the counter, its limit and the excess. Each existing
 oversized file also has its own line limit; a new oversized file is refused
@@ -63,13 +63,27 @@ exemption or dependency-lock change
 also needs an explicit review of the changed census; do not refresh a
 baseline just to turn a red check green.
 
-On `main` the bootstrap baseline is measured from main's own tree at
-`2a63eeade28d7bcca8725a6d39b3b4170bc00591` (the 0.8.3 sources with this
-tool added, #214), not copied from beta's: the two lines carry different
-code, so each records its own. In main's tree the nine BIP-39 wordlist
-tables are still `.rs` files (beta's #89 moved them to text); five have
-2,061 lines and are counted in `files_over_800` like any other file.
-The source commit is provenance, not a number to minimize.
+## Mutation floors (#602)
+
+The record's `mutation_floors` member holds the nightly mutation gate's floors
+outside the gate paths (`docs/NIGHTLY.md`): a map from a file under `src/` to
+`{"percent": N, "issue": URL}`, N the file's complete measured score rounded
+down. It is never measured here: `--record` carries the recorded member over
+unchanged, and `--check --against COMMIT` refuses a floor lowered or removed
+from the base's record (`mutation floor lowered: PATH: N% < M% (-K; a floor is
+never lowered)`, `mutation floor removed: PATH was M% ...`); a raised floor or
+a new entry passes (`a_lowered_or_removed_mutation_floor_is_refused_602`).
+The entries are written by `.github/scripts/mutants_record.py floors --write`
+from a complete run's artifacts, which only raises.
+
+The bootstrap baseline is measured from `origin/beta` at
+`4e4b40c6ad3c71359384580347be888a699f6f8b` (the tip at landing: v0.8.2 plus
+#116's `script` gate in `sighash.rs` and the k256 0.14 move of #125, which
+between them add two lines to `sighash.rs`, nine to `p256.rs`, five duplicate
+windows and two pedantic warnings against the v0.8.2 tree, and remove one
+function over 60 lines), not inferred from the issue's earlier summary. In that tree five wordlist files had 2,061
+lines and the other four data files were shorter; the bootstrap exempted all
+nine by name, and #89 replaced them with text files the census does not read. The source commit is provenance, not a number to minimize.
 The issue's unwrap/expect total is a seed figure, not an expected fixture for
 this scanner: comments and documentation examples are not executable calls
 and do not contribute to the token census. Keep the measured output when it
@@ -86,7 +100,7 @@ those still contribute to the size of a file a reader must navigate.
 
 | JSON counter | Measurement | Why it may only fall; the work that removes it |
 | --- | --- | --- |
-| `files_over_800` | Number of files with more than 800 physical lines, with a sorted `{path, lines}` inventory. A final line without a newline counts. No path is exempt; on main the BIP-39 wordlist `.rs` tables are counted (beta's #89 made them `.txt` data, outside the census). | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85) and [#86](https://github.com/Calhooon/bsv-rs/issues/86) split the interpreter and BEEF/transaction surfaces. The other entries remain visible for follow-up lanes. |
+| `files_over_800` | Number of files with more than 800 physical lines, with a sorted `{path, lines}` inventory. A final line without a newline counts. No path is exempt: the BIP-39 wordlists are `.txt` data since #89 and outside the census. | Large files obscure ownership and review. [#85](https://github.com/Calhooon/bsv-rs/issues/85) and [#86](https://github.com/Calhooon/bsv-rs/issues/86) split the interpreter and BEEF/transaction surfaces. The other entries remain visible for follow-up lanes. |
 | `unwrap_expect` | Spelled `.unwrap(...)`, `.expect(...)`, `Type::unwrap(...)` and `Type::expect(...)` calls, including turbofish calls and calls inside macro token bodies. Rust tokens distinguish calls from comments, strings, fields and `unwrap_or`. | A panic cannot be recovered on the wasm host. [#80](https://github.com/Calhooon/bsv-rs/issues/80)'s allowlist classifies the surviving sites; an allow in source never discounts this lexical count. |
 | `functions_over_60` | Parsed free functions, impl methods and trait default methods whose body spans more than 60 physical lines, including its braces. Signatures and attributes are excluded. Closures and macro-generated functions are not counted as function declarations. | Shorter functions expose control flow and make tests more focused. The extraction lanes #85 and #86 reduce these alongside their file inventories. |
 | `cognitive_complexity_over_25` | Distinct root-library Clippy `cognitive_complexity` warnings, with `cognitive-complexity-threshold = 25`. | Excess branching makes the rules harder to review. Control-flow extractions should reduce this without changing evaluator behavior; #85 and #86 carry the relevant witnesses. |
@@ -94,10 +108,11 @@ those still contribute to the size of a file a reader must navigate.
 | `duplicate_windows_40` | Excess occurrences of identical sliding windows of 40 production Rust tokens, summed across files. For a window seen N times, count N minus 1; overlapping windows count and no window crosses a file boundary. FNV-1a hashes length-delimited UTF-8 token spellings into 64 bits; exact interned-token comparisons settle hash collisions. Identifiers and literal values are retained; whitespace, comments and doc attributes are omitted. | Repeated implementation drifts when a rule changes. Extract shared logic in a behavior-preserving lane with witnesses; #85 and #86 can reduce their repeated blocks. This is a duplication signal, not a count of independent refactor opportunities. |
 | `pedantic_warnings` | Distinct root-library Clippy warnings emitted with `--cap-lints allow --force-warn clippy::pedantic --force-warn clippy::cognitive_complexity`, excluding the separately counted cognitive lint. | New code should not expand the review backlog. Reduce warnings in focused lanes; no blanket allow is a substitute for review. |
 
-No file is exempt by path. On beta, until [#89](https://github.com/Calhooon/bsv-rs/issues/89),
-the nine `src/compat/bip39/wordlists/<language>.rs` tables were, and #89 made
-them `.txt` files read by `include_str!`; the tool on main carries no
-exemption, so main's `.rs` tables count like any other file.
+No file is exempt by path. Until [#89](https://github.com/Calhooon/bsv-rs/issues/89)
+the nine `src/compat/bip39/wordlists/<language>.rs` tables were; they are
+`<language>.txt` files now, read by `include_str!`, and the census counts
+`.rs` files only. The exemption went with them, so a future `.rs` file under
+`wordlists/` counts like any other.
 
 The token and function counters omit items with `#[test]` and code whose
 `#[cfg(...)]` cannot hold with `test = false`. This includes nested test
@@ -114,7 +129,7 @@ branches contribute to the source census. Compiler counters instead measure
 the native library with all features enabled, not tests or dependencies.
 The measured lints are forced warnings, so source-level lint allows cannot
 hide them. Other lints are capped to allow in this measurement pass; the
-ordinary Clippy CI job still enforces the library's lint policy. Using
+ordinary Clippy step of CI's `lint` job still enforces the library's lint policy. Using
 `-A warnings -W ...` would incorrectly suppress the wanted warnings too.
 A warning is
 deduplicated by lint code, primary locations and diagnostic message, so a

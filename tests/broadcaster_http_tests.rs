@@ -7,6 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 #![cfg(all(feature = "transaction", feature = "http"))]
 
+#[allow(deprecated)] // the ARC tests below name the deprecated ARC items (#350)
 use bsv_rs::transaction::{
     ArcBroadcaster, ArcConfig, BroadcastStatus, Broadcaster, TeranodeBroadcaster, TeranodeConfig,
     Transaction, TransactionOutput, WhatsOnChainBroadcaster, WocBroadcastNetwork,
@@ -32,7 +33,7 @@ fn ef_capable_transaction() -> Transaction {
     // The test tx input references source_output_index=0xDC (220), so we need
     // a source tx with at least 221 outputs. Instead, set the output index to 0
     // and create a minimal source tx.
-    let source_output_index = tx.inputs[0].source_output_index;
+    let source_output_index = tx.inputs()[0].source_output_index;
 
     // Create a source transaction with enough outputs to satisfy the index
     let mut source_tx = Transaction::new();
@@ -49,7 +50,7 @@ fn ef_capable_transaction() -> Transaction {
     }
 
     // Attach the source transaction to the input so EF serialization works
-    tx.inputs[0].source_transaction = Some(Box::new(source_tx));
+    tx.inputs_mut()[0].source_transaction = Some(Box::new(source_tx));
 
     tx
 }
@@ -58,6 +59,7 @@ fn ef_capable_transaction() -> Transaction {
 // ARC Broadcaster Tests
 // =============================================================================
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_success() {
     let mock_server = MockServer::start().await;
@@ -74,7 +76,7 @@ async fn test_arc_broadcast_success() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -85,9 +87,11 @@ async fn test_arc_broadcast_success() {
         response.txid,
         "4d76b00f29e480e0a933cef9d9ffe303d6ab919e2cdb265dd2cea41089baa85a"
     );
-    assert_eq!(response.message, "SEEN_ON_NETWORK");
+    // `${txStatus} ${extraInfo ?? ''}` trimmed (`ARC.ts:121`, #1161).
+    assert_eq!(response.message, "SEEN_ON_NETWORK extra info");
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_success_with_api_key() {
     let mock_server = MockServer::start().await;
@@ -103,13 +107,15 @@ async fn test_arc_broadcast_success_with_api_key() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), Some("test-api-key".to_string()));
+    let broadcaster =
+        ArcBroadcaster::new(&mock_server.uri(), Some("test-api-key".to_string())).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
     assert!(result.is_ok(), "Expected success, got: {:?}", result);
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_error_response() {
     let mock_server = MockServer::start().await;
@@ -126,7 +132,7 @@ async fn test_arc_broadcast_error_response() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -137,6 +143,7 @@ async fn test_arc_broadcast_error_response() {
     assert_eq!(failure.description, "Transaction validation failed");
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_server_error() {
     let mock_server = MockServer::start().await;
@@ -152,7 +159,7 @@ async fn test_arc_broadcast_server_error() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -163,6 +170,7 @@ async fn test_arc_broadcast_server_error() {
     assert_eq!(failure.description, "Internal Server Error");
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_server_error_empty_detail() {
     let mock_server = MockServer::start().await;
@@ -180,7 +188,7 @@ async fn test_arc_broadcast_server_error_empty_detail() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -191,6 +199,7 @@ async fn test_arc_broadcast_server_error_empty_detail() {
     assert_eq!(failure.description, "");
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_malformed_json() {
     let mock_server = MockServer::start().await;
@@ -202,7 +211,7 @@ async fn test_arc_broadcast_malformed_json() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -220,6 +229,7 @@ async fn test_arc_broadcast_malformed_json() {
     );
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_sends_raw_tx_in_body() {
     let mock_server = MockServer::start().await;
@@ -237,12 +247,13 @@ async fn test_arc_broadcast_sends_raw_tx_in_body() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let result = broadcaster.broadcast(&tx).await;
 
     assert!(result.is_ok(), "Expected success, got: {:?}", result);
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_with_config_timeout() {
     let mock_server = MockServer::start().await;
@@ -263,7 +274,7 @@ async fn test_arc_broadcast_with_config_timeout() {
         api_key: None,
         timeout_ms: 100, // Very short timeout
     };
-    let broadcaster = ArcBroadcaster::with_config(config);
+    let broadcaster = ArcBroadcaster::with_config(config).unwrap();
     let tx = test_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -273,9 +284,11 @@ async fn test_arc_broadcast_with_config_timeout() {
         result
     );
     let failure = result.unwrap_err();
-    assert_eq!(failure.code, "NETWORK_ERROR");
+    // The request was written before the timeout: #65, Calhooon/bsv-rs#87
+    assert_eq!(failure.code, "MAY_HAVE_BEEN_RECEIVED");
 }
 
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn test_arc_broadcast_many() {
     let mock_server = MockServer::start().await;
@@ -290,7 +303,7 @@ async fn test_arc_broadcast_many() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
     let txs = vec![test_transaction(), test_transaction(), test_transaction()];
     let results = broadcaster.broadcast_many(txs).await;
 
@@ -540,7 +553,7 @@ async fn test_teranode_broadcast_success() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -563,7 +576,7 @@ async fn test_teranode_broadcast_with_api_key() {
         .await;
 
     let broadcaster =
-        TeranodeBroadcaster::new(&mock_server.uri(), Some("teranode-key".to_string()));
+        TeranodeBroadcaster::new(&mock_server.uri(), Some("teranode-key".to_string())).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -581,7 +594,7 @@ async fn test_teranode_broadcast_error_response() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -603,7 +616,7 @@ async fn test_teranode_broadcast_server_error() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -624,7 +637,7 @@ async fn test_teranode_broadcast_empty_success_body() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -648,12 +661,10 @@ async fn test_teranode_broadcast_timeout() {
         .mount(&mock_server)
         .await;
 
-    let config = TeranodeConfig {
-        url: mock_server.uri(),
-        api_key: None,
-        timeout_ms: 100, // Very short timeout
-    };
-    let broadcaster = TeranodeBroadcaster::with_config(config);
+    let config = TeranodeConfig::new(mock_server.uri())
+        .with_api_key(None)
+        .with_timeout_ms(100); // Very short timeout
+    let broadcaster = TeranodeBroadcaster::with_config(config).unwrap();
     let tx = ef_capable_transaction();
     let result = broadcaster.broadcast(&tx).await;
 
@@ -663,7 +674,8 @@ async fn test_teranode_broadcast_timeout() {
         result
     );
     let failure = result.unwrap_err();
-    assert_eq!(failure.code, "NETWORK_ERROR");
+    // The request was written before the timeout: #65, Calhooon/bsv-rs#87
+    assert_eq!(failure.code, "MAY_HAVE_BEEN_RECEIVED");
 }
 
 #[tokio::test]
@@ -673,7 +685,7 @@ async fn test_teranode_broadcast_ef_serialization_error() {
     // before any HTTP call is made.
     let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
 
-    let broadcaster = TeranodeBroadcaster::new("http://localhost:1", None);
+    let broadcaster = TeranodeBroadcaster::new("http://localhost:1", None).unwrap();
     let result = broadcaster.broadcast(&tx).await;
 
     assert!(
@@ -703,7 +715,7 @@ async fn test_teranode_broadcast_many() {
         .mount(&mock_server)
         .await;
 
-    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None);
+    let broadcaster = TeranodeBroadcaster::new(&mock_server.uri(), None).unwrap();
     let txs = vec![ef_capable_transaction(), ef_capable_transaction()];
     let results = broadcaster.broadcast_many(txs).await;
 
@@ -802,7 +814,7 @@ fn arc_verdict_mismatch(
                     failure.description, expect.description
                 ));
             }
-            if failure.txid.as_deref() != Some(txid) {
+            if failure.txid.map(|id| id.to_string()).as_deref() != Some(txid) {
                 return Some(format!(
                     "txid {:?}, not the submitted {}",
                     failure.txid, txid
@@ -832,6 +844,7 @@ fn arc_verdict_mismatch(
 /// vector's verdict: REJECTED, DOUBLE_SPEND_ATTEMPTED, MINED_IN_STALE_BLOCK, the
 /// ORPHAN statuses, an unknown status and a missing `txStatus` fail on HTTP 200;
 /// SEEN_ON_NETWORK and MINED succeed, with the competing transactions carried.
+#[allow(deprecated)] // ARC's wire: the deprecated ArcBroadcaster's own test (#350)
 #[tokio::test]
 async fn an_arc_2xx_answer_is_judged_by_its_tx_status_not_by_the_http_code() {
     let vectors = arc_verdict_vectors();
@@ -852,7 +865,7 @@ async fn an_arc_2xx_answer_is_judged_by_its_tx_status_not_by_the_http_code() {
             .mount(&mock_server)
             .await;
 
-        let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None);
+        let broadcaster = ArcBroadcaster::new(&mock_server.uri(), None).unwrap();
         let result = broadcaster.broadcast(&tx).await;
         if let Some(why) = arc_verdict_mismatch(&vectors.txid, &case.expect, &result) {
             mismatches.push(format!("  {}: {}", case.name, why));

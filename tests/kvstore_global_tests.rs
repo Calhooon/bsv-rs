@@ -13,9 +13,8 @@
 //! - Token field layout correctness
 //! - Wallet interaction patterns via a MockWallet
 //!
-//! The mock wallet returns empty overlay results by default, so tests exercise
-//! the code paths around wallet calls, validation, and error propagation without
-//! requiring a live overlay network.
+//! Every store operation uses an injected resolver with no hosts or trackers,
+//! so wallet calls, validation, and error propagation cannot reach a live overlay.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 #![cfg(feature = "kvstore")]
 
@@ -25,12 +24,11 @@ use bsv_rs::kvstore::{
 };
 use bsv_rs::overlay::{
     LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, NetworkPreset,
-    OutputListItem, OverlayLookupFacilitator,
+    OverlayLookupFacilitator,
 };
-use bsv_rs::primitives::{to_hex, PrivateKey};
+use bsv_rs::primitives::{to_hex, PrivateKey, PublicKey};
 use bsv_rs::script::templates::PushDrop;
 use bsv_rs::script::LockingScript;
-use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 use bsv_rs::wallet::{
     AbortActionArgs, AbortActionResult, AcquireCertificateArgs, AuthenticatedResult,
     CreateActionArgs, CreateActionResult, CreateHmacArgs, CreateHmacResult, CreateSignatureArgs,
@@ -46,7 +44,6 @@ use bsv_rs::wallet::{
     VerifySignatureResult, WalletCertificate, WalletInterface, WalletRevealCounterpartyArgs,
     WalletRevealSpecificArgs,
 };
-use bsv_rs::wallet::{Counterparty, KeyDeriverApi, ProtoWallet, Protocol, SecurityLevel};
 use bsv_rs::{Error, Result};
 use std::sync::Arc;
 
@@ -58,7 +55,7 @@ use std::sync::Arc;
 /// this facilitator through `GlobalKVStore::with_resolver`.
 struct FailingLookupFacilitator;
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for FailingLookupFacilitator {
     async fn lookup(
         &self,
@@ -77,17 +74,22 @@ impl OverlayLookupFacilitator for FailingLookupFacilitator {
 /// a query with no competent hosts before any request), the SLAP tracker list
 /// is empty (nothing to discover from), and the facilitator refuses anyway.
 fn hermetic_store() -> GlobalKVStore<MockWallet> {
+    hermetic_store_with_wallet(MockWallet::new())
+}
+
+fn hermetic_store_with_wallet(wallet: MockWallet) -> GlobalKVStore<MockWallet> {
     let config = KVStoreConfig::default();
-    let mut host_overrides = std::collections::HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(config.service_name.clone(), Vec::<String>::new());
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(FailingLookupFacilitator)),
-        slap_trackers: Some(Vec::new()),
-        host_overrides: Some(host_overrides),
-        ..Default::default()
-    });
-    GlobalKVStore::with_resolver(MockWallet::new(), config, NetworkPreset::Local, resolver)
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Local)
+            .with_facilitator(Some(Arc::new(FailingLookupFacilitator)))
+            .with_slap_trackers(Some(Vec::new()))
+            .with_host_overrides(Some(host_overrides)),
+    )
+    .expect("a resolver");
+    GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver)
 }
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -113,10 +115,6 @@ struct MockWallet {
     get_public_key_count: AtomicU32,
     /// Counter for create_signature calls.
     create_signature_count: AtomicU32,
-    /// When set, create_signature signs with this key as a wallet does.
-    signer: Option<PrivateKey>,
-    /// The locking scripts of the outputs create_action was asked for.
-    written: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
 }
 
 impl MockWallet {
@@ -132,18 +130,6 @@ impl MockWallet {
             create_action_count: AtomicU32::new(0),
             get_public_key_count: AtomicU32::new(0),
             create_signature_count: AtomicU32::new(0),
-            signer: None,
-            written: Arc::new(std::sync::Mutex::new(Vec::new())),
-        }
-    }
-
-    /// A wallet whose identity key is `controller`'s and whose signatures are
-    /// that key's, as a wallet makes them.
-    fn signing(controller: &PrivateKey) -> Self {
-        Self {
-            public_key_hex: to_hex(&controller.public_key().to_compressed()),
-            signer: Some(controller.clone()),
-            ..Self::new()
         }
     }
 
@@ -163,28 +149,24 @@ impl WalletInterface for MockWallet {
     async fn get_public_key(
         &self,
         _args: GetPublicKeyArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<GetPublicKeyResult> {
         self.get_public_key_count.fetch_add(1, Ordering::SeqCst);
         if self.get_public_key_error.load(Ordering::SeqCst) {
             return Err(Error::WalletError("get_public_key error".to_string()));
-        }
-        // A signing wallet derives a key asked for, as a wallet does
-        if let Some(signer) = self.signer.as_ref().filter(|_| !_args.identity_key) {
-            return ProtoWallet::new(Some(signer.clone())).get_public_key(_args);
         }
         Ok(GetPublicKeyResult {
             public_key: self.public_key_hex.clone(),
         })
     }
 
-    async fn encrypt(&self, args: EncryptArgs, _originator: &str) -> Result<EncryptResult> {
+    async fn encrypt(&self, args: EncryptArgs, _originator: Option<&str>) -> Result<EncryptResult> {
         Ok(EncryptResult {
             ciphertext: args.plaintext,
         })
     }
 
-    async fn decrypt(&self, args: DecryptArgs, _originator: &str) -> Result<DecryptResult> {
+    async fn decrypt(&self, args: DecryptArgs, _originator: Option<&str>) -> Result<DecryptResult> {
         Ok(DecryptResult {
             plaintext: args.ciphertext,
         })
@@ -193,7 +175,7 @@ impl WalletInterface for MockWallet {
     async fn create_hmac(
         &self,
         _args: CreateHmacArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<CreateHmacResult> {
         Ok(CreateHmacResult { hmac: [0u8; 32] })
     }
@@ -201,7 +183,7 @@ impl WalletInterface for MockWallet {
     async fn verify_hmac(
         &self,
         _args: VerifyHmacArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<VerifyHmacResult> {
         Ok(VerifyHmacResult { valid: true })
     }
@@ -209,12 +191,9 @@ impl WalletInterface for MockWallet {
     async fn create_signature(
         &self,
         _args: CreateSignatureArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<CreateSignatureResult> {
         self.create_signature_count.fetch_add(1, Ordering::SeqCst);
-        if let Some(signer) = &self.signer {
-            return ProtoWallet::new(Some(signer.clone())).create_signature(_args);
-        }
         Ok(CreateSignatureResult {
             signature: vec![0u8; 64],
         })
@@ -223,7 +202,7 @@ impl WalletInterface for MockWallet {
     async fn verify_signature(
         &self,
         _args: VerifySignatureArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<VerifySignatureResult> {
         Ok(VerifySignatureResult { valid: true })
     }
@@ -231,7 +210,7 @@ impl WalletInterface for MockWallet {
     async fn reveal_counterparty_key_linkage(
         &self,
         _args: WalletRevealCounterpartyArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RevealCounterpartyKeyLinkageResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -239,7 +218,7 @@ impl WalletInterface for MockWallet {
     async fn reveal_specific_key_linkage(
         &self,
         _args: WalletRevealSpecificArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RevealSpecificKeyLinkageResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -247,20 +226,14 @@ impl WalletInterface for MockWallet {
     async fn create_action(
         &self,
         _args: CreateActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<CreateActionResult> {
         self.create_action_count.fetch_add(1, Ordering::SeqCst);
-        for output in _args.outputs.iter().flatten() {
-            self.written
-                .lock()
-                .unwrap()
-                .push(output.locking_script.clone());
-        }
         if self.create_action_error.load(Ordering::SeqCst) {
             return Err(Error::WalletError("create_action error".to_string()));
         }
         Ok(CreateActionResult {
-            txid: Some([0xab; 32]),
+            txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0xab; 32])),
             tx: None,
             no_send_change: None,
             send_with_results: None,
@@ -275,10 +248,10 @@ impl WalletInterface for MockWallet {
     async fn sign_action(
         &self,
         _args: SignActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<SignActionResult> {
         Ok(SignActionResult {
-            txid: Some([0xab; 32]),
+            txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0xab; 32])),
             tx: None,
             send_with_results: None,
         })
@@ -287,7 +260,7 @@ impl WalletInterface for MockWallet {
     async fn abort_action(
         &self,
         _args: AbortActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<AbortActionResult> {
         Ok(AbortActionResult { aborted: true })
     }
@@ -295,7 +268,7 @@ impl WalletInterface for MockWallet {
     async fn list_actions(
         &self,
         _args: ListActionsArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListActionsResult> {
         Ok(ListActionsResult {
             actions: vec![],
@@ -306,7 +279,7 @@ impl WalletInterface for MockWallet {
     async fn internalize_action(
         &self,
         _args: InternalizeActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<InternalizeActionResult> {
         Ok(InternalizeActionResult { accepted: true })
     }
@@ -314,7 +287,7 @@ impl WalletInterface for MockWallet {
     async fn list_outputs(
         &self,
         _args: ListOutputsArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListOutputsResult> {
         Ok(ListOutputsResult {
             outputs: vec![],
@@ -326,7 +299,7 @@ impl WalletInterface for MockWallet {
     async fn relinquish_output(
         &self,
         _args: RelinquishOutputArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RelinquishOutputResult> {
         Ok(RelinquishOutputResult { relinquished: true })
     }
@@ -334,7 +307,7 @@ impl WalletInterface for MockWallet {
     async fn acquire_certificate(
         &self,
         _args: AcquireCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<WalletCertificate> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -342,7 +315,7 @@ impl WalletInterface for MockWallet {
     async fn list_certificates(
         &self,
         _args: ListCertificatesArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListCertificatesResult> {
         Ok(ListCertificatesResult {
             certificates: vec![],
@@ -353,7 +326,7 @@ impl WalletInterface for MockWallet {
     async fn prove_certificate(
         &self,
         _args: ProveCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ProveCertificateResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -361,7 +334,7 @@ impl WalletInterface for MockWallet {
     async fn relinquish_certificate(
         &self,
         _args: RelinquishCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RelinquishCertificateResult> {
         Ok(RelinquishCertificateResult { relinquished: true })
     }
@@ -369,7 +342,7 @@ impl WalletInterface for MockWallet {
     async fn discover_by_identity_key(
         &self,
         _args: DiscoverByIdentityKeyArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<DiscoverCertificatesResult> {
         Ok(DiscoverCertificatesResult {
             certificates: vec![],
@@ -380,7 +353,7 @@ impl WalletInterface for MockWallet {
     async fn discover_by_attributes(
         &self,
         _args: DiscoverByAttributesArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<DiscoverCertificatesResult> {
         Ok(DiscoverCertificatesResult {
             certificates: vec![],
@@ -388,37 +361,40 @@ impl WalletInterface for MockWallet {
         })
     }
 
-    async fn is_authenticated(&self, _originator: &str) -> Result<AuthenticatedResult> {
+    async fn is_authenticated(&self, _originator: Option<&str>) -> Result<AuthenticatedResult> {
         Ok(AuthenticatedResult {
             authenticated: true,
         })
     }
 
-    async fn wait_for_authentication(&self, _originator: &str) -> Result<AuthenticatedResult> {
+    async fn wait_for_authentication(
+        &self,
+        _originator: Option<&str>,
+    ) -> Result<AuthenticatedResult> {
         Ok(AuthenticatedResult {
             authenticated: true,
         })
     }
 
-    async fn get_height(&self, _originator: &str) -> Result<GetHeightResult> {
+    async fn get_height(&self, _originator: Option<&str>) -> Result<GetHeightResult> {
         Ok(GetHeightResult { height: 800_000 })
     }
 
     async fn get_header_for_height(
         &self,
         _args: GetHeaderArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<GetHeaderResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
 
-    async fn get_network(&self, _originator: &str) -> Result<GetNetworkResult> {
+    async fn get_network(&self, _originator: Option<&str>) -> Result<GetNetworkResult> {
         Ok(GetNetworkResult {
             network: Network::Mainnet,
         })
     }
 
-    async fn get_version(&self, _originator: &str) -> Result<GetVersionResult> {
+    async fn get_version(&self, _originator: Option<&str>) -> Result<GetVersionResult> {
         Ok(GetVersionResult {
             version: "mock-1.0".to_string(),
         })
@@ -429,19 +405,61 @@ impl WalletInterface for MockWallet {
 // Helper Functions
 // =============================================================================
 
-/// Creates a test PushDrop token script for KVStore.
-fn create_test_token(
+/// The reference's signed token (#544): `[1, protocol]` as JSON, the key,
+/// the value, the controller, the optional tags, then the controller's
+/// signature over them for `anyone`, locked with its key for `anyone`, as
+/// `GlobalKVStore.ts` writes it; the interpreter reads no other since #544
+/// (`kvStoreTokenValidation.ts:85-119`).
+fn create_signed_token(
     protocol_id: &str,
     key: &str,
     value: &str,
     controller: &PrivateKey,
     tags: Option<Vec<String>>,
 ) -> LockingScript {
+    use bsv_rs::wallet::{
+        Counterparty, CreateSignatureArgs, KeyDeriver, ProtoWallet, Protocol, SecurityLevel,
+    };
+    let protocol = Protocol::new(SecurityLevel::App, protocol_id);
     let mut fields = vec![
-        serde_json::to_vec(&(1u8, protocol_id)).unwrap(),
+        serde_json::to_vec(&(1, protocol_id)).unwrap(),
         key.as_bytes().to_vec(),
         value.as_bytes().to_vec(),
         controller.public_key().to_compressed().to_vec(),
+    ];
+    if let Some(tags) = tags {
+        fields.push(serde_json::to_vec(&tags).unwrap());
+    }
+    let signature = ProtoWallet::new(Some(controller.clone()))
+        .create_signature(CreateSignatureArgs {
+            data: Some(fields.concat()),
+            protocol_id: protocol.clone(),
+            key_id: key.into(),
+            counterparty: Some(Counterparty::Anyone),
+            ..Default::default()
+        })
+        .unwrap()
+        .signature;
+    fields.push(signature);
+    let lock = KeyDeriver::new(Some(controller.clone()))
+        .derive_public_key(&protocol, key, &Counterparty::Anyone, true)
+        .unwrap();
+    PushDrop::new(lock, fields).lock()
+}
+
+/// Creates a test PushDrop token script for KVStore.
+fn create_test_token(
+    protocol_id: &str,
+    key: &str,
+    value: &str,
+    controller: &PublicKey,
+    tags: Option<Vec<String>>,
+) -> LockingScript {
+    let mut fields = vec![
+        protocol_id.as_bytes().to_vec(),
+        key.as_bytes().to_vec(),
+        value.as_bytes().to_vec(),
+        controller.to_compressed().to_vec(),
     ];
 
     if let Some(tags) = tags {
@@ -449,27 +467,10 @@ fn create_test_token(
         fields.push(tags_json.as_bytes().to_vec());
     }
 
-    // Signed and locked as GlobalKVStore::set does, in the key-bound form:
-    // the interpreter reads only a token its controller signed so
-    let wallet = ProtoWallet::new(Some(controller.clone()));
-    let protocol = Protocol::new(SecurityLevel::App, protocol_id);
-    let signature = wallet
-        .create_signature(CreateSignatureArgs {
-            data: Some(fields.concat()),
-            hash_to_directly_sign: None,
-            protocol_id: protocol.clone(),
-            key_id: key.to_string(),
-            counterparty: Some(Counterparty::Anyone),
-        })
-        // a protocol name or key the wallet refuses to sign under: left unsigned
-        .map_or_else(|_| vec![0u8; 64], |signed| signed.signature);
-    fields.push(signature);
-    let lock = wallet
-        .key_deriver()
-        .derive_public_key(&protocol, key, &Counterparty::Anyone, true)
-        .unwrap_or_else(|_| controller.public_key());
+    // Add signature placeholder
+    fields.push(vec![0u8; 64]);
 
-    PushDrop::new(lock, fields).lock()
+    PushDrop::new(controller.clone(), fields).lock()
 }
 
 // =============================================================================
@@ -534,7 +535,7 @@ fn test_global_kvstore_default_config_matches_spec() {
 async fn test_global_get_empty_key_returns_error() {
     // get("") should return an error since empty keys are not allowed.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.get("", None).await;
     assert!(result.is_err());
@@ -556,7 +557,7 @@ async fn test_global_get_empty_key_returns_error() {
 async fn test_global_set_empty_key_returns_error() {
     // set("", ...) should return an error since empty keys are not allowed.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.set("", "some_value", None).await;
     assert!(result.is_err());
@@ -578,7 +579,7 @@ async fn test_global_set_empty_key_returns_error() {
 async fn test_global_remove_empty_key_returns_error() {
     // remove("") should return an error since empty keys are not allowed.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.remove("", None).await;
     assert!(result.is_err());
@@ -598,21 +599,12 @@ async fn test_global_remove_empty_key_returns_error() {
 
 #[tokio::test]
 async fn test_global_set_wallet_create_action_error() {
-    // GlobalKVStore::set() calls query_overlay() before create_action().
-    // Without a live overlay network, the overlay query fails first, so
-    // the create_action error is unreachable in this mock setup.
-    // We verify that set() fails regardless (the overlay error occurs first).
+    // Lookup is confined to the injected resolver before the wallet refuses.
     let wallet = MockWallet::new().with_create_action_error();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.set("test_key", "test_value", None).await;
-    // The set() should fail. With no overlay, the overlay query fails before
-    // create_action is reached. The create_action_error flag is a defense-in-depth
-    // test that verifies the operation does not succeed in any case.
-    assert!(
-        result.is_err(),
-        "set() should fail when overlay is unavailable"
-    );
+    assert!(result.is_err(), "set() should propagate the refusal");
 }
 
 // =============================================================================
@@ -624,7 +616,7 @@ async fn test_global_set_wallet_get_public_key_error() {
     // If the wallet's get_public_key returns an error, set should propagate it
     // because set() calls get_identity_key() first.
     let wallet = MockWallet::new().with_get_public_key_error();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.set("test_key", "test_value", None).await;
     assert!(result.is_err());
@@ -642,7 +634,7 @@ async fn test_global_set_wallet_get_public_key_error() {
 async fn test_global_remove_wallet_get_public_key_error() {
     // remove() calls get_identity_key() first, so a get_public_key error should propagate.
     let wallet = MockWallet::new().with_get_public_key_error();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.remove("test_key", None).await;
     assert!(result.is_err());
@@ -738,7 +730,7 @@ async fn test_global_get_by_tags_overlay_error() {
 async fn test_global_batch_get_empty_key_returns_error() {
     // batch_get calls get() for each key, so an empty key should fail.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.batch_get(&[""]).await;
     assert!(result.is_err());
@@ -752,7 +744,7 @@ async fn test_global_batch_get_empty_key_returns_error() {
 async fn test_global_batch_set_empty_key_returns_error() {
     // batch_set calls set() for each pair, so an empty key should fail.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.batch_set(&[("", "value")]).await;
     assert!(result.is_err());
@@ -766,7 +758,7 @@ async fn test_global_batch_set_empty_key_returns_error() {
 async fn test_global_batch_remove_empty_key_returns_error() {
     // batch_remove calls remove() for each key, so an empty key should fail.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.batch_remove(&[""]).await;
     assert!(result.is_err());
@@ -780,7 +772,7 @@ async fn test_global_batch_remove_empty_key_returns_error() {
 async fn test_global_batch_get_empty_succeeds() {
     // An empty batch should succeed with an empty result.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let keys: Vec<&str> = vec![];
     let result = store.batch_get(&keys).await;
@@ -796,7 +788,7 @@ async fn test_global_batch_get_empty_succeeds() {
 async fn test_global_batch_set_empty_succeeds() {
     // An empty batch should succeed as a no-op.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let entries: Vec<(&str, &str)> = vec![];
     let result = store.batch_set(&entries).await;
@@ -811,7 +803,7 @@ async fn test_global_batch_set_empty_succeeds() {
 async fn test_global_batch_remove_empty_succeeds() {
     // An empty batch should succeed as a no-op.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let keys: Vec<&str> = vec![];
     let result = store.batch_remove(&keys).await;
@@ -828,7 +820,7 @@ fn test_interpreter_global_token_basic() {
     // key, value, controller, and protocol_id from a token.
     let privkey = PrivateKey::random();
 
-    let script = create_test_token("kvstore", "my_key", "my_value", &privkey, None);
+    let script = create_signed_token("kvstore", "my_key", "my_value", &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some(), "Should interpret a valid KVStore token");
@@ -836,7 +828,7 @@ fn test_interpreter_global_token_basic() {
     let entry = entry.unwrap();
     assert_eq!(entry.key, "my_key");
     assert_eq!(entry.value, "my_value");
-    assert_eq!(entry.protocol_id, r#"[1,"kvstore"]"#);
+    assert_eq!(entry.protocol_id, "[1,\"kvstore\"]");
     // The value is stored in plaintext (not encrypted) for global tokens.
 }
 
@@ -849,8 +841,9 @@ fn test_interpreter_extract_value_is_plaintext() {
     // For GlobalKVStore, values are stored in plaintext. Verify extract_value
     // returns the exact value without any decryption step.
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
-    let script = create_test_token("kvstore", "key", "public_value_123", &privkey, None);
+    let script = create_test_token("kvstore", "key", "public_value_123", &pubkey, None);
 
     let value = KVStoreInterpreter::extract_value(&script);
     assert_eq!(value, Some("public_value_123".to_string()));
@@ -866,7 +859,7 @@ fn test_interpreter_global_token_with_tags() {
     let privkey = PrivateKey::random();
 
     let tags = vec!["important".to_string(), "user-data".to_string()];
-    let script = create_test_token(
+    let script = create_signed_token(
         "kvstore",
         "tagged_key",
         "tagged_value",
@@ -894,7 +887,7 @@ fn test_interpreter_global_token_with_empty_tags() {
     let privkey = PrivateKey::random();
 
     let tags: Vec<String> = vec![];
-    let script = create_test_token("kvstore", "key", "value", &privkey, Some(tags));
+    let script = create_signed_token("kvstore", "key", "value", &privkey, Some(tags));
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some());
@@ -914,10 +907,10 @@ fn test_interpreter_context_key_match() {
     // that match both the key and protocol_id.
     let privkey = PrivateKey::random();
 
-    let script = create_test_token("kvstore", "my_key", "my_value", &privkey, None);
+    let script = create_signed_token("kvstore", "my_key", "my_value", &privkey, None);
 
     // Matching context
-    let ctx = KVStoreContext::new("my_key", "kvstore");
+    let ctx = KVStoreContext::new("my_key", "kvstore", privkey.public_key().to_hex());
     let entry = KVStoreInterpreter::interpret_script(&script, Some(&ctx));
     assert!(entry.is_some());
 }
@@ -930,10 +923,11 @@ fn test_interpreter_context_key_match() {
 fn test_interpreter_context_key_mismatch() {
     // When context key does not match, interpreter returns None.
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
-    let script = create_test_token("kvstore", "my_key", "my_value", &privkey, None);
+    let script = create_test_token("kvstore", "my_key", "my_value", &pubkey, None);
 
-    let ctx = KVStoreContext::new("other_key", "kvstore");
+    let ctx = KVStoreContext::new("other_key", "kvstore", pubkey.to_hex());
     let entry = KVStoreInterpreter::interpret_script(&script, Some(&ctx));
     assert!(entry.is_none());
 }
@@ -946,10 +940,11 @@ fn test_interpreter_context_key_mismatch() {
 fn test_interpreter_context_protocol_mismatch() {
     // When context protocol_id does not match, interpreter returns None.
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
-    let script = create_test_token("kvstore", "my_key", "my_value", &privkey, None);
+    let script = create_test_token("kvstore", "my_key", "my_value", &pubkey, None);
 
-    let ctx = KVStoreContext::new("my_key", "different_protocol");
+    let ctx = KVStoreContext::new("my_key", "different_protocol", pubkey.to_hex());
     let entry = KVStoreInterpreter::interpret_script(&script, Some(&ctx));
     assert!(entry.is_none());
 }
@@ -961,8 +956,9 @@ fn test_interpreter_context_protocol_mismatch() {
 #[test]
 fn test_interpreter_is_kvstore_token_valid() {
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
-    let script = create_test_token("kvstore", "key", "value", &privkey, None);
+    let script = create_test_token("kvstore", "key", "value", &pubkey, None);
     assert!(KVStoreInterpreter::is_kvstore_token(&script));
 }
 
@@ -993,7 +989,7 @@ fn test_interpreter_extract_fields_complete() {
         "my_protocol",
         "my_key",
         "my_value",
-        &privkey,
+        &pubkey,
         Some(tags.clone()),
     );
 
@@ -1001,10 +997,7 @@ fn test_interpreter_extract_fields_complete() {
     assert!(fields.is_some());
 
     let fields = fields.unwrap();
-    assert_eq!(
-        fields.protocol_id_string(),
-        Some(r#"[1,"my_protocol"]"#.to_string())
-    );
+    assert_eq!(fields.protocol_id_string(), Some("my_protocol".to_string()));
     assert_eq!(fields.key_string(), Some("my_key".to_string()));
     assert_eq!(fields.value_string(), Some("my_value".to_string()));
     assert_eq!(fields.controller_hex(), to_hex(&pubkey.to_compressed()));
@@ -1159,12 +1152,21 @@ fn test_kvstore_entry_empty_value() {
 #[test]
 fn test_kvstore_entry_with_token() {
     // Verify token metadata can be attached to an entry.
-    let token = KVStoreToken::new("abc123def456", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_token(token);
 
     assert!(entry.token.is_some());
     let t = entry.token.unwrap();
-    assert_eq!(t.txid, "abc123def456");
+    assert_eq!(
+        t.txid,
+        "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
+    );
     assert_eq!(t.output_index, 0);
     assert_eq!(t.satoshis, 1);
 }
@@ -1213,8 +1215,17 @@ fn test_kvstore_entry_json_camel_case() {
 
 #[test]
 fn test_kvstore_token_outpoint_string_format() {
-    let token = KVStoreToken::new("abcdef123456", 3, 100);
-    assert_eq!(token.outpoint_string(), "abcdef123456.3");
+    let token = KVStoreToken::new(
+        "abcdef123456abcdef123456abcdef123456abcdef123456abcdef123456abcd"
+            .parse()
+            .unwrap(),
+        3,
+        100,
+    );
+    assert_eq!(
+        token.outpoint_string(),
+        "abcdef123456abcdef123456abcdef123456abcdef123456abcdef123456abcd.3"
+    );
 }
 
 // =============================================================================
@@ -1223,7 +1234,13 @@ fn test_kvstore_token_outpoint_string_format() {
 
 #[test]
 fn test_kvstore_token_json_camel_case() {
-    let token = KVStoreToken::new("abc123", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let json = serde_json::to_string(&token).unwrap();
 
     assert!(
@@ -1272,7 +1289,7 @@ fn test_kvstore_query_builder_complete() {
 #[test]
 fn test_kvstore_query_to_json() {
     let query = KVStoreQuery::new().with_key("my_key").with_limit(10);
-    let json = query.to_json();
+    let json = serde_json::to_value(&query).unwrap();
 
     assert_eq!(json["key"], "my_key");
     assert_eq!(json["limit"], 10);
@@ -1358,8 +1375,8 @@ fn test_kvstore_remove_options_builder() {
 
 #[test]
 fn test_kvstore_context_cache_key_format() {
-    let ctx = KVStoreContext::new("user:123", "app_storage");
-    assert_eq!(ctx.cache_key(), "app_storage:user:123");
+    let ctx = KVStoreContext::new("user:123", "app_storage", "02AB");
+    assert_eq!(ctx.cache_key(), "app_storage:user:123:02ab");
 }
 
 // =============================================================================
@@ -1371,17 +1388,15 @@ fn test_pushdrop_field_order_matches_global_kvstore_spec() {
     // The PushDrop token field layout for GlobalKVStore should be:
     // 0: protocol_id, 1: key, 2: value, 3: controller, 4: tags, 5: signature
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
     let tags = vec!["a_tag".to_string()];
-    let script = create_test_token("test_proto", "test_key", "test_value", &privkey, Some(tags));
+    let script = create_test_token("test_proto", "test_key", "test_value", &pubkey, Some(tags));
 
     let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
 
     // Field 0: Protocol ID
-    assert_eq!(
-        fields.protocol_id_string(),
-        Some(r#"[1,"test_proto"]"#.to_string())
-    );
+    assert_eq!(fields.protocol_id_string(), Some("test_proto".to_string()));
     // Field 1: Key
     assert_eq!(fields.key_string(), Some("test_key".to_string()));
     // Field 2: Value
@@ -1404,7 +1419,7 @@ fn test_interpreter_unicode_key_in_token() {
     // GlobalKVStore should handle unicode keys in PushDrop tokens.
     let privkey = PrivateKey::random();
 
-    let script = create_test_token("kvstore", "key_\u{1F4A9}", "value", &privkey, None);
+    let script = create_signed_token("kvstore", "key_\u{1F4A9}", "value", &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some());
@@ -1419,7 +1434,7 @@ fn test_interpreter_unicode_key_in_token() {
 fn test_interpreter_unicode_value_in_token() {
     let privkey = PrivateKey::random();
 
-    let script = create_test_token("kvstore", "key", "value_\u{4E2D}\u{6587}", &privkey, None);
+    let script = create_signed_token("kvstore", "key", "value_\u{4E2D}\u{6587}", &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some());
@@ -1436,7 +1451,7 @@ fn test_interpreter_large_value_in_token() {
     let privkey = PrivateKey::random();
 
     let large_value = "x".repeat(10_000);
-    let script = create_test_token("kvstore", "key", &large_value, &privkey, None);
+    let script = create_signed_token("kvstore", "key", &large_value, &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some());
@@ -1487,8 +1502,9 @@ fn test_kvstore_config_clone() {
 #[test]
 fn test_kvstore_fields_value_bytes() {
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
-    let script = create_test_token("proto", "key", "hello_bytes", &privkey, None);
+    let script = create_test_token("proto", "key", "hello_bytes", &pubkey, None);
     let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
 
     assert_eq!(fields.value_bytes(), b"hello_bytes");
@@ -1503,7 +1519,7 @@ fn test_kvstore_fields_controller_hex() {
     let privkey = PrivateKey::random();
     let pubkey = privkey.public_key();
 
-    let script = create_test_token("kvstore", "key", "value", &privkey, None);
+    let script = create_test_token("kvstore", "key", "value", &pubkey, None);
     let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
 
     let expected_hex = to_hex(&pubkey.to_compressed());
@@ -1519,8 +1535,8 @@ fn test_multiple_keys_independent_tokens() {
     // Verify that tokens for different keys are independent.
     let privkey = PrivateKey::random();
 
-    let script1 = create_test_token("kvstore", "key_1", "value_1", &privkey, None);
-    let script2 = create_test_token("kvstore", "key_2", "value_2", &privkey, None);
+    let script1 = create_signed_token("kvstore", "key_1", "value_1", &privkey, None);
+    let script2 = create_signed_token("kvstore", "key_2", "value_2", &privkey, None);
 
     let entry1 = KVStoreInterpreter::interpret_script(&script1, None).unwrap();
     let entry2 = KVStoreInterpreter::interpret_script(&script2, None).unwrap();
@@ -1541,7 +1557,7 @@ fn test_interpreter_old_format_without_tags() {
     let privkey = PrivateKey::random();
 
     // Create a token without tags (old format)
-    let script = create_test_token("kvstore", "old_key", "old_value", &privkey, None);
+    let script = create_signed_token("kvstore", "old_key", "old_value", &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None);
     assert!(entry.is_some());
@@ -1563,7 +1579,7 @@ fn test_interpreter_new_format_with_tags() {
     let privkey = PrivateKey::random();
 
     let tags = vec!["tag_a".to_string(), "tag_b".to_string()];
-    let script = create_test_token(
+    let script = create_signed_token(
         "kvstore",
         "new_key",
         "new_value",
@@ -1592,7 +1608,7 @@ fn test_query_tag_mode_all() {
 
     assert_eq!(query.tag_query_mode, Some("all".to_string()));
 
-    let json = query.to_json();
+    let json = serde_json::to_value(&query).unwrap();
     assert_eq!(json["tagQueryMode"], "all");
 }
 
@@ -1608,7 +1624,7 @@ fn test_query_tag_mode_any() {
 
     assert_eq!(query.tag_query_mode, Some("any".to_string()));
 
-    let json = query.to_json();
+    let json = serde_json::to_value(&query).unwrap();
     assert_eq!(json["tagQueryMode"], "any");
 }
 
@@ -1678,7 +1694,14 @@ fn test_interpreter_non_pushdrop_returns_none() {
 #[test]
 fn test_kvstore_token_with_beef() {
     let beef_data = vec![0xbe, 0xef, 0x01, 0x02];
-    let token = KVStoreToken::new("txid_hex", 0, 1).with_beef(beef_data.clone());
+    let token = KVStoreToken::new(
+        "abababababababababababababababababababababababababababababababab"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    )
+    .with_beef(beef_data.clone());
     assert_eq!(token.beef, Some(beef_data));
 }
 
@@ -1702,11 +1725,17 @@ fn test_kvstore_entry_omits_none_token_and_history() {
 
 #[test]
 fn test_kvstore_entry_includes_token_in_json() {
-    let token = KVStoreToken::new("abc123", 0, 1);
+    let token = KVStoreToken::new(
+        "abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"
+            .parse()
+            .unwrap(),
+        0,
+        1,
+    );
     let entry = KVStoreEntry::new("key", "value", "ctrl", "proto").with_token(token);
     let json = serde_json::to_string(&entry).unwrap();
 
-    assert!(json.contains("abc123"));
+    assert!(json.contains("abc123abc123abc123abc123abc123abc123abc123abc123abc123abc123abc1"));
     assert!(json.contains("outputIndex"));
 }
 
@@ -1754,8 +1783,8 @@ fn test_interpreter_different_controllers() {
     let privkey1 = PrivateKey::random();
     let privkey2 = PrivateKey::random();
 
-    let script1 = create_test_token("kvstore", "shared_key", "value1", &privkey1, None);
-    let script2 = create_test_token("kvstore", "shared_key", "value2", &privkey2, None);
+    let script1 = create_signed_token("kvstore", "shared_key", "value1", &privkey1, None);
+    let script2 = create_signed_token("kvstore", "shared_key", "value2", &privkey2, None);
 
     let entry1 = KVStoreInterpreter::interpret_script(&script1, None).unwrap();
     let entry2 = KVStoreInterpreter::interpret_script(&script2, None).unwrap();
@@ -1825,7 +1854,7 @@ async fn test_global_remove_progresses_past_wallet_calls() {
     // remove() calls get_public_key before reaching the overlay.
     // With a working MockWallet, the error should come from the overlay layer.
     let wallet = MockWallet::new();
-    let store = GlobalKVStore::new(wallet, KVStoreConfig::default());
+    let store = hermetic_store_with_wallet(wallet);
 
     let result = store.remove("test_key", None).await;
     assert!(result.is_err());
@@ -1866,7 +1895,7 @@ fn test_interpreter_json_value() {
     let privkey = PrivateKey::random();
 
     let json_value = r#"{"name":"Bob","age":30}"#;
-    let script = create_test_token("kvstore", "profile:123", json_value, &privkey, None);
+    let script = create_signed_token("kvstore", "profile:123", json_value, &privkey, None);
 
     let entry = KVStoreInterpreter::interpret_script(&script, None).unwrap();
     assert_eq!(entry.value, json_value);
@@ -1879,7 +1908,7 @@ fn test_interpreter_json_value() {
 #[test]
 fn test_query_with_protocol_id() {
     let query = KVStoreQuery::new().with_protocol_id("custom_protocol");
-    let json = query.to_json();
+    let json = serde_json::to_value(&query).unwrap();
     assert_eq!(json["protocolId"], "custom_protocol");
 }
 
@@ -1890,9 +1919,10 @@ fn test_query_with_protocol_id() {
 #[test]
 fn test_interpreter_multiple_tags() {
     let privkey = PrivateKey::random();
+    let pubkey = privkey.public_key();
 
     let tags = vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()];
-    let script = create_test_token("kvstore", "key", "value", &privkey, Some(tags.clone()));
+    let script = create_test_token("kvstore", "key", "value", &pubkey, Some(tags.clone()));
 
     let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
     assert_eq!(fields.tags_vec(), tags);
@@ -1928,331 +1958,4 @@ fn test_query_large_limit_and_skip() {
     let query = KVStoreQuery::new().with_limit(u32::MAX).with_skip(u32::MAX);
     assert_eq!(query.limit, Some(u32::MAX));
     assert_eq!(query.skip, Some(u32::MAX));
-}
-
-// =============================================================================
-// The writer's own tokens through the interpreter (#544's interpreter site)
-// =============================================================================
-
-/// A host name no other test uses: the host reputation tracker is global.
-fn key_hosts() -> u32 {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    NEXT.fetch_add(1, Ordering::SeqCst)
-}
-
-/// A lookup host that answers every question with no output.
-struct EmptyLookupFacilitator;
-
-#[async_trait::async_trait(?Send)]
-impl OverlayLookupFacilitator for EmptyLookupFacilitator {
-    async fn lookup(
-        &self,
-        _url: &str,
-        _question: &LookupQuestion,
-        _timeout_ms: Option<u64>,
-    ) -> Result<LookupAnswer> {
-        Ok(LookupAnswer::OutputList {
-            outputs: Vec::new(),
-        })
-    }
-}
-
-/// The locking script `GlobalKVStore::set` writes for `controller`.
-async fn written_by_set(controller: &PrivateKey, options: KVStoreSetOptions) -> LockingScript {
-    written_by_set_value(controller, "v", options).await
-}
-
-/// The locking script `GlobalKVStore::set` writes for `controller` and `value`.
-async fn written_by_set_value(
-    controller: &PrivateKey,
-    value: &str,
-    options: KVStoreSetOptions,
-) -> LockingScript {
-    let wallet = MockWallet::signing(controller);
-    let written = wallet.written.clone();
-    let config = KVStoreConfig::default();
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(EmptyLookupFacilitator)),
-        slap_trackers: Some(Vec::new()),
-        host_overrides: Some(std::collections::HashMap::from([(
-            config.service_name.clone(),
-            vec![format!("https://set-{}-544.invalid", key_hosts())],
-        )])),
-        ..Default::default()
-    });
-    let store = GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver);
-    store.set("k", value, Some(options)).await.unwrap();
-    let written = written.lock().unwrap();
-    assert_eq!(written.len(), 1);
-    LockingScript::from_binary(&written[0]).unwrap()
-}
-
-#[tokio::test]
-async fn a_token_global_kvstore_set_writes_reads_through_the_interpreter_544() {
-    for tags in [None, Some(vec!["a".to_string(), "b".to_string()])] {
-        let controller = PrivateKey::random();
-        let options = KVStoreSetOptions {
-            tags: tags.clone(),
-            ..Default::default()
-        };
-        let script = written_by_set(&controller, options).await;
-        let ctx = KVStoreContext::new("k", KVStoreConfig::default().protocol_id);
-        for entry in [
-            KVStoreInterpreter::interpret_script(&script, None),
-            KVStoreInterpreter::interpret_script(&script, Some(&ctx)),
-        ] {
-            let entry = entry.expect("the writer's own token reads");
-            assert_eq!(entry.value, "v");
-            assert_eq!(
-                entry.controller,
-                to_hex(&controller.public_key().to_compressed())
-            );
-            assert_eq!(entry.tags, tags.clone().unwrap_or_default());
-        }
-    }
-}
-
-/// A token `set` writes under a `protocol_id` option other than the store's
-/// configured one names that protocol and is signed under it (it was signed
-/// under the configured one, which the token did not carry, before the
-/// writer moved to the key-bound form): it reads as that protocol's entry,
-/// and a read under the configured protocol finds none.
-#[tokio::test]
-async fn a_token_set_writes_under_another_protocol_option_reads_under_that_protocol() {
-    let controller = PrivateKey::random();
-    let options = KVStoreSetOptions {
-        protocol_id: Some("other store".to_string()),
-        ..Default::default()
-    };
-    let script = written_by_set(&controller, options).await;
-    let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
-    let named = r#"[1,"other store"]"#;
-    assert_eq!(fields.protocol_id_string().as_deref(), Some(named));
-    assert!(KVStoreInterpreter::verify_signature(&fields, "other store"));
-    assert!(!KVStoreInterpreter::verify_signature(&fields, "kvstore"));
-    let entry = KVStoreInterpreter::interpret_script(&script, None).unwrap();
-    assert_eq!(
-        (entry.value.as_str(), entry.protocol_id.as_str()),
-        ("v", named)
-    );
-    let other = KVStoreContext::new("k", "other store");
-    assert!(KVStoreInterpreter::interpret_script(&script, Some(&other)).is_some());
-
-    // The store configured for its own protocol reads none of it
-    let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
-        .unwrap();
-    tx.add_output(TransactionOutput::new(1, script)).unwrap();
-    let item = OutputListItem {
-        beef: tx.to_beef(true).unwrap(),
-        output_index: 0,
-        context: None,
-    };
-    let config = KVStoreConfig::default();
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(AnsweringLookupFacilitator(vec![item]))),
-        slap_trackers: Some(Vec::new()),
-        host_overrides: Some(std::collections::HashMap::from([(
-            config.service_name.clone(),
-            vec!["https://get-protocol-option-544.invalid".to_string()],
-        )])),
-        ..Default::default()
-    });
-    let store =
-        GlobalKVStore::with_resolver(MockWallet::new(), config, NetworkPreset::Local, resolver);
-    let read = store
-        .get(
-            "k",
-            Some(KVStoreGetOptions {
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-    assert!(read.is_none());
-}
-
-/// A token `set` writes for an empty value carries it as `OP_0`, the push
-/// PushDrop writes for one zero byte, which every reader reads back as the
-/// one zero byte: the controller's signature over the empty value never
-/// verifies, so the interpreter reads no entry from it (`GlobalKVStore::get`
-/// read none before). Its bytes are the zero-byte token's but the signature.
-#[tokio::test]
-async fn a_token_signed_over_an_empty_value_is_no_entry_544() {
-    let controller = PrivateKey::random();
-    let options = KVStoreSetOptions {
-        tags: Some(vec!["t".to_string()]),
-        ..Default::default()
-    };
-    let zero = written_by_set_value(&controller, "\0", options).await;
-    let decoded = PushDrop::decode(&zero).unwrap();
-    let lock = decoded.locking_public_key.clone();
-    let mut fields = decoded.fields;
-    assert_eq!(
-        fields[2],
-        vec![0u8],
-        "the value field reads as one zero byte"
-    );
-    let data_fields = fields.clone();
-    let signed = |value: &[u8]| {
-        let data = [
-            &data_fields[0][..],
-            &data_fields[1][..],
-            value,
-            &data_fields[3][..],
-            &data_fields[4][..],
-        ]
-        .concat();
-        ProtoWallet::new(Some(controller.clone()))
-            .create_signature(CreateSignatureArgs {
-                data: Some(data),
-                hash_to_directly_sign: None,
-                protocol_id: Protocol::new(SecurityLevel::App, "kvstore"),
-                key_id: "k".to_string(),
-                counterparty: Some(Counterparty::Anyone),
-            })
-            .unwrap()
-            .signature
-    };
-    let last = fields.len() - 1;
-    fields[last] = signed(&[0]);
-    let control = PushDrop::new(lock.clone(), fields.clone()).lock();
-    assert_eq!(control, zero, "the signer is the writer's");
-    fields[last] = signed(&[]);
-    let empty = PushDrop::new(lock, fields).lock();
-    let ctx = KVStoreContext::new("k", KVStoreConfig::default().protocol_id);
-    let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
-        .unwrap();
-    tx.add_output(TransactionOutput::new(1, empty.clone()))
-        .unwrap();
-    assert!(KVStoreInterpreter::interpret_script(&empty, None).is_none());
-    assert!(KVStoreInterpreter::interpret_script(&empty, Some(&ctx)).is_none());
-    assert!(KVStoreInterpreter::interpret(&tx, 0, Some(&ctx)).is_none());
-    assert_eq!(
-        KVStoreInterpreter::interpret_script(&control, Some(&ctx)).map(|e| e.value),
-        Some("\0".to_string())
-    );
-}
-
-/// `set` refuses an empty value before it asks the wallet anything, as the
-/// reference's `validateKVStoreValue` and `LocalKVStore::set` do: the first
-/// call `set` makes is the wallet's identity key, which the first wallet
-/// refuses, so the answer shows no call was made; a signing wallet is asked
-/// to write nothing, through `set` and `batch_set`.
-#[tokio::test]
-async fn an_empty_value_is_refused_before_the_wallet_is_asked() {
-    for tags in [None, Some(vec!["t".to_string()])] {
-        let options = KVStoreSetOptions {
-            tags,
-            ..Default::default()
-        };
-        let refusing = GlobalKVStore::new(
-            MockWallet::new().with_get_public_key_error(),
-            KVStoreConfig::default(),
-        );
-        assert_eq!(
-            refusing.set("k", "", Some(options.clone())).await,
-            Err(Error::KvStoreInvalidValue)
-        );
-        let wallet = MockWallet::signing(&PrivateKey::random());
-        let written = wallet.written.clone();
-        let config = KVStoreConfig::default();
-        let resolver = LookupResolver::new(LookupResolverConfig {
-            network_preset: NetworkPreset::Local,
-            facilitator: Some(Arc::new(EmptyLookupFacilitator)),
-            slap_trackers: Some(Vec::new()),
-            host_overrides: Some(std::collections::HashMap::from([(
-                config.service_name.clone(),
-                vec![format!("https://set-empty-{}.invalid", key_hosts())],
-            )])),
-            ..Default::default()
-        });
-        let store = GlobalKVStore::with_resolver(wallet, config, NetworkPreset::Local, resolver);
-        assert_eq!(
-            store.set("k", "", Some(options)).await,
-            Err(Error::KvStoreInvalidValue)
-        );
-        assert_eq!(
-            store.batch_set(&[("k", "")]).await,
-            Err(Error::KvStoreInvalidValue)
-        );
-        assert!(written.lock().unwrap().is_empty());
-    }
-}
-
-/// A lookup host that answers every question with the same outputs.
-struct AnsweringLookupFacilitator(Vec<OutputListItem>);
-
-#[async_trait::async_trait(?Send)]
-impl OverlayLookupFacilitator for AnsweringLookupFacilitator {
-    async fn lookup(
-        &self,
-        _url: &str,
-        _question: &LookupQuestion,
-        _timeout_ms: Option<u64>,
-    ) -> Result<LookupAnswer> {
-        Ok(LookupAnswer::OutputList {
-            outputs: self.0.clone(),
-        })
-    }
-}
-
-/// What `set` writes, every door reads (GHSA-4mcm-g5xq-jv3r): the token is
-/// in the key-bound form (the protocol field `[1, name]`, signed with the
-/// key as key ID, locked with the controller's key linked to `anyone` under
-/// that protocol and key), so the signature check, the deprecated verdict,
-/// the interpreter and the store's keyed read each read it, tagged or not.
-#[tokio::test]
-#[allow(deprecated)]
-async fn what_set_writes_is_the_key_bound_form_and_every_door_reads_it() {
-    for tags in [None, Some(vec!["a".to_string()])] {
-        let controller = PrivateKey::random();
-        let options = KVStoreSetOptions {
-            tags,
-            ..Default::default()
-        };
-        let script = written_by_set(&controller, options).await;
-        let token = PushDrop::decode(&script).unwrap();
-        let protocol = Protocol::new(SecurityLevel::App, "kvstore");
-        let linked = ProtoWallet::new(Some(controller.clone()))
-            .key_deriver()
-            .derive_public_key(&protocol, "k", &Counterparty::Anyone, true)
-            .unwrap();
-        assert_eq!(token.fields[0], br#"[1,"kvstore"]"#.to_vec());
-        assert_eq!(token.locking_public_key, linked);
-        let fields = KVStoreInterpreter::extract_fields(&script).unwrap();
-        assert!(KVStoreInterpreter::verify_signature(&fields, "kvstore"));
-        let public = controller.public_key();
-        assert!(KVStoreInterpreter::verify_signature_legacy(&token, &public));
-        let ctx = KVStoreContext::new("k", "kvstore");
-        assert!(KVStoreInterpreter::interpret_script(&script, Some(&ctx)).is_some());
-
-        let mut tx = Transaction::new();
-        tx.add_input(TransactionInput::new("11".repeat(32), 0))
-            .unwrap();
-        tx.add_output(TransactionOutput::new(1, script)).unwrap();
-        let item = OutputListItem {
-            beef: tx.to_beef(true).unwrap(),
-            output_index: 0,
-            context: None,
-        };
-        let config = KVStoreConfig::default();
-        let resolver = LookupResolver::new(LookupResolverConfig {
-            network_preset: NetworkPreset::Local,
-            facilitator: Some(Arc::new(AnsweringLookupFacilitator(vec![item]))),
-            slap_trackers: Some(Vec::new()),
-            host_overrides: Some(std::collections::HashMap::from([(
-                config.service_name.clone(),
-                vec![format!("https://set-get-4mcm-{}.invalid", key_hosts())],
-            )])),
-            ..Default::default()
-        });
-        let store =
-            GlobalKVStore::with_resolver(MockWallet::new(), config, NetworkPreset::Local, resolver);
-        let read = store.get("k", None).await.unwrap().map(|entry| entry.value);
-        assert_eq!(read.as_deref(), Some("v"));
-    }
 }

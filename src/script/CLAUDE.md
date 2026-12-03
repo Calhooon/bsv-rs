@@ -1,6 +1,24 @@
 # BSV Script Module
 > Bitcoin Script construction, parsing, execution, validation, and templates for BSV transactions
 
+The work budget is the same per-input counter on `SpendParams::work_limit`,
+`Transaction::verify_with_work_budget` (also the chain-parameter variant), and
+`StreamVerifier::set_work_limit` / `with_work_budget` (async too). The reference's
+`verify` has no work bound; all existing entry points default to `None`.
+`Spend::charge_work` reserves each reached opcode and hash-byte charge before
+execution. The verifier maps its `ScriptResource::Work` decline to
+`NotJudgedCause::WorkBudgetExceeded { input, budget, work_done }`; `work_done` is
+`Spend::work_spent()`, excluding the refused charge. The transaction verifier
+adds each input's charged work to a running total in input order (#519), under
+the `#[non_exhaustive] WorkBudget` with readable public `per_input` and
+`per_transaction` fields, both `Option<u64>`. Its `new()` and derived `Default`
+leave both unbounded; const `with_per_input` / `with_per_transaction` setters
+configure them, and external destructures use `..` (#527). Crossing the
+transaction bound is `TransactionWorkBudgetExceeded { input, limit, total }`,
+including the crossing input's work. The per-input refusal stays unchanged;
+there is no consensus work rule. Each live door chooses and documents its
+policy value beside the memory row; an arithmetic opcode still needs an
+external elapsed-time bound.
 ## Overview
 
 This module provides complete Bitcoin Script functionality for the BSV SDK:
@@ -24,32 +42,35 @@ Compatible with the TypeScript and Go SDKs through shared opcode values, seriali
 | `mod.rs` | Module root; submodule declarations and public re-exports |
 | `op.rs` | Opcode constants (u8) and name/value lookup functions via `LazyLock` HashMaps |
 | `chunk.rs` | `ScriptChunk` type representing individual script elements |
-| `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection |
-| `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection. Its two chunk walkers (`parse_chunks`, `truncated_push_index`) bound a push's declared length against the bytes remaining through `push_bounds` |
+| `script.rs` | Core `Script` class with parsing, serialization, builder methods, and type detection. Its two chunk walkers (`parse_chunks`, `truncated_push_index`) bound a push's declared length against the bytes remaining through `push_bounds`; every editing method goes through the cache's write door (#843d1). `into_source_bytes` (crate-private, behind the UNSTABLE `a8-read-in-place` feature, #601 step 2) is the selector primitive for the in-place interpreter: a `from_binary`/`from_hex` script never parsed yields its own bytes moved out with no copy (`Ok`), delegating to `Cache::into_source_bytes`; any other script keeps the chunk path and is handed back whole (`Err`), since a held chunk list need not be its bytes' parse (#661). Read by the interpreter's selector since #601 step 3, which routes its `Ok` arm to the `Bytes` program. `into_source_bytes_tests.rs` (test-only, `#![cfg(test)]`, built with the feature) is its agreement, no-copy (pointer identity) and hand-back property (an empty `Script::new()` and a hand-built script whose bytes were read handed back, a script whose bounded read was declined still given its bytes); `source_bytes_of_binary_for_test`, re-exported as `script::source_bytes_of_binary_for_test` (`#[doc(hidden)]`, built only with `internal-test-doors` beside the flag, no part of the API), is the door of the fuzz target `fuzz_script_into_source_bytes` |
 | `push_bounds.rs` | The two chunk walkers' shared index arithmetic: `push_end`/`push_overflows` (`pub(crate)`, generic over the index width) clamp a push's length against the bytes remaining and never form `pos + declared`, which wraps a 32-bit `usize` for an `OP_PUSHDATA4` length near `u32::MAX` (a reversed slice that aborts the process on the wasm32 production target). Its unit tests drive the helpers at `u32` on a 64-bit host (a near-`u32::MAX` length clamps and reads as truncated, equals the plain clamp for every in-range push) and pin the public door (a crafted five-byte `OP_PUSHDATA4` parses to one empty-data chunk with `truncated_push() == Some(0)`, as 64-bit native does) |
-| `script_length_603_tests.rs` | #603, shard C: the crate-visible `compute_serialized_length` (`pub(crate)` for this module, declared in `mod.rs`) by the two-path rule (the sum of the chunks = the length `to_binary` writes = the reference's `toBinary` length) on `tests/vectors/script_writers_603_c.json`'s eleven corpus scripts and twelve pushes; no allocator assumption. Of the writers' 28 survivors: killed 21, declared equivalent 6 in `.cargo/mutants.toml` on three reads (`442:23`, `486:29`, `488:27` ×3, `507:28`), remaining 1 (`451:32`, the 4 GiB bound) |
-| `locking_script.rs` | `LockingScript` newtype wrapper for output scripts (scriptPubKey) with `to_address()` |
-| `unlocking_script.rs` | `UnlockingScript` newtype wrapper for input scripts (scriptSig) |
+| `chunk_budget.rs` | The chunk walk under a chunk-header budget (`parse_chunks_within`, `pub(crate)`): one `ScriptChunk` header charged per chunk and refused before the push that would cross the budget, the push data copied through `try_reserve_exact` and not charged; `DEFAULT_CHUNK_HEADER_LIMIT` (32,000,000 bytes), the decoders' default ceiling and the floor of a `Spend`'s chunk budget. `Script::parse_chunks` calls it with no ceiling, the bounded doors (`chunks_within`, `chunks_checked`, `chunks_bounded`) with one |
+| `script_cache.rs` | #843d1: `Cache`, a child module of `script.rs` declared by `#[path]`, which holds a script's chunks, bytes and hex as three `OnceLock`s whose fields only it can name: built from chunks or from bytes (with their hex), so one of chunks and bytes is always set; `chunks()`, `bytes()` and `hex()` fill through `&self`, and so does `chunks_within(budget)`, the budgeted fill under `chunk_budget.rs`'s walk that `Script::chunks_within` reads through (held chunks as held, a declined walk filling nothing, a whole walk filling what `chunks()` would have parsed); `write`, the one exclusive door, parses, then empties both serializations, then lends the chunks to its closure; `into_source_bytes` (behind `a8-read-in-place`, #601 step 2) moves the `raw` bytes out of a never-parsed from-bytes cache with no copy (`Ok`) and hands any other cache back whole (`Err`); `Clone` and `Debug` hand-written (nothing expands inside). The compiler holds that nothing reaches the chunks mutably without the serializations emptied; that a cache is filled with the right value is `tests/script_cache_agreement_843d1.rs`' and `fuzz_script_parser`'s claim; `tests/script_sync_843d1.rs` holds the ten types it makes `Send` and `Sync` and the seven more that gained `Sync` with them (eight until the 0.9.0 cut removed `SimpleUtxo`) (`Spend`, `SpendParams`, `TxSpendParams`, `SigningContext`, proven in `mod.rs` (`SimpleUtxo` too until the 0.9.0 cut removed it, #843); `TransactionParts`, `TransactionPartsMut`, `Utxo` in `src/transaction/mod.rs`) |
+| `script_length_603_tests.rs` | #603, shard C: the crate-visible `compute_serialized_length` (`pub(crate)` for this module, declared in `mod.rs`) by the two-path rule (the sum of the chunks = the length `to_binary` writes = the reference's `toBinary` length) on `tests/vectors/script_writers_603_c.json`'s eleven corpus scripts and twelve pushes; no allocator assumption. Of the writers' 28 survivors: killed 21, declared equivalent 6 in `.cargo/mutants.toml` on three reads (`276:23`, `307:29`, `309:27` ×3, `327:28`), remaining 1 (`282:32`, the 4 GiB bound) |
+| `locking_script.rs` | `LockingScript` newtype wrapper for output scripts (scriptPubKey) with `to_address()`; `chunks()` lends the script's slice (#843d1) |
+| `unlocking_script.rs` | `UnlockingScript` newtype wrapper for input scripts (scriptSig); `chunks()` lends the script's slice (#843d1) |
+| `cursor.rs` | The in-place instruction cursor (#601 step 1), behind the UNSTABLE `a8-read-in-place` feature (off by default, not in `full`): `next_op` (the node's `GetOp` with this crate's two readings, the lexical IF depth with no floor and the top-level `OP_RETURN` fold, #634), and `count_from` and `push_only` driving that one walk; the push arithmetic is `push_bounds`'. Read by the interpreter's `Bytes` program since #601 step 3 (`spend/program.rs`); with the feature off it is not compiled. `cursor_tests.rs` (test-only, `#![cfg(test)]`) is the walker-equivalence property against the chunk parse (`Script::chunks`, `truncated_push`, `is_push_only`), the oracle while the two walks coexist, with `count_from` checked from every instruction boundary at the depth the walk carried there; `push_bounds`' tests hold the gated declaration in `mod.rs`. `walk_for_test` and `push_only_for_test`, re-exported as `script::cursor_walk_for_test` and `cursor_push_only_for_test` (`#[doc(hidden)]`, built only with `internal-test-doors` beside the flag, no part of the API), are the door of the fuzz target `fuzz_script_cursor`, which holds the same property on any bytes. The nightly's script surface builds the feature (`SURFACE_FEATURES`, #601), so its mutants are measured: 49 before the fuzz doors, 47 caught, 1 timeout, 1 unviable, 0 missed |
 | `address.rs` | `Address` type for P2PKH address parsing, creation, and Base58Check encoding |
 | `bip276.rs` | BIP-276 typed script encoding (`encode_bip276` / `decode_bip276`); every cut taken with `str::get`, a string not ASCII at a cut refused (`tests/text_doors_any_string.rs`) |
-| `script_num.rs` | `ScriptNum` utilities for Bitcoin script number encoding |
-| `evaluation_error.rs` | `ScriptEvaluationError` with full execution context for debugging |
-| `spend.rs` | `Spend` interpreter for validating transaction spends |
-| `spend/num.rs` | A child file of `spend.rs`: the script-number readers under the length limit in force (`read_number_within`, `read_number`, `read_count`, `push_number`, `overflow_error`); a coin from before Genesis reads its operands and counts at 4 bytes and pushes its results at any length (GHSA-h4m7-c6p8-725m) |
-| `spend/pre_genesis.rs` | A child file of `spend.rs` (GHSA-h4m7-c6p8-725m): the rules of a coin created before Genesis as refusals over the default mode, every pre-Genesis site of bitcoin-sv v1.2.3 `interpreter.cpp` in its table (script size, push size, opcode count with `OP_CHECKMULTISIG`'s keys, `OP_2MUL`/`OP_2DIV` and `OP_VERIF`/`OP_VERNOTIF` in every branch, the two lock-time opcodes, an executed `OP_RETURN`, 4-byte operands, `OP_CAT`/`OP_NUM2BIN` sizes, 20 keys, 1,000 stack elements, the opcodes of a coin from before Chronicle); `Spend::set_pre_genesis` (crate-visible, the default mode only: a word carries its own era); `PreGenesis` (under `transaction`): `of` for an input whose coin a door proves below the chain's Genesis height, `after` the second evaluation once the first is valid, the answer valid only when both are, no work charged. Called by `Transaction::verify` and the streaming reader alone; `Spend` used directly is given no height. Pinned by `tests/pre_genesis_coin_rules.rs` |
-| `spend/signature_read.rs` | A child file of `spend.rs` (#842's fold, #847): the interpreter's one reading of a signature, used by the encoding check and `verify_signature` alike (`Spend::read_signature`): `under_word`, the node's (`der_lax::parse`; an R or S that is a lone `00`, past 32 bytes or at or above the order a signature that verifies nothing and is low, so a failed check with NULLFAIL's words where NULLFAIL applies, valid under `OP_NOT` after Chronicle at version 2); `by_default`, the reference's `fromDER` (`signature_der::read`; a lone zero refused, a value past 32 bytes verifying false, an S past 32 bytes high), against `tests/vectors/script_signature_der_842.json`; the witness `tests/script_signature_der_842.rs` |
-| `spend/der_lax.rs` | A child of `signature_read.rs` (its one user, declared there by `#[path]`): `ecdsa_signature_parse_der_lax` ported whole (bitcoin-sv v1.2.2 `pubkey.cpp:32-175`, each branch cited, every byte by `get`): the sequence length skipped, long-form integer lengths read, leading zeros dropped, a value past 32 bytes or at or above the order the all-zero signature, bytes after S ignored; `None` where the node returns 0; crate-private, `Signature::from_der` staying the SDK's strict reader; unit tests `der_lax_tests.rs` |
-| `p2sh_redeem.rs` | Crate-visible, compiled under `transaction` (every caller's feature; a slice without it would carry dead code): the node's pay-to-script-hash step for `Transaction::verify`'s and the streaming reader's input loops (bitcoin-sv v1.2.2 `interpreter.cpp:2380-2420`; GHSA-fr33-7jw7-mwwh). `is_p2sh_shape` (`IsP2SH`: exactly `a9 14 <20 bytes> 87`); `Redeem::of` (the unlocking script's last push as the step's locking script and the pushes before it as its unlocking script, the script kept whole when it is not push-only or a push is cut short; `None` for another shape); `Redeem::judge` (the first `Spend` validated, then, on success, the step's `Spend`, push-only, the Chronicle opcodes off, within the work the first left (the redeem script judged by the post-Genesis rules here; a door that proves the coin below the chain's Genesis height judges it again by the rules of that era, `spend/pre_genesis.rs`); the verdict the step's, the work the two together). The shape stands for the era: the node refuses creating such an output once Genesis is active (`validation.cpp:611-622`). `Spend` itself never runs the step. Pinned by `tests/p2sh_redeem_step.rs` and the unit tests beside it |
-| `flags.rs` | `ScriptFlags` (the node's 32-bit verification flag word, bitcoin-sv v1.2.2's bit values and names; `block(era)` the consensus word, `standard(era)` the mempool word), `ProtocolEra`, `ScriptFlagsError` |
+| `script_num.rs` | `ScriptNum` utilities for Bitcoin script number encoding (one buffer per encoding, exactly one byte reserved for the sign; fixed chunks written without per-limb Vec growth checks, #378; the decode reads the sign with the magnitude, no negated copy: #348) |
+| `evaluation_error.rs` | `ScriptEvaluationError` with full execution context for debugging; `ScriptResource`, `ScriptResourceLimit` and its `Display`, the one place the resource sentences live (#228) |
+| `spend/` | `Spend` interpreter for validating transaction spends, one module per opcode group (the map: "The interpreter's layout" below) |
+| `not_judged.rs` | `NotJudgedCause` under `block`: typed height/activation facts, `WorkBudgetExceeded { input: u32, budget: u64, work_done: u64 }` and `TransactionWorkBudgetExceeded { input: u32, limit: u64, total: u64 }`, shared by verifier refusals; one sentence per cause (#452, #378, #519). The latter prints `exceeded transaction work budget {limit} units after {total} units of work.` The non-exhaustive cause stays 24 bytes and `Error` 56 on 64-bit targets. |
+| `flags.rs` | `ScriptFlags` (the node's 32-bit verification flag word, bitcoin-sv v1.2.2's bit values and names; `block(era)` the consensus word, `standard(era)` the mempool word), `ProtocolEra`, `ScriptFlagsError`; `check` names the missing flag, explains that a word without it is not implemented and lists all three required flags: SIGHASH_FORKID, GENESIS and UTXO_AFTER_GENESIS (#453). A word's mandatory fork-ID and strict encoding checks would otherwise differ from the node; default mode can compute the original digest without FORKID (#429). The file remains 872 lines |
+| `p2sh_redeem.rs` | Crate-visible, compiled under `transaction` (every caller's feature; a slice without it would carry dead code): the node's pay-to-script-hash step for the default mode's input core (bitcoin-sv v1.2.2 `interpreter.cpp:2380-2420`; GHSA-fr33-7jw7-mwwh). `is_p2sh_shape` (`IsP2SH`: exactly `a9 14 <20 bytes> 87`); `Redeem::of` (the unlocking script's last push as the step's locking script and the pushes before it as its unlocking script, the script kept whole when it is not push-only or a push is cut short; `None` for another shape or under a word); `Redeem::judge` (the first `Spend` validated, then, on success, the step's `Spend` with the caller's overrides of the default mode, push-only at every version, the Chronicle opcodes off, within the work the first left (the redeem script judged by the default mode's post-Genesis rules here; a door that proves the coin below the chain's Genesis height judges it again by the rules of that era, `spend/pre_genesis.rs`); the verdict the step's, the work the two together). The shape stands for the era: the node refuses creating such an output once Genesis is active (`validation.cpp:611-622`). Called by `src/transaction/spending.rs`'s `judge_input` alone; `Spend` itself never runs the step. Pinned by `tests/p2sh_redeem_step.rs` and the unit tests beside it |
+| `input_flags.rs` | Under `block`, `Word::{Standard, Block}` and `ChainParams::word_for_input` expose typed refusals and own the no-tip latest-era rule (#520); the private `checked_input_script_flags` composes spend-era flags plus source-era UTXO bits, shared with the unchanged `input_script_flags` API (#440) |
 | `template.rs` | `ScriptTemplate` trait, `SigningContext`, and signing utilities |
 | `template_push.rs` | `template_push`: the push a standard template holds, by the opcode that is its length; the one check `is_p2pkh`, `is_p2pk`, `is_p2sh` and `is_multisig` ask (`pub(crate)`) |
-| `transaction.rs` | Transaction interface traits for Transaction module integration |
 | `templates/mod.rs` | Templates module declarations and re-exports |
 | `templates/p2pkh.rs` | P2PKH (Pay-to-Public-Key-Hash) template |
 | `templates/p2pk.rs` | P2PK (Pay-to-Public-Key) template |
 | `templates/multisig.rs` | Multisig (M-of-N) template using OP_CHECKMULTISIG |
 | `templates/rpuzzle.rs` | R-Puzzle template for knowledge-based locking |
 | `templates/pushdrop.rs` | PushDrop template for data envelope scripts with P2PK lock |
+| `templates/pushdrop_key_bytes.rs` | the crate-visible `PushDrop::lock_with_key_bytes` (the key pushed as given; a port helper, not public: the reference has one `lock`; its vector tests in `pushdrop_key_bytes_545_tests.rs`); `read_wallet_key` and `WalletKey::lock`, under `wallet` since #782 (the key text read, then locked at a position), called by `PushDrop::lock_with_wallet` alone: the five wallet sites lock through that door since #816, the global key-value store the last to move, and the helper `wallet_key_lock` is removed (`tests/arch_pushdrop_wallet_key_order_816.rs` refuses the name, a second caller of the read, and a `create_signature` named under `src/identity/`, `src/registry/` or `src/kvstore/`) |
+| `templates/pushdrop_wallet.rs` | Under `wallet`: the public `PushDrop::lock_with_wallet` (#782), the reference's wallet-aware `new PushDrop(wallet, originator).lock(fields, protocolID, keyID, counterparty, forSelf, includeSignature, lockPosition)` (`PushDrop.ts:130-202`): the wallet's key asked, then (when `include_signature`) its signature over the fields concatenated pushed last as returned, the key text read through `read_wallet_key` before the signature is asked (#782's fold, as the reference decodes it first) and pushed as returned; the raw `lock` unchanged. Witness `tests/script_pushdrop_wallet_lock_782.rs`, vector `tests/vectors/pushdrop_wallet_lock_782.json` |
+| `templates/pushdrop_wallet_unlock.rs` | Under `wallet`: the public `PushDrop::unlock_with_wallet` (#803), the reference's wallet-aware `new PushDrop(wallet, originator).unlock(protocolID, keyID, counterparty, signOutputs, anyoneCanPay)` (`PushDrop.ts:205-262`), returning `PushDropWalletUnlock`, and since #816 `PushDrop::unlock_with_wallet_defaults`, the same with the reference's two defaults (`SignOutputs::All`, `anyone_can_pay` false, `PushDrop.ts:219-224` at `ts-stack@57c5f130`): a `sign(SigningContext)` (the context by value, its future `Send`; since #843d1 a `Script` is `Sync`, so a caller's own future stays `Send` with a borrowed locking script held across the await, `sign`'s rustdoc keeping the owned form) that asks the wallet one signature over SHA-256 of the BIP143 preimage under the reference's scope and pushes it with the scope byte, and `estimate_length` 73; not a `ScriptTemplateUnlock` (its closure is synchronous) |
+| `templates/pushdrop_position.rs` | Crate-visible, compiled under `overlay` (every caller's feature; a slice without it would carry dead code): `PushDrop::decode_before`, the reference's default lock position alone (`PushDrop.ts:63-78`), called by five of the six #537 sites (the contacts manager reads with the reference's decode since #718) and its words helpers (`point_message`, `canonical_refusal`, which since #616 checks the site's field and payload bounds before the envelope, `PushDropValidation.ts:63-73`; `lock_after_refusal` removed by #544, its one caller gone), shared by the local kvstore, the registry, the kvstore interpreter, the overlay admin token and the storage downloader; `PushDrop::decode` reads both positions, and since #618 a key alone and a key without `OP_CHECKSIG` second as the reference does (`templates/pushdrop_reference_read.rs`), which `decode_before` refuses |
 
 ## Key Exports
 
@@ -72,12 +93,6 @@ pub use spend::{Spend, SpendParams, TxSpendParams};
 
 // Template types
 pub use template::{chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext};
-
-// Transaction interface types
-pub use transaction::{
-    SimpleUtxo, SpendValidation, TransactionContext, TransactionInputContext,
-    TransactionOutputContext, UtxoProvider,
-};
 
 // Templates (via templates module)
 pub use templates::{P2PKH, P2PK, Multisig, RPuzzle, RPuzzleType, PushDrop, LockPosition};
@@ -105,7 +120,7 @@ pub fn name_to_opcode(name: &str) -> Option<u8>        // "OP_DUP" -> Some(0x76)
 pub fn opcode_to_name(op: u8) -> Option<&'static str>  // 0x76 -> Some("OP_DUP")
 ```
 
-Note: `OP_FALSE`/`OP_0` renders as `"0"` in ASM output, `OP_1NEGATE` renders as `"-1"`. The value-to-name map uses BSV names for dual-named opcodes (e.g., `OP_SPLIT` not `OP_SUBSTR`).
+Note: `0x00` renders as `"OP_0"` in ASM output and `0x4f` as `"OP_1NEGATE"`, the reference's names (`OP.ts:6-7,11` at `ts-stack@edf6e03`: `OP_0` is listed before `OP_FALSE`, the name its `toASM` writes); `"0"` and `"-1"` until #723, which `from_asm` still reads (as the reference's `fromASM` reads them, `Script.ts:91-92`), so a text the old writer wrote reads back. The value-to-name map uses BSV names for dual-named opcodes (e.g., `OP_SPLIT` not `OP_SUBSTR`).
 
 ### ScriptChunk
 
@@ -124,16 +139,18 @@ impl ScriptChunk {
 // Implements Default (OP_0), Debug, Clone, PartialEq, Eq
 ```
 
+What the public constructors accept and what they write (#661): `ScriptChunk::new` and `Script::from_chunks` (and `LockingScript`'s, `UnlockingScript`'s) hold any `{ op, data }`, as the reference's `new Script(chunks)` does (`ts-stack@edf6e03` `ScriptChunk.ts`, no check). The bytes are the reference's `#writeChunkData` (`Script.ts:539-562`): the data after an opcode below `OP_PUSHDATA1` bare, after a PUSHDATA opcode with its length, after an `OP_RETURN` carrying data bare with nothing written after it, after any other opcode not at all. The ASM is the reference's `#_chunkToString` (`:668-677`): a chunk with data writes its data's hex alone whatever its opcode (`OP_1` with `Some(vec![])` writes `""` and the bytes `51`; `OP_DUP` with `[1, 2]` writes `0102` and the bytes `76`), save #634's `OP_RETURN` writer and `OP_UNKNOWN<n>` for a direct push without data (`OP_0`/`OP_1NEGATE` written by the reference's names since #723). A chunk whose opcode and data disagree does not read back as its script here or in the reference; this crate refuses none (the reference's answer, not a stricter one), and go-sdk normalizes them at its writer (`NewScriptFromScriptOps`). Pinned by `tests/script_chunk_asm_661.rs` against `tests/vectors/script_chunk_asm_661.json`.
+
 ### Script
 
-Core script type with lazy parsing and serialization caching using `RefCell`:
+Core script type with lazy parsing and serialization caching in three `OnceLock`s owned by `script_cache.rs` (#843d1; `RefCell`s until then, so `Script` and every type holding one was not `Sync`). `Send` and `Sync`:
 
 ```rust
 impl Script {
     // Constructors
     pub fn new() -> Self
     pub fn from_chunks(chunks: Vec<ScriptChunk>) -> Self
-    pub fn from_asm(asm: &str) -> Result<Self>      // "OP_DUP OP_HASH160 <hex>..."
+    pub fn from_asm(asm: &str) -> Result<Self>      // "OP_DUP OP_HASH160 <hex>...", "OP_RETURN 0x<raw>"
     pub fn from_hex(hex: &str) -> Result<Self>
     pub fn from_binary(bin: &[u8]) -> Result<Self>
 
@@ -154,7 +171,7 @@ impl Script {
     pub fn set_chunk_opcode(&mut self, index: usize, op: u8) -> &mut Self
 
     // Inspection
-    pub fn chunks(&self) -> Vec<ScriptChunk>
+    pub fn chunks(&self) -> &[ScriptChunk]       // lent, as the reference's getter (#843d1); .to_vec() for an owned list
     pub fn truncated_push(&self) -> Option<usize>   // the first push cut short of its declared bytes (BAD_OPCODE when reached)
     pub fn len(&self) -> usize
     pub fn is_empty(&self) -> bool
@@ -178,7 +195,7 @@ impl Script {
     pub fn get_public_key(&self) -> Option<Vec<u8>>        // From P2PK scripts (matches Go PubKey())
     pub fn get_public_key_hex(&self) -> Option<String>     // Hex-encoded (matches Go PubKeyHex())
 }
-// Implements Default, Debug, Clone, PartialEq (by binary), Eq
+// Implements Default, Debug, Clone, PartialEq (by binary), Eq; Send + Sync
 ```
 
 ### LockingScript / UnlockingScript
@@ -191,8 +208,8 @@ pub struct UnlockingScript(Script); // is_unlocking_script() -> true
 
 // Both provide: new(), from_chunks(), from_asm(), from_hex(), from_binary(),
 // from_script(), as_script(), into_script(), to_asm(), to_hex(), to_binary(),
-// chunks(), len(), is_empty(), is_push_only()
-// Both implement: Default, Debug, Clone, PartialEq, Eq, From<Script>
+// chunks() (-> &[ScriptChunk]), len(), is_empty(), is_push_only()
+// Both implement: Default, Debug, Clone, PartialEq, Eq, From<Script>; Send + Sync
 
 // LockingScript-specific:
 impl LockingScript {
@@ -244,6 +261,10 @@ impl ScriptNum {
 }
 ```
 
+`from_bytes` reads the element in place (no copy of the operand, the sign bit cleared in the
+digits) and `to_bytes` sizes its one allocation up front, the sign byte's room included;
+`try_to_bytes` (crate-internal) is its fallible form, the interpreter's (#374).
+
 ### Spend
 
 Full script interpreter for validating transaction spends:
@@ -261,7 +282,7 @@ pub struct SpendParams {
     pub unlocking_script: UnlockingScript,
     pub input_sequence: u32,
     pub lock_time: u32,
-    pub memory_limit: Option<usize>,  // the LOCAL budget: None = 32 MB (default mode) or 100 MB on the node's count (under a word)
+    pub memory_limit: Option<usize>,  // the LOCAL budget: None = uncapped (default mode, the reference's Spend, #331) or 100 MB on the node's count (under a word); Some(n) the caller's
 }
 
 // 0.4.4: one transaction shared by the spends of all its inputs (bsv-low #591)
@@ -281,73 +302,102 @@ impl Spend {
     pub fn flags(&self) -> Option<ScriptFlags>
     pub fn set_require_minimal(&mut self, require: bool)    // overrides, also after set_flags
     pub fn set_require_push_only(&mut self, require: bool)  // overrides, also after set_flags
-    pub fn set_utxo_after_chronicle(&mut self, after: bool)  // the Chronicle opcodes' gate; overrides the word's bit
+    pub fn set_utxo_after_chronicle(&mut self, after: bool)  // the coin's era: all ten opcodes and a word's number length; hash gate independent (#397)
     pub fn memory_limit(&self) -> usize                      // the local budget in force (0.3.30)
     pub fn stack_memory_policy(&self) -> Option<usize>       // the mempool path's verdict figure in force (0.3.30)
     pub fn set_stack_memory_policy(&mut self, bytes: usize)  // the node's -maxstackmemoryusagepolicy, 0 = none (0.3.30)
+    pub fn stack_memory_consensus(&self) -> Option<usize>    // the block path's verdict figure in force (#38)
+    pub fn set_stack_memory_consensus(&mut self, bytes: usize)  // the node's -maxstackmemoryusageconsensus, 0 = none (#38)
     pub fn reset(&mut self)
     pub fn validate(&mut self) -> Result<bool, ScriptEvaluationError>  // refuses a word `check` refuses first
     pub fn step(&mut self) -> Result<bool, ScriptEvaluationError>  // Single instruction
 }
 ```
 
-Two ways to run it. Without a word: strict for version ≤ 1 (MINIMALDATA, LOW_S,
-CLEANSTACK, NULLDUMMY), relaxed for version ≥ 2, push-only unlocking scripts at
-every version, no NULLFAIL (ts-sdk `isRelaxed()`). With a word: `ScriptFlags::block(era)`
-is what a mining node applies, `ScriptFlags::standard(era)` what a relaying node with
+Outside this module a `Spend` is built for an input in one place alone,
+`src/transaction/spending.rs`'s `judge_input` (#855): the one-input door
+(`transaction::SpendingTransaction`, `transaction::verify_input`),
+`Transaction::verify` and the streaming reader call it, and
+`tests/arch_one_input_core.rs` refuses a third site. `Spend`, `SpendParams`,
+`TxSpendParams` and `with_transaction` keep their shape; a caller judging an
+input of a transaction it holds as bytes uses the door.
+
+Two ways to run it. Without a word: strict for a version of 1 or below
+(MINIMALDATA, LOW_S, CLEANSTACK, NULLDUMMY and push-only unlocking scripts),
+relaxed above 1, no NULLFAIL, as ts-sdk's default (`isRelaxed()`;
+`#shouldEnforceSigPushOnly()` is `!#isRelaxed()`, `Spend.ts:319-321,365-369` at
+`ts-stack@edf6e03`), the version read unsigned as the reference's `readUInt32LE`
+number, so 0x80000000 and above are relaxed (#418). The push-only rule held at
+every version until #816 (the owner's word of 2026-11-09 23:5xZ);
+`set_require_push_only(true)` gives that older refusal, pinned by
+`tests/script_push_only_default_816.rs`. Under a word the version is the node's
+`int32_t` (#418): the node under Chronicle relaxes the same rules from 2 to
+0x7FFFFFFF alone and keeps them at 2^31 and above, where the default mode is
+relaxed (`interpreter.cpp:34-44,2321-2334` at v1.2.2). With a word:
+`ScriptFlags::block(era)` is what a mining node applies, `ScriptFlags::standard(era)` what a relaying node with
 default policy applies; NULLFAIL, MINIMALIF, DISCOURAGE_UPGRADABLE_NOPS and
 COMPRESSED_PUBKEYTYPE exist only under a word. A consensus oracle selects the block
 word. The gates, their sites in bitcoin-sv v1.2.2 and what is not modeled are the
 table on `ScriptFlags` in `flags.rs`; the seven witness transactions are
 `tests/script_flags_witnesses.rs`.
 
+A public key at a signature site (#660). The encoding check reads its length and
+prefix alone, in every mode, as the node's `CheckPubKeyEncoding` does under STRICTENC
+(bitcoin-sv v1.2.3 `interpreter.cpp:132-152,312-327`): `04` at 65 bytes, `02`/`03` at
+33, anything else refused in this crate's words, unchanged. A key off the curve or with
+a coordinate at or past p passes it, and the signature check answers false (`CheckSig`,
+`:2133-2163`; `CPubKey::Verify`, `pubkey.cpp:183-194`), so `<key> OP_CHECKSIG OP_NOT`
+with an empty signature is valid, as at the node and in the sibling's Lean. The
+reference's default reads the point at its encoding check (`Spend.ts:687-718`) and
+reduces an x past p: a stated divergence (`CHANGELOG.md`, #660), one switch away in
+`key_point.rs`. The witness is `tests/pubkey_encoding_660.rs`.
+
 The memory budget (0.3.30, bsv-rs#30). `memory_limit` is LOCAL: exhausting it is a
-`ScriptResourceLimit`, never a verdict, and `Some(n)` wins in every mode. The default
-mode keeps 32 MB for each stack apart, the bytes alone. Under a word the count is the
+`ScriptResourceLimit`, never a verdict, and `Some(n)` wins in every mode. In the default
+mode `None` is uncapped, as the reference's `Spend` is (`Spend.ts:295-296` at `edf6e03`;
+#331, the keeper's ruling of 2026-10-27; 32 MB until then), and `Some(n)` is `n` bytes for
+each stack apart, the bytes alone (`Transaction::verify` passes the caller's budget, its
+third parameter). Uncapped, an element the allocator refuses is a decline, its limit the
+bytes both stacks held and those the step holds off them (its popped operands), every element allocated fallibly; the 1 GiB element bound holds at
+a push, `OP_CAT`, `OP_NUM2BIN` and the numeric left shift, and at an arithmetic result as a
+decline (#374, `arithmetic_room.rs`): `BigNumber` allocates infallibly, so before an operand
+is decoded a result whose least length passes the bound (only `OP_MUL`'s can pass its
+operands by more than a byte) is declined from the operands' bytes, the others' exact length
+judged after; in every mode the step's peak, when 64 KiB or more, is asked of the allocator
+first (`try_reserve_exact`, released), its refusal a decline: 6 times the operands' bytes for
+`OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for the rest (measured at most 5.12, 10.0 and 1.0:
+the decode reads the element without a copy, the arithmetic is owned, the encoding sized up
+front); a number's read (1.5 times its bytes) and the numeric shifts' results are asked the
+same way, and every encoded number is allocated fallibly. The default mode reads a number as
+the reference does (`reference_read.rs`, the keeper's word of 2026-10-27): an operand whose
+magnitude passes 536,870,888 bits, V8's longest string at `ts-stack@edf6e03` under Node 22
+(`BigNumber.ts:450`), is invalid at its read, `Invalid string length`, a verdict, after the
+minimal-encoding check, and a result past the figure is invalid at its push in the same words
+where the reference builds it through `toString(2)`: `OP_ADD`, `OP_SUB`, `OP_1ADD`, `OP_1SUB`
+(`BigNumber.ts:771-781`) and `OP_LSHIFTNUM` (`Spend.ts:1066`, judged before the shift
+allocates; past 2^30 bits in the words of V8's `BigInt` cap, `Maximum BigInt size exceeded`,
+the reference's shift throwing before its string), a caller's budget declining
+the push first (the keeper's word of 21:5xZ;
+`OP_MUL`'s and `OP_2MUL`'s pushed, as the reference's `mul` writes no string); under a word
+the node's number length decides. A memory budget bounds memory; `work_limit`
+bounds charged work, not elapsed time inside an arithmetic opcode. Under a word the count is the
 node's (`LimitedStack`: one budget over both stacks, `STACK_ELEMENT_OVERHEAD` = 32
 bytes per element, every growth charged before it happens, an unlocking script's alt
 stack left charged) and `None` selects 100 MB (`WORD_MEMORY_LIMIT`, the node's policy
 default); on the mempool path the node's stack memory policy is a verdict besides
 (`Stack size limit exceeded: …`, `SCRIPT_ERR_STACK_SIZE`), and `OP_NUM2BIN`'s size is
 bounded by `INT32_MAX` (`SCRIPT_ERR_PUSH_SIZE`). On the block path a node's budget
-is its operator's mandatory `-maxstackmemoryusageconsensus` (bitcoin-sv v1.2.2 does not
+is its operator's mandatory `-maxstackmemoryusageconsensus` (bitcoin-sv v1.2.3 does not
 start without it, `src/bitcoind.cpp:140-157`; 0 = `INT64_MAX`,
-`src/configscriptpolicy.cpp:280-283`), no constant, so the local budget declines above
-100 MB; `memory_limit: Some(usize::MAX)` models a node run with 0. A decline is an `Err`
+`src/configscriptpolicy.cpp:280-287`), no constant, so the local budget declines above
+100 MB; `memory_limit: Some(X)` models a node set to `X` only as a decline above `X`,
+`Some(usize::MAX)` a node run with 0. `set_stack_memory_consensus(X)` (#38) is that
+node's verdict on the block path (`Stack size limit exceeded: N bytes, the stack memory
+consensus limit is M bytes.`, `limitedstack.cpp:202-205` at v1.2.3), 0 none; the mempool
+word and the default mode ignore it, and a policy above it is not clamped (the node
+refuses that pair at start). A decline is an `Err`
 whose `resource_limit` is `Some`: never read it as invalid. The witnesses are
 `tests/script_stack_memory_witness.rs`.
-
-The arithmetic step's room (bsv-rs#374, ported from the 0.9 line). `BigNumber`'s
-operations allocate infallibly, so an out-of-memory at an arithmetic step would
-be an uncatchable abort (on wasm32 one nobody catches). Before an arithmetic step
-the allocator is asked with `try_reserve_exact`, then released, for the most the
-step holds past its operands (`spend/arithmetic_room.rs`, `STEP_PEAK_*`: a
-multiple of the operands' combined bytes — `OP_MUL` 8×, `OP_DIV`/`OP_MOD` 12×,
-the linear kinds 6× — each a ceiling above the worst peak measured on this
-line's `BigNumber` arithmetic with the probe disabled, `OP_DIV` the tightest at
-~11× of 12×); its refusal is a decline (`ScriptResource::ElementSize`), never an
-abort, and never a verdict. An honest (policy-valid, ≤10 KB) operand's step is
-at most a few hundred kilobytes: the probe may fire but its reservation is
-always granted, so no honest answer moves. The 0.9 line's reference-read
-verdict (a magnitude past 536,870,888 bits judged invalid, bsv-rs#331) does NOT
-travel with the probe. The witnesses are `src/script/spend/arithmetic_room_tests.rs`,
-`src/transaction/beef_stream/arithmetic_room_stream_tests.rs` and
-`tests/memory_profiling.rs`.
-
-Every stack element built fallibly (bsv-rs#331, ported from the 0.9 line).
-Beside the arithmetic probe, the interpreter allocates an element outright on a
-push, a copy (`OP_DUP`/`OP_PICK`/`OP_TUCK`/the multi-dups), `OP_CAT`,
-`OP_SPLIT`, `OP_NUM2BIN`'s padding, the byte shifts and the Chronicle splices;
-each asks the allocator first (`copy_element`, `zeroed_element`,
-`element_with_capacity`, and the stacks' own growth with `try_reserve`), so a
-near-budget element a memory-tight host cannot give is a `ScriptResource::Stack`
-decline, never an abort (on wasm32 one nobody catches). The bitwise logic
-(`OP_INVERT`/`OP_AND`/`OP_OR`/`OP_XOR`) works in place, and an error's stack
-snapshot is made fallibly, left empty when refused. So on a refusing host the
-whole working-room class — arithmetic and element alike — declines cleanly, as
-the 0.9 line does; the 0.9 line's reference-read verdict is still left out. The
-witnesses are in `src/script/spend.rs`'s tests (the refused allocation, the
-snapshot).
 
 ### ScriptFlags / ProtocolEra (`flags.rs`)
 
@@ -370,6 +420,45 @@ impl ScriptFlags {
     pub fn requires_push_only(self, tx_version: i32) -> bool        // interpreter.cpp:2321-2334
 }
 ```
+
+### Per-input live word (`input_flags.rs`, `block` feature, #440, #520)
+
+`ChainParams::word_for_input(word: Word, spend_height: Option<u32>, source_height: Option<u32>) -> Result<ScriptFlags, NotJudgedCause>`
+is the public typed door. `Word::Standard` is live-door policy; `Word::Block`
+is the consensus word for a mined transaction. A `None` spend height uses the
+latest era the parameters know, the maximum activation height; an activation
+is held back only for a named spend height that has not reached it. A `None`
+source is an unmined parent taking the spend's era. Transaction flags follow
+the spend; only `UTXO_AFTER_GENESIS` / `UTXO_AFTER_CHRONICLE` follow the source.
+The method cites the live-door code and `ProtocolEra::at_height`'s inclusive
+table. The transaction and stream verifiers call it with `Word::Standard`.
+
+`checked_input_script_flags` stays `pub(crate)`, the one composition shared by
+the method and the retained
+`input_script_flags(&ChainParams, spend_height, source_proven_height, mined)`.
+The latter keeps `ScriptFlagsError::NotApplicable` and its exact texts;
+`mined` selects block, otherwise standard. The typed check order is zero
+Genesis, zero Chronicle, pre-Genesis spend, pre-Genesis coin. Tip and wide
+source conversions precede composition at the adapters; the stream's existing
+source-before-tip priority when both overflow is preserved.
+The legacy selector refuses zero Genesis or Chronicle activation heights as
+`ScriptFlagsError::NotApplicable` before era selection, in the node's words.
+The shared check in `ChainParams`
+also serves `with_activation_heights`, whose typed `ActivationHeightsError`
+keeps `block` independent of `script`; public field mutations cannot bypass
+the composition check. `configscriptpolicy.cpp:310-321,353-364` at `879fc8b`
+pins the refusal, and the two `a_zero_*_activation_height_is_refused` tests
+exercise both entry points. The toolbox migration is to call the method and
+delete `refusal_cause`, its mirrored era order and its no-tip fallback.
+
+The node sites are `bitcoin-sv@879fc8b policy.h:226-245` and
+`validation.cpp:2973-2982`; sibling `docs/PARAMETERS.md:103,123,125,168`.
+`tests/script_word_for_input_520.rs` pins 102 rows under both words, legacy
+equivalence, 97 rows through both synchronous stream paths, conversion order
+and independent spend/coin execution witnesses. Unit tests pin the numeric
+same-era and mixed-era words and both boundaries;
+`tests/beef_stream_word_440.rs` exercises them through the verifier. The
+existing `flags.rs` words and the four interpreter witness files are unchanged.
 
 ### ScriptEvaluationError
 
@@ -428,41 +517,81 @@ See `templates/CLAUDE.md` for detailed template documentation.
 
 Summary: each template provides `lock()` (via `ScriptTemplate` trait or direct), `unlock()` (returns `ScriptTemplateUnlock`), and `sign_with_sighash()` (direct signing). PushDrop also provides `decode()` and `estimate_unlocking_length()`.
 
-## Transaction Interface Traits
+A template refuses a lock whose spend no word lets pass (#625): `P2PK::lock` a hybrid `06`/`07` key; `Multisig::lock` a 33-byte key not tagged `02`/`03` only where every spend reaches one, i.e. with `j` the highest bad index, when `n - 1 - j < m` (CHECKMULTISIG walks the keys from the last pushed, index n - 1, down and stops at the threshold's last match: bitcoin-sv v1.2.3 `interpreter.cpp:1538-1633`, this crate's `op_checkmultisig` popping them in that order). `Error::InvalidPublicKey` names the tag (and for Multisig the index, the count after it and the threshold) and the node's `IsCompressedOrUncompressedPubKey` (`interpreter.cpp:132-152`, under STRICTENC, which every word carries). The reference has no P2PK or Multisig template; its interpreter refuses what is refused and spends a Multisig lock whose bad keys a spend avoids, as this crate's does in every mode (`tests/p2pk_hybrid_625.rs`, the vector's 125-shape sweep; a stated divergence in the root `CLAUDE.md`).
 
-Traits for Transaction module integration (implemented by the `transaction` module):
+## Transaction Interface Traits (removed in 0.9.0)
 
-```rust
-pub trait TransactionInputContext   // source_txid, output_index, sequence, satoshis, locking_script, unlocking_script
-pub trait TransactionOutputContext  // satoshis, locking_script
-pub trait TransactionContext        // version, inputs, outputs, lock_time + default impls
-pub trait SpendValidation           // validate_input, validate_all_inputs
-pub trait UtxoProvider              // get_utxo(txid, index) -> Option<(u64, LockingScript)>
-pub struct SimpleUtxo               // Test implementation of TransactionOutputContext
-```
+`script::transaction` (`TransactionInputContext`, `TransactionOutputContext`, `TransactionContext`, `SpendValidation`, `UtxoProvider` and `SimpleUtxo`) is removed in the 0.9.0 cut (#843, the decision of 2026-11-17 recorded there): nothing in the crate or in a dependent implemented or consumed a trait, and `TransactionContext::version() -> i32` disagreed with `Transaction::version() -> u32`. A caller judging an input uses `transaction::verify_input` / `SpendingTransaction` (the one-input door) or `Transaction::verify`. `tests/arch_removed_names_843.rs` refuses the names and the module under `src/`.
 
 ## Implementation Notes
 
-- **Lazy Parsing**: Scripts cache raw bytes; chunks parsed on demand via `ensure_parsed()`
-- **Caching**: Raw bytes and hex strings are cached and invalidated on mutation
+- **Lazy Parsing**: Scripts keep the bytes given; chunks are parsed once on demand (`Cache::chunks`, a `OnceLock`), and an unedited script read from bytes or hex answers the bytes given (`Script.ts:529`)
+- **Caching**: The bytes and hex are `OnceLock`s filled through `&self` and emptied only by `Cache::write`, the one door every editing method goes through: it parses, then empties both, then lends the chunks (#843d1; the order `tests/script_mutators_keep_parsed_chunks.rs` pins). `chunks()` lends the held slice, no clone per call
 - **PUSHDATA**: Uses smallest encoding (direct push 0x01-0x4b, PUSHDATA1/2/4)
 - **BSV Opcodes**: All BSV re-enabled opcodes supported (CAT, SPLIT, MUL, DIV, MOD, etc.)
-- **Disabled before Chronicle only**: OP_2MUL, OP_2DIV (disabled), OP_VER, OP_VERIF, OP_VERNOTIF (BAD_OPCODE when executed, skipped when not), 0xb3–0xb7 (NOPs); for a post-Chronicle UTXO (`UTXO_AFTER_CHRONICLE`, or version > 1 by default) all run per bitcoin-sv v1.2.2 (0.3.27). Undefined opcodes 0xba–0xff executed, a truncated push reached, a second OP_ELSE: failures in every mode.
-- **ASM Rendering**: `OP_FALSE`/`OP_0` renders as `"0"`, not `"OP_0"` in `to_asm()`
+- **Default-mode gates (#397, #429)**: without a word all ten opcodes (`OP_2MUL`, `OP_2DIV`, `OP_VER`, `OP_VERIF`, `OP_VERNOTIF`, `0xb3`–`0xb7`) run at every version (`chronicle_opcodes`, `Spend.ts:792-803`, `:827-858`); there is no number-length bound (`:393-401`, the V8 read bound above still applies), while `SIGHASH_CHRONICLE` requires version > 1 (`:586-591`; every default-mode version gate reads the four bytes unsigned, as the reference's `readUInt32LE` number, so 0x80000000 and 0xFFFFFFFF are relaxed: `relaxed_by_default` in `hash_type.rs`, #418; a word keeps the node's `int32_t`, strict there), refused at version 1 in the reference's visible words, `The signature format is invalid.` (the DER wrapper's catch, `:622-625`). The fourth switch is the fork-ID gate: absent without a word, so `0x01` signatures at versions 1 and 2 verify over the original digest; under a word SIGHASH_FORKID is mandatory and implies STRICTENC. Under a word, `UTXO_AFTER_CHRONICLE` gates the opcodes and number length; `CHRONICLE` independently gates the hash type, with the existing refusals. `set_utxo_after_chronicle` overrides only the opcode and number-length gates. Undefined opcodes `0xba`–`0xff` executed, a truncated push reached, a second `OP_ELSE`: failures in every mode.
+- **ASM Rendering (#723)**: `to_asm()` writes `0x00` as `"OP_0"` and `0x4f` as `"OP_1NEGATE"`, the reference's names (`OP.ts:6-7,11`); go-sdk's `NewFromASM` reads those names and refuses `"0"` and `"-1"`, which this crate wrote until #723 and `from_asm` still reads. Every script holding `OP_0` (`OP_0 OP_RETURN <data>` among them) reads differently in ASM since. Pinned by `tests/script_asm_names_723.rs` against `tests/vectors/script_asm_names_723.json`
+- **The IF depth and the fold (#634)**: `parse_chunks` (and `truncated_push_index`) count the IF depth as the reference's `#parseChunks` does (`Script.ts:599-631`): up on `OP_IF`/`OP_NOTIF`/`OP_VERIF`/`OP_VERNOTIF`, down on `OP_ENDIF` with no floor, the rest folded into an `OP_RETURN` read at depth 0 alone; `686a51` is three chunks, as in the reference (go-sdk's `DecodeScript` reads two). `to_asm` (`script_asm.rs`, a child module of `script.rs` with `from_asm`) writes a folded `OP_RETURN` as `OP_RETURN` and the rest's own ASM read with no fold, or as `OP_RETURN 0x<hex>` when that would not read back to the same bytes; `from_asm` reads a `0x<hex>` token as the raw rest only as the last token after an `OP_RETURN`. The rest after a fold reads back byte for byte on every script (a non-minimal push or an undefined opcode outside it does not, as before); the reference's `toASM` writes the rest's hex alone and its round trip fails on every folded `OP_RETURN` with data. `ScriptChunk::to_asm` is the reference's `_chunkToString` still
 
-### Script Interpreter Configuration (spend.rs)
+### The interpreter's layout (`spend/`, #85)
+
+`spend.rs` was one file of 4,419 lines until #85; it is a directory now, split
+by the node's opcode groups. A refactor: no verdict, error text, budget or flag
+site moved, and every public path is the same (`bsv_rs::script::Spend`,
+`bsv_rs::script::spend::{Spend, SpendParams, TxSpendParams}`); the sibling's
+harness (`bsv-script-lean` `harness/run --impl bsv-rs --corpus all`) reads the
+same before and after. Every handler is an `impl Spend` method in its group's
+module, `pub(super)`; the dispatcher is one static `match` in `dispatch.rs` (in
+`mod.rs` until #601 step 3 moved it unchanged, under the ratchet), each arm a
+direct call (no trait object, no table of function pointers, no clone added).
+
+| Module | What lives there |
+|--------|------------------|
+| `mod.rs` | The crate docs of the two modes and the budgets; `SpendParams`, `TxSpendParams`, the `Spend` struct (its two `Program`s per script since #601 step 3, the byte position/lexical depth/code-separator offset beside `program_counter` behind the flag) and its constructors (`new`, `with_transaction`, selecting each script's program); `reset`, `validate` (the word's `check`, push-only, the balance, CLEANSTACK, the truthy top), `step` (the walk: the work charge, the fetch from the program in force, the truncated push, the disabled opcodes, the minimal push of an executed push, the era's checks before and after each operation, the end-of-step position commit); the default mode's `REQUIRE_*` switches |
+| `program.rs` | #601 step 3, behind the UNSTABLE `a8-read-in-place` feature: the `Program` a `Spend` runs per script, the parsed `Chunks` list (the only program a default build runs, and every feature-off build) or the script's bytes read in place by the cursor (`Bytes`); `select_program` (a source-bytes script to `Bytes` when the feature is on, every other to `Chunks`), `charge_program` (the chunk-header budget, parsing for `Chunks`, a count walk for `Bytes`, design row 23) and `store_parsed` (a `Chunks` program's list stored only once both scripts are charged, so a locking decline holds no unlocking list, as before #601), `charge_bytes_headers`, the fetch handle and the step helpers (`at_script_end`, `unlocking_is_push_only`, `active_script_code_base`, `active_source_bytes`), and the `internal-test-doors` differential doors `read_in_place_agree_for_test` and `read_in_place_run_for_test`. With the feature off the `Bytes` variant is not compiled and the step loop has one arm |
+| `dispatch.rs` | `execute_opcode`, the one static `match` from an opcode to its handler, unchanged; split out of `mod.rs` to keep it under the 800-line ratchet (#601 step 3) |
+| `differential.rs` | #601 step 3, built only beside the flag and the test doors: the in-process differential that runs one input through BOTH the `Bytes` and the `Chunks` program in fourteen modes under two memory budgets (the node's stack memory policy figure and one byte) and compares the verdict, the whole error field by field, `pc`, work, instruction count and scriptCode bytes (`agree`), and the single-path `run_once` for the peak-heap pin; the reader of `read_in_place_agree_for_test`/`read_in_place_run_for_test` |
+| `word.rs` | `set_flags` (every switch re-derived from `ScriptFlags::gates`), `flags`, and the setters that override a derived rule (`set_require_minimal`, `set_require_push_only`, `set_utxo_after_chronicle`) |
+| `push.rs` | The precomputed `OP_1NEGATE`/`OP_0`-`OP_16` encodings and their handlers, the data pushes, `is_minimal_push` (MINIMALDATA over `(op, data)`, the same rule for both programs since #601 step 3) |
+| `flow.rs` | The NOPs and DISCOURAGE_UPGRADABLE_NOPS, all ten Chronicle opcodes under `chronicle_opcodes` (always on by default, the UTXO bit under a word), `OP_VER` (four raw little-endian bytes), the conditionals (VERIF/VERNOTIF compare exactly four bytes), MINIMALIF and the one-ELSE rule, `OP_VERIFY`, `OP_RETURN`, `is_opcode_disabled`. No CLTV/CSV module: they are NOPs for a post-Genesis UTXO |
+| `stack_ops.rs` | The alt-stack moves and the stack opcodes (`OP_2DROP` to `OP_TUCK`, `OP_PICK`/`OP_ROLL`) |
+| `splice.rs` | `OP_SIZE`, `OP_CAT`, `OP_SPLIT` (`split_position`, the `INT32_MAX` bound in every mode, the default mode's refusal in the reference head's sentence naming it, #1079), `OP_NUM2BIN` (`num2bin_size`, the bound before the allocation; `padded`), `OP_BIN2NUM`, the Chronicle `OP_SUBSTR`/`OP_LEFT`/`OP_RIGHT`/`OP_LSHIFTNUM`/`OP_RSHIFTNUM` (`op_chronicle_splice`, the shift counts' two bounds under a word, the default mode's `INT_MAX` refusal in the reference's words before the value is read, #383) and `read_splice_operand` (the `int64` operand under a word; in the default mode the reference head's `#readSpliceOperand`, an operand past `SPLICE_OPERAND_MAX_BYTES` (nine) or outside `int64` `script number overflow`, the `int` clamp, #1079; the pin's first-8-bytes reader of #382 until then) |
+| `bitwise.rs` | `OP_INVERT`, `OP_AND`/`OP_OR`/`OP_XOR`, `OP_EQUAL`/`OP_EQUALVERIFY`, the width-preserving `OP_LSHIFT`/`OP_RSHIFT` (`shifted`) |
+| `arithmetic.rs` | The unary and binary number opcodes (`truth` for a comparison's 1 or 0), `OP_WITHIN` |
+| `arithmetic_room.rs` | The room an arithmetic result needs, judged before it is allocated (#374): `arithmetic_room` (fixed-size operand metadata on the stack, #378; the operands' encodings as the read judges them, then in the default mode the element bound on the result's least length from the operands' bytes, then in every mode `try_reserve_exact` of the step's peak when 64 KiB or more, `step_peak`'s multiple of the operands' bytes, `STEP_PEAK_*`), `number_room` (the same probe for a number's read and a numeric shift), `push_arithmetic_result` (takes the result and frees it once encoded, #348; the encoding fallible, then the default mode's bound on the exact length); its unit tests, `arithmetic_room_tests.rs`, model the bound and the allocator's ceiling at a small scale |
+| `crypto.rs` | The hashes (each charged to the work budget before it runs), `OP_CODESEPARATOR`, `OP_CHECKSIG` and `OP_CHECKMULTISIG` with NULLFAIL and NULLDUMMY, the public key encoding (length and prefix alone, as the node's `IsCompressedOrUncompressedPubKey`, and COMPRESSED_PUBKEYTYPE; the point the signature check's, #660; both signature sites return the encoding checks' own words, the reference's, #657), the scriptCode (`script_code.rs` since #654, a FORKID signature's push kept; signatures without that bit deleted, including default-mode legacy signatures and empty signatures) and `verify_signature` (the signature as `read_signature` reads it, #842's fold; in either mode BIP143 for FORKID without CHRONICLE, the original digest otherwise, through `TxSighashCache`; comments corrected by #453) |
+| `key_point.rs` | The key's point at the two signature sites (#660): the switch `reads_the_reference_point` (`false`: the node's reading in every mode, the point never refused at the encoding check, a key that is no point the signature check's false; a fold to the reference's default reading returns `self.flags.is_none()`), `check_public_key_point` (the encoding check's share) and `signature_key` (the key `verify_signature` verifies against); unit tests `key_point_tests.rs` (a non-point checks false in every mode, an x past p no signature key, a wrong length or prefix the script's error; #681); its `Ok(())` mutant declared equivalent in `.cargo/mutants.toml` while the switch is the literal `false` (#684) |
+| `script_code.rs` | The scriptCode of a signature check from the bytes as the node builds it (#654; `interpreter.cpp:1470-1484`, `1566-1579`): `script_code` (the executing script's bytes from the last executed codeseparator, the chunk index's byte offset, to its end; inside the unlocking script the locking script's bytes under a word carrying `CHRONICLE` and in the default mode at every version; each non-FORKID signature's push deleted), `find_and_delete` (`CScript::FindAndDelete`, `script.h:201-224`, byte for byte: `GetOp2`'s walk, consecutive copies, the bytes after a failed read kept; both loops bounded by the script's length, which no walk that advances reaches, so a walker that does not advance ends instead of hanging, #681), `push_of` (`CScript() << vchSig`); called by `OP_CHECKSIG` and `OP_CHECKMULTISIG` in `crypto.rs`, never through `Script::to_binary`'s chunk serializer, which stops at a data-carrying `OP_RETURN` (the reference's writer, kept). Unit tests `script_code_tests.rs` (the node's `FindAndDelete` unit cases as the sibling's Lean states them; since #681 the writer's headers at 0, 75, 76, 255, 256, 65535 and 65536 bytes against `script.h:102-130`, the walk over each push form with the pattern in its data, a PUSHDATA2 of `0x0100` read as 256, a cut push at the last byte kept, and the walk's bound) |
+| `signature_encoding.rs` | Signature encoding (DER, LOW_S, hash type delegated to `hash_type.rs`, FORKID): the strict BIP 66 check `is_valid_signature_encoding` runs in every mode, then the signature is read by the mode's judge (`read_signature`, `signature_read.rs`), the same reading the signature check verifies; each of #842's six shapes refused at BIP 66 in `The signature format is invalid.` in every mode, as the node refuses it under the STRICTENC its FORKID forces; the low-S rule reads the reading's predicate (#14's order exception subsumed under a word by the lax parse, kept in the default mode for 32-byte values); at version 1 without a word, hash type before low-S and the reference catch's `The signature format is invalid.` for either refusal (#417); under a word low-S before hash type with distinct node messages. Without a word, no fork-ID gate at either version: a signature lacking the bit uses the original digest and its verification result (#429); under a word the mandatory bit and refusal text are unchanged. DER-off requires an explicit word in TypeScript; this crate refuses that word for lacking SIGHASH_FORKID. Its unit test pins the order before wrapping |
+| `signature_read.rs` | The interpreter's one reading of a signature (#842's fold, #847), used by the encoding check and `verify_signature` alike: `under_word`, the node's (`der_lax::parse`; an R or S that is a lone `00`, past 32 bytes or at or above the order a signature that verifies nothing and is low, so a failed check with NULLFAIL's words where NULLFAIL applies, valid under `OP_NOT` after Chronicle at version 2); `by_default`, the reference's `fromDER` (`signature_der::read`; a lone zero refused, a value past 32 bytes verifying false, an S past 32 bytes high), against `tests/vectors/script_signature_der_842.json`; the witness `tests/script_signature_der_842.rs` |
+| `der_lax.rs` | A child of `signature_read.rs` (its one user, declared there by `#[path]`): `ecdsa_signature_parse_der_lax` ported whole (bitcoin-sv v1.2.2 `pubkey.cpp:32-175`, each branch cited, every byte by `get`): the sequence length skipped, long-form integer lengths read, leading zeros dropped, a value past 32 bytes or at or above the order the all-zero signature, bytes after S ignored; `None` where the node returns 0; crate-private, `Signature::from_der` staying the SDK's strict reader; unit tests `der_lax_tests.rs`; five mutants of `parse`'s two bounds (94:26 twice, 106:13 twice, 106:27) declared equivalent in `.cargo/mutants.toml` on three reads (#705), 106:13's `==` form where `usize` is 64 bits alone, its 32-bit input held by `an_r_length_past_the_input_is_refused_at_any_size_705` |
+| `hash_type.rs` | `relaxed_by_default`, the default mode's version reading (`version as u32 > 1`, `Spend.ts:319-321`, #418), called at `Spend::new`'s five rules (push-only with them, #816) and coin era, the hash-type gate and `signature_encoding.rs`'s version-1 wrapper (version 0 strict, an undefined hash type above 2^31 in #23's version-2 words, and the word's push-only gate on the `int32_t` pinned by #418's fold); STRICTENC's defined base type and the Chronicle hash-type gate: version > 1 (unsigned) without a word, refused in the reference's visible words (the DER wrapper's `The signature format is invalid.`, `Spend.ts:622-625`, over the gate's at `:586-591`), `CHRONICLE` under a word (#22, #397); the version-1 default caller wraps undefined-type errors too (#417), while version-2 words stay as pinned by #23 |
+| `stack.rs` | `error`, the one constructor of `ScriptEvaluationError` (moved from `mod.rs`, GHSA-h4m7-c6p8-725m); the main and alt stacks: push, pop, peek, `require_two_items` (the two-operand guard), and the memory each element is charged: per stack in the default mode, the node's one count with `STACK_ELEMENT_OVERHEAD` under a word (`charge`, `release`) |
+| `pre_genesis.rs` | GHSA-h4m7-c6p8-725m: the rules of a coin created before Genesis as refusals over the default mode, every pre-Genesis site of bitcoin-sv v1.2.3 `interpreter.cpp` in its table (script size, push size, opcode count with `OP_CHECKMULTISIG`'s keys, `OP_2MUL`/`OP_2DIV` and `OP_VERIF`/`OP_VERNOTIF` in every branch, the two lock-time opcodes, an executed `OP_RETURN`, 4-byte operands, `OP_CAT`/`OP_NUM2BIN` sizes, 20 keys, 1,000 stack elements, the opcodes of a coin from before Chronicle), reached from `step`, `flow.rs` (`OP_NOP2`/`OP_NOP3`, `OP_RETURN`), `splice.rs`, `crypto.rs` and `num.rs` (4-byte operands and counts, results unbounded); `Spend::set_pre_genesis` (crate-visible, the default mode only: a word carries its own era); `Spend::pre_genesis_refusal` (under `transaction`): the second evaluation the doors that prove a coin's height run once `judge_input` finds the input valid, no work charged. Pinned by `tests/pre_genesis_coin_rules.rs` |
+| `limits.rs` | The budgets and their declines: `MAX_SCRIPT_ELEMENT_SIZE`, `WORD_MEMORY_LIMIT`, `MAX_MULTISIG_KEY_COUNT`; `memory_limit`, `stack_memory_policy` (the mempool path's verdict), `stack_memory_consensus` (the block path's, #38), `check_node_budget`, `resource_error` (every `ScriptResourceLimit` the memory budget raises), the work budget (`work_spent`, `charge_work`, `work_error`); both errors' messages are the limit's `Display`; the element doors (`element_with_capacity`, `copy_element`, `zeroed_element`) and `OP_CAT`'s growth ask the allocator through `reserve_element` (`try_reserve_exact`, its refusal `allocation_declined_holding`'s decline), one function in every build, whose request under `cfg(test)` is `modelled_request`'s, a model of an allocator that refuses an element past `ELEMENT_CEILING`, as `arithmetic_room.rs` models its room (#705); its unit tests, `limits_tests.rs`, hold each splice door's decline figures under that ceiling and, by hand (`--ignored`, 1 to 2 GB resident), `OP_NUM2BIN` and `OP_CAT` to exactly the 1 GiB element bound |
+| `reference_read.rs` | The default mode's read limit, the reference's (#331, the keeper's word of 2026-10-27): `refusal` (`Invalid string length` for a magnitude past 536,870,888 bits, V8's longest string, `toString(2)` at `BigNumber.ts:450`), `result_refusal` (the same figure on a result's bits: `push_arithmetic_result`'s sum or difference), `shift_refusal` (the numeric left shift's: `Maximum BigInt size exceeded` past 2^30 bits, V8's `BigInt` cap, thrown by the reference's `value << bits` before its string, else `result_refusal`), `magnitude_bits` (the magnitude's bits from the bytes, padding none); `num.rs`'s `check_reference_read` applies it at every read in the default mode, after the minimal-encoding check |
+| `num.rs` | Script numbers under the length limit in force: `max_script_num_length`, `set_script_num_length_policy`, `read_number` (its digits asked of the allocator first, #374), `check_number` (the read's verdicts without the decode, #374), `read_count` (CHECKMULTISIG's 4-byte counts), `push_number` (takes the number and frees it before its bytes are pushed, #348) and `push_encoded_number`, the overflow error, `number_text` (a number in an error's text: decimal up to 64 bytes, `a N-byte number` above, #349). The encoding is `ScriptNum`'s (`script_num.rs`), not repeated here |
+| `tests.rs`, `flag_tests.rs`, `chronicle_tests.rs`, `low_s_order_tests.rs`, `script_num_length_tests.rs`, `fixed_width_operand_tests.rs` | The unit tests, one file per former inline module; their paths (`script::spend::flag_tests::...`) are unchanged; `tests.rs`, `arithmetic_room_tests.rs` and `differential.rs`' inline module carry, beside the other groups' `..._705` tests, the seventeen of the complete mutation run's survivors in nine files of this directory (nine, six and two; 32 killed, 7 stated in `.cargo/mutants.toml`, 3 open; `docs/lanes/surv-1202-06.md`) |
+
+A new opcode handler goes in its group's module as a `pub(super) fn` on `Spend`
+and gets one arm in `execute_opcode`. A module stays under 800 lines and a
+handler under 60 (`docs/RATCHETS.md`); a guard several handlers share is one
+helper (`require_two_items`), not a copy per module.
+
+### Script Interpreter Configuration (`spend/`)
 
 ```rust
+// limits.rs
 const MAX_SCRIPT_ELEMENT_SIZE: usize = 1024 * 1024 * 1024;  // 1GB (BSV unlimited)
-const DEFAULT_MEMORY_LIMIT: usize = 32_000_000;              // 32MB, the default mode's local budget
 const WORD_MEMORY_LIMIT: usize = DEFAULT_STACK_MEMORY_USAGE_POLICY;  // 100MB, under a word
 const MAX_MULTISIG_KEY_COUNT: i64 = i32::MAX as i64;
+// mod.rs
 const REQUIRE_MINIMAL_PUSH: bool = true;        // the default mode, version <= 1 only
-const REQUIRE_PUSH_ONLY_UNLOCKING: bool = true;  // the default mode, every version
+const REQUIRE_PUSH_ONLY_UNLOCKING: bool = true;  // the default mode, version <= 1 only (read unsigned), as ts-sdk's default (#816)
 const REQUIRE_LOW_S_SIGNATURES: bool = true;     // the default mode, version <= 1 only
 const REQUIRE_CLEAN_STACK: bool = true;          // the default mode, version <= 1 only
 // NULLDUMMY: the default mode, version <= 1 only. NULLFAIL, MINIMALIF, DISCOURAGE_UPGRADABLE_NOPS,
-// COMPRESSED_PUBKEYTYPE: only under a word (`set_flags`), derived by `ScriptFlags::gates`.
+// COMPRESSED_PUBKEYTYPE: only under a word (`set_flags`, word.rs), derived by `ScriptFlags::gates`.
 ```
 
 ## Related Documentation
@@ -471,3 +600,11 @@ const REQUIRE_CLEAN_STACK: bool = true;          // the default mode, version <=
 - `../primitives/CLAUDE.md` - Primitives module (encoding, hashing)
 - `../primitives/bsv/CLAUDE.md` - BSV primitives (sighash, transaction signatures)
 - `templates/CLAUDE.md` - Templates module documentation
+
+## Open enums (#843d9)
+
+`ScriptResource`, `ProtocolEra`, `ScriptFlagsError`, `RPuzzleType`: `#[non_exhaustive]` since #843d9 (#843's row 9), each defined inside `crate::util::non_exhaustive::non_exhaustive_enum!` under its public path, which writes into its doc the every-variant `compile_fail` match and its wildcard twin from the definition (`tests/arch_non_exhaustive_pins_819.rs` holds the pin, `tests/arch_non_exhaustive_843d.rs` that every `pub enum` is open or a row of `CLOSED_ENUMS`). A later variant is additive: a `match` outside the crate ends in a wildcard arm, and at a door that arm refuses, it never skips. Inside the crate the attribute binds nothing: every match under `src/` stays exhaustive, and no wildcard arm is added for it. Building a variant and serde are unchanged. Closed, each by what it is: `ExecutionContext` (a spend runs two scripts), `Word` (the node's two flag words), `SignOutputs` (the three base hash types), `LockPosition` (before or after). `flags.rs`'s unit tests live in `flags_tests.rs` since #843d9 (the module is still `tests`), the room under the file's ratchet line.
+
+## Open structs (#843's structs change)
+
+`ScriptEvaluationError` (`new` and `with_resource_limit`, as before), `ScriptResourceLimit` (`ScriptResourceLimit::new(resource, limit, attempted)` and `with_work_spent`, both `const`) and `SigningContext` (`new` and `with_script_code`, as before; pinned at `SigningContext<'static>`) are `#[non_exhaustive]` since #843's structs change (the decisions of 2026-11-17 recorded on #843: each has grown a field once), each pinned by its `compile_fail` doc test and `assert_no_drop!`. A struct literal outside the crate no longer builds one and a pattern over one ends in `..`; `tests/verify_input_door_fold_855.rs` holds its per-field rows by two source reads since. Literal on purpose (rows of the census's `Literal` class): `Multisig` (the template is its threshold) and, in `primitives`, the sighash `TxInput`, `TxOutput` and `RawTransaction` and `SchnorrProof`. `SimpleUtxo` was one too (decided on #843 on 2026-11-30) until the 0.9.0 cut removed it with `script::transaction` (#843).

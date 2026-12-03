@@ -17,17 +17,14 @@
 //! # Example
 //!
 //! ```rust,ignore
-//! use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput, ChangeDistribution};
+//! use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput, ChangeDistribution, Txid};
 //! use bsv_rs::script::LockingScript;
 //!
 //! // Create a new transaction
 //! let mut tx = Transaction::new();
 //!
 //! // Add an input
-//! tx.add_input(TransactionInput::new(
-//!     "abc123...".to_string(),
-//!     0,
-//! ))?;
+//! tx.add_input(TransactionInput::new(Txid::from_hex("abc123...")?, 0))?;
 //!
 //! // Add an output
 //! tx.add_output(TransactionOutput::new(
@@ -86,45 +83,60 @@
 
 mod amount;
 pub mod beef;
+mod beef_raw_frame;
 pub mod beef_stream;
 pub mod beef_tx;
 pub mod broadcaster;
 pub mod broadcasters;
 pub mod chain_tracker;
 pub mod chain_trackers;
+mod credential_debug;
+mod endpoint_text;
 pub mod fee_model;
 pub mod fee_models;
 pub mod input;
+mod merkle_node;
 pub mod merkle_path;
-mod merkle_path_read;
+#[cfg(test)]
+mod merkle_path_603_tests;
+mod merkle_path_batch;
+#[cfg(test)]
+mod merkle_path_batch_tests;
+mod merkle_path_legal;
+mod merkle_path_tsc;
 mod merkle_path_verify;
+mod merkle_path_walk;
 pub mod output;
 pub(crate) mod proof_ambiguity;
+mod size;
 mod source_link;
+mod spending;
 #[allow(clippy::module_inception)]
 pub mod transaction;
-mod transaction_reader;
 pub mod tx_json;
-/// What `Transaction::verify` answers for a script evaluation's `Err`: a
-/// decline kept as its own class (bsv-rs#38, ported to this line).
+mod txid;
+mod verification_flags;
+mod verify;
 mod verify_refusal;
+mod work_budget;
 
 // Re-exports for convenience
+pub use crate::error::TransportFault;
 pub use beef::{
-    Beef, BeefLimits, BeefLinkBudget, BeefLinkLimits, BeefValidationResult, LinkedTransaction,
-    SortResult,
+    Beef, BeefLinkBudget, BeefLinkLimits, BeefValidationResult, LinkedTransaction, SortResult,
 };
 pub use beef_stream::{
     referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure,
-    verify_stream_two_pass, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex,
-    BeefStream, Cursor, Element, Headers, Kind, Progress, Reason, Refusal, StreamVerifier, Timed,
-    Verdict,
+    verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource,
+    AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers,
+    Kind, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict,
 };
 pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 pub use broadcaster::{
     is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse,
     BroadcastResult, BroadcastStatus, Broadcaster,
 };
+#[allow(deprecated)] // the ARC items re-exported for the callers who name them (#350)
 pub use broadcasters::{
     ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster,
     WocBroadcastConfig, WocBroadcastNetwork,
@@ -134,19 +146,45 @@ pub use chain_tracker::{
 };
 pub use chain_trackers::{
     BlockHeadersServiceConfig, BlockHeadersServiceTracker, WhatsOnChainTracker, WocNetwork,
-    DEFAULT_HEADERS_URL,
+    DEFAULT_HEADERS_URL, DEFAULT_WOC_TIMEOUT_MS,
 };
 pub use fee_model::{FeeModel, FixedFee};
+#[allow(deprecated)] // the ARC items re-exported for the callers who name them (#350)
 pub use fee_models::{
     LivePolicy, LivePolicyConfig, SatoshisPerKilobyte, DEFAULT_CACHE_TTL_SECS,
     DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL,
 };
 pub use input::{TransactionInput, Utxo};
-pub use merkle_path::{MerklePath, MerklePathLeaf};
+pub use merkle_path::{MerkleHash, MerkleNode, MerklePath, MerklePathLeaf};
 pub use output::TransactionOutput;
-pub use transaction::{ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction};
+pub use size::{transaction_input_size, transaction_output_size, transaction_size, var_uint_size};
+pub use spending::{
+    verify_input, DefaultMode, InputRefusal, InputRules, InputVerified, NodeFigures,
+    SpendingTransaction,
+};
+pub use transaction::{
+    ChangeDistribution, ScriptOffset, ScriptOffsets, Transaction, TransactionParts,
+    TransactionPartsMut,
+};
+pub use txid::Txid;
+pub use work_budget::WorkBudget;
 
 // Sighash constants re-exported for convenience
 pub use crate::primitives::bsv::sighash::{
     SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE,
+};
+
+/// `Transaction`, `MerklePath` and `Beef` are shared across threads: a
+/// `RefCell` added under one fails every build, wasm32 included (#843d1;
+/// their files stand at the ratchet's line limits, so the proof sits here).
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<Transaction>();
+    shareable::<MerklePath>();
+    shareable::<Beef>();
+    // gained `Sync` with #843d1 and held since its fold, so a later
+    // `RefCell` cannot take it away silently
+    shareable::<TransactionParts>();
+    shareable::<TransactionPartsMut<'static>>();
+    shareable::<Utxo>();
 };

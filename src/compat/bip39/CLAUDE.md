@@ -12,17 +12,10 @@ The `bip39` submodule implements [BIP-39](https://github.com/bitcoin/bips/blob/m
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module declaration, documentation, and public re-exports |
-| `mnemonic.rs` | `Mnemonic`, `WordCount`, `Language`, `NfkdNormalize` trait, and `Display` impl (~963 lines) |
-| `wordlists/mod.rs` | Wordlist module declaration, re-exports, and `verify_english_wordlist()` |
-| `wordlists/english.rs` | English BIP-39 wordlist (2048 words as `[&str; 2048]`) |
-| `wordlists/chinese_simplified.rs` | Chinese Simplified wordlist |
-| `wordlists/chinese_traditional.rs` | Chinese Traditional wordlist |
-| `wordlists/czech.rs` | Czech wordlist |
-| `wordlists/french.rs` | French wordlist |
-| `wordlists/italian.rs` | Italian wordlist |
-| `wordlists/japanese.rs` | Japanese wordlist |
-| `wordlists/korean.rs` | Korean wordlist |
-| `wordlists/spanish.rs` | Spanish wordlist |
+| `mnemonic.rs` | `Mnemonic`, `WordCount`, `Language`, `NfkdNormalize` trait (~955 lines) |
+| `redact.rs` | `Mnemonic`'s two formatters side by side, the redacting `Debug` and the `Display` documented as the phrase (moved here by the fold of 2026-11-10), and the unknown-word refusal by position, never the word (the secret Debug lane, 2026-11-10; `tests/secret_debug.rs`) |
+| `wordlists/mod.rs` | The compile-time parser, the nine `pub static` arrays, and `verify_english_wordlist()` |
+| `wordlists/<language>.txt` | The nine wordlists as text (one word per line, 2048 lines), parsed into `pub static [&str; 2048]` arrays at compile time (#89) |
 | `wordlists/CLAUDE.md` | Wordlist submodule documentation |
 
 ## Key Exports
@@ -30,8 +23,8 @@ The `bip39` submodule implements [BIP-39](https://github.com/bitcoin/bips/blob/m
 ### Structs
 
 ```rust
-/// A validated BIP-39 mnemonic phrase
-#[derive(Debug, Clone)]
+/// A validated BIP-39 mnemonic phrase; Debug hand-written and redacted
+#[derive(Clone)]
 pub struct Mnemonic {
     words: Vec<String>,
     language: Language,
@@ -108,7 +101,8 @@ pub enum Language {
 - `verify_english_wordlist() -> bool` - Verify wordlist integrity (first/last words, 2048 count; `#[inline]`)
 
 **Trait Implementations:**
-- `Display` for `Mnemonic` - Displays the phrase via `phrase()` method
+- `Display` for `Mnemonic` - Displays the phrase via `phrase()` method (the explicit conversion)
+- `Debug` for `Mnemonic` - `Mnemonic(<redacted, 12 words, English>)`: the count and language, never a word (secret Debug lane, 2026-11-10; `tests/secret_debug.rs`)
 - `Clone` for `Mnemonic` - Enables cloning mnemonic instances
 - `NfkdNormalize` for `str` and `String` (private) - NFKD via `unicode-normalization` (#163)
 
@@ -293,7 +287,8 @@ Error::InvalidMnemonic(String)
 // Entropy length not 128, 160, 192, 224, or 256 bits
 Error::InvalidEntropyLength { expected: String, actual: usize }
 
-// Word not found in wordlist
+// Word not found in wordlist: names its position, never the word
+// ("word 3 of 12 is not in the English wordlist")
 Error::InvalidMnemonicWord(String)
 
 // Random number generation failed
@@ -307,15 +302,15 @@ Error::CryptoError(String)
 BIP-39 asks NFKD of a wordlist (`bip-0039.mediawiki:86-87` at `bitcoin/bips@100ba872`) and of the mnemonic and passphrase that seed PBKDF2 (`:94-96`). Since #163 the private `NfkdNormalize` trait is `unicode_normalization`'s `nfkd()` (the `unicode-normalization` crate, a dependency of the `compat` feature, pure Rust, wasm32-clean), applied at three places:
 
 - `from_phrase_with_language` normalizes the phrase before it splits it (so Japanese reads with U+3000 or an ASCII space: NFKD maps U+3000 to U+0020), and lower-cases each token;
-- `Language::word_index` compares the word's NFKC form with the list's bytes: two strings share an NFKD form exactly when they share an NFKC form, and every list word is its own NFKC form (pinned by `every_list_word_is_its_own_nfkc_form` in `tests/compat_bip39_nfkd.rs`), so this is BIP-39's NFKD comparison at a byte compare's cost. The four non-ASCII files are NFC, and their NFKD form is upstream's lists byte for byte;
+- `Language::word_index` compares the word's NFKC form with the list's bytes: two strings share an NFKD form exactly when they share an NFKC form, and every list word is its own NFKC form (pinned by `every_list_word_is_its_own_nfkc_form` in `tests/compat_bip39_nfkd.rs`), so this is BIP-39's NFKD comparison at a byte compare's cost (a 24-word parse 44 to 117 µs in release, against 33 to 130 µs before; a per-entry NFKD compare cost 280 to 760 µs). The four non-ASCII files are NFC (French 366, Japanese 644, Korean 2048, Spanish 334 words differ from their NFKD form; no two words share one), and their NFKD form is upstream's lists byte for byte;
 - `to_seed` hashes the NFKD phrase and the NFKD passphrase.
 
-The words a `Mnemonic` keeps are the list's own (NFC), so `phrase()` prints the files' form whatever form was read. Before #163 the trait was a pass-through: an NFD phrase was refused, and a phrase or passphrase not already in NFKD seeded other bytes than BIP-39's.
+The words a `Mnemonic` keeps are the list's own (NFC), so `phrase()` prints the files' form whatever form was read. A token NFKD splits (U+00B4 is U+0020 U+0301) counts as two words. Before #163 the trait was a pass-through: an NFD phrase was refused, and a phrase or passphrase not already in NFKD seeded other bytes than BIP-39's (the Japanese vectors failed on their seeds).
 
 - **TypeScript SDK**: NFKD for the seed (`ts-sdk@9e3ede6` `src/compat/Mnemonic.ts:271-272`); words looked up by bytes after splitting on the list's space (`:219-222`); English only.
 - **Go SDK**: no normalization (`go-sdk@2ca481c` `compat/bip39/bip39.go:256-257`); its lists are NFD, so it refuses the NFC phrase this crate prints.
 
-Pinned by `tests/compat_bip39_nfkd.rs` and `tests/vectors/bip39_japanese.json`.
+Pinned by `tests/compat_bip39_nfkd.rs` (8 tests, the 24 Japanese vectors of `tests/vectors/bip39_japanese.json` among them).
 
 ### Wordlists
 
@@ -330,7 +325,7 @@ English wordlist integrity can be verified at runtime using `verify_english_word
 
 ### Japanese Separator
 
-Per the BIP-39 specification, Japanese mnemonics use the ideographic space (U+3000) as the word separator instead of a regular ASCII space. The `Language::separator()` method handles this automatically. Note: the Go SDK uses regular space for all languages including Japanese; this implementation follows the BIP-39 spec.
+Per the BIP-39 specification, Japanese mnemonics use the ideographic space (U+3000) as the word separator instead of a regular ASCII space. The `Language::separator()` method handles this automatically. Note: the Go SDK uses regular space for all languages including Japanese; this implementation follows the BIP-39 spec. A phrase is read with either: it is NFKD-normalized before it is split, and NFKD maps U+3000 to an ASCII space (#163).
 
 ### Thread Safety
 
@@ -366,7 +361,7 @@ cargo test --features compat bip39
 cargo test --features compat
 ```
 
-27 unit tests (23 in `mnemonic.rs`, 4 in `wordlists/mod.rs`) plus 29 integration tests in `compat_bip39_tests.rs`.
+27 unit tests (23 in `mnemonic.rs`, 4 in `wordlists/mod.rs`) plus 29 integration tests in `compat_bip39_tests.rs` and 10 in `compat_bip39_wordlist_files.rs` (each file's sha256 and its equality to the array, #89).
 
 Test coverage includes:
 - All word counts (12, 15, 18, 21, 24 words)

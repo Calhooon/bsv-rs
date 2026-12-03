@@ -1,0 +1,633 @@
+{
+  "reference": "ts-stack@edf6e03, unmodified packages/sdk, Node v22.18.0",
+  "recorder": "tests/support/wire_linkage_calls_406.mjs with wire_originator_338.mjs",
+  "reference_lines": "WalletWireProcessor.ts:286-294,2379-2396,2444-2445; WalletWireTransceiver.ts:95-100,142-148,380-385,651-656,1533-1542; validationHelpers.ts:996-1037; utils.ts:224-228; ReaderUint8Array.ts:38-59; readVarIntNumStrict.ts:15-36",
+  "processor": [
+    {
+      "name": "length-251",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:655350",
+      "request_hex": "1cfb4141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141412e4242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242422e4343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343432e444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444443a363535333530",
+      "response_hex": "0143496e76616c6964206f726967696e61746f72206c656e6774683a206578706563746564206174206d6f7374203235302062797465732c2072656365697665642032353100",
+      "code": 1,
+      "message": "Invalid originator length: expected at most 250 bytes, received 251",
+      "observed": []
+    },
+    {
+      "name": "length-255",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:6553500000",
+      "request_hex": "1cff4141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141412e4242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242422e4343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343432e444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444443a36353533353030303030",
+      "response_hex": "0143496e76616c6964206f726967696e61746f72206c656e6774683a206578706563746564206174206d6f7374203235302062797465732c2072656365697665642032353500",
+      "code": 1,
+      "message": "Invalid originator length: expected at most 250 bytes, received 255",
+      "observed": []
+    },
+    {
+      "name": "length-250-with-port",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:65535",
+      "request_hex": "1cfa4141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141412e4242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242424242422e4343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343432e444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444443a3635353335",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+    },
+    {
+      "name": "padded-host-with-port",
+      "originator": " ﻿Example.COM:0080\t",
+      "request_hex": "1c1520efbbbf4578616d706c652e434f4d3a3030383009",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        "example.com"
+      ]
+    },
+    {
+      "name": "invalid-host",
+      "originator": "bad_host.example",
+      "request_hex": "1c106261645f686f73742e6578616d706c65",
+      "response_hex": "064f546865206f726967696e61746f7220706172616d65746572206d75737420626520612063616e6f6e6963616c20444e5320686f73746e616d65207769746820616e206f7074696f6e616c20706f727400",
+      "code": 6,
+      "message": "The originator parameter must be a canonical DNS hostname with an optional port",
+      "observed": []
+    },
+    {
+      "name": "blank",
+      "originator": "   ",
+      "request_hex": "1c03202020",
+      "response_hex": "0633546865206f726967696e61746f7220706172616d65746572206d757374206265206174206c656173742031206c656e6774682e00",
+      "code": 6,
+      "message": "The originator parameter must be at least 1 length.",
+      "observed": []
+    },
+    {
+      "name": "multibyte-length-251",
+      "originator": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééa",
+      "request_hex": "1cfbc3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a961",
+      "response_hex": "0143496e76616c6964206f726967696e61746f72206c656e6774683a206578706563746564206174206d6f7374203235302062797465732c2072656365697665642032353100",
+      "code": 1,
+      "message": "Invalid originator length: expected at most 250 bytes, received 251",
+      "observed": []
+    },
+    {
+      "name": "empty",
+      "originator": "",
+      "request_hex": "1c00",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        ""
+      ]
+    },
+    {
+      "name": "length-251-truncated",
+      "originator": "",
+      "request_hex": "1cfb",
+      "response_hex": "0143496e76616c6964206f726967696e61746f72206c656e6774683a206578706563746564206174206d6f7374203235302062797465732c2072656365697665642032353100",
+      "code": 1,
+      "message": "Invalid originator length: expected at most 250 bytes, received 251",
+      "observed": []
+    },
+    {
+      "name": "invalid-utf8",
+      "originator": "",
+      "request_hex": "1c01ff",
+      "response_hex": "013154686520656e636f646564206461746120776173206e6f742076616c696420666f7220656e636f64696e67207574662d3800",
+      "code": 1,
+      "message": "The encoded data was not valid for encoding utf-8",
+      "observed": []
+    },
+    {
+      "name": "length-250-truncated",
+      "originator": "a",
+      "request_hex": "1cfa61",
+      "response_hex": "012c52656164657255696e743841727261792072656164206578636565647320617661696c61626c65206461746100",
+      "code": 1,
+      "message": "ReaderUint8Array read exceeds available data",
+      "observed": []
+    },
+    {
+      "name": "bom-only",
+      "originator": "﻿",
+      "request_hex": "1c03efbbbf",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        ""
+      ],
+      "decoded_originator": ""
+    },
+    {
+      "name": "bom-before-host",
+      "originator": "﻿a.b",
+      "request_hex": "1c06efbbbf612e62",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        "a.b"
+      ],
+      "decoded_originator": "a.b"
+    },
+    {
+      "name": "two-boms-before-host",
+      "originator": "﻿﻿a.b",
+      "request_hex": "1c09efbbbfefbbbf612e62",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        "a.b"
+      ],
+      "decoded_originator": "﻿a.b"
+    },
+    {
+      "name": "bom-after-host",
+      "originator": "a.b﻿",
+      "request_hex": "1c06612e62efbbbf",
+      "response_hex": "00762d312e302e30",
+      "code": 0,
+      "message": null,
+      "observed": [
+        "a.b"
+      ],
+      "decoded_originator": "a.b﻿"
+    },
+    {
+      "name": "protocol-length-2pow53-minus-1",
+      "originator": "",
+      "request_hex": "0d0000ffffffffffffff1f00616263",
+      "response_hex": "012c52656164657255696e743841727261792072656164206578636565647320617661696c61626c65206461746100",
+      "code": 1,
+      "message": "ReaderUint8Array read exceeds available data",
+      "observed": []
+    },
+    {
+      "name": "protocol-length-2pow53",
+      "originator": "",
+      "request_hex": "0d0000ff0000000000002000616263",
+      "response_hex": "01376e756d62657220746f6f206c6172676520746f2072657461696e20707265636973696f6e202d207573652072656164566172496e74426e00",
+      "code": 1,
+      "message": "number too large to retain precision - use readVarIntBn",
+      "observed": []
+    },
+    {
+      "name": "protocol-length-2pow53-plus-1",
+      "originator": "",
+      "request_hex": "0d0000ff0100000000002000616263",
+      "response_hex": "01376e756d62657220746f6f206c6172676520746f2072657461696e20707265636973696f6e202d207573652072656164566172496e74426e00",
+      "code": 1,
+      "message": "number too large to retain precision - use readVarIntBn",
+      "observed": []
+    },
+    {
+      "name": "protocol-length-u64-max-minus-1",
+      "originator": "",
+      "request_hex": "0d0000fffeffffffffffffff616263",
+      "response_hex": "01376e756d62657220746f6f206c6172676520746f2072657461696e20707265636973696f6e202d207573652072656164566172496e74426e00",
+      "code": 1,
+      "message": "number too large to retain precision - use readVarIntBn",
+      "observed": []
+    },
+    {
+      "name": "protocol-length-u64-max",
+      "originator": "",
+      "request_hex": "0d0000ffffffffffffffffff616263",
+      "response_hex": "01376e756d62657220746f6f206c6172676520746f2072657461696e20707265636973696f6e202d207573652072656164566172496e74426e00",
+      "code": 1,
+      "message": "number too large to retain precision - use readVarIntBn",
+      "observed": []
+    },
+    {
+      "name": "protocol-length-2pow32-plus-3",
+      "originator": "",
+      "request_hex": "0d0000ff0300000001000000616263",
+      "response_hex": "012c52656164657255696e743841727261792072656164206578636565647320617661696c61626c65206461746100",
+      "code": 1,
+      "message": "ReaderUint8Array read exceeds available data",
+      "observed": []
+    }
+  ],
+  "transceiver": [
+    {
+      "name": "length-251",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:655350",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be no more than 250 length."
+      }
+    },
+    {
+      "name": "length-255",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:6553500000",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be no more than 250 length."
+      }
+    },
+    {
+      "name": "length-256",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:65535000000",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be no more than 250 length."
+      }
+    },
+    {
+      "name": "length-250-with-port",
+      "originator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC.DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD:65535",
+      "frames": [
+        "1cf46161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e64646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464"
+      ],
+      "observed": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ],
+      "thrown": null
+    },
+    {
+      "name": "padded-host-with-port",
+      "originator": " ﻿Example.COM:0080\t",
+      "frames": [
+        "1c0b6578616d706c652e636f6d"
+      ],
+      "observed": [
+        "example.com"
+      ],
+      "thrown": null
+    },
+    {
+      "name": "invalid-host",
+      "originator": "bad_host.example",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be a canonical DNS hostname with an optional port"
+      }
+    },
+    {
+      "name": "blank",
+      "originator": "   ",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be at least 1 length."
+      }
+    },
+    {
+      "name": "multibyte-length-251",
+      "originator": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééa",
+      "frames": [],
+      "observed": [],
+      "thrown": {
+        "name": "WERR_INVALID_PARAMETER",
+        "code": 6,
+        "message": "The originator parameter must be no more than 250 length."
+      }
+    },
+    {
+      "name": "empty",
+      "originator": "",
+      "frames": [
+        "1c00"
+      ],
+      "observed": [
+        ""
+      ],
+      "thrown": null
+    }
+  ],
+  "length_reads": [
+    {
+      "name": "2pow53-minus-1",
+      "length": "9007199254740991",
+      "signed": false,
+      "input_hex": "ffffffffffffff1f00616263",
+      "value": 9007199254740991,
+      "stage": "bytes",
+      "message": "ReaderUint8Array read exceeds available data",
+      "position": 9
+    },
+    {
+      "name": "2pow53-minus-1",
+      "length": "9007199254740991",
+      "signed": true,
+      "input_hex": "ffffffffffffff1f00616263",
+      "value": 9007199254740991,
+      "stage": "bytes",
+      "message": "ReaderUint8Array read exceeds available data",
+      "position": 9
+    },
+    {
+      "name": "2pow53",
+      "length": "9007199254740992",
+      "signed": false,
+      "input_hex": "ff0000000000002000616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "2pow53",
+      "length": "9007199254740992",
+      "signed": true,
+      "input_hex": "ff0000000000002000616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "2pow53-plus-1",
+      "length": "9007199254740993",
+      "signed": false,
+      "input_hex": "ff0100000000002000616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "2pow53-plus-1",
+      "length": "9007199254740993",
+      "signed": true,
+      "input_hex": "ff0100000000002000616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "u64-max-minus-1",
+      "length": "18446744073709551614",
+      "signed": false,
+      "input_hex": "fffeffffffffffffff616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "u64-max-minus-1",
+      "length": "18446744073709551614",
+      "signed": true,
+      "input_hex": "fffeffffffffffffff616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "u64-max",
+      "length": "18446744073709551615",
+      "signed": false,
+      "input_hex": "ffffffffffffffffff616263",
+      "value": null,
+      "stage": "varint",
+      "message": "number too large to retain precision - use readVarIntBn",
+      "position": 9
+    },
+    {
+      "name": "u64-max",
+      "length": "18446744073709551615",
+      "signed": true,
+      "input_hex": "ffffffffffffffffff616263",
+      "value": -1,
+      "stage": "bytes",
+      "message": "ReaderUint8Array read exceeds available data",
+      "position": 9
+    },
+    {
+      "name": "2pow32-plus-3",
+      "length": "4294967299",
+      "signed": false,
+      "input_hex": "ff0300000001000000616263",
+      "value": 4294967299,
+      "stage": "bytes",
+      "message": "ReaderUint8Array read exceeds available data",
+      "position": 9
+    },
+    {
+      "name": "2pow32-plus-3",
+      "length": "4294967299",
+      "signed": true,
+      "input_hex": "ff0300000001000000616263",
+      "value": 4294967299,
+      "stage": "bytes",
+      "message": "ReaderUint8Array read exceeds available data",
+      "position": 9
+    }
+  ],
+  "response_lengths": [
+    {
+      "name": "2pow53-minus-1",
+      "site": "error-message",
+      "response_hex": "01ffffffffffffff1f00616263",
+      "message": "ReaderUint8Array read exceeds available data"
+    },
+    {
+      "name": "2pow53-minus-1",
+      "site": "error-stack",
+      "response_hex": "0100ffffffffffffff1f00616263",
+      "message": "ReaderUint8Array read exceeds available data"
+    },
+    {
+      "name": "2pow53-minus-1",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffff1f00616263",
+      "message": "Invalid listCertificates verifier length: expected 33 bytes, received 9007199254740991"
+    },
+    {
+      "name": "2pow53",
+      "site": "error-message",
+      "response_hex": "01ff0000000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53",
+      "site": "error-stack",
+      "response_hex": "0100ff0000000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000ff0000000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53-plus-1",
+      "site": "error-message",
+      "response_hex": "01ff0100000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53-plus-1",
+      "site": "error-stack",
+      "response_hex": "0100ff0100000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53-plus-1",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000ff0100000000002000616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max-minus-1",
+      "site": "error-message",
+      "response_hex": "01fffeffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max-minus-1",
+      "site": "error-stack",
+      "response_hex": "0100fffeffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max-minus-1",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000fffeffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max",
+      "site": "error-message",
+      "response_hex": "01ffffffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max",
+      "site": "error-stack",
+      "response_hex": "0100ffffffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffff616263",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow32-plus-3",
+      "site": "error-message",
+      "response_hex": "01ff0300000001000000616263",
+      "message": "ReaderUint8Array read exceeds available data"
+    },
+    {
+      "name": "2pow32-plus-3",
+      "site": "error-stack",
+      "response_hex": "0100ff0300000001000000616263",
+      "message": "ReaderUint8Array read exceeds available data"
+    },
+    {
+      "name": "2pow32-plus-3",
+      "site": "certificate-verifier",
+      "response_hex": "0001a4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179802c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000000000000000000000000000000000000000000000000000000000000000000ff0300000001000000616263",
+      "message": "Invalid listCertificates verifier length: expected 33 bytes, received 4294967299"
+    }
+  ],
+  "page_totals": [
+    {
+      "name": "2pow53-minus-1",
+      "site": "listActions",
+      "total": "9007199254740991",
+      "response_hex": "00ffffffffffffff1f00",
+      "message": "Invalid listActions totalActions: expected an integer from 0 to 4294967295, received 9007199254740991"
+    },
+    {
+      "name": "2pow53-minus-1",
+      "site": "listOutputs",
+      "total": "9007199254740991",
+      "response_hex": "00ffffffffffffff1f00",
+      "message": "Invalid listOutputs totalOutputs: expected an integer from 0 to 4294967295, received 9007199254740991"
+    },
+    {
+      "name": "2pow53",
+      "site": "listActions",
+      "total": "9007199254740992",
+      "response_hex": "00ff0000000000002000",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53",
+      "site": "listOutputs",
+      "total": "9007199254740992",
+      "response_hex": "00ff0000000000002000",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53-plus-1",
+      "site": "listActions",
+      "total": "9007199254740993",
+      "response_hex": "00ff0100000000002000",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow53-plus-1",
+      "site": "listOutputs",
+      "total": "9007199254740993",
+      "response_hex": "00ff0100000000002000",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max-minus-1",
+      "site": "listActions",
+      "total": "18446744073709551614",
+      "response_hex": "00fffeffffffffffffff",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max-minus-1",
+      "site": "listOutputs",
+      "total": "18446744073709551614",
+      "response_hex": "00fffeffffffffffffff",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max",
+      "site": "listActions",
+      "total": "18446744073709551615",
+      "response_hex": "00ffffffffffffffffff",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "u64-max",
+      "site": "listOutputs",
+      "total": "18446744073709551615",
+      "response_hex": "00ffffffffffffffffff",
+      "message": "number too large to retain precision - use readVarIntBn"
+    },
+    {
+      "name": "2pow32-plus-3",
+      "site": "listActions",
+      "total": "4294967299",
+      "response_hex": "00ff0300000001000000",
+      "message": "Invalid listActions totalActions: expected an integer from 0 to 4294967295, received 4294967299"
+    },
+    {
+      "name": "2pow32-plus-3",
+      "site": "listOutputs",
+      "total": "4294967299",
+      "response_hex": "00ff0300000001000000",
+      "message": "Invalid listOutputs totalOutputs: expected an integer from 0 to 4294967295, received 4294967299"
+    }
+  ]
+}

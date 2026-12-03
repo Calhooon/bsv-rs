@@ -21,13 +21,22 @@
 //! ```
 
 use crate::error::{Error, Result};
+use crate::primitives::bsv::shamir::is_base58_field;
 use crate::primitives::encoding::{from_base58, to_base58};
 use crate::primitives::BigNumber;
+
+/// The longest point text, in UTF-16 code units (`ts-stack@edf6e03`
+/// `Polynomial.ts:8`).
+const MAX_POINT_STRING_LENGTH: usize = 129;
 
 /// A point in a finite field, representing a share in Shamir's Secret Sharing.
 ///
 /// Both coordinates are reduced modulo the secp256k1 field prime.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Its `Debug` shows `x` (the share's index) and redacts `y` (the share's
+/// value); `Display` and [`to_point_string`](Self::to_point_string) are the
+/// explicit conversions to the share's text.
+#[derive(Clone, PartialEq, Eq)]
 pub struct PointInFiniteField {
     /// The x-coordinate of the point.
     pub x: BigNumber,
@@ -62,15 +71,14 @@ impl PointInFiniteField {
         }
     }
 
-    /// Parses a point from a string in the format "base58(x).base58(y)".
-    ///
-    /// # Arguments
-    ///
-    /// * `s` - The string representation of the point
-    ///
-    /// # Returns
-    ///
-    /// The parsed point, or an error if the format is invalid
+    /// Parses a point from its text, `base58(x).base58(y)`, as the
+    /// reference's `PointInFiniteField.fromString` reads it (`ts-stack@edf6e03`
+    /// `Polynomial.ts:32-49`): at most 129 characters, exactly two fields,
+    /// each 1 to 64 base58 characters, and the point's own text again, so a
+    /// leading `1` (other than zero's `1`) or a coordinate at or above p is
+    /// refused. Every refusal is the reference's one sentence, never the
+    /// text, which carries `y`: `Finite-field point must use a bounded
+    /// canonical Base58 representation`.
     ///
     /// # Example
     ///
@@ -78,26 +86,36 @@ impl PointInFiniteField {
     /// use bsv_rs::primitives::bsv::polynomial::PointInFiniteField;
     ///
     /// let point = PointInFiniteField::from_string("2.3J").unwrap();
+    /// assert!(PointInFiniteField::from_string("12.3J").is_err());
     /// ```
     pub fn from_string(s: &str) -> Result<Self> {
-        let parts: Vec<&str> = s.split('.').collect();
-        if parts.len() != 2 {
-            return Err(Error::InvalidBase58(format!(
-                "Invalid point string format: expected 'base58(x).base58(y)', got '{}'",
-                s
-            )));
+        let refused = || {
+            Error::InvalidBase58(
+                "Finite-field point must use a bounded canonical Base58 representation".into(),
+            )
+        };
+        // JavaScript's `length`: UTF-16 code units, counted to the bound.
+        if s.encode_utf16().take(MAX_POINT_STRING_LENGTH + 1).count() > MAX_POINT_STRING_LENGTH {
+            return Err(refused());
         }
-
-        let x_bytes = from_base58(parts[0])?;
-        let y_bytes = from_base58(parts[1])?;
-
-        let x = BigNumber::from_bytes_be(&x_bytes);
-        let y = BigNumber::from_bytes_be(&y_bytes);
-
-        Ok(Self::new(x, y))
+        let mut parts = s.splitn(3, '.');
+        let (Some(x), Some(y), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(refused());
+        };
+        if !is_base58_field(x) || !is_base58_field(y) {
+            return Err(refused());
+        }
+        let x = BigNumber::from_bytes_be(&from_base58(x).map_err(|_| refused())?);
+        let y = BigNumber::from_bytes_be(&from_base58(y).map_err(|_| refused())?);
+        let point = Self::new(x, y);
+        if point.to_point_string() != s {
+            return Err(refused());
+        }
+        Ok(point)
     }
 
     /// Converts the point to a string in the format "base58(x).base58(y)".
+    /// Reveals the share's value, which `Debug` redacts.
     ///
     /// # Returns
     ///
@@ -137,6 +155,15 @@ impl PointInFiniteField {
     }
 }
 
+impl std::fmt::Debug for PointInFiniteField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PointInFiniteField")
+            .field("x", &self.x)
+            .field("y", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
 impl std::fmt::Display for PointInFiniteField {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.to_point_string())
@@ -147,12 +174,23 @@ impl std::fmt::Display for PointInFiniteField {
 ///
 /// Given a set of points, this structure can evaluate the unique polynomial
 /// of degree (threshold - 1) that passes through those points.
-#[derive(Clone, Debug)]
+///
+/// Its `Debug` shows the threshold and the point count, never a point.
+#[derive(Clone)]
 pub struct Polynomial {
     /// The points that define the polynomial.
     pub points: Vec<PointInFiniteField>,
     /// The threshold (degree + 1) of the polynomial.
     pub threshold: usize,
+}
+
+impl std::fmt::Debug for Polynomial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Polynomial")
+            .field("points", &self.points.len())
+            .field("threshold", &self.threshold)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Polynomial {
@@ -186,7 +224,22 @@ impl Polynomial {
     /// y = Σ(i=0 to t-1) y_i * Π(j≠i) (x - x_j) / (x_i - x_j)
     /// ```
     ///
-    /// All arithmetic is performed modulo the secp256k1 field prime.
+    /// All arithmetic is performed modulo the secp256k1 field prime, and the
+    /// value is the one the reference's `valueAt` computes (`ts-stack@edf6e03`
+    /// `Polynomial.ts:120-136`) wherever it answers. The reference inverts each
+    /// `(x_i - x_j)`; this takes one modular inverse for the whole call (#880):
+    /// each denominator `D_i = Π(j≠i) (x_i - x_j)` is multiplied out, the `D_i`
+    /// are inverted together (Montgomery's batch inversion) and
+    /// `term_i = y_i * N_i * D_i^-1` with `N_i = Π(j≠i) (x - x_j)`.
+    ///
+    /// The leading `min(points.len(), threshold)` points are used: none answers
+    /// 0, one its `y` reduced; a point whose x repeats another used point's (a
+    /// `D_i` of 0) contributes 0, as go-sdk's zero inverse does. The reference
+    /// refuses those and unreduced coordinates (`:102-117`). It never panics.
+    ///
+    /// Not constant time (`BigNumber` is variable-time throughout). What
+    /// holds: every inverse's input and the one data branch (`D_i == 0`) are
+    /// functions of the x coordinates alone; a `y` enters only as a factor.
     ///
     /// # Arguments
     ///
@@ -194,12 +247,7 @@ impl Polynomial {
     ///
     /// # Returns
     ///
-    /// The y value of the polynomial at x
-    ///
-    /// # Panics
-    ///
-    /// Panics if there are fewer points than the threshold or if the modular
-    /// inverse cannot be computed (which indicates duplicate x coordinates).
+    /// The y value of the polynomial at x, in `[0, p)`
     ///
     /// # Example
     ///
@@ -220,39 +268,66 @@ impl Polynomial {
     /// ```
     pub fn value_at(&self, x: &BigNumber) -> BigNumber {
         let p = BigNumber::secp256k1_prime();
-        let mut y = BigNumber::zero();
 
         // Use only threshold points
-        let num_points = std::cmp::min(self.points.len(), self.threshold);
+        let used = &self.points[..std::cmp::min(self.points.len(), self.threshold)];
+        let n = used.len();
 
-        for i in 0..num_points {
-            let mut term = self.points[i].y.clone();
+        // The numerators N_i = Π(j≠i) (x - x_j) mod P, by the products of
+        // the factors before i and after i (a zero factor needs no inverse).
+        let factors: Vec<BigNumber> = used.iter().map(|pt| x.sub(&pt.x).modulo(&p)).collect();
+        let mut numerators = Vec::with_capacity(n);
+        let mut before = BigNumber::one();
+        for factor in &factors {
+            numerators.push(before.clone());
+            before = before.mul(factor).modulo(&p);
+        }
+        let mut after = BigNumber::one();
+        for (numerator, factor) in numerators.iter_mut().zip(&factors).rev() {
+            *numerator = numerator.mul(&after).modulo(&p);
+            after = after.mul(factor).modulo(&p);
+        }
 
-            for j in 0..num_points {
-                if i != j {
-                    // numerator = (x - x_j) mod P
-                    let numerator = x.sub(&self.points[j].x).modulo(&p);
-
-                    // denominator = (x_i - x_j) mod P
-                    let denominator = self.points[i].x.sub(&self.points[j].x).modulo(&p);
-
-                    // denominatorInv = denominator^(-1) mod P
-                    let denominator_inv = denominator.mod_inverse(&p).unwrap_or_else(|| {
-                        // This should never happen with valid, unique x coordinates
-                        // But match the Go SDK behavior of returning 0
-                        BigNumber::zero()
-                    });
-
-                    // fraction = numerator * denominatorInv mod P
-                    let fraction = numerator.mul(&denominator_inv).modulo(&p);
-
-                    // term = term * fraction mod P
-                    term = term.mul(&fraction).modulo(&p);
+        // The denominators D_i = Π(j≠i) (x_i - x_j) mod P: of the x
+        // coordinates alone. Zero exactly when x_i repeats among the points.
+        let denominators: Vec<BigNumber> = (0..n)
+            .map(|i| {
+                let mut d = BigNumber::one();
+                for j in (0..n).filter(|&j| j != i) {
+                    d = d.mul(&used[i].x.sub(&used[j].x)).modulo(&p);
                 }
-            }
+                d
+            })
+            .collect();
 
-            // y = (y + term) mod P
-            y = y.add(&term).modulo(&p);
+        // One inverse for every non-zero D_i (Montgomery): the running
+        // products, the inverse of the last, then the walk back. A zero is
+        // never multiplied in (it would zero every inverse); its term is 0,
+        // the value the per-pair zero inverse gave it.
+        let mut running = Vec::with_capacity(n);
+        let mut product = BigNumber::one();
+        for d in denominators.iter().filter(|d| !d.is_zero()) {
+            running.push(product.clone());
+            product = product.mul(d).modulo(&p);
+        }
+        // P is prime and every factor is in [1, P): the inverse exists.
+        let mut inverse_of_rest = product.mod_inverse(&p).unwrap_or_else(BigNumber::zero);
+
+        let mut y = BigNumber::zero();
+        for i in (0..n).rev() {
+            let d = &denominators[i];
+            if d.is_zero() {
+                continue;
+            }
+            let Some(prefix) = running.pop() else {
+                break; // unreachable: one prefix was pushed per non-zero D_i
+            };
+            let d_inverse = inverse_of_rest.mul(&prefix).modulo(&p);
+            inverse_of_rest = inverse_of_rest.mul(d).modulo(&p);
+
+            // term = y_i * N_i * D_i^-1 mod P; y = (y + term) mod P
+            let weight = numerators[i].mul(&d_inverse).modulo(&p);
+            y = y.add(&used[i].y.mul(&weight)).modulo(&p);
         }
 
         y

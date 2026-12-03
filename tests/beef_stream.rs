@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use bsv_rs::primitives::{from_hex, sha256, sha256d};
-use bsv_rs::script::{LockingScript, UnlockingScript};
+use bsv_rs::script::{LockingScript, ScriptResource, ScriptResourceLimit, UnlockingScript};
 use bsv_rs::transaction::beef_stream::{
     display_hex, AsyncByteSource, BeefDecoder, Hash32, HeadersFn, Progress, SpendRefusal, Step,
 };
@@ -23,6 +23,9 @@ use bsv_rs::transaction::{
     verify_stream_two_pass, Beef, BeefStream, Cursor, Element, Kind, MerklePath, MockChainTracker,
     Reason, StreamVerifier, Transaction, TransactionInput, TransactionOutput, Verdict,
 };
+
+#[path = "support/element_from_raw_1033.rs"]
+mod element_from_raw;
 
 // ---------------------------------------------------------------------------
 // The encoders (the Lean's `varintBytes`, `rawTx`, `bumpBytes`)
@@ -297,10 +300,16 @@ fn chain(n: usize, atomic: bool) -> Chain {
 }
 
 #[test]
-fn the_twenty_four_kinds_are_twenty_four_and_distinct() {
-    let all: std::collections::HashSet<Kind> = Kind::ALL.into_iter().collect();
-    assert_eq!(Kind::ALL.len(), 24);
-    assert_eq!(all.len(), 24);
+fn the_twenty_six_kinds_are_twenty_six_and_distinct() {
+    // The Lean's twenty-six lead; `ElementDisagrees` (#1033), which no bytes
+    // reach, follows them.
+    let (lean, own) = Kind::ALL.split_at(26);
+    assert_eq!(format!("{own:?}"), "[ElementDisagrees]");
+    let all: std::collections::HashSet<Kind> = lean.iter().copied().collect();
+    assert_eq!(all.len(), 26);
+    assert!(!all.contains(&own[0]));
+    assert!(all.contains(&Kind::DuplicateOffset));
+    assert!(all.contains(&Kind::LeftDuplicateBelow));
 }
 
 #[test]
@@ -815,7 +824,7 @@ fn a_cursor_at_every_k_resumes_to_the_whole_verdict() {
 }
 
 // ---------------------------------------------------------------------------
-// The BRC-62 example at the pin (BRCs@ed1b015 transactions/0062.md:150-154)
+// The BRC-62 example at the pin (BRCs@5119a9b transactions/0062.md:150-154)
 // ---------------------------------------------------------------------------
 
 const BRC62_EXAMPLE: &str = concat!(
@@ -871,11 +880,16 @@ fn the_brc62_example_is_cut_as_the_lean_cuts_it_and_is_accepted() {
     assert_eq!(bump.block_height, 814_435);
     assert_eq!(
         display_hex(&bump.root),
-        beef.bumps[0].compute_root(None).unwrap()
+        beef.bumps()[0].compute_root(None).unwrap().to_string()
     );
     assert_eq!(
-        bump.to_merkle_path().unwrap().to_binary(),
-        beef.bumps[0].to_binary()
+        bump.to_merkle_path()
+            .unwrap()
+            .to_binary()
+            .expect("the path holds only states a BUMP writes (#817)"),
+        beef.bumps()[0]
+            .to_binary()
+            .expect("the path holds only states a BUMP writes (#817)")
     );
     let stream_txids: Vec<String> = els
         .iter()
@@ -884,7 +898,7 @@ fn the_brc62_example_is_cut_as_the_lean_cuts_it_and_is_accepted() {
             _ => None,
         })
         .collect();
-    let memory_txids: Vec<String> = beef.txs.iter().map(|t| t.txid()).collect();
+    let memory_txids: Vec<String> = beef.txs().iter().map(|t| t.id()).collect();
     assert_eq!(stream_txids, memory_txids);
     assert!(beef.verify_valid(false).valid);
 
@@ -1041,9 +1055,11 @@ fn a_block_of_one_transaction_has_a_one_leaf_bump_whose_root_is_the_txid() {
     // null outpoint (the Lean's `loneTx`).
     let coinbase = raw_tx(&[([0u8; 32], 0xFFFF_FFFF)], 1);
     let id = txid(&coinbase);
-    let path = MerklePath::from_coinbase_txid(&display_hex(&id), 800_010);
+    let path = MerklePath::from_coinbase_txid(display_hex(&id).parse().unwrap(), 800_010);
     assert_eq!(path.compute_root(None).unwrap(), display_hex(&id));
-    let bump = path.to_binary();
+    let bump = path
+        .to_binary()
+        .expect("the path holds only states a BUMP writes (#817)");
     assert_eq!(root_of(&bump), id);
     let (bytes, _) = wire(V1, None, &[bump], &[Entry::Raw(coinbase, Some(0))]);
     assert!(structure(&bytes, &one_header(800_010, id)).is_valid());
@@ -1120,11 +1136,16 @@ fn a_spend_the_script_allows_is_valid_and_one_it_refuses_is_a_spend_refusal() {
             offset,
             txid: spender,
             input,
-            why: SpendRefusal::Script(_),
+            why: why @ SpendRefusal::Script(_),
         } => {
             assert_eq!(offset, offsets[1] + 5);
             assert_eq!(spender, txid(&bad));
             assert_eq!(input, Some(0));
+            // The interpreter's sentence, verbatim (#213).
+            let SpendRefusal::Script(reason) = &why else {
+                unreachable!()
+            };
+            assert_eq!(why.to_string(), *reason);
         }
         other => panic!("a spend refusal expected, got {other:?}"),
     }
@@ -1649,9 +1670,10 @@ fn the_whole_path_walks_a_wide_bump_in_linear_time() {
 /// says the same under both values of the txid-only flag.
 fn whole(bytes: &[u8]) -> Result<HashMap<u32, String>, String> {
     let mut beef = Beef::from_binary(bytes).map_err(|e| match e {
-        // MerklePath now refuses this shape during parse, before verify_structure.
-        bsv_rs::Error::MerklePathError(ref message)
-            if message == "MissingSibling { level: 0, offset: 0 }" =>
+        // The parse is the stream's decoder (#86): a BUMP whose walk fails
+        // is refused there, in the stream's words, before verify_structure.
+        bsv_rs::Error::BeefError(ref message)
+            if message.ends_with(": MissingSibling { level: 0, offset: 0 }") =>
         {
             format!("{:?}", Kind::MissingSibling)
         }
@@ -1697,6 +1719,10 @@ fn the_whole_path_refuses_a_lone_leaf_at_an_offset_other_than_0() {
     assert_eq!(bytes.len(), 47);
     assert_eq!(refusal(structure(&bytes, &one_header(800_005, id))).0, 12);
     assert_eq!(whole(&bytes), Err("MissingSibling".to_string()));
+    assert_eq!(
+        Beef::from_binary(&bytes).unwrap_err().to_string(),
+        "BEEF error: invalid BEEF at byte 12: MissingSibling { level: 0, offset: 0 }"
+    );
     assert_eq!(
         reader_kind(&bytes, &[(800_005, id)]).as_deref(),
         Some("MissingSibling")
@@ -1801,8 +1827,8 @@ fn the_whole_path_holds_an_atomic_beef_to_its_subject() {
     let c = chain(3, true);
     assert!(whole(&c.bytes).is_ok());
     let mut beef = Beef::from_binary(&c.bytes).unwrap();
-    let subject = beef.atomic_txid.clone().unwrap();
-    let written = beef.to_binary_atomic(&subject).unwrap();
+    let subject = beef.atomic_txid.unwrap();
+    let written = beef.to_binary_atomic(subject).unwrap();
     assert!(whole(&written).is_ok());
 }
 
@@ -2063,12 +2089,12 @@ fn linked(inputs: &[(&Transaction, u32)], outputs: &[u64]) -> Transaction {
 fn mined(n_inputs: usize, outputs: &[u64]) -> (Transaction, MockChainTracker) {
     let mut tx = linked(&[], outputs);
     for i in 0..n_inputs {
-        let mut input = TransactionInput::new("11".repeat(32), i as u32);
+        let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), i as u32);
         input.unlocking_script = Some(UnlockingScript::new());
         tx.add_input(input).unwrap();
     }
     let id = tx.id();
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&id, 800_000));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(id.parse().unwrap(), 800_000));
     let mut tracker = MockChainTracker::new(800_100);
     tracker.add_root(800_000, id);
     (tx, tracker)
@@ -2076,7 +2102,7 @@ fn mined(n_inputs: usize, outputs: &[u64]) -> (Transaction, MockChainTracker) {
 
 /// `verify`'s answer: `Ok(valid)`, or the error's text.
 fn walk(tx: &Transaction, tracker: &MockChainTracker) -> Result<bool, String> {
-    futures::executor::block_on(tx.verify(tracker, None)).map_err(|e| e.to_string())
+    futures::executor::block_on(tx.verify(tracker, None, None)).map_err(|e| e.to_string())
 }
 
 /// The refusal names the kind and the transaction.
@@ -2442,13 +2468,9 @@ impl bsv_rs::transaction::beef_stream::Headers for MiningHeaders {
 fn mining_headers(roots: HashMap<u64, Hash32>, height: u32, mtp: u32) -> MiningHeaders {
     MiningHeaders {
         roots,
-        tip: bsv_rs::transaction::beef_stream::ChainTip {
-            height,
-            median_time_past: mtp,
-            genesis_height: 10_000,
-            csv_height: 0,
-            next_block_time: None,
-        },
+        tip: bsv_rs::transaction::beef_stream::ChainTip::new(height, mtp)
+            .with_genesis_height(10_000)
+            .with_csv_height(0),
     }
 }
 #[test]
@@ -2632,6 +2654,7 @@ fn mining_row4b_coinbase_precedes_no_outputs() {
 fn mining_handmade_elements_obey_the_decoder_checks() {
     let (p, bump, roots) = funded(&[(1000, OP_TRUE)]);
     let c = tx_with(&[(txid(&p), 0, &[])], &[(1, OP_TRUE)]);
+    let funding = (txid(&p), 0, &[][..]);
     let (bytes, offsets) = wire(
         V1,
         None,
@@ -2639,35 +2662,28 @@ fn mining_handmade_elements_obey_the_decoder_checks() {
         &[Entry::Raw(p, Some(0)), Entry::Raw(c, None)],
     );
     let parsed = elements(&bytes).unwrap();
-    for (name, delta) in [
-        ("UnprovenCoinbase", 0),
-        ("NullOutpoint", 46),
-        ("DuplicateInput", 46),
-        ("ValueOutOfRange", 47),
+    // Each element is built by hand from bytes of its own, so it agrees with
+    // itself (#1033) and the decoder's check is the one that refuses it.
+    let null = ([0; 32], u32::MAX, &[][..]);
+    for (name, delta, raw) in [
+        ("UnprovenCoinbase", 0, raw_tx(&[([0; 32], u32::MAX)], 0)),
+        (
+            "NullOutpoint",
+            46,
+            tx_with(&[funding, null], &[(1, OP_TRUE)]),
+        ),
+        (
+            "DuplicateInput",
+            46,
+            tx_with(&[funding, funding], &[(1, OP_TRUE)]),
+        ),
+        (
+            "ValueOutOfRange",
+            47,
+            tx_with(&[funding], &[(2_100_000_000_000_001, OP_TRUE)]),
+        ),
     ] {
-        let mut child = parsed[2].clone();
-        if let Element::Tx { body, .. } = &mut child {
-            match name {
-                "UnprovenCoinbase" => {
-                    body.inputs[0].prev = [0; 32];
-                    body.inputs[0].vout = u32::MAX;
-                    body.outputs.clear();
-                }
-                "NullOutpoint" => {
-                    let mut second = body.inputs[0].clone();
-                    second.prev = [0; 32];
-                    second.vout = u32::MAX;
-                    second.at += 41;
-                    body.inputs.push(second);
-                }
-                "DuplicateInput" => {
-                    let mut second = body.inputs[0].clone();
-                    second.at += 41;
-                    body.inputs.push(second);
-                }
-                _ => body.outputs[0].satoshis = 2_100_000_000_000_001,
-            }
-        }
+        let child = element_from_raw::element_from_raw(offsets[1], &raw, None);
         let mut index = bsv_rs::transaction::beef_stream::BeefIndex::new();
         index.fold(&parsed[0], &roots).unwrap();
         index.fold(&parsed[1], &roots).unwrap();
@@ -2724,7 +2740,7 @@ async fn mining_async_and_two_pass_enforce_coinbase_maturity() {
         verify_stream_two_pass(std::io::Cursor::new(&bytes), &headers, None).unwrap(),
         expected
     );
-    let mut tracker = MockChainTracker::new(800_099);
+    let mut tracker = MockChainTracker::new(800_099).with_mining_tip(None);
     for (height, root) in &headers.roots {
         tracker.add_root(*height as u32, display_hex(root));
     }
@@ -2742,6 +2758,106 @@ async fn mining_async_and_two_pass_enforce_coinbase_maturity() {
             ..
         }
     ));
+}
+// The mock's synthetic mainnet tip (#218): the door reads its height.
+
+fn mock_with(roots: &HashMap<u64, Hash32>, height: u32) -> MockChainTracker {
+    let mut tracker = MockChainTracker::new(height);
+    for (h, root) in roots {
+        tracker.add_root(*h as u32, display_hex(root));
+    }
+    tracker
+}
+/// The row 8f spend: sequence 0, lock time the block height 800,001.
+fn mining_lock_time_spend() -> (Vec<u8>, Vec<u64>, HashMap<u64, Hash32>) {
+    let (p, bump, headers) = funded(&[(1000, OP_TRUE)]);
+    let mut c = tx_with(&[(txid(&p), 0, &[])], &[(1, OP_TRUE)]);
+    c[42..46].copy_from_slice(&0u32.to_le_bytes());
+    let end = c.len();
+    c[end - 4..].copy_from_slice(&800_001u32.to_le_bytes());
+    let (bytes, offsets) = wire(
+        V1,
+        None,
+        &[bump],
+        &[Entry::Raw(p, Some(0)), Entry::Raw(c, None)],
+    );
+    (bytes, offsets, headers)
+}
+async fn mock_both_paths(bytes: &[u8], tracker: &MockChainTracker) -> (Verdict, Verdict) {
+    let mut chunks = Chunks {
+        bytes: bytes.to_vec(),
+        at: 0,
+        size: 5,
+    };
+    (
+        verify_stream(bytes, tracker, None).unwrap(),
+        verify_stream_async(&mut chunks, tracker, None)
+            .await
+            .unwrap(),
+    )
+}
+#[tokio::test]
+async fn the_mock_tracker_s_tip_lets_a_proven_spend_through_the_door() {
+    let (bytes, _, roots) = mining_coinbase_spend();
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_099)).await;
+    assert!(sync.is_valid(), "{sync:?}");
+    assert!(asynchronous.is_valid(), "{asynchronous:?}");
+    let (bytes, _, roots) = mining_lock_time_spend();
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_001)).await;
+    assert!(sync.is_valid(), "{sync:?}");
+    assert!(asynchronous.is_valid(), "{asynchronous:?}");
+}
+#[tokio::test]
+async fn the_mock_tracker_s_tip_is_judged_at_its_height() {
+    let (bytes, offsets, roots) = mining_coinbase_spend();
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_098)).await;
+    for answer in [sync, asynchronous] {
+        mining_spend(
+            answer,
+            offsets[1] + 5,
+            "PrematureCoinbase { height: 800000 }",
+        );
+    }
+    let (bytes, offsets, roots) = mining_lock_time_spend();
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 800_000)).await;
+    for answer in [sync, asynchronous] {
+        mining_spend(answer, offsets[1], "NonFinal { lock_time: 800001 }");
+    }
+}
+#[tokio::test]
+async fn the_mock_tracker_set_to_no_tip_holds_at_the_door() {
+    let (bytes, offsets, roots) = mining_lock_time_spend();
+    let tracker = mock_with(&roots, 800_001).with_mining_tip(None);
+    let (sync, asynchronous) = mock_both_paths(&bytes, &tracker).await;
+    for answer in [sync, asynchronous] {
+        mining_spend(answer, offsets[1], "Unverifiable { check: Finality }");
+    }
+}
+#[tokio::test]
+async fn the_mock_tracker_below_genesis_is_a_pre_genesis_tip() {
+    let mut p2sh = vec![0xa9, 0x14];
+    p2sh.extend([0; 20]);
+    p2sh.push(0x87);
+    let (p, bump, roots) = funded(&[(1000, OP_TRUE)]);
+    let c = tx_with(&[(txid(&p), 0, &[])], &[(1, &p2sh)]);
+    let (bytes, offsets) = wire(
+        V1,
+        None,
+        &[bump],
+        &[Entry::Raw(p, Some(0)), Entry::Raw(c, None)],
+    );
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 620_536)).await;
+    assert!(sync.is_valid(), "{sync:?}");
+    assert!(asynchronous.is_valid(), "{asynchronous:?}");
+    let (sync, asynchronous) = mock_both_paths(&bytes, &mock_with(&roots, 620_537)).await;
+    for answer in [sync, asynchronous] {
+        mining_spend(answer, offsets[1] + 47, "P2shOutput { vout: 0 }");
+    }
+    let tracker = mock_with(&roots, 1_000).with_mining_tip(None);
+    let (sync, asynchronous) = mock_both_paths(&bytes, &tracker).await;
+    for answer in [sync, asynchronous] {
+        mining_spend(answer, offsets[1] + 47, "P2shOutput { vout: 0 }");
+    }
 }
 #[test]
 fn mining_lean_rows_have_the_same_wire_offsets() {
@@ -2769,4 +2885,141 @@ fn mining_lean_rows_have_the_same_wire_offsets() {
         let (bytes, _) = wire(V1, None, &[], &[Entry::Raw(raw, None)]);
         mining_invalid(&bytes, &HashMap::new(), at, name);
     }
+}
+
+// ---------------------------------------------------------------------------
+// The refusal's sentence (#213): one text per arm, pinned (a host matches on it)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_a_txid_only_parent() {
+    assert_eq!(
+        SpendRefusal::ParentIsTxidOnly.to_string(),
+        "the parent is a txid-only entry: its output is not in the BEEF"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_an_output_not_available() {
+    assert_eq!(
+        SpendRefusal::OutputNotAvailable { vout: 2 }.to_string(),
+        "the parent has no unspent output at vout 2"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_the_interpreters_sentence_for_a_script() {
+    assert_eq!(
+        SpendRefusal::Script("OP_EQUALVERIFY requires the top two stack items to be equal".into())
+            .to_string(),
+        "OP_EQUALVERIFY requires the top two stack items to be equal"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_the_interpreters_sentence_for_a_resource() {
+    let limit = |resource, work_spent: Option<u64>| {
+        let mut limit = ScriptResourceLimit::new(resource, 1_000, 1_001);
+        limit.work_spent = work_spent;
+        SpendRefusal::Resource(limit).to_string()
+    };
+    assert_eq!(
+        limit(ScriptResource::Stack, None),
+        "Stack memory usage has exceeded 1000 bytes"
+    );
+    assert_eq!(
+        limit(ScriptResource::AltStack, None),
+        "Alt stack memory usage has exceeded 1000 bytes"
+    );
+    assert_eq!(
+        limit(ScriptResource::ElementSize, None),
+        "Script element allocation has exceeded 1000 bytes"
+    );
+    assert_eq!(
+        limit(ScriptResource::Work, Some(990)),
+        "Work budget exhausted: spent 990 units, budget 1000"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_a_spend_creating_value() {
+    assert_eq!(
+        SpendRefusal::CreatesValue.to_string(),
+        "the transaction's outputs are worth more than its inputs"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_an_input_value_out_of_range() {
+    assert_eq!(
+        SpendRefusal::InputValueOutOfRange.to_string(),
+        "an input value or running input total is outside MoneyRange"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_a_p2sh_output() {
+    assert_eq!(
+        SpendRefusal::P2shOutput { vout: 3 }.to_string(),
+        "an exact P2SH output template at vout 3 in a regular transaction mined after Genesis"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_a_non_final_transaction() {
+    assert_eq!(
+        SpendRefusal::NonFinal { lock_time: 500_000 }.to_string(),
+        "the transaction is not final for mining in the next block under the supplied headers: lock_time 500000"
+    );
+}
+
+#[test]
+fn a_spend_refusal_prints_its_rule_for_a_premature_coinbase() {
+    assert_eq!(
+        SpendRefusal::PrematureCoinbase { height: 800_000 }.to_string(),
+        "a proven coinbase output at height 800000 has not matured for the next block"
+    );
+}
+
+/// A source that records the length of every buffer it is asked to fill.
+struct Asked<'a> {
+    bytes: &'a [u8],
+    asked: Vec<usize>,
+}
+
+impl std::io::Read for Asked<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.asked.push(buf.len());
+        let n = buf.len().min(self.bytes.len());
+        buf[..n].copy_from_slice(&self.bytes[..n]);
+        self.bytes = &self.bytes[n..];
+        Ok(n)
+    }
+}
+
+/// The stream holds one chunk of its source: it asks for 16 KiB at a time,
+/// every read, whatever the BEEF's length. The complete run's survivor at
+/// the chunk's size (`16 * 1024` read as `16 + 1024`) asked 1,040 bytes.
+#[test]
+fn the_stream_asks_its_source_for_sixteen_kib_at_a_time_817() {
+    let c = chain(600, false);
+    assert!(c.bytes.len() > 2 * 16 * 1024, "{}", c.bytes.len());
+    let mut source = Asked {
+        bytes: &c.bytes,
+        asked: Vec::new(),
+    };
+    let mut stream = BeefStream::new(&mut source);
+    let mut read = 0;
+    for element in stream.by_ref() {
+        element.unwrap();
+        read += 1;
+    }
+    assert_eq!(read, 602, "the BUMP and every transaction");
+    drop(stream);
+    assert!(source.asked.len() >= 3, "{:?}", source.asked);
+    assert!(
+        source.asked.iter().all(|&n| n == 16 * 1024),
+        "{:?}",
+        source.asked
+    );
 }

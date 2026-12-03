@@ -1,28 +1,28 @@
 {
   "schema": 1,
-  "source_commit": "2a63eeade28d7bcca8725a6d39b3b4170bc00591",
+  "source_commit": "3d0e2d9b70482ab7b663559ad58b7199af47ca85",
   "toolchain": "1.95.0",
   "metrics": {
-    "files_over_800": 45,
+    "files_over_800": 38,
     "unwrap_expect": 40,
-    "functions_over_60": 95,
-    "cognitive_complexity_over_25": 2,
+    "functions_over_60": 89,
+    "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
-    "duplicate_windows_40": 8831,
-    "pedantic_warnings": 2722
+    "duplicate_windows_40": 8257,
+    "pedantic_warnings": 2661
   },
   "files_over_800": [
     {
       "path": "src/auth/peer.rs",
-      "lines": 1053
+      "lines": 968
     },
     {
       "path": "src/auth/transports/http.rs",
-      "lines": 1255
+      "lines": 1245
     },
     {
       "path": "src/auth/utils/validation.rs",
-      "lines": 972
+      "lines": 964
     },
     {
       "path": "src/compat/bip32.rs",
@@ -30,39 +30,19 @@
     },
     {
       "path": "src/compat/bip39/mnemonic.rs",
-      "lines": 963
-    },
-    {
-      "path": "src/compat/bip39/wordlists/french.rs",
-      "lines": 2061
-    },
-    {
-      "path": "src/compat/bip39/wordlists/italian.rs",
-      "lines": 2061
-    },
-    {
-      "path": "src/compat/bip39/wordlists/japanese.rs",
-      "lines": 2061
-    },
-    {
-      "path": "src/compat/bip39/wordlists/korean.rs",
-      "lines": 2061
-    },
-    {
-      "path": "src/compat/bip39/wordlists/spanish.rs",
-      "lines": 2061
+      "lines": 961
     },
     {
       "path": "src/compat/ecies.rs",
-      "lines": 1189
+      "lines": 1164
     },
     {
       "path": "src/identity/client.rs",
-      "lines": 2052
+      "lines": 1793
     },
     {
       "path": "src/identity/contacts.rs",
-      "lines": 1278
+      "lines": 1267
     },
     {
       "path": "src/identity/types.rs",
@@ -74,7 +54,7 @@
     },
     {
       "path": "src/kvstore/local.rs",
-      "lines": 1730
+      "lines": 1729
     },
     {
       "path": "src/kvstore/types.rs",
@@ -91,10 +71,6 @@
     {
       "path": "src/primitives/bignum.rs",
       "lines": 1578
-    },
-    {
-      "path": "src/primitives/bsv/shamir.rs",
-      "lines": 1026
     },
     {
       "path": "src/primitives/bsv/sighash.rs",
@@ -118,7 +94,7 @@
     },
     {
       "path": "src/registry/client.rs",
-      "lines": 1132
+      "lines": 1130
     },
     {
       "path": "src/registry/types.rs",
@@ -137,10 +113,6 @@
       "lines": 1297
     },
     {
-      "path": "src/script/spend.rs",
-      "lines": 4419
-    },
-    {
       "path": "src/script/templates/pushdrop.rs",
       "lines": 825
     },
@@ -150,47 +122,185 @@
     },
     {
       "path": "src/transaction/beef.rs",
-      "lines": 3214
+      "lines": 2956
     },
     {
       "path": "src/transaction/beef_stream.rs",
-      "lines": 3652
+      "lines": 3605
     },
     {
       "path": "src/transaction/merkle_path.rs",
-      "lines": 1470
+      "lines": 1463
     },
     {
       "path": "src/transaction/transaction.rs",
-      "lines": 3000
+      "lines": 2998
     },
     {
       "path": "src/wallet/proto_wallet.rs",
-      "lines": 1411
+      "lines": 1286
     },
     {
       "path": "src/wallet/substrates/http_json.rs",
-      "lines": 1212
+      "lines": 1113
     },
     {
       "path": "src/wallet/types.rs",
-      "lines": 1951
+      "lines": 1912
     },
     {
       "path": "src/wallet/validation.rs",
-      "lines": 1171
+      "lines": 1113
     },
     {
       "path": "src/wallet/wire/encoding.rs",
-      "lines": 2560
+      "lines": 2490
     },
     {
       "path": "src/wallet/wire/processor.rs",
-      "lines": 949
+      "lines": 934
     },
     {
       "path": "src/wallet/wire/transceiver.rs",
-      "lines": 1666
+      "lines": 1643
     }
-  ]
+  ],
+  "mutation_floors": {
+    "src/identity/client_attributes.rs": {
+      "percent": 93,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/contacts.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/contacts_cache.rs": {
+      "percent": 86,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/evidence.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/identity/query_bounds.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/907"
+    },
+    "src/wallet/substrates/http_json.rs": {
+      "percent": 92,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/http_json/review_actions.rs": {
+      "percent": 76,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/http_wire.rs": {
+      "percent": 93,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values.rs": {
+      "percent": 85,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/action_binding.rs": {
+      "percent": 82,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/actions.rs": {
+      "percent": 87,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/beef.rs": {
+      "percent": 75,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/boundary.rs": {
+      "percent": 78,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/bytes.rs": {
+      "percent": 78,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/certificate.rs": {
+      "percent": 94,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/certificates.rs": {
+      "percent": 94,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/identity.rs": {
+      "percent": 90,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/lists.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/raw_tree.rs": {
+      "percent": 57,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/review_projection.rs": {
+      "percent": 84,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/scalars.rs": {
+      "percent": 95,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/timestamp.rs": {
+      "percent": 93,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/substrates/result_values/wire.rs": {
+      "percent": 76,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/bounds.rs": {
+      "percent": 97,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/diagnostics.rs": {
+      "percent": 0,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/discovery.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/linkage.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/mod.rs": {
+      "percent": 97,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/originator.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/processor.rs": {
+      "percent": 60,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/reader.rs": {
+      "percent": 97,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/result_validation.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/transceiver.rs": {
+      "percent": 100,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    },
+    "src/wallet/wire/validation.rs": {
+      "percent": 95,
+      "issue": "https://github.com/Calhooon/bsv-rs/issues/602"
+    }
+  }
 }

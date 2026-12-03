@@ -77,7 +77,7 @@
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{bounded_capacity, Reader, Writer};
 use crate::primitives::hash::sha256d;
-use std::collections::HashMap;
+use crate::primitives::SeededHashMap;
 use std::sync::OnceLock;
 
 // ============================================================================
@@ -457,7 +457,7 @@ pub struct SighashCache<'t> {
     /// Cached hashOutputs for the ALL class (base not in {SINGLE, NONE}).
     hash_outputs_all: Option<[u8; 32]>,
     /// Cached hashOutputs per input index for in-range SIGHASH_SINGLE.
-    hash_outputs_single: HashMap<usize, [u8; 32]>,
+    hash_outputs_single: SeededHashMap<usize, [u8; 32]>,
 }
 
 impl<'t> SighashCache<'t> {
@@ -483,7 +483,7 @@ impl<'t> SighashCache<'t> {
             hash_prevouts: None,
             hash_sequence: None,
             hash_outputs_all: None,
-            hash_outputs_single: HashMap::new(),
+            hash_outputs_single: SeededHashMap::default(),
         }
     }
 

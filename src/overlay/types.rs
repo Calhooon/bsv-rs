@@ -5,13 +5,18 @@
 //! Availability Protocol) operations.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fmt;
 
 /// Overlay protocol type.
 ///
 /// SHIP is used for broadcasting transactions to overlay topics.
 /// SLAP is used for discovering and querying lookup services.
+///
+/// Declared beside `wallet::Protocol` on purpose (#843): this is the
+/// reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'`
+/// (`OverlayAdminTokenTemplate.ts:21`), that one its `WalletProtocol`, a
+/// `[level, name]` pair; go-sdk keeps the same two apart by package
+/// (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Protocol {
     /// Submit Hierarchical Information Protocol - for broadcasting transactions.
@@ -47,10 +52,13 @@ impl fmt::Display for Protocol {
     }
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::overlay::NetworkPreset;
 /// Network preset for overlay services.
 ///
 /// Determines which default endpoints and settings to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum NetworkPreset {
     /// BSV mainnet - production network.
     #[default]
@@ -59,6 +67,7 @@ pub enum NetworkPreset {
     Testnet,
     /// Local development network.
     Local,
+}
 }
 
 impl NetworkPreset {
@@ -104,8 +113,11 @@ impl LookupQuestion {
     }
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::overlay::LookupAnswerType;
 /// Answer type from lookup service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LookupAnswerType {
     /// List of transaction outputs.
     OutputList,
@@ -114,9 +126,28 @@ pub enum LookupAnswerType {
     /// Formula-based response.
     Formula,
 }
+}
 
 /// Single output in a lookup answer.
+///
+/// A record that grows (it gained `txid` with #735), so it is
+/// `#[non_exhaustive]` (#843): build it with [`OutputListItem::new`] and the
+/// `with_` setters (a custom lookup facilitator returns it); the fields stay
+/// readable, and a pattern over it ends in `..`.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::OutputListItem) -> bsv_rs::overlay::OutputListItem {
+///     bsv_rs::overlay::OutputListItem { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::OutputListItem) -> bsv_rs::overlay::OutputListItem {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct OutputListItem {
     /// BEEF-encoded transaction.
     pub beef: Vec<u8>,
@@ -126,6 +157,45 @@ pub struct OutputListItem {
     /// Optional context data.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<Vec<u8>>,
+    /// The host's txid hint (#735): a JSON answer's `txid` member as
+    /// given, a binary aggregated answer's outpoint txid, as the
+    /// reference's resolver keeps them (`LookupResolver.ts:356`,
+    /// `:905-936`); a binary answer's `beef` is the Atomic BEEF of that
+    /// txid, so there the hint is the BEEF's own subject. Untrusted: the identity evidence check compares it
+    /// with the BEEF's subject and counts a disagreement
+    /// (`IdentityClient::txid_hint_contradictions`), reading the subject.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub txid: Option<String>,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(OutputListItem, bsv_rs::overlay::OutputListItem);
+
+impl OutputListItem {
+    /// The output at `output_index` of the transaction `beef` carries; no
+    /// context and no txid hint.
+    #[must_use]
+    pub fn new(beef: Vec<u8>, output_index: u32) -> Self {
+        Self {
+            beef,
+            output_index,
+            context: None,
+            txid: None,
+        }
+    }
+
+    /// Sets the context data.
+    #[must_use]
+    pub fn with_context(mut self, context: Vec<u8>) -> Self {
+        self.context = Some(context);
+        self
+    }
+
+    /// Sets the host's txid hint (#735).
+    #[must_use]
+    pub fn with_txid(mut self, txid: impl Into<String>) -> Self {
+        self.txid = Some(txid.into());
+        self
+    }
 }
 
 /// Formula for computed lookups.
@@ -138,9 +208,12 @@ pub struct LookupFormula {
     pub history_fn: String,
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::overlay::LookupAnswer;
 /// Answer from a lookup service.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum LookupAnswer {
     /// List of transaction outputs.
     #[serde(rename = "output-list")]
@@ -160,6 +233,7 @@ pub enum LookupAnswer {
         /// The list of formulas.
         formulas: Vec<LookupFormula>,
     },
+}
 }
 
 impl LookupAnswer {
@@ -244,10 +318,28 @@ impl AdmittanceInstructions {
 ///
 /// Maps topic name to admittance instructions, indicating how each topic
 /// processed the submitted transaction.
-pub type Steak = HashMap<String, AdmittanceInstructions>;
+pub type Steak = crate::primitives::SeededHashMap<String, AdmittanceInstructions>;
 
 /// Response from a single host during broadcast.
+///
+/// A record this crate produces, so it is `#[non_exhaustive]` (#843): read
+/// the fields, end a pattern over it in `..`, and build one with
+/// [`HostResponse::success`] or [`HostResponse::failure`], the two answers a
+/// host gives.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::HostResponse) -> bsv_rs::overlay::HostResponse {
+///     bsv_rs::overlay::HostResponse { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::HostResponse) -> bsv_rs::overlay::HostResponse {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HostResponse {
     /// Host URL.
     pub host: String,
@@ -258,6 +350,8 @@ pub struct HostResponse {
     /// Error message (if failed).
     pub error: Option<String>,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(HostResponse, bsv_rs::overlay::HostResponse);
 
 impl HostResponse {
     /// Create a successful response.
@@ -278,6 +372,39 @@ impl HostResponse {
             steak: None,
             error: Some(error),
         }
+    }
+}
+
+/// A setter per field (#843), each as an assignment to the public field:
+/// nothing keeps `success`, `steak` and `error` in agreement but
+/// [`success`](Self::success) and [`failure`](Self::failure).
+impl HostResponse {
+    /// This response with its host named `host`.
+    #[must_use]
+    pub fn with_host(mut self, host: impl Into<String>) -> Self {
+        self.host = host.into();
+        self
+    }
+
+    /// This response with `success` as given.
+    #[must_use]
+    pub fn with_success(mut self, success: bool) -> Self {
+        self.success = success;
+        self
+    }
+
+    /// This response with the host's STEAK, or none.
+    #[must_use]
+    pub fn with_steak(mut self, steak: Option<Steak>) -> Self {
+        self.steak = steak;
+        self
+    }
+
+    /// This response with the host's error text, or none.
+    #[must_use]
+    pub fn with_error(mut self, error: Option<String>) -> Self {
+        self.error = error;
+        self
     }
 }
 
@@ -407,7 +534,7 @@ mod tests {
 
     #[test]
     fn test_host_response() {
-        let success = HostResponse::success("https://example.com".to_string(), HashMap::new());
+        let success = HostResponse::success("https://example.com".to_string(), Steak::default());
         assert!(success.success);
         assert!(success.steak.is_some());
         assert!(success.error.is_none());

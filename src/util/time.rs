@@ -34,6 +34,7 @@ use std::time::Duration;
 /// so call sites that previously used `unwrap_or_default()` keep the same
 /// behavior).
 #[allow(dead_code)] // Not used by every feature combination.
+#[allow(clippy::cast_possible_truncation, reason = "Date millis fit u64")]
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 pub(crate) fn duration_since_unix_epoch() -> Duration {
     let ms = js_sys::Date::now();
@@ -59,6 +60,7 @@ pub(crate) fn duration_since_unix_epoch() -> Duration {
 ///
 /// Equivalent to `duration_since_unix_epoch().as_millis() as u64`.
 #[allow(dead_code)] // Not used by every feature combination.
+#[allow(clippy::cast_possible_truncation, reason = "monotonic millis fit u64")]
 pub(crate) fn current_time_ms() -> u64 {
     duration_since_unix_epoch().as_millis() as u64
 }
@@ -69,4 +71,46 @@ pub(crate) fn current_time_ms() -> u64 {
 #[allow(dead_code)] // Not used by every feature combination.
 pub(crate) fn current_time_secs() -> u64 {
     duration_since_unix_epoch().as_secs()
+}
+
+/// The longest delay, in milliseconds, a JavaScript host's timer holds:
+/// `setTimeout` takes a signed 32-bit delay (2^31 - 1 ms, about 24.8 days),
+/// and `futures_timer`'s wasm32 backend (`gloo-timers`) hands its delay to
+/// `setTimeout` narrowed to that width, so a longer one wraps and fires at
+/// once.
+pub(crate) const PLATFORM_TIMER_MAX_MS: u64 = i32::MAX as u64;
+
+/// A time bound in milliseconds as the wasm32 host's timer can hold it: the
+/// bound itself, or `None` (no bound) when it is past
+/// [`PLATFORM_TIMER_MAX_MS`]. The one conversion every place a duration
+/// becomes a timer on that target goes through, so a bound the timer cannot
+/// hold (`u64::MAX`, meaning "no bound") is no bound, never one that fires at
+/// the next tick. Compiled on every target so its arithmetic is tested
+/// natively.
+#[allow(dead_code)] // Called by the wasm32 timer alone; tested on every target.
+pub(crate) fn platform_timer_ms(timeout_ms: u64) -> Option<u64> {
+    (timeout_ms <= PLATFORM_TIMER_MAX_MS).then_some(timeout_ms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bound_the_host_timer_cannot_hold_is_no_bound_1162() {
+        assert_eq!(PLATFORM_TIMER_MAX_MS, 2_147_483_647);
+        assert_eq!(platform_timer_ms(0), Some(0));
+        assert_eq!(platform_timer_ms(30_000), Some(30_000));
+        assert_eq!(platform_timer_ms(2_147_483_647), Some(2_147_483_647));
+        assert_eq!(platform_timer_ms(2_147_483_648), None);
+        assert_eq!(platform_timer_ms(u32::MAX as u64), None);
+        assert_eq!(platform_timer_ms(u64::MAX), None);
+        // The Socket.IO idle bound's seconds, as `run_dispatch` converts them.
+        assert_eq!(
+            platform_timer_ms(2_147_483u64.saturating_mul(1_000)),
+            Some(2_147_483_000)
+        );
+        assert_eq!(platform_timer_ms(2_147_484u64.saturating_mul(1_000)), None);
+        assert_eq!(platform_timer_ms(u64::MAX.saturating_mul(1_000)), None);
+    }
 }

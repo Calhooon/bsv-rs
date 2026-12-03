@@ -1,0 +1,3034 @@
+#!/usr/bin/env python3
+"""Run the six mutation surfaces and check complete per-file results (#81).
+
+Since cut 7 a night mutates what the reach rule (`plan`) names since the last
+complete run and carries every other figure with its run (docs/NIGHTLY.md).
+"""
+
+import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import tomllib
+import zipfile
+
+
+# Each surface's globs. Its tests are no list of its own since #685: a measured file's
+# are the integration targets the reach rule names for it (`selection`).
+SURFACES = {
+    "script": ["src/script/**/*.rs"],
+    # #705: a file split off a measured file stays in its surface. Until then the BEEF
+    # surface measured `beef*.rs` alone and the Merkle surface two named files, so the 13
+    # files of `beef/`, the 11 of `beef_stream/` and the five Merkle siblings the splits
+    # moved code into were in no set (`files_outside_sets` holds it since).
+    "beef": ["src/transaction/beef*.rs", "src/transaction/beef/*.rs",
+             "src/transaction/beef_stream/*.rs"],
+    "merkle": ["src/transaction/merkle_*.rs"],
+    "wire": ["src/wallet/wire/**/*.rs"],
+    "substrates": ["src/wallet/substrates/**/*.rs"],
+    # #907 line 4 measured five identity files (234 mutants: 209 caught, 15 unviable,
+    # 4 timeouts, 6 missed, docs/lanes/fix-identity-buckets.md), each floored at its
+    # measured score; since #705 the module's every file is in the set (one of them,
+    # `contacts_actions.rs`, split off `contacts.rs`), the others held at GATE_FLOOR
+    # until a run measures them.
+    "identity": ["src/identity/*.rs"],
+}
+# #705: the paths a surface owns. Every `.rs` file whose path begins with one is in its
+# surface's set, test-only (`is_test_only`) or a row of OUTSIDE_SETS with its reason:
+# `files_outside_sets` lists the rest, and the scripts' tests refuse any, so a file a
+# split moves out of a measured file cannot leave the measurement unseen.
+SURFACE_HOMES = {
+    "script": ["src/script/"],
+    "beef": ["src/transaction/beef"],
+    "merkle": ["src/transaction/merkle_"],
+    "wire": ["src/wallet/wire/"],
+    "substrates": ["src/wallet/substrates/"],
+    "identity": ["src/identity/"],
+}
+# A file of a surface's home that no set measures, and why: each holds no code a mutant
+# can reach outside a test.
+OUTSIDE_SETS = {
+    "src/transaction/beef_stream/cursor_ranges_tests/coinbase.rs":
+        "tests: a child module of the test-only `cursor_ranges_tests`",
+    "src/transaction/beef_stream/cursor_ranges_tests/held.rs":
+        "tests: a child module of the test-only `cursor_ranges_tests`",
+}
+# The surfaces the 80 percent floor holds whatever the record says (#602).
+GATE_SURFACES = ("script", "beef", "merkle")
+# #602: 80 percent caught on the interpreter and the BEEF and Merkle readers,
+# never lowered; elsewhere the floor is the ratchet's record, the measured value.
+GATE_FLOOR = 80
+FLOORS_RECORD = Path("docs/ratchets.json")
+ISSUE_PREFIX = "https://github.com/Calhooon/bsv-rs/issues/"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+OUTCOMES = {
+    "CaughtMutant": "caught", "MissedMutant": "missed",
+    "Timeout": "timeout", "Unviable": "unviable",
+}
+
+
+def test_skips(surface):
+    """Keep the relevant unit namespace and leave cost checks to the full gate."""
+    def modules(path):
+        return [name for name in re.findall(
+            r"^(?:pub(?:\([^)]*\))? )?mod (\w+)\s*[;{]", Path(path).read_text(), re.MULTILINE)
+                if name != "tests"]
+
+    root = {"script": "script", "beef": "transaction", "merkle": "transaction",
+            "wire": "wallet", "substrates": "wallet", "identity": "identity"}[surface]
+    # libtest's --skip matches anywhere in a test's name, so a crate-root module's
+    # name must not be a substring of a kept module's path: `error::` would also
+    # skip `script::evaluation_error::`'s tests (and `transaction::` skipped
+    # `script::transaction::tests` until that module's removal, #843). A root
+    # module whose name occurs inside the kept root's module
+    # tree is expanded to its own submodules instead; a root module without tests
+    # that collides is dropped. `skips_never_match_inside_the_kept_root` pins it.
+    kept_tree = {f"{root}::{name}::" for name in modules(f"src/{root}/mod.rs")}
+    skip = []
+    for name in modules("src/lib.rs"):
+        if name == root:
+            continue
+        if any(f"{name}::" in kept for kept in kept_tree):
+            sub_path = Path(f"src/{name}/mod.rs")
+            if sub_path.exists():
+                skip += [f"{name}::{sub}::" for sub in modules(str(sub_path))
+                         if not any(f"{name}::{sub}::" in kept for kept in kept_tree)]
+            continue
+        skip.append(f"{name}::")
+    if surface in ("wire", "substrates", "merkle"):
+        keep = {"wire": "wire", "substrates": "substrates", "merkle": "merkle_"}[surface]
+        # The Merkle reader's tests live beside it too (`merkle_path_603_tests`,
+        # #603): every module whose name starts with `merkle_` is kept (`merkle_node`
+        # and the reader's siblings, measured since #705, among them).
+        skip += [f"{root}::{name}::" for name in modules(f"src/{root}/mod.rs")
+                 if not (name == keep or surface == "merkle" and name.startswith(keep))]
+    if surface == "beef":
+        skip.append("transaction::merkle_path::")
+    # A wall-clock bound never counts as a caught mutant; since #685 `beef_stream` is in
+    # every selection that reaches `transaction` (the script surface's among them).
+    skip.append("the_whole_path_walks_a_wide_bump_in_linear_time")
+    if surface == "merkle":
+        # The three randomized equivalence runs are exercised by the full CI
+        # library gate, not repeated for every mutation in the nightly loop.
+        skip.append("transaction::merkle_path::linear_root_equivalence_tests::")
+    return sorted(set(skip))
+
+
+def pattern_regex(pattern):
+    """A surface's glob as a regular expression over a repository path: `**/` any run of
+    directories, `*` any run of characters inside one name."""
+    parts = re.split(r"(\*\*/|\*)", pattern)
+    return re.compile("".join({"**/": "(?:[^/]+/)*", "*": "[^/]*"}.get(p, re.escape(p))
+                              for p in parts) + r"\Z")
+
+
+def surface_of(file):
+    """The surface whose globs name `file`, else None (test-only files included)."""
+    return next((s for s, patterns in SURFACES.items()
+                 if any(pattern_regex(p).match(file) for p in patterns)), None)
+
+
+def is_gate_path(file):
+    """True for a file held at 80 percent whatever the record says (#602): a
+    file of the interpreter's, the BEEF's or the Merkle surface's set (#602; every such file
+    since #705, the files the splits moved out of them among them)."""
+    return surface_of(file) in GATE_SURFACES
+
+
+def files_outside_sets(root=Path(".")):
+    """Every `.rs` file of a surface's home in no set, not test-only and not a row of
+    OUTSIDE_SETS (#705): a split file that left its surface's measurement."""
+    measured = measured_files(root)
+    homes = [h for paths in SURFACE_HOMES.values() for h in paths]
+    found = []
+    for path in sorted(Path(root, "src").rglob("*.rs")):
+        file = path.relative_to(root).as_posix()
+        if (any(file.startswith(h) for h in homes) and file not in measured
+                and not is_test_only(file, root) and file not in OUTSIDE_SETS):
+            found.append(file)
+    return found
+
+
+def load_floors(path):
+    """The ratchet's record's `mutation_floors` member (#602); absent reads as none."""
+    floors = json.loads(Path(path).read_text()).get("mutation_floors", {})
+    if not isinstance(floors, dict):
+        raise ValueError("mutation_floors must be an object")
+    for file in floors:
+        if is_gate_path(file):
+            raise ValueError(f"a gate path carries no floor of its own: {file}")
+    return floors
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
+# #685 (the keeper's row, 2026-11-03): a measured file's test surface is every
+# integration target that names its module, the direct reading `affected_tests.py`
+# makes for a pull request that changes the file (#680) before its callers' step:
+# the binaries whose sources name the module (a `bsv_rs::<m>` path, a crate-root
+# re-export) or whose `tests/CLAUDE.md` row names it or a file of it
+# (`Tree.direct`), with `--lib`. The callers' level (one level of the modules
+# naming `crate::<module>`, `Tree.users`) is the plan's and a pull request's, where
+# a build and not a run per mutant is the cost; in the run it put 216 of the 283
+# binaries in a script file's set, 5,237 to 8,090 estimated shard-minutes against
+# 903 (the keeper's word of 11-03 16:1xZ; docs/NIGHTLY.md). Until #685 each surface ran
+# a fixed list (the script surface `tests/script_*.rs` and five named targets), so
+# the #660 tests never met `src/script/spend/key_point.rs`'s mutants nor #625's
+# `src/script/templates/multisig.rs`'s, and the measured score left their kills out.
+# Two of the pull request's readings are left out: a binary that reads a source's
+# text (an `arch_*` walk of `src/`, a literal naming the file), since a mutant
+# rewrites the text it reads and its verdict on the text tests no behaviour; and the
+# binaries run apart (`APART`: the memory profile, the tracing sink, which the wire
+# surface runs beside its selection since #603, `SURFACE_TESTS`); and the cost
+# checks (`COST_CHECKS`). Every source of
+# a module reaches the same binaries, so the sets differ by module alone. cargo-mutants
+# runs one test command per shard, so a shard runs the union of its files' sets.
+# The stress suites and wall-clock or time-ratio bounds the mutation loop has always
+# left to the full-suite gate (docs/NIGHTLY.md): a bound on time is no verdict on a
+# mutant, and on a loaded runner it can fail the baseline. `wallet_http_json_linear_432`
+# (#432's time ratios) joins the five the BEEF and Merkle surfaces left out since #685
+# brought it into the wallet surfaces' reach. `overlay_ship_discovery_804` (#705's
+# probe, run 46372808784) is a stress suite of the memory kind: its honest run holds
+# three tests of 16 MiB BEEFs at once, about 3.2 GB resident, past the job's
+# `ulimit -v 4000000` (the next binary of the script set, 0.8 GB), so the whole-set
+# baseline aborted on a refused allocation before any mutant ran.
+COST_CHECKS = {"merkle_path_cost", "beef_deep_chain", "beef_stream_deep", "beef_stream_pause",
+               "beef_stream_linear_spend", "wallet_http_json_linear_432",
+               "overlay_ship_discovery_804"}
+
+
+# #603: a surface's feature word and the binaries it runs whatever its selection. The wire
+# surface builds `tracing` (outside `full`, #212): `src/wallet/wire/diagnostics.rs` is
+# `mod diagnostics;` under `#[cfg(feature = "tracing")]`, so under `full,http` each of its
+# mutants rewrote unbuilt text and read `missed` (the complete run of 2026-11-04: 0 of 2),
+# and the four `tracing`-gated arms of `processor.rs`'s `invoke_wallet` met no test. Its
+# kills are `tests/wire_tracing_sink.rs`, run apart by the Test Suite (`APART`), which the
+# selection keeps out: `selection` keys by module and the wire and substrates surfaces are
+# both `wallet`'s, so the sink rides on the surface here, never in a file's set.
+# #601: the script surface builds `a8-read-in-place` (outside `full`): `src/script/cursor.rs`
+# is `mod cursor;` under `#[cfg(feature = "a8-read-in-place")]`, so under `full,http` its
+# mutants rewrote unbuilt text and read `missed` (the probe of its pull request: 0 caught of
+# 106). Its kills are the library's own tests (`cursor_tests.rs`), which `--lib` runs.
+# #601 step 3: and `internal-test-doors`, since the differential and the peak pins are
+# `#![cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]`: without the
+# doors feature they compile to nothing and every mutant they catch reads as missed. The
+# two binaries are run apart in CI (`APART`), so the script surface runs them beside its
+# selection, as the wire surface runs the tracing sink.
+SURFACE_FEATURES = {"wire": "full,http,tracing",
+                    "script": "full,http,a8-read-in-place,internal-test-doors"}
+SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
+                 "script": ["script_read_in_place_differential_601",
+                            "script_read_in_place_peak_601"]}
+
+
+def surface_features(surface):
+    """The surface's `--features` word: `full,http` unless it names its own (#603)."""
+    return SURFACE_FEATURES.get(surface, "full,http")
+
+
+def selection(files, root=Path("."), tree=None):
+    """Each measured file to the integration targets naming its module (#685, the direct
+    reading: no callers' level)."""
+    import affected_tests  # here, not at the top: it imports this module
+    tree = tree or affected_tests.Tree(root)
+    by_module = {}
+    for file in files:
+        module = file.split("/")[1]
+        if module not in by_module:
+            by_module[module] = sorted(tree.direct(module) - affected_tests.APART - COST_CHECKS)
+    return {file: by_module[file.split("/")[1]] for file in sorted(files)}
+
+
+def shard_tests(chosen, files):
+    """The union of `files`' sets in `chosen`: the one test command their shard runs."""
+    return sorted({test for file in files for test in chosen.get(file, ())})
+
+
+# #705: a survivor is confirmed in two stages. Stage one runs `--lib` and a measured
+# file's reaching rows, the binaries of its direct set (`selection`, with the surface's
+# own `SURFACE_TESTS`) that name the FILE rather than its module: a `tests/CLAUDE.md` row
+# naming its path or its file name, or a source naming one of the file's own items (a
+# top-level `pub` item, or the file's module name) inside a `bsv_rs::` path or a
+# `bsv_rs::{...}` group. Stage two runs only on the mutants stage one did not catch, with
+# the shard's whole set, the one-pass command's: so a survivor is a survivor of the whole
+# direct set, as before, and a kill in stage one is a kill by a binary of that set. The
+# saving is on the kills: a mutant whose own file's tests fail no longer waits behind
+# every other binary of its module that cargo runs ahead of them.
+CONFIRMATION_STAGES = 2
+# The probe's plan mode (#705): one measured file in one shard, judged, never recorded.
+PROBE_MODE = "probe"
+# A probe of a diff (#705, `probe_base`): the plan writes the diff of `src/` from the merge
+# base of the base and the pinned commit to the commit beside `plan.json`, and each shard
+# lists its candidates through cargo-mutants' own `--in-diff` of it (27.1.0 filters before
+# it shards, `main.rs:596-611`), so only a mutant on a line the commit adds or changes (or
+# beside a line it removes, `in_diff.rs`'s `affected_lines`) runs. Its floors are not judged:
+# a missed mutant is listed for a reader, and the floors judge complete runs alone.
+PROBE_DIFF = "probe.diff"
+STAGE_METHOD = ("stage one: --lib and the file's reaching rows, in place, one pass per "
+                "set of files sharing them; stage two: the shard's whole set on stage "
+                "one's survivors; a timeout of either is re-run once alone (#705, #781)")
+OWN_ITEM = re.compile(r"^pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?"
+                      r"(?:fn|struct|enum|trait|type|const|static|mod|union)\s+([A-Za-z_]\w*)",
+                      re.MULTILINE)
+CRATE_PATH = r"\b{crate}::((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)"
+
+
+def own_items(path, root=Path(".")):
+    """The names a test can reach a file by: its top-level `pub` items and its module's name."""
+    file = Path(path)
+    names = set(OWN_ITEM.findall((root / file).read_text(errors="replace")))
+    names.add(file.parent.name if file.name == "mod.rs" else file.stem)
+    return names
+
+
+CRATE_GROUP = r"\b{crate}::(?:[A-Za-z_]\w*::)*\{{"
+
+
+def crate_names(text):
+    """Every name a source writes inside a `bsv_rs::` path or a `bsv_rs::...::{...}` group
+    at any depth (`bsv_rs as x` read the same), comments of a group dropped."""
+    found = set()
+    for crate in {"bsv_rs", *re.findall(r"\bbsv_rs\s+as\s+([a-z_]\w*)", text)}:
+        for match in re.finditer(CRATE_PATH.format(crate=re.escape(crate)), text):
+            found |= set(match.group(1).split("::"))
+        for match in re.finditer(CRATE_GROUP.format(crate=re.escape(crate)), text):
+            depth, end = 1, match.end()
+            while end < len(text) and depth:
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            body = re.sub(r"//[^\n]*", "", text[match.end():end - 1])
+            found |= set(re.findall(r"[A-Za-z_]\w*", body))
+    return found
+
+
+def row_names_file(row, path):
+    """True when a `tests/CLAUDE.md` row names `path`: the whole path, or its file name
+    (`mod.rs` and the other generic names never by the name alone)."""
+    import affected_tests
+    name = Path(path).name
+    if path in row:
+        return True
+    return name not in affected_tests.GENERIC_NAMES and re.search(
+        rf"(?<![\w.-]){re.escape(name)}(?![\w-])", row) is not None
+
+
+def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
+    """Each measured file of `chosen` (`selection`'s map) to its stage-one binaries: the
+    members of its direct set and of its surface's `SURFACE_TESTS` that name the file."""
+    import affected_tests
+    tree = tree or affected_tests.Tree(root)
+    surfaces = surfaces or measured_files(root)
+    names = {}
+    result = {}
+    for file, direct in sorted(chosen.items()):
+        items = own_items(file, root)
+        kept = []
+        for binary in sorted({*direct, *SURFACE_TESTS.get(surfaces.get(file), ())}):
+            if binary not in tree.texts:
+                continue
+            if binary not in names:
+                names[binary] = crate_names(tree.texts[binary])
+            if row_names_file(tree.rows.get(binary, ""), file) or items & names[binary]:
+                kept.append(binary)
+        result[file] = kept
+    return result
+
+
+def mutation_args(surface, shard, files=(), tests=None):
+    """The shard's cargo-mutants command; `tests` the plan's union for it, else the union
+    of the selections of the surface's measured files that `files` (paths or globs) name."""
+    patterns = SURFACES[surface]
+    if tests is None:
+        named = {str(p) for pattern in files for p in Path().glob(pattern)}
+        measured = [f for f, s in measured_files().items()
+                    if s == surface and (not files or f in named)]
+        tests = shard_tests(selection(measured), measured)
+    tests = sorted({*tests, *SURFACE_TESTS.get(surface, ())})
+    args = ["cargo", "mutants", "--no-shuffle", "--sharding", "round-robin", "--shard", shard,
+            "--features", surface_features(surface)]
+    for pattern in files or patterns:
+        args += ["--file", pattern]
+    # These apply to both `cargo test --no-run` and `cargo test`. Arguments
+    # after `--` apply only to the latter and would build unrelated targets.
+    args += ["--cargo-arg=--locked", "--cargo-arg=--lib"]
+    args += [f"--cargo-arg=--test={test}" for test in tests]
+    args += ["--cargo-test-arg=--"]
+    args += [f"--cargo-test-arg=--skip={prefix}" for prefix in test_skips(surface)]
+    return args
+
+
+# A branch name as a probe's head may name (#705): the characters of a branch, never an
+# option, a range or a revision expression.
+BRANCH_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+
+def probe_head(repo, head):
+    """A probe's head (#705): a branch of this repository (`refs/remotes/origin/<name>` in
+    the pin job's checkout, which fetches every branch) or a full sha on one, as its commit;
+    anything else, a pull request's head from another repository among them, refused."""
+    refused = (f"the probe's head {head!r} is no branch of this repository and no commit on "
+               f"one (a head from another repository is refused) (#705)")
+    if FULL_SHA.fullmatch(head):
+        on = subprocess.run(["git", "for-each-ref", "--contains", head, "--format=%(refname)",
+                             "refs/remotes/origin/"], cwd=repo, capture_output=True, text=True,
+                            check=False)
+        if on.returncode != 0 or not on.stdout.strip():
+            raise SystemExit(refused)
+        return head
+    if not BRANCH_NAME.fullmatch(head) or ".." in head or head.endswith((".", "/", ".lock")):
+        raise SystemExit(refused)
+    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+                               f"refs/remotes/origin/{head}^{{commit}}"], cwd=repo,
+                              capture_output=True, text=True, check=False)
+    if resolved.returncode != 0:
+        raise SystemExit(refused)
+    return resolved.stdout.strip()
+
+
+def pin(args):
+    """The run's source commit: the dispatch's, never a line's tip at dequeue (#629); a
+    probe's head (#705) in its place, the dispatch's commit still checked on its line."""
+    commit = args.commit.strip()
+    if not FULL_SHA.fullmatch(commit):
+        print(f"::error::the pin {args.commit!r} is not a full commit sha (#629)")
+        return 1
+    # The line is only asked whether it holds the commit; the pin is never read from it.
+    held = subprocess.run(["git", "merge-base", "--is-ancestor", commit,
+                           f"refs/remotes/origin/{args.line}"], cwd=args.repo, check=False)
+    if held.returncode != 0:
+        print(f"::error::the dispatch names {commit}, which is not on {args.line}: refused (#629)")
+        return 1
+    head = (getattr(args, "head", None) or "").strip()
+    if head:
+        # #705: the workflow and its scripts are the dispatch's commit; the head is only the
+        # tree measured, against the probe's base.
+        if (getattr(args, "requested", None) or "").strip():
+            print("::error::a probe's head is its own commit: dispatch probe_head or commit, "
+                  "not both (#705)")
+            return 1
+        if not (getattr(args, "probe_base", None) or "").strip():
+            print("::error::a probe's head is measured against its base: dispatch probe_head "
+                  "with probe_base (#705)")
+            return 1
+        try:
+            commit = probe_head(args.repo, head)
+        except SystemExit as refusal:
+            print(f"::error::{refusal}")
+            return 1
+    print(f"commit={commit}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"commit={commit}\n")
+    return 0
+
+
+def checkout_commit(pinned):
+    """The pinned commit, refused unless the checkout is at it; a local replay's HEAD."""
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if pinned is not None and head != pinned:
+        raise SystemExit(f"the checkout is at {head}, not the pinned {pinned} (#629)")
+    return head if pinned is None else pinned
+
+
+# A mutant's test timeout (#685): its shard's baseline test time times the multiplier,
+# never under the surface's floor (until #685 the floor was the fixed timeout). A
+# shard runs its files' whole set, 104 to 136 targets at 2d3f5fd1 under the direct
+# reading (166 to 216 with the callers' level) where the script surface ran 45: a fixed
+# 120 seconds read a survivor whose run outlasts it as a timeout (`multisig.rs:108:19`,
+# 168 s on one host at 136), and a mutant only a late binary catches as one too.
+MINIMUM_TEST_TIMEOUT = {"script": 120, "beef": 300, "merkle": 120, "wire": 120, "substrates": 120,
+                         "identity": 120}
+TEST_TIMEOUT_MULTIPLIER = 3
+
+# #781 (the keeper's word of 2026-11-04 15:2xZ): a mutant that times out in the shard's
+# pass is re-run once, alone, its timeout derived again from a baseline timed on the
+# shard as it is then ("the base re-timed"); one that times out again is a timeout row,
+# outside the score's denominator, never a survivor and never a kill, as cargo-mutants'
+# own classes keep `Timeout` apart from `MissedMutant` and `CaughtMutant`. `run.json`
+# carries the mark; a shard without it (the evidence before #781) is judged as it was,
+# the timeout counted as not caught.
+TIMEOUT_RERUN = 1
+TIMEOUT_METHOD = ("re-run once alone (its exact name by --re, its line by --in-diff), "
+                  "the baseline re-timed, the shard's timeouts, --jobs 1 (#781)")
+# cargo-mutants 27.1.0 lists every `StructField` mutant of the files whatever `--re`
+# and `--exclude-re` say (`arithmetic_room.rs:179:13` on the script surface, nine in
+# all at 8264a95d); `--in-diff` of the mutant's line leaves them out, and the name
+# leaves out the line's other mutants. The judge still requires the one mutant alone.
+REGEX_META = set("\\.+*?()|[]{}^$#&-~")
+# libtest's warning for a test past 60 seconds; cargo's line for each test binary it
+# runs (verbose, as cargo-mutants runs it: "Running `<target>/debug/deps/<bin> ...`");
+# cargo-mutants' own line for the timeout it derived from the baseline (`debug.log`).
+HANGING_TEST = re.compile(r"^test (\S+) has been running for over \d+ seconds", re.MULTILINE)
+RUNNING_BINARY = re.compile(r"^\s*Running `[^`\s]*/deps/([^`\s/]+)", re.MULTILINE)
+AUTO_TIMEOUT = re.compile(r"Auto-set test timeout to (\d+(?:\.\d+)?)s")
+
+
+class TimeBound(Exception):
+    """The shard's deadline reached (#705's six-hour finding): `where` the pass it stopped."""
+
+    def __init__(self, where):
+        super().__init__(where)
+        self.where = where
+
+
+# The run's deadline, a `time.monotonic()` reading, set by `run` for its shard alone.
+DEADLINE = None
+
+
+# How long a pass the deadline reaches is given to end on its interrupt before its
+# session is killed (#705's review): cargo-mutants on SIGINT puts back the source a pass
+# mutates in place and ends its tests' process groups.
+STOP_GRACE_SECONDS = 120
+
+
+def stop_pass(process):
+    """A pass the deadline reached, stopped: SIGINT to cargo-mutants, up to
+    STOP_GRACE_SECONDS for it to end, then SIGKILL to its whole session (it was started in
+    a session of its own), so no `cargo test` it started runs on into the package step."""
+    process.send_signal(signal.SIGINT)
+    try:
+        process.wait(timeout=STOP_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    process.wait()
+
+
+def bounded_run(command, environment, where):
+    """One cargo-mutants pass under the shard's deadline, when `run` set one: a pass the
+    deadline reaches is stopped (`stop_pass`: the tool interrupted, then its session
+    killed) and the shard stops with it, `where` naming the pass."""
+    if DEADLINE is None:
+        return subprocess.run(command, check=False, env=environment)
+    left = DEADLINE - time.monotonic()
+    if left <= 0:
+        raise TimeBound(where)
+    process = subprocess.Popen(command, env=environment, start_new_session=True)
+    try:
+        return subprocess.CompletedProcess(command, process.wait(timeout=left))
+    except subprocess.TimeoutExpired:
+        stop_pass(process)
+        raise TimeBound(where) from None
+
+
+def run(args):
+    """A shard's passes; under `--deadline-minutes` a shard its deadline reaches writes the
+    partial record the judge reads as incomplete by time (exit INCOMPLETE_BY_TIME)."""
+    global DEADLINE
+    minutes = getattr(args, "deadline_minutes", None)
+    DEADLINE = None if minutes is None else time.monotonic() + minutes * 60
+    metadata = {}
+    try:
+        return run_shard(args, metadata)
+    except TimeBound as bound:
+        metadata.update(exit_code=INCOMPLETE_BY_TIME,
+                        incomplete={"by": "time", "deadline_minutes": minutes,
+                                    "reached_in": bound.where})
+        write_json(args.output.resolve() / "run.json", metadata)
+        print(f"::error::{args.surface} {args.shard}: the shard reached its {minutes}-minute "
+              f"deadline in {bound.where}; its record is incomplete by time", flush=True)
+        return INCOMPLETE_BY_TIME
+    finally:
+        DEADLINE = None
+
+
+def run_shard(args, metadata):
+    root = args.output.resolve()
+    # Never let an interrupted retry inherit an older run's successful evidence.
+    root.mkdir(parents=True, exist_ok=False)
+    files, allow_empty, tests = list(args.file), False, None
+    plan_path = getattr(args, "plan", None)
+    if plan_path is not None:
+        # Cut 7: an incremental plan names the files to mutate; a complete one, the globs.
+        night = json.loads(Path(plan_path).read_text())
+        if night["mode"] in ("incremental", PROBE_MODE):
+            files, allow_empty = night["files"].get(args.surface, []), True
+            if not files:
+                raise SystemExit(f"the plan measures no file of {args.surface}: no shard of it runs")
+        # #685: the plan's per-file sets, the union over the surface's files tonight.
+        tests = night["surface_tests"][args.surface]
+        stage_sets = night.get("stage_one")
+        probe = night.get("probe_base")
+    else:
+        stage_sets = probe = None
+    stages = getattr(args, "stages", CONFIRMATION_STAGES)
+    command = mutation_args(args.surface, args.shard, files, tests)
+    if probe:
+        # #705: the plan's diff, its digest checked; the tool's own diff mode filters the
+        # listing, so a shard's candidates are the mutants on the commit's own lines.
+        diff = (Path(plan_path).parent / probe["diff"]).resolve()
+        if hashlib.sha256(diff.read_bytes()).hexdigest() != probe["diff_sha256"]:
+            raise SystemExit("the probe's diff is not the plan's")
+        command += ["--in-diff", str(diff)]
+    environment = dict(os.environ, CARGO_INCREMENTAL="1")
+    print(shlex.join(command), flush=True)
+    # A separate manifest exists even if the baseline or a worker fails.
+    with (root / "candidates.json").open("w") as dest:
+        subprocess.run(command + ["--list", "--json"], stdout=dest, check=True, env=environment)
+    if probe and not (root / "candidates.json").read_text().strip():
+        # cargo-mutants 27.1.0 prints nothing when the diff meets no mutant (`NoMutants`,
+        # exit 0, before the listing): no candidate.
+        (root / "candidates.json").write_text("[]\n")
+    candidates = json.loads((root / "candidates.json").read_text())
+    metadata.update({
+        "surface": args.surface, "shard": args.shard,
+        "commit": checkout_commit(args.commit),
+        "command": command,
+        "cargo_incremental": "1",
+        "timeout_rerun": TIMEOUT_RERUN,
+        "rustc_version": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+        "build_environment": {key: environment.get(key) for key in (
+            "CARGO_BUILD_JOBS", "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG",
+            "CARGO_TARGET_DIR", "CARGO_INCREMENTAL",
+        )},
+        "files": sorted({str(p) for pattern in files or SURFACES[args.surface]
+                         for p in Path().glob(pattern)}),
+        **({"probe_base": {k: probe[k] for k in ("ref", "base_commit", "merge_base",
+                                                  "diff_sha256")}} if probe else {}),
+    })
+    if not candidates and allow_empty:
+        # A night's file may generate no mutant (a module of declarations), and a
+        # round-robin shard past the night's last mutant has none: no baseline runs.
+        metadata.update(exit_code=0, empty=True)
+        write_json(root / "run.json", metadata)
+        print(f"{args.surface} {args.shard}: no mutant in this shard of the night's files")
+        return 0
+    if stages == CONFIRMATION_STAGES:
+        if stage_sets is None:
+            import affected_tests
+            tree = affected_tests.Tree(Path("."))
+            stage_sets = stage_one(selection(metadata["files"], tree=tree), tree=tree)
+        metadata["confirmation"] = CONFIRMATION_STAGES
+        metadata["stage_one"] = {f: stage_sets.get(f, []) for f in sorted(
+            {m["file"] for m in candidates})}
+    write_json(root / "run.json", metadata)
+    limits = timeout_args(args.surface)
+    command += [*limits, "--output", str(root)]
+    if stages == CONFIRMATION_STAGES:
+        return staged_run(root, args.surface, metadata, candidates, environment)
+    print(shlex.join(command), flush=True)
+    result = bounded_run(command, environment, "the shard's pass")
+    metadata["exit_code"] = result.returncode
+    write_json(root / "run.json", metadata)
+    if result.returncode not in (0, 2, 3):
+        return result.returncode
+    metadata["reruns"], status = lone_reruns(root, metadata["command"], limits, environment)
+    write_json(root / "run.json", metadata)
+    return status if status not in (0, 2, 3) else result.returncode
+
+
+def timeout_args(surface):
+    """The shard's limits, the same for its pass and each lone re-run."""
+    return ["--minimum-test-timeout", str(MINIMUM_TEST_TIMEOUT[surface]),
+            "--timeout-multiplier", str(TEST_TIMEOUT_MULTIPLIER), "--build-timeout", "300",
+            "--jobs", "1"]
+
+
+def exact_name(name):
+    """A regex matching `name` alone, by the escapes of Rust's `regex::escape`."""
+    return "^" + "".join("\\" + c if c in REGEX_META else c for c in name) + "$"
+
+
+# The options `lone_command` drops with their values: the sharding, the output, and the
+# shard's limits, which `run` appends to the stored command in place and `lone_reruns`
+# appends again, and a diff probe's `--in-diff` (#705), which the re-run names by its line; clap refuses an option given twice (`ArgAction::Set`, clap_builder
+# 4.5.27 `parser.rs:1201-1209`, cargo-mutants 27.1.0's lock), which cargo-mutants exits 1.
+LONE_DROPPED = ("--sharding", "--shard", "--output", "--minimum-test-timeout",
+                "--timeout-multiplier", "--build-timeout", "--jobs", "--in-diff")
+
+
+def lone_command(command, mutant, diff):
+    """The shard's command for one mutant: no sharding, its name and its line (#781)."""
+    args, kept = iter(command), []
+    for arg in args:
+        if arg in LONE_DROPPED:
+            next(args, None)
+        else:
+            kept.append(arg)
+    return kept + ["--re", exact_name(mutant["name"]), "--in-diff", str(diff)]
+
+
+def line_diff(mutant):
+    """A diff touching the mutant's line alone, its text unchanged (cargo-mutants checks it)."""
+    file, line = mutant["file"], mutant["span"]["start"]["line"]
+    text = Path(file).read_text().split("\n")[line - 1]
+    return f"--- a/{file}\n+++ b/{file}\n@@ -{line},1 +{line},1 @@\n-{text}\n+{text}\n"
+
+
+def seconds(entry):
+    return round(sum(phase["duration"] for phase in entry.get("phase_results") or ()), 3)
+
+
+def test_timeout(out):
+    """The test timeout cargo-mutants set from its baseline, read from its `debug.log`."""
+    path = out / "debug.log"
+    found = AUTO_TIMEOUT.findall(path.read_text(errors="replace")) if path.is_file() else []
+    return float(found[-1]) if found else None
+
+
+def log_names(path):
+    """The test binary a log ran last (its file name, no host path) and the tests libtest
+    saw running past a minute."""
+    if not path.is_file():
+        return {"binary": None, "tests": []}
+    text = path.read_text(errors="replace")
+    binaries = RUNNING_BINARY.findall(text)
+    return {"binary": binaries[-1] if binaries else None,
+            "tests": sorted(set(HANGING_TEST.findall(text)))}
+
+
+def lone_reruns(root, command, limits, environment):
+    """Every mutant the shard's pass timed out, re-run once alone under `rerun/<n>/`."""
+    out = root / "mutants.out"
+    if not (out / "outcomes.json").exists():
+        return [], 0
+    timed_out = [(entry, out) for entry in json.loads((out / "outcomes.json").read_text())["outcomes"]
+                 if entry["scenario"] != "Baseline" and entry["summary"] == "Timeout"]
+    return reruns_of(root, timed_out, command, limits, environment)
+
+
+def reruns_of(root, timed_out, command, limits, environment):
+    """Each `(entry, out)` timed out in the pass whose output is `out`, re-run once alone
+    under `rerun/<n>/` by the shard's whole command (#781; #705's two stages share it)."""
+    reruns, status = [], 0
+    for index, (entry, out) in enumerate(timed_out):
+        mutant = entry["scenario"]["Mutant"]
+        where = root / "rerun" / str(index)
+        where.mkdir(parents=True)
+        (where / "line.diff").write_text(line_diff(mutant))
+        lone = lone_command(command, mutant, where / "line.diff") + limits + [
+            "--output", str(where)]
+        print(shlex.join(lone), flush=True)
+        result = bounded_run(lone, environment, f"re-run {index}")
+        if result.returncode not in (0, 2, 3):
+            status = status or result.returncode
+        again = None
+        if (where / "mutants.out" / "outcomes.json").exists():
+            again = [e for e in json.loads(
+                (where / "mutants.out" / "outcomes.json").read_text())["outcomes"]
+                if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] == mutant["name"]]
+        second = again[0] if again and len(again) == 1 else None
+        kind = OUTCOMES.get(second["summary"]) if second else None
+        reruns.append({
+            "index": index, "file": mutant["file"], "mutant": mutant["name"],
+            "method": TIMEOUT_METHOD, "command": lone, "exit_code": result.returncode,
+            "pass": {"outcome": "timeout", "seconds": seconds(entry), "log": entry.get("log_path"),
+                     "test_timeout": test_timeout(out),
+                     "named": log_names(out / entry["log_path"]) if entry.get("log_path") else None},
+            "rerun": {"outcome": kind, "seconds": seconds(second) if second else None,
+                      "test_timeout": test_timeout(where / "mutants.out"),
+                      "log": second.get("log_path") if second else None,
+                      "named": (log_names(where / "mutants.out" / second["log_path"])
+                                if second and second.get("log_path") else None)},
+        })
+    return reruns, status
+
+
+def lines_diff(mutants):
+    """A diff touching each mutant's line alone, its text unchanged: `line_diff` over many,
+    one hunk a line, the files and lines in order."""
+    by_file = {}
+    for mutant in mutants:
+        by_file.setdefault(mutant["file"], set()).add(mutant["span"]["start"]["line"])
+    parts = []
+    for file, lines in sorted(by_file.items()):
+        text = Path(file).read_text().split("\n")
+        parts.append(f"--- a/{file}\n+++ b/{file}\n")
+        parts += [f"@@ -{line},1 +{line},1 @@\n-{text[line - 1]}\n+{text[line - 1]}\n"
+                  for line in sorted(lines)]
+    return "".join(parts)
+
+
+def shard_test_set(command):
+    """The integration targets a stored shard command runs (`--cargo-arg=--test=`)."""
+    prefix = "--cargo-arg=--test="
+    return sorted(arg[len(prefix):] for arg in command if arg.startswith(prefix))
+
+
+def stage_command(surface, mutants, tests, diff, skips=None):
+    """One stage's command (#705): the shard's features, `--lib` and `tests`, its mutants
+    by name and line, in place, so every stage of the shard builds in one tree; `skips`
+    the unit-test skip prefixes, the surface's on the tree unless given (the judge gives
+    the shard command's, so it reads no tree)."""
+    args = ["cargo", "mutants", "--no-shuffle", "--features", surface_features(surface)]
+    for file in sorted({m["file"] for m in mutants}):
+        args += ["--file", file]
+    args += ["--cargo-arg=--locked", "--cargo-arg=--lib"]
+    args += [f"--cargo-arg=--test={test}" for test in tests]
+    args += ["--cargo-test-arg=--"]
+    args += [f"--cargo-test-arg=--skip={prefix}"
+             for prefix in (test_skips(surface) if skips is None else skips)]
+    for mutant in mutants:
+        args += ["--re", exact_name(mutant["name"])]
+    # `--in-place` conflicts with `--jobs` (cargo-mutants 27.1.0 `main.rs`): in place is one
+    # mutant at a time, as `--jobs 1` is.
+    limits = timeout_args(surface)
+    at = limits.index("--jobs")
+    return args + ["--in-diff", str(diff), "--in-place", *limits[:at], *limits[at + 2:]]
+
+
+def stage_entries(out, names):
+    """A stage's outcomes for the mutants it was given, by name; another shard's mutant on
+    one of its lines (a `StructField` mutant `--re` does not filter) left out."""
+    path = out / "outcomes.json"
+    if not path.exists():
+        return {}
+    return {e["scenario"]["Mutant"]["name"]: e for e in json.loads(path.read_text())["outcomes"]
+            if e["scenario"] != "Baseline" and e["scenario"]["Mutant"]["name"] in names}
+
+
+def run_stage(where, surface, mutants, tests, environment, name="a stage pass"):
+    where.mkdir(parents=True)
+    (where / "lines.diff").write_text(lines_diff(mutants))
+    command = stage_command(surface, mutants, tests, where / "lines.diff") + [
+        "--output", str(where)]
+    print(shlex.join(command), flush=True)
+    result = bounded_run(command, environment, name)
+    entries = stage_entries(where / "mutants.out", {m["name"] for m in mutants})
+    return {"files": sorted({m["file"] for m in mutants}), "tests": list(tests),
+            "mutants": sorted(m["name"] for m in mutants), "command": command,
+            "exit_code": result.returncode}, entries
+
+
+def staged_run(root, surface, metadata, candidates, environment):
+    """The shard's two stages (#705): stage one per set of reaching rows, stage two on its
+    survivors with the whole set, then #781's lone re-run of every timeout of either."""
+    whole = sorted({*shard_test_set(metadata["command"]), *SURFACE_TESTS.get(surface, ())})
+    groups = {}
+    for mutant in candidates:
+        tests = tuple(metadata["stage_one"].get(mutant["file"], []))
+        groups.setdefault(tests, []).append(mutant)
+    stages, timed_out, survivors, status = [], [], [], 0
+    metadata["stages"] = stages  # the passes that ended, kept if the deadline stops one
+    for index, (tests, mutants) in enumerate(sorted(groups.items())):
+        where = root / "stage" / "1" / str(index)
+        record, entries = run_stage(where, surface, mutants, tests, environment,
+                                    f"stage 1 pass {index}")
+        stages.append({"stage": 1, "index": index, **record})
+        if record["exit_code"] not in (0, 2, 3):
+            status = status or record["exit_code"]
+        for mutant in mutants:
+            entry = entries.get(mutant["name"])
+            if entry and entry["summary"] == "MissedMutant":
+                survivors.append(mutant)
+            elif entry and entry["summary"] == "Timeout":
+                timed_out.append((entry, where / "mutants.out"))
+    metadata["stages"] = stages
+    write_json(root / "run.json", metadata)
+    if status:
+        metadata["exit_code"] = status
+        write_json(root / "run.json", metadata)
+        return status
+    if survivors:
+        where = root / "stage" / "2" / "0"
+        record, entries = run_stage(where, surface, survivors, whole, environment,
+                                    "stage 2 pass 0")
+        stages.append({"stage": 2, "index": 0, **record})
+        if record["exit_code"] not in (0, 2, 3):
+            status = record["exit_code"]
+        timed_out += [(entries[m["name"]], where / "mutants.out") for m in survivors
+                      if m["name"] in entries and entries[m["name"]]["summary"] == "Timeout"]
+        missed = any(m["name"] in entries and entries[m["name"]]["summary"] == "MissedMutant"
+                     for m in survivors)
+    else:
+        missed = False
+    metadata["exit_code"] = status or (3 if timed_out else 2 if missed else 0)
+    write_json(root / "run.json", metadata)
+    if status:
+        return status
+    metadata["reruns"], status = reruns_of(root, timed_out, metadata["command"],
+                                           timeout_args(surface), environment)
+    write_json(root / "run.json", metadata)
+    return status if status not in (0, 2, 3) else metadata["exit_code"]
+
+
+def package(args):
+    """Keep replay evidence, without host metadata or arbitrary test output."""
+    dest = args.output / args.run.name
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("run.json", "candidates.json"):
+        shutil.copyfile(args.run / name, dest / name)
+    for name in ("outcomes.json", "mutants.json"):
+        source = args.run / "mutants.out" / name
+        if source.exists():
+            shutil.copyfile(source, dest / name)
+    source = args.run / "mutants.out" / "diff"
+    if source.exists():
+        shutil.copytree(source, dest / "diff", dirs_exist_ok=True)
+    # #781: each lone re-run's outcomes and line, no log: a log carries host paths, the
+    # rustc line and the whole libtest output; what a second timeout's log names (the
+    # binary, the tests past a minute) is read into `run.json`'s `named` when it ends.
+    metadata = json.loads((args.run / "run.json").read_text())
+    # #705: each stage's outcomes, lines and mutant diffs, no log, as the pass's.
+    for stage in metadata.get("stages", []):
+        part = Path("stage") / str(stage["stage"]) / str(stage["index"])
+        where, kept = args.run / part, dest / part
+        kept.mkdir(parents=True, exist_ok=True)
+        # #705: the tool's own `missed.txt` beside its `outcomes.json`, for a probe's reader.
+        for source in (where / "mutants.out" / "outcomes.json",
+                       where / "mutants.out" / "missed.txt", where / "lines.diff"):
+            if source.exists():
+                shutil.copyfile(source, kept / source.name)
+        if (where / "mutants.out" / "diff").exists():
+            shutil.copytree(where / "mutants.out" / "diff", kept / "diff", dirs_exist_ok=True)
+    for rerun in metadata.get("reruns", []):
+        where, kept = args.run / "rerun" / str(rerun["index"]), dest / "rerun" / str(rerun["index"])
+        kept.mkdir(parents=True, exist_ok=True)
+        for source in (where / "mutants.out" / "outcomes.json", where / "line.diff"):
+            if source.exists():
+                shutil.copyfile(source, kept / source.name)
+    return 0
+
+
+def identity(mutant):
+    return mutant["file"], mutant["name"]
+
+
+def command_signature(command):
+    if not isinstance(command, list) or not all(isinstance(arg, str) for arg in command):
+        raise ValueError("invalid command in run metadata")
+    args, result = iter(command), []
+    for arg in args:
+        if arg in ("--shard", "--output"):
+            if next(args, None) is None:
+                raise ValueError(f"missing value for {arg} in run metadata")
+        else:
+            result.append(arg)
+    return result
+
+
+def collect(root, expected_shards, floors, planned=None, floor_files=True, floors_judged=True):
+    """The shards' evidence judged; `floors_judged` False for a probe of a diff (#705): its
+    files hold only the diff's mutants, so no row is held to a floor, every missed mutant is
+    listed (`survivors`), and the evidence's own faults are its errors."""
+    errors, rows, seen_runs, seen_mutants, commits = [], {}, set(), set(), set()
+    file_surfaces, complete_surfaces = {}, set()
+    invalid_surfaces = set()
+    commands, methods, timeouts = {}, set(), []
+    confirmations, kills, survivors = set(), [], []
+    runs = sorted(root.rglob("run.json"))
+    for manifest in runs:
+        run_error_count = len(errors)
+        directory = manifest.parent
+        metadata = json.loads(manifest.read_text())
+        label = (metadata["surface"], metadata["shard"])
+        if label in seen_runs:
+            errors.append(f"duplicate run: {label}")
+        seen_runs.add(label)
+        signature = command_signature(metadata["command"])
+        if commands.setdefault(label[0], signature) != signature:
+            errors.append(f"{label}: inconsistent mutation or test command across shards")
+        commits.add(metadata["commit"])
+        methods.add(metadata.get("timeout_rerun"))
+        reruns = rerun_evidence(directory, metadata, label, errors)
+        for file in metadata["files"]:
+            rows.setdefault(file, Counter())
+            file_surfaces.setdefault(file, set()).add(metadata["surface"])
+        incomplete = metadata.get("incomplete")
+        if incomplete:
+            # #705's six-hour finding: a shard its deadline stopped is no pass, and its
+            # surface has no complete figure; the judge says why rather than "unfinished".
+            errors.append(f"{label}: incomplete by time: the shard reached its "
+                          f"{incomplete.get('deadline_minutes')}-minute deadline in "
+                          f"{incomplete.get('reached_in')}; a complete run needs more shards "
+                          f"of {label[0]} (`derived_shards`)")
+            invalid_surfaces.add(label[0])
+            continue
+        if metadata.get("exit_code") not in (0, 2, 3):
+            errors.append(f"{label}: runner failed or unfinished ({metadata.get('exit_code')})")
+        candidates = json.loads((directory / "candidates.json").read_text())
+        if not candidates and metadata.get("empty") and metadata.get("exit_code") == 0:
+            continue  # an incremental shard with nothing to mutate (cut 7)
+        if not candidates:
+            errors.append(f"{label}: no mutation candidates")
+        expected = {identity(m) for m in candidates}
+        if len(expected) != len(candidates):
+            errors.append(f"{label}: duplicate candidates")
+        for mutant in candidates:
+            if mutant["file"] not in metadata["files"]:
+                errors.append(f"{label}: candidate outside the source file inventory")
+            rows.setdefault(mutant["file"], Counter())["generated"] += 1
+        confirmations.add(metadata.get("confirmation", 1))
+        if metadata.get("confirmation") is not None:
+            if metadata["confirmation"] != CONFIRMATION_STAGES:
+                errors.append(f"{label}: unknown confirmation {metadata['confirmation']!r}")
+                invalid_surfaces.add(label[0])
+                continue
+            if reruns is None:
+                errors.append(f"{label}: two stages without the lone re-run (#705, #781)")
+                invalid_surfaces.add(label[0])
+                continue
+            results = staged_results(directory, metadata, candidates, label, errors)
+            for key in sorted(identity(m) for m, _, _ in results.values()):
+                if key in seen_mutants:
+                    errors.append(f"duplicate mutant: {key}")
+                seen_mutants.add(key)
+            for name, (mutant, entry, stage) in sorted(results.items()):
+                kind = OUTCOMES.get(entry["summary"])
+                if kind is None:
+                    errors.append(f"{label}: unexpected outcome {entry['summary']}")
+                    continue
+                final = kind
+                timed_out_in = None
+                if kind == "timeout":
+                    rerun = reruns.pop(identity(mutant), None)
+                    if rerun is None:
+                        errors.append(f"{label}: timeout without its lone re-run: {name}")
+                        continue
+                    whole_set = sorted({*shard_test_set(metadata["command"]),
+                                        *SURFACE_TESTS.get(metadata["surface"], ())})
+                    if sorted(shard_test_set(rerun["command"])) != whole_set:
+                        errors.append(f"{label}: lone re-run of {name} runs less than the "
+                                      f"shard's whole set (#705)")
+                        continue
+                    final, timed_out_in, stage = rerun["outcome"], stage, "rerun"
+                    if final == "timeout":
+                        timeouts.append(timeout_row(label, rerun))
+                rows.setdefault(mutant["file"], Counter())[final] += 1
+                if final == "missed":
+                    survivors.append({"file": mutant["file"], "mutant": name, "stage": stage,
+                                      "line": mutant["span"]["start"]["line"],
+                                      "end_line": mutant["span"].get(
+                                          "end", mutant["span"]["start"])["line"]})
+                if final == "caught":
+                    rows[mutant["file"]][f"caught_stage_{stage}"] += 1
+                    kills.append({"file": mutant["file"], "mutant": name, "stage": stage,
+                                  **({"timed_out_in": timed_out_in} if timed_out_in else {})})
+            for _, name in sorted(reruns):
+                errors.append(f"{label}: a lone re-run of a mutant its pass did not time out: {name}")
+            if {identity(m) for m, _, _ in results.values()} != expected:
+                errors.append(f"{label}: candidate/result mismatch ({len(expected)} planned, "
+                              f"{len(results)} tested)")
+            if len(errors) != run_error_count:
+                invalid_surfaces.add(label[0])
+            continue
+        outcome_path = directory / "outcomes.json"
+        if not outcome_path.exists():
+            outcome_path = directory / "mutants.out" / "outcomes.json"
+        if not outcome_path.exists():
+            errors.append(f"{label}: missing outcomes.json")
+            invalid_surfaces.add(label[0])
+            continue
+        outcome = json.loads(outcome_path.read_text())
+        if outcome.get("cargo_mutants_version") != "27.1.0":
+            errors.append(f"{label}: unexpected cargo-mutants version")
+        if not outcome.get("end_time"):
+            errors.append(f"{label}: incomplete run")
+        actual, baselines, totals = set(), 0, Counter()
+        for entry in outcome["outcomes"]:
+            scenario = entry["scenario"]
+            if scenario == "Baseline":
+                baselines += 1
+                if entry["summary"] != "Success":
+                    errors.append(f"{label}: baseline failed")
+                continue
+            mutant = scenario["Mutant"]
+            key = identity(mutant)
+            if key in seen_mutants:
+                errors.append(f"duplicate mutant: {key}")
+            seen_mutants.add(key)
+            actual.add(key)
+            kind = OUTCOMES.get(entry["summary"])
+            if kind is None:
+                errors.append(f"{label}: unexpected outcome {entry['summary']}")
+                continue
+            totals[kind] += 1
+            final = kind
+            if reruns is not None and kind == "timeout":
+                # #781: the lone re-run's outcome is the mutant's; none, the method not run.
+                rerun = reruns.pop(key, None)
+                if rerun is None:
+                    errors.append(f"{label}: timeout without its lone re-run: {mutant['name']}")
+                    continue
+                final = rerun["outcome"]
+                if final == "timeout":
+                    timeouts.append(timeout_row(label, rerun))
+            rows.setdefault(mutant["file"], Counter())[final] += 1
+        if baselines != 1:
+            errors.append(f"{label}: expected one successful baseline, found {baselines}")
+        for _, name in sorted(reruns or ()):
+            errors.append(f"{label}: a lone re-run of a mutant its pass did not time out: {name}")
+        if actual != expected:
+            errors.append(f"{label}: candidate/result mismatch ({len(expected)} planned, {len(actual)} tested)")
+        if outcome["total_mutants"] != len(actual):
+            errors.append(f"{label}: total_mutants mismatch")
+        for kind in OUTCOMES.values():
+            if outcome[kind] != totals[kind]:
+                errors.append(f"{label}: {kind} count mismatch")
+        if len(errors) != run_error_count:
+            invalid_surfaces.add(label[0])
+    for surface in {s for s, _ in seen_runs}:
+        shards = {tuple(map(int, shard.split("/"))) for s, shard in seen_runs if s == surface}
+        denominators = {n for _, n in shards}
+        if (surface not in invalid_surfaces and len(denominators) == 1
+                and shards == {(i, n) for n in denominators for i in range(n)}):
+            complete_surfaces.add(surface)
+        else:
+            errors.append(f"{surface}: incomplete or inconsistent shards {sorted(shards)}")
+    if expected_shards:
+        wanted = {(s, f"{i}/{expected_shards}")
+                  for s in SURFACES for i in range(expected_shards)}
+        if seen_runs != wanted:
+            errors.append(f"missing or unexpected shards: {sorted(wanted ^ seen_runs)}")
+    if planned is not None and seen_runs != planned:
+        errors.append(f"missing or unexpected shards against the plan: {sorted(planned ^ seen_runs)}")
+    if not runs:
+        errors.append("no mutation runs found")
+    if len(commits) != 1:
+        errors.append("results must describe exactly one source commit")
+    if len(methods) > 1:
+        errors.append("shards judged under different timeout rules (#781): "
+                      "some ran the lone re-run, some did not")
+    if len(confirmations) > 1:
+        errors.append("shards confirmed under different rules (#705): "
+                      "some in two stages, some in one pass")
+    rerun_rule = methods == {TIMEOUT_RERUN}
+    staged = confirmations == {CONFIRMATION_STAGES}
+    complete = not errors
+
+    def viable_of(counts):
+        # #781: a mutant that timed out twice is outside the denominator; evidence before
+        # the method (no mark) keeps its rule, the timeout counted as not caught.
+        return counts["caught"] + counts["missed"] + (0 if rerun_rule else counts["timeout"])
+
+    surface_viable = Counter()
+    for file, counts in rows.items():
+        for surface in file_surfaces.get(file, ()):
+            surface_viable[surface] += viable_of(counts)
+    files = []
+    for file, counts in sorted(rows.items()):
+        scope_complete = file_surfaces.get(file, set()) <= complete_surfaces
+        viable = viable_of(counts)
+        override = floors.get(file, {})
+        floor = override.get("percent", GATE_FLOOR)
+        if type(floor) is not int or not 0 <= floor <= 100:
+            raise ValueError(f"invalid floor for {file}")
+        if floor < GATE_FLOOR and not override.get("issue", "").startswith(ISSUE_PREFIX):
+            raise ValueError(f"lower floor for {file} needs its improvement issue")
+        score = 100 * counts["caught"] / viable if viable else None
+        passed = viable > 0 and 100 * counts["caught"] >= floor * viable
+        if counts["generated"] == 0:
+            passed = None
+        # Every generated mutant unviable (a replacement the compiler refuses):
+        # nothing a test can catch, so no score, unless the file's surface has
+        # no viable mutant at all, which reads as a broken build and fails.
+        # #781 (the keeper's word of 2026-11-04 16:1xZ): every judged mutant timed out
+        # twice, the oracle unable to read the file: UNJUDGED, never NO VIABLE MUTANTS
+        # (the compiler's label), its mutants in the timeout table. The keeper's word of
+        # 16:2xZ: wherever the night enforces a number for a file, it fails closed. Here
+        # every measured file has one, its `mutation_floors` entry or else GATE_FLOOR
+        # (a gate path's, and every file elsewhere's default), so a timeout-only file
+        # fails; UNJUDGED and green is left to a carried row (`merge`), whose figure
+        # the night reds nowhere.
+        unjudged = (rerun_rule and counts["generated"] > 0 and viable == 0
+                    and counts["timeout"] > 0)
+        vacuous = (counts["generated"] > 0 and viable == 0 and file not in floors
+                   and not unjudged
+                   and all(surface_viable[s] > 0 for s in file_surfaces.get(file, ())))
+        if vacuous:
+            passed = None
+        if not scope_complete or not floors_judged:
+            passed = None
+        row = {"file": file, **{k: counts[k] for k in ("generated", *OUTCOMES.values())},
+               "viable": viable, "score_percent": score, "floor_percent": floor,
+               "issue": override.get("issue"), "passed": passed,
+               "scope_complete": scope_complete, "no_viable": vacuous,
+               **({"unjudged": True} if unjudged else {}),
+               **({"caught_by_stage": {stage: counts[f"caught_stage_{stage}"]
+                                       for stage in ("one", "two", "rerun")}}
+                  if staged else {})}
+        files.append(row)
+        if passed is False and unjudged:
+            errors.append(f"floor has no measured file: {file}")
+        elif passed is False:
+            errors.append(f"{file}: below {floor}% or no viable mutants")
+    for file in floors if floor_files else ():
+        if (file not in rows or rows[file]["generated"] == 0 or viable_of(rows[file]) == 0
+                or not file_surfaces.get(file, set()) <= complete_surfaces):
+            if f"floor has no measured file: {file}" not in errors:
+                errors.append(f"floor has no measured file: {file}")
+    return {"schema_version": 1, "cargo_mutants_version": "27.1.0",
+            "commits": sorted(commits), "complete": complete,
+            "timeout_rule": "rerun" if rerun_rule else "counted",
+            "timeouts": sorted(timeouts, key=lambda r: (r["file"], r["mutant"])),
+            "confirmation": "two stages" if staged else "one pass",
+            **({"stage_kills": sorted(kills, key=lambda r: (r["file"], r["mutant"]))}
+               if staged else {}),
+            **({} if floors_judged else {"survivors": sorted(
+                survivors, key=lambda r: (r["file"], r["line"], r["mutant"]))}),
+            "files": files, "errors": errors, "passed": not errors}
+
+
+def stage_outcome(directory, stage, label, errors):
+    """A stage's entries by mutant name, its run checked: None when it cannot be read."""
+    where = directory / "stage" / str(stage["stage"]) / str(stage["index"])
+    name = f"{label}: stage {stage['stage']} pass {stage['index']}"
+    path = where / "outcomes.json"
+    if not path.exists():
+        path = where / "mutants.out" / "outcomes.json"
+    if stage.get("exit_code") not in (0, 2, 3):
+        errors.append(f"{name} failed ({stage.get('exit_code')})")
+    if not path.exists():
+        errors.append(f"{name} has no outcomes.json")
+        return None
+    outcome = json.loads(path.read_text())
+    if outcome.get("cargo_mutants_version") != "27.1.0" or not outcome.get("end_time"):
+        errors.append(f"{name} unfinished or another tool")
+    if [e["summary"] for e in outcome["outcomes"] if e["scenario"] == "Baseline"] != ["Success"]:
+        errors.append(f"{name}: expected one successful baseline")
+    given, found = set(stage["mutants"]), {}
+    for entry in outcome["outcomes"]:
+        if entry["scenario"] == "Baseline":
+            continue
+        mutant = entry["scenario"]["Mutant"]
+        if mutant["name"] not in given:
+            continue  # another shard's mutant on one of its lines (`stage_entries`)
+        if mutant["name"] in found:
+            errors.append(f"{name} ran {mutant['name']} twice")
+        found[mutant["name"]] = entry
+    if set(found) != given:
+        errors.append(f"{name}: {len(given)} given, {len(found)} tested")
+    return found
+
+
+def staged_results(directory, metadata, candidates, label, errors):
+    """#705: each candidate's (mutant, outcome, stage) from a staged shard's evidence:
+    stage one's verdict, or for a mutant stage one did not catch stage two's, its set the
+    shard's whole set; a timeout of either is the lone re-run's (`collect`)."""
+    by_name = {m["name"]: m for m in candidates}
+    whole = sorted({*shard_test_set(metadata["command"]),
+                    *SURFACE_TESTS.get(metadata["surface"], ())})
+    sets = metadata.get("stage_one", {})
+    ones = [s for s in metadata.get("stages", []) if s["stage"] == 1]
+    seconds = [s for s in metadata.get("stages", []) if s["stage"] == 2]
+    if any(s["stage"] not in (1, 2) for s in metadata.get("stages", [])):
+        errors.append(f"{label}: a stage other than one or two")
+    skips = [arg for arg in metadata["command"] if arg.startswith("--cargo-test-arg=--skip=")]
+    skips = [arg[len("--cargo-test-arg=--skip="):] for arg in skips]
+    for stage in metadata.get("stages", []):
+        # Each pass's command is the one its record derives: its mutants, binaries, the
+        # surface's features and limits and the shard's skips; only its paths may differ.
+        expected = stage_command(metadata["surface"],
+                                 [by_name[m] for m in stage["mutants"] if m in by_name],
+                                 stage["tests"], Path("lines.diff"), skips)
+        if command_form(stage["command"]) != command_form(expected):
+            errors.append(f"{label}: stage {stage['stage']} pass {stage['index']}: its "
+                          f"command is not its record's")
+    results, given = {}, Counter()
+    for stage in ones:
+        given.update(stage["mutants"])
+        name = f"{label}: stage 1 pass {stage['index']}"
+        if not set(stage["tests"]) <= set(whole):
+            errors.append(f"{name} runs a binary outside the shard's set: "
+                          f"{sorted(set(stage['tests']) - set(whole))}")
+        for mutant in stage["mutants"]:
+            if mutant in by_name and sorted(sets.get(by_name[mutant]["file"], [])) != sorted(
+                    stage["tests"]):
+                errors.append(f"{name} ran {mutant} by another file's reaching rows")
+        found = stage_outcome(directory, stage, label, errors)
+        for mutant, entry in (found or {}).items():
+            results[mutant] = (entry, "one")
+    for mutant, count in sorted(given.items()):
+        if count > 1:
+            errors.append(f"{label}: {mutant} in {count} stage-one passes")
+    if set(given) != set(by_name):
+        errors.append(f"{label}: stage one gave {len(set(given) & set(by_name))} of the "
+                      f"shard's {len(by_name)} mutants"
+                      + (f" and {len(set(given) - set(by_name))} outside it"
+                         if set(given) - set(by_name) else ""))
+    survivors = sorted(m for m, (e, _) in results.items() if e["summary"] == "MissedMutant")
+    if len(seconds) > 1:
+        errors.append(f"{label}: {len(seconds)} stage-two passes")
+    if survivors and not seconds:
+        errors.append(f"{label}: {len(survivors)} stage-one survivors and no stage two")
+    for stage in seconds:
+        if sorted(stage["mutants"]) != survivors:
+            errors.append(f"{label}: stage two ran {len(stage['mutants'])} mutants, "
+                          f"not stage one's {len(survivors)} survivors")
+        if sorted(stage["tests"]) != whole:
+            errors.append(f"{label}: stage two runs {len(stage['tests'])} binaries, not the "
+                          f"shard's whole set of {len(whole)}")
+        found = stage_outcome(directory, stage, label, errors)
+        for mutant, entry in (found or {}).items():
+            if mutant in survivors:
+                results[mutant] = (entry, "two")
+    return {m: (by_name[m], entry, stage) for m, (entry, stage) in results.items()
+            if m in by_name}
+
+
+def command_form(command):
+    """A stage command's arguments as a multiset, the values of `--in-diff` and `--output`
+    (its run's paths) dropped: two passes of one record compare equal by it."""
+    args, kept = iter(command), Counter()
+    for arg in args:
+        if arg in ("--in-diff", "--output"):
+            next(args, None)
+        else:
+            kept[arg] += 1
+    return kept
+
+
+def rerun_evidence(directory, metadata, label, errors):
+    """#781: a marked shard's lone re-runs by mutant, each its own run checked; None for a
+    shard before the method, judged by the old rule."""
+    if metadata.get("timeout_rerun") is None:
+        return None
+    if metadata["timeout_rerun"] != TIMEOUT_RERUN:
+        errors.append(f"{label}: unknown timeout method {metadata['timeout_rerun']!r}")
+        return {}
+    found = {}
+    for rerun in metadata.get("reruns", []):
+        key, where = (rerun["file"], rerun["mutant"]), directory / "rerun" / str(rerun["index"])
+        if key in found:
+            errors.append(f"{label}: two lone re-runs of {rerun['mutant']}")
+        if rerun.get("exit_code") not in (0, 2, 3):
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} failed "
+                          f"({rerun.get('exit_code')})")
+        path = where / "outcomes.json"
+        if not path.exists():
+            path = where / "mutants.out" / "outcomes.json"
+        if not path.exists():
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} has no outcomes.json")
+            continue
+        outcome = json.loads(path.read_text())
+        if outcome.get("cargo_mutants_version") != "27.1.0" or not outcome.get("end_time"):
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} unfinished or another tool")
+        baselines = [e for e in outcome["outcomes"] if e["scenario"] == "Baseline"]
+        if [e["summary"] for e in baselines] != ["Success"]:
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} has no re-timed baseline")
+        mutants = [e for e in outcome["outcomes"] if e["scenario"] != "Baseline"]
+        if len(mutants) != 1 or identity(mutants[0]["scenario"]["Mutant"]) != key:
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} did not run it alone")
+            continue
+        kind = OUTCOMES.get(mutants[0]["summary"])
+        if kind is None or kind == "unviable" or kind != rerun["rerun"]["outcome"]:
+            errors.append(f"{label}: lone re-run of {rerun['mutant']} reads "
+                          f"{mutants[0]['summary']}, its record {rerun['rerun']['outcome']}")
+            continue
+        found[key] = {**rerun, "outcome": kind, "surface": label[0], "shard": label[1]}
+    return found
+
+
+def timeout_row(label, rerun):
+    """A mutant that timed out twice: its own row, with both passes and the method."""
+    named = rerun["rerun"].get("named") or {}
+    return {"file": rerun["file"], "mutant": rerun["mutant"],
+            "shard": f"{label[0]} {label[1]}", "method": rerun["method"],
+            "pass_seconds": rerun["pass"]["seconds"],
+            "rerun_seconds": rerun["rerun"]["seconds"],
+            "pass_limit": rerun["pass"].get("test_timeout"),
+            "rerun_limit": rerun["rerun"].get("test_timeout"),
+            "binary": named.get("binary"), "tests": named.get("tests", [])}
+
+
+# Cut 7 (the keeper's speed line, the owner's word of 2026-11-02): a file's score
+# moves only when the file, the tests that reach it or the build that runs them
+# changes, so the nightly mutates the files the reach rule names since the last
+# complete run and carries every other figure with its run's id and sha.
+#
+# The complete run's shards, one job each on its own runner. Minutes per
+# mutant, from run 41347058507's shards (the scoped step's minutes over the
+# shard's mutants, at 42a74f1b): script 130/515, BEEF 37/187, Merkle 3/25, wire
+# 19.5/198, substrates 36.5/286; 901 shard-minutes in all, shared out by the
+# largest remainder with one shard at least: about 47, 50, 11, 39 and 49 minutes.
+# Since #685 each shard runs its files' sets (the direct reading, the keeper's word of
+# 11-03 16:1xZ), and `complete_split` sets the shards (#703's second fold, 2026-11-03):
+# the method, the record's own (SLOT_LIMIT's twenty shared out by the slope's estimate:
+# floors, one shard at least, then the largest remainders), run over the direct
+# reading's sets on the fold's tip (ESTIMATE_TARGETS: 136, 104, 104, 134 and 134
+# targets at f7ea87ae), whose estimate is 1,585, 520, 63, 599 and 902 shard-minutes,
+# 3,669 in all, gives 8, 3, 1, 3 and 5; then the ceiling: no shard's two-part estimate
+# past SHARD_CEILING_MINUTES, the job's 360 with a margin, so a surface takes the
+# method's count or its two-part minutes over 300 rounded up, whichever is more
+# (1,880, 693, 90, 852 and 2,203: 7, 3, 1, 3 and 8). That is 8, 3, 1, 3 and 8,
+# twenty-three shards: about 198, 173, 63, 200 and 113 minutes a shard by the slope,
+# 235, 231, 90, 284 and 275 in two parts. The fold before kept the callers' level's
+# 9, 3, 1, 3 and 4 (5,237 shard-minutes then), which the method does not give over
+# 3,669 and which put the substrates shards at 551 minutes in two parts; the old
+# 11, 3, 1, 2 and 3 put wire and substrates past the job's 360 by the slope.
+SLOT_LIMIT = 20
+# #907 line 4 adds the identity surface, its figures one host's run of its five files
+# (about 40 s a mutant at 7 targets beside `--lib`, 234 mutants, 10 survivors and
+# timeouts) and its set the direct reading's 53 targets at the fold's tip, until a
+# hosted complete run records its own: it takes one shard and moves no other count.
+# #705's fold (2026-12-01): the BEEF surface takes four shards, one more than the method
+# gives over ESTIMATE_TARGETS. Its set has grown since the fold's tip (254 targets on
+# `beta` at fa0697ae, 256 at 49e2e4d1, 104 then), and over the set as it is the slope
+# estimates its complete run at 1,081 shard-minutes (1,088 at 49e2e4d1): 360 a shard at
+# three, the job's 360, so the estimate's own test refused shard 0/3 on every run; at
+# four, 272 (green to 349 targets). The script surface takes nine, one more than the
+# method gives, for the same reason before it fails: 261 targets on `beta` at 49e2e4d1
+# (136 then), its eight shards 359 minutes each by the slope, one minute under the job's
+# 360; at nine, 319 (green to 296 targets). Re-running the method over every surface's
+# set as it is gives 36 shards (12, 6, 1, 5, 11, 1, the two-part ceiling deciding), a
+# change of the run's cost left to a decision of its own; the record of 2026-11-04 ran
+# the BEEF shards in 127 to 147 minutes at three.
+SLOPE_RAISED = {"script": 9, "beef": 4}
+COMPLETE_SHARDS = {"script": 9, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
+                   "identity": 1}
+ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134,
+                    "identity": 53}
+SHARD_CEILING_MINUTES = 300
+MINUTES_PER_MUTANT = {"script": 0.25, "beef": 0.20, "merkle": 0.12, "wire": 0.10,
+                      "substrates": 0.13, "identity": 0.67}
+# Those rates are at that run's selections (42a74f1b: the script surface's five
+# named targets and 27 `tests/script_*.rs`); since #685 a shard runs its files'
+# sets (104 to 136 targets at 2d3f5fd1), and a mutant's minutes move with the
+# count of targets its shard builds and runs: the run's own slope, script against
+# wire, (0.25 - 0.10) / (32 - 3), about 0.005 minutes a target, which one host's
+# rebuild after a one-line change matches (13 s for 45 targets, 63 s for 221:
+# 0.28 s a target; docs/lanes/fix-685.md).
+SELECTION_AT_RATES = {"script": 32, "beef": 5, "merkle": 3, "wire": 3, "substrates": 2,
+                      "identity": 7}
+MINUTES_PER_TARGET = 0.005
+# The slope is a line through two points (script and wire) that the other three
+# surfaces miss (BEEF 0.20 at 5 targets, Merkle 0.12 at 3, substrates 0.13 at 2), not
+# a validated rate; the box's multisig run measured 0.845 minutes a mutant where it
+# gives 0.77. Read in two parts instead: every mutant rebuilds each target more (0.28 s
+# a target) and each survivor runs it (0.64 s a target, the Studio's, likely an upper
+# reading), at run 41347058507's survivor shares; the ceiling is set on this reading.
+REBUILD_SECONDS_PER_TARGET = 0.28
+SURVIVOR_SECONDS_PER_TARGET = 0.64
+SURVIVOR_SHARE = {"script": 0.16, "beef": 0.25, "merkle": 0.28, "wire": 0.26,
+                  "substrates": 0.84, "identity": 0.04}
+# A complete run's mutants per surface when no record names them: run 41347058507's
+# (docs/lanes/ci-speed-7.md, 4,843 in all).
+COMPLETE_RUN_MUTANTS = {"script": 2059, "beef": 748, "merkle": 101, "wire": 793,
+                        "substrates": 1142, "identity": 234}
+# The hosted runner's limit, 360 minutes (the mutants job's `timeout-minutes` is
+# JOB_TIMEOUT_MINUTES, 345, since #705's six-hour finding).
+JOB_MINUTES = 360
+NIGHT_SHARD_MINUTES = 45
+# The heavy-run cap by window (#791, the owner's word of 2026-11-04 17:1xZ through
+# the keeper, amending the balance rule of 2026-10-26 and the fleet's cap of 10:0xZ
+# 2026-11-03, six of the twenty in every hour until then): a heavy hosted run (a
+# complete mutation run, a nightly) takes up to WINDOW_PARALLEL of the account's
+# slots inside its own window when no other heavy run of the account is
+# scheduled in that window, SHARED_PARALLEL otherwise. The word names a nightly a
+# heavy run, so the incremental night takes the same rule (its six of the balance
+# rule, NIGHT_PARALLEL until #791, is gone). The one place the figure lives (GitHub
+# reads no `env` in `strategy`; the mutants and fuzz matrices read the plan's
+# `max_parallel` output); its owner is loop four's #675, which reads the account's
+# occupancy from the API and moves it.
+# The account has sixty hosted slots since 2026-12-02 (twenty until then, the figures
+# 14, 6 and 20). Decided that day: a heavy run takes at most forty, ACCOUNT_SLOTS less
+# RESERVED_SLOTS, and always leaves twenty for the pull requests of every repository of
+# the account: forty inside this crate's window, twenty inside another repository's
+# window and by day, the dispatch input's bound 1 to 40. tests/arch_nightly_cap.rs
+# refuses the window's figure above 40, the shared one above 20, the input's bound above
+# 40, and a window's figure or an input's bound that leaves fewer than twenty of the sixty.
+ACCOUNT_SLOTS = 60
+RESERVED_SLOTS = 20
+WINDOW_PARALLEL = 40
+SHARED_PARALLEL = 20
+# The dispatch's `heavy_max_parallel` input overrides the window for one run, inside
+# the forty a heavy run may take of the account's sixty slots.
+PARALLEL_BOUNDS = (1, 40)
+# The keeper's windows table (#791): one row per window, its UTC hours [start, end),
+# its owner, whether it is this crate's, and the keeper's source. A later word edits a
+# row, not the code. A window past midnight wraps (start > end). A row without hours
+# matches no dispatch.
+HEAVY_WINDOWS = (
+    {"start": 1, "end": 9, "ours": True,
+     "owner": "bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches",
+     "source": "#791, the owner's word of 2026-11-04 17:1xZ through the keeper"},
+    {"start": 17, "end": 20, "ours": False,
+     "owner": "bsv-wallet-cli: its night",
+     "source": "#791, the keeper's table of 2026-11-04 18:0xZ (it supersedes the one-hour entries of 2026-11-03)"},
+    {"start": 20, "end": 1, "ours": False,
+     "owner": "wallet-toolbox: its night",
+     "source": "#791, the keeper's table of 2026-11-04 18:0xZ (it supersedes the one-hour entries of 2026-11-03)"},
+)
+# The day, 09:00Z to 17:00Z, is every repository's pull requests: outside every window, a
+# heavy run at SHARED_PARALLEL (twenty of the sixty since 2026-12-02; six of twenty until then).
+
+
+def window_text(row):
+    return f"{row['owner']}, {row['start']:02d}:00Z to {row['end']:02d}:00Z"
+
+
+def windows_at(at):
+    """The rows of HEAVY_WINDOWS holding `at`'s hour: [start, end), a window past
+    midnight wrapping, a row without hours holding none."""
+    hour = at.hour
+    def holds(row):
+        if row["start"] is None:
+            return False
+        if row["start"] < row["end"]:
+            return row["start"] <= hour < row["end"]
+        return hour >= row["start"] or hour < row["end"]
+    return [row for row in HEAVY_WINDOWS if holds(row)]
+
+
+def own_window(at):
+    """This crate's window row when `at` is inside it and inside no other run's, else None."""
+    here = windows_at(at)
+    if any(not row["ours"] for row in here):
+        return None
+    return next((row for row in here if row["ours"]), None)
+
+
+def heavy_max_parallel(at, override=None):
+    """The heavy run's slots at `at` (a UTC datetime) and why (#791).
+
+    The dispatch's input, when given, over the window, bounded to PARALLEL_BOUNDS;
+    else WINDOW_PARALLEL inside this crate's window with no other heavy run's
+    window at the hour, SHARED_PARALLEL otherwise. The figure of the run's opening
+    waves: `split_tail` moves the waves projected past the window's end to SHARED_PARALLEL.
+    """
+    if override is not None and str(override).strip() != "":
+        text = str(override).strip()
+        low, high = PARALLEL_BOUNDS
+        if not re.fullmatch(r"[0-9]+", text) or not low <= int(text) <= high:
+            raise SystemExit(f"heavy_max_parallel: `{text}` is not an integer from "
+                             f"{low} to {high} (a heavy run's share of the account's "
+                             f"{ACCOUNT_SLOTS} slots, {RESERVED_SLOTS} left to pull requests)")
+        return int(text), f"the dispatch input heavy_max_parallel={int(text)}"
+    clock = at.strftime("%H:%MZ")
+    here = windows_at(at)
+    others = [row for row in here if not row["ours"]]
+    if others:
+        return SHARED_PARALLEL, (f"at {clock}, inside another heavy run's window ("
+                                 f"{'; '.join(window_text(r) for r in others)})")
+    if here:
+        return WINDOW_PARALLEL, f"at {clock}, inside this crate's window ({window_text(here[0])})"
+    return SHARED_PARALLEL, f"at {clock}, outside every window"
+RECORD_ARTIFACT = "mutation-record"
+
+
+# The tail (#791, the keeper's word of 2026-11-04 18:0xZ): "a run overrunning its
+# window drops to six for the waves after the window's end: the plan's shard estimates
+# project each wave's end at dispatch, the waves projected inside 01:00Z to 09:00Z run
+# at fourteen and those past it at six [...] never fourteen into the CLI's window." (The
+# figures of the account's twenty slots; forty and twenty of its sixty since 2026-12-02.)
+# The waves are the matrix's order cut into runs of the window's figure, each starting
+# when the previous one's longest shard ends; a shard's minutes are the last complete
+# record's `job_minutes` in the tree (a shard's minutes do not move with the figure,
+# only the waves do), a shard the record does not name its surface's longest there.
+# An incremental night's shards are not the complete run's (other files, other
+# counts): their minutes are the plan's own estimates, the keeper's "the plan's shard
+# estimates" (NIGHT_SHARD_MINUTES a shard at most, by the night's sizing).
+RECORDS_GLOB = "docs/census/mutants-*.json"
+
+
+def recorded_shard_minutes(repo=Path(".")):
+    """The newest record in the tree with shards: its path and {(surface, shard): minutes}."""
+    for path in sorted((Path(repo) / "docs/census").glob("mutants-*.json"), reverse=True):
+        shards = json.loads(path.read_text()).get("shards") or []
+        if shards:
+            return (path.relative_to(repo).as_posix(),
+                    {(row["surface"], row["shard"]): row["job_minutes"] for row in shards})
+    return None, {}
+
+
+def shard_estimate(row, minutes):
+    """A matrix row's minutes: the record's, else its surface's longest there, else the
+    record's longest, else the plan's own estimate (no record in the tree)."""
+    if (row["surface"], row["shard"]) in minutes:
+        return minutes[(row["surface"], row["shard"])]
+    surface = [m for (s, _), m in minutes.items() if s == row["surface"]]
+    if surface or minutes:
+        return max(surface or minutes.values())
+    return row.get("estimated_minutes", 0)
+
+
+def window_end(row, at):
+    """The end of the window `row` holding `at`, a datetime."""
+    end = at.replace(hour=row["end"], minute=0, second=0, microsecond=0)
+    return end if end > at else end + timedelta(days=1)
+
+
+def project_waves(matrix, minutes, at, figure):
+    """Each wave of `figure` shards in matrix order and its projected end."""
+    waves, clock = [], at
+    for start in range(0, len(matrix), figure):
+        wave = matrix[start:start + figure]
+        clock = clock + timedelta(minutes=max(shard_estimate(r, minutes) for r in wave))
+        waves.append((wave, clock))
+    return waves
+
+
+def split_tail(matrix, at, figure, reason, override=None, recorded=(None, {})):
+    """The window's shards at `figure`, the tail at SHARED_PARALLEL, and the reason (#791).
+
+    Outside this crate's window, or the matrix empty: no tail, the figure as given.
+    Inside it, the waves projected to end at or before the window's end run at the
+    figure (the window's, or the dispatch input's) and the rest are the tail at the
+    shared figure; a run whose opening wave already ends past the window runs whole at
+    the shared figure, or at its own when that is lower (a run never takes more slots
+    than its window or its input gave it).
+    """
+    row = own_window(at)
+    if row is None or not matrix:
+        return list(matrix), [], figure, reason
+    source, minutes = recorded
+    end = window_end(row, at)
+    waves = project_waves(matrix, minutes, at, figure)
+    def clock(when):
+        return when.strftime("%H:%MZ") + ("" if when.date() == at.date() else " the next day")
+    window = [r for wave, ends in waves if ends <= end for r in wave]
+    tail = [r for wave, ends in waves if ends > end for r in wave]
+    ends = ", ".join(clock(e) for _, e in waves)
+    by = f"by {end.strftime('%H:%MZ')}"
+    told = (f"{reason}; the waves of {figure} projected from "
+            f"{source or 'the plan estimates'} end at {ends}")
+    shared = min(figure, SHARED_PARALLEL)
+    if override is not None and str(override).strip() != "":
+        told += f" (the input sets the window's waves; the tail stays {shared})"
+    if not window:
+        return list(matrix), [], shared, (
+            f"{told}: the opening wave ends past the window, every one of the "
+            f"{len(matrix)} shards at {shared}")
+    if not tail:
+        return window, [], figure, f"{told}: every wave ends {by}, all {len(window)} shards at {figure}"
+    return window, tail, figure, (
+        f"{told}: the {len(window)} shards of the waves ending {by} at {figure}, "
+        f"the {len(tail)} after them the tail at {shared}")
+# A change to these reaches every measured file, whatever it touches.
+EVERYTHING = {
+    "Cargo.toml": "the manifest: a dependency, a feature or a profile reaches every file that uses it",
+    "Cargo.lock": "the resolved graph: a dependency bump reaches every file that uses it",
+    "build.rs": "the build script runs before every test binary",
+    "src/lib.rs": "the crate root: every module, and the unit-test skips are read from it",
+    "src/error.rs": "the one Error every module returns and every test compares",
+    ".github/workflows/nightly.yml": "the oracle's jobs, toolchain, corpus pin, timeouts and memory ceiling",
+    ".github/scripts/nightly_mutants.py": "the selection, the skips and the score",
+    ".github/scripts/affected_tests.py": "the reach rule's reading of the targets that test a file (#685)",
+    ".github/scripts/test-runner-memory-ceiling.sh": "the ceiling decides a runaway mutant's outcome",
+}
+
+
+def is_doc(path):
+    return path.startswith("docs/") or path.endswith(".md")
+
+
+TEST_ONLY_NAME = re.compile(r"(?:^|_)tests\.rs$")
+
+
+def is_test_only(path, root=Path(".")):
+    """A unit-test module: `#![cfg(test)]` before its first item, or named `tests.rs`/`*_tests.rs`.
+
+    cargo-mutants generates no mutant in a `#[cfg(test)]` module (#666 fold, F2):
+    such a file is a test of its surface, never a measured file.
+    """
+    if TEST_ONLY_NAME.search(Path(path).name):
+        return True
+    source = root / path
+    if not source.exists():
+        return False
+    for line in source.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("//"):
+            continue
+        return line.replace(" ", "") == "#![cfg(test)]"
+    return False
+
+
+def measured_files(root=Path(".")):
+    """Every file a complete run mutates and scores, with its surface; test-only files are not."""
+    return {str(p.relative_to(root)): surface for surface, patterns in SURFACES.items()
+            for pattern in patterns for p in sorted(root.glob(pattern))
+            if not is_test_only(str(p.relative_to(root)), root)}
+
+
+def tested_by(path, measured, root=Path(".")):
+    """The measured files a test-only source tests (#666 fold, F1 and F2): its directory's
+    measured files and the module whose `mod` line (or `#[path]`) declares it."""
+    source = Path(path)
+    parents = {source.parent / "mod.rs", source.parent.with_suffix(".rs")}
+    declared = re.compile(rf"#\[path\s*=\s*\"{re.escape(source.name)}\"\]"
+                          rf"|\bmod {re.escape(source.stem)}\s*;")
+    for sibling in sorted((root / source.parent).glob("*.rs")) if (root / source.parent).is_dir() else ():
+        if declared.search(sibling.read_text(errors="replace")):
+            parents.add(sibling.relative_to(root))
+    return {f for f in measured if Path(f).parent == source.parent or Path(f) in parents}
+
+
+def cell_spans(row):
+    """The `(start, end)` of each cell of a Markdown table row, the outer pipes dropped: a
+    cell boundary is a `|` outside a code span and not escaped. A code span opens at a run of
+    n backticks and closes at the next run of exactly n (CommonMark 6.1); a run with no closer
+    is text. A backslash escapes the next character outside a code span (`\\|` text, `\\\\|`
+    a backslash and a boundary) and is text inside one. Until the rows lane every unescaped
+    `|` was a boundary, so a `||` inside backticks was read as two more cells and written
+    back as `` ` |  | ` `` (the fix-817 lane's finding, 2026-11-12)."""
+    bars, i, n = [], 0, len(row)
+    while i < n:
+        c = row[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "`":
+            j = i
+            while j < n and row[j] == "`":
+                j += 1
+            k = j
+            while k < n:
+                if row[k] != "`":
+                    k += 1
+                    continue
+                m = k
+                while m < n and row[m] == "`":
+                    m += 1
+                if m - k == j - i:
+                    break
+                k = m
+            i = m if k < n else j
+            continue
+        if c == "|":
+            bars.append(i)
+        i += 1
+    return [(a + 1, b) for a, b in zip(bars, bars[1:])]
+
+
+def row_cells(row):
+    """A table row's cells, stripped, the outer pipes dropped (`cell_spans`)."""
+    return [row[a:b].strip() for a, b in cell_spans(row)]
+
+
+def table_rows(text):
+    """`tests/CLAUDE.md`'s `## Files` rows: each row's line number, its text and its File
+    cell's files as `(name, stem)`, the stem the key every reader of the table uses (#712)."""
+    inside = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            inside = line.strip() == "## Files"
+        elif inside and line.startswith("| `"):
+            names = re.findall(r"`([^`]+)\.rs`", (row_cells(line) or [""])[0])
+            yield number, line, [(f"{name}.rs", Path(name).stem) for name in names]
+
+
+def test_rows(root=Path("."), text=None):
+    """`tests/CLAUDE.md`'s file table: each test file's stem to the text of its row."""
+    if text is None:
+        text = (root / "tests" / "CLAUDE.md").read_text()
+    return {stem: line for _, line, files in table_rows(text) for _, stem in files}
+
+
+def row_reach(row, measured, root=Path(".")):
+    """The measured files a row names (a test-only file by the files it tests),
+    else every measured file of a module it names."""
+    paths = {f"src/{path}" for path in re.findall(
+        r"(?<![\w.-])(?:src/)?((?:[a-z0-9_]+/)+[a-z0-9_]+\.rs)", row)}
+    named = paths & set(measured)
+    for path in paths - set(measured):
+        if is_test_only(path, root):
+            named |= tested_by(path, measured, root)
+    if named:
+        return named
+    modules = set(re.findall(r"src/([a-z_]+)/", row)) | set(
+        re.findall(r"`(?:crate::|bsv_rs::|bsv::)?([a-z_]+)::", row))
+    return {file for file in measured if file.split("/")[1] in modules}
+
+
+def mutants_exclusions(text):
+    """`.cargo/mutants.toml`'s exclude_re entries and every other key, apart."""
+    config = tomllib.loads(text) if text else {}
+    excluded = set(config.pop("exclude_re", []))
+    return excluded, config
+
+
+def excluded_file(pattern):
+    """The file an anchored exclusion names (`^src/script/script\\.rs:257:30: ...`)."""
+    match = re.match(r"\^((?:[a-z0-9_]+/)+[a-z0-9_]+)\\\.rs:", pattern)
+    return f"{match.group(1)}.rs" if match else None
+
+
+# The callee rule (#666 fold, hole 3; the keeper's letter, the second fold): a
+# changed source under `src/<m>/`, measured or not (never a test-only one),
+# reaches, one level deep, every measured file whose text names the module by a
+# `crate::<m>` path (a `use crate::<m>::` line, a `crate::<m>::` path, or `<m>::`
+# inside a `use crate::{...}` group). A callee two levels down (a change in
+# `primitives` that only `transaction` reads, read by a measured file) is not
+# followed: the complete run catches it. Off, a changed measured file reaches
+# itself and a module's other source its own measured files alone (cut 7's
+# rule). The plan counts the files it added per night (`callee_added`).
+CALLEE_RULE = True
+
+
+def callers(module, measured, text):
+    """The measured files whose `crate::` paths name `module` (the one-level graph)."""
+    direct = re.compile(rf"\bcrate::{re.escape(module)}\b")
+    group = re.compile(rf"\bcrate::\{{[^;]*?\b{re.escape(module)}\b", re.DOTALL)
+    return {f for f in measured if direct.search(text(f)) or group.search(text(f))}
+
+
+def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows=None,
+          callee=None, base_text=None):
+    """The reach rule: each changed path to the measured files it re-measures.
+
+    Returns (everything, reasons, files): `everything` names the path that reaches
+    every file, `reasons` maps each changed path to what it reaches and why.
+    `callee` switches the callee rule (`CALLEE_RULE` when None). `base_text` reads a
+    path at the complete run's commit (None when absent there): a test's base reading
+    decides which files' selections held it (#685).
+    """
+    import affected_tests  # here, not at the top: it imports this module
+    if callee is None:
+        callee = CALLEE_RULE
+    measured = measured_files(root)
+    rows = test_rows(root)
+    tree = affected_tests.Tree(root)
+    texts = {}
+
+    def selecting(uses):
+        """The measured files whose selection runs a binary naming `uses`' modules (#685: a
+        file's selection is the binaries naming its own module, the direct reading)."""
+        return {f for f in measured if f.split("/")[1] in uses}
+
+    def base_uses(stem, row_table):
+        """A binary's modules as the base read them: its text's paths and its base row's."""
+        body = base_text(f"tests/{stem}.rs") if base_text else None
+        return (affected_tests.used_modules(body or "", tree.modules, tree.exported)
+                | affected_tests.row_modules(row_table.get(stem, ""), tree.modules, stem))
+
+    def text(path):
+        path = root / path
+        if path not in texts:
+            texts[path] = path.read_text(errors="replace")
+        return texts[path]
+
+    def declares(source, path):
+        """True when `source` compiles the `.rs` file `path` in: a `#[path]` or an
+        `include!` string that resolves to it, or the `mod` line of its parent module."""
+        target, here = Path(path), Path(source).parent
+        for literal in re.findall(r'"([^"\n]+\.rs)"', text(source)):
+            if Path(os.path.normpath(here / literal)) == target:
+                return True
+        stem, home = ((target.parent.name, target.parent.parent) if target.name == "mod.rs"
+                      else (target.stem, target.parent))
+        parent = Path(source)
+        if parent == home / "mod.rs" or parent == home.with_suffix(".rs"):
+            return re.search(rf"^\s*(?:pub(?:\([^)]*\))? )?mod {re.escape(stem)}\s*;",
+                             text(source), re.MULTILINE) is not None
+        return False
+
+    def mentions(source, path):
+        """True when `source`'s text names the data file `path` (#666 fold, F3): its name
+        whole, or its directory's path when that is two or more deep under `tests/`
+        (`fixtures/wire/`, read through a `format!`-built path)."""
+        body, target = text(source), Path(path)
+        if re.search(rf"(?<![\w.-]){re.escape(target.name)}", body):
+            return True
+        directory = target.parent.relative_to("tests")
+        return len(directory.parts) >= 2 and f"{directory.as_posix()}/" in body
+
+    def namers(path):
+        """The compiled sources that name a file under `tests/`: a module by its
+        declaration, a data file by its name or its directory."""
+        hit = declares if path.endswith(".rs") else mentions
+        sources = [*sorted((root / "tests").rglob("*.rs")), *sorted((root / "src").rglob("*.rs"))]
+        return [str(p.relative_to(root)) for p in sources
+                if str(p.relative_to(root)) != path and hit(str(p.relative_to(root)), path)]
+
+    def reach_test(path):
+        stem = Path(path).stem
+        base_table = test_rows(root, base_rows) if base_rows is not None else {}
+        riding = {f for f, s in measured.items() if stem in SURFACE_TESTS.get(s, ())}
+        if riding:
+            # #603: a binary a surface runs beside its selection meets every mutant of it.
+            return riding, "a binary its surface runs beside the selection (#603)"
+        if stem in affected_tests.APART or stem in COST_CHECKS:
+            return set(), "a binary run apart or a cost check: no selection runs it"
+        if (root / path).exists():
+            # #685: the files whose selection runs it now, or ran it at the base.
+            scope, row_table, removed = selecting(tree.uses.get(stem, set())), rows, ""
+            if base_text:
+                scope |= selecting(base_uses(stem, base_table))
+        else:
+            # #666 fold, hole 1: a deleted test is judged by the base's selection
+            # and its base row: the mutants it killed are measured again.
+            scope, row_table = selecting(base_uses(stem, base_table)), base_table
+            removed = "removed; by the base's selection and row: "
+        if not scope:
+            return set(), "a test no file's selection runs: it never meets a mutant"
+        surfaces = "/".join(s for s in SURFACES if any(measured[f] == s for f in scope))
+        named = (row_reach(row_table[stem], measured, root) & scope
+                 if stem in row_table else set())
+        if named:
+            return named, f"{removed}its tests/CLAUDE.md row, within the {surfaces} selection"
+        return scope, (f"{removed}in the {surfaces} selection; its row names "
+                       f"no measured file or module")
+
+    def reach_rows():
+        """#685: a changed row moves the files whose selection its modules decide."""
+        base_table = test_rows(root, base_rows) if base_rows is not None else rows
+        found = set()
+        for stem in affected_tests.changed_rows(base_table, rows):
+            if stem in affected_tests.APART or stem in COST_CHECKS:
+                continue
+            own = affected_tests.used_modules(tree.texts.get(stem, ""), tree.modules, tree.exported)
+            found |= (selecting(own | affected_tests.row_modules(rows.get(stem, ""), tree.modules, stem))
+                      ^ selecting(own | affected_tests.row_modules(base_table.get(stem, ""),
+                                                                   tree.modules, stem)))
+        return found, "the rows whose modules changed: the files whose selection they decide"
+
+    def reach_one(path, seen):
+        if path in seen:
+            return set(), "already reached"
+        seen.add(path)
+        if path in EVERYTHING:
+            return None, EVERYTHING[path]
+        if path == "tests/CLAUDE.md":
+            return reach_rows()
+        if is_doc(path):
+            return set(), "documentation: never compiled"
+        if path == ".cargo/mutants.toml":
+            base_ex, base_rest = mutants_exclusions(base_mutants)
+            head_ex, head_rest = mutants_exclusions(
+                (root / path).read_text() if head_mutants is None else head_mutants)
+            if base_rest != head_rest:
+                return None, "a cargo-mutants setting other than exclude_re: every file's mutants"
+            files = {excluded_file(p) for p in base_ex ^ head_ex}
+            if None in files:
+                return None, "an exclusion that names no file: it may match any mutant"
+            return files & set(measured), "the exclusions added or removed name these files"
+        if path.startswith(".cargo/"):
+            return None, "cargo's configuration: every build"
+        if path.startswith("src/"):
+            parts = path.split("/")
+            if len(parts) == 2:
+                return None, "a crate-root source: every module's"
+            if path.endswith(".rs") and is_test_only(path, root):
+                return (tested_by(path, measured, root),
+                        "a test-only module: the files it tests (its directory's and its parent's)")
+            if path in measured:
+                files, why = {path}, "a measured file"
+            else:
+                files = {f for f in measured if f.split("/")[1] == parts[1]}
+                why = f"a source of src/{parts[1]}/: its module's measured files"
+            if callee:
+                calling = callers(parts[1], measured, text) - files
+                if calling:
+                    return files | calling, (
+                        f"{why} and, one level, the {len(calling)} whose "
+                        f"crate::{parts[1]} paths call it")
+            return files, why
+        if path in measured:
+            return {path}, "a measured file"
+        if path.startswith("tests/"):
+            if path.count("/") == 1 and path.endswith(".rs"):
+                return reach_test(path)
+            if not (root / path).exists():
+                return set(), "removed: what named it changed with it"
+            found, via = set(), namers(path)
+            for source in via:
+                files, _ = reach_one(source, seen)
+                if files is None:
+                    return None, f"named by {source}, which reaches every file"
+                found |= files
+            if not via:
+                return set(), "no compiled test or source names it (a recorder, a vector no test reads)"
+            return found, "through the sources that name it: " + ", ".join(via)
+        return set(), "outside the library and its tests: no selection compiles it"
+
+    reasons, files = {}, set()
+    for path in sorted(changed):
+        reached, why = reach_one(path, set())
+        if reached is None:
+            reasons[path] = {"files": "everything", "why": why}
+            return path, reasons, set(measured)
+        reasons[path] = {"files": sorted(reached), "why": why}
+        files |= reached
+    return None, reasons, files
+
+
+def minutes_per_mutant(surface, targets):
+    """A mutant's estimated minutes when its shard runs `targets` integration binaries (#685):
+    the rate measured at the selection of its run, and each target more or fewer at the
+    measured cost of one."""
+    extra = targets - SELECTION_AT_RATES[surface]
+    return max(MINUTES_PER_MUTANT[surface] + extra * MINUTES_PER_TARGET, MINUTES_PER_MUTANT[surface] / 2)
+
+
+def two_part_minutes_per_mutant(surface, targets):
+    """A mutant's estimated minutes read in two parts (#703's second fold): the rate at its
+    run's selection, each target more rebuilt by every mutant and run by each survivor."""
+    extra = targets - SELECTION_AT_RATES[surface]
+    seconds = REBUILD_SECONDS_PER_TARGET + SURVIVOR_SHARE[surface] * SURVIVOR_SECONDS_PER_TARGET
+    return MINUTES_PER_MUTANT[surface] + extra * seconds / 60
+
+
+def complete_split(targets):
+    """The complete run's shards over a reading's sets: SLOT_LIMIT shared out by the
+    slope's estimate (floors, one shard at least, the largest remainders), then each
+    surface raised until no shard's two-part estimate passes SHARD_CEILING_MINUTES."""
+    minutes = {s: COMPLETE_RUN_MUTANTS[s] * minutes_per_mutant(s, targets[s]) for s in SURFACES}
+    share = {s: minutes[s] * SLOT_LIMIT / sum(minutes.values()) for s in SURFACES}
+    count = {s: max(1, math.floor(share[s])) for s in SURFACES}
+    by_remainder = sorted(SURFACES, key=lambda s: share[s] - math.floor(share[s]), reverse=True)
+    for surface in by_remainder[:max(0, SLOT_LIMIT - sum(count.values()))]:
+        count[surface] += 1
+    return {s: max(count[s], math.ceil(COMPLETE_RUN_MUTANTS[s]
+                                       * two_part_minutes_per_mutant(s, targets[s])
+                                       / SHARD_CEILING_MINUTES)) for s in SURFACES}
+
+
+# A complete run's shards counted from measured minutes (#705's six-hour finding,
+# run 46809018009 of 2026-12-02 on `beta` e83693d1): the plan above gave the script
+# surface nine shards from a one-pass rate, and under the two stages of #705 four of
+# the nine ran into the hosted runner's six hours and were cancelled, one more ended at
+# 5 h 59 min. Since then each surface's count is derived from the newest measurement of
+# its shards in the tree: the longest shard of a complete run is expected to end inside
+# SHARD_BOUND_MINUTES, two thirds of the runner's limit, the third left for a slower
+# runner (one of that run's runners took 1.8 times another's minutes on the same work)
+# and for a surface that grew since its measurement. The measurement is a complete
+# run's record (`docs/census/mutants-*.json`, its `shards`) or, for a run that did not
+# complete, the shard minutes read from its artifacts by `timing`
+# (`docs/census/shard-minutes-*.json`); the newest of either kind wins, per surface.
+RUNNER_LIMIT_MINUTES = 360
+SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
+# #705: each surface's mutants as cargo-mutants 27.1.0 lists them over its set on the tree
+# (`cargo mutants --list --features <the surface's> --file <its globs>`, nothing built;
+# at d9252a55 with the set of #705's split files). A surface's count reads the larger of
+# this and its measurement's mutants, so a set that grew since its measurement (the BEEF
+# surface from 765 to 1,449, the Merkle from 87 to 175, identity from 235 to 981 when the
+# split files came in) takes the shards its listing needs, not its last run's. Recounted
+# when a set moves; a surface that grows past it without a recount is covered by the
+# third of the runner's limit SHARD_BOUND_MINUTES leaves.
+SET_MUTANTS = {"script": 2556, "beef": 1449, "merkle": 175, "wire": 747, "substrates": 1162,
+               "identity": 981}
+# A shard never runs to the runner's limit: the job's own bound is under it, and the run
+# step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
+# partial record the judge reads as incomplete by time (`run`, `collect`), leaving the
+# rest for the setup before it (about 4 minutes measured) and the package and upload
+# after it. The workflow's `timeout-minutes` and `--deadline-minutes` are these literals
+# (tests/arch_nightly_cap.rs pins the two jobs' steps alike; the scripts' tests pin the
+# figures to these constants).
+JOB_TIMEOUT_MINUTES = 345
+SHARD_DEADLINE_MINUTES = 315
+# `run`'s exit code for a shard stopped at its deadline (`timeout`'s own code).
+INCOMPLETE_BY_TIME = 124
+TIMINGS_GLOB = "shard-minutes-*.json"
+# A mutant that times out is not allowed to eat a shard (run 46886154726 of 2026-12-02 on
+# `beta` 6d0e5577: BEEF shard 5/6 ended its two stages at 299 minutes and reached its
+# deadline inside the lone re-run of one stage-one timeout, so 241 judged mutants read
+# as an incomplete shard and the surface's every file as PARTIAL). One mutant's cost is
+# bounded by the limits it is judged under, which do not move: its pass's limit (the
+# surface's minimum or TEST_TIMEOUT_MULTIPLIER baselines of its pass, whichever is
+# more), then in its lone re-run the whole set's baseline re-timed and the same limit
+# over it, 1 + TEST_TIMEOUT_MULTIPLIER whole-set baselines (measured on BEEF 4/6: 6.6
+# minutes of baseline and 14.5 of the mutant, 21.1). What moves is the plan: every
+# shard's bound holds RERUN_RESERVE such re-runs at its surface's slowest measured
+# whole-set baseline (`surface_measure`'s `rerun`), beside its fixed minutes read
+# without the re-runs it happened to meet, so a timeout spends minutes the plan counted,
+# and the 75 minutes between SHARD_BOUND_MINUTES and SHARD_DEADLINE_MINUTES stay the
+# slower runner's. Two is the most any of that run's 57 shards met (17 timeouts in a pass).
+# No limit a mutant is judged under is lowered: a lower one would read a slow survivor
+# as a timeout row, outside the score's denominator, which is how a survivor hides.
+RERUN_RESERVE = 2
+
+
+def record_timing_rows(record):
+    """A complete run's record's shards as measured rows: each shard's mutants, its
+    mutants' minutes (its passes' minutes less their baselines) and its fixed minutes (the
+    job's wall less its mutants' minutes: the setup, the baselines, the lone re-runs)."""
+    rows = []
+    for shard in record.get("shards") or []:
+        baseline = shard.get("minutes_by_outcome", {}).get("baseline", 0.0)
+        mutant_minutes = shard["mutants_minutes"] - baseline
+        rows.append({"surface": shard["surface"], "shard": shard["shard"],
+                     "ended": "complete", "mutants": shard["total_mutants"],
+                     "mutant_minutes": round(mutant_minutes, 1),
+                     "fixed_minutes": round(shard["job_minutes"] - mutant_minutes, 1),
+                     "stages": CONFIRMATION_STAGES if shard.get("confirmation") == "two stages"
+                     else 1})
+    return rows
+
+
+def measured_sources(repo=Path(".")):
+    """Every measurement of shards in the tree, newest first by its date: `(path, rows)`."""
+    census = Path(repo) / "docs/census"
+    found = []
+    for path in census.glob("mutants-*.json"):
+        rows = record_timing_rows(json.loads(path.read_text()))
+        if rows:
+            found.append((path.name.removeprefix("mutants-"), path, rows))
+    for path in census.glob(TIMINGS_GLOB):
+        found.append((path.name.removeprefix("shard-minutes-"), path,
+                      json.loads(path.read_text())["shards"]))
+    return [(path.relative_to(repo).as_posix(), rows)
+            for _, path, rows in sorted(found, key=lambda f: f[0], reverse=True)]
+
+
+def rerun_minutes(surface, baseline):
+    """One lone re-run's minutes at a whole-set baseline of `baseline` minutes (#781): the
+    baseline re-timed, then the mutant to its limit, the surface's minimum or
+    TEST_TIMEOUT_MULTIPLIER baselines, whichever is more."""
+    return baseline + max(MINIMUM_TEST_TIMEOUT[surface] / 60, TEST_TIMEOUT_MULTIPLIER * baseline)
+
+
+def surface_measure(rows):
+    """One surface's rows read: its mutants in all, the slowest shard's minutes a mutant,
+    the largest fixed minutes of a shard that ended (a cancelled shard's wall says
+    nothing of its fixed part), read without the lone re-runs the shard met when the
+    measurement names them (`rerun_minutes`), and one lone re-run's minutes at the
+    surface's slowest whole-set baseline (`rerun`; None for a measurement that names no
+    baseline, the rows before the reserve)."""
+    fixed = [r["fixed_minutes"] - r.get("rerun_minutes", 0.0) for r in rows
+             if r.get("fixed_minutes") is not None]
+    whole = [r["whole_set_baseline_minutes"] for r in rows
+             if r.get("whole_set_baseline_minutes") is not None]
+    return {"mutants": sum(r["mutants"] for r in rows),
+            "per_mutant": max(r["mutant_minutes"] / r["mutants"] for r in rows if r["mutants"]),
+            "fixed": round(max(fixed), 1) if fixed else None,
+            "rerun": round(rerun_minutes(rows[0]["surface"], max(whole)), 1) if whole else None}
+
+
+def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
+    """The fewest shards whose largest (the mutants spread evenly, the remainder one more)
+    is expected to end within `bound`, and that shard's expected minutes."""
+    if fixed + per_mutant > bound:
+        raise SystemExit(f"a shard of one mutant is expected at {fixed + per_mutant:.0f} "
+                         f"minutes, past the bound of {bound}: no count of shards fits")
+    count = 1
+    while math.ceil(mutants / count) * per_mutant + fixed > bound:
+        count += 1
+    return count, round(math.ceil(mutants / count) * per_mutant + fixed, 1)
+
+
+def derived_shards(repo=Path("."), sources=None, listed=None):
+    """Each surface's count for a complete run from the measurement in the tree (#705's
+    six-hour finding), with its expected longest shard and the measurement it reads; None
+    when the tree holds no measurement under the two stages a complete run runs.
+
+    A surface with two-stage rows reads its newest. A surface with one-pass rows alone
+    reads its newest scaled by the largest growth measured on a surface that has both
+    (its two-stage minutes a mutant over its one-pass minutes), the fixed minutes the
+    largest of any two-stage surface. A two-stage surface whose measurement names its
+    whole-set baseline holds RERUN_RESERVE lone re-runs inside its bound (`rerun_reserve`). A surface with neither reads its two-part estimate
+    a mutant at ESTIMATE_TARGETS (`two_part_minutes_per_mutant`) scaled by the same
+    growth (#705), and one with neither and no listing keeps COMPLETE_SHARDS. Every
+    surface's mutants are the larger of its measurement's and its listing's, `listed`
+    (SET_MUTANTS, the tree's, when the measurement is the tree's; none for `sources`
+    given), so a set that grew since its measurement takes its listing's count (#705)."""
+    if listed is None:
+        listed = SET_MUTANTS if sources is None else {}
+    sources = measured_sources(repo) if sources is None else sources
+    newest = {}
+    for path, rows in sources:
+        for surface in SURFACES:
+            for stages in (1, CONFIRMATION_STAGES):
+                mine = [r for r in rows if r["surface"] == surface and r["stages"] == stages]
+                if mine and (surface, stages) not in newest:
+                    newest[(surface, stages)] = (path, surface_measure(mine))
+    two = {s: newest[(s, CONFIRMATION_STAGES)] for s in SURFACES
+           if (s, CONFIRMATION_STAGES) in newest}
+    if not two:
+        return None
+    growth = max([m["per_mutant"] / newest[(s, 1)][1]["per_mutant"]
+                  for s, (_, m) in two.items() if (s, 1) in newest] or [1.0])
+    two_fixed = max((m["fixed"] for _, m in two.values() if m["fixed"] is not None),
+                    default=None)
+    if two_fixed is None:
+        # #705's review: no two-stage shard of the measurement ended, so no fixed minutes
+        # to plan from; the plan says so rather than failing on an empty sequence.
+        raise SystemExit("no two-stage shard in docs/census ended: no fixed minutes to "
+                         "plan a complete run from (#705)")
+    derived = {}
+    for surface in SURFACES:
+        reserve = 0.0
+        if surface in two:
+            path, measure = two[surface]
+            basis = f"{path}, two stages"
+            fixed = two_fixed if measure["fixed"] is None else measure["fixed"]
+            per_mutant = measure["per_mutant"]
+            measured = measure["mutants"]
+            if measure.get("rerun") is not None:
+                reserve = round(RERUN_RESERVE * measure["rerun"], 1)
+                basis += f", {RERUN_RESERVE} lone re-runs reserved"
+        elif (surface, 1) in newest:
+            path, measure = newest[(surface, 1)]
+            basis = f"{path}, one pass, times {growth:.2f}"
+            fixed, per_mutant = two_fixed, measure["per_mutant"] * growth
+            measured = measure["mutants"]
+        elif surface not in listed:
+            derived[surface] = {"shards": COMPLETE_SHARDS[surface], "longest": None,
+                                "basis": "no measurement: COMPLETE_SHARDS"}
+            continue
+        else:
+            basis = (f"no measurement: the two-part estimate at "
+                     f"{ESTIMATE_TARGETS[surface]} targets, times {growth:.2f}")
+            fixed = two_fixed
+            per_mutant = two_part_minutes_per_mutant(surface, ESTIMATE_TARGETS[surface]) * growth
+            measured = 0
+        mutants = max(measured, listed.get(surface, 0))
+        if mutants > measured and measured:
+            basis += f", {mutants} mutants listed over {measured} measured"
+        count, longest = shards_within(mutants, per_mutant, fixed + reserve)
+        derived[surface] = {"shards": count, "longest": longest, "basis": basis,
+                            "mutants": mutants,
+                            "per_mutant": round(per_mutant, 3), "fixed": fixed,
+                            "rerun_reserve": reserve}
+    return derived
+
+
+def timing(args):
+    """A run's shard minutes from its artifacts (`gh run download`) and its jobs (`gh run
+    view --json jobs`), in the rows `derived_shards` reads: for a run that did not complete,
+    whose record the score job never writes. A shard the runner cancelled in stage two, or
+    before it, has its stage-two minutes projected: its survivors of stage one times the
+    surface's largest stage-two minutes a survivor among its shards that ran stage two."""
+    jobs = {job["name"]: job for job in json.loads(Path(args.jobs).read_text())["jobs"]}
+    def wall(job):
+        start, end = (datetime.fromisoformat(job[k].replace("Z", "+00:00"))
+                      for k in ("startedAt", "completedAt"))
+        return (end - start).total_seconds() / 60
+    def took(entry):
+        return sum(p["duration"] for p in entry.get("phase_results", [])) / 60
+    shards = []
+    for manifest in sorted(Path(args.artifacts).rglob("run.json")):
+        data = json.loads(manifest.read_text())
+        # #791's tail runs its shards in a job of its own name (#705's review).
+        job = (jobs.get(f"Mutants ({data['surface']}, {data['shard']})")
+               or jobs[f"Mutants tail ({data['surface']}, {data['shard']})"])
+        candidates = json.loads((manifest.parent / "candidates.json").read_text())
+        # The shard's own mutants alone, as `stage_entries` reads a pass: another shard's
+        # `StructField` mutant on one of its lines is not its minutes (#705's review).
+        own = {m["name"] for m in candidates}
+        passes = {1: [0.0, 0], 2: [0.0, 0]}
+        survivors = 0
+        whole_set = None
+        for stage in (1, 2):
+            for outcomes in sorted((manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")):
+                for entry in json.loads(outcomes.read_text())["outcomes"]:
+                    if entry["scenario"] == "Baseline" and stage == 2:
+                        # Stage two's baseline is the shard's whole set, the one a lone
+                        # re-run times again.
+                        whole_set = took(entry)
+                    if entry["scenario"] == "Baseline" \
+                            or entry["scenario"]["Mutant"]["name"] not in own:
+                        continue
+                    passes[stage][0] += took(entry)
+                    passes[stage][1] += 1
+                    survivors += stage == 1 and entry["summary"] == "MissedMutant"
+        # The lone re-runs that ended (#781): each its re-timed baseline and its mutant.
+        reruns = [sum(took(entry) for entry in json.loads(outcomes.read_text())["outcomes"])
+                  for outcomes in sorted((manifest.parent / "rerun").glob("*/outcomes.json"))]
+        ended = "complete" if job["conclusion"] == "success" else job["conclusion"]
+        shards.append({"surface": data["surface"], "shard": data["shard"], "ended": ended,
+                       "reruns": len(reruns), "rerun_minutes": round(sum(reruns), 1),
+                       "whole_set_baseline_minutes": (None if whole_set is None
+                                                      else round(whole_set, 1)),
+                       "job_minutes": round(wall(job), 1), "mutants": len(candidates),
+                       "stage_one_mutants": passes[1][1],
+                       "stage_one_minutes": round(passes[1][0], 1), "survivors": survivors,
+                       "stage_two_minutes": round(passes[2][0], 1) if passes[2][1] else None,
+                       "stages": data.get("confirmation", 1)})
+    # A survivor's stage-two minutes, read from the shards that ended (#705's review: a
+    # shard cancelled inside stage two holds a part of its stage, no rate).
+    per_survivor = {}
+    for row in shards:
+        if row["ended"] == "complete" and row["stage_two_minutes"] is not None \
+                and row["survivors"]:
+            rate = row["stage_two_minutes"] / row["survivors"]
+            per_survivor[row["surface"]] = max(per_survivor.get(row["surface"], 0.0), rate)
+    for row in shards:
+        # A shard stopped inside stage one (#705's review): the stage's minutes and its
+        # survivors so far read for its mutants in all, at the rate of the ones it judged.
+        scale = 1.0
+        if row["ended"] != "complete" and 0 < row["stage_one_mutants"] < row["mutants"]:
+            scale = row["mutants"] / row["stage_one_mutants"]
+            row["stage_one_projected"] = round(row["stage_one_minutes"] * scale, 1)
+        one = row.get("stage_one_projected", row["stage_one_minutes"])
+        if row["ended"] != "complete" and row["survivors"]:
+            rate = per_survivor.get(row["surface"], max(per_survivor.values(), default=0.0))
+            row["stage_two_projected"] = round(max(row["stage_two_minutes"] or 0.0,
+                                                   row["survivors"] * scale * rate), 1)
+        two = row.get("stage_two_projected", row["stage_two_minutes"] or 0.0)
+        row["mutant_minutes"] = round(one + two, 1)
+        row["fixed_minutes"] = (round(row["job_minutes"] - row["mutant_minutes"], 1)
+                                if row["ended"] == "complete" else None)
+    shards.sort(key=lambda r: (list(SURFACES).index(r["surface"]),
+                               int(r["shard"].split("/")[0])))
+    write_json(args.output, {"schema": "shard-minutes/1", "run_id": args.run_id,
+                             "commit": args.commit, "shards": shards})
+    return 0
+
+
+def surface_minutes(surface, files, mode, base_files=None, targets=None):
+    """A surface's estimated shard-minutes tonight: its files' mutants (the record's, else
+    the record's mean per file, else a complete run's) at the minutes of its set (#685)."""
+    known = [row["generated"] for row in (base_files or {}).values()
+             if row.get("surface") == surface]
+    if mode == "complete" and not known:
+        mutants = COMPLETE_RUN_MUTANTS[surface]
+    else:
+        mean = sum(known) / len(known) if known else 20
+        mutants = sum((base_files or {}).get(f, {}).get("generated", mean) for f in files)
+    if targets is None:
+        targets = SELECTION_AT_RATES[surface]
+    return mutants * minutes_per_mutant(surface, targets)
+
+
+def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, derived=None):
+    """The matrix: a complete run's counts `derived` from the measured minutes in the tree
+    (`derived_shards`, each row's estimate its surface's expected longest shard), else
+    COMPLETE_SHARDS; the night's by its estimated minutes."""
+    matrix = []
+    for surface in SURFACES:
+        files = files_by_surface.get(surface, [])
+        if not files:
+            continue
+        minutes = surface_minutes(surface, files, mode, base_files,
+                                  (surface_targets or {}).get(surface))
+        if mode == "complete" and derived and derived[surface]["longest"] is not None:
+            count = derived[surface]["shards"]
+            matrix += [{"surface": surface, "shard": f"{i}/{count}",
+                        "label": f"{surface}-{i}-{count}",
+                        "estimated_minutes": derived[surface]["longest"]} for i in range(count)]
+            continue
+        if mode == "complete":
+            count = COMPLETE_SHARDS[surface]
+        elif mode == PROBE_MODE:
+            count = 1  # the probe's one shard (#705)
+        else:
+            count = min(COMPLETE_SHARDS[surface], max(1, math.ceil(minutes / NIGHT_SHARD_MINUTES)))
+        # The label names the shard's artifact, which may not carry a slash.
+        matrix += [{"surface": surface, "shard": f"{i}/{count}", "label": f"{surface}-{i}-{count}",
+                    "estimated_minutes": round(minutes / count)} for i in range(count)]
+    return matrix
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", *args], cwd=repo, text=True)
+
+
+def probe_diff(repo, base, commit, measured=None):
+    """A probe's diff (#705): `base` (a ref or a sha) resolved, its merge base with `commit`,
+    the diff of `src/` from that merge base to `commit` (deleted files left out; renames not
+    followed, so a renamed file is read as a new one, every line of it its own; the `a/` and
+    `b/` prefixes cargo-mutants strips), the `src/` files it changes and the measured ones
+    among them."""
+    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
+                               f"{base}^{{commit}}"],
+                              cwd=repo, capture_output=True, text=True, check=False)
+    if not base.strip() or resolved.returncode != 0:
+        raise SystemExit(f"the probe's base {base!r} names no commit (a branch is "
+                         f"`origin/<name>` in the runner's checkout)")
+    base_commit = resolved.stdout.strip()
+    merged = subprocess.run(["git", "merge-base", base_commit, commit], cwd=repo,
+                            capture_output=True, text=True, check=False)
+    if merged.returncode != 0:
+        raise SystemExit(f"the probe's base {base} shares no history with {commit}: no diff")
+    merge_base = merged.stdout.strip()
+    options = ["--no-color", "--no-ext-diff", "--no-renames", "--diff-filter=d",
+               "--src-prefix=a/", "--dst-prefix=b/", merge_base, commit, "--", "src/"]
+    src_files = sorted(git(repo, "diff", "--name-only", *options).split())
+    measured = measured_files(repo) if measured is None else measured
+    return {"ref": base, "base_commit": base_commit, "merge_base": merge_base,
+            "src_files": src_files, "files": [f for f in src_files if f in measured],
+            "diff": git(repo, "diff", *options)}
+
+
+def probe_diff_text(found):
+    """The probe's line on its diff: what it measures, or why it measures nothing."""
+    against = f"the diff against {found['ref']} (from the merge base `{found['merge_base']}`)"
+    if not found["src_files"]:
+        return (f"Mode: a probe of {against}: it adds or changes no line of `src/` (a deleted "
+                f"file is left out): nothing to mutate, no shard runs.")
+    if not found["files"]:
+        named = ", ".join(f"`{f}`" for f in found["src_files"])
+        return (f"Mode: a probe of {against}: it changes {named}, no measured file (the six "
+                f"surfaces' globs): nothing to mutate, no shard runs.")
+    return (f"Mode: a probe of {against}: {len(found['files'])} measured files, "
+            + ", ".join(f"`{f}`" for f in found["files"]) + ".")
+
+
+def probe_diff_step(args):
+    """The pin job's read of a probe's diff (#705): a diff that changes no measured
+    file says so and skips every later step (`skip=true`), so the run ends green unbuilt.
+    The plan's refusals of the dispatch come first, so a refused dispatch is never a skip."""
+    if (getattr(args, "probe", None) or "").strip():
+        raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
+                         "probe_base, not both")
+    if getattr(args, "mode", "incremental") == "complete":
+        raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
+                         "incremental mode")
+    found = probe_diff(args.repo, args.base, args.commit)
+    text = probe_diff_text(found)
+    skip = not found["files"]
+    print(text)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"skip={'true' if skip else 'false'}\n")
+    if skip and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write(f"## Mutation probe (#705)\n\n{text}\n")
+    return 0
+
+
+def plan(args):
+    """The night's plan: the files to mutate, their shards, the base it carries from."""
+    repo, commit = args.repo, args.commit
+    probe = getattr(args, "probe", None) or None
+    probe_base = getattr(args, "probe_base", None) or None
+    if probe is not None and probe_base is not None:
+        raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
+                         "probe_base, not both")
+    # One surface of the complete run alone (the dispatch's `surface` input): its files,
+    # its derived shards, judged by the score job against their floors and recorded
+    # nowhere, since a record holds every measured file and a night carries from it.
+    alone = (getattr(args, "surface", None) or "").strip() or None
+    if alone is not None:
+        if alone not in SURFACES:
+            raise SystemExit(f"the surface `{alone}` is none of the measured surfaces: "
+                             f"{', '.join(SURFACES)}")
+        if probe is not None or probe_base is not None:
+            raise SystemExit("one surface alone is no probe: dispatch surface or a probe "
+                             "input, not both")
+        if args.mode != "complete":
+            raise SystemExit("one surface alone is a surface of the complete run: dispatch "
+                             "it with the complete mode")
+    base_record = None
+    if args.base_record is not None and (args.base_record / "record.json").exists():
+        base_record = json.loads((args.base_record / "record.json").read_text())
+    measured = measured_files(repo)
+    result = {"schema_version": 1, "commit": commit, "requested_mode": args.mode,
+              "base": None, "why_complete": None, "changed": [], "reach": {},
+              "measured": measured, "lockfile": "generate",
+              "callee_rule": CALLEE_RULE, "callee_added": []}
+    why = None
+    if probe is not None:
+        # The probe (#705): one measured file in one shard, the reach rule and the record
+        # unread, its lockfile resolved here; the score judges the shard and writes no record.
+        if args.mode == "complete":
+            raise SystemExit("a probe measures one file: dispatch it with the incremental mode")
+        if probe not in measured:
+            raise SystemExit(f"the probe's file is no measured file: {probe}")
+        base_record = None
+        result["probe"] = probe
+        files = {probe}
+    elif probe_base is not None:
+        # The probe of a diff (#705): the measured files the diff changes, each shard listing
+        # only the mutants on its lines; the reach rule and the record unread, as a probe's.
+        if args.mode == "complete":
+            raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
+                             "incremental mode")
+        base_record = None
+        found = probe_diff(repo, probe_base, commit, measured)
+        diff_path = Path(args.output).parent / PROBE_DIFF
+        diff_path.parent.mkdir(parents=True, exist_ok=True)
+        diff_path.write_bytes(found["diff"].encode())
+        result["probe"] = None
+        result["probe_base"] = {**{k: found[k] for k in ("ref", "base_commit", "merge_base",
+                                                          "src_files", "files")},
+                                "diff": PROBE_DIFF,
+                                "diff_sha256": hashlib.sha256(found["diff"].encode()).hexdigest()}
+        files = set(found["files"])
+    elif args.mode == "complete":
+        why = "dispatched complete (a release that moves the minor version, or by hand)"
+        if alone is not None:
+            why += f", the {alone} surface alone"
+    elif base_record is None:
+        why = "no record of a complete run on the line to carry from"
+    else:
+        base = base_record["complete_run"]
+        result["base"] = {"run_id": base["run_id"], "commit": base["commit"],
+                          "record_run_id": base_record["runs"][-1]["run_id"]}
+        held = subprocess.run(["git", "merge-base", "--is-ancestor", base["commit"], commit],
+                              cwd=repo, check=False)
+        if held.returncode != 0:
+            why = f"the complete run's commit {base['commit']} is not an ancestor of {commit}"
+        else:
+            changed = git(repo, "diff", "--name-only", "--no-renames",
+                          f"{base['commit']}..{commit}").split()
+            result["changed"] = changed
+            try:
+                base_mutants = git(repo, "show", f"{base['commit']}:.cargo/mutants.toml")
+            except subprocess.CalledProcessError:
+                base_mutants = ""
+            try:
+                base_rows = git(repo, "show", f"{base['commit']}:tests/CLAUDE.md")
+            except subprocess.CalledProcessError:
+                base_rows = ""
+            def base_text(path, at=base["commit"]):
+                shown = subprocess.run(["git", "show", f"{at}:{path}"], cwd=repo, text=True,
+                                       capture_output=True, check=False)
+                return shown.stdout if shown.returncode == 0 else None
+
+            everything, reasons, files = reach(changed, repo, base_mutants, base_rows=base_rows,
+                                               base_text=base_text)
+            result["reach"] = reasons
+            if everything:
+                why = f"{everything} changed: {reasons[everything]['why']}"
+            elif CALLEE_RULE:
+                # The keeper's count (#666 second fold): the files the callee rule
+                # reached that no other rule did.
+                without = reach(changed, repo, base_mutants, base_rows=base_rows, callee=False,
+                                base_text=base_text)[2]
+                result["callee_added"] = sorted(files - without)
+    if probe is not None or probe_base is not None:
+        result["mode"] = PROBE_MODE
+    elif why:
+        result.update(mode="complete", why_complete=why, callee_added=[])
+        files = {f for f, s in measured.items() if alone in (None, s)}
+        if alone is not None:
+            result["surface"] = alone
+    else:
+        result.update(mode="incremental", lockfile="carry")
+    by_surface = {}
+    for file in sorted(files):
+        by_surface.setdefault(measured[file], []).append(file)
+    result["files"] = by_surface
+    # #685: each measured file's targets, and each surface's union over tonight's files.
+    import affected_tests
+    tree = affected_tests.Tree(repo)
+    chosen = selection(measured, repo, tree)
+    result["selection"] = chosen
+    # #705: each file's stage one, the reaching rows of its set; stage two is the shard's set.
+    result["confirmation"] = CONFIRMATION_STAGES
+    result["stage_one"] = stage_one(chosen, repo, tree, measured)
+    result["surface_tests"] = {s: shard_tests(chosen, f) for s, f in by_surface.items()}
+    result["lib_only"] = sorted(f for f in measured if not chosen[f])
+    # #705's six-hour finding: a complete run's counts from the measured minutes in the tree.
+    derived = derived_shards(repo) if result["mode"] == "complete" else None
+    result["derived_shards"] = derived
+    result["matrix"] = shard_matrix(by_surface, result["mode"],
+                                    base_record["files"] if base_record else None,
+                                    {s: len(t) for s, t in result["surface_tests"].items()},
+                                    derived)
+    result["shards"] = len(result["matrix"])
+    at = getattr(args, "at", None) or datetime.now(timezone.utc)
+    result["max_parallel"], result["max_parallel_reason"] = heavy_max_parallel(
+        at, getattr(args, "max_parallel", None))
+    # #791's tail: the waves projected past this crate's window run at the shared figure
+    # after it.
+    # A derived count's shards are projected by their own estimates, which read the newest
+    # measurement; a record's minutes of other counts would not name them (#705).
+    recorded = (recorded_shard_minutes(repo) if result["mode"] == "complete" and not derived
+                else ("the measured shard minutes in docs/census", {}) if derived
+                else (None, {}))
+    window, tail, result["max_parallel"], result["max_parallel_reason"] = split_tail(
+        result["matrix"], at, result["max_parallel"], result["max_parallel_reason"],
+        getattr(args, "max_parallel", None), recorded)
+    result["matrix_window"], result["matrix_tail"] = window, tail
+    result["shards_tail"], result["max_parallel_tail"] = len(tail), SHARED_PARALLEL
+    # A window's figure under the shared one (a dispatch input of 6) holds the tail too:
+    # twenty was six until 2026-12-02, and no input was under it.
+    result["max_parallel_tail"] = min(result["max_parallel_tail"], result["max_parallel"])
+    # The fuzz stage starts after the last shard: the tail's figure when there is one.
+    result["max_parallel_fuzz"] = (result["max_parallel_tail"] if tail
+                                   else result["max_parallel"])
+    result["carried"] = ([] if probe is not None or probe_base is not None or alone is not None
+                         else sorted(set(measured) - files))
+    write_json(args.output, result)
+    print(json.dumps({k: result[k] for k in ("mode", "why_complete", "base", "files", "matrix",
+                                              "shards", "max_parallel",
+                                              "max_parallel_reason", "shards_tail",
+                                              "max_parallel_tail", "max_parallel_fuzz")},
+                     indent=2))
+    print(f"{sum(map(len, by_surface.values()))} files measured tonight, "
+          f"{len(result['carried'])} carried")
+    print(selection_line(result))
+    print(stage_line(result))
+    print(callee_line(result))
+    if probe_base is not None:
+        print(probe_diff_text(result["probe_base"]))
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write(f"mode={result['mode']}\n")
+            output.write(f"shards={result['shards']}\n")
+            output.write(f"max_parallel={result['max_parallel']}\n")
+            output.write(f"max_parallel_reason={result['max_parallel_reason']}\n")
+            output.write(f"shards_tail={result['shards_tail']}\n")
+            output.write(f"max_parallel_tail={result['max_parallel_tail']}\n")
+            output.write(f"max_parallel_fuzz={result['max_parallel_fuzz']}\n")
+            output.write(f"lockfile={result['lockfile']}\n")
+            # The mutants job's matrix is the window's waves, the tail job's the rest;
+            # plan.json's `matrix` stays every shard, the score's planned set.
+            output.write(f"matrix={json.dumps(result['matrix_window'], separators=(',', ':'))}\n")
+            output.write(f"matrix_tail={json.dumps(result['matrix_tail'], separators=(',', ':'))}\n")
+    return 0
+
+
+def selection_line(the_plan):
+    """The plan's line on the targets (#685): each surface's union, the per-file sizes, and
+    the files the reach rule names no target for (`--lib` alone)."""
+    sizes = sorted(len(the_plan["selection"][f]) for f in the_plan["measured"])
+    unions = ", ".join(f"{s} {len(t)}" for s, t in the_plan["surface_tests"].items())
+    lone = ", ".join(f"`{f}`" for f in the_plan["lib_only"]) or "none"
+    median = sizes[len(sizes) // 2] if sizes else 0
+    return (f"Targets per measured file (#685): {sizes[0] if sizes else 0} to "
+            f"{sizes[-1] if sizes else 0}, median {median}; tonight's unions: "
+            f"{unions or 'none'}; --lib alone: {lone}.")
+
+
+def stage_line(the_plan):
+    """The plan's line on #705's stage one: its sizes per measured file against the sets."""
+    sizes = sorted(len(the_plan["stage_one"][f]) for f in the_plan["measured"])
+    groups = {s: len({tuple(the_plan["stage_one"][f]) for f in files})
+              for s, files in the_plan["files"].items()}
+    passes = ", ".join(f"{s} {n}" for s, n in groups.items())
+    median = sizes[len(sizes) // 2] if sizes else 0
+    return (f"Stage one per measured file (#705): {sizes[0] if sizes else 0} to "
+            f"{sizes[-1] if sizes else 0} reaching rows beside --lib, median {median}; "
+            f"stage-one passes a shard tonight: {passes or 'none'}; stage two the shard's set.")
+
+
+def stage_text(result):
+    """The scoreboard's line on #705: which stage caught how many."""
+    if result.get("confirmation") != "two stages":
+        return None
+    by = Counter(row["stage"] for row in result.get("stage_kills", []))
+    return (f"Confirmation (#705): two stages; stage one caught {by['one']}, stage two "
+            f"{by['two']}, the lone re-runs {by['rerun']}; a survivor is one of the whole "
+            f"set ({STAGE_METHOD}).")
+
+
+def callee_line(the_plan):
+    """The scoreboard's line: how many files the callee rule added tonight, and which."""
+    added = the_plan.get("callee_added", [])
+    mode = (f"complete: the {the_plan['surface']} surface alone" if the_plan.get("surface")
+            else "complete: every file measured" if the_plan["mode"] == "complete"
+            else (f"a probe of the diff against {the_plan['probe_base']['ref']}"
+                  if the_plan.get("probe_base") else f"a probe of `{the_plan['probe']}` alone")
+            if the_plan["mode"] == PROBE_MODE
+            else the_plan["mode"])
+    count = f"added {len(added)} file{'' if len(added) == 1 else 's'} tonight ({mode})"
+    names = (": " + ", ".join(f"`{file}`" for file in added)) if added else ""
+    if not the_plan.get("callee_rule", True):
+        return f"The callee rule is off (`CALLEE_RULE`): it {count}{names}."
+    return f"The callee rule {count}{names}."
+
+
+def judge(counts, floor):
+    # The record's own denominator (#781: without the timeouts under the lone re-run).
+    viable = counts["viable"]
+    return viable > 0 and 100 * counts["caught"] >= floor * viable
+
+
+def floor_of(file, floors):
+    return floors.get(file, {}).get("percent", GATE_FLOOR), floors.get(file, {}).get("issue")
+
+
+def merge(night, the_plan, base_record, floors, run_id):
+    """The night's rows over the record it carries from: (rows, findings, errors, record)."""
+    commit = the_plan["commit"]
+    measured = the_plan["measured"]
+    rows, findings, errors = [], [], []
+    tonight = {row["file"]: row for row in night["files"]}
+    base_files = (base_record or {}).get("files", {}) if the_plan["mode"] == "incremental" else {}
+    record_files = {}
+    for file in sorted(set(measured) | set(tonight)):
+        if file not in measured and tonight[file]["generated"] == 0:
+            continue  # a test-only module a complete run's glob lists: no row, no figure
+        if file in tonight:
+            row = dict(tonight[file], provenance="night", run_id=run_id, commit=commit)
+        elif file in base_files:
+            carried = base_files[file]
+            floor, issue = floor_of(file, floors)
+            counts = {k: carried[k] for k in ("generated", *OUTCOMES.values(), "viable")}
+            passed = judge(counts, floor) if counts["viable"] else None
+            if carried.get("no_viable") or counts["generated"] == 0:
+                passed = None
+            if carried.get("unjudged"):
+                passed = False if file in floors else None
+            row = {"file": file, **counts, "score_percent": carried["score_percent"],
+                   "floor_percent": floor, "issue": issue, "passed": passed,
+                   "scope_complete": True, "no_viable": carried.get("no_viable", False),
+                   **({"unjudged": True} if carried.get("unjudged") else {}),
+                   "provenance": "carried", "run_id": carried["run_id"],
+                   "commit": carried["commit"]}
+            if passed is False and not carried.get("unjudged"):
+                findings.append(f"{file}: carried {carried['score_percent']:.2f}% below its "
+                                f"{floor}% floor, measured by run {carried['run_id']} at "
+                                f"{carried['commit']} (a finding, not a failure of the night)")
+        else:
+            errors.append(f"{file}: measured, but neither tonight's nor the record's")
+            continue
+        rows.append(row)
+        record_files[file] = {
+            "surface": measured.get(file), **{k: row[k] for k in (
+                "generated", *OUTCOMES.values(), "viable", "score_percent", "no_viable",
+                "provenance", "run_id", "commit")},
+            **({"unjudged": True} if row.get("unjudged") else {})}
+    by_file = {row["file"]: row for row in rows}
+    for file in floors:
+        row = by_file.get(file)
+        if row is None or row["generated"] == 0 or row["viable"] == 0:
+            errors.append(f"floor has no measured file: {file}")
+    run = {"run_id": run_id, "commit": commit, "mode": the_plan["mode"],
+           "files": len(tonight), "callee_added": len(the_plan.get("callee_added", []))}
+    # #791: the slots the run held and why, so the record says "at fourteen".
+    if "max_parallel" in the_plan:
+        run["max_parallel"] = the_plan["max_parallel"]
+        run["max_parallel_reason"] = the_plan.get("max_parallel_reason")
+    if the_plan.get("shards_tail"):
+        run["shards_tail"] = the_plan["shards_tail"]
+        run["max_parallel_tail"] = the_plan["max_parallel_tail"]
+    if the_plan["mode"] == "complete":
+        complete_run, runs = {"run_id": run_id, "commit": commit}, [run]
+    else:
+        complete_run = base_record["complete_run"]
+        runs = base_record["runs"] + [run]
+    record = {"schema_version": 1, "complete_run": complete_run, "runs": runs,
+              "commit": commit, "files": record_files}
+    return rows, findings, errors, record
+
+
+def provenance(row):
+    if row.get("provenance") == "carried":
+        return f"carried: run {row['run_id']} at `{row['commit'][:8]}`"
+    return "night" if row.get("provenance") else ""
+
+
+def newest_record(listing, line, commit, fetch, is_ancestor):
+    """The newest unexpired record of the line whose run measured an ancestor of `commit`."""
+    candidates = sorted((a for a in listing if a["name"] == RECORD_ARTIFACT and not a["expired"]
+                         and a.get("workflow_run", {}).get("head_branch") == line),
+                        key=lambda a: a["created_at"], reverse=True)
+    for artifact in candidates:
+        files = fetch(artifact)
+        record = json.loads(files["record.json"])
+        if is_ancestor(record["commit"], commit) and is_ancestor(
+                record["complete_run"]["commit"], commit):
+            return artifact, files
+    return None, None
+
+
+def latest_record(args):
+    """Download the newest record the night can carry from (the artifact store, no commit)."""
+    repository = os.environ.get("GITHUB_REPOSITORY", "Calhooon/bsv-rs")
+    listing = []
+    for page in range(1, 11):
+        answer = json.loads(subprocess.check_output(["gh", "api", (
+            f"repos/{repository}/actions/artifacts?name={RECORD_ARTIFACT}"
+            f"&per_page=100&page={page}")]))
+        listing += answer["artifacts"]
+        if len(answer["artifacts"]) < 100:
+            break
+
+    def fetch(artifact):
+        archive = zipfile.ZipFile(io.BytesIO(subprocess.check_output(
+            ["gh", "api", f"repos/{repository}/actions/artifacts/{artifact['id']}/zip"])))
+        return {name: archive.read(name) for name in archive.namelist()}
+
+    def is_ancestor(old, new):
+        return subprocess.run(["git", "merge-base", "--is-ancestor", old, new],
+                              cwd=args.repo, check=False).returncode == 0
+
+    artifact, files = newest_record(listing, args.line, args.commit, fetch, is_ancestor)
+    args.dest.mkdir(parents=True, exist_ok=True)
+    if artifact is None:
+        print(f"no {RECORD_ARTIFACT} of {args.line} carries to {args.commit}: the night runs complete")
+        return 0
+    for name, body in files.items():
+        (args.dest / name).write_bytes(body)
+    print(f"carrying from run {artifact['workflow_run']['id']}'s record (artifact {artifact['id']})")
+    return 0
+
+
+def lockfile_digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def report(args):
+    commit = getattr(args, "commit", None)
+    plan_path = getattr(args, "plan", None)
+    the_plan = json.loads(Path(plan_path).read_text()) if plan_path else None
+    record = findings = None
+    try:
+        floors = load_floors(args.floors)
+        if the_plan is None:
+            result = collect(args.input, args.expected_shards, floors)
+        elif the_plan["mode"] == PROBE_MODE:
+            # The probe (#705): its one shard judged as a night's is, nothing carried and no
+            # record written, so no night carries from a probe. A probe of a diff judges no
+            # floor: its job is red only on missing or broken evidence.
+            expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
+            diff = the_plan.get("probe_base")
+            if expected or not diff:
+                result = collect(args.input, None, floors, planned=expected, floor_files=False,
+                                 floors_judged=diff is None)
+                if diff:
+                    # Each shard ran on the plan's own diff, by its digest.
+                    for manifest in sorted(args.input.rglob("run.json")):
+                        ran = json.loads(manifest.read_text()).get("probe_base") or {}
+                        if ran.get("diff_sha256") != diff["diff_sha256"]:
+                            result["errors"].append(f"{manifest.parent.name}: a shard not run "
+                                                    f"on the plan's diff (#705)")
+                            result["passed"] = False
+            else:
+                result = {"schema_version": 1, "cargo_mutants_version": "27.1.0",
+                          "commits": [the_plan["commit"]], "complete": True, "files": [],
+                          "errors": [], "passed": True, "survivors": []}
+            result.update(mode=PROBE_MODE, probe=the_plan.get("probe"))
+            if diff:
+                result["probe_base"] = diff
+        elif the_plan.get("surface"):
+            # One surface of the complete run alone: its shards against the plan's, its
+            # files against their floors, nothing carried and no record written (a record
+            # holds every measured file; a night carries from a complete run of them all).
+            expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
+            result = collect(args.input, None, floors, planned=expected, floor_files=False)
+            outside = sorted({s for s, _ in expected} - {the_plan["surface"]})
+            if outside:
+                result["errors"].append(f"a plan of the {the_plan['surface']} surface "
+                                        f"alone names shards of {', '.join(outside)}")
+                result["complete"] = result["passed"] = False
+            result.update(mode="complete", surface=the_plan["surface"])
+        else:
+            # Cut 7: the night's shards against the plan's, then the carried figures.
+            expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
+            if expected:
+                result = collect(args.input, None, floors, planned=expected, floor_files=False)
+            else:
+                result = {"schema_version": 1, "cargo_mutants_version": "27.1.0",
+                          "commits": [the_plan["commit"]], "complete": True,
+                          "files": [], "errors": [], "passed": True}
+            base = None
+            if the_plan["mode"] == "incremental":
+                base = json.loads((args.base_record / "record.json").read_text())
+            run_id = getattr(args, "run_id", None) or os.environ.get("GITHUB_RUN_ID", "local")
+            rows, findings, errors, record = merge(result, the_plan, base, floors, run_id)
+            # A floored UNJUDGED row names its floor in `collect` and again here: once.
+            result["errors"] += [e for e in errors if e not in result["errors"]]
+            result.update(files=rows, findings=findings, mode=the_plan["mode"],
+                          complete_run=record["complete_run"],
+                          passed=not result["errors"])
+        if commit is not None and result["commits"] != [commit]:
+            result["errors"].append(f"results describe {result['commits']}, "
+                                    f"not the pinned commit {commit} (#629)")
+            result["complete"] = result["passed"] = False
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        result = {"schema_version": 1, "complete": False, "passed": False,
+                  "files": [], "errors": [f"invalid mutation evidence: {error}"]}
+        record = None
+    write_json(args.output, result)
+    # The record is the night's whole evidence, a floor's failure included; an
+    # incomplete night (a missing shard, a failed baseline) writes none.
+    record_output = getattr(args, "record_output", None)
+    if record_output is not None and record is not None and result["complete"]:
+        lockfile = getattr(args, "lockfile", None)
+        if lockfile is not None:
+            record["lockfile_sha256"] = lockfile_digest(lockfile)
+            shutil.copyfile(lockfile, Path(record_output).parent / "Cargo.lock")
+        if the_plan["mode"] == "complete":
+            record["complete_run"]["lockfile_sha256"] = record.get("lockfile_sha256")
+        write_json(Path(record_output), record)
+    carried_from = result.get("complete_run")
+    rerun_rule = result.get("timeout_rule") == "rerun"
+    lines = ["## Mutation scores (#81)", "",
+             *(["Score = caught / (caught + missed); a mutant that timed out in its shard's "
+                "pass and again in its lone re-run (#781) is a timeout row below, neither a "
+                "survivor nor a kill; unviable mutants are excluded."] if rerun_rule else
+               ["Score = caught / (caught + missed + timeout); unviable mutants are excluded."]),
+             f"Floors: {GATE_FLOOR}% on the gate paths; elsewhere `mutation_floors` "
+             f"in `{args.floors}` (#602).", "",
+             *([f"Source commit: `{commit}` (the dispatch's, #629).", ""] if commit else []),
+             *([f"Mode: {result['mode']}; the carried figures are the record's, the complete "
+                f"run {carried_from['run_id']} at `{carried_from['commit']}` and the nights since "
+                f"(cut 7).", ""] if carried_from and result.get("mode") == "incremental" else []),
+             *([f"Mode: the {result['surface']} surface of the complete run alone: its "
+                f"files judged against their floors, nothing carried, no record written "
+                f"(a night carries from a complete run of every surface).", ""]
+               if result.get("surface") else []),
+             *([f"Mode: a probe of `{result['probe']}` alone in one shard (#705): nothing "
+                f"carried, no record written.", ""]
+               if result.get("mode") == PROBE_MODE and not result.get("probe_base") else []),
+             *(probe_lines(result) if result.get("probe_base") else []),
+             *([callee_line(the_plan), ""] if the_plan else []),
+             *([stage_text(result), ""] if stage_text(result) else []),
+             "| File | Caught | Missed | Timeout | Unviable | Score | Floor | Result | Figure |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |"]
+    for row in result["files"]:
+        score = "n/a" if row["score_percent"] is None else f"{row['score_percent']:.2f}%"
+        floor = f"{row['floor_percent']}%"
+        if row["issue"]:
+            floor = f"[{floor}]({row['issue']})"
+        status = "PASS" if row["passed"] else "FAIL"
+        if row["passed"] is None:
+            status = "NO MUTANTS" if row["scope_complete"] else "PARTIAL"
+            if result.get("probe_base") and row["generated"]:
+                status = "PROBED"
+            if row["scope_complete"] and row.get("no_viable"):
+                status = "NO VIABLE MUTANTS"
+            if row["scope_complete"] and row.get("unjudged"):
+                status = "UNJUDGED"
+        lines.append(f"| `{row['file']}` | {row['caught']} | {row['missed']} | "
+                     f"{row['timeout']} | {row['unviable']} | {score} | {floor} | "
+                     f"{status} | {provenance(row)} |")
+    if any(row.get("unjudged") for row in result["files"]):
+        lines += ["", "UNJUDGED: every judged mutant of the file timed out twice (#781), "
+                  "so the oracle read no score, its mutants in the table below; a file "
+                  "the night holds to a number (its floor, the gate's 80 or the default "
+                  "80) so read fails as a floor with no measured file, so UNJUDGED and "
+                  "green is a carried row's alone. NO VIABLE MUTANTS stays the label for a "
+                  "file whose every mutant the compiler refuses."]
+    if result.get("timeouts"):
+        lines += ["", "### Timed out twice (#781), outside the denominator", "",
+                  "| File | Mutant | Shard | Pass (s, limit) | Re-run (s, limit) | Method "
+                  "| Test named |",
+                  "| --- | --- | --- | ---: | ---: | --- | --- |"]
+        for row in result["timeouts"]:
+            named = ", ".join(f"`{test}`" for test in row["tests"]) or "none past a minute"
+            if row["binary"]:
+                named += f" (last binary `{row['binary']}`)"
+            lines.append(f"| `{row['file']}` | `{row['mutant']}` | {row['shard']} "
+                         f"| {row['pass_seconds']}, {row['pass_limit']} "
+                         f"| {row['rerun_seconds']}, {row['rerun_limit']} | {row['method']} "
+                         f"| {named} |")
+    lines += ["", *(f"- {error}" for error in result["errors"])]
+    if findings:
+        lines += ["", "Carried below their floors (findings with their runs, not failures "
+                  "of the night):", "", *(f"- {finding}" for finding in findings)]
+    markdown = "\n".join(lines) + "\n"
+    args.output.with_suffix(".md").write_text(markdown)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            summary.write(markdown)
+    print(markdown, end="")
+    return 0 if result["passed"] else 1
+
+
+def probe_lines(result):
+    """A probe of a diff's lines on the scoreboard (#705): its mode, each missed mutant (its
+    file, its line, the mutation in the tool's words, the stage whose set it survived), the
+    counts, and where the tool's own files are."""
+    diff = result["probe_base"]
+    rows = result["files"]
+    counts = {kind: sum(row[kind] for row in rows) for kind in OUTCOMES.values()}
+    survived = {"two": "stage one and stage two, the shard's whole set",
+                "rerun": "a timeout's lone re-run, the shard's whole set",
+                "one": "stage one, its reaching rows"}
+    lines = [f"Mode: a probe of the diff against {diff['ref']} ({len(diff['files'])} files, "
+             f"{sum(row['generated'] for row in rows)} mutants), from the merge base "
+             f"`{diff['merge_base']}` (#705): only the mutants on the lines the commit adds or "
+             f"changes (a moved or renamed line counts as added); nothing carried, no record written, no floor judged. A missed mutant "
+             f"informs a reader and fails nothing; the job is red only on missing or broken "
+             f"evidence.", ""]
+    lines += [f"- MISSED `{row['file']}` line {row['line']}"
+              + (f"-{row['end_line']}" if row.get("end_line", row["line"]) != row["line"] else "")
+              + f": `{row['mutant']}` (its span meets a changed line; survived "
+              f"{survived.get(row['stage'], row['stage'])})"
+              for row in result.get("survivors", [])] or [
+        "- No mutant missed." if not counts["timeout"] else
+        f"- No mutant missed; {counts['timeout']} timed out twice and are not judged (see the "
+        f"timeout table)."]
+    lines += ["", f"Caught {counts['caught']}, missed {counts['missed']}, timeout "
+              f"{counts['timeout']}, unviable {counts['unviable']}. The tool's own `missed.txt` "
+              f"and `outcomes.json` of each pass are in each shard's `mutants-<label>` artifact; "
+              f"stage two's `missed.txt` (`stage/2/0/`) is the survivors, stage one's lists what "
+              f"stage two re-ran.", ""]
+    return lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest="operation", required=True)
+    runner = subs.add_parser("run")
+    runner.add_argument("--surface", choices=SURFACES, required=True)
+    runner.add_argument("--shard", default="0/1")
+    runner.add_argument("--file", action="append", default=[])
+    runner.add_argument("--output", type=Path, required=True)
+    runner.add_argument("--commit", help="the pin job's commit; the checkout must be at it (#629)")
+    runner.add_argument("--plan", type=Path, help="the night's plan: its files for the surface (cut 7)")
+    runner.add_argument("--stages", type=int, choices=(1, CONFIRMATION_STAGES),
+                        default=CONFIRMATION_STAGES,
+                        help="2: a survivor confirmed in two stages (#705, the default); "
+                             "1: the shard's one pass")
+    runner.add_argument("--deadline-minutes", type=float, default=None,
+                        help="stop the shard this many minutes after the step's start and "
+                             "write its record incomplete by time (#705; the workflow's "
+                             "SHARD_DEADLINE_MINUTES)")
+    runner.set_defaults(func=run)
+    timer = subs.add_parser("timing", help="a run's shard minutes from its artifacts (#705)")
+    timer.add_argument("--artifacts", type=Path, required=True,
+                       help="the run's `mutants-*` artifacts as `gh run download` writes them")
+    timer.add_argument("--jobs", type=Path, required=True,
+                       help="`gh run view <id> --json jobs` of the run")
+    timer.add_argument("--run-id", required=True)
+    timer.add_argument("--commit", required=True)
+    timer.add_argument("--output", type=Path, required=True)
+    timer.set_defaults(func=timing)
+    packer = subs.add_parser("package")
+    packer.add_argument("--run", type=Path, required=True)
+    packer.add_argument("--output", type=Path, required=True)
+    packer.set_defaults(func=package)
+    reporter = subs.add_parser("report")
+    reporter.add_argument("--input", type=Path, required=True)
+    reporter.add_argument("--output", type=Path, required=True)
+    reporter.add_argument("--expected-shards", type=int)
+    reporter.add_argument("--floors", type=Path, default=FLOORS_RECORD,
+                          help="the record whose mutation_floors member holds the floors (#602)")
+    reporter.add_argument("--commit", help="the pin job's commit, which every shard must name (#629)")
+    reporter.add_argument("--plan", type=Path, help="the night's plan: its shards and measured files")
+    reporter.add_argument("--base-record", type=Path,
+                          help="the directory of the record the night carries from")
+    reporter.add_argument("--record-output", type=Path, help="where the merged record is written")
+    reporter.add_argument("--lockfile", type=Path, help="the Cargo.lock every shard built")
+    reporter.add_argument("--run-id", help="this run's id (default: GITHUB_RUN_ID)")
+    reporter.set_defaults(func=report)
+    planner = subs.add_parser("plan", help="the files the reach rule re-measures tonight (cut 7)")
+    planner.add_argument("--commit", required=True, help="the pinned commit")
+    planner.add_argument("--mode", choices=("incremental", "complete"), default="incremental")
+    planner.add_argument("--base-record", type=Path,
+                         help="the directory of the record to carry from (absent: complete)")
+    planner.add_argument("--repo", type=Path, default=Path("."))
+    planner.add_argument("--output", type=Path, required=True)
+    planner.add_argument("--probe", default=None,
+                         help="one measured file, measured alone in one shard and recorded "
+                              "nowhere (the dispatch's probe_file input; empty: none, #705)")
+    planner.add_argument("--probe-base", default=None,
+                         help="a ref or a sha: measure only the mutants on the lines the commit "
+                              "adds or changes against its merge base with it (the dispatch's "
+                              "probe_base input; empty: none, #705)")
+    planner.add_argument("--surface", default=None,
+                         help="one surface of the complete run, measured alone, judged "
+                              "against its floors and recorded nowhere (the dispatch's "
+                              "surface input, with the complete mode; empty: every surface)")
+    planner.add_argument("--max-parallel", default=None,
+                         help="the dispatch's heavy_max_parallel input, 1 to 40 (empty: the window, #791)")
+    planner.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),
+                         default=None, help="the time to read the windows at, ISO 8601 (default: now, UTC, the plan step's clock; the workflow passes none)")
+    planner.set_defaults(func=plan)
+    finder = subs.add_parser("latest-record", help="download the record the night carries from")
+    finder.add_argument("--line", required=True)
+    finder.add_argument("--commit", required=True)
+    finder.add_argument("--repo", type=Path, default=Path("."))
+    finder.add_argument("--dest", type=Path, required=True)
+    finder.set_defaults(func=latest_record)
+    differ = subs.add_parser("probe-diff", help="read a probe's diff; skip a run that measures "
+                                                "no file (#705)")
+    differ.add_argument("--base", required=True, help="the dispatch's probe_base input")
+    differ.add_argument("--commit", required=True, help="the pinned commit")
+    differ.add_argument("--probe", default=None, help="the dispatch's probe_file input")
+    differ.add_argument("--mode", default="incremental", help="the dispatch's mode input")
+    differ.add_argument("--repo", type=Path, default=Path("."))
+    differ.set_defaults(func=probe_diff_step)
+    pinner = subs.add_parser("pin", help="pin the run to the dispatch's commit (#629)")
+    pinner.add_argument("--commit", required=True, help="the dispatch's commit, a full sha")
+    pinner.add_argument("--line", required=True, help="the line the commit must be on")
+    pinner.add_argument("--head", default=None,
+                        help="the dispatch's probe_head input: a branch of this repository or a "
+                             "full sha on one, pinned in the commit's place (empty: none, #705)")
+    pinner.add_argument("--requested", default=None,
+                        help="the dispatch's commit input as given (empty: none)")
+    pinner.add_argument("--probe-base", default=None, help="the dispatch's probe_base input")
+    pinner.add_argument("--repo", type=Path, default=Path("."))
+    pinner.set_defaults(func=pin)
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -504,34 +504,29 @@ fn test_storage_downloader_config_default() {
         bsv_rs::overlay::NetworkPreset::Mainnet
     );
     assert!(config.resolver.is_none());
-    assert_eq!(config.timeout_ms, Some(30000));
+    // No total by default since #1162: the file `GET` is bounded by its
+    // connect phase and its idle gap; a total is the caller's to set.
+    assert_eq!(config.timeout_ms, None);
 }
 
 #[test]
 fn test_storage_downloader_config_custom_timeout() {
-    let config = StorageDownloaderConfig {
-        timeout_ms: Some(60000),
-        ..Default::default()
-    };
+    let config = StorageDownloaderConfig::default().with_timeout_ms(Some(60000));
     assert_eq!(config.timeout_ms, Some(60000));
 }
 
 #[test]
 fn test_storage_downloader_config_no_timeout() {
-    let config = StorageDownloaderConfig {
-        timeout_ms: None,
-        ..Default::default()
-    };
+    let config = StorageDownloaderConfig::default().with_timeout_ms(None);
     assert!(config.timeout_ms.is_none());
 }
 
 #[test]
 fn test_storage_downloader_config_testnet() {
-    let config = StorageDownloaderConfig {
-        network_preset: bsv_rs::overlay::NetworkPreset::Testnet,
-        resolver: None,
-        timeout_ms: Some(30000),
-    };
+    let config = StorageDownloaderConfig::default()
+        .with_network_preset(bsv_rs::overlay::NetworkPreset::Testnet)
+        .with_resolver(None)
+        .with_timeout_ms(Some(30000));
     assert_eq!(
         config.network_preset,
         bsv_rs::overlay::NetworkPreset::Testnet
@@ -540,11 +535,10 @@ fn test_storage_downloader_config_testnet() {
 
 #[test]
 fn test_storage_downloader_config_local() {
-    let config = StorageDownloaderConfig {
-        network_preset: bsv_rs::overlay::NetworkPreset::Local,
-        resolver: None,
-        timeout_ms: Some(5000),
-    };
+    let config = StorageDownloaderConfig::default()
+        .with_network_preset(bsv_rs::overlay::NetworkPreset::Local)
+        .with_resolver(None)
+        .with_timeout_ms(Some(5000));
     assert_eq!(config.network_preset, bsv_rs::overlay::NetworkPreset::Local);
 }
 
@@ -557,11 +551,10 @@ fn test_storage_downloader_creation() {
 
 #[test]
 fn test_storage_downloader_creation_with_config() {
-    let config = StorageDownloaderConfig {
-        network_preset: bsv_rs::overlay::NetworkPreset::Testnet,
-        resolver: None,
-        timeout_ms: Some(15000),
-    };
+    let config = StorageDownloaderConfig::default()
+        .with_network_preset(bsv_rs::overlay::NetworkPreset::Testnet)
+        .with_resolver(None)
+        .with_timeout_ms(Some(15000));
     let downloader = StorageDownloader::new(config);
     // Just verify it was created successfully
     assert!(std::mem::size_of_val(&downloader) > 0);
@@ -602,29 +595,29 @@ fn test_storage_uploader_config_with_large_retention() {
 #[test]
 fn test_storage_uploader_creation() {
     let config = StorageUploaderConfig::new("https://storage.example.com");
-    let uploader = StorageUploader::new(config);
+    let uploader = StorageUploader::new(config).expect("an https origin");
     assert_eq!(uploader.base_url(), "https://storage.example.com");
 }
 
 #[test]
 fn test_storage_uploader_base_url() {
     let config = StorageUploaderConfig::new("https://my-storage.test");
-    let uploader = StorageUploader::new(config);
+    let uploader = StorageUploader::new(config).expect("an https origin");
     assert_eq!(uploader.base_url(), "https://my-storage.test");
 }
 
 #[test]
 fn test_storage_uploader_different_urls() {
+    // An `http:` URL and one with a path are refused since #1066
+    // (`tests/endpoint_constructor_class_1066.rs`).
     let urls = [
         "https://storage1.example.com",
         "https://storage2.example.com:8080",
-        "http://localhost:3000",
-        "https://storage.test/api/v1",
     ];
 
     for url in urls {
         let config = StorageUploaderConfig::new(url);
-        let uploader = StorageUploader::new(config);
+        let uploader = StorageUploader::new(config).expect("an https origin");
         assert_eq!(uploader.base_url(), url);
     }
 }

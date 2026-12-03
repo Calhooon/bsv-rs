@@ -27,7 +27,7 @@
 //! let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
 //!
 //! // Or with custom cache size
-//! let config = CacheConfig { max_size: 500 };
+//! let config = CacheConfig::default().with_max_size(500);
 //! let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
 //!
 //! // Use like KeyDeriver - results are cached automatically
@@ -36,26 +36,53 @@
 //! let key2 = deriver.derive_public_key(&protocol, "key-1", &Counterparty::Self_, true).unwrap(); // Cached!
 //! ```
 
-use std::collections::HashMap;
+use crate::primitives::{SeededHashMap, SeededState};
 // a cache lock poisoned by a panic elsewhere still holds whole entries (#134): read on, never panic again
 use std::sync::{Mutex, PoisonError};
 
 use crate::error::Result;
-use crate::primitives::{PrivateKey, PublicKey, SymmetricKey};
+use crate::primitives::{PrivateKey, PublicKey, SharedSecret, SymmetricKey};
 
 use super::key_deriver::{KeyDeriver, KeyDeriverApi};
 use super::types::{Counterparty, Protocol};
 
 /// Configuration for the cached key deriver.
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::wallet::CacheConfig) -> bsv_rs::wallet::CacheConfig {
+///     bsv_rs::wallet::CacheConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::wallet::CacheConfig) -> bsv_rs::wallet::CacheConfig {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CacheConfig {
     /// Maximum number of entries in each cache.
     pub max_size: usize,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(CacheConfig, bsv_rs::wallet::CacheConfig);
+
 impl Default for CacheConfig {
     fn default() -> Self {
         Self { max_size: 1000 }
+    }
+}
+
+impl CacheConfig {
+    /// Sets `max_size`.
+    #[must_use]
+    pub fn with_max_size(mut self, max_size: usize) -> Self {
+        self.max_size = max_size;
+        self
     }
 }
 
@@ -68,7 +95,7 @@ struct CacheEntry<T: Clone> {
 
 /// A simple LRU cache implementation.
 struct LruCache<T: Clone> {
-    entries: HashMap<String, CacheEntry<T>>,
+    entries: SeededHashMap<String, CacheEntry<T>>,
     max_size: usize,
     access_counter: u64,
 }
@@ -76,7 +103,7 @@ struct LruCache<T: Clone> {
 impl<T: Clone> LruCache<T> {
     fn new(max_size: usize) -> Self {
         Self {
-            entries: HashMap::with_capacity(max_size),
+            entries: SeededHashMap::with_capacity_and_hasher(max_size, SeededState::default()),
             max_size: if max_size == 0 { 1 } else { max_size },
             access_counter: 0,
         }
@@ -164,7 +191,7 @@ impl CachedKeyDeriver {
     /// let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), None);
     ///
     /// // Custom cache size
-    /// let config = CacheConfig { max_size: 2000 };
+    /// let config = CacheConfig::default().with_max_size(2000);
     /// let deriver = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
     /// ```
     pub fn new(root_key: Option<PrivateKey>, config: Option<CacheConfig>) -> Self {
@@ -381,7 +408,7 @@ impl KeyDeriverApi for CachedKeyDeriver {
             .reveal_specific_secret(counterparty, protocol, key_id)
     }
 
-    fn reveal_counterparty_secret(&self, counterparty: &Counterparty) -> Result<PublicKey> {
+    fn reveal_counterparty_secret(&self, counterparty: &Counterparty) -> Result<SharedSecret> {
         // Secrets are not cached for security reasons
         self.inner.reveal_counterparty_secret(counterparty)
     }

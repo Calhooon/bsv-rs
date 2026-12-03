@@ -13,6 +13,9 @@ use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript}
 use serde::Deserialize;
 use std::fs;
 
+#[path = "support/script_invalid_allowlist.rs"]
+mod script_invalid_allowlist;
+
 // ============================================================================
 // Test Vector Structures
 // ============================================================================
@@ -108,6 +111,14 @@ fn run_spend_vector(index: usize, vector: &SpendVector) -> Result<bool, String> 
 /// (`conditional_tracker.cpp:51-55`, `interpreter.cpp:829-831`), and every
 /// UTXO here is post-Genesis, so they are refused in every mode (0.3.27). The
 /// TypeScript SDK's default still accepts them: a stated divergence.
+///
+/// Vectors 80 and 311 (`1 OP_NOP1 .. OP_NOP10 1 OP_EQUAL`, twins) assert
+/// `0xb3`-`0xb7` as NOPs. The default mode runs them as the Chronicle opcodes
+/// at every version since bsv-rs#397, as the reference's default does, and
+/// the reference refuses the vector in the same words at version 1 without
+/// flags (`ts-stack@edf6e03` under Node 22.18.0); its own copy carries
+/// `P2SH,STRICTENC` (`script.valid.vectors.ts:340`), a word whose
+/// `UTXO_AFTER_CHRONICLE` bit is off, which this file has no column for.
 const SPEND_VALID_KNOWN_DIVERGENCES: &[(usize, &str)] = &[
     (27, "OP_ELSE may only be used once"),
     (28, "OP_ELSE may only be used once"),
@@ -119,6 +130,10 @@ const SPEND_VALID_KNOWN_DIVERGENCES: &[(usize, &str)] = &[
     (34, "OP_ELSE may only be used once"),
     (35, "OP_ELSE may only be used once"),
     (36, "OP_ELSE may only be used once"),
+    (
+        80,
+        "OP_SUBSTR requires at least three items to be on the stack.",
+    ),
     (258, "OP_ELSE may only be used once"),
     (259, "OP_ELSE may only be used once"),
     (260, "OP_ELSE may only be used once"),
@@ -129,6 +144,10 @@ const SPEND_VALID_KNOWN_DIVERGENCES: &[(usize, &str)] = &[
     (265, "OP_ELSE may only be used once"),
     (266, "OP_ELSE may only be used once"),
     (267, "OP_ELSE may only be used once"),
+    (
+        311,
+        "OP_SUBSTR requires at least three items to be on the stack.",
+    ),
 ];
 
 #[test]
@@ -442,6 +461,7 @@ fn test_script_invalid_vectors() {
     let mut passed = 0;
     let mut failed = 0;
     let mut failures: Vec<String> = Vec::new();
+    let mut accepted = Vec::new();
 
     for (i, vector) in vectors.iter().enumerate() {
         // An invalid vector should either:
@@ -492,6 +512,7 @@ fn test_script_invalid_vectors() {
             Ok(true) => {
                 // Invalid vector passed - this is unexpected
                 failed += 1;
+                accepted.push(i);
                 failures.push(format!(
                     "Vector {}: Expected to fail but passed - scriptSig: '{}', scriptPubKey: '{}', comment: '{}'",
                     i, vector.script_sig, vector.script_pub_key, vector.comment
@@ -512,20 +533,8 @@ fn test_script_invalid_vectors() {
         for (i, failure) in failures.iter().take(20).enumerate() {
             println!("  {}. {}", i + 1, failure);
         }
-
-        // Some invalid vectors might pass due to different flag handling between
-        // BSV and BTC (e.g., STRICTENC, CLEANSTACK rules).
-        // Tightened from 10% to 5% tolerance to better catch regressions.
-        let false_positive_rate = (failed as f64) / (total as f64) * 100.0;
-        let max_false_positive_rate = 5.0;
-        if false_positive_rate > max_false_positive_rate {
-            panic!(
-                "Script invalid vectors: {:.1}% false positives ({} of {} incorrectly passed). \
-                 Maximum allowed is {:.1}%. {}/{} correctly failed.",
-                false_positive_rate, failed, total, max_false_positive_rate, passed, total
-            );
-        }
     }
+    script_invalid_allowlist::assert_accepted(&accepted);
 }
 
 // ============================================================================

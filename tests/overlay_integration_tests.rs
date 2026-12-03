@@ -4,22 +4,21 @@
 //! host reputation tracking, transaction history traversal, and admin token handling.
 //!
 //! **Historical note:** the admin-token assertions in this file were written
-//! against the legacy [`create_overlay_admin_token`] (4-field unsigned), now
-//! `#[deprecated]` in favor of the 5-field signed
-//! [`create_signed_overlay_admin_token`] that matches @bsv/sdk 1.10.1. The
-//! file-level allow keeps the legacy regression coverage running while new
-//! parity assertions live in `overlay_admin_token_ts_parity_tests.rs`.
+//! against the legacy 4-field unsigned token, which the 5-field signed
+//! [`create_signed_overlay_admin_token`] that matches @bsv/sdk 1.10.1
+//! replaced. Since
+//! #544 the decode refuses the legacy token as the reference's does, so they
+//! build their tokens with the signed writer; parity assertions live in
+//! `overlay_admin_token_ts_parity_tests.rs`.
 //!
-//! [`create_overlay_admin_token`]: bsv_rs::overlay::create_overlay_admin_token
 //! [`create_signed_overlay_admin_token`]: bsv_rs::overlay::create_signed_overlay_admin_token
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 #![cfg(feature = "overlay")]
-#![allow(deprecated)]
 
 use bsv_rs::overlay::{
-    create_overlay_admin_token, decode_overlay_admin_token, is_overlay_admin_token, is_ship_token,
-    is_slap_token, AdmittanceInstructions, HostReputationTracker, LookupAnswer, LookupQuestion,
-    LookupResolver, LookupResolverConfig, NetworkPreset, OutputListItem, Protocol,
+    create_signed_overlay_admin_token, decode_overlay_admin_token, is_overlay_admin_token,
+    is_ship_token, is_slap_token, AdmittanceInstructions, HostReputationTracker, LookupAnswer,
+    LookupQuestion, LookupResolver, LookupResolverConfig, NetworkPreset, OutputListItem, Protocol,
     ReputationConfig, ReputationStorage, RequireAck, Steak, SyncHistorian, TaggedBEEF,
     TopicBroadcaster, TopicBroadcasterConfig,
 };
@@ -27,7 +26,10 @@ use bsv_rs::primitives::PrivateKey;
 use bsv_rs::script::LockingScript;
 use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+
+#[path = "support/pushdrop_lock_position_537.rs"]
+mod lock_position;
 
 // =================
 // Network Preset Tests
@@ -127,11 +129,7 @@ fn test_lookup_question_from_string() {
 
 #[test]
 fn test_lookup_answer_output_list() {
-    let outputs = vec![OutputListItem {
-        beef: vec![1, 2, 3, 4],
-        output_index: 0,
-        context: Some(vec![0xAB]),
-    }];
+    let outputs = vec![OutputListItem::new(vec![1, 2, 3, 4], 0).with_context(vec![0xAB])];
 
     let answer = LookupAnswer::OutputList {
         outputs: outputs.clone(),
@@ -270,7 +268,7 @@ fn test_admittance_instructions_with_activity() {
 
 #[test]
 fn test_steak_creation() {
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
 
     steak.insert(
         "tm_topic1".to_string(),
@@ -302,10 +300,23 @@ fn test_steak_creation() {
 #[test]
 fn test_topic_broadcaster_valid_topics() {
     let result = TopicBroadcaster::new(
-        vec!["tm_topic1".to_string(), "tm_topic2".to_string()],
+        vec!["tm_topic_one".to_string(), "tm_topic_two".to_string()],
         TopicBroadcasterConfig::default(),
     );
     assert!(result.is_ok());
+    // A digit is a canonical topic name since #1077 (the head's
+    // `OverlayNames.ts:16`); refused from #815 until then (the pin's `:171`).
+    let result = TopicBroadcaster::new(
+        vec!["tm_topic1".to_string()],
+        TopicBroadcasterConfig::default(),
+    );
+    assert!(result.is_ok());
+    // An upper-case letter is still none.
+    let result = TopicBroadcaster::new(
+        vec!["tm_Topic1".to_string()],
+        TopicBroadcasterConfig::default(),
+    );
+    assert!(result.is_err());
 }
 
 #[test]
@@ -315,7 +326,10 @@ fn test_topic_broadcaster_invalid_topic_prefix() {
         TopicBroadcasterConfig::default(),
     );
     match result {
-        Err(e) => assert!(e.to_string().contains("must start with \"tm_\"")),
+        Err(e) => assert_eq!(
+            e.to_string(),
+            "overlay error: Broadcast topics must contain unique canonical tm_ topic names."
+        ),
         Ok(_) => panic!("Expected error for invalid topic prefix"),
     }
 }
@@ -324,7 +338,10 @@ fn test_topic_broadcaster_invalid_topic_prefix() {
 fn test_topic_broadcaster_empty_topics() {
     let result = TopicBroadcaster::new(vec![], TopicBroadcasterConfig::default());
     match result {
-        Err(e) => assert!(e.to_string().contains("At least one topic")),
+        Err(e) => assert_eq!(
+            e.to_string(),
+            "overlay error: Broadcast topics must be a bounded array of canonical topic names."
+        ),
         Ok(_) => panic!("Expected error for empty topics"),
     }
 }
@@ -401,14 +418,12 @@ fn test_lookup_resolver_default_config() {
 
 #[test]
 fn test_lookup_resolver_config_custom_values() {
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Testnet,
-        hosts_cache_ttl_ms: 60_000,
-        hosts_cache_max_entries: 64,
-        tx_memo_ttl_ms: 120_000,
-        tx_memo_max_entries: 2048,
-        ..Default::default()
-    };
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Testnet)
+        .with_hosts_cache_ttl_ms(60_000)
+        .with_hosts_cache_max_entries(64)
+        .with_tx_memo_ttl_ms(120_000)
+        .with_tx_memo_max_entries(2048);
 
     assert_eq!(config.network_preset, NetworkPreset::Testnet);
     assert_eq!(config.hosts_cache_ttl_ms, 60_000);
@@ -419,16 +434,13 @@ fn test_lookup_resolver_config_custom_values() {
 
 #[test]
 fn test_lookup_resolver_config_with_host_overrides() {
-    let mut overrides = HashMap::new();
+    let mut overrides = std::collections::HashMap::<String, Vec<String>>::new();
     overrides.insert(
         "ls_myservice".to_string(),
         vec!["https://custom.host.com".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        host_overrides: Some(overrides.clone()),
-        ..Default::default()
-    };
+    let config = LookupResolverConfig::default().with_host_overrides(Some(overrides.clone()));
 
     let host_overrides = config.host_overrides.unwrap();
     assert!(host_overrides.contains_key("ls_myservice"));
@@ -436,16 +448,13 @@ fn test_lookup_resolver_config_with_host_overrides() {
 
 #[test]
 fn test_lookup_resolver_config_with_additional_hosts() {
-    let mut additional = HashMap::new();
+    let mut additional = std::collections::HashMap::<String, Vec<String>>::new();
     additional.insert(
         "ls_myservice".to_string(),
         vec!["https://extra.host.com".to_string()],
     );
 
-    let config = LookupResolverConfig {
-        additional_hosts: Some(additional.clone()),
-        ..Default::default()
-    };
+    let config = LookupResolverConfig::default().with_additional_hosts(Some(additional.clone()));
 
     assert!(config.additional_hosts.is_some());
 }
@@ -539,15 +548,14 @@ fn test_host_reputation_tracker_ranking() {
 
 #[test]
 fn test_host_reputation_tracker_config() {
-    let config = ReputationConfig {
-        latency_smoothing: 0.5,
-        grace_failures: 3,
-        backoff_base_ms: 2000,
-        backoff_max_ms: 120_000,
-        default_latency_ms: 2000.0,
-        failure_penalty_ms: 500.0,
-        success_bonus_ms: 50.0,
-    };
+    let config = ReputationConfig::default()
+        .with_latency_smoothing(0.5)
+        .with_grace_failures(3)
+        .with_backoff_base_ms(2000)
+        .with_backoff_max_ms(120_000)
+        .with_default_latency_ms(2000.0)
+        .with_failure_penalty_ms(500.0)
+        .with_success_bonus_ms(50.0);
 
     let tracker = HostReputationTracker::with_config(config);
 
@@ -672,16 +680,16 @@ fn create_test_transaction(id_modifier: u8, source: Option<Transaction>) -> Tran
     let mut tx = Transaction::new();
 
     // Add an output
-    tx.outputs.push(TransactionOutput::new(
+    tx.outputs_mut().push(TransactionOutput::new(
         1000 + id_modifier as u64,
         LockingScript::from_asm("OP_TRUE").unwrap(),
     ));
 
     // Add input with source transaction if provided
     if let Some(source_tx) = source {
-        let mut input = TransactionInput::new(source_tx.id(), 0);
+        let mut input = TransactionInput::new(source_tx.txid(), 0);
         input.source_transaction = Some(Box::new(source_tx));
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
     }
 
     tx
@@ -726,7 +734,7 @@ fn test_sync_historian_filtering() {
 
     // Only return values for outputs with value > 1500
     let historian = SyncHistorian::<u64, ()>::new(|tx, output_idx, _ctx| {
-        let output = tx.outputs.get(output_idx as usize)?;
+        let output = tx.outputs().get(output_idx as usize)?;
         let satoshis = output.satoshis?;
         if satoshis > 1500 {
             Some(satoshis)
@@ -792,9 +800,9 @@ fn test_create_and_decode_ship_token() {
     let private_key = PrivateKey::random();
     let public_key = private_key.public_key();
 
-    let script = create_overlay_admin_token(
+    let script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Ship,
-        &public_key,
         "https://myoverlay.example.com",
         "tm_my_topic",
     );
@@ -813,11 +821,10 @@ fn test_create_and_decode_ship_token() {
 #[test]
 fn test_create_and_decode_slap_token() {
     let private_key = PrivateKey::random();
-    let public_key = private_key.public_key();
 
-    let script = create_overlay_admin_token(
+    let script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Slap,
-        &public_key,
         "https://lookup.example.com",
         "ls_my_service",
     );
@@ -832,18 +839,17 @@ fn test_create_and_decode_slap_token() {
 #[test]
 fn test_is_ship_token() {
     let private_key = PrivateKey::random();
-    let public_key = private_key.public_key();
 
-    let ship_script = create_overlay_admin_token(
+    let ship_script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Ship,
-        &public_key,
         "https://example.com",
         "tm_test",
     );
 
-    let slap_script = create_overlay_admin_token(
+    let slap_script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Slap,
-        &public_key,
         "https://example.com",
         "ls_test",
     );
@@ -855,18 +861,17 @@ fn test_is_ship_token() {
 #[test]
 fn test_is_slap_token() {
     let private_key = PrivateKey::random();
-    let public_key = private_key.public_key();
 
-    let ship_script = create_overlay_admin_token(
+    let ship_script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Ship,
-        &public_key,
         "https://example.com",
         "tm_test",
     );
 
-    let slap_script = create_overlay_admin_token(
+    let slap_script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Slap,
-        &public_key,
         "https://example.com",
         "ls_test",
     );
@@ -878,11 +883,10 @@ fn test_is_slap_token() {
 #[test]
 fn test_is_overlay_admin_token() {
     let private_key = PrivateKey::random();
-    let public_key = private_key.public_key();
 
-    let admin_script = create_overlay_admin_token(
+    let admin_script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Ship,
-        &public_key,
         "https://example.com",
         "tm_test",
     );
@@ -899,9 +903,9 @@ fn test_admin_token_identity_key_hex() {
     let private_key = PrivateKey::random();
     let public_key = private_key.public_key();
 
-    let script = create_overlay_admin_token(
+    let script = create_signed_overlay_admin_token(
+        &private_key,
         Protocol::Ship,
-        &public_key,
         "https://example.com",
         "tm_test",
     );
@@ -935,7 +939,7 @@ fn test_decode_invalid_admin_token() {
 
 #[test]
 fn test_host_response_success() {
-    let mut steak: Steak = HashMap::new();
+    let mut steak: Steak = Steak::default();
     steak.insert(
         "tm_test".to_string(),
         AdmittanceInstructions {
@@ -1119,39 +1123,89 @@ fn test_global_reputation_tracker() {
 // LookupResolver::find_competent_hosts Tests
 // =================
 
+/// A tracker answering its scripted answer and recording each question;
+/// a URL outside the script refused in words of its own. Nothing dialled.
+struct ScriptedTracker {
+    script: HashMap<String, LookupAnswer>,
+    asked: Mutex<Vec<(String, String, serde_json::Value)>>,
+}
+
+#[async_trait::async_trait]
+impl bsv_rs::overlay::OverlayLookupFacilitator for ScriptedTracker {
+    async fn lookup(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        _timeout_ms: Option<u64>,
+    ) -> bsv_rs::Result<LookupAnswer> {
+        self.asked.lock().unwrap().push((
+            url.to_string(),
+            question.service.clone(),
+            question.query.clone(),
+        ));
+        self.script
+            .get(url)
+            .cloned()
+            .ok_or_else(|| bsv_rs::Error::OverlayError(format!("unscripted: {url}")))
+    }
+}
+
+/// `find_competent_hosts` is public and answers the hosts its trackers
+/// name: until #815 this test built `LookupResolver::default()`, reached
+/// the four Mainnet trackers under `http` and passed on `Ok` or `Err`
+/// (rule 4). Here one scripted tracker names one host, signed by this
+/// crate's writer, and the answer is asserted exactly, as
+/// `tests/lookup_discovery_779.rs` does. The signature matches the Go
+/// SDK's `FindCompetentHosts(ctx, service string) ([]string, error)`.
 #[tokio::test]
 async fn test_find_competent_hosts_public_api() {
-    // Verify that find_competent_hosts is publicly accessible on LookupResolver.
-    // This test confirms the method signature matches the Go SDK's FindCompetentHosts:
-    //   Go:   func (l *LookupResolver) FindCompetentHosts(ctx, service string) ([]string, error)
-    //   Rust: pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>>
-    let resolver = LookupResolver::default();
-    let result = resolver.find_competent_hosts("ls_test_service").await;
-
-    // Without network access, the SLAP tracker queries will fail.
-    // The key assertion is that the method is public and returns Result<Vec<String>>.
-    match result {
-        Ok(hosts) => {
-            // Hosts should be a Vec<String> of domain URLs
-            for host in &hosts {
-                assert!(!host.is_empty());
-            }
-        }
-        Err(_) => {
-            // Expected: SLAP trackers are not reachable in test environment
-        }
-    }
+    const TRACKER: &str = "https://tracker.public-api-815.invalid";
+    const HOST: &str = "https://host.public-api-815.invalid";
+    let advertisement = lock_position::output_of(create_signed_overlay_admin_token(
+        &PrivateKey::random(),
+        Protocol::Slap,
+        HOST,
+        "ls_test_service",
+    ));
+    let facilitator = Arc::new(ScriptedTracker {
+        script: HashMap::from([(
+            TRACKER.to_string(),
+            LookupAnswer::OutputList {
+                outputs: vec![advertisement],
+            },
+        )]),
+        asked: Mutex::new(vec![]),
+    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(facilitator.clone()))
+            .with_slap_trackers(Some(vec![TRACKER.to_string()])),
+    )
+    .expect("a resolver");
+    let hosts: Vec<String> = resolver
+        .find_competent_hosts("ls_test_service")
+        .await
+        .unwrap();
+    assert_eq!(hosts, [HOST]);
+    assert_eq!(
+        *facilitator.asked.lock().unwrap(),
+        [(
+            TRACKER.to_string(),
+            "ls_slap".to_string(),
+            serde_json::json!({ "service": "ls_test_service" })
+        )]
+    );
 }
 
 #[tokio::test]
 async fn test_find_competent_hosts_with_custom_config() {
     // Verify find_competent_hosts works with custom LookupResolverConfig
-    let config = LookupResolverConfig {
-        network_preset: NetworkPreset::Testnet,
-        slap_trackers: Some(vec!["https://nonexistent-tracker.invalid".to_string()]),
-        ..Default::default()
-    };
-    let resolver = LookupResolver::new(config);
+    let config = LookupResolverConfig::default()
+        .with_network_preset(NetworkPreset::Testnet)
+        .with_slap_trackers(Some(
+            vec!["https://nonexistent-tracker.invalid".to_string()],
+        ));
+    let resolver = LookupResolver::new(config).expect("a resolver");
     let result = resolver.find_competent_hosts("ls_custom_service").await;
 
     // With a non-existent tracker, the query will fail or return empty

@@ -14,14 +14,30 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `mod.rs` | Module root with re-exports and documentation | ~120 |
-| `types.rs` | Core types (Config, Entry, Token, Query, Options, KvProtocolFields, TTL encoding) | ~849 |
-| `local.rs` | LocalKVStore implementation with MockWallet tests | ~1743 |
-| `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`) before the wallet is asked, and writes the key-bound form (`token_signature`: field 0 `[1, <protocol>]`, the key as key ID, the wallet's derived key as the lock) | ~837 |
-| `interpreter.rs` | PushDrop token interpreter, KVStoreFields, signature verification; `verify_signature` through `token_derivation.rs`, the protocol field naming the protocol asked; a context's plain protocol name matches `[1, name]` | ~637 |
-| `legacy_signature.rs` | The verdict of the deprecated `verify_signature_legacy`: `true` only for a five- or six-field token whose controller field is the key given and whose last field is that key's signature over the others, under the one derivation every door judges a token under (`token_derivation.rs`: the `[level, name]` namespace, the key as key ID, a locking key derived from the controller); a token of the earlier plain-name form (key ID `kvstore-token`) `false` (GHSA-4mcm-g5xq-jv3r); a field read as `OP_0` taken as signed either way; a signature verdict alone: the tags' bounds and the push encoding not judged; on this line it answers `true` for untagged tokens their controller signed (`tests/kvstore_legacy_signature_verdict.rs`) | 74 |
-| `token_derivation.rs` | The one derivation a token's signature is judged under at every door (`verify_signature`, `verify_signature_legacy`, the interpreter; the store's reads and history walk through them): the protocol field canonical JSON `[level, name]`, the key as key ID, the lock the controller's key linked to `anyone`; with a protocol asked, the field must name it (trimmed, lowercase; a plain name is level 1); any other form, the earlier plain-name one among them, authenticates nowhere (GHSA-4mcm-g5xq-jv3r) | 57 |
-| `token_validation.rs` | The interpreter's authentication of a token (crate-internal; #544's interpreter site): the key-bound derivation of `token_derivation.rs` and the controller's signature | ~52 |
+| `mod.rs` | Module root with re-exports and documentation | 130 |
+| `types.rs` | Core types (Config, Entry, Token, Query, KvProtocolFields, TTL encoding); `KVStoreConfig` `#[non_exhaustive]` since #843d8c (built by `new()`/`default()` and its six setters, as before) | 703 |
+| `options.rs` | `KVStoreGetOptions`, `KVStoreSetOptions`, `KVStoreRemoveOptions`, moved from `types.rs` by #843d8c for its line ceiling and re-exported there; each `#[non_exhaustive]`, built by `new()`/`default()` and the setters it had | 179 |
+| `local.rs` | LocalKVStore with single-attempt mutations; tests in local_tests.rs | 545 |
+| `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`), and a key, value or tags its reader would refuse (`token_validation::writable`), before the wallet is asked | 634 |
+| `bound.rs`, `bound/action.rs`, `bound/checks.rs` | Shared owned create/sign boundary: request and signer binding, result validation, carried options and abort (#341/#342) | 50 / 177 / 206 |
+| `global_actions.rs` | #343: exact authenticated namespace, merged token BEEF, reference writer; #340: one replacement script and fresh selection on each shared-rule retry; #816: the token locked through `PushDrop::lock_with_wallet`, the key asked and read before the signature (`GlobalKVStore.ts:298-304`) | 229 |
+| `local_actions.rs` | #343: replace/remove every listed token; #340: one attempt per removal batch; #478: reference descriptions and unique-token result; #479: refuse an empty page under a positive total; #483: cap at two rounds (at most three listings and two spends for any wallet), with the shrinking guard beneath (one current token per key plus one written during the first round); #479 and #483 both stated reference divergences | 199 |
+| `token_spends.rs` | #343: unique outpoint inputs and BEEF merge; source-specific wallet PushDrop signatures after binding; since #1165 the merge is `Beef::merge_beefs` over the sources read before the first that does not read, the answer of the loop of `merge_beef` it replaced | 171 |
+| `action_options.rs` | Private broadcast configuration, set by additive store builders; the reference's per-store createAction options (#342) | 20 |
+| `local_tests.rs` | Local store unit tests, separated from production code; writer-built wallet transactions | 730 |
+| `interpreter.rs` | PushDrop token interpreter, KVStoreFields; #344 separates the five/six-field forms, validates tags in reference order (no count cap since #1076), and authenticates the reference writer's JSON protocol/key-ID form; since #544 `interpret`/`interpret_script` read through `token_validation.rs` alone, the raw-protocol form no value there (`tests/kvstore_interpreter_envelope_544.rs`); `verify_signature` reads only the key-bound form through `token_derivation.rs`, the protocol field naming the protocol asked (GHSA-4mcm-g5xq-jv3r) | 800 |
+| `token_derivation.rs` | The one derivation a token's signature is judged under at every door (`verify_signature`; the store's reads and history walk through them): the protocol field canonical JSON `[level, name]`, the key as key ID, the lock the controller's key linked to `anyone`; with a protocol asked, the field must name it (trimmed, lowercase; a plain name is level 1); any other form, the earlier plain-name one among them, authenticates nowhere (GHSA-4mcm-g5xq-jv3r) | 57 |
+| `token_validation.rs` | #544: `decode_and_verify`, the reference's `decodeAndVerifyKVStoreToken` (`ts-stack@edf6e03` `kvStoreTokenValidation.ts:85-119`): the canonical five- or six-field envelope and bounds, the protocol canonical JSON `[level, name]`, key, value, a 33-byte controller, the tags, the controller-linked locking key, the controller's signature; crate-internal, read by `interpret_script`; its unit tests (`token_validation_tests.rs`) replay the recorded words and, since #843, pin the canonical-JSON refusal and the other refusals ahead of the lock no test named, by variant and words; `token_edges_tests.rs` (its cells in `token_edges_cells.rs`) replays every refusal at its edge (555 cells: the 552 that the rule's data in `token_edges_rule.rs` demands, 25 checks, the fields each serves and seven kinds of edge, each cell named `check.field.edge` and built from its name, and three extras kept with their reasons; which cells the rule demands is a test, `the_vector_holds_every_cell_the_rule_demands`, failing by name for a demanded cell the vector lacks, the rule's limits in that file's header) against `tests/vectors/kvstore_token_edges.json`, the reference's recorded answers at the pin and its head (a level spelled `1.0`, `-0` or `1e0` refused as not canonical JSON, as the reference refuses it, since #843; 33 tags judged by the head's answer since #1076); `writable`, what `set` may write: the reader's key and value bounds and tag rule, and (since #1076 dropped the tag count cap) its field bound on the tags field and its payload bound over the fields `set` writes, the longest signature counted, in its words | 175 |
+| `local_lookup.rs` | Local output checks and token authentication (#454); shared original-error extraction (#477); local parser catches (#489); the token decode lock-before alone, as the reference's (#499) | 315 |
+| `local_parser_words.rs` | Uses reference words only when the reference also refuses the input; accepted-reference keys keep native parser words (#489); the point and envelope words come from `script::templates::pushdrop_position` since #537, its point check `PublicKey::from_reference_der` (#498) | 58 |
+| `local_token.rs` | Signed local value envelopes, matching PushDrop.lock (#454); its `forSelf: false` request (#478); since #816 through `PushDrop::lock_with_wallet` (the same two requests, the key text judged before createSignature, as `PushDrop.ts:155-185` orders them; `tests/pushdrop_lock_key_order_816.rs`) | 29 |
+| `local_outpoint.rs` | Exactly one validated completed output with the requested amount and new script; reference refusal words; amount option is this crate's addition (#478) | 24 |
+| `token_merge_1165_tests.rs` | The token merge linear in the token count at 512 and 2,048 one-block tokens, the least of five timings (#1165; red on the loop of `merge_beef`) | 41 |
+| `tag_rule_1076_tests.rs` | The tag rule's refusal words past 32 tags: a repeat, an empty, a 257-byte (`é` written 128 times and one `a`) and a non-string tag after 33 good ones (#1076) | 36 |
+| `local_outpoint_tests.rs` | Recorded one-satoshi search: nonzero index, no match and two matches (#478) | 28 |
+| `bound/checks_held_output_1180_tests.rs` | An input holding its spent output aside is valued by it at the bound action's input value (#1180) | 17 |
+| `token_spends_held_output_1180_tests.rs` | A token spend over an input holding its spent output aside signs as the input linked to its source (#1180) | 46 |
+| `local_list.rs` | Existing convenience listing, separated to keep functions below the size limit | 78 |
 
 ## Key Exports
 
@@ -60,6 +76,9 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     /// Create a new LocalKVStore (returns error if protocol_id is empty)
     pub fn new(wallet: W, config: KVStoreConfig) -> Result<Self>;
 
+    /// Set acceptDelayedBroadcast (default: false)
+    pub fn with_accept_delayed_broadcast(self, accept: bool) -> Self;
+
     /// Get a value by key (returns default_value if not found or TTL-expired)
     /// Matches Go SDK signature: Get(ctx, key, defaultValue string) (string, error)
     pub async fn get(&self, key: &str, default_value: &str) -> Result<String>;
@@ -75,7 +94,7 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
     pub async fn set(&self, key: &str, value: &str, options: Option<KVStoreSetOptions>) -> Result<String>;
 
     /// Remove a key-value pair
-    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Vec<String>>;
+    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Vec<Txid>>;   // the removals' ids, `Vec<String>` until #843
 
     /// List all keys
     pub async fn keys(&self) -> Result<Vec<String>>;
@@ -130,7 +149,7 @@ Public key-value store using the overlay network.
 - **History building**: Uses `SyncHistorian` to traverse transaction ancestry for entry history
 - **Overlay broadcast**: Broadcasts tokens via `TopicBroadcaster`
 - **Batch operations**: `batch_get`, `batch_set`, `batch_remove` for multi-key operations
-- **Empty value refused**: `set` and `batch_set` answer `Error::KvStoreInvalidValue` for an empty value before the wallet is asked, as `LocalKVStore` and the reference do (an empty value's token is no entry)
+- **Empty value refused**: `set` and `batch_set` answer `Error::KvStoreInvalidValue` for an empty value before the wallet is asked, as `LocalKVStore` and the reference do (an empty value's token is no entry; `tests/kvstore_empty_value.rs`)
 
 ### Methods
 
@@ -142,6 +161,12 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// Create with custom network preset
     pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self;
 
+    /// Set acceptDelayedBroadcast (default: false)
+    pub fn with_accept_delayed_broadcast(self, accept: bool) -> Self;
+
+    /// Set noSend, the reference's overlayBroadcast setting (default: false)
+    pub fn with_no_send(self, no_send: bool) -> Self;
+
     /// Get a value by key
     pub async fn get(&self, key: &str, options: Option<KVStoreGetOptions>) -> Result<Option<KVStoreEntry>>;
 
@@ -149,7 +174,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     pub async fn set(&self, key: &str, value: &str, options: Option<KVStoreSetOptions>) -> Result<String>;
 
     /// Remove a key-value pair
-    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<String>;
+    pub async fn remove(&self, key: &str, options: Option<KVStoreRemoveOptions>) -> Result<Txid>;   // the removal's id, `String` until #843
 
     /// Query entries
     pub async fn query(&self, query: KVStoreQuery) -> Result<Vec<KVStoreEntry>>;
@@ -177,7 +202,7 @@ Global entries use PushDrop tokens with the following field layout:
 
 | Index | Constant | Field | Description |
 |-------|----------|-------|-------------|
-| 0 | `PROTOCOL_ID` | Protocol ID | String identifier (e.g., "kvstore") |
+| 0 | `PROTOCOL_ID` | Protocol ID | Reference: JSON wallet protocol (e.g., `[1,"kvstore"]`); older crate tokens: raw name |
 | 1 | `KEY` | Key | The key string |
 | 2 | `VALUE` | Value | The value (plaintext for global, encrypted for local) |
 | 3 | `CONTROLLER` | Controller | 33-byte compressed public key |
@@ -206,7 +231,35 @@ impl KvProtocolFields {
 - **Old format**: 5 fields (no tags), signature at index 4
 - **New format**: 6 fields (with tags), signature at index 5
 
-Both formats are supported for backward compatibility.
+Both formats are supported. With five fields, field 4 is only the signature;
+with six, field 4 is a JSON array of tags and field 5 the signature (#344).
+A present tag array has any number of strings, each 1 to 256 UTF-8 bytes and
+unique (the 32-entry cap of the pin `ts-stack@edf6e03` dropped by #1076, as the
+reference's head `57c5f13` drops it, `kvStoreTokenValidation.ts:57-72`). The
+array is checked ahead of each element's type/length, and that ahead of its uniqueness
+(judged by an ordered set, as the reference's `seen` judges it; `:63,68-69` at `57c5f13`).
+`tests/kvstore_tag_count_1076.rs` pins 33 to 1024 tags read, `set` writing 60
+(the created token carrying all sixty in order), 120,000 tags judged at once,
+the per-tag refusals past the former count, and `set` refusing, before any
+wallet call, tags past the reader's field bound or its payload bound (the
+reader's words: with no count cap the tags field can reach either); the unit
+`tag_refusals_past_32_keep_the_reference_words_1076` pins their words.
+The refusal words are `KVStore tags must be a bounded array` (a value that is
+no array), `KVStore tag has an invalid length`, and `KVStore tags must be unique`.
+The store and interpreter skip refused tokens. No tags means an absent
+field, distinct from a present, signed `[]`; both read successfully.
+`tests/kvstore_untagged_token_344.rs` and the interpreter unit
+`malformed_reference_token_tags_use_the_reference_words_and_order` replay
+`kvstore_tags_344.json`, recorded by the extended #326 reference writer (its
+`33_tags_before_bad_element`, recorded under the pin's cap, now refused at its
+leading `null` in `KVStore tag has an invalid length`, the head's reading).
+
+Since #454 the local store writes the reference's two-field layout: value
+and its signature, in a canonical PushDrop under `Protocol(Counterparty, name)`
+with key ID equal to the key and counterparty self. Wallet metadata carries
+`[key]` for lookup. The convenience `list` still uses the public token
+interpreter and does not list these local tokens, a pre-existing behavior.
+Payload tags belong to the public five/six-field token, not wallet metadata.
 
 ## Configuration
 
@@ -220,7 +273,8 @@ pub struct KVStoreConfig {
     pub token_amount: u64,
     /// Topics for broadcasting (default: ["tm_kvstore"])
     pub topics: Vec<String>,
-    /// Originator for wallet operations
+    /// Originator for wallet operations; `None` passes no originator to the
+    /// wallet (`"kvstore"` until #329), as the reference's `originator?`
     pub originator: Option<String>,
     /// Whether to encrypt values (LocalKVStore only, default: true)
     pub encrypt: bool,
@@ -236,6 +290,13 @@ impl KVStoreConfig {
     pub fn with_encrypt(self, encrypt: bool) -> Self;
 }
 ```
+
+Broadcast settings are private store configuration, exposed through
+`LocalKVStore::with_accept_delayed_broadcast`,
+`GlobalKVStore::with_accept_delayed_broadcast` and `GlobalKVStore::with_no_send`.
+Each takes a `bool` and returns `Self`; both options default to `false`.
+`KVStoreConfig` keeps its existing public shape, including exhaustive literals.
+Migration: none; additive.
 
 ## Query Parameters
 
@@ -261,7 +322,7 @@ impl KVStoreQuery {
     pub fn with_limit(self, limit: u32) -> Self;
     pub fn with_skip(self, skip: u32) -> Self;
     pub fn with_sort_order(self, order: impl Into<String>) -> Self;
-    pub fn to_json(&self) -> serde_json::Value;
+    // `to_json` is crate-private since #843dforeign: `serde_json::to_value(&query)`
 }
 ```
 
@@ -333,19 +394,10 @@ impl KVStoreInterpreter {
     pub fn interpret(
         tx: &Transaction,
         output_index: u32,
-        ctx: Option<&KVStoreContext>,
+        ctx: Option<&KVStoreContext>,  // key, protocol and controller matched (#843); None reads any token
     ) -> Option<KVStoreEntry>;
 
-    /// Interpret a locking script directly. An entry only for a token its
-    /// controller signed and its writer locked (#544's interpreter site,
-    /// `token_validation.rs`), in the form whose signature binds the key,
-    /// the one GlobalKVStore::set writes (the protocol ID as JSON
-    /// `[level, name]`, the entry's key as key ID, locked with the
-    /// controller's key for `anyone`); the form earlier releases wrote (the
-    /// raw protocol ID, key ID `kvstore-token`) is none (GHSA-4mcm). A
-    /// token written for an empty value is none: PushDrop writes an empty
-    /// field as `OP_0`, read back as one zero byte, so the controller's
-    /// signature over the empty value never verifies
+    /// Interpret a locking script directly
     pub fn interpret_script(
         script: &LockingScript,
         ctx: Option<&KVStoreContext>,
@@ -356,10 +408,8 @@ impl KVStoreInterpreter {
     /// Returns true if signature is valid, false if invalid/missing
     pub fn verify_signature(fields: &KVStoreFields, protocol_id: &str) -> bool;
 
-    /// Deprecated: true only for a token whose controller field is `controller`
-    /// and whose last field is `controller`'s signature over the others
-    /// (`legacy_signature.rs`)
-    pub fn verify_signature_legacy(pushdrop: &PushDrop, controller: &PublicKey) -> bool;
+    // `verify_signature_legacy(&PushDrop, &PublicKey)`, deprecated, is removed in 0.9.0 (#843):
+    // `extract_fields(&script)` then `verify_signature(&fields, protocol_id)`
 
     /// Extract just the value
     pub fn extract_value(script: &LockingScript) -> Option<String>;
@@ -558,22 +608,264 @@ match store.get("key", "default").await {
 
 ## Internal Design
 
+### Bound actions (#326, #341, #342)
+
+Both stores call `bound::complete_with_signers` through `token_spends::complete_token_action` for set and removal. It owns the
+request before createAction, validates the signable reference and atomic BEEF,
+binds version, lock time, requested input outpoints/sequences/scripts, requested
+outputs and values, then maps token signers onto those input indexes. Wallet
+funding inputs receive no token signer. The signed transaction must preserve
+the template and authorized scripts and agree with any returned txid. The
+validated signed result supplies the stores' result; failures after accepting
+a reference abort best-effort. Rust ownership replaces the reference's dynamic
+property snapshots and shared-JavaScript-intrinsics checks.
+
+`action_options` keeps broadcast settings private on each store and sends the
+reference's false defaults for `acceptDelayedBroadcast` (set through
+`with_accept_delayed_broadcast`) and global `noSend` (the reference's
+`overlayBroadcast`, set through `with_no_send`), with
+`randomizeOutputs: false` except on local removal. The boundary forces
+`signAndProcess: false` and `returnTXIDOnly: false`; `bound_sign_options` carries
+the same create options into signAction, including `sendWith` if present.
+The reference text is re-encoded as canonical base64 (#326).
+
+Since #343 the stores sign each token's source script and satoshis through its
+wallet protocol, binding signers by outpoint even when the wallet reorders
+inputs. Global set and remove collect every authenticated token for the exact
+key/controller/JSON protocol namespace and merge their BEEFs. The global
+writer uses that protocol and key for its locking key and field signature.
+Raw-protocol tokens remain readable but are outside that mutation namespace.
+Local set/remove authenticate every listed output against its exact BEEF and wallet key;
+the same-value shortcut requires one output. Since #454 mutation listings request
+10,000 outputs, set rejects incomplete totals and remove follows the reported total.
+Reads reject multiple outputs, including a second output hidden beyond the returned page. The untagged-token reader is
+fixed by #344. Pinned by `tests/kvstore_tokens_343.rs` (eleven tests),
+`tests/kvstore_signaction_326.rs`,
+`tests/kvstore_bound_action_341_342.rs`, `tests/kvstore_options_342.rs` and the
+unused-signer unit test; the reference's calls and refusals are recorded by
+`tests/support/signaction_reference_326.mjs --bound-actions` under Node 22.
+
+### Wallet double-spend retry (#340)
+
+`overlay::wallet_retry::with_wallet_double_spend_retry` is the single internal
+rule used by revocation and the global store: five attempts at most for
+structured wallet double-spend evidence, each retry after acknowledgment of
+the competing transactions. Global set and remove repeat lookup and input
+selection inside the key lock, aborting the failed reference before obtaining
+another. `GlobalKVStore::with_broadcaster` supplies an injectable broadcaster
+for synchronization and completed broadcasts; its default uses the configured
+topics and network.
+
+The local store does not retry, as the reference's does not. Local set makes
+one bound action; local removal makes one bound action per batch and stops on
+failure. Neither has a broadcaster. Both retain the per-key lock and the bound
+action's abort on failure.
+
+The helper's TypeScript home is `overlay-tools/withDoubleSpendRetry.ts`, not
+`wallet/completeBoundAction.ts`. At `edf6e03`, global set/remove wrap their
+lookup and bound action; local set/remove call the boundary without retry.
+Go's `kvstore/local_kv_store.go` at `2ca481c` also does not retry a double spend.
+`tests/kvstore_double_spend_retry_340.rs` has eleven cases using the #326
+recording wallet: four local single-attempt cases fail on the retrying
+`dd0a4a59` tree, and the global retry and non-retry controls remain pinned.
+The #340 Node 22 recording retains its eight cases and adds three #470 count/key
+witnesses. Local bound-action failures now return `KvStoreLocalError` with the
+reference wrapper: set uses the authenticated count, remove the reported total.
+The wrapper tests and abort checks are in `kvstore_local_error_470.rs`. Migration:
+no published public item moved; the removed local `with_broadcaster` was
+unreleased, the global builder remains additive, and config literals are
+unchanged.
+
 ### Per-Key Locking
 
 Both `LocalKVStore` and `GlobalKVStore` implement per-key atomic locking using `tokio::sync::oneshot` channels
 to prevent concurrent modifications to the same key. Operations acquire a lock before mutating and release
 it after completion.
 
+### Local lookup and wallet signing (#454, #470)
+
+`LocalKVStore.ts:173-370,455,574-590` at edf6e03 is the local lookup rule:
+10,000 outputs for mutations, read ambiguity by both length and total, every
+listed output authenticated against the exact BEEF transaction and index,
+metadata, canonical two-field envelope, the wallet's `[2, context]` key and
+signature over the value. Duplicate outpoints fail. An optional listed script
+may be absent; the authenticated script comes from BEEF. Lookup failures are
+wrapped for get/set, direct for remove. Bound-action failures carry the count/key
+wrapper in `LocalKVStore.ts:427-431,547-551`, distinct from lookup failures.
+
+All wallet PushDrop unlockers call `wallet::pushdrop::sign`, which sends
+`data: SHA256(preimage)` (`PushDrop.ts:234-258`); the wallet hashes once more.
+`kvstore_two_token_454.rs` compares four recorded local/global actions: input
+text, merged BEEF, every unlocking script and each signature request.
+`kvstore_local_454.rs` pins pagination and authentication. Go at `2ca481c`,
+`kvstore/local_kv_store.go:66-171,228,436,518`, keeps last-output decoding,
+10/100 limits and different error wrappers; TypeScript decides this behavior.
+Migration: additive `Error::KvStoreLocalError`; callers matching bare wallet
+errors must handle the wrapped text. Public store/config paths are unchanged.
+
+Since #477, all four catches use `original_error_message`: `WalletFault`'s
+message, BEEF/transaction payloads and the three existing wallet/kvstore string
+payloads are kept without their outer categories; every other variant uses its
+Display text. Payload text is never stripped by matching a prefix. The nine
+tests in `kvstore_local_original_error_477.rs` compare whole wrapped strings,
+including four fault families and real malformed BEEF/action replies. The
+#326 `--kvstore-local-454` recorder adds 60 injected and six malformed cases;
+the original four action records are unchanged. The parsers' pre-existing word
+differences are stated in the #477 changelog parity note.
+
+Since #489, the local hex/public-key and PushDrop parser catches select the
+reference's `Invalid hex string`, `Unknown point format`, `Invalid point`,
+hybrid-key parity and token-decode messages by variant, input shape and
+reference point acceptance, without matching error text or changing acceptance
+or the primitives' own diagnostics. The reference is
+`LocalKVStore.ts:239-246,278-282,340-345`, `PublicKey.ts:49-51`,
+`Point.ts:303-325,345-347,365-384`, `hex.ts:6-15,28-30`,
+`PushDrop.ts:73-77,96-115` and `PushDropValidation.ts:54-74` at edf6e03.
+The key parse is `:246`, not `:248`. `kvstore_local_parser_words_489.rs`
+compares the full wrapper for 52 recorded get/set cases in 13 tests. The
+original five tests were RED on `bcea54a1`; six new accepted-key/token tests
+are RED on `9bcbe433`, while the two lock-after pins are green there. All
+13 pass after the fold; the extended #326 mode writes the vectors twice
+byte-identically under Node 22, preserving the original 36 cases.
+The stated #489 parity differences are also in the root and changelog:
+since #498 a wallet key in an odd-length, on-curve hybrid or reduced-x form is
+accepted by `PublicKey::from_hex` as by the reference, so the lookup reaches
+the reference's `KVStore token locking key does not belong to the wallet`
+(four `*_489_498` pins, marked for return); a token whose key push is one of
+those keeps the native parser's words (the byte path is strict). Lock-after
+tokens reached later field-count/envelope checks here until #499; since #499 the
+local decode is lock-before alone (`local_parser_words.rs::decode_pushdrop`)
+and refuses them in the reference's first-chunk words (six recorded shapes,
+kind `token_lock_after`). The general `PushDrop::decode` is unchanged; since
+#537 the interpreter's readers decode lock-before alone too, and the words
+helpers live in `script::templates::pushdrop_position`.
+An error injected by the wallet still uses #477's original extraction rule.
+The BEEF/transaction diagnostic differences in its parity note remain.
+
+### Local request words and token index (#478)
+
+At `ts-stack@edf6e03`, `LocalKVStore.ts:487-492` uses the `PushDrop.ts:151-163`
+default `forSelf: false`. Removal says `Remove {key} in {context}` (`:416`)
+and the output says `Key-value token` (`:527`). After the bound action, set
+searches the completed outputs for exactly one with 1 satoshi and the new
+locking script, returning its actual index (`:538-546`). Zero or multiple
+matches fail with `Final transaction does not contain one unique KVStore token`
+inside the existing authenticated-count/key wrapper (`:547-551`). Basket
+metadata does not participate in this transaction search. The reference's
+`set(key, value)` takes no options and always writes one satoshi (`:448,526`).
+This crate's amount option is an addition: the search uses
+`options.token_amount.unwrap_or(config.token_amount)`, the same amount written,
+so a completed set with another amount returns its outpoint. The bound action
+passes its already validated transaction into the search.
+`tests/kvstore_local_divergences_478.rs` pins all four behaviors using a
+one-satoshi request at zero, a duplicate at a later index and a missing token
+refused before signing. `local_outpoint_tests.rs` directly replays the recorded
+nonzero/zero/two one-satoshi search cases, independently of the ordered boundary.
+The #326 recorder's `--kvstore-local-454 --local-source <archived LocalKVStore.ts>`
+mode adds the previously unrecorded requests/descriptions and isolates the
+reference's verbatim search/wrapper on SDK-written transactions. No earlier
+recorded request or script changes. No public shape changes; at one satoshi
+these four items match the reference. Callers update text matches and use the
+returned index, handling the existing wrapped search refusal.
+
+### Empty removal page (#479)
+
+By the keeper's word (00:1xZ), removal ends on the first empty page under a
+positive total, where `ts-stack@edf6e03` `LocalKVStore.ts:574-590` loops. It uses
+the local store's `Error::KvStoreLocalError` with its own words:
+`Wallet returned an inconsistent KVStore output list: totalOutputs is 7, but
+page at offset 0 is empty for key alpha`. The total and key vary; the offset is
+the requested page's zero (omitted on every request), not a consumed count.
+Earlier spends remain spent, but the operation returns an error, not partial
+success. The Node 22 witness is `{ totalOutputs: 7, outputs: [] }`.
+Local set (`:173-203,329-339,455`) reads once and cannot loop this way; global
+lookup (`GlobalKVStore.ts:583-604`) reads no total and makes one query. Both stay
+unchanged, as do consistent-wallet requests and #454 vectors. The four tests in
+`tests/kvstore_local_empty_page_479.rs` pin first-empty and post-spend refusals
+(one-second timeouts on the base), two-page removal and zero-total success.
+Migration: handle the new refusal in the existing variant; no API additions.
+
+### The wallet's 64-bit total (#843)
+
+`ListOutputsResult::total_outputs` is a `u64` since #843. The private
+`LookupValueResult::total_outputs` follows it (the wallet's total is assigned
+to it unconverted), page lengths are compared with it through
+`local_lookup::count_of` (a checked widening), `remove`'s round totals are
+`u64`, and `count` converts with `usize::try_from`: a total the target's
+`usize` cannot hold (wasm32 past 2^32 - 1) is `Error::KvStoreLocalError`
+(`Wallet totalOutputs N exceeds the platform`), never a truncation. No `as`
+cast of the total is left. `tests/kvstore_local_total64_843.rs`.
+
+### Removal round policy (#483)
+
+| Policy | Reason and reference | Refusal |
+| --- | --- | --- |
+| `MAX_LOCAL_REMOVE_ROUNDS`: cap at two completed page spends; beneath it, the second listing's total must fall below the first | At most three listings and two spends for any wallet. One current token per key; a second round covers one written during the first. `set` spends previous tokens and writes one (`ts-stack@edf6e03` `LocalKVStore.ts:373-382,455,496,515-528`). One token per page under a larger total is inconsistent and must not expose a key to 10,000 spends. The reference has no bound (`:574-590`). Change this policy by a measurement, never silently. | `Error::KvStoreLocalError`: the cap says `Wallet returned an inconsistent KVStore output list: after 2 removal rounds, first totalOutputs was 7, previous totalOutputs was 6 and current totalOutputs is 5 for key alpha`; the shrinking guard says `Wallet returned an inconsistent KVStore output list: after 1 removal round, previous totalOutputs was 7 and current totalOutputs is 7 for key alpha`. The actual completed count, totals and key are included. |
+
+Both guards follow #479's unchanged empty-page refusal and precede the next
+authentication or spend. The cap comes first; even a nonempty third page equal
+to its total cannot start another spend. An empty page with total zero still
+completes. Earlier rounds remain spent, never reported as whole success.
+One- and two-round removals keep their wallet bytes.
+`tests/kvstore_local_rounds_483.rs` has eight tests. On archived `33fd45b5`,
+7, 6, 5, ... incorrectly completes with seven spends; 7, 7 and 7, 8 defer their
+refusal until the third listing. The 7, 6, 6 plateau now asserts the cap's
+words. All eight pass with both guards; one-round, two-round and third-listing
+zero-total controls pass on both trees. The #454 vectors and all four #479
+tests remain unchanged. This is the keeper's policy (02:1xZ on #483), not a
+limit present in the reference.
+
 ### Signature Verification
 
 `GlobalKVStore` verifies token signatures on retrieval. The verification:
-1. Concatenates fields 0-4 (protocol_id + key + value + controller + optional tags; a five-field token's field 4 is its signature)
-2. Reads the protocol field as canonical JSON `[level, name]`, uses that protocol with the token's key as key ID, and checks the locking key is the controller's linked to `anyone` under them (`token_derivation.rs`, the one derivation every judging door uses); `verify_signature`'s protocol argument must be the protocol the field names (trimmed, lowercase; a plain name is level 1)
-3. Verifies via `ProtoWallet::anyone()` with `Counterparty::Other(controller_pubkey)`
+1. Concatenates fields 0-4 (protocol_id + key + value + controller + optional tags)
+2. Reads the protocol field as canonical JSON `[level, name]` and uses that
+   wallet protocol and the token's key as key ID, checking the derived
+   locking key first (#344), through `token_derivation.rs`, the one
+   derivation every judging door uses; `verify_signature`'s protocol argument
+   must be the protocol the field names (trimmed, lowercase; a plain name is
+   level 1). The older raw protocol form written by this crate (key ID
+   `"kvstore-token"`, the controller's own lock) authenticates nowhere since
+   GHSA-4mcm-g5xq-jv3r: its signature does not bind the key.
+   The asked protocol is compared trimmed and lowercase at
+   `verify_signature`; `interpret_script`'s context compares the field's
+   text exactly. The store asks both, so a token whose protocol field is a
+   case or space variant of the configured name is refused there (it fails
+   safe; no cell exposes the difference: the strength read's S4, a note).
+   The store's own `verify_signature` gate before `interpret` refuses no
+   token the interpreter's authentication accepts (removing it is an
+   equivalent mutation; `tests/kvstore_key_bound_signature.rs` pins the
+   store's answer instead).
+3. Verifies via `ProtoWallet::anyone()` with `Counterparty::Other(controller_pubkey)`.
+   All present fields preceding the signature are signed, including `[]`.
+   PushDrop writes an empty field as `OP_0`, read back as one zero byte, so a
+   token written for an empty value never verifies and is no entry (since
+   `0.9.0-beta.4`, as the reference reads none; `tests/kvstore_empty_value.rs`).
 
-The form `GlobalKVStore::set` wrote before this release (the protocol as raw text, key ID `"kvstore-token"`, the controller's own key as the lock) authenticates at no door (GHSA-4mcm-g5xq-jv3r): its signature does not bind the key. `set` writes the key-bound form: field 0 `[1, <protocol>]` for the protocol it signs under (the option, else the configuration), the key as key ID, the lock from the wallet's derived key.
-
-The asked protocol is compared trimmed and lowercase at `verify_signature`; `interpret_script`'s context compares the field's text exactly. The store asks both, so a token whose protocol field is a case or space variant of the configured name is refused there (it fails safe; no cell exposes the difference: the strength read's S4, a note). The store's own `verify_signature` gate before `interpret` refuses no token the interpreter's authentication accepts (removing it is an equivalent mutation; `tests/kvstore_key_bound_signature.rs` pins the store's answer instead).
+Since #544 `interpret_script` reads a token through `token_validation.rs`,
+the reference's `decodeAndVerifyKVStoreToken` whole (the canonical envelope,
+the bounds, the canonical JSON protocol, the controller-linked key, the
+signature), a refused token no value, as `kvStoreInterpreter.ts:48` answers;
+the raw-protocol form is no value there, and so in the global store's reads.
+A string context names an App protocol, matching the reference's `[1, name]`;
+the default `kvstore` configuration reads the reference's `[1,"kvstore"]`.
+Since #843's structs change `KVStoreContext` is the reference's `KVContext`
+(`kvStoreInterpreter.ts:6-10`): `#[non_exhaustive]`, built by
+`KVStoreContext::new(key, protocol_id, controller)`, the controller the hex
+of the token's controller key. `interpret` and `interpret_script` answer a
+value only for a token whose key, protocol and controller are the context's,
+the controller compared without regard to case (`:39-46`), and the store's
+history walk hands the entry's own `{ key, protocol, controller }`, as the
+reference hands its historian (`GlobalKVStore.ts:648-656`); `cache_key()`
+holds all three (`protocol:key:controller`, the controller in lower case).
+A `None` context still reads any key, where the reference answers nothing:
+this crate's own door, the one residue of the #544 row. Pinned by
+`tests/kvstore_context_controller_843.rs` (the recorded `kvstore` group of
+`vectors/token_envelope_544.json`, whose context names the controller) and
+the unit test `the_history_walk_keeps_to_the_entrys_controller_843`. The
+store's query reads its subject unlinked (`from_beef_subject`, #749's fold2),
+so at that door the walk reaches the subject alone today (read, not run;
+recorded in `docs/lanes/fix-843-structs.md`).
 
 ### History Building
 
@@ -609,7 +901,7 @@ This module maintains API compatibility with:
 |------------|------|
 | `KVStoreConfig` | `KVStoreConfig` |
 | `KVStoreEntry` | `KVStoreEntry` |
-| `KVStoreToken` | `KVStoreToken` |
+| `KVStoreToken` | `KVStoreToken` (its `txid` a `Txid` since #843, as `KVStoreLookupResult`'s; the JSON the same 64 lower-case hex digits, either case read, any other text refused; `tests/txid_json_bytes_843.rs`, `tests/txid_typed_holders_843.rs`) |
 | `KVStoreQuery` | `KVStoreQuery` |
 | `LocalKVStore` | `LocalKVStore<W>` |
 | `GlobalKVStore` | `GlobalKVStore<W>` |

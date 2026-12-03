@@ -7,26 +7,120 @@ for [bsv-rs #82](https://github.com/Calhooon/bsv-rs/issues/82), part of
 Never on a push or a PR: the gate is `ci.yml`. It runs on demand only,
 `workflow_dispatch` on the line to measure (`gh workflow run nightly.yml --ref
 beta`), never on a schedule: the owner's word of 2026-10-27 (the nightly runs
-were a waste of resources) took the 03:00 UTC cron off both lines. One
-dispatched measurement before each minor tag (0.9.0 to `main` gets one), none
-for a prerelease (`RELEASING.md` step 3 names the dispatch: this workflow is
-not callable, so `release.yml` cannot run it before a tag). A push to a
+were a waste of resources) took the 03:00 UTC cron off both lines. Since cut 7
+(the owner's word of 2026-11-02, "even the nightly... is all that necessary?
+or maybe a fraction"), a night is incremental: it mutates the files the reach
+rule names since the last complete run and carries every other file's figure
+with that run's id and sha; the complete run (`-f mode=complete`), as
+decided on 2026-12-02, belongs to a release that moves the minor version (a
+release with breaks), at most once or twice a month: it is dispatched on the
+line's tip before any public step of that release, and its figures and
+survivors are read into the release's record (`RELEASING.md` step 3 names the
+dispatch). It is not run before a patch of the stable line, not on a schedule
+and not weekly, and it is no publish gate: this workflow is not callable, and
+a tag's run does not call it. Until 2026-12-02 it was dispatched at each
+prerelease pin and before each minor tag. The probe of a pull request's own
+diff is unchanged. The rule, the record and the dispatch lines are
+in "Incremental nights and the complete run (cut 7)" below. A push to a
 protected branch runs `ci.yml`'s required set, nothing more (the owner's word
-of 2026-10-27). Its `ci-full` job dispatches `ci.yml` on `beta` and on `main`,
-so each line's whole test matrix and `dependents` run at its tip (a pull
-request and a push run only the line's required set). The other measurements
+of 2026-10-27). Its `ci-full-beta` and `ci-full-main` jobs dispatch `ci.yml`
+on `beta` and on `main`, so each line's whole test matrix and `dependents` run
+at its tip (a pull request and a push run only the line's required set). They
+run after the shards and the fuzz targets, whatever their result, and one
+after the other: `ci-full-beta` waits for beta's run, the one it dispatched
+(listed before the dispatch, the bot's alone; `gh run watch`, one runner for
+its 23 minutes, given up at 55 minutes with a warning and no verdict, any
+other failed watch an error; a `failure` conclusion fails the job, #682's
+third and fourth folds) before `ci-full-main` dispatches main's, since
+beta's run holds up to 9 jobs at once and main's up to 22 (31 together; the
+fleet's runner cap, #682's two folds, the keeper's word (a)). Since #1235
+`ci-full-beta` reads the line before it dispatches (`.github/scripts/line.sh`,
+on `main`'s history): once `main` is the only line it dispatches nothing and
+says so in one line, and a refusal of the reader fails the job;
+`ci-full-main` runs as before. On a Sunday
+night (`-f weekly=true`) the `bench` job sits between them (#683): it
+dispatches `bench.yml` after the shards, the fuzz targets and beta's run,
+waits for that run under `ci-full-beta`'s rule (two jobs, then the
+scoreboard, and its own one runner), and `ci-full-main` needs it too, so
+the order is the shards, the fuzz targets, beta's run, the bench's run,
+main's; until #683 it dispatched beside the opening wave of shards, with no
+`needs`. `tests/arch_nightly_cap.rs` reads a job that dispatches any
+workflow as heavy, so a new one without its edge is refused by name.
+`tests/arch_nightly_cap_rules_709.rs` (#709) reads four rules more from the
+YAML: every workflow is read for a dispatch (`gh workflow run`, a
+`gh api .../dispatches`) or a reusable call (`uses: ./.github/workflows/...`),
+a call in the nightly a heavy job as a dispatch is, one outside it refused
+unless its workflow starts by a hand act alone (`workflow_dispatch`, a push
+of tags: `release.yml`'s calls on a version tag) or the record names it
+(today the sync's dispatch of `ci.yml` on a push to main, not sequenced with
+the nightly, a stated residual); every heavy job after the shards keeps
+`!cancelled()` in its `if:`; every wait gives up at or under its job's
+`timeout-minutes` minus five (the 55-minute budget and the 30 × 10 s poll
+under 60); and every wait's `--workflow` names the file its job dispatched,
+both directions since #713's fold (two dispatches with one listed refused,
+`-w` read, a `WF=bench.yml` variable read through its one assignment).
+`tests/arch_nightly_cap_watch_713.rs` adds the watch rule: every dispatch job
+of the nightly with a job after it carries a `gh run watch` per dispatch
+(today `ci-full-beta` and `bench`), each under `timeout "$budget"`, the
+`budget` the one `$((N * 60 - SECONDS))` the give-up rule reads, so a watch
+dropped, unbounded or bounded by a doubled budget is refused.
+`ci.yml`'s two
+matrices carry `max-parallel: 6` (the keeper's line of 10:0xZ 2026-11-03;
+14 before it), so the seven dependents run six, then one, wherever they run; main's run, on main's file, still holds
+up to 22 for a minute and a half at its start, the residual the next complete run
+measures (`docs/lanes/ci-speed-7.md`, "The fleet's runner cap"). The other measurements
 are workflows of their own, dispatched on the line and called by `release.yml`
 before every tag: `bench.yml` (build and scoreboard; comparisons only on branch
-dispatches), `msrv.yml`, `features.yml`, `machete.yml`, `docs.yml` (actionlint).
-`Documentation` is a required job in `ci.yml` on both lines after #515's
-protection update: it also runs on pull requests and pushes, with
-`cargo doc --no-deps --all-features` under `RUSTDOCFLAGS: -Dwarnings`.
-The captain adds that context to `beta`'s protection at the landing and to
-`main`'s once `main`'s `ci.yml` carries the job, reading each back, then
-updates the sequencer's required-check list. The constants
+dispatches), `msrv.yml`, `features.yml`, `machete.yml`, `docs.yml` (actionlint;
+on a dispatch alone, never in a tag's call, also the doc suite on the fuzz job's
+dated nightly, where rustdoc reads the error number of each `compile_fail`
+block, #908, `tests/arch_ci_doc_error_numbers_908.rs`).
+Documentation is a step of `ci.yml`'s required `checks` job on both lines
+since the small gates were bundled (`docs/lanes/ci-speed-2.md`): it runs on
+pull requests and pushes, with `cargo doc --no-deps --all-features` under
+`RUSTDOCFLAGS: -Dwarnings`. The constants
 in `tests/arch_ci_pr_runs_the_required_set.rs` name that intended set.
-A dispatched run resolves the selected ref once, then every mutation
-shard, the score job and every fuzz job check out that same commit.
+**The pin (#629).** A run measures the commit it was dispatched on, never
+the line's tip when its pin job dequeues. The `source` job pins
+`inputs.commit` when the dispatch names one, else `github.sha`, the
+dispatched ref's commit, which GitHub fixes when it creates the run;
+`nightly_mutants.py pin` takes that sha as an argument, refuses one that is
+not a full 40-hex sha or not on the dispatched line (`::error::the dispatch
+names <sha>, which is not on beta: refused (#629)`), and never reads the pin
+from a ref. Every mutation shard, the score job and every fuzz job check out
+that commit; each shard refuses a checkout at another one (`run --commit`),
+and the score job refuses evidence of another commit and names the pin in
+the scoreboard (`report --commit`, `Source commit: <sha>`). A run queued
+behind another therefore measures the tree it was dispatched on, whatever
+lands meanwhile: the 2026-11-01 run 41347058507, dispatched at `9640eaa7`,
+dequeued after #613 landed and measured `42a74f1b` while its `head_sha` named
+`9640eaa7`. To measure a given commit of the line:
+`gh workflow run nightly.yml --ref beta -f commit=<full sha>`. The workflow
+has no schedule; were one restored, its `github.sha` is the default branch's
+commit at the run's creation, so it would pin `main`, never `beta`.
+
+**The entries (#663).** An `exclude_re` entry of `.cargo/mutants.toml` names
+one mutant by file, line, column and text; a line shift leaves it naming
+nothing, so it excludes nothing, the equivalent mutant runs and survives,
+and the file reads below its true figure (fifteen `script.rs` entries after
+#639, three `merkle_path.rs` entries, #677, one `beef.rs` entry, #678). The
+`source` job runs `.github/scripts/mutants_entries.py` before its plan: it
+lists the mutants of every file the entries name (`cargo mutants --list
+--file <file> --no-config`, nothing built, about six seconds for the seven
+files) and refuses the run, before any shard, when an entry matches no listed
+mutant or more than one, printing the entry and its re-point (`STALE entry
+(no listed mutant): <entry>` then `re-point to <line>:<col>: <listed
+mutant>`, or every candidate when none is unique). CI's `checks` job runs the
+same check on every pull request and push, so a change that shifts a line
+under an entry re-points it in the same commit; `mutants_entries.py --fix`
+rewrites each uniquely re-pointed entry and the `<line>:<col>` its comment
+names, by hand, never in a workflow. The job builds cargo-mutants for it, so
+its timeout is 20 minutes. A pull request that inherits a stale entry from
+beta (the line moved under a landing the PR did not make) stays blocked at
+`checks` until the entry is re-pointed on beta (`mutants_entries.py --fix` by
+the captain, as #677 and #678 were) and the PR rebased; a red
+`mutants-entries` on beta's own push run means a bypass landed a stale entry,
+and the captain reads that run.
 
 GitHub requires the workflow on the default branch (`main`) to enable manual
 dispatch, so the file lives on both lines, ported by `git cherry-pick -x`.
@@ -41,22 +135,336 @@ job, which files its crashes as issues, adds `issues: write`.
 --version 27.1.0 --locked`. Every action is pinned to a commit with its version
 beside it, following `ci.yml`. The mutation jobs' token has only `contents: read`.
 
-There are four disjoint shards per surface, at most twenty concurrent jobs.
-Each shard uses one mutation worker, its own `CARGO_TARGET_DIR`, a 120-second
-test timeout (300 seconds for BEEF) and a 300-second build timeout per mutant. A job is limited to
+The shards are the plan's (cut 7, below). Since the six-hour finding of run
+46809018009 a complete run's count for each surface is derived from the measured
+minutes in the tree (`derived_shards`, the section "A complete run's shards from
+measured minutes" below): fifty-nine on the minutes of the complete run of
+2026-12-02 (run 46886154726, "The BEEF surface's shards from that run's own
+minutes" below), twenty-four script, eleven BEEF, two Merkle, four wire, fourteen
+substrates and four identity; fifty-seven on the figures before that run, with every
+split file in its surface (#705, "Every file of a surface is measured" below),
+eighteen script, six BEEF, one Merkle, seven wire, seventeen substrates and eight
+identity; forty-seven before the split files came in (three BEEF, one identity).
+Before it a complete run was twenty-six, nine
+script, four BEEF, one Merkle, three wire, eight substrates and one identity
+since #705's fold (`SLOPE_RAISED`: the BEEF surface's set had grown to 254
+targets, so the slope estimated its three shards at the job's 360 minutes each
+and the estimate's own test refused the run, four bringing them to 270, 272 at
+256 targets; the script surface's had grown to 261, its eight shards 359
+minutes each, one under the job's 360, nine bringing them to 319; the method
+re-run over every surface's set as it is would give thirty-six, a cost not
+taken here); twenty-four, with eight script and three BEEF, since #907 line 4 (twenty-three, without
+the identity shard, since #703's
+second fold; twenty before it: eleven, three, one, two and three until #685), at
+the plan's figure by window (below; at six, the fleet's cap of the keeper's line
+of 10:0xZ 2026-11-03 until #791, five waves, 6, 6, 6, 6 and 2 since #705's fold (four, 6, 6, 6 and 6, before it; 6, 6, 6 and 5 before the identity shard); the twenty of the
+fixed lists replayed at about 3h07m from run 41579707627's shard times,
+`docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 12 (14 and 10 before #705's fold, 14 and 9 before the identity shard), the second the
+tail at six when it is projected past 09:00Z, below; at forty since 2026-12-02,
+two waves, 40 and 19, the tail at twenty); a night is as many as its
+files' estimated minutes need, at the same figure.
+
+**The heavy-run cap by window (#791).** The owner's word of 2026-11-04
+17:1xZ, through the keeper, amending the balance rule of 2026-10-26 and the
+fleet's cap of six: a heavy hosted run (a complete mutation run, a nightly)
+takes up to fourteen of the account's twenty slots inside its own window
+when no other heavy run of the account is scheduled in that window, six
+otherwise. **Since 2026-12-02 the account has sixty hosted slots**, and the
+figures are, as decided that day: a heavy run takes at most forty and always
+leaves twenty for the pull requests of every repository of the account: forty
+inside this crate's window, twenty inside another repository's window and by
+day, the dispatch input's bound 1 to 40 (`ACCOUNT_SLOTS`, `RESERVED_SLOTS`,
+`WINDOW_PARALLEL`, `SHARED_PARALLEL` and `PARALLEL_BOUNDS` in the script;
+`tests/arch_nightly_cap.rs` refuses a figure above them). Where the text below
+quotes fourteen, six and twenty, it quotes the rule as it was worded for twenty
+slots; the table's figures are today's. The plan (`nightly_mutants.py plan`, `heavy_max_parallel`) reads
+the plan step's UTC clock (minutes after the dispatch) against the keeper's
+windows table, kept as data in
+the script (`HEAVY_WINDOWS`, one row per window with its owner and source, so
+a later word edits a row):
+
+| Window (UTC) | Owner | Figure here |
+| --- | --- | ---: |
+| 01:00Z to 09:00Z | bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches | 40 |
+| 17:00Z to 20:00Z (the keeper's table of 2026-11-04 18:0xZ, superseding the one-hour entries of 2026-11-03) | bsv-wallet-cli's night | 20 |
+| 20:00Z to 01:00Z (the same table; a window past midnight wraps) | the toolbox's night | 20 |
+| 09:00Z to 17:00Z (the same table: outside every window) | the day, every repository's PR CI | 20 |
+| any other hour | none | 20 |
+
+None runs at forty while another heavy run's window holds the hour. The
+dispatch input `heavy_max_parallel` (an integer from 1 to 40; empty by
+default) overrides the window for one run; forty-one would leave nineteen of
+the sixty, and is refused. The plan writes the figure as
+`max_parallel` and why as `max_parallel_reason` (the window matched, "outside
+every window", or the dispatch input) into `plan.json` and the step's
+outputs.
+
+**The tail (#791's fold).** The keeper's word of 2026-11-04 18:0xZ: "a run
+overrunning its window drops to six for the waves after the window's end: the
+plan's shard estimates project each wave's end at dispatch, the waves projected
+inside 01:00Z to 09:00Z run at fourteen and those past it at six, so a complete
+run dispatched by about 04:00Z runs whole at fourteen and a late one tails at six
+into the day's PR CI; never fourteen into the CLI's window." Inside this crate's
+window the plan (`split_tail`) cuts the matrix, in the order it runs, into waves
+of the window's figure, each starting when the previous one's longest shard
+ends, and projects each wave's end from the plan's clock. A complete run's shard
+minutes are the last complete record's in the tree (`shards[].job_minutes` of the
+newest `docs/census/mutants-*.json` with shards; a shard's minutes do not move
+with the figure, only the waves do; a shard the record does not name reads as
+its surface's longest there); an incremental night's are the plan's own
+estimates (its shards are not the complete run's). The shards whose wave ends at
+or before 09:00Z are the `mutants` job's matrix at the window's figure; the rest
+are the tail, the `mutants-tail` job (the same steps and artifact names, pinned
+byte for byte; `needs: [source, mutants]`, `!cancelled()`, skipped on an empty
+tail) at `max_parallel_tail`, the shared figure (twenty; six until 2026-12-02). A run whose opening wave already ends past
+09:00Z runs whole at the shared figure with no tail; outside the window there is no tail. The
+dispatch input sets the window's waves only; the tail stays the shared figure (outside the
+window it is the whole run's figure, as before the fold), and an input under the
+shared figure holds the tail, such a late run and the fuzz stage too, so a run never
+takes more slots than it was given. `plan.json` keeps
+`matrix` (every shard, the score's planned set) and adds `matrix_window`,
+`matrix_tail`, `shards_tail`, `max_parallel_tail` and `max_parallel_fuzz`; the
+step's `matrix` output is the window's waves and `matrix_tail` the tail;
+`max_parallel_reason` names the waves' projected ends and the split. On the
+2026-11-04 record (the two waves' longest shards 212.8 and 244.8 minutes, script
+0/8 and wire 2/3) a complete run runs whole at fourteen when dispatched by
+01:22Z; at 03:00Z its waves end at 06:32Z and 10:37Z, so 14 shards run at
+fourteen and the 11 after them (the three wire shards and the eight substrates
+shards; 9 before #705's fold, wire 2/3 and the eight substrates) are the tail; at 07:00Z the opening wave ends at 10:32Z and the whole run is at six
+(the figures of fourteen and six; at forty that record's 25 shards are one wave, whole in the window when dispatched by 04:55Z). The
+word's "by about 04:00Z" reads a shorter run than the record measures. The waves
+are a bound: GitHub starts a queued shard as soon as any slot frees, so the
+window's job ends no later than its projection. The mutant shards read
+`max_parallel` and `max_parallel_tail`, the fuzz targets `max_parallel_fuzz` (the
+window's figure, the tail's after a tail, which ends past the window; a literal 6 until
+#791); the fuzz stage and the score job need both shard jobs. The
+night's record names both in its run entry and a complete run's record in its
+producing-run section ("23 shards at 14 at a time, at 07:00Z, inside this
+crate's window"). The figure's owner is loop four's #675.
+`tests/arch_nightly_cap.rs` refuses a literal or another matrix's reading on
+any of the three matrices, the line removed, the window's figure above 14, the
+shared one above 6, the input's bound above 20, the tail's figure other than the
+shared six, the split gone, and the tail's steps other than the window's job's.
+GitHub's own waits are named as GitHub's in the record, never
+absorbed as this crate's (`mutants_record.py write --github-wait <text>`, a
+line each): an image change, an incident, a hosted-runner queue; on
+2026-11-04 the move of `macos-latest` to the macos-26-arm64 image (run
+41861794622; the step that assumed the cargo home was this crate's, fixed by
+#789) and the hosted macOS arm64 queue of 16:49Z to 17:2xZ ("The job was not
+acquired by Runner of type hosted even after multiple attempts"; GitHub's
+notice: "Due to capacity constraints, jobs targeting macOS arm64 runners may
+experience longer queue times") were GitHub's.
+Each shard uses one mutation worker, its own `CARGO_TARGET_DIR`, a test timeout
+of three times its baseline's test time, never under 120 seconds (300 for BEEF;
+`MINIMUM_TEST_TIMEOUT`'s floors, the fixed timeouts until #685), and a 300-second
+build timeout per mutant. A mutant that times out in the shard's pass is re-run
+once, alone, inside the same `run` (#781, the keeper's word of 2026-11-04
+15:2xZ): the shard's command without its sharding, the mutant's exact name as an
+anchored `--re` (escaped as Rust's `regex::escape` escapes) and a one-line
+`--in-diff` of its start line, the text unchanged (cargo-mutants 27.1.0 lists
+every `StructField` mutant of the files whatever `--re` and `--exclude-re` say,
+nine at `8264a95d`; the line leaves them out and the name leaves out the line's
+other mutants), the baseline run again so its timeout is derived from the shard
+as it is then (the base re-timed), the same limits, `--jobs 1`, and its own
+`--output`, `rerun/<n>/`. The re-run's outcome is the mutant's: caught or missed
+replaces the pass's timeout; a second timeout stays one. `run.json` carries the
+mark (`timeout_rerun: 1`) and each re-run (the mutant, both passes' outcomes,
+seconds and logs, the test each log names, the command, the method). A job is limited to
 six hours. A failed baseline, interrupted job or missing shard fails the score
 check. These limits bound work; they never turn an unfinished run into a score.
 
-The runner uses copied source trees, with `--in-place` absent. Both copies and
-build products are under the runner's temporary directory, outside the checkout.
+**A survivor is confirmed in two stages (#705).** A kill ends at the earliest
+failing test binary, and cargo runs a shard's binaries in its own order, so a
+mutant of a file whose own tests sit late in that order waited behind every
+other binary of its module that cargo runs ahead of them: the kills carried 80
+percent of the complete run's mutant minutes (3,496 of 4,369, run 41753882105).
+Since #705 a shard runs in two stages. Stage one is `--lib` and each file's
+reaching rows: the binaries of the file's direct set (and its surface's
+`SURFACE_TESTS`) whose `tests/CLAUDE.md` row names the file's path or file name,
+or whose source names one of the file's own items (a top-level `pub` item, or
+the file's module name) in a `bsv_rs::` path or a `bsv_rs::...::{...}` group
+(`stage_one`, the plan's `stage_one` member; 0 to 227 binaries a file at
+`5d26f6c6`, median 0, so most files' stage one is `--lib` alone). The shard's
+mutants are grouped by their file's stage-one set, one pass a group (`stage/1/<n>/`;
+at most 25 on a script shard, 4 BEEF, 2 Merkle, 8 wire and 10 substrates, the
+distinct sets of each surface at `5d26f6c6`). Stage two runs only when stage
+one leaves survivors: one pass over them alone with the shard's whole set,
+the one-pass command's (`stage/2/0/`). So a kill in stage one is a kill by a
+binary of the shard's set, a survivor is a survivor of the whole set as before,
+and the oracle's reach is whole; a mutant either stage times out goes to #781's
+lone re-run on the shard's whole command, as before. A stage-one kill can be a
+mutant the one pass read as unviable (a binary outside stage one that the
+mutant does not let build) or as a timeout (a binary outside its reaching rows
+that it hangs), so a file's score can rise above its one-pass score; its
+survivors cannot change. A mutant stage one reads as unviable is final: stage
+one builds a subset of the whole set's targets. Each pass names its
+mutants by anchored `--re` and their lines by `--in-diff` (`lines.diff`, one
+hunk a line), runs with its own baseline (a red baseline fails the shard; the
+test timeout three times its own baseline's, at least the surface's floor) and
+runs `--in-place` in the checkout, so every pass of the shard builds in one
+tree (`--in-place` conflicts with `--jobs`; in place is one mutant at a time).
+`run.json` carries the mark (`confirmation: 2`), each file's stage-one set and
+each pass (its stage, files, binaries, mutants, command and exit code); the
+score's judge refuses a stage-one binary outside the shard's set, a mutant in
+no stage-one pass or in two, survivors without stage two, a stage two on other
+mutants than stage one's survivors or on less than the whole set, a pass that
+tested fewer mutants than it was given or whose baseline failed, a pass whose
+command is not the one its record derives (its mutants, binaries, the
+surface's features and limits, the shard's skips), a lone re-run on less than
+the shard's whole set, and shards of one night under both rules; another shard's mutant a pass meets on one of its
+lines (a `StructField` mutant `--re` does not filter) is left out. The score
+names the stage of every kill (`stage_kills`, each file's `caught_by_stage`:
+one, two or the lone re-run; a re-run's kill names the stage that timed out,
+`timed_out_in`) and the summary's line counts them. `--stages 1`
+keeps the one pass, judged as before. The cost of the stages is a baseline a
+pass (`--lib` and its rows) where the one pass had one baseline, and a mutant
+stage one does not catch is built and runs `--lib` twice; the saving, every
+kill stage one makes, is mostly the test targets a kill no longer builds
+(stage one builds `--lib` and its rows alone). Both are measured by the next
+complete run, whose record
+reads the stages: `mutants_record.py` reads each staged shard through the
+judge's own reader, so a survivor is one of the whole set as in one pass; a
+mutant's kill is named by its stage, a shard's mutants minutes are its passes'
+sum, a mutant's minutes stand under its verdict's heading whichever pass spent
+them, and the record carries `confirmation`, `stage_kills` and the kills by
+stage, held to the scoreboard's. Rows
+carried from earlier nights were judged in one pass, so a night's table can
+mix the two rules' figures.
+
+**A probe of the stages (#705).** The dispatch input `probe_file` (empty by
+default) names one measured file: the plan's mode is `probe`, the file alone in
+one shard (`<surface> 0/1`), the reach rule and the record unread and the
+lockfile resolved in the pin job; the score job judges the shard as a night's
+and writes no `mutation-record`, so no night carries from a probe; the fuzz
+stage and both lines' full-set dispatches skip (`tests/arch_nightly_cap.rs`
+pins the input and the three conditions). A probe is the smallest run that
+shows a staged shard on a hosted runner: its shard's log names each stage's
+pass, its artifact holds `stage/1/<n>/` and `stage/2/0/`, the summary's line
+counts the kills by stage, and `mutants_record.py fetch` and `write --previous`
+read it as a complete run's shard.
+
+**A probe of a diff (#705).** The dispatch input `probe_base` (empty by
+default; a ref or a sha as the runner's checkout names it, `origin/beta` for a
+pull request into `beta`; a bare branch name resolves to nothing there)
+measures only the mutants on the lines the probed commit adds or changes
+against its merge base with the base. Renames are not followed
+(`--no-renames`): a renamed file, and code moved between or inside files, is
+read as added, so every mutant in it is listed whatever its text. The pin job
+reads the diff of `src/` before anything is installed (`nightly_mutants.py
+probe-diff`), after the plan's refusals of the dispatch (`probe_file` and
+`probe_base` together, `probe_base` with the complete mode, a base that names
+no commit); a diff that adds or changes no line of a measured file says so in
+the summary and skips every later step and job, so the run ends green there
+with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
+the diff beside `plan.json` with its digest, one shard per surface the diff
+touches, and each shard lists its candidates by cargo-mutants' own `--in-diff`
+of it (27.1.0), then runs the two stages and the lone re-run as a night's
+shard does. A surface's mutants run in one shard whatever their number, under
+the job's 360 minutes: a diff across many files of one surface may need a
+complete run instead. The score job lists each missed mutant (its file, the
+lines of its span, the mutation and the stage whose set it survived) with the
+counts, judges no floor (the floors judge complete runs alone), checks that
+each shard ran on the plan's diff by its digest, and is red only on missing or
+broken evidence; no record is written, and the fuzz stage, both full-set
+dispatches and the bench skip.
+
+**The probed head (`probe_head`).** Empty by default (the dispatched commit),
+or a branch of this repository or a full sha on one: the pin job reads the
+head from its checkout's branches (it fetches every branch) and pins it in the
+commit's place, refusing a head no branch holds (a pull request from another
+repository) in words, a head with `commit`, and a head without `probe_base`.
+The workflow and its scripts are the dispatched commit's, the head only the
+tree measured: the pin job, the shards, their tail and the score put the
+dispatched commit's `.github/scripts` in place of the head's before any step
+reads them. So any open pull request of this repository is probed from
+`beta`'s copy of the workflow, its head's own copy unread:
+`gh workflow run nightly.yml --ref beta -f mode=incremental -f
+probe_base=origin/beta -f probe_head=<its branch>`.
+
+What a probe's jobs hold: the workflow names no repository secret, and no step
+of the pin job, the shards, their tail or the score is handed a token under a
+probe. The pin job (`contents: read`, `actions: read`) has one step that is
+handed one on a night, the record's lookup (`GH_TOKEN`), which skips under
+either probe; the shards, their tail and the score (`contents: read`) have
+none. Their checkouts (the repository, the scripts, the conformance corpus)
+take the job's own read token inside the checkout action, never persisted
+(`persist-credentials: false`).
+
+Under `probe_head` the pin job, the shards and their tail take root from the
+job's user before any of the head's code runs, in the step right after the
+dispatched scripts are in place (`Drop root before the probe's head is built`):
+while sudo is still held it closes the container socket to root alone and sets
+the kernel to refuse a debugger's attach to a process that is not a child, then
+removes the user from the groups that reach root and removes its sudo rule; it
+then proves each shut (`sudo -n true` fails, the socket is not writable, the
+attach setting reads 1 to 3) and fails the job otherwise. So the head's build
+scripts and tests are not root on the runner and cannot read another process's
+memory there. The scripts are the dispatched commit's until the head's own code
+runs: its build scripts and tests run as the job's user and can rewrite what
+that user owns, the workspace and the files the later steps of that job run
+among them, so a probe's shard evidence is as honest as the head; the score job
+reads it from a clean checkout, and a probe is a reader's aid, never a gate.
+The full sets' and the bench's dispatches, whose runs read the repository's
+secrets (the dependents' read token, the bench's corpus token), skip under
+either probe.
+
+A probe holds one slot a surface its diff touches, at most six. A full run's
+concurrency group is the dispatched ref's (`nightly-<ref>`), one run at a time,
+never cancelled in progress. A probe's group carries the head it measures and
+its file after a space (`nightly-<ref> probe <head> <file>`: its `probe_head`,
+else the commit it measures, `commit` or the dispatched sha, then its
+`probe_file`, empty for a diff probe), so two probes of different heads, or of
+different files at one head, dispatched at `beta` run side by side and beside a
+night (give each `-f heavy_max_parallel=1` while a night runs), and two of one
+head and file run one after the other. No ref name holds a space, so a probe's group is never a full
+run's. GitHub keeps one pending run per group and cancels it when a later run
+of the group is queued: until #705's fold every probe dispatched at `beta`
+shared the full run's group, so a third dispatch cancelled the second while
+both waited behind the first (run 46545563679, 2026-12-01). A third dispatch of
+one head and file still cancels that pair's pending second.
+
+A probe's shard and its tail are bounded at 60 minutes (`timeout-minutes`), a
+full run's at 360. The green probes of 2026-11-30 held their shard 8 to 15
+minutes (whole runs 12 to 18); one held its shard past ninety minutes on 49
+survivors of stage one, each running the whole set for about 222 seconds. Sixty
+is four times the longest green probe and ends such a probe inside the hour;
+a timed-out probe's evidence is what its upload step reached. A diff that needs
+longer is probed by its files (`probe_file`) or read by a complete run.
+
+The lone re-runs use copied source trees, with `--in-place` absent; the stages
+run in place (above). Both copies and build products are under the runner's
+temporary directory, outside the checkout.
 One worker per shard prevents independent copies from sharing mutable build
 products through a single `CARGO_TARGET_DIR`.
 The mutation runner enables `CARGO_INCREMENTAL=1`, including when the host
 environment disables it, so each mutation can reuse the baseline's compilation.
 
 The test command is `cargo test --features "full,http" --locked --lib`, followed
-by one `--test NAME` for every suite in the row below. The same target selection
-applies to `cargo test --no-run`. The library target is essential: it includes
+by one `--test NAME` for every target of the shard's selection (below, "The
+selection", #685). The wire surface's word is `full,http,tracing`
+(`SURFACE_FEATURES`, #603): `src/wallet/wire/diagnostics.rs` is compiled only
+under `tracing`, which is outside `full`, so under `full,http` its two mutants
+rewrote unbuilt text and read `missed` in the complete run of 2026-11-04; the
+wire surface also runs `wire_tracing_sink` beside its selection
+(`SURFACE_TESTS`), where its kills live. The script surface's word is
+`full,http,a8-read-in-place` (#601): `src/script/cursor.rs` is compiled only
+under that unstable feature, outside `full`, so under `full,http` its mutants
+read `missed` (0 caught of 106 on its pull request's probe); its kills are the
+library's own tests, which `--lib` runs. The other three surfaces keep
+`full,http`. The same target selection
+applies to `cargo test --no-run`. The library commits no `Cargo.lock`, so each
+mutation job runs `cargo generate-lockfile` in its checkout before cargo-mutants
+copies it: `--locked` then holds the baseline and every mutant to one graph
+(#574). Cargo runs every test binary through
+`.github/scripts/test-runner-memory-ceiling.sh`
+(`CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER`), which sets `ulimit -v` to
+4,000,000 KB (`MUTANTS_TEST_VMEM_KB`), well under half the 16 GB hosted runner,
+since a doubling Vec touches up to the ceiling before its next reserve fails: a
+mutant whose loop allocates without bound aborts on the refused allocation and
+is caught, where it once exhausted the runner before its test timeout; the
+baselines peak at 805 MB of address space, and a step before the mutants runs
+the library's test list through cargo and fails unless the runner's marker
+(`MUTANTS_CEILING_MARKER`) records that limit (#577). The library target is essential: it includes
 the codec and interpreter's inline tests. Unit tests are scoped with libtest
 `--skip` arguments to keep the relevant source namespace: `script`, `transaction`
 for BEEF, `transaction::merkle_path`, `wallet::wire`, or `wallet::substrates`.
@@ -69,29 +477,220 @@ rescans take minutes in a debug build, and retains its focused unit tests and
 the three integration suites below. The full CI library gate and the lane's
 full-suite check retain those randomized tests; a mutation score never claims
 they ran for each mutant. The mutation loop also omits `merkle_path_cost`,
-`beef_deep_chain`, `beef_stream_deep`, `beef_stream_pause` and
-`beef_stream_linear_spend`: these include
-large stress cases and wall-clock bounds, which remain in the lane's full-suite
-gate. Within `beef_stream`, `the_whole_path_walks_a_wide_bump_in_linear_time`
-also stays in that gate, so its wall-clock bound cannot count as a caught mutant.
+`beef_deep_chain`, `beef_stream_deep`, `beef_stream_pause`,
+`beef_stream_linear_spend`, (since #685 brought it into the wallet surfaces'
+reach) `wallet_http_json_linear_432` and (since #705's probe) `overlay_ship_discovery_804`
+(`COST_CHECKS`): these include
+large stress cases, wall-clock bounds and time ratios, which remain in the lane's full-suite
+gate. `overlay_ship_discovery_804` holds three tests of 16 MiB BEEFs at once, about
+3.2 GB resident, past the shards' 4,000,000 KB virtual-memory ceiling, so a whole-set
+baseline holding it aborts before any mutant (run 46372808784); the next binary of the
+script set peaks at 0.8 GB. Within `beef_stream`, `the_whole_path_walks_a_wide_bump_in_linear_time`
+also stays in that gate on every surface, so its wall-clock bound cannot count as a caught mutant.
 HTTP tests use `wiremock`; the job has no wallet
 credentials and makes no live wallet call.
 
-| Surface | Files mutated | Integration test targets |
+| Surface | Files mutated | Integration test targets since #706's rows (#685, the direct reading) |
 | --- | --- | --- |
-| script | `src/script/**/*.rs` | Every `tests/script_*.rs`, `template_tests`, `sighash_tests`, `resource_limits`, `conformance_scripts`, `identity_spend_witness` |
-| BEEF | `src/transaction/beef*.rs` | `transaction_tests`, `beef_stream`, `beef_limits`, `beef_atomic_graph`, `conformance_beef` |
-| merkle path | `src/transaction/merkle_path.rs` | `transaction_tests`, `merkle_path_lone_leaf`, `conformance_beef` |
-| wallet wire | `src/wallet/wire/**/*.rs` | `wallet_tests`, `wire_method_roundtrip_tests`, `wallet_wire_cross_sdk_tests` |
-| wallet substrates | `src/wallet/substrates/**/*.rs` | `wallet_tests`, `wallet_http_json_busy_tests` |
+| script | `src/script/**/*.rs` | 138: the binaries naming `script` (a `bsv_rs::script` path, a crate-root re-export of it, or a row's Modules cell naming it) |
+| BEEF | `src/transaction/beef*.rs`, `src/transaction/beef/*.rs`, `src/transaction/beef_stream/*.rs` (the last two since #705) | 107: those naming `transaction` |
+| merkle path | `src/transaction/merkle_*.rs` (since #705; `merkle_path.rs` and `merkle_path_walk.rs` until then) | the BEEF surface's 107 (one module) |
+| wallet wire | `src/wallet/wire/**/*.rs` | 131: those naming `wallet` |
+| wallet substrates | `src/wallet/substrates/**/*.rs` | the wire surface's 131 (one module) |
+| identity | `src/identity/*.rs` (since #705; the five files one run measured until then, #907 line 4: `client_attributes.rs`, `query_bounds.rs`, `evidence.rs`, `contacts.rs`, `contacts_cache.rs`) | 53: those naming `identity`; the five floored at their measured scores (93, 100, 100, 100, 86), every other file at the default 80 until a run measures it |
+
+**Every file of a surface is measured** (#705). A file split off a measured file
+stays in its surface: the splits that keep a file under its line ceiling move
+code into new files, and a surface named by a list or a narrow glob left them
+out. The reading of the complete run of 2026-12-02 found the BEEF surface
+measuring 8 files and the Merkle surface 2, while 13 files under
+`src/transaction/beef/`, 11 under `src/transaction/beef_stream/` and five Merkle
+siblings (`merkle_node.rs`, `merkle_path_batch.rs`, `merkle_path_legal.rs`,
+`merkle_path_tsc.rs`, `merkle_path_verify.rs`) held the surfaces' code in no
+set; the identity surface measured 5 of its 23 files (one of the others,
+`contacts_actions.rs`, split off `contacts.rs`). Since then each surface names
+its home (`SURFACE_HOMES` in `nightly_mutants.py`: `src/script/`,
+`src/transaction/beef`, `src/transaction/merkle_`, `src/wallet/wire/`,
+`src/wallet/substrates/`, `src/identity/`) and every `.rs` file whose path
+begins with one is in its surface's set, test-only, or a row of `OUTSIDE_SETS`
+with its reason (its one row a child module of a test-only module); the scripts'
+tests refuse any other (`files_outside_sets`), so a new split file joins its
+surface or the next night's `source` job, which runs the scripts' tests before the
+plan, fails (no check of a pull request runs them). The gate paths are the script, BEEF and Merkle
+surfaces' every file (`is_gate_path`). The sets grew from 765 to 1,449 BEEF
+mutants, 87 to 175 Merkle and 235 to 981 identity (as listed; 234 identity
+mutants measured); script (2,556), wire (747)
+and substrates (1,162) did not move.
+
+**The selection** (#685, the keeper's row of 2026-11-03 and word of
+16:1xZ; `selection` in `nightly_mutants.py`). A measured file's test targets are
+every integration binary that names its module, with `--lib`: the direct
+reading (`Tree.direct` in `affected_tests.py`, the run's alone), the binaries
+whose sources name the module by a `bsv_rs::<m>` path or a crate-root
+re-export, or whose `tests/CLAUDE.md` row names it in its Modules cell (since
+#706; a row named it or a file of it anywhere in its text before). A pull
+request's plan (`reach`, #680) reads `Tree.users` instead: those binaries and,
+one level, the binaries of the modules whose library code names `crate::<m>`;
+the run does not take the callers' level, where a build and not a run per
+mutant is the cost. The branch's reading before the fold took it and put 216
+of the 283 binaries in a script file's set, about 5,237 to 8,090 estimated
+shard-minutes against the 903 of run 41347058507 (the fixed lists; the complete run 41753882105
+under the direct reading measured 4,438, below). Three of that reading's targets are
+left out: a binary reached only by reading the source's text (the six `arch_*`
+walks of `src/`, a literal naming the file), since a mutant rewrites the text it
+reads and its verdict on the text tests no behaviour; the binaries the Test Suite
+runs apart (`memory_profiling`, `wire_tracing_sink`; the wire surface runs the
+sink beside its selection since #603, not through it); and the cost checks
+above. Every source of a module reaches the same binaries, so the 85 measured
+files' sets are three: 138 for the 43 script files, 107 for the four BEEF and
+Merkle files, 131 for the 38 wire and substrates files (median 138; 136, 104 and
+134 at `2d3f5fd1`, before #706's rows; with the callers' level 214, 204 and 164,
+216, 206 and 166 before). A file the
+rule names no binary for runs `--lib` alone and the plan names it (`lib_only`;
+none at `2d3f5fd1`). Both findings' tests are in the direct sets by their
+`bsv_rs::script` paths: `tests/pubkey_encoding_660.rs`,
+`tests/pubkey_point_shapes_660_adv.rs` and `tests/p2pk_hybrid_625.rs` name
+`bsv_rs::script` items, and their `tests/CLAUDE.md` rows named no module then
+(the rule read of `59eeedcc`; the fold's text had said the rows name `script` and
+the templates); since #706 the three rows name `primitives` and `script`. cargo-mutants runs one test command per shard, so a shard
+runs the union of its files' sets (`surface_tests` in the plan, the night's
+files' union; a complete run's is the surface's). Until #685 each surface ran
+the fixed list its row named (the script surface `tests/script_*.rs` and five
+targets, 45 at `55424846`): the #660 tests (`tests/pubkey_encoding_660.rs`,
+`tests/pubkey_point_shapes_660_adv.rs`) never met `src/script/spend/key_point.rs`'s
+mutants nor `tests/p2pk_hybrid_625.rs` `src/script/templates/multisig.rs`'s, so the
+measured scores left out kills the suite had (#681's opening lane, PR #684). Every
+target of the five fixed lists is in its surface's set.
+
+**Two readings, two rules.** The callee rule (2026-11-03 00:1xZ, #666) is the
+PLAN's: which measured files a night re-measures, a changed file's own and those
+of the modules naming its module (`callee_added` in the plan). The direct rule
+(#685, the keeper's word of 2026-11-03 16:1xZ) is the RUN's: which targets a
+mutant's tests are, the binaries naming the file's own module, no caller's. No
+reader takes the one for the other: a caller's files are re-measured when its
+callee changes, and its binaries are not run against the callee's mutants. One side effect stays: the
+unit-test `--skip` prefixes apply to every binary of the command, and on the
+script surface they skip six integration tests (of 2,503 listed on one host),
+all in `wallet_originator_option_329` (its `auth::`, `identity::`, `kvstore::` and
+`registry::` modules); the fixed lists' targets were under the same prefixes.
+
+**What the direct reading leaves uncounted: the reading's stated limit.** The
+score is the measured file's under the targets that name its module, not the
+whole crate's; no reader takes it for the whole. A binary that reaches a module
+only through a caller (it names `bsv_rs::transaction` and the transaction code
+calls `crate::script`) is not in that module's set, by construction: its kills
+of the module's mutants are not counted. Since #706 a row names modules by a
+convention a guard pins (`tests/CLAUDE.md`, "A row's modules"). Its Modules cell
+names at least the modules its binary's source names by a `bsv_rs::<m>` path or a
+crate-root re-export (a type or, since the #708 fold, one of the fourteen
+functions such as `bsv_rs::sha256`), over the binary and the module files it
+declares; a row shared by several files names each file's apart (`` `a.rs`:
+`m`; `b.rs`: none ``), its union no file's, so the #537 and #544 rows no longer put
+their twelve binaries in the `identity`, `kvstore`, `registry` and `storage` sets
+(five #544 files in `primitives`) their sources never name.
+`tests/arch_tests_claude_rows_name_modules_706.rs` refuses a binary without a row,
+a row naming fewer, a shared row without a part per file and a stem named in
+two rows (#712: every reader keys by the stem and keeps the last copy);
+`.github/scripts/rows_from_sources.py` writes the cells, and its `--check`, the
+guard's refusals in Python, runs in the Test Suite's plan step beside the plan's
+own tests. That clause moves no selection: `Tree.uses` reads the source already.
+What moves one is the caller clause, a module the binary reaches only through a
+caller named where the row's description says the binary exercises it. It is a
+judgment, applied once by the writer's word list (`CALLER_WORDS`; a shared row
+takes none, its description being every file's), and its six pairs are frozen in
+`tests/caller_modules_706.txt`, which the guard and `--check` both read:
+`beef_order_held`, `beef_stream_603_s4` and `registry_integration_tests` in
+`script`, `auth_fetch_423_payment`, `wallet_http_json_pending_432` and
+`wallet_http_json_success_bytes_365` in `transaction`. `affected_tests.py` reads
+the cell alone (`row_modules`; a row of four cells, the table before #706, by the
+old patterns), so a description pointing at another file's witnesses
+(`src/identity/...` in an auth binary's row) puts no binary in that module, and
+reads a re-exported name only through the crate's path (`used_modules`; the word
+reading took `WalletFaultFamily::Transport` for `auth` and a comment's "Address"
+for `script`). The class (`Tree.users(m)` less `Tree.direct(m)`, less the
+`arch_*` walkers, the two apart and `COST_CHECKS`) is 76 script, 97 transaction
+and 33 wallet binaries since #706. Before #706 it was 80, 102 and 32: the rule
+read of `59eeedcc` (2026-11-03), which the docs fold recomputed from
+`affected_tests.py`'s `Tree` on `59eeedcc` (a read-only script; 81, 103 and 33
+before the exclusions, one cost check each); #706's lane before its fold gave 76,
+97 and 27, the six binaries the shared rows' union put in `wallet` since back in
+the class. Every one of the 287 integration binaries has a row, and 19 rows name
+no module (the 17 `arch_*` files, `readme_examples`, `wallet_fault_439`, whose
+names are `error`'s); before #706, 233 of the 256 rows of a binary named none by
+`row_modules` (a `src/<m>/` path or a `` `<m>::`` path in the row; the rule read
+gave 223 of 256, which the docs fold did not reproduce by that reading or a looser
+one). The rows decide little: three script and three transaction binaries are in
+a set by their row alone, the six frozen pairs, and no wallet binary (before #706
+none, none and one, `primitives_public_key_forms_498` by its description's
+pointer). On #703's night a changed row re-measures the files of the modules its
+reading gains or loses: the night after #706 lands re-measures the script, BEEF,
+Merkle, wire and substrates files once (the record: `docs/lanes/fix-706.md`).
 
 The globs include files directly in each directory and its descendants.
-`tests/CLAUDE.md` documents these suites. The conformance targets also exercise
-the committed vectors; their external ts-stack corpus portions skip unless
-`BSV_CONFORMANCE_DIR` is supplied. The dispatched job does not claim those skipped
-portions as evidence. CI's separate vector job supplies its pinned corpus.
-The sibling script harness remains the other oracle; production edits under
-`src/script/` or `src/transaction/` still require its before/after seed run.
+`tests/CLAUDE.md` documents these suites. The conformance targets read the
+ts-stack corpus and skip, passing vacuously, when `BSV_CONFORMANCE_DIR` names
+no `META.json`. Since #602 each mutation job checks the corpus out as `ci.yml`'s
+`checks` job does for its vectors step (`bsv-blockchain/ts-stack` at
+`57c5f13055b555b83c1ef368fff3650abd21b6ef` since #1080 (`edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9` until then), the commit the pinned totals were
+audited against, sparse `conformance`, no credentials, `path: ts-stack`), sets
+`BSV_CONFORMANCE_DIR` to `$GITHUB_WORKSPACE/ts-stack/conformance` in the job's
+environment and asserts `META.json` before the baseline, so `conformance_scripts`
+(script surface) and `conformance_beef` (BEEF and Merkle surfaces) run the
+corpus's script evaluation (5,122 vectors since #1080) and BEEF vectors against every
+mutant. The runner passes its environment to cargo-mutants, which passes it to
+each test run in its copy of the tree; the variable names the checkout's corpus,
+not the copy's (cargo-mutants also copies the `ts-stack/` directory, about
+10 MB, since it is not ignored: harmless). Unset, the suites' default
+`../ts-stack/conformance` resolves against that copy under `TMPDIR`, never the
+checkout, so a mutation run without the variable reads the narrow figure even
+with ts-stack checked out beside bsv-rs.
+
+The sibling script harness remains the other oracle; since #97 (S1) it runs on
+every pull request into beta and every push to beta, with no reach filter (about
+1m7s on GitHub; `tests/sibling/CLAUDE.md`, "When it runs: always") (`ci.yml`'s `sibling` job, one command:
+`.github/scripts/sibling_harness.py run`, manual `tests/sibling/CLAUDE.md`), all
+nine corpora against the committed column, in place of the hand before/after
+seed run.
+
+### The narrow figure and the widened one (#602)
+
+The first complete scoreboard, run 41294262955 at `ab155018` (2026-11-01,
+artifact 13083854460), was measured without the corpus: the conformance suites
+skipped in every baseline and every mutant, so its scores (the sixteen gate-path
+files below 80 and their 517 survivors, #603; the floors table on #602) are the
+**narrow** figure. The **widened** figure is the first dispatch after #602's
+landing, the same selection with the corpus read. Floors are set from the
+widened figure, never the narrow one, and the census record carries both
+side by side, so a moved score says it moved because the corpus caught what the
+narrow suites did not. The widened figure is run 41327640129 at `b8d0a008`
+(2026-11-01 16:41Z): ten gate-path files moved (`spend/bitwise.rs` 36.36% to
+85.71%, `merkle_path.rs` 53.93% to 71.91%, `spend/splice.rs` 77.67% to 82.04%
+among them), none elsewhere; the floors and the record are below
+("The floors (#602)").
+
+The local witness on one file (`src/script/not_judged.rs`, three viable
+mutants, the script surface's selection, cargo-mutants 27.1.0, macOS, 2026-11-01).
+libtest captures a passing test's output, so neither the suite's `SKIP` line nor
+its summary line reaches `mutants.out/log/`; the logs show the corpus by the
+`conformance_scripts` binary's time, and a corpus that cannot be read shows it
+by failing the baseline:
+
+| Reading | `conformance_scripts` in the baseline's log | Caught | Missed | Score |
+| --- | --- | ---: | ---: | ---: |
+| narrow (corpus unset) | 3 passed in 0.00 s (the suites return at the missing `META.json`) | 2 | 1 | 66.67% |
+| widened (corpus at `edf6e03`) | 3 passed in 1.44 s (the corpus's 5,116 vectors run) | 2 | 1 | 66.67% |
+| broken (the copy at `edf6e03` without `vectors/sdk/scripts/evaluation.json`) | `conformance_scripts_evaluation ... FAILED`: the unmutated baseline fails, no mutant runs | | | |
+
+On this file the corpus changes no outcome: the two `flags_message` mutants are
+caught by earlier suites, and the surviving `Display::fmt` replacement is not
+observed by the corpus either (`conformance_scripts` judges verdicts and never
+names `NotJudgedCause`). The witness shows that the variable reaches the mutants'
+test runs (the binary's time in the baseline's and the surviving mutant's log,
+and the broken corpus's red baseline) and what the oracle now runs; the score
+movement on the other files is the widened dispatch's to measure. Run directly
+with `--nocapture`, the suite prints its summary, `total=5116 run=4120
+passed=4109 unsupported=959 skipped=37 known_failures=11 failures=0
+panics=0`.
 
 ## Score and evidence
 
@@ -100,30 +699,604 @@ The `mutation-summary` artifact holds the same table as Markdown and
 `mutation-summary.json`. The `mutants-SURFACE-SHARD` artifacts hold the generated
 candidate list, source commit, exact command, outcomes and diffs. Retention is
 30 days. They omit `lock.json`, debug logs and arbitrary test output, which can
-carry host metadata or test values. Download evidence before retention expires;
+carry host metadata or test values; since #781 they keep each lone re-run's
+`rerun/<n>/outcomes.json` and `line.diff` and no log of any mutant: what a
+second timeout's log names (the last test binary's file name, the tests libtest
+saw running past a minute) is read into `run.json`'s `named` when the re-run
+ends, and the timeout table reads it there (the strength read of #784: the
+kept log carried host paths, the full rustc line and the whole libtest output).
+Download evidence before retention expires;
 on a lane host, keep it under `/Volumes/Lanes/out/bsv-rs/oracle-nightly/`.
 
 For each file:
 
 ```text
-viable = caught + missed + timeout
+viable = caught + missed
 score = 100 * caught / viable
 pass = 100 * caught >= floor * viable
 ```
 
-Unviable mutants are reported but excluded from the denominator. A timeout is
-not a caught mutant. A file with generated mutants but no viable result fails.
+Unviable mutants are reported but excluded from the denominator. A mutant that
+timed out in its shard's pass is judged by its lone re-run (above, "What
+runs"): caught or missed as it reads there; one that times out again is excluded
+from the denominator and listed in the report's timeout table (the file, the
+mutant, the shard, both passes' seconds, the method, the test the log names),
+each its own row, an environment artefact or a hang read from that test: never
+a survivor and never a kill, as cargo-mutants keeps `Timeout` a class apart
+(#781, the keeper's word of 2026-11-04 15:2xZ: no margin on a floor; the judge,
+not the floor, carries a timeout). A file with generated mutants whose every
+judged mutant timed out twice (`viable = 0`, at least one timeout row) reads
+`UNJUDGED`, never `NO VIABLE MUTANTS` (the compiler's label, below), its
+mutants in the timeout table and the file listed by name in the record's census,
+so nothing drops in silence (#781, the keeper's word of 2026-11-04 16:1xZ). The
+rule in one line (the keeper's word of 16:2xZ): wherever the night enforces a
+number for a file (an explicit `mutation_floors` entry, the 80 of a gate path,
+or the 80 a file elsewhere without an entry is held to), a timeout-only file
+fails closed, with the one error `floor has no measured file: <file>` and the
+Result `FAIL`; `UNJUDGED` and green only where the night claims nothing for the
+file and measures it for the record alone. Every file a night judges has such a
+number, so a timeout-only file it judges fails; `UNJUDGED` and green is a carried
+row's (the night reds no carried figure; a carried row with an explicit entry
+still fails on that floor). `TimeoutReRun781` pins the floored, the default and
+the gate cases.
 Files generating no mutants are listed as `NO MUTANTS`, without a numeric score.
+The report's Result column, whole: `PASS`, `FAIL`, `NO MUTANTS`, `NO VIABLE
+MUTANTS` (every mutant unviable), `UNJUDGED` (every judged mutant timed out
+twice, on a carried row; #781) and `PARTIAL` (a surface of the file incomplete).
 The check requires every candidate to have exactly one recognized outcome,
-successful baselines, matching tool versions, matching source commits and all
-20 shards. Duplicate, missing, corrupt or unfinished evidence fails closed.
+every timeout its lone re-run (the re-run finished, its re-timed baseline
+green, the one mutant alone in it, its outcome the one `run.json` records),
+one timeout rule across the shards, successful baselines, matching tool versions, matching source commits and
+every shard of the plan (`report --plan`; a local replay's `--expected-shards`). Duplicate, missing, corrupt or unfinished evidence fails closed.
 The integer comparison avoids accepting a displayed percentage rounded upward.
 
-The default floor is 80% per file. `MUTATION_FLOORS` in the workflow contains
-only explicit exceptions, with that file's complete measured score rounded
-down and a link to its improvement issue. Partial samples cannot establish or
-lower a floor. Raising a floor follows a complete run with the same test command;
-an unexpected failure is investigated, never automatically ratcheted downward.
+Evidence from before #781 (the 2026-11-01 and 2026-11-04 runs' artifacts, whose
+`run.json` carries no `timeout_rerun` mark and no `rerun/`) is judged under its
+own rule, `viable = caught + missed + timeout`, the timeout counted as not
+caught: `mutants_record.py write` re-derives `docs/census/mutants-2026-11-04.md`
+and `.json` byte for byte from run 41753882105's artifacts, and a carried
+record row keeps the denominator it was measured with (`judge` reads the row's
+`viable`).
+
+A complete run's record compares a run with the record before it, and the two
+may be under different rules. Under the re-run the record says which: the
+previous record's survivors are read under its own rule (`previous_survivors`:
+a record without `timeout_rule` counted its timeouts as survivors, a marked one
+did not; `totals.previous_timeout_rule` names it), and the survivor term's
+share of minutes has the timed-out passes and the re-runs' baselines in its
+denominator, which a record before #781 has not, so the two shares are not one
+measure (the record's legend says so). A record under the old rule is written
+as it was.
+
+A file whose generated mutants are all unviable (each replacement refused by
+the compiler, so nothing a test can catch; no timeout row) is listed as
+`NO VIABLE MUTANTS`,
+without a score, when its surface has viable mutants elsewhere; if a surface
+has no viable mutant at all, the build is read as broken and every such file
+fails (#81's fail-closed intent, kept). `src/wallet/substrates/http_json/answer.rs`
+is the one such file in both 2026-11-01 runs: its two mutants replace
+`refusal -> Error` and `success -> Result<R, Error>` with `Default::default()`,
+and `Error` has no `Default`. A floor cannot be set on such a file.
+
+### The floors (#602)
+
+On the owner's word of 2026-11-01 14:1xZ through the keeper: 80% caught on
+the gate paths (every file of the script, BEEF and Merkle surfaces: `src/script/**`,
+`src/transaction/beef*.rs` and the files of `beef/` and `beef_stream/`, the
+`src/transaction/merkle_*.rs` files; the last three groups since #705), and elsewhere
+(`src/wallet/wire/**`, `src/wallet/substrates/**`, and the identity surface's five floored files since
+#907 line 4, its other files at the default 80 since #705) the measured value is
+the floor, never lowered,
+raised by a landing that raises the score. The floors live in the ratchet's
+record, `docs/ratchets.json`'s `mutation_floors` member (`{"percent": N,
+"issue": URL}` per file), which the score job reads from the measured commit
+(`nightly_mutants.py report --floors docs/ratchets.json`, the default; the
+workflow's former `MUTATION_FLOORS` string is gone) and which
+`tools/ratchet/run --check --against <base>` refuses to lower or remove
+([RATCHETS.md](RATCHETS.md)). A gate-path file carries no entry (the report
+refuses one); a file elsewhere at or above 80 carries none until a raise needs
+one. A floor under 80 names its improvement issue. Partial samples cannot
+establish or lower a floor; an unexpected failure is investigated, never
+ratcheted downward.
+
+The 29 entries are the widened run's scores rounded down (run 41327640129,
+written by `.github/scripts/mutants_record.py floors --write`); every file
+elsewhere scored the same in both runs, so they equal #602's narrow table.
+The record of both runs, every measured file side by side, the gate paths'
+survivors by `file:line:column` and the survivors the corpus killed, is
+`docs/census/mutants-2026-11-01.md` (and `.json`), written by
+`mutants_record.py write` from the artifacts (the commands are in the record).
+
+| Figure | Run | Scoreboard as it ran (80 everywhere) | Under the record's floors |
+| --- | --- | --- | --- |
+| narrow, no corpus | 41294262955 at `ab155018` | 31 PASS, 46 FAIL, 15 NO MUTANTS | |
+| widened, corpus at `edf6e03` | 41327640129 at `b8d0a008` | 33 PASS, 44 FAIL, 15 NO MUTANTS | 62 PASS, 14 FAIL, 15 NO MUTANTS, 1 NO VIABLE MUTANTS |
+
+The fourteen failures are the gate-path files below 80 (548 gate-path
+survivors under the widened oracle, 396 of them on those fourteen; 97 of the
+narrow run's 643 killed by the corpus, all in the script and BEEF/Merkle
+surfaces; two timeouts new to the widened run, both caught in the narrow
+one). They stay red until #603's lanes land: that is the gate.
+
+The complete run 41753882105 at `2ff81a44` (dispatched 2026-11-04 01:24:50Z,
+the corpus at `edf6e03`; its record `docs/census/mutants-2026-11-04.md` and
+`.json`, written by `mutants_record.py write --widened <run> --previous
+docs/census/mutants-2026-11-01.json`, the one-run form) measured every gate-path
+file at or above 80: 80 PASS, 0 FAIL and 5 NO MUTANTS under the floors at
+`2ff81a44`, 80 PASS, 0 FAIL, 4 NO MUTANTS and 1 NO VIABLE MUTANTS under its own
+(72 PASS and 8 FAIL at 80 everywhere, the eight the floored files below 80), 332
+survivors where the widened run left 1,583 (152 on the gate paths, 548 then).
+`mutants_record.py floors --write` raised 27 of the 29 entries to its scores
+rounded down (`http_json.rs` 50 to 92, `bounds.rs` 68 to 97, `transceiver.rs` 40
+to 100 among them) and held two at their figure (`wire/diagnostics.rs` 0,
+`wire/processor.rs` 60); no entry was added, and none of the 29 files' source
+changed between `2ff81a44` and `4ed58d05`, where the ratchet holds them.
+
+## Incremental nights and the complete run (cut 7)
+
+**The rule** (the keeper's word, 2026-11-02): a file's mutation score moves
+only when the file or the tests that reach it change. A night therefore
+mutates only the files changed since the last complete run, judges them
+against their floors, and carries every other file's figure forward from the
+record with the run's id and sha named per file. The complete run over every
+measured file is once per release that moves the minor version, before any public step of it, its figures and survivors read into the release's record
+(decided on 2026-12-02; once per prerelease, at the pin, until then), and by
+hand, never nightly, never weekly, never before a patch. The fuzz targets keep a fixed small
+budget each; the bench is weekly.
+
+**The reach rule** (`nightly_mutants.py plan`, `reach`). The changed paths are
+`git diff --name-only --no-renames <complete run's sha>..<pin>`; each maps to
+the measured files it re-measures, and the plan prints why:
+
+A **measured file** is one a surface's glob names that is not test-only. A
+**test-only** file (`is_test_only`) opens with `#![cfg(test)]` before its first
+item, or is named `tests.rs` or `*_tests.rs`: cargo-mutants generates no mutant
+in a `#[cfg(test)]` module, so such a file has no shard, no carried figure and no scoreboard row
+(thirteen under the globs at `84a01d2a`, `spend/tests.rs`, `flag_tests.rs` and
+the `*_603_tests.rs` among them; 82 measured files, not 95). The files a
+test-only file **tests** (`tested_by`) are its directory's measured files and
+the module that declares it (its `mod` line, or a `#[path]` naming it, in a
+sibling, the directory's `mod.rs` or the parent's `<dir>.rs`).
+
+| Changed path | Re-measures | Why |
+| --- | --- | --- |
+| a measured file under `src/<m>/` | itself, and (the callee rule) every measured file whose text names `<m>` by a `crate::<m>` path or inside a `use crate::{...}` group, one level, its own module's included | its own mutants, and the code that calls its module |
+| `tests/<name>.rs` in a file's selection, at the head or at the complete run's sha | the measured files its `tests/CLAUDE.md` row names (`## Files` table), within the files whose selection runs it, a test-only file it names counting as the files that file tests; a row naming a module (`src/<m>/`, `` `<m>::` ``), every measured file of the module; no row, or a row naming neither, every file whose selection runs it (#685: the selection read with the binary's text and row at both commits) | a test reaches the files it tests |
+| `tests/<name>.rs` deleted | the same, judged by the base: the files whose selection held it at the complete run's sha (its text's `bsv_rs::` paths and its row in that sha's `tests/CLAUDE.md`) | the mutants it killed are measured again without it |
+| `tests/<name>.rs` in no selection (a cost check, a binary run apart, one naming no module) | nothing | it never runs against a mutant, so no score can move |
+| `tests/CLAUDE.md` | for each binary whose row changed, the files whose selection the change moves: those its row's modules at the head select and those at the base do not, or the reverse (#685) | a row's modules decide a binary's selection; a row whose words change and whose modules do not moves nothing |
+| a `.rs` file elsewhere under `tests/` (`support/`, `chain_vectors/`, ...) | what the sources that compile it in reach, followed through: a `#[path]` or `include!` string resolving to it, or the `mod` line of its parent module (`mod binary;` in `support/fixtures/mod.rs`); compiled in by none, nothing | a support module reaches a mutant only through the test that includes it; a bare word (`fixtures`, `binary`) in a source is not an inclusion |
+| any other file under `tests/` (`vectors/`, `fixtures/`, `support/*.mjs`, ...) | what the compiled sources naming it reach, followed through: its name whole in a source's text (`vectors/sighash.json`, not `tx-sequence-zero-sighash.json`), or its directory's path when that is two or more deep under `tests/` (`fixtures/wire/`, read through `format!("{}/tests/fixtures/wire/{call}.json")`); named by none, nothing | a vector reaches a mutant only through the test that reads it; a recorder (`.mjs`, `.lean`) is never compiled; a one-deep directory (`vectors/`) is every vector's, so it names none |
+| a test-only source under `src/` | the files it tests (never their callers) | its tests run against those files' mutants; it compiles into no caller |
+| a source under `src/<m>/` that is neither measured nor test-only | every measured file of `src/<m>/`, and (the callee rule, `CALLEE_RULE`, `callers`) every measured file whose text names `<m>` by a `crate::<m>` path or inside a `use crate::{...}` group, one level | the module's code, and the code that calls it |
+| `src/lib.rs`, `src/error.rs` | everything | the crate root (the unit-test skips are read from it) and the one `Error` every module returns |
+| `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/*` but `mutants.toml` | everything | a dependency, feature, profile or build change reaches every file that uses it |
+| `.cargo/mutants.toml` | the files its added or removed `exclude_re` entries name (`^src/...\.rs:`); any other setting, or an entry naming no file, everything | an exclusion moves its file's candidates alone |
+| `.github/workflows/nightly.yml`, `.github/scripts/nightly_mutants.py`, `.github/scripts/affected_tests.py`, `.github/scripts/test-runner-memory-ceiling.sh` | everything | the jobs, toolchain, corpus pin, selection (since #685 read through `affected_tests.py`), skips, score and the ceiling that decides a runaway mutant |
+| `docs/`, any other `.md` | nothing | never compiled |
+| anything else (`fuzz/`, `benches/`, `examples/`, `tools/`, other workflows, the scripts' own tests) | nothing | no selection compiles it |
+
+A path that reaches everything makes the night a complete run (`why_complete`
+names it). The two risks the keeper scored: a dependency bump re-measures
+everything (`Cargo.toml`; the library commits no `Cargo.lock`, so a night
+builds the complete run's own lockfile, kept in the record, and a crate
+released since cannot move a carried figure's oracle unseen), and a test
+change re-measures the files it reaches (the rows above). The literal rule
+(any change under `tests/support/` or `tests/vectors/` re-measures
+everything) would have made eight of the last ten beta commits a complete
+run, because each #603 and #6xx landing adds a recorder and a vector; the
+table follows those files to what reads them instead. At `84a01d2a` a change
+to any of `tests/support/fixtures/*` reaches the wire surface's 15 files
+(through `wallet_wire_cross_sdk_tests`), `tests/vectors/sighash.json` 55 (the
+script surface's 40 through `sighash_tests`, the wire's 15 through
+`support/fixtures/binary.rs`), a wire fixture the wire's 15; under cut 7's
+word match the two first were complete runs and the third nothing.
+
+**The callee rule's cost** (PR #666's fold; one function, `callers`, behind
+`CALLEE_RULE`, so a fold can switch it off or narrow it). The keeper's letter
+(2026-11-03 00:1xZ): a changed module re-measures every measured file that
+names it, so since PR #666's second fold the rule reaches from every changed
+source under `src/<m>/`, measured or not, where the fold applied it to an
+unmeasured source alone. At `84a01d2a` the
+measured files calling `crate::primitives` are 39 of 82, `crate::transaction`
+7, `crate::block` 4. A `primitives` change re-measures the 39 in 16 shards of
+the complete run's 20. On `origin/beta` from 2026-10-03 to 2026-11-02, 25 of
+1,033 commits changed `src/primitives/` (12 of the 25 days with a commit; 2 of
+the last 50 commits), 36 changed `primitives` or `block`, and 9 changed
+nothing compiled but those two. Beta's last ten commits each planned alone:
+29 shards over the eight incremental ones under cut 7, 34 under the fold (each
+BEEF or Merkle landing adds the 5 substrates files that call
+`crate::transaction`; `script-c` grows from 3 files to 15, its row naming a
+test-only file), 46 under the second fold (`script-a` 40 files in 11 shards to
+43 in 14, the three BEEF files naming `crate::script`; `script-c` 15 in 5 to
+40 in 14, the measured `src/script/` files it changes reaching the 22 script
+files and the three BEEF files that name `crate::script`). An edit to the
+measured `src/transaction/beef.rs` alone re-measures 7 files in 2 shards (it,
+`beef_tx.rs` and the five substrates callers), one to
+`src/script/spend/flow.rs` 29 in 10.
+
+**The count per night** (`callee_added`, the keeper's word: "the record names
+per night how many files the cure added"). The plan's JSON carries
+`callee_rule` (the switch's value) and `callee_added`, the sorted names of the
+files the rule reached that no other row of the table reached (the reach run
+again with the rule off, the difference); a complete run carries an empty list.
+The record's `runs[]` entry carries the count under the run's `run_id` and
+`commit`; the scoreboard's header prints it beside the mode ("The callee rule
+added 5 files tonight (incremental): ..." with the names; "added 0 files
+tonight (complete: every file measured)"; "The callee rule is off" when
+`CALLEE_RULE` is). On the sample: `ffff16d0..84a01d2a` adds 5 (the substrates
+callers of `crate::transaction`), `script-a` 3, `script-c` 25, the
+`primitives/hash.rs` probe 39 (every file it plans), a documentation night 0.
+
+**What is still carried that could move.** A callee two levels down: a change
+in `primitives` read only through `transaction` by a measured file reaches the
+files that name `crate::primitives`, not the ones that reach it through
+`transaction`. (A callee that is itself measured was in this list until the
+second fold: the rule now reaches from a changed measured file too.) A caller that names its callee by no `crate::` path in its own text: a
+`super::super::<m>` path, `bsv_rs::<m>`, or a macro defined in another
+module expanding `$crate::<m>` (none at `84a01d2a` in the measured files; an
+alias, `use crate::primitives as p;`, and a `$crate::<m>` in the file's own
+macro are read). A test-only file's tests reaching past its directory (the
+interpreter's `spend/tests.rs` drives `crate::script` from `spend/`). A file a
+source reads through a path built from one-deep pieces (`vectors/` and a name
+computed at run time). A test outside a file's selection that kills its mutant
+(the oracle is `--lib` plus the selection; such a kill is never counted): since
+#685 the selection is the direct reading, so this is a binary reaching the file
+only through another module (a caller's binary driving it through `transaction`
+or `wallet`, the direct rule leaves out by the keeper's word on the cost) or
+through no module path (a source-text reader). The toolchain: the nightly runs the unpinned `stable`, so a
+compiler release between the complete run and a night can move a figure no
+path in the diff reaches. Each lasts until the next complete run.
+
+**The record.** A run artifact, `mutation-record` (`record.json` and the
+`Cargo.lock` every shard built), never a commit: a committed file needs the
+workflow's write permission on `beta` and would race the sequencer; an
+artifact needs neither. The source job finds the newest unexpired
+`mutation-record` of the line whose run measured an ancestor of the pin
+(`nightly_mutants.py latest-record`, through `gh api
+repos/Calhooon/bsv-rs/actions/artifacts?name=mutation-record`); none, and the
+night runs complete. Each run uploads the whole merged record for 90 days, the
+longest GitHub keeps one, so the chain lives while a run lands inside each 90
+days. Its shape:
+
+```json
+{
+  "schema_version": 1,
+  "commit": "<this run's pin>",
+  "complete_run": {"run_id": "...", "commit": "<sha>", "lockfile_sha256": "..."},
+  "runs": [{"run_id": "...", "commit": "<sha>", "mode": "complete", "files": 82,
+            "callee_added": 0}, "..."],
+  "lockfile_sha256": "...",
+  "files": {
+    "src/transaction/beef.rs": {
+      "surface": "beef", "generated": 0, "caught": 0, "missed": 0, "timeout": 0,
+      "unviable": 0, "viable": 0, "score_percent": 0.0, "no_viable": false,
+      "provenance": "night", "run_id": "...", "commit": "<sha>"
+    }
+  }
+}
+```
+
+`provenance` is `night` for a file this run measured and `carried` for one it
+took from the record, whose `run_id` and `commit` name the run that measured
+it. A run whose evidence is incomplete (a missing shard, a failed baseline)
+writes no record; a run whose floors fail writes one (the figures are
+measured). `docs/ratchets.json` keeps its shape: the floors stay there.
+
+**The scoreboard.** `report --plan` judges the night's files against their
+floors as before and lists every carried figure with its provenance
+(`carried: run <id> at <sha>`) and the complete run it carries from, and its
+header names how many files the callee rule added tonight, and which. A carried
+figure below its floor is a finding with its run named, listed under the
+table, never a new failure of the night.
+
+**The modes and the dispatch lines.**
+
+```sh
+# The night (by hand in the fleet's one daily slot, 07:00Z; 00:00Z retired 2026-11-03): the reach rule's files, the rest carried.
+gh workflow run nightly.yml --ref beta
+# The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; the keeper's word of 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): for a release that moves the minor version, before any public step of it (RELEASING.md step 3, decided on 2026-12-02; at each prerelease pin until then), after a measured cap change, by hand.
+gh workflow run nightly.yml --ref beta -f mode=complete
+# One surface of the complete run alone (here the BEEF surface, at most 20 slots): its files in the shards the plan derives, judged against their floors, recorded nowhere; no fuzz target, no full-set dispatch, no bench.
+gh workflow run nightly.yml --ref beta -f mode=complete -f surface=beef -f heavy_max_parallel=20
+# The captain's Sunday night: the night, then the bench after beta's run, then main's (#683).
+gh workflow run nightly.yml --ref beta -f weekly=true
+```
+
+### A complete run's shards from measured minutes (the six-hour finding of #705)
+
+The complete run of 2026-12-02 (run 46809018009, `beta` at `e83693d1`) did not
+finish: of the script surface's nine shards four (2, 4, 5 and 8 of 9) ran into
+the hosted runner's six hours and were cancelled, and one more ended at 5 h 59
+min. The nine came from a one-pass rate; under #705's two stages a script shard's
+stage one took 60 to 109 minutes on its 284 mutants and its 63 to 76 survivors
+then ran the whole set at 2.0 to 3.5 minutes each, 127 to 232 minutes more
+(`docs/lanes/fix-mutants-6h.md` holds the figures).
+
+The rule since: a complete run's longest shard is expected to end inside
+`SHARD_BOUND_MINUTES`, 240, two thirds of the runner's 360, the third left for a
+slower runner (one runner of that run took 1.8 times another's stage-two minutes
+a survivor) and for a surface grown since its measurement. Each surface's count
+is the fewest shards whose largest share of its mutants, at the slowest measured
+minutes a mutant plus the largest measured fixed minutes a shard (the setup, the
+baselines, the lone re-runs), fits the bound. The measurement is the newest in
+`docs/census/` per surface: a complete run's record (`mutants-*.json`, its
+`shards`) or, for a run that did not complete, the shard minutes `nightly_mutants.py
+timing` reads from its artifacts and jobs (`shard-minutes-*.json`): each shard's
+own mutants alone (another shard's `StructField` mutant on one of its lines left
+out, as the judge reads a pass), its job found under the tail's name too, and a
+shard the runner stopped read for all its mutants: one stopped inside stage one
+at the rate of the mutants it judged, its stage two then projected; one stopped
+before or inside its stage two at its survivors times its surface's slowest
+stage-two minutes a survivor among the shards that ended, or the minutes it
+reached when they are more (#705's review; `docs/census/shard-minutes-2026-12-02.json`
+was read again from the run's artifacts by that rule: one other shard's mutant
+left each script shard, shard 5/9 projected at 240.3 minutes of stage two, no
+count moved). A surface measured only under one pass is scaled by the largest
+growth from one pass to two stages measured on a surface with both (1.70 on the
+2026-12-02 figures, the script surface's), and a surface with no measurement
+reads its two-part estimate a mutant (`two_part_minutes_per_mutant` at
+`ESTIMATE_TARGETS`) scaled by the same growth. A surface's mutants are the larger
+of its measurement's and its set's listing on the tree (`SET_MUTANTS`, `cargo
+mutants --list` over the surface's globs and features, recounted when a set
+moves), so a set that grew since its measurement takes the shards its listing
+needs. On those figures: script 2,556 mutants at 1.315 minutes and 50.8 fixed,
+eighteen shards of at most 142, 237.5 minutes; BEEF 1,449 listed (765 measured)
+at 0.714 and 45.4 fixed, six (218.1); Merkle 175 listed (87 measured), one
+(103.2); wire seven (225.0, one pass times 1.70); substrates 1,162 listed,
+seventeen (238.9, the same); identity 981 listed at 1.534 by the estimate, eight
+(239.5). Fifty-seven shards, 13,239 shard-minutes at the expected longest. A tree
+with no two-stage measurement plans as before, and one whose two-stage shards all
+were stopped is refused by name (no fixed minutes to plan from).
+
+A shard never runs to the runner's limit: the mutants job's `timeout-minutes` is
+345 (60 under a probe), and the run step's `--deadline-minutes 315` stops the
+shard ahead of it: it stops the pass in progress (an interrupt to cargo-mutants, which puts
+back a source it mutates in place and ends its tests, then after two minutes a kill
+of the pass's whole session, so no test it started runs on into the package step)
+and writes `run.json` with `exit_code` 124
+and `incomplete: {"by": "time", "deadline_minutes": 315, "reached_in": <the pass>}`,
+the passes that ended kept; the package and upload steps run after it. The judge
+reads such a shard as incomplete by time, naming the pass, never as a pass, and
+its surface has no complete figure: a missing or unfinished shard fails closed as
+before. Each complete run whose record lands in `docs/census/` refreshes the
+measurement, so the counts follow the suite.
+
+### The BEEF surface's shards from that run's own minutes (run 46886154726)
+
+The complete run of 2026-12-02 on `beta` at `6d0e5577` (run 46886154726, the
+fifty-seven shards above) stands for five of its six surfaces. Of the six BEEF
+shards two ended past the 240-minute bound (246.2 and 293.1 minutes a job; the
+others 167.3, 197.8 and 234.6) and a third, shard 5/6, ended its two stages after
+299 minutes and reached its 315-minute deadline inside the lone re-run of one timed-out mutant, so
+its record was incomplete by time and every BEEF file read PARTIAL.
+
+What the plan assumed, and where it was wrong: 0.714 minutes a mutant, the slowest
+BEEF shard of run 46809018009, measured on the three `beef*.rs` files alone (765
+mutants, 2 to 6 stage-one survivors a shard), applied to the 1,449 mutants the set
+lists since the split files came in. The split files do not cost what those three
+cost: the run's shards had 27 to 39 stage-one survivors each (197 in all, 51 of them
+survivors of the whole set), and each survivor of stage one runs the surface's whole
+set in stage two, 2.0 minutes when caught there and 5.7 when not. Stage two took
+577 of the surface's 1,297 mutant-minutes where it had taken 48 of 486. By file,
+minutes a mutant: `beef_stream/budget.rs` 3.48, `beef/link_budget.rs` and
+`beef/merge_graph.rs` 2.97, `beef/signing.rs` 2.34, `beef_stream/deferred.rs` 1.98
+(153 mutants, 302 minutes, the most of any file but `beef_stream.rs`'s 284 for its
+508 mutants at 0.56). The slowest shard ran 1.157 minutes a mutant, not 0.714.
+
+The two timeouts, both in stage one at BEEF's 300-second minimum (a stage-one
+baseline's tests ran 26 and 76 seconds in the two passes): `src/transaction/beef_stream.rs:1320:9`
+(`replace BeefDecoder::on_run_done with ()`, shard 4/6: 5.4 minutes in its pass,
+then its lone re-run, 6.6 minutes of the whole set's baseline and 14.5 to the
+re-timed limit of 807 seconds, a timeout again: 26.5 minutes for one mutant) and
+`src/transaction/beef/link.rs:529:28` (`replace += with *= in
+Beef::add_input_proof`, shard 5/6: 5.2 minutes in its pass, its re-run cut by the
+deadline).
+
+The mend, from those minutes (`docs/census/shard-minutes-2026-12-02b.json`, the
+run's shard minutes as `timing` reads them, the newest measurement of every
+surface): **eleven BEEF shards** of at most 132 mutants, each expected to end
+inside 232.8 minutes (132 mutants at 1.157, 152.7; 24.1 fixed; 56.0 reserved for
+two lone re-runs; 231.7 for a shard of 131); at the run's mean rate (0.90
+minutes a mutant, 20 fixed) a shard takes about 138 minutes. Every surface is
+counted from the same run: script twenty-four (237.9), BEEF eleven (232.8), Merkle
+two (182.4), wire four (200.3), substrates fourteen (239.3), identity four (204.3):
+fifty-nine shards, 13,604 shard-minutes at the expected longest.
+
+**A mutant that times out does not eat a shard.** One mutant's cost is bounded by
+the limits it is judged under: its pass's limit, then in its lone re-run (#781) the
+whole set's baseline re-timed and the limit over it, 1 + `TEST_TIMEOUT_MULTIPLIER`
+whole-set baselines in all. Those limits did not move. What moved is the plan: each
+shard's bound now holds `RERUN_RESERVE`, two, such re-runs at its surface's slowest
+measured whole-set baseline (BEEF: 7.0 minutes, 28.0 a re-run), and a shard's fixed
+minutes are read without the re-runs it happened to meet (`timing` writes each
+shard's `reruns`, `rerun_minutes` and `whole_set_baseline_minutes`). Two is the most
+any of that run's 57 shards met (17 timeouts in all; each of the 16 re-runs that
+ended timed out again). A third timeout in the slowest planned shard still ends
+inside the 315-minute deadline (`test_one_more_re_run_than_the_reserve_still_ends_
+before_the_deadline`). No timeout or multiplier was lowered, because a lower limit
+is the one change here that could hide a survivor: a mutant that passes every test
+slowly would be read as a timeout row, outside the score's denominator. The
+slowest of the 248 passes a BEEF mutant survived ran 1.07 times its baseline, so a
+tighter re-run limit would have moved no verdict of that run; it is not taken on
+one run's evidence.
+
+**One surface alone.** The dispatch input `surface` (with `mode=complete`) runs one
+surface of the complete run in the shards the plan derives for it: the plan
+filters its files, shards and test sets to the surface (`plan.json` carries
+`surface`), the score job judges those files against their floors (the BEEF
+surface's 80 percent) and requires every planned shard, and nothing else runs: no
+fuzz target, no full-set dispatch, no bench. It writes no `mutation-record`: a
+record holds every measured file and a night carries from it, so one surface's
+figures stand alone in their run's scoreboard (`mutation-summary`) and are read
+beside the other surfaces' run, each with its own commit; the judge does not join
+two runs, since it requires one source commit. A surface named with the
+incremental mode or with a probe input, or a name that is no surface, is refused
+by the plan. Without the input the complete run is unchanged.
+
+The plan assumes the account's sixty concurrent jobs and the figures of 2026-12-02
+(forty inside this crate's window, twenty after it and outside it). Dispatched at
+01:00Z the fifty-nine shards are two waves of forty and nineteen, projected to end
+by 08:57Z, about 8.0 hours, whole inside the window; at 01:30Z the second wave is
+projected at 09:27Z, so its nineteen shards are the tail at twenty, about 8.0
+hours as well; by day (14:00Z) three waves at twenty, about 11.9 hours. The BEEF
+surface alone is eleven shards in one wave, about 3.9 hours. (At the account's
+twenty slots the fifty-seven shards were projected at about 27.8 hours at
+fourteen and 19.9 with `heavy_max_parallel=20`; before the
+split files came in the forty-seven were 23 and 15.5 hours.) Each
+surface's shards are contiguous in the matrix, so a run stopped between waves
+leaves at most one surface partly measured. The projection reads every shard at
+its surface's expected longest; a typical shard ends sooner.
+
+A complete run was twenty shards (the keeper's cut 5; twenty-three since
+#703's second fold, below), at most six at a
+time since the fleet's runner cap of 10:0xZ 2026-11-03 (fourteen from
+06:2xZ, one wave of twenty before; `docs/lanes/ci-speed-7.md`, "The fleet's
+runner cap"), dispatched in the 01:00Z slot from 2026-11-05 on (07:00Z until the beta.7 cut), alone (the CLI's 17:00Z,
+the toolbox's 18:00Z): the
+measured minutes of run 41347058507 (script 130 per 515 mutants, BEEF 37 per
+187, Merkle 3 per 25, wire 19.5 per 198, substrates 36.5 per 286; 901
+shard-minutes) shared out by the largest remainder, about 47, 50, 11, 39 and
+49 minutes per shard, so each wave ends within the hour (four waves on six
+slots, about 3h07m replayed, where the surfaces-by-four matrix at six took
+3h12m).
+
+**The cost of #685's selection** (`docs/lanes/fix-685.md`). A mutant rebuilds and
+links every target of its shard, and a survivor runs them all: run 41347058507's
+rates against their selections (script 0.25 minutes a mutant at 32 targets, wire
+0.10 at 3) give about 0.005 minutes a target (`MINUTES_PER_TARGET`), which one
+host's rebuild after a one-line change in `multisig.rs` matches (13 s for the
+script surface's former 45 targets, 63 s for 221, two jobs). The run's reading
+is the direct one (the keeper's word of 2026-11-03 16:1xZ: 136, 104 and 134
+targets at `f7ea87ae`, `ESTIMATE_TARGETS`; 138, 107 and 131 since #706's rows,
+the estimate not recomputed): by those rates about 0.77, 0.70, 0.63, 0.76 and 0.79 minutes a mutant
+for the five surfaces, 1,585, 520, 63, 599 and 902 shard-minutes, 3,669 in all
+where the rates gave 903 (4.1 times). The slope is a line through two points
+(script and wire) that the other three surfaces miss (BEEF 0.20 minutes a mutant
+at 5 targets, Merkle 0.12 at 3, substrates 0.13 at 2), not a validated rate; the
+box's `multisig.rs` run measured 0.845 minutes a mutant where it gives 0.77. The
+slope averages the record's survivors, and a survivor runs every target: read in
+two parts instead (0.28 s a target to rebuild, 0.64 s a target to run a
+survivor's whole set, both on one host; each surface's survivor share from run
+41347058507, the substrates' 84 percent the largest), about 5,717 shard-minutes
+(script 1,880, BEEF 693, Merkle 90, wire 852, substrates 2,203).
+
+The split (#703's second fold, `complete_split`): the record's own method, the
+twenty shared out by the slope's estimate (floors, one shard at least, then the
+largest remainders), run over the direct reading's sets on the fold's tip
+(`ESTIMATE_TARGETS`, 2026-11-03 at `f7ea87ae`), gives eight, three, one, three and
+five; then a ceiling, no shard's two-part estimate past 300 minutes (the job's 360,
+GitHub's six-hour cap on a hosted job, with a margin;
+`SHARD_CEILING_MINUTES`): each surface takes the method's count or its two-part
+minutes over 300 rounded up, whichever is more (seven, three, one, three and
+eight), so eight, three, one, three and eight, twenty-three shards. A shard is
+about 198, 173, 63, 200 and 113 minutes by the slope (the longest wire's 200) and
+235, 231, 90, 284 and 275 in two parts (the longest wire's 284); replayed in the
+matrix's order at six slots, about 11h24m by the slope and 17h05m in two parts
+(10h12m and 15h53m if perfectly packed), past the 187-minute replay of the fixed
+lists (run 41579707627's shard times at six, 3h07m; 3h02m by the same model): the
+complete run does not fit the 07:00Z slot alone. `tests` pins the split (the
+method recomputed from the constants, with `SLOPE_RAISED`'s raise over it since
+#705's fold), the ceiling (every surface's two-part
+minutes over its shards under 300) and every complete shard under `JOB_MINUTES`
+by the slope. The fold before kept the callers' level's nine, three, one, three
+and four, which the method does not give over 3,669: its substrates shards were
+226 minutes by the slope and 551 in two parts, past 360, its replay 12h55m and
+20h52m. A night scales the same way (its shards at 45 minutes each, at most the
+complete count). The estimate leaves out each shard's setup (about 3 minutes).
+
+The 07:00Z complete run at six slots under this split is expected to take about
+11h24m by the slope or about 17h05m in two parts (the two-part reading likely an
+upper bound, its 0.64 s a target the Studio's); neither is measured on a runner,
+that run measures them, and the cost falls as the kill lanes (#681) close
+survivors. The 07:00Z complete run of 2026-11-04 is checkpointed at 12:00Z (the keeper's
+word of 2026-11-03 17:1xZ): the shards' measured rate projects the whole run; a
+projection past twelve hours of six slots cancels the run (`gh run cancel`), the
+record keeping the measured per-mutant rate per surface as the figure that
+settles the slope, and the retry goes to the weekend slot (2026-11-08 07:00Z)
+after the survivor-term row #705 lands; a projection under twelve hours lets it
+run to the end, and the record carries the figure.
+
+**The measured complete run** (41753882105 at `2ff81a44`, the record
+`docs/census/mutants-2026-11-04.md`, its shard table and survivor term). It
+ran to the end: dispatched 01:24:50Z, the last shard ended 14:59:33Z and the
+score job 14:59:46Z, 13h35m for the mutation part at six slots, past the twelve
+hours the checkpoint named and inside the two-part 17h05m. The checkpoint ran
+under the keeper's bound rule of 2026-11-04 in place of the twelve-hour cancel:
+at 12:00Z the shards' mean rate projected the end before 15:00Z, the bound was
+set at the longest measured end plus thirty minutes, and the run was not
+cancelled; the shards ended 14:59:33Z, inside it (the record's producing run,
+`mutants_record.py write --checkpoint`). Its 23 shards took 4,438 job-minutes
+over 4,902 mutants (1.21 times the slope's 3,669, 0.78 of the two-part 5,717):
+script 1,538 at 0.71 minutes a mutant (the slope's 0.77), BEEF 421 at 0.56
+(0.70), Merkle 36 at 0.37 (0.63), wire 632 at 0.79 (0.76), substrates 1,811 at
+1.57 (0.79); the longest shard wire 2/3 at 245 minutes, every shard under the
+300-minute ceiling. The survivor term (#705): measured by each mutant's phases,
+the 332 survivors took 779 minutes and the 4,136 kills 3,496 (17.8 percent of
+4,369 minutes; 2.35 minutes a survivor against 0.85 a kill), the survivors'
+share 16.7 percent of the script surface's minutes, 4.8 BEEF, 4.1 Merkle, 9.7
+wire and 24.9 substrates: the kills, most of the viable mutants, carry the run,
+where #705's row read the survivors as its cost. The two stages (#705, "What
+runs") cut the kills' term, not the survivors'.
+
+The branch's reading before the fold, with one level of callers (216, 206 and
+166 targets), is superseded; its figures stay as the reason for the fold. It
+estimated about 1.17, 1.21, 1.14, 0.92 and 0.95 minutes a mutant, 5,237
+shard-minutes (5.8 times 903); shared out as before, its wire and substrates
+shards would have passed the job's 360 minutes (362 each), so it re-split the
+twenty nine, three, one, three and four, about 268, 300, 115, 242 and 271
+minutes a shard, the longest the BEEF shards at 300, and its replay at six slots
+was about 17h30m: it no longer fitted the 07:00Z slot alone and held six of the
+fleet's twenty runners through the toolbox's and the CLI's slots. Read in two
+parts it was about 8,090 shard-minutes, the BEEF shards about 420 minutes and the
+substrates' about 674, and about 24 hours at six. The direct reading is 0.70 of
+its 5,237.
+
+One host's measure on `multisig.rs` under the direct reading (47 mutants, 137
+binaries): a baseline of 65.5 s; 39 of 47 mutants in 1,977 s (about 0.85
+minutes a mutant), 37 caught, one unviable, the one survivor (`108:19`) 34 s
+to build and 168 s to test. That baseline ran without the conformance corpus
+(the host lacks it; `conformance_scripts` and `conformance_beef` skipped),
+which the record's 65 s for the fixed list's 45 targets included; the corpus is
+about 1 percent of a baseline (on Linux runner job 125937464890, at `55424846`
+with 4,120 vectors run, `conformance_scripts` finished in 0.60 s and
+`conformance_beef` in 0.01 s), so it does not explain the two baselines lining
+up: the Studio's per-target test cost runs high (macOS's scan of a freshly
+linked binary on its opening run, and the load), and the measure is noisy (the
+survivor's full run 168 s against the same 137 binaries' 65.5 s baseline).
+The cold read of `59eeedcc` on the Studio, with the corpus (4,120 vectors
+run, load 5 to 10), measured the direct reading's 137 binaries at 94.5 and
+95.2 s on fresh links and 43.6 and 50.2 s warm, the fixed list's 46 at 33.7 s
+fresh and 23.6 s warm, the corpus about 0.5 s of either; a survivor costs
+0.69 s a target on fresh links (the fold's 0.64) and 0.34 s warm, so the
+two-part estimate is about 5,900 shard-minutes fresh or about 4,600 warm,
+within a third of the fold's figure; `108:19` Missed at 27 s to build and
+99 s to test, two caught mutants at about 27 s plus 3 s each.
+
+Each shard is one job on its own
+runner, one mutation worker, under the same `ulimit -v` of 4,000,000 KB through
+the runner hook (above): the ceiling is per test binary, so a narrower shard
+changes nothing about it. A night's shards are sized by its files' mutants in
+the record at those rates (since #685 at the minutes of the night's sets,
+`surface_minutes`; each matrix entry carries its `estimated_minutes`), 45 minutes a shard, at most the complete run's
+count per surface, at the plan's figure by window (#791; six, the balance rule of 2026-10-26, until then). An empty
+plan runs no shard; the score job carries every figure. The bench is the
+`weekly` input: the workflow has no schedule, so "weekly" is the dispatcher's
+word, and the job dispatches `bench.yml` at the line's tip, after beta's
+`ci.yml` run and before main's dispatch, waiting for its own run (#683).
+
+The hermetic pass over survivors: the nightly has no job of that name at
+`84a01d2a`; the survivors' evidence is each shard's diffs, so a night's
+evidence holds the night's files' survivors alone.
+
+To plan a night by hand (no cargo; the record from a run's artifact):
+
+```sh
+python3 .github/scripts/nightly_mutants.py latest-record --line beta \
+  --commit "$(git rev-parse origin/beta)" --dest "$RUN_ROOT/base"
+python3 .github/scripts/nightly_mutants.py plan --commit "$(git rev-parse origin/beta)" \
+  --base-record "$RUN_ROOT/base" --output "$RUN_ROOT/plan.json"
+```
 
 ## Local replay
 
@@ -134,13 +1307,15 @@ all generated mutants for the named file, with the workflow's test selection:
 
 ```sh
 RUN_ROOT="/Volumes/Lanes/out/bsv-rs/oracle-nightly/$(date -u +%Y%m%dT%H%M%SZ)"
+# The widened figure (#602): the corpus at the pinned commit, an absolute path.
+export BSV_CONFORMANCE_DIR=/absolute/path/to/ts-stack/conformance
 python3 .github/scripts/nightly_mutants.py run --surface merkle \
   --output "$RUN_ROOT/merkle"
 python3 .github/scripts/nightly_mutants.py run --surface wire \
   --file src/wallet/wire/encoding.rs \
   --output "$RUN_ROOT/encoding"
 python3 .github/scripts/nightly_mutants.py report \
-  --input "$RUN_ROOT" --output "$RUN_ROOT/scores.json"
+  --input "$RUN_ROOT" --output "$RUN_ROOT/scores.json"  # floors: docs/ratchets.json
 python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py' -v
 ```
 
@@ -154,8 +1329,8 @@ check even when a sample catches every selected mutant.
 
 ## Mutation findings
 
-A surviving mutant becomes a test-gap finding. For `src/script/` and
-`src/transaction/beef*.rs`, file an issue with the source commit, tool version,
+A surviving mutant becomes a test-gap finding. For a gate path (`src/script/`,
+the BEEF and the Merkle surfaces' files), file an issue with the source commit, tool version,
 exact command, mutant name and attached diff. Check for an existing issue before
 filing. Reduce it to a deterministic regression test that fails with the mutant
 and passes on the intended behavior. Judge a suspected behavior error against
@@ -167,7 +1342,7 @@ The fuzz job files its own crashes (below).
 
 ## Fuzz (#82)
 
-**What runs.** One job per target of `fuzz/Cargo.toml` (18 today; the table is in `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O` on the pinned nightly (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for one hour from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=3600`): a crash is recorded and the run goes on.
+**What runs.** One job per target of `fuzz/Cargo.toml` (36 today, pinned to the matrix by `tests/arch_fuzz_targets_dispatched.rs`; the table is in `fuzz/fuzz_targets/CLAUDE.md`), each built with `cargo fuzz build -O --features "$FUZZ_FEATURES"` (`a8` for the three targets of the unstable `a8-read-in-place`, `shipped`, which turns nothing on, for every other; #601 step 3) on the pinned nightly (AddressSanitizer, but `-s none` for `fuzz_script_spend_default`, whose 128 MiB budget ASan's resident set takes past the 2,048 MB RSS limit, #398, and for `fuzz_script_read_in_place`, two evaluations per mode under the node's 100 MB policy figure, #601 step 3) (`FUZZ_TOOLCHAIN`, `cargo-fuzz` by version) and run for a fixed budget from its checked-in corpus `fuzz/corpus/<target>/` (`-fork=2 -ignore_crashes=1 -max_total_time=$((FUZZ_MINUTES * 60))`): a crash is recorded and the run goes on. The budget is `FUZZ_MINUTES`, 10 minutes per target by default, set by the repository variable `NIGHTLY_FUZZ_MINUTES` (at most 30, under the job's 45-minute timeout); until cut 7 it was an hour (run 41347058507: 19 targets of 60 to 63 minutes each, six at a time, 4h07m of the night). The targets run at the plan's `max_parallel_fuzz`: the shards' figure by window (#791: 14 inside 01:00Z to 09:00Z, 6 outside, the dispatch input over both; a literal 6 until then), six after a tail (#791's fold). Every target runs every night within the budget.
 
 **Where the results land.**
 
@@ -183,10 +1358,11 @@ The fuzz job files its own crashes (below).
 
 ```bash
 cargo +nightly fuzz cmin <target> fuzz/corpus/<target> <scratch>   # keeps the entries that add coverage
+# for fuzz_script_cursor, fuzz_script_into_source_bytes and fuzz_script_read_in_place add --features a8 after cmin
 du -sh fuzz/corpus                                                  # the checked-in corpora stay under 2 MB in all
 ```
 
-**Locally.** `cargo +nightly fuzz run <target> fuzz/corpus/<target> -- -max_total_time=600`. On a macOS host whose default SDK's `.tbd` files the linker cannot read (`ld: tapi error: malformed file`), set `SDKROOT` to an older SDK (`/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`). The seeds are written by `fuzz/corpus-gen` (`cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- --rest <dir>`); rerunning it rewrites its own seeds by name and leaves the merged entries.
+**Locally.** `cargo +nightly fuzz run <target> fuzz/corpus/<target> -- -max_total_time=600`. On a macOS host whose default SDK's `.tbd` files the linker cannot read (`ld: tapi error: malformed file`), set `SDKROOT` to an older SDK (`/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`). The seeds are written by `fuzz/corpus-gen` (`cargo run --release --manifest-path fuzz/corpus-gen/Cargo.toml -- --rest <dir>`); rerunning it rewrites its own seeds by name and leaves the merged entries. A merged entry is counted in `tests/fuzz_corpus_regenerates_802.rs` (`KEPT`'s row for its target and `COUNTS`), which holds the checked-in corpus to the generator's output and refuses a seed of no listed family (#802): raise both figures in the merge's commit.
 
 A crash's input is preserved in the run artifact; its minimized form joins the
 regression corpus through review, with the deterministic regression test of

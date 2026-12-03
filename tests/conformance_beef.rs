@@ -194,17 +194,21 @@ fn merkle_root_from_display_txids(txids: &[&str]) -> String {
 ///
 /// *** BUG (parity with ts-sdk MerklePath.computeRoot): for a compound BUMP
 /// whose txids all sit at level 0 with offsets implying a taller tree
-/// (mp-compound-001: 4 txids, offsets 0..3, one stored level), ts-sdk derives
-/// the effective tree height from the maximum level-0 offset
+/// (mp-compound-001: 4 txids, offsets 0..3, a tree height of 1), ts-sdk
+/// derives the effective tree height from the maximum level-0 offset
 /// (`Math.max(path.length, 32 - clz32(maxOffset))`) and computes missing
-/// upper levels. bsv-rs `MerklePath::compute_root` only climbs
-/// `self.path.len()` levels, so the four txids yield two different "roots"
-/// and `MerklePath::from_hex` rejects the whole BUMP with "Mismatched roots".
-/// src/transaction/merkle_path.rs (compute_root / validation). ***
+/// upper levels. Through 0.9.0 bsv-rs climbed `self.path.len()` levels, so the
+/// four txids yielded two roots and `MerklePath::from_hex` refused the BUMP
+/// with "Mismatched roots"; since #167 the parse is the BEEF reader's BUMP
+/// decoder, which refuses it earlier: the leaf at offset 2 lies outside a
+/// level of a tree of height 1, `OffsetOutsideTree { level: 0, offset: 2 }`
+/// at byte 71, its offset varint. src/transaction/beef_stream.rs (the
+/// decoder's offset rule). ***
 const MP_KNOWN_FAILURES: &[(&str, &str)] = &[(
     "mp-compound-001",
     "single-level compound BUMP: bsv-rs lacks ts-sdk's effective-tree-height derivation; \
-     from_hex fails with 'Mismatched roots'",
+     from_hex fails in the parse, 'invalid BUMP at byte 71: OffsetOutsideTree { level: 0, offset: 2 }' \
+     (through 0.8.3 the four txids yielded two roots, 'Mismatched roots')",
 )];
 
 #[test]
@@ -241,13 +245,17 @@ fn conformance_merkle_path() {
             }
             "mp-serialize-001" => {
                 let mp = MerklePath::from_hex(s(input, "bump_hex")).expect(id);
-                let got = mp.to_hex();
+                let got = mp
+                    .to_hex()
+                    .expect("the path holds only states a BUMP writes (#817)");
                 suite.check(id, got == s(expected, "toHex"), format!("to_hex={}", got));
             }
             "mp-computeroot-001" | "mp-computeroot-002" | "mp-computeroot-003"
             | "mp-single-tx-001" => {
                 let mp = MerklePath::from_hex(s(input, "bump_hex")).expect(id);
-                let root = mp.compute_root(Some(s(input, "txid"))).expect(id);
+                let root = mp
+                    .compute_root(Some(s(input, "txid").parse().unwrap()))
+                    .expect(id);
                 let height_ok = expected.get("block_height").is_none()
                     || mp.block_height as i64 == n(expected, "block_height");
                 suite.check(
@@ -261,7 +269,10 @@ fn conformance_merkle_path() {
                 let mut detail = String::new();
                 match MerklePath::from_hex(s(input, "bump_hex")) {
                     Ok(mp) => {
-                        ok &= mp.to_hex() == s(expected, "serialized_bump_hex");
+                        ok &= mp
+                            .to_hex()
+                            .expect("the path holds only states a BUMP writes (#817)")
+                            == s(expected, "serialized_bump_hex");
                         let txids: Vec<&str> = input["txids_at_level_0"]
                             .as_array()
                             .unwrap()
@@ -270,7 +281,7 @@ fn conformance_merkle_path() {
                             .collect();
                         for (i, txid) in txids.iter().enumerate() {
                             let want = s(expected, &format!("merkle_root_for_tx{}", i));
-                            match mp.compute_root(Some(txid)) {
+                            match mp.compute_root(Some(txid.parse().unwrap())) {
                                 Ok(root) if root == want => {}
                                 Ok(root) => {
                                     ok = false;
@@ -300,17 +311,24 @@ fn conformance_merkle_path() {
                 }
             }
             "mp-coinbase-001" => {
-                let mp =
-                    MerklePath::from_coinbase_txid(s(input, "txid"), n(input, "height") as u32);
-                let root = mp.compute_root(Some(s(input, "txid"))).expect(id);
+                let mp = MerklePath::from_coinbase_txid(
+                    s(input, "txid").parse().unwrap(),
+                    n(input, "height") as u32,
+                );
+                let root = mp
+                    .compute_root(Some(s(input, "txid").parse().unwrap()))
+                    .expect(id);
                 suite.check(
                     id,
-                    mp.to_hex() == s(expected, "bump_hex")
+                    mp.to_hex()
+                        .expect("the path holds only states a BUMP writes (#817)")
+                        == s(expected, "bump_hex")
                         && mp.block_height as i64 == n(expected, "block_height")
                         && root == s(expected, "merkle_root"),
                     format!(
                         "hex={} height={} root={}",
-                        mp.to_hex(),
+                        mp.to_hex()
+                            .expect("the path holds only states a BUMP writes (#817)"),
                         mp.block_height,
                         root
                     ),
@@ -357,10 +375,17 @@ fn conformance_merkle_path() {
             }
             "mp-combine-001" => {
                 let mut mp = MerklePath::from_hex(s(input, "combined_bump_hex")).expect(id);
-                let mut ok = mp.to_hex() == s(expected, "serialized_bump_hex");
-                let mut detail = format!("to_hex={}", mp.to_hex());
+                let mut ok = mp
+                    .to_hex()
+                    .expect("the path holds only states a BUMP writes (#817)")
+                    == s(expected, "serialized_bump_hex");
+                let mut detail = format!(
+                    "to_hex={}",
+                    mp.to_hex()
+                        .expect("the path holds only states a BUMP writes (#817)")
+                );
                 for key in ["txid_tx2", "txid_tx5", "txid_tx8"] {
-                    match mp.compute_root(Some(s(input, key))) {
+                    match mp.compute_root(Some(s(input, key).parse().unwrap())) {
                         Ok(root) if root == s(expected, "merkle_root") => {}
                         Ok(root) => {
                             ok = false;
@@ -375,9 +400,18 @@ fn conformance_merkle_path() {
                 // combine() round-trip: combining with itself must not change
                 // the serialized form.
                 let clone = mp.clone();
-                if mp.combine(&clone).is_ok() && mp.to_hex() != s(expected, "serialized_bump_hex") {
+                if mp.combine(&clone).is_ok()
+                    && mp
+                        .to_hex()
+                        .expect("the path holds only states a BUMP writes (#817)")
+                        != s(expected, "serialized_bump_hex")
+                {
                     ok = false;
-                    detail = format!("post-combine to_hex={}", mp.to_hex());
+                    detail = format!(
+                        "post-combine to_hex={}",
+                        mp.to_hex()
+                            .expect("the path holds only states a BUMP writes (#817)")
+                    );
                 }
                 suite.check(id, ok, detail);
             }
@@ -426,10 +460,10 @@ fn conformance_merkle_path() {
 /// bytes, so `tx.to_hex()` echoes the input and cannot catch lenient parses.
 fn reserialize(tx: &Transaction) -> String {
     Transaction::with_params(
-        tx.version,
-        tx.inputs.clone(),
-        tx.outputs.clone(),
-        tx.lock_time,
+        tx.version(),
+        tx.inputs().to_vec(),
+        tx.outputs().to_vec(),
+        tx.lock_time(),
     )
     .to_hex()
 }
@@ -453,10 +487,10 @@ fn conformance_serialization() {
         match id {
             "tx-001" | "tx-002" => {
                 let tx = Transaction::from_hex(s(input, "raw_hex")).expect(id);
-                let mut ok = tx.version as i64 == n(expected, "version")
-                    && tx.inputs.len() as i64 == n(expected, "inputs_count")
-                    && tx.outputs.len() as i64 == n(expected, "outputs_count")
-                    && tx.lock_time as i64 == n(expected, "locktime")
+                let mut ok = tx.version() as i64 == n(expected, "version")
+                    && tx.inputs().len() as i64 == n(expected, "inputs_count")
+                    && tx.outputs().len() as i64 == n(expected, "outputs_count")
+                    && tx.lock_time() as i64 == n(expected, "locktime")
                     && reserialize(&tx) == s(expected, "raw_hex_roundtrip");
                 if !s(expected, "txid").is_empty() {
                     ok &= tx.id() == s(expected, "txid");
@@ -466,7 +500,7 @@ fn conformance_serialization() {
                     ok,
                     format!(
                         "version={} txid={} roundtrip={}",
-                        tx.version,
+                        tx.version(),
                         tx.id(),
                         reserialize(&tx)
                     ),
@@ -474,7 +508,7 @@ fn conformance_serialization() {
             }
             "tx-003" => {
                 let mut beef = Beef::from_binary(&from_hex(s(input, "beef_hex"))).expect(id);
-                let root = beef.bumps[0].compute_root(None).expect(id);
+                let root = beef.bumps()[0].compute_root(None).expect(id);
                 // Also require overall structural validity of the parsed BEEF.
                 let valid = beef.is_valid(false);
                 suite.check(
@@ -487,20 +521,24 @@ fn conformance_serialization() {
                 let tx = Transaction::from_hex_ef(s(input, "ef_hex")).expect(id);
                 suite.check(
                     id,
-                    tx.inputs.len() as i64 == n(expected, "inputs_count")
-                        && tx.outputs.len() as i64 == n(expected, "outputs_count"),
-                    format!("inputs={} outputs={}", tx.inputs.len(), tx.outputs.len()),
+                    tx.inputs().len() as i64 == n(expected, "inputs_count")
+                        && tx.outputs().len() as i64 == n(expected, "outputs_count"),
+                    format!(
+                        "inputs={} outputs={}",
+                        tx.inputs().len(),
+                        tx.outputs().len()
+                    ),
                 );
             }
             "tx-005" => {
                 let tx = Transaction::new();
                 suite.check(
                     id,
-                    tx.version as i64 == n(expected, "version")
-                        && tx.inputs.is_empty()
-                        && tx.outputs.is_empty()
-                        && tx.lock_time as i64 == n(expected, "locktime"),
-                    format!("version={} locktime={}", tx.version, tx.lock_time),
+                    tx.version() as i64 == n(expected, "version")
+                        && tx.inputs().is_empty()
+                        && tx.outputs().is_empty()
+                        && tx.lock_time() as i64 == n(expected, "locktime"),
+                    format!("version={} locktime={}", tx.version(), tx.lock_time()),
                 );
             }
             "tx-006" => {
@@ -517,13 +555,13 @@ fn conformance_serialization() {
                 suite.unsupported(
                     id,
                     "TS runtime-validation fixture (addInput/addOutput with missing/negative \
-                     fields) — unrepresentable in bsv-rs's typed API (Option<String> txid is \
-                     checked at spend/serialize time; satoshis is u64)",
+                     fields), unrepresentable in bsv-rs's typed API (an input's txid is an \
+                     Option<Txid>, a missing one add_input's refusal; satoshis is u64)",
                 );
             }
             "tx-008" => {
                 let input_default = TransactionInput::new(
-                    s(input, "source_txid").to_string(),
+                    s(input, "source_txid").parse().unwrap(),
                     n(input, "source_output_index") as u32,
                 );
                 suite.check(
@@ -559,8 +597,8 @@ fn conformance_serialization() {
             }
             "tx-014" => {
                 let mut tx = Transaction::new();
-                tx.inputs.push(TransactionInput::new(
-                    s(input, "source_txid").to_string(),
+                tx.inputs_mut().push(TransactionInput::new(
+                    s(input, "source_txid").parse().unwrap(),
                     n(input, "source_output_index") as u32,
                 ));
                 suite.check(
@@ -624,7 +662,9 @@ fn tx_of_estimated_size(target: usize) -> Transaction {
     );
     let script_len = target - 60 - 3; // 3-byte varint for 253 <= L < 65536
     let mut input = TransactionInput::new(
-        "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        "0000000000000000000000000000000000000000000000000000000000000000"
+            .parse()
+            .unwrap(),
         0,
     );
     input.unlocking_script = Some(UnlockingScript::from_script(
@@ -716,8 +756,8 @@ fn conformance_transactions_regressions() {
         match parsed {
             Ok(beef) => suite.check(
                 id,
-                want_parse && beef.txs.is_empty() != want_txid,
-                format!("parsed, txs={}", beef.txs.len()),
+                want_parse && beef.txs().is_empty() != want_txid,
+                format!("parsed, txs={}", beef.txs().len()),
             ),
             Err(e) => suite.check(id, !want_parse, format!("parse err: {}", e)),
         }
@@ -744,7 +784,7 @@ fn conformance_transactions_regressions() {
                 // Full parse-and-extract path: the newest tx must come out
                 // with a real txid.
                 let beef = Beef::from_binary(&bytes).expect(id);
-                let has_tx = !beef.txs.is_empty();
+                let has_tx = !beef.txs().is_empty();
                 let tx = Transaction::from_beef(&bytes, None);
                 let txid_ok = tx.map(|t| t.id().len() == 64).unwrap_or(false);
                 suite.check(
@@ -797,7 +837,9 @@ fn conformance_transactions_regressions() {
                 // Serialized layout with 1 input, 0 outputs: the 4 sequence
                 // bytes precede the output count + locktime (last 5 bytes).
                 let mut txin = TransactionInput::new(
-                    "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+                    "0000000000000000000000000000000000000000000000000000000000000000"
+                        .parse()
+                        .unwrap(),
                     0,
                 );
                 txin.unlocking_script = Some(UnlockingScript::new());

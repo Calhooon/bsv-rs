@@ -23,30 +23,18 @@
 //! let tracker = HostReputationTracker::with_storage(storage);
 //! ```
 
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 // a lock poisoned by a panic elsewhere still holds whole entries (#134): read on, never panic again
+use super::rank_change_receiver::RankChangeReceiver;
+pub use super::reputation_config::ReputationConfig;
+use crate::primitives::SeededHashMap;
+use serde::{Deserialize, Serialize};
 use std::sync::{PoisonError, RwLock};
 use tokio::sync::broadcast;
 
+pub use super::rank_change_receiver::RankChangeEvent;
+
 /// Default capacity for the rank change broadcast channel.
 const DEFAULT_BROADCAST_CHANNEL_CAPACITY: usize = 64;
-
-/// Event emitted when a host's reputation score changes.
-///
-/// Subscribers receive this event whenever `record_success()` or `record_failure()`
-/// causes a change in a host's computed reputation score.
-#[derive(Debug, Clone)]
-pub struct RankChangeEvent {
-    /// The host whose rank changed.
-    pub host: String,
-    /// The previous reputation score (lower = better).
-    pub old_rank: f64,
-    /// The new reputation score (lower = better).
-    pub new_rank: f64,
-    /// Human-readable reason for the change.
-    pub reason: String,
-}
 
 /// Storage trait for persisting reputation data.
 ///
@@ -115,39 +103,6 @@ pub struct RankedHost {
     pub score: f64,
 }
 
-/// Configuration for reputation tracking.
-#[derive(Debug, Clone)]
-pub struct ReputationConfig {
-    /// Smoothing factor for latency EMA (0.0-1.0).
-    pub latency_smoothing: f64,
-    /// Number of failures before backoff starts.
-    pub grace_failures: u32,
-    /// Base backoff time (ms).
-    pub backoff_base_ms: u64,
-    /// Maximum backoff time (ms).
-    pub backoff_max_ms: u64,
-    /// Default latency for new hosts (ms).
-    pub default_latency_ms: f64,
-    /// Penalty per consecutive failure (ms).
-    pub failure_penalty_ms: f64,
-    /// Bonus per success (ms), capped at half of latency.
-    pub success_bonus_ms: f64,
-}
-
-impl Default for ReputationConfig {
-    fn default() -> Self {
-        Self {
-            latency_smoothing: 0.25,
-            grace_failures: 2,
-            backoff_base_ms: 1000,
-            backoff_max_ms: 60_000,
-            default_latency_ms: 1500.0,
-            failure_penalty_ms: 400.0,
-            success_bonus_ms: 30.0,
-        }
-    }
-}
-
 /// Tracks reputation of overlay hosts.
 ///
 /// Thread-safe implementation that records success/failure metrics
@@ -155,7 +110,7 @@ impl Default for ReputationConfig {
 ///
 /// Supports optional persistence via the `ReputationStorage` trait.
 pub struct HostReputationTracker {
-    entries: RwLock<HashMap<String, HostReputationEntry>>,
+    entries: RwLock<SeededHashMap<String, HostReputationEntry>>,
     config: ReputationConfig,
     storage: Option<Box<dyn ReputationStorage>>,
     rank_change_tx: broadcast::Sender<RankChangeEvent>,
@@ -172,7 +127,7 @@ impl HostReputationTracker {
     pub fn new() -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
-            entries: RwLock::new(HashMap::new()),
+            entries: RwLock::new(SeededHashMap::default()),
             config: ReputationConfig::default(),
             storage: None,
             rank_change_tx,
@@ -183,7 +138,7 @@ impl HostReputationTracker {
     pub fn with_config(config: ReputationConfig) -> Self {
         let (rank_change_tx, _) = broadcast::channel(DEFAULT_BROADCAST_CHANNEL_CAPACITY);
         Self {
-            entries: RwLock::new(HashMap::new()),
+            entries: RwLock::new(SeededHashMap::default()),
             config,
             storage: None,
             rank_change_tx,
@@ -222,7 +177,9 @@ impl HostReputationTracker {
     }
 
     /// Load entries from storage.
-    fn load_from_storage(storage: &dyn ReputationStorage) -> HashMap<String, HostReputationEntry> {
+    fn load_from_storage(
+        storage: &dyn ReputationStorage,
+    ) -> SeededHashMap<String, HostReputationEntry> {
         storage
             .get(REPUTATION_STORAGE_KEY)
             .and_then(|json| serde_json::from_str(&json).ok())
@@ -294,11 +251,11 @@ impl HostReputationTracker {
         }
     }
 
-    /// Record a failed request.
-    ///
-    /// Increments failure counters and applies exponential backoff
-    /// after the grace period is exceeded. Emits a `RankChangeEvent`
-    /// if the host's computed reputation score changes.
+    /// Record a failed request: counts it and backs the host off past the
+    /// grace failures, emitting a `RankChangeEvent` on a score change. On the host and the
+    /// SLAP tracker paths (#762) the resolver records one for an error or an answer neither an
+    /// output list nor freeform; any output list is a success, a freeform answer nothing
+    /// (`ts-stack@edf6e03` `LookupResolver.ts:2395-2405`, `ts-sdk@9e3ede6` `:518-528`; #760).
     pub fn record_failure(&self, host: &str, reason: Option<&str>) {
         let now = now_ms();
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
@@ -375,7 +332,7 @@ impl HostReputationTracker {
         let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
 
         // Deduplicate hosts while preserving order
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = SeededHashSet::default();
         let unique_hosts: Vec<_> = hosts
             .iter()
             .filter(|h| !h.is_empty() && seen.insert(h.as_str()))
@@ -456,58 +413,34 @@ impl HostReputationTracker {
 
     /// Subscribe to rank change events.
     ///
-    /// Returns a `broadcast::Receiver` that receives `RankChangeEvent` whenever
-    /// a host's reputation score changes due to `record_success()` or `record_failure()`.
+    /// Returns this crate's [`RankChangeReceiver`] (#843dforeign; a `tokio`
+    /// receiver until then), which reads every `RankChangeEvent` a
+    /// `record_success()` or `record_failure()` sends after this call, in
+    /// order. Dropping it unsubscribes. A receiver more than 64 events behind
+    /// reads on from the oldest event kept and counts what it passed over
+    /// (`missed()`).
     ///
-    /// Dropping the receiver naturally unsubscribes. If the receiver falls behind,
-    /// older messages are dropped (lagged).
-    ///
-    /// ```rust,ignore
-    /// use bsv_rs::overlay::host_reputation_tracker::{HostReputationTracker, RankChangeEvent};
-    ///
-    /// let tracker = HostReputationTracker::new();
-    /// let mut rx = tracker.subscribe();
-    ///
-    /// // In an async context:
-    /// tokio::spawn(async move {
-    ///     while let Ok(event) = rx.recv().await {
-    ///         println!("{}: {} -> {} ({})", event.host, event.old_rank, event.new_rank, event.reason);
-    ///     }
-    /// });
-    /// ```
-    pub fn subscribe(&self) -> broadcast::Receiver<RankChangeEvent> {
-        self.rank_change_tx.subscribe()
-    }
-
-    /// Register a callback for rank change events.
-    ///
-    /// Spawns a tokio task that listens for `RankChangeEvent`s and invokes the
-    /// provided callback for each one. The task runs until the tracker is dropped
-    /// or the channel closes.
-    ///
-    /// Returns a `tokio::task::JoinHandle` that can be used to abort the listener.
-    ///
-    /// ```rust,ignore
+    /// ```rust
     /// use bsv_rs::overlay::host_reputation_tracker::HostReputationTracker;
     ///
     /// let tracker = HostReputationTracker::new();
-    /// let handle = tracker.on_rank_change(|event| {
-    ///     println!("Host {} rank changed: {} -> {}", event.host, event.old_rank, event.new_rank);
-    /// });
-    ///
-    /// // To stop listening:
-    /// handle.abort();
+    /// let mut rx = tracker.subscribe();
+    /// tracker.record_success("https://host.example", 100);
+    /// // In an async context: `while let Some(event) = rx.recv().await { .. }`
+    /// let event = rx.try_recv().expect("one rank change");
+    /// assert_eq!(event.host, "https://host.example");
     /// ```
-    pub fn on_rank_change(
-        &self,
-        callback: impl Fn(RankChangeEvent) + Send + Sync + 'static,
-    ) -> tokio::task::JoinHandle<()> {
-        let mut rx = self.subscribe();
-        tokio::spawn(async move {
-            while let Ok(event) = rx.recv().await {
-                callback(event);
-            }
-        })
+    ///
+    /// The callback form `on_rank_change`, which spawned a task on the
+    /// caller's tokio runtime and returned its `JoinHandle`, left with
+    /// #843dforeign: read the receiver on the caller's own executor.
+    ///
+    /// ```compile_fail,E0599
+    /// let tracker = bsv_rs::overlay::HostReputationTracker::new();
+    /// let _ = tracker.on_rank_change(|_event| {});
+    /// ```
+    pub fn subscribe(&self) -> RankChangeReceiver {
+        RankChangeReceiver::new(self.rank_change_tx.subscribe())
     }
 
     /// Export all entries as JSON.
@@ -522,7 +455,9 @@ impl HostReputationTracker {
     ///
     /// Replaces all existing entries with the imported data.
     pub fn from_json(&self, json: &str) -> bool {
-        if let Ok(entries) = serde_json::from_str::<HashMap<String, HostReputationEntry>>(json) {
+        if let Ok(entries) =
+            serde_json::from_str::<SeededHashMap<String, HostReputationEntry>>(json)
+        {
             let mut current = self.entries.write().unwrap_or_else(PoisonError::into_inner);
             *current = entries;
             drop(current);
@@ -562,6 +497,7 @@ fn now_ms() -> u64 {
 }
 
 // Global singleton
+use crate::primitives::SeededHashSet;
 use std::sync::OnceLock;
 static GLOBAL_TRACKER: OnceLock<HostReputationTracker> = OnceLock::new();
 
@@ -795,13 +731,13 @@ mod tests {
 
     /// Mock storage for testing persistence
     struct MockStorage {
-        data: std::sync::Mutex<HashMap<String, String>>,
+        data: std::sync::Mutex<SeededHashMap<String, String>>,
     }
 
     impl MockStorage {
         fn new() -> Self {
             Self {
-                data: std::sync::Mutex::new(HashMap::new()),
+                data: std::sync::Mutex::new(SeededHashMap::default()),
             }
         }
     }

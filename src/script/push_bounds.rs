@@ -54,6 +54,14 @@ mod tests {
     use crate::script::op::OP_PUSHDATA4;
     use crate::script::Script;
 
+    // The cursor's declaration in `mod.rs` under its feature: a build that
+    // drops it fails here instead of running none of the cursor's tests.
+    #[cfg(feature = "a8-read-in-place")]
+    #[test]
+    fn the_cursor_is_compiled_under_its_feature() {
+        assert_eq!(crate::script::cursor::count_from(&[], 0, 0), 0);
+    }
+
     #[test]
     fn a_pushdata4_length_near_the_u32_max_clamps_the_push_end_without_wrapping() {
         // A five-byte `OP_PUSHDATA4` declares a length of 0xffff_ffff at pos 5,

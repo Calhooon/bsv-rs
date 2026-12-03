@@ -3,13 +3,25 @@ name: Bench
 # The benchmark regression check and the scoreboard: they judge the runner's load as much as the
 # commit (beta's push run was red on the regression check alone, 2026-10-27), so they are off the
 # push run (ci.yml runs the required set, nothing more; the owner's word of 2026-10-27, the
-# keeper's ruling). On demand (`gh workflow run bench.yml --ref main`) and called by release.yml
-# on every version tag before it publishes (build and scoreboard only; comparisons skip tag refs).
-# Main's bodies, not beta's: main has no tools/bench-compare and no benches/baseline.json, so no
-# record input and no corpus secret.
+# keeper's ruling). On demand (`gh workflow run bench.yml --ref <line>`, a baseline record with
+# `-f bench_baseline_record=true`; benches/README.md) and called by release.yml on every version
+# tag before it publishes (build and scoreboard only; comparisons skip tag refs).
 on:
   workflow_dispatch:
+    inputs:
+      bench_baseline_record:
+        description: The benchmarks job proposes a baseline (benches/README.md) instead of comparing
+        type: boolean
+        default: false
+      bench_base:
+        description: The A/B's base revision (default the newest v* tag before the head)
+        type: string
+        default: ''
   workflow_call:
+    secrets:
+      BSV_SCRIPT_CORPUS_TOKEN:
+        description: Read-only access to the private seed corpus the benchmarks job reads (absent, script_spend is skipped with a warning)
+        required: false
 
 permissions:
   contents: read
@@ -18,16 +30,17 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
 
-# a newer dispatch on the same ref waits for the one running; a tag's call is never cancelled
+# a newer dispatch on the same ref waits for the one running; a tag's call is never cancelled;
+# a baseline record has its own mark, so a record and a plain run never wait on each other
 concurrency:
-  group: bench-${{ github.event_name }}-${{ github.ref }}
+  group: bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   benchmarks-build:
     name: Benchmarks Build
     runs-on: ubuntu-latest
-    # A build-only check of the benches.
+    # A build-only check of every feature-gated bench.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -42,27 +55,287 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            ${{ runner.temp }}/bsv-rs-bench-build
           key: ${{ runner.os }}-bench-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-bench-
 
       - name: Build benchmarks
-        run: cargo bench --no-run
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-bench-build
+        run: |
+          cargo generate-lockfile
+          cargo bench --no-run --all-features --locked
 
   benchmarks:
     name: Benchmark Regression Check
     # A reusable workflow sees its caller's ref: release.yml supplies refs/tags/v* (#515).
     # Keep comparisons on branch dispatches and permit PR callers, never a tag (even dispatched).
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
-    # main's critcmp body; a branch dispatch carries no pull request, so the commit is compared
-    # with the last release tag before it (a beta prerelease tag is never main's). critcmp prints
-    # the comparison; it judges nothing
+    runs-on: ubuntu-24.04
+    # The gate is an A/B on this one runner (#1107): the base (the bench_base input, a pull
+    # request's merge base, else the newest v* tag before the head) and the head measured back
+    # to back, medians compared, so the CPU model and the runner's load cancel. A row over +5%
+    # in attempt 1 is measured again, the head before the base; it fails only over +5% and over 50 ns
+    # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named).
+    # benches/baseline.json is the scoreboard's record, compared by the baseline job below.
+    # A branch dispatch may explicitly propose a baseline with bench_baseline_record.
+    outputs:
+      machine: ${{ steps.entry.outputs.machine }}
+      entry: ${{ steps.entry.outputs.entry }}
+      unresolved: ${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0  # Need full history and the tags for the baseline checkout
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Keep benchmark output outside the checkout
+        run: |
+          {
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-bench-target"
+            echo "BASE_TARGET_DIR=$RUNNER_TEMP/bsv-rs-bench-target-base"
+            echo "BSV_SCRIPT_CORPUS=$RUNNER_TEMP/bsv-script-corpus"
+            echo "RESULTS=$RUNNER_TEMP/bench-results"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      # The seed corpus's repository is private. Without the read-only token (a
+      # fork, a PR from outside, a repository without the secret) script_spend
+      # is skipped with a warning and bench-compare reports it as skipped, never
+      # as a pass or a regression; the other eight benches are still compared.
+      - name: Read the seed corpus at the lane's source revision
+        env:
+          GH_TOKEN: ${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::script_spend skipped: BSV_SCRIPT_CORPUS_TOKEN not set (the script corpus is private)"
+            echo "BENCH_SKIP=script_spend" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p "$BSV_SCRIPT_CORPUS"
+          gh api --method GET -H 'Accept: application/vnd.github.raw+json' \
+            'repos/Calgooon/bsv-script-lean/contents/corpus/seed/seed.jsonl?ref=8840488cc7922fa908ebcaa6333e885a49c6ca7c' \
+            > "$BSV_SCRIPT_CORPUS/seed.jsonl"
+          test -s "$BSV_SCRIPT_CORPUS/seed.jsonl"
+
+      # This library does not commit Cargo.lock (the rule of the deny step in ci.yml's lint job): resolve
+      # once so the gate's `cargo bench --locked` measures one graph.
+      - name: Resolve the benchmark lockfile
+        run: cargo generate-lockfile
+
+      - name: Cache cargo registry
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ env.CARGO_TARGET_DIR }}
+            ${{ env.BASE_TARGET_DIR }}
+          key: ${{ runner.os }}-bench-${{ hashFiles('Cargo.lock', 'tools/bench-compare/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bench-
+
+      - name: Test the comparison gate
+        run: |
+          cargo fmt --manifest-path tools/bench-compare/Cargo.toml -- --check
+          cargo clippy --locked --all-targets --manifest-path tools/bench-compare/Cargo.toml -- -D warnings
+          cargo test --locked --manifest-path tools/bench-compare/Cargo.toml
+
+      # Record mode is explicit: a dispatch with bench_baseline_record. Its
+      # artifact must be reviewed and committed, then compared by a plain run.
+      - name: Record an explicitly requested baseline
+        if: inputs.bench_baseline_record == true
+        run: |
+          cp benches/baseline.json "$RUNNER_TEMP/linux-baseline.json"
+          cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \
+            --record --baseline "$RUNNER_TEMP/linux-baseline.json" --output "$RESULTS/record"
+
+      # The base is a worktree of this checkout at the base commit, given the head's lockfile
+      # (adjusted by cargo where the base's manifest needs it), benched by the head's tool.
+      - name: Choose the base and check it out beside the head
+        if: inputs.bench_baseline_record != true
+        env:
+          BENCH_BASE: ${{ inputs.bench_base }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${BENCH_BASE:-}" ]; then
+            base=$(git rev-parse --verify "$BENCH_BASE^{commit}")
+            why="the bench_base input"
+          elif [ -n "${PR_BASE:-}" ]; then
+            base=$(git merge-base "$PR_BASE" HEAD)
+            why="the pull request's merge base"
+          else
+            tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)
+            base=$(git rev-parse --verify "$tag^{commit}")
+            why="the newest v* tag before the head, $tag"
+          fi
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            echo "::error::the base $base is the head: nothing to compare (name another with -f bench_base=<rev>)"
+            exit 2
+          fi
+          echo "A/B base: $base ($why); head: $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add --detach "$RUNNER_TEMP/bench-base" "$base"
+          cp Cargo.lock "$RUNNER_TEMP/bench-base/Cargo.lock"
+          (cd "$RUNNER_TEMP/bench-base" && cargo fetch)
+
+      # Exit 4 is an attempt with rows over +5%: the next step measures again, the head before the base.
+      - name: A/B attempt 1, the base then the head
+        id: ab1
+        if: inputs.bench_baseline_record != true
+        run: |
+          skip=()
+          if [ -n "${BENCH_SKIP:-}" ]; then
+            skip+=(--skip "$BENCH_SKIP")
+          fi
+          tool=(cargo run --locked --manifest-path tools/bench-compare/Cargo.toml --)
+          # The base is measured, not gated: built without -Dwarnings, so a lint a newer stable adds since the base's commit does not stop the A/B.
+          CARGO_TARGET_DIR="$BASE_TARGET_DIR" RUSTFLAGS='' "${tool[@]}" --measure --repo "$RUNNER_TEMP/bench-base" "${skip[@]}" --output "$RESULTS/base1"
+          "${tool[@]}" --measure "${skip[@]}" --output "$RESULTS/head1"
+          set +e
+          "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" | tee "$RESULTS/ab1.out"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -eq 4 ]; then
+            echo "again=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::A/B attempt 1 put rows over +5%; attempt 2 measures the head then the base"
+            exit 0
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "unresolved=0" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      # Not a pass: nothing is compared against benches/baseline.json for a runner whose
+      # platform/CPU/cores key has no entry, and the baseline job shows skipped with the key.
+      - name: Read this runner's baseline entry
+        id: entry
+        if: always() && steps.ab1.outcome != 'skipped'
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          run_path = Path(os.environ["RESULTS"], "head1", "run.json")
+          if not run_path.is_file():
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write("baseline: TOOLING FAILURE (no head run was measured, so nothing was compared with the record)\n")
+              raise SystemExit("no head run was measured")
+          run = json.loads(run_path.read_text())
+          key = f"{run['platform']} / {run['machine']['model']} / {run['machine']['cores']} cores"
+          entries = json.loads(Path("benches/baseline.json").read_text())["platforms"]
+          entry = key in entries
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"machine={key}\n")
+              out.write(f"entry={'true' if entry else 'false'}\n")
+          if not entry:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write(f"baseline: NO ENTRY for {key} (the baseline job is skipped; nothing compared with the record)\n")
+              print(f"::notice::no baseline entry for {key}: the baseline comparison is skipped, nothing is compared with the record (record one with gh workflow run bench.yml -f bench_baseline_record=true)")
+          PY
+
+      # Exit 5 is no regression and rows over +5% in both attempts but not over 50 ns in both, which
+      # two builds of one source reach on a hosted runner: each is named with its numbers in the
+      # log, the summary and a warning, and the resolution job below is skipped, never green.
+      - name: A/B attempt 2, the head then the base
+        id: ab2
+        if: steps.ab1.outputs.again == 'true'
+        run: |
+          skip=()
+          if [ -n "${BENCH_SKIP:-}" ]; then
+            skip+=(--skip "$BENCH_SKIP")
+          fi
+          tool=(cargo run --locked --manifest-path tools/bench-compare/Cargo.toml --)
+          "${tool[@]}" --measure "${skip[@]}" --output "$RESULTS/head2"
+          # The base is measured, not gated: built without -Dwarnings, so a lint a newer stable adds since the base's commit does not stop the A/B.
+          CARGO_TARGET_DIR="$BASE_TARGET_DIR" RUSTFLAGS='' "${tool[@]}" --measure --repo "$RUNNER_TEMP/bench-base" "${skip[@]}" --output "$RESULTS/base2"
+          set +e
+          "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" \
+            --ab "$RESULTS/base2/run.json" "$RESULTS/head2/run.json" | tee "$RESULTS/ab2.out"
+          status=${PIPESTATUS[0]}
+          set -e
+          awk '/^(REGRESSION|UNRESOLVED) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 5 ]; then
+            count=$(awk '/^UNRESOLVED [^(]/ { n++ } END { print n + 0 }' "$RESULTS/ab2.out")
+            echo "unresolved=$count" >> "$GITHUB_OUTPUT"
+            echo "::warning::$count A/B rows over +5% in both attempts but not over 50 ns in both: unresolved on this runner, named in the log and the summary; the resolution job is skipped"
+            exit 0
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "unresolved=0" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      - name: Retain measurements and any proposed baseline
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-evidence-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/bench-results
+            ${{ runner.temp }}/linux-baseline.json
+          if-no-files-found: warn
+
+      # One line in the run's summary says the A/B's verdict, apart from the baseline job's line:
+      # a measured regression (FAIL), rows a hosted runner cannot resolve (UNRESOLVED), or a
+      # tool or build that ended before either attempt judged (TOOLING FAILURE). It reads the
+      # tool's own verdict lines and changes no step's conclusion. It runs whenever the A/B was
+      # meant to run, so a step that failed before attempt 1 (the tool's own tests, the choice of
+      # the base) still leaves its line.
+      - name: Say the A/B's verdict in the summary
+        if: ${{ !cancelled() && inputs.bench_baseline_record != true }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          results = Path(os.environ["RESULTS"])
+
+          def verdict(name):
+              path = results / name
+              if not path.is_file():
+                  return None
+              lines = [
+                  line
+                  for line in path.read_text(errors="replace").splitlines()
+                  if re.match(r"(PASS|FAIL|UNRESOLVED|AGAIN) \(A/B", line)
+              ]
+              return lines[-1] if lines else None
+
+          two = verdict("ab2.out")
+          one = verdict("ab1.out")
+          counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved", two or "")
+          if two and counts:
+              word = two.split()[0]
+              line = f"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved)"
+          elif one and one.startswith("PASS ") and two is None:
+              line = "A/B: PASS (0 rows over in attempt 1; 0 unresolved)"
+          else:
+              line = "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(line + "\n")
+          print(line)
+          PY
+
+  # The head's p99 against this runner's entry in benches/baseline.json (the scoreboard's
+  # record), from the saved run: informational, since the A/B above is the gate (#1107). It
+  # runs only where the entry exists; on any other runner it shows skipped, its name carrying
+  # the runner's key, never green.
+  baseline:
+    name: "Baseline comparison (${{ needs.benchmarks.outputs.machine || 'no run measured' }})"
+    needs: benchmarks
+    if: ${{ !cancelled() && needs.benchmarks.outputs.entry == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
           persist-credentials: false
 
       - name: Install Rust
@@ -70,35 +343,74 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Download the head's run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-bench-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bench-
+          name: benchmark-evidence-Linux
+          path: ${{ runner.temp }}/evidence
 
-      - name: Install critcmp
-        run: cargo install critcmp
+      # Built on its own, so a tool that does not build is named as such in the summary, apart
+      # from an exit of the tool.
+      - name: Build the comparison tool
+        id: build
+        run: cargo build --locked --manifest-path tools/bench-compare/Cargo.toml
 
-      - name: Benchmark the last release tag
+      # The tool refuses a run that names no output and sets none of its three variables (a
+      # measurement's output must also be outside the checkout); a comparison of a saved run
+      # writes nothing, but the rule is met as the A/B job meets it, under $RUNNER_TEMP. Its one
+      # summary line says what this job did: compared (with the rows), NO ENTRY (exit 3, the job
+      # red: nothing compared is never green) or TOOLING FAILURE.
+      - name: Compare the head's p99 with this runner's entry
+        id: compare
+        env:
+          MACHINE: ${{ needs.benchmarks.outputs.machine }}
         run: |
-          baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' --exclude "$GITHUB_REF_NAME" "$GITHUB_SHA")"
-          echo "Comparing $GITHUB_SHA with $baseline"
-          git checkout --detach "$baseline"
-          cargo bench --bench primitives_bench --bench hash_bench -- --save-baseline main
+          set +e
+          cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- \
+            --from-run "$RUNNER_TEMP/evidence/bench-results/head1/run.json" \
+            --output "$RUNNER_TEMP/bench-baseline" | tee "$RUNNER_TEMP/baseline.out"
+          status=${PIPESTATUS[0]}
+          set -e
+          rows=$(awk '/^\| .* \| (PASS|REGRESSION) \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
+          over=$(awk '/^\| .* \| REGRESSION \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
+          case "$status" in
+            0) line="baseline: compared ($rows rows; none over +5% in p99)" ;;
+            1) line="baseline: compared ($rows rows; $over over +5% in p99, informational)" ;;
+            3) line="baseline: NO ENTRY for $MACHINE" ;;
+            *) line="baseline: TOOLING FAILURE (bench-compare exit $status)" ;;
+          esac
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "said=true" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 1 ]; then
+            echo "::warning::a p99 is over +5% against the record; the A/B is the gate, this comparison is informational"
+            exit 0
+          fi
+          exit "$status"
 
-      - name: Benchmark this commit
+      - name: Say a tooling failure the comparison did not reach
+        if: failure() && steps.compare.outputs.said != 'true'
+        env:
+          BUILD: ${{ steps.build.outcome }}
         run: |
-          git checkout --detach "$GITHUB_SHA"
-          cargo bench --bench primitives_bench --bench hash_bench -- --save-baseline pr
+          if [ "$BUILD" = failure ]; then
+            echo "baseline: TOOLING FAILURE (bench-compare did not build; read the build step's log)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "baseline: TOOLING FAILURE (the job ended before bench-compare judged the run; read its log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Compare benchmarks
-        run: |
-          critcmp main pr
+  # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
+  # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two
+  # builds' layout, it is skipped, never green, and the rows are named in the gate's log and
+  # summary. Skipped too where the A/B did not run (a tag's call, a baseline record) or the gate failed: a
+  # skip says the A/B left no green verdict, read the gate's log for which. Not a required context.
+  resolution:
+    name: A/B every row resolved
+    needs: benchmarks
+    if: ${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every row the A/B compared is resolved
+        run: echo "the A/B left no row unresolved"
 
   # Add each new producer job to needs when it lands (#77, #78, #80).
   # Missing producers are reported by name; this job never invents measurements. It reads
@@ -107,7 +419,7 @@ jobs:
   scoreboard:
     name: scoreboard
     if: always()
-    needs: [benchmarks, benchmarks-build]
+    needs: [benchmarks, baseline, benchmarks-build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

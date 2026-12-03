@@ -284,9 +284,8 @@ fn honest_script(r: &mut Rng, keys: &[PrivateKey]) -> Option<LockingScript> {
 
 /// The answers of every door on 20,000 honest scripts, as one digest: the
 /// same on the tree before the fix and after it (`HONEST_DIGEST` was read on
-/// both). The stable line's digest is its own: a reader outside the doors,
-/// read into it, answers some of these scripts otherwise on the two lines.
-const HONEST_DIGEST: &str = "9bf15221ac22d172ef9ab66246412df39cdc103ecc135e52e970d7462a54c500";
+/// both).
+const HONEST_DIGEST: &str = "e3d138f0e74b93c431239682018c0064c5e4b722dbe09bc228884f2cfcca31ec";
 
 #[test]
 fn twenty_thousand_honest_scripts_answer_as_before_at_every_door() {

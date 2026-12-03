@@ -1,0 +1,157 @@
+{
+  "source": "ts-stack@edf6e03",
+  "subject": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+  "atomic_sha256": "b0f81792d0ef4e7ae08986216c72f1d62ef8459a8247ddcfdcb3fe9338af490e",
+  "cases": [
+    {
+      "name": "held_payment",
+      "call": "internalizeAction",
+      "args": {
+        "tx": "$ATOMIC",
+        "outputs": [
+          {
+            "outputIndex": 0,
+            "protocol": "basket insertion",
+            "insertionRemittance": {
+              "basket": "held payments"
+            }
+          }
+        ],
+        "description": "a held payment"
+      },
+      "status": 400,
+      "body": {
+        "name": "WERR_REVIEW_ACTIONS",
+        "message": "Undelayed createAction or signAction results require review.",
+        "isError": true,
+        "reviewActionResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "serviceError"
+          }
+        ],
+        "sendWithResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "sending"
+          }
+        ],
+        "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+        "code": 5
+      },
+      "reference": {
+        "error": "Invalid internalizeAction wallet error code"
+      }
+    },
+    {
+      "name": "held_message_too_long",
+      "call": "internalizeAction",
+      "args": {
+        "tx": "$ATOMIC",
+        "outputs": [
+          {
+            "outputIndex": 0,
+            "protocol": "basket insertion",
+            "insertionRemittance": {
+              "basket": "held payments"
+            }
+          }
+        ],
+        "description": "a held payment"
+      },
+      "status": 400,
+      "body": {
+        "name": "WERR_REVIEW_ACTIONS",
+        "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "isError": true,
+        "reviewActionResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "serviceError"
+          }
+        ],
+        "sendWithResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "sending"
+          }
+        ],
+        "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+        "code": 5
+      },
+      "reference": {
+        "error": "Invalid wallet error message"
+      }
+    },
+    {
+      "name": "held_not_an_error",
+      "call": "internalizeAction",
+      "args": {
+        "tx": "$ATOMIC",
+        "outputs": [
+          {
+            "outputIndex": 0,
+            "protocol": "basket insertion",
+            "insertionRemittance": {
+              "basket": "held payments"
+            }
+          }
+        ],
+        "description": "a held payment"
+      },
+      "status": 400,
+      "body": {
+        "name": "WERR_REVIEW_ACTIONS",
+        "message": "Undelayed createAction or signAction results require review.",
+        "isError": false,
+        "reviewActionResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "serviceError"
+          }
+        ],
+        "sendWithResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "sending"
+          }
+        ],
+        "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+        "code": 5
+      },
+      "reference": {
+        "error": "Invalid wallet error envelope"
+      }
+    },
+    {
+      "name": "held_answered_to_list_outputs",
+      "call": "listOutputs",
+      "args": {
+        "basket": "held payments"
+      },
+      "status": 400,
+      "body": {
+        "name": "WERR_REVIEW_ACTIONS",
+        "message": "Undelayed createAction or signAction results require review.",
+        "isError": true,
+        "reviewActionResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "serviceError"
+          }
+        ],
+        "sendWithResults": [
+          {
+            "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+            "status": "sending"
+          }
+        ],
+        "txid": "b65f51a9f71df43292636303d910597bdd1c9a4a8ae8dd5f18c2140cf05e6b8b",
+        "code": 5
+      },
+      "reference": {
+        "error": "Invalid listOutputs wallet error code"
+      }
+    }
+  ]
+}

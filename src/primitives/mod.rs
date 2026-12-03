@@ -18,6 +18,8 @@ pub mod drbg;
 pub mod ec;
 pub mod encoding;
 pub mod hash;
+pub mod hash_state;
+pub(crate) mod narrow;
 pub mod p256;
 pub mod symmetric;
 pub mod u256;
@@ -34,7 +36,7 @@ pub use u256::U256;
 // Re-exports for convenience
 pub use bignum::BigNumber;
 pub use drbg::HmacDrbg;
-pub use ec::{PrivateKey, PublicKey, Signature};
+pub use ec::{PrivateKey, PublicKey, SharedSecret, Signature};
 pub use encoding::{
     bounded_capacity, from_base58, from_base58_check, from_base64, from_hex, from_utf8_bytes,
     from_var_int, to_base58, to_base58_check, to_base64, to_hex, to_utf8_bytes, to_var_int,
@@ -45,4 +47,8 @@ pub use hash::{
     hkdf_sha512_extract, pbkdf2_sha512, ripemd160, sha1, sha1_hmac, sha256, sha256_hmac, sha256d,
     sha512, sha512_hmac, HKDF_SHA256_MAX_OKM, HKDF_SHA512_MAX_OKM,
 };
+#[cfg(feature = "wallet")]
+pub use hash_state::SeededIndexMap;
+pub use hash_state::{SeededHashMap, SeededHashSet, SeededHasher, SeededState};
+pub(crate) use narrow::saturating_usize;
 pub use symmetric::SymmetricKey;

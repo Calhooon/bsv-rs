@@ -8,11 +8,20 @@
 //! The BEEF format supports "known" transactions which are represented solely by their txid.
 //! This allows parties with shared history to exchange smaller proofs.
 
-use crate::primitives::{from_hex, sha256d, to_hex, Reader, Writer};
+use std::borrow::Cow;
+
+use crate::primitives::{sha256d, Reader};
 use crate::Result;
 
-use super::beef_stream::Kind;
 use super::transaction::Transaction;
+use super::txid::Txid;
+use crate::primitives::SeededHashSet;
+
+// The writer and its check (#817), in the nightly's `beef*.rs` mutation selection.
+#[path = "beef_tx_bump_index.rs"]
+mod bump_index;
+#[path = "beef_tx_writer.rs"]
+mod writer;
 
 /// BEEF V1 format marker - when written as little-endian u32, produces bytes: 01 00 BE EF
 pub const BEEF_V1: u32 = 0xEFBE0001;
@@ -59,13 +68,24 @@ pub struct BeefTx {
     tx: Option<Transaction>,
     /// Raw transaction bytes.
     raw_tx: Option<Vec<u8>>,
-    /// Transaction ID (cached or for txid-only entries).
-    txid: Option<String>,
-    /// TXIDs of inputs (populated when transaction data is available and no proof).
-    pub input_txids: Vec<String>,
-    /// Whether this transaction is valid (has proof or chains to proofs).
-    pub is_valid: Option<bool>,
+    /// Transaction ID (cached or for txid-only entries), a [`Txid`] since
+    /// #843b: a text that is no txid cannot be held.
+    txid: Option<Txid>,
+    /// TXIDs of inputs (populated when transaction data is available and no
+    /// proof); read through [`input_txids`](Self::input_txids), written by
+    /// this file alone (#843b: a hand write of it moved the sort).
+    input_txids: Vec<Txid>,
+    /// Whether this transaction is valid (has proof or chains to proofs);
+    /// read through [`is_valid`](Self::is_valid), set by the sort alone
+    /// (`Beef.ts:1461` at `ts-stack@edf6e03`).
+    is_valid: Option<bool>,
 }
+
+/// Shared across threads: a `RefCell` added under it fails every build (#843d1).
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<BeefTx>();
+};
 
 impl BeefTx {
     /// Creates a BeefTx from a parsed Transaction.
@@ -83,7 +103,29 @@ impl BeefTx {
     }
 
     /// Creates a BeefTx from raw transaction bytes.
-    pub fn from_raw_tx(raw_tx: Vec<u8>, bump_index: Option<usize>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// `Error::BeefError` for bytes that are not exactly one transaction
+    /// (#817), with or without `bump_index`: cut short or malformed, in the
+    /// words the reference's scan throws at the same read
+    /// (`Serialized transaction exceeds available BEEF data`,
+    /// `ReaderUint8Array read exceeds available data`, `non-canonical varInt`;
+    /// `ts-stack@edf6e03` `BeefTx.ts:16-48`), or with bytes after the lock
+    /// time, `Serialized transaction has N bytes after its lock time`. A raw
+    /// entry has no length on the wire, so such bytes would misframe every
+    /// element a writer wrote after them. The reference scans only where no
+    /// index is given and reads a prefix (stated rows, the root `CLAUDE.md`);
+    /// until #817 this kept the bytes and dropped the parse's failure.
+    pub fn from_raw_tx(raw_tx: Vec<u8>, bump_index: Option<usize>) -> Result<Self> {
+        super::beef_raw_frame::one_transaction(&raw_tx).map_err(crate::Error::BeefError)?;
+        Ok(Self::from_framed_raw_tx(raw_tx, bump_index))
+    }
+
+    /// [`from_raw_tx`](Self::from_raw_tx) for bytes already framed as one
+    /// transaction: `merge_beef`'s source entries, written and read back by
+    /// its verdict before any is merged (#817).
+    pub(crate) fn from_framed_raw_tx(raw_tx: Vec<u8>, bump_index: Option<usize>) -> Self {
         let mut btx = Self {
             bump_index,
             tx: None,
@@ -96,8 +138,42 @@ impl BeefTx {
         btx
     }
 
-    /// Creates a BeefTx from just a transaction ID.
-    pub fn from_txid(txid: String) -> Self {
+    /// A raw transaction read from a BEEF: its bytes and their parse, both
+    /// in hand, read once (the whole-BEEF reader's collect, bsv-rs#86).
+    pub(crate) fn from_parts(tx: Transaction, raw_tx: Vec<u8>, bump_index: Option<usize>) -> Self {
+        let mut btx = Self {
+            bump_index,
+            tx: Some(tx),
+            raw_tx: Some(raw_tx),
+            txid: None,
+            input_txids: Vec::new(),
+            is_valid: None,
+        };
+        btx.update_input_txids();
+        btx
+    }
+
+    /// The entry with its txid in hand: the hash the decoder computed as
+    /// the bytes passed, so [`txid`](Self::txid) does not serialize and hash
+    /// the transaction again on each call (bsv-rs#86).
+    #[must_use]
+    pub(crate) fn with_txid(mut self, txid: Txid) -> Self {
+        self.txid = Some(txid);
+        self
+    }
+
+    /// The entry with the sort's word on it (`Beef::edit_tx` keeps it over
+    /// an edit that moves nothing).
+    #[must_use]
+    pub(crate) fn with_valid(mut self, is_valid: Option<bool>) -> Self {
+        self.is_valid = is_valid;
+        self
+    }
+
+    /// Creates a BeefTx from just a transaction ID: a [`Txid`] since #843b
+    /// (`BeefTx::from_txid(text.parse()?)`), where a text nothing checked was
+    /// held until then and the writers refused it late.
+    pub fn from_txid(txid: Txid) -> Self {
         Self {
             bump_index: None,
             tx: None,
@@ -108,28 +184,23 @@ impl BeefTx {
         }
     }
 
-    /// The bump index this entry's proof is read through — `None` for an
-    /// entry the ambiguous-length rule sets aside (CVE-2017-12842), which is
-    /// judged as an unproven transaction, so a caller that reads this word to
-    /// decide "proven" is right with no change of its own. The index exactly
-    /// as the entry's bytes carry it is
-    /// [`bump_index_as_written`](Self::bump_index_as_written); that one every
-    /// writer writes, so a round trip of a bundle's bytes is identical.
-    pub fn bump_index(&self) -> Option<usize> {
-        if self.proof_vouches() {
-            self.bump_index
-        } else {
-            None
-        }
+    /// The txids this entry's inputs name, each once, in input order; none
+    /// for an entry that names a BUMP or holds a txid alone. Read-only since
+    /// #843b: the sort reads it, and a hand write of it moved the sort.
+    pub fn input_txids(&self) -> &[Txid] {
+        &self.input_txids
     }
 
-    /// The bump index exactly as the entry's bytes carry it, whatever its
-    /// length. The writers write this (a round trip of a bundle's bytes is
-    /// identical); the proof doors read it to judge the claim's consistency
-    /// before the ambiguous-length rule sets a 64-byte entry aside. Unlike
-    /// [`bump_index`](Self::bump_index) it does not answer through the rule.
-    pub fn bump_index_as_written(&self) -> Option<usize> {
-        self.bump_index
+    /// Whether the last sort found this entry valid (it has a proof);
+    /// `None` before any sort. Read-only since #843b, set by
+    /// [`Beef::sort_txs`](super::beef::Beef::sort_txs) alone.
+    pub fn is_valid(&self) -> Option<bool> {
+        self.is_valid
+    }
+
+    /// The sort's word on this entry.
+    pub(crate) fn set_valid(&mut self, is_valid: Option<bool>) {
+        self.is_valid = is_valid;
     }
 
     /// Sets the bump index.
@@ -187,46 +258,113 @@ impl BeefTx {
         self.txid.is_some() && self.raw_tx.is_none() && self.tx.is_none()
     }
 
-    /// Returns the transaction ID.
-    ///
-    /// Computes and caches the txid if not already known.
+    /// Returns the transaction ID as a value (#843b; a `String` until
+    /// then, which [`id`](Self::id) still gives): the one held, else the
+    /// hash of the entry's transaction.
     #[allow(clippy::panic)] // #134: every constructor sets a transaction, raw bytes or a txid; a Result here is a breaking change
-    pub fn txid(&self) -> String {
-        if let Some(ref txid) = self.txid {
-            return txid.clone();
+    pub fn txid(&self) -> Txid {
+        if let Some(txid) = self.txid {
+            return txid;
         }
 
         if let Some(ref tx) = self.tx {
-            return tx.id();
+            // A transaction's id is always its fields' hash (#843).
+            return tx.txid();
         }
 
         if let Some(ref raw_tx) = self.raw_tx {
-            // Compute txid from raw transaction bytes
-            let hash = sha256d(raw_tx);
-            let mut reversed = hash;
-            reversed.reverse();
-            return to_hex(&reversed);
+            // The double SHA-256 of the bytes is the txid in wire order.
+            return Txid::from_wire_bytes(sha256d(raw_tx));
         }
 
         panic!("BeefTx has no transaction data or txid");
     }
 
-    /// Returns a reference to the parsed transaction, parsing from raw bytes if needed.
+    /// Returns the transaction ID as its display text, 64 lower-case hex
+    /// digits: [`txid`](Self::txid)`.to_string()`, the pair
+    /// [`Transaction`] has (`txid()` beside `id()`).
+    pub fn id(&self) -> String {
+        self.txid().to_string()
+    }
+
+    /// The parse this entry holds, if any: an entry held raw with a BUMP
+    /// index is not parsed by the doors that build it, so this answers
+    /// `None` for it until a door parses it (`trim_known_proven`, or an
+    /// index set to none).
     pub fn tx(&self) -> Option<&Transaction> {
         self.tx.as_ref()
     }
 
-    /// Returns a mutable reference to the parsed transaction.
-    pub fn tx_mut(&mut self) -> Option<&mut Transaction> {
-        // Ensure we have a parsed transaction
-        if self.tx.is_none() && self.raw_tx.is_some() {
-            if let Some(ref raw_tx) = self.raw_tx {
-                if let Ok(tx) = Transaction::from_binary(raw_tx) {
-                    self.tx = Some(tx);
-                }
+    /// The entry's transaction: the parse it holds, borrowed, else its raw
+    /// bytes parsed for this call (the entry keeps nothing). The reference's
+    /// `tx` getter answers a raw entry too, parsing it at its first read and
+    /// keeping the parse (`BeefTx.ts:118-126` at `ts-stack@edf6e03`); here the
+    /// readers take `&self`, so each call parses again. `None` for a txid-only
+    /// entry and for bytes that do not parse. The one reading of an entry's
+    /// transaction for the lookups that hand a transaction back (#817, so a
+    /// proven entry held raw answers before a trim has parsed it) and for the
+    /// in-memory rules (`beef/in_memory.rs`).
+    pub(in crate::transaction) fn parsed(&self) -> Option<Cow<'_, Transaction>> {
+        match &self.tx {
+            Some(tx) => Some(Cow::Borrowed(tx)),
+            None => Transaction::from_binary(self.raw_tx.as_deref()?)
+                .ok()
+                .map(Cow::Owned),
+        }
+    }
+
+    /// Stores `tx` as this entry's parse, every other member kept: for
+    /// `Rows::swap_parse` alone, which has checked that `tx` is the
+    /// transaction the entry holds (#843b; until then `BeefTx::tx_mut` lent
+    /// the transaction and the entry waited for a refresh).
+    pub(in crate::transaction) fn set_parse(&mut self, tx: Transaction) {
+        self.tx = Some(tx);
+    }
+
+    /// The txid the entry holds, without hashing: the decoder's hash of the
+    /// bytes it read (`collect.rs`), `merge_raw_tx`'s or `from_txid`'s.
+    /// `None` for an entry built by the public `from_raw_tx` or `from_tx`
+    /// (#621's fold: `merge_beef` hashes such an entry's bytes, never
+    /// trusting `txid()`'s reading of its fields).
+    pub(crate) fn held_txid(&self) -> Option<Txid> {
+        self.txid
+    }
+
+    /// The bytes [`to_writer`](Self::to_writer) writes for the entry's
+    /// transaction, as [`Beef::to_binary`](super::beef::Beef::to_binary)
+    /// writes them: the held bytes, else the transaction's
+    /// serialization; `None` for a txid-only entry. The snapshot form of an
+    /// entry in `merge_beef` (#621's second fold).
+    pub(crate) fn written_tx_bytes(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+        if let Some(ref raw_tx) = self.raw_tx {
+            return Some(std::borrow::Cow::Borrowed(raw_tx));
+        }
+        let tx = self.tx.as_ref()?;
+        Some(std::borrow::Cow::Owned(tx.to_binary()))
+    }
+
+    /// A copy for the Atomic BEEF's closure naming `bump`: an entry held as
+    /// bytes keeps this entry's input list, as the reference's copy of a
+    /// `_rawTx` entry keeps `inputTxids` (`Beef.ts:464-465`); one held as a
+    /// transaction alone has it read again with the new index, as
+    /// `BeefTx.fromTx` reads it (`:466-467`; #798's fold).
+    pub(in crate::transaction) fn atomic_copy(&self, bump: Option<usize>) -> Self {
+        let mut copy = self.clone();
+        copy.set_bump_index(bump);
+        if self.held_raw() {
+            copy.input_txids = self.input_txids.clone();
+        }
+        copy
+    }
+
+    /// Parses the raw bytes into the transaction, when only the bytes are
+    /// held and they parse.
+    fn parse_raw(&mut self) {
+        if self.tx.is_none() {
+            if let Some(Ok(tx)) = self.raw_tx.as_deref().map(Transaction::from_binary) {
+                self.tx = Some(tx);
             }
         }
-        self.tx.as_mut()
     }
 
     /// Returns the raw transaction bytes.
@@ -238,19 +376,19 @@ impl BeefTx {
         None
     }
 
-    /// Returns raw transaction bytes, computing from parsed tx if needed.
-    pub fn raw_tx_or_compute(&mut self) -> Option<Vec<u8>> {
-        if let Some(ref raw_tx) = self.raw_tx {
-            return Some(raw_tx.clone());
-        }
+    /// True when the entry holds bytes: the reference's
+    /// `tx._rawTx != null`, the atomic copy's raw branch (`Beef.ts:464-465`).
+    pub(crate) fn held_raw(&self) -> bool {
+        self.raw_tx.is_some()
+    }
 
-        if let Some(ref tx) = self.tx {
-            let bytes = tx.to_binary();
-            self.raw_tx = Some(bytes.clone());
-            return Some(bytes);
-        }
-
-        None
+    /// Returns the raw transaction bytes: the ones held, else the parsed
+    /// transaction's serialization; `None` for an entry holding a txid
+    /// alone. A read (`&self`) since #843b, keeping nothing: until then it
+    /// took `&mut self` and kept the bytes it computed, which no door of a
+    /// [`Beef`](super::beef::Beef) can lend an entry for any more.
+    pub fn raw_tx_or_compute(&self) -> Option<Vec<u8>> {
+        self.written_tx_bytes().map(std::borrow::Cow::into_owned)
     }
 
     /// True for a raw transaction whose input count is 0. A txid-only entry
@@ -263,7 +401,7 @@ impl BeefTx {
     /// reader does (`Kind::NoInputs`).
     pub fn has_no_inputs(&self) -> bool {
         if let Some(ref tx) = self.tx {
-            return tx.inputs.is_empty();
+            return tx.inputs().is_empty();
         }
         match self.raw_tx {
             // The input count is the varint after the four bytes of version.
@@ -291,137 +429,33 @@ impl BeefTx {
             return false;
         }
         if let Some(ref tx) = self.tx {
-            return tx.outputs.is_empty();
+            return tx.outputs().is_empty();
         }
         match self.raw_tx {
             Some(ref raw_tx) => {
-                matches!(Transaction::from_binary(raw_tx), Ok(tx) if tx.outputs.is_empty())
+                matches!(Transaction::from_binary(raw_tx), Ok(tx) if tx.outputs().is_empty())
             }
             None => false,
         }
     }
 
-    /// The one predicate of #852: `Err` with the kind of the entry's raw
-    /// bytes when they are not exactly one transaction by the strict parse
-    /// ([`Transaction::from_binary`]), else `Ok` with whether the entry's
-    /// transaction has no output (`false` for a txid-only entry). One parse
-    /// of raw bytes, none for a parsed transaction or a txid-only entry.
-    ///
-    /// Such an entry is held unparsed: `from_raw_tx` returns no `Result` on
-    /// this line, so the bytes are refused at the verdict, never answered
-    /// valid by [`Beef::sort_txs`](super::beef::Beef::sort_txs),
-    /// [`Beef::verify_structure`](super::beef::Beef::verify_structure),
-    /// `verify_valid` or `is_valid`; both doors read this and nothing else.
-    /// The kind is the streaming reader's for the same bytes: `TrailingBytes`
-    /// for a transaction with bytes after it, `BadVarint` where they end
-    /// inside a varint or hold a non-canonical one, `Truncated` where they
-    /// end inside a fixed field or a script.
-    pub(crate) fn strict_read(&self) -> std::result::Result<bool, Kind> {
-        match (&self.tx, &self.raw_tx) {
-            (Some(tx), _) => Ok(tx.outputs.is_empty()),
-            (None, Some(raw)) => match Transaction::from_binary(raw) {
-                Ok(tx) => Ok(tx.outputs.is_empty()),
-                Err(_) => Err(frame_kind(raw)),
-            },
-            (None, None) => Ok(false),
-        }
-    }
-
-    /// The verdict doors' reading of the entry on
-    /// [`strict_read`](Self::strict_read): which of `NoInputs`, the
-    /// held kind and `NoOutputs` applies, in that order, and whether the
-    /// entry is held. A held entry whose four bytes of version are followed
-    /// by an input count of 0 is `NoInputs`, as 0.8.3 named it; one
-    /// transaction is never held.
-    pub(crate) fn structure_kind(&self) -> (Option<Kind>, bool) {
-        let reading = self.strict_read();
-        let kind = if self.has_no_inputs() {
-            Some(Kind::NoInputs)
-        } else {
-            match reading {
-                Err(held) => Some(held),
-                Ok(no_outputs) => no_outputs.then_some(Kind::NoOutputs),
-            }
-        };
-        (kind, reading.is_err())
-    }
-
     /// Updates the input_txids list based on transaction data.
     fn update_input_txids(&mut self) {
+        // Computed afresh: a second call (`set_bump_index`, or a reader that
+        // set the parse after the bytes) names each txid once, not again.
+        self.input_txids = Vec::new();
         if self.proof_vouches() {
             // A proof that vouches for the inputs means we need not track
             // them. A 64-byte proven entry's proof does NOT vouch
             // (CVE-2017-12842, `proof_ambiguity`): it is judged as unproven,
             // so its input txids are tracked here like any unproven entry's.
-            self.input_txids = Vec::new();
             return;
         }
 
-        // Parse transaction if we have raw bytes but not parsed
-        if self.tx.is_none() && self.raw_tx.is_some() {
-            if let Some(ref raw_tx) = self.raw_tx {
-                if let Ok(tx) = Transaction::from_binary(raw_tx) {
-                    self.tx = Some(tx);
-                }
-            }
-        }
+        self.parse_raw();
 
         if let Some(ref tx) = self.tx {
-            let mut seen = std::collections::HashSet::new();
-            for input in &tx.inputs {
-                // Use get_source_txid() which falls back to source_transaction
-                // when source_txid is None (e.g., when input was created via
-                // TransactionInput::with_source_transaction())
-                if let Ok(txid) = input.get_source_txid() {
-                    if !txid.is_empty() && seen.insert(txid.clone()) {
-                        self.input_txids.push(txid);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Writes this BeefTx to a Writer.
-    pub fn to_writer(&self, writer: &mut Writer, version: u32) {
-        if version == BEEF_V2 {
-            if self.is_txid_only() {
-                // TXID only format
-                writer.write_u8(TxDataFormat::TxidOnly as u8);
-                let txid_bytes = from_hex(&self.txid()).unwrap_or_default();
-                let mut reversed = txid_bytes;
-                reversed.reverse();
-                writer.write_bytes(&reversed);
-            } else if let Some(bump_idx) = self.bump_index {
-                // Raw tx with bump index
-                writer.write_u8(TxDataFormat::RawTxAndBumpIndex as u8);
-                writer.write_var_int(bump_idx as u64);
-                self.write_tx_data(writer);
-            } else {
-                // Raw tx without bump index
-                writer.write_u8(TxDataFormat::RawTx as u8);
-                self.write_tx_data(writer);
-            }
-        } else {
-            // V1 format
-            self.write_tx_data(writer);
-            if let Some(bump_idx) = self.bump_index {
-                writer.write_u8(1);
-                writer.write_var_int(bump_idx as u64);
-            } else {
-                writer.write_u8(0);
-            }
-        }
-    }
-
-    /// Writes the transaction data (raw bytes or serialized).
-    #[allow(clippy::panic)] // #134: called only for an entry with data; the writers it serves return no Result
-    fn write_tx_data(&self, writer: &mut Writer) {
-        if let Some(ref raw_tx) = self.raw_tx {
-            writer.write_bytes(raw_tx);
-        } else if let Some(ref tx) = self.tx {
-            writer.write_bytes(&tx.to_binary());
-        } else {
-            panic!("BeefTx has no transaction data to write");
+            self.input_txids = input_txids_of(tx);
         }
     }
 
@@ -432,95 +466,62 @@ impl BeefTx {
 
             match TxDataFormat::from_u8(format) {
                 Some(TxDataFormat::TxidOnly) => {
-                    // Read txid (reversed)
-                    let txid_slice = reader.read_bytes(32)?;
-                    let mut txid_bytes = txid_slice.to_vec();
-                    txid_bytes.reverse();
-                    let txid = to_hex(&txid_bytes);
-                    Ok(Self::from_txid(txid))
+                    // The 32 bytes on the wire are the txid in wire order.
+                    let mut wire = [0u8; 32];
+                    wire.copy_from_slice(reader.read_bytes(32)?);
+                    Ok(Self::from_txid(Txid::from_wire_bytes(wire)))
                 }
                 Some(TxDataFormat::RawTxAndBumpIndex) => {
                     let bump_index = reader.read_var_int_num()?;
-                    let tx_start = reader.position();
-                    let tx = Transaction::from_reader(reader)?;
-                    let raw_tx = reader.consumed_since(tx_start).to_vec();
-                    let mut btx = Self::from_raw_tx(raw_tx, Some(bump_index));
-                    btx.tx = Some(tx);
-                    btx.update_input_txids();
-                    Ok(btx)
+                    let (tx, raw_tx) = read_tx(reader)?;
+                    Ok(Self::from_parts(tx, raw_tx, Some(bump_index)))
                 }
                 Some(TxDataFormat::RawTx) | None => {
-                    let tx_start = reader.position();
-                    let tx = Transaction::from_reader(reader)?;
-                    let raw_tx = reader.consumed_since(tx_start).to_vec();
-                    let mut btx = Self::from_raw_tx(raw_tx, None);
-                    btx.tx = Some(tx);
-                    btx.update_input_txids();
-                    Ok(btx)
+                    let (tx, raw_tx) = read_tx(reader)?;
+                    Ok(Self::from_parts(tx, raw_tx, None))
                 }
             }
         } else {
             // V1 format
-            let tx_start = reader.position();
-            let tx = Transaction::from_reader(reader)?;
-            let raw_tx = reader.consumed_since(tx_start).to_vec();
+            let (tx, raw_tx) = read_tx(reader)?;
             let has_bump = reader.read_u8()? != 0;
             let bump_index = if has_bump {
                 Some(reader.read_var_int_num()?)
             } else {
                 None
             };
-            let mut btx = Self::from_raw_tx(raw_tx, bump_index);
-            btx.tx = Some(tx);
-            btx.update_input_txids();
-            Ok(btx)
+            Ok(Self::from_parts(tx, raw_tx, bump_index))
         }
     }
 }
 
-/// Where bytes that do not parse as one transaction go wrong, field by field
-/// as the streaming reader reads a transaction (`beef_stream`'s `finish`):
-/// bytes that end inside a varint, or a varint wider than it needs, are
-/// `BadVarint`; bytes that end inside a fixed field or a script are
-/// `Truncated`; a whole transaction followed by more is `TrailingBytes`.
-fn frame_kind(raw: &[u8]) -> Kind {
-    fn fixed(r: &mut Reader, n: usize) -> std::result::Result<(), Kind> {
-        r.read_bytes(n).map(|_| ()).map_err(|_| Kind::Truncated)
-    }
-    fn varint(r: &mut Reader) -> std::result::Result<u64, Kind> {
-        r.read_var_int().map_err(|_| Kind::BadVarint)
-    }
-    fn run(r: &mut Reader, len: u64) -> std::result::Result<(), Kind> {
-        usize::try_from(len).map_or(Err(Kind::Truncated), |n| fixed(r, n))
-    }
-    let mut r = Reader::new(raw);
-    let walk = |r: &mut Reader| -> std::result::Result<(), Kind> {
-        fixed(r, 4)?;
-        for _ in 0..varint(r)? {
-            fixed(r, 36)?;
-            let len = varint(r)?;
-            run(r, len)?;
-            fixed(r, 4)?;
+/// The txids `tx`'s inputs name, each once, in input order.
+fn input_txids_of(tx: &Transaction) -> Vec<Txid> {
+    let mut seen = SeededHashSet::default();
+    let mut txids = Vec::new();
+    for input in tx.inputs() {
+        // The txid the outpoint names: the input's own, else its linked
+        // source's id (#869's third fold).
+        if let Some(txid) = crate::transaction::transaction::outpoint_txid_name(input) {
+            if seen.insert(txid) {
+                txids.push(txid);
+            }
         }
-        for _ in 0..varint(r)? {
-            fixed(r, 8)?;
-            let len = varint(r)?;
-            run(r, len)?;
-        }
-        fixed(r, 4)
-    };
-    match walk(&mut r) {
-        Err(kind) => kind,
-        Ok(()) if !r.is_empty() => Kind::TrailingBytes,
-        // The walk reads every field the strict parse reads; a parse that
-        // failed where the walk did not ran out where the walk did not.
-        Ok(()) => Kind::Truncated,
     }
+    txids
+}
+
+/// A raw transaction at the reader: its parse and the bytes it took.
+fn read_tx(reader: &mut Reader) -> Result<(Transaction, Vec<u8>)> {
+    let tx_start = reader.position();
+    let tx = Transaction::from_reader(reader)?;
+    Ok((tx, reader.consumed_since(tx_start).to_vec()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::from_hex;
 
     // Simple P2PKH transaction hex
     const TEST_TX_HEX: &str = "0100000001c997a5e56e104102fa209c6a852dd90660a20b2d9c352423edce25857fcd3704000000004847304402204e45e16932b8af514961a1d3a1a25fdf3f4f7732e9d624c6c61548ab5fb8cd410220181522ec8eca07de4860a4acdd12909d831cc56cbbac4622082221a8768d1d0901ffffffff0200ca9a3b00000000434104ae1a62fe09c5f51b13905f07f06b99a2f7159b2225f374cd378d71302fa28414e7aab37397f554a7df5f142c21c1b7303b8a0626f1baded5c72a704f7e6cd84cac00286bee0000000043410411db93e1dcdb8a016b49840f8c53bc1eb68a382e97b1482ecad7b148a6909a5cb2e0eaddfb84ccf9744464f82e160bfa9b8b64f9d4c03f999b8643f656b412a3ac00000000";
@@ -531,220 +532,22 @@ mod tests {
         let beef_tx = BeefTx::from_tx(tx, None);
         assert!(!beef_tx.is_txid_only());
         assert!(!beef_tx.has_proof());
-        assert_eq!(beef_tx.txid().len(), 64);
+        assert_eq!(beef_tx.id().len(), 64);
     }
 
     #[test]
     fn test_from_raw_tx() {
         let raw_tx = from_hex(TEST_TX_HEX).unwrap();
-        let beef_tx = BeefTx::from_raw_tx(raw_tx, Some(0));
+        let beef_tx = BeefTx::from_raw_tx(raw_tx, Some(0)).expect("the bytes are one transaction");
         assert!(!beef_tx.is_txid_only());
         assert!(beef_tx.has_proof());
         assert_eq!(beef_tx.bump_index(), Some(0));
     }
 
-    /// #840 on the stable line, #852's fold: raw bytes with a byte after the
-    /// transaction are held unparsed (no `tx()`, no input txids), their txid
-    /// the hash of the bytes given, and are refused at the verdict as
-    /// `TrailingBytes`. The reference's `BeefTx` keeps such bytes at
-    /// construction too, its inputs read from the prefix (`BeefTx.ts:52-54`,
-    /// `:234-235`); only its lazy `tx` getter refuses them (`:118-121`).
-    #[test]
-    fn a_raw_entry_with_a_trailing_byte_is_held_unparsed_840() {
-        let mut raw_tx = from_hex(TEST_TX_HEX).unwrap();
-        raw_tx.push(0);
-        let mut reversed = sha256d(&raw_tx);
-        reversed.reverse();
-        let mut beef_tx = BeefTx::from_raw_tx(raw_tx.clone(), None);
-        assert!(beef_tx.tx().is_none());
-        assert!(beef_tx.input_txids.is_empty());
-        assert_eq!(beef_tx.txid(), to_hex(&reversed));
-        assert_eq!(beef_tx.raw_tx(), Some(raw_tx.as_slice()));
-        assert!(!beef_tx.has_no_outputs());
-        assert_eq!(beef_tx.strict_read().err(), Some(Kind::TrailingBytes));
-        assert_eq!(beef_tx.structure_kind(), (Some(Kind::TrailingBytes), true));
-        assert!(beef_tx.tx_mut().is_none());
-        let mut beef = super::super::beef::Beef::new();
-        beef.merge_raw_tx(raw_tx, None);
-        assert_eq!(beef.verify_structure(), Err(Kind::TrailingBytes));
-    }
-
-    /// The held kind is the streaming reader's for the same bytes (#852): at
-    /// every cut of a transaction, and for it with bytes after it, the kind
-    /// equals the one `verify_stream` gives a BEEF that holds those bytes as
-    /// its last element.
-    #[test]
-    fn the_held_kind_is_the_stream_kind_at_every_cut_852() {
-        use crate::transaction::beef_stream::{verify_stream_structure, Verdict};
-        let tx = from_hex(TEST_TX_HEX).unwrap();
-        let mut forty = from_hex("01000000fd0100").unwrap();
-        forty.resize(40, 0);
-        let shapes = (0..tx.len())
-            .map(|n| tx[..n].to_vec())
-            .chain([forty, [tx.clone(), vec![0]].concat()]);
-        let mut seen = std::collections::HashSet::new();
-        for raw in shapes {
-            let held = BeefTx::from_raw_tx(raw.clone(), Some(0))
-                .strict_read()
-                .err();
-            let kind = held.unwrap_or_else(|| panic!("{} bytes held as one", raw.len()));
-            seen.insert(kind);
-            // BEEF V2, no BUMP, one raw entry (format 0) holding the bytes.
-            let mut frame = vec![0x02, 0x00, 0xbe, 0xef, 0, 1, 0];
-            frame.extend_from_slice(&raw);
-            let verdict =
-                verify_stream_structure(&frame[..], std::collections::HashMap::new(), None)
-                    .unwrap();
-            let stream = match verdict {
-                Verdict::Invalid { kind, .. } => kind,
-                other => panic!("{} bytes: {other:?}", raw.len()),
-            };
-            if kind != Kind::TrailingBytes {
-                assert_eq!(kind, stream, "{} bytes", raw.len());
-            }
-        }
-        let want = [Kind::Truncated, Kind::BadVarint, Kind::TrailingBytes];
-        assert_eq!(seen, want.into_iter().collect());
-    }
-
-    /// The predicate is the strict parse (#852): `strict_read` names a kind
-    /// exactly when `Transaction::from_binary` refuses the same bytes, with
-    /// and without a BUMP index, and the kind is the streaming reader's
-    /// wherever the stream names `Truncated`, `BadVarint` or `TrailingBytes`
-    /// for a BEEF holding those bytes as its one raw entry. Over every
-    /// single-byte change, cut, one-byte extension, insertion and deletion of
-    /// the transactions of `tests/transaction/vectors/tx_valid.rs`,
-    /// `bigtx.rs`, `beef_cross_sdk.rs` and `tests/vectors/beef_held_entry_852.json`,
-    /// and over 4,096 byte strings from a fixed seed.
-    #[test]
-    fn the_held_kind_is_exactly_the_strict_parse_refusal_852() {
-        use crate::transaction::beef::Beef;
-        use crate::transaction::beef_stream::{verify_stream_structure, Verdict};
-        let sources = [
-            include_str!("../../tests/transaction/vectors/tx_valid.rs"),
-            include_str!("../../tests/transaction/vectors/bigtx.rs"),
-            include_str!("../../tests/transaction/vectors/beef_cross_sdk.rs"),
-            include_str!("../../tests/vectors/beef_held_entry_852.json"),
-        ];
-        let mut txs: Vec<Vec<u8>> = Vec::new();
-        for hex in sources.iter().flat_map(|s| s.split('"').skip(1).step_by(2)) {
-            if let Ok(tx) = Transaction::from_hex(hex) {
-                txs.push(tx.to_binary());
-            } else if let Ok(beef) = Beef::from_hex(hex) {
-                txs.extend(
-                    beef.txs
-                        .iter()
-                        .filter_map(|t| t.raw_tx().map(<[u8]>::to_vec)),
-                );
-            }
-        }
-        let mut seen = std::collections::HashSet::new();
-        txs.retain(|t| seen.insert(t.clone()));
-        assert!(txs.len() >= 10, "{} transactions", txs.len());
-        let mut compared = std::collections::HashMap::new();
-        let mut count = 0usize;
-        let mut trailing = 0usize;
-        let mut check = |raw: &[u8]| {
-            count += 1;
-            let refused = Transaction::from_binary(raw).is_err();
-            let entry = BeefTx::from_raw_tx(raw.to_vec(), None);
-            let kind = entry.strict_read().err();
-            assert_eq!(kind.is_some(), refused, "{}", to_hex(raw));
-            assert_eq!(entry.structure_kind().1, refused, "{}", to_hex(raw));
-            let proven = BeefTx::from_raw_tx(raw.to_vec(), Some(0))
-                .strict_read()
-                .err();
-            assert_eq!(proven, kind, "{}", to_hex(raw));
-            let mut frame = vec![0x02, 0x00, 0xbe, 0xef, 0, 1, 0];
-            frame.extend_from_slice(raw);
-            let headers = std::collections::HashMap::new();
-            if let Verdict::Invalid { kind: stream, .. } =
-                verify_stream_structure(&frame[..], headers, None).unwrap()
-            {
-                if matches!(
-                    stream,
-                    Kind::Truncated | Kind::BadVarint | Kind::TrailingBytes
-                ) {
-                    assert_eq!(kind, Some(stream), "{}", to_hex(raw));
-                    *compared.entry(stream).or_insert(0usize) += 1;
-                }
-            }
-        };
-        for tx in &txs {
-            for i in 0..tx.len() {
-                for v in (0..=255u8).filter(|&v| v != tx[i]) {
-                    let mut m = tx.clone();
-                    m[i] = v;
-                    check(&m);
-                }
-                let mut m = tx.clone();
-                m.remove(i);
-                check(&m);
-                check(&tx[..i]);
-            }
-            for v in 0..=255u8 {
-                let raw = [&tx[..], &[v]].concat();
-                check(&raw);
-                // Proven by a BUMP of the prefix, the stream reaches the byte.
-                let prefix = Transaction::from_binary(tx).unwrap().id();
-                let bump = crate::transaction::MerklePath::from_coinbase_txid(&prefix, 1);
-                let mut tracker = crate::transaction::MockChainTracker::new(1);
-                tracker.add_root(1, bump.compute_root(None).unwrap());
-                let mut beef = Beef::new();
-                beef.merge_bump(bump);
-                beef.merge_raw_tx(raw.clone(), Some(0));
-                let held = BeefTx::from_raw_tx(raw, Some(0)).strict_read().err();
-                let bytes = beef.to_binary();
-                match verify_stream_structure(&bytes[..], &tracker, None).unwrap() {
-                    Verdict::Invalid { kind, .. } => assert_eq!(held, Some(kind)),
-                    other => panic!("{other:?}"),
-                }
-                trailing += 1;
-            }
-            for i in 0..=tx.len() {
-                for v in [0x00, 0x01, 0xfc, 0xfd, 0xfe, 0xff] {
-                    let mut m = tx.clone();
-                    m.insert(i, v);
-                    check(&m);
-                }
-            }
-        }
-        let mut state = 0x852u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        for n in 0..4096u64 {
-            let mut m = if n % 2 == 0 {
-                Vec::new()
-            } else {
-                txs[(next() % txs.len() as u64) as usize].clone()
-            };
-            if n % 2 == 0 {
-                m.extend((0..next() % 80).map(|_| next() as u8));
-            } else {
-                for _ in 0..1 + next() % 4 {
-                    let i = (next() % (m.len() as u64 + 1)) as usize;
-                    match next() % 3 {
-                        0 if i < m.len() => m[i] = next() as u8,
-                        1 => m.insert(i, next() as u8),
-                        _ => m.truncate(i),
-                    }
-                }
-            }
-            check(&m);
-        }
-        *compared.entry(Kind::TrailingBytes).or_insert(0) += trailing;
-        assert_eq!(compared.len(), 3, "{compared:?}");
-        assert!(count > 600_000, "{count} inputs");
-    }
-
     #[test]
     fn test_from_txid() {
         let txid = "abc123".repeat(11)[..64].to_string();
-        let beef_tx = BeefTx::from_txid(txid.clone());
+        let beef_tx = BeefTx::from_txid(txid.parse().unwrap());
         assert!(beef_tx.is_txid_only());
         assert!(!beef_tx.has_proof());
         assert_eq!(beef_tx.txid(), txid);
@@ -766,6 +569,28 @@ mod tests {
         assert!(beef_tx.input_txids.is_empty());
     }
 
+    /// Through 0.8.3 the reader computed an unproven entry's input txids
+    /// twice (`from_raw_tx`, then again once the parse was set) and kept
+    /// both: `input_txids` named each parent twice, and
+    /// `SortResult::missing_inputs` a missing parent twice. So did a second
+    /// `set_bump_index`.
+    #[test]
+    fn a_read_entry_names_each_input_txid_once() {
+        let raw = from_hex(TEST_TX_HEX).unwrap();
+        let mut bytes = raw.clone();
+        bytes.push(0); // V1: no BUMP index
+        let mut entry = BeefTx::from_reader(&mut Reader::new(&bytes), super::BEEF_V1).unwrap();
+        assert_eq!(entry.input_txids.len(), 1);
+        entry.set_bump_index(None);
+        entry.set_bump_index(None);
+        assert_eq!(entry.input_txids.len(), 1);
+
+        let mut v2 = vec![0u8];
+        v2.extend_from_slice(&raw);
+        let entry = BeefTx::from_reader(&mut Reader::new(&v2), BEEF_V2).unwrap();
+        assert_eq!(entry.input_txids.len(), 1);
+    }
+
     #[test]
     fn test_tx_data_format() {
         assert_eq!(TxDataFormat::from_u8(0), Some(TxDataFormat::RawTx));
@@ -776,4 +601,160 @@ mod tests {
         assert_eq!(TxDataFormat::from_u8(2), Some(TxDataFormat::TxidOnly));
         assert_eq!(TxDataFormat::from_u8(3), None);
     }
+
+    // #603: the surviving mutants of the widened oracle (run 41327640129),
+    // each killed from the sibling's rule and vector or the reference's.
+
+    /// The sibling's `corpus/chain/mempool/mempool.jsonl` row
+    /// `regular-empty-inputs` (bsv-script-lean@387dab3), recorded
+    /// `bad-txns-vin-empty` against the node: version 2, no input, one
+    /// output.
+    const REGULAR_EMPTY_INPUTS: &str = "0200000000018403000000000000015100000000";
+
+    /// The same file's row `regular-empty-outputs`, recorded
+    /// `bad-txns-vout-empty`: version 2, one input, no output.
+    const REGULAR_EMPTY_OUTPUTS: &str = "020000000101010101010101010101010101010101010101010101010101010101010101010000000000ffffffff0000000000";
+
+    /// `TEST_TX_HEX` is block 170's spend, the first transaction between two
+    /// keys; its txid is a recorded chain fact.
+    const TEST_TX_ID: &str = "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16";
+
+    /// An entry of `hex`'s bytes as the BEEF reader holds them: raw bytes
+    /// alone under a BUMP index (the proven entry is not parsed), and the
+    /// bytes parsed without one.
+    fn raw_and_parsed(hex: &str) -> [BeefTx; 2] {
+        let raw = from_hex(hex).unwrap();
+        let proven =
+            BeefTx::from_raw_tx(raw.clone(), Some(0)).expect("the bytes are one transaction");
+        assert!(
+            proven.tx().is_none(),
+            "a proven entry keeps its bytes alone"
+        );
+        let unproven = BeefTx::from_raw_tx(raw, None).expect("the bytes are one transaction");
+        assert!(unproven.tx().is_some(), "an unproven entry is parsed");
+        [proven, unproven]
+    }
+
+    /// bsv-script-lean@387dab3 `lean/BsvScript/TxRules.lean:88`
+    /// (`checkTransactionCommon`: `if tx.inputs.isEmpty then throw .vinEmpty`,
+    /// before the output check at `:89`; `checkTransactionCommon_vinEmpty`,
+    /// `:220-224`), the vector `regular-empty-inputs` of `corpus/chain/mempool`
+    /// recorded `bad-txns-vin-empty`: the entry has no input and is not the
+    /// no-output case, read from its bytes and from its parse.
+    #[test]
+    fn vin_empty_is_has_no_inputs_txrules_chain_mempool_regular_empty_inputs() {
+        for entry in raw_and_parsed(REGULAR_EMPTY_INPUTS) {
+            assert!(entry.has_no_inputs(), "bad-txns-vin-empty");
+            assert!(!entry.has_no_outputs(), "vin-empty is judged first");
+        }
+    }
+
+    /// bsv-script-lean@387dab3 `lean/BsvScript/TxRules.lean:89`
+    /// (`if tx.outputs.isEmpty then throw .voutEmpty`, behind the input
+    /// check; `checkTransactionCommon_voutEmpty`, `:227-231`), the vector
+    /// `regular-empty-outputs` of `corpus/chain/mempool` recorded
+    /// `bad-txns-vout-empty`: one input, so not `has_no_inputs`, and no
+    /// output, read from its bytes and from its parse.
+    #[test]
+    fn vout_empty_is_has_no_outputs_txrules_chain_mempool_regular_empty_outputs() {
+        for entry in raw_and_parsed(REGULAR_EMPTY_OUTPUTS) {
+            assert!(!entry.has_no_inputs(), "one input");
+            assert!(entry.has_no_outputs(), "bad-txns-vout-empty");
+        }
+    }
+
+    /// The same rule on a transaction it accepts at both checks
+    /// (`TxRules.lean:88-89`): one input and two outputs, so neither; and a
+    /// txid-only entry, which has no bytes for the rule to read.
+    #[test]
+    fn a_transaction_with_inputs_and_outputs_is_neither_txrules_check_transaction_common() {
+        for entry in raw_and_parsed(TEST_TX_HEX) {
+            assert!(!entry.has_no_inputs());
+            assert!(!entry.has_no_outputs());
+        }
+        let known = BeefTx::from_txid(TEST_TX_ID.to_string().parse().unwrap());
+        assert!(!known.has_no_inputs());
+        assert!(!known.has_no_outputs());
+    }
+
+    /// `ts-stack@edf6e03` `BeefTx.ts:105-116`: an entry's txid is the held one
+    /// or the hash of its transaction, whether the txid is held (a txid-only
+    /// entry, a read entry) or not (an entry built from a transaction or
+    /// bytes); `id()` is its display text (#843b: the comparison was
+    /// `has_txid`, on text, until then).
+    #[test]
+    fn the_entry_txid_is_held_or_hashed_beef_tx_ts_105_116() {
+        let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
+        let named: Txid = TEST_TX_ID.parse().unwrap();
+        let other: Txid = "00".repeat(32).parse().unwrap();
+        let entries = [
+            BeefTx::from_tx(tx, None),
+            BeefTx::from_raw_tx(from_hex(TEST_TX_HEX).unwrap(), Some(0))
+                .expect("the bytes are one transaction"),
+            BeefTx::from_txid(named),
+        ];
+        for entry in entries {
+            assert_eq!(entry.txid(), named);
+            assert_eq!(entry.id(), TEST_TX_ID);
+            assert_eq!(entry.txid(), TEST_TX_ID.to_uppercase(), "either case");
+            assert!(entry.txid() != other);
+        }
+    }
+
+    /// `ts-stack@edf6e03` `BeefTx.ts:144-151` (`getRawTxBytes`): the bytes
+    /// held, else the parsed transaction's serialization; a txid-only
+    /// entry has none. A read since #843b: the reference keeps the bytes it
+    /// computes, and this crate kept them until then (`&mut self`); nothing
+    /// is kept now, so an entry held as a transaction stays one (the atomic
+    /// copy's branch, the root `CLAUDE.md`'s #798 row).
+    #[test]
+    fn raw_tx_or_compute_is_the_held_bytes_or_the_serialization_beef_tx_ts_144_151() {
+        let raw = from_hex(TEST_TX_HEX).unwrap();
+        let read =
+            BeefTx::from_raw_tx(raw.clone(), Some(0)).expect("the bytes are one transaction");
+        assert_eq!(read.raw_tx_or_compute(), Some(raw.clone()));
+
+        let built = BeefTx::from_tx(Transaction::from_hex(TEST_TX_HEX).unwrap(), None);
+        assert_eq!(built.raw_tx(), None);
+        assert_eq!(built.raw_tx_or_compute(), Some(raw.clone()));
+        assert_eq!(built.raw_tx(), None, "nothing kept");
+        assert!(!built.held_raw());
+
+        let known = BeefTx::from_txid(TEST_TX_ID.parse().unwrap());
+        assert_eq!(known.raw_tx_or_compute(), None);
+    }
+
+    /// `ts-stack@edf6e03` `BeefTx.ts:218-233` (`updateInputTxids`, a `Set` of
+    /// the inputs' source txids) and `:31-33` (the reader's scan, the same
+    /// `Set`): two inputs spending two outputs of one parent name it once.
+    /// The entry is the crate's writer's bytes, read as the BEEF reader reads
+    /// an unproven entry.
+    #[test]
+    fn two_inputs_of_one_parent_name_it_once_beef_tx_ts_218_233() {
+        use crate::script::{LockingScript, UnlockingScript};
+        use crate::transaction::{TransactionInput, TransactionOutput};
+        let parent = "e5".repeat(32);
+        let mut tx = Transaction::new();
+        for vout in 0..2 {
+            let mut input = TransactionInput::new(parent.parse().unwrap(), vout);
+            input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
+            tx.inputs_mut().push(input);
+        }
+        tx.outputs_mut().push(TransactionOutput::new(
+            1_000,
+            LockingScript::from_binary(&[0x51]).unwrap(),
+        ));
+        let mut bytes = tx.to_binary();
+        bytes.push(0); // V1: no BUMP index
+        let entry = BeefTx::from_reader(&mut Reader::new(&bytes), BEEF_V1).unwrap();
+        assert_eq!(entry.input_txids, vec![parent.clone()]);
+        assert_eq!(BeefTx::from_tx(tx, None).input_txids, vec![parent]);
+    }
+
+    // #843b removed `a_transaction_mutated_through_tx_mut_is_the_entry_reading_
+    // beef_tx_ts_160_177`: `BeefTx::tx_mut` and its `refresh` are gone, so no
+    // entry is mutated in place. The reference's sync
+    // (`syncRawTxFromTransaction`, `BeefTx.ts:160-177`) is `Beef::edit_tx`'s
+    // eager repair, pinned by `tests/beef_edit_door_817.rs`; that `tx_mut`
+    // does not compile is `beef/rows.rs`' `compile_fail` doc test.
 }

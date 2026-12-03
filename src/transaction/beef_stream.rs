@@ -2,7 +2,8 @@
 //!
 //! A valid BEEF is never refused for its size or its counts. A refusal is for
 //! invalid bytes only, and names them: the offset of the byte and one of
-//! twenty-four kinds, none of which is a size or a count.
+//! twenty-six kinds, none of which is a size or a count (a twenty-seventh, `ElementDisagrees`, is
+//! answered by the index's public fold doors alone, to an element built or changed by hand, #1033).
 //!
 //! The specification is the Lean definition `BeefOfAnySize` of bsv-stack-lean
 //! (`lean/BeefOfAnySize.lean`, its report `docs/p0/nl-1.md`), which states six
@@ -23,19 +24,45 @@
 //!   input is 41 bytes or more on the wire, so this too is linear in the
 //!   bytes read); never a sibling hash, never a transaction's bytes after its
 //!   step.
+//! - A BEEF is valid whatever its order on the wire (bsv-rs#240): an
+//!   unproven transaction an input of which names a txid the index does not
+//!   hold yet is held by its index entry, never its raw bytes, until that
+//!   txid is folded in, then folded in (in wire order); at the end one still
+//!   held is refused,
+//!   [`Kind::InputNamesNoElement`] at its input that names nothing. The
+//!   whole-BEEF reader sorts before judging, as the reference does
+//!   (`ts-stack@edf6e03 packages/sdk/src/transaction/Beef.ts:1054-1073`), so
+//!   the two give one verdict. A BEEF in BRC-62's order (parents before
+//!   children, `BRCs@5119a9b transactions/0062.md:72-74`, as every writer
+//!   writes it) holds nothing; one written children first holds, per
+//!   transaction read ahead of a parent, its txid and per input the
+//!   outpoint and sequence, and with spends checked the unlocking scripts and
+//!   the outputs (`deferred.rs`), under no bound: a valid BEEF is never
+//!   refused for its size or its counts (the stack's charter,
+//!   `bsv-stack-lean docs/charters/beef-of-any-size.md`).
 //! - [`verify_stream`] is one pass: one step per element, each BUMP's root
 //!   checked against the [`Headers`] as it streams, each unproven
-//!   transaction's inputs resolved against the index and executed against the
-//!   parent output the index retained. The verdict is [`Verdict`].
+//!   transaction's inputs resolved against the index (or held until they
+//!   are) and executed against the parent output the index retained. The verdict is [`Verdict`].
 //!   [`verify_stream_two_pass`] reads a source at rest twice and keeps only
 //!   the outputs that are spent.
 //! - [`Cursor`] is the state after `k` elements, serializable;
 //!   [`StreamVerifier::resume`] over the rest of the stream yields the verdict
 //!   of the whole.
+//! - The scripts run under the caller's two LOCAL budgets per input, set on
+//!   the reader and absent from the cursor ([`StreamVerifier::set_work_limit`],
+//!   [`StreamVerifier::set_memory_limit`], `Transaction::verify`'s `memory_limit`,
+//!   bsv-rs#373): `None` uncapped. Work exhaustion is [`Verdict::NotJudged`]
+//!   with [`crate::script::NotJudgedCause::WorkBudgetExceeded`] (#378); memory
+//!   exhaustion is [`SpendRefusal::Resource`]. The reference's `verify` has
+//!   no work bound; [`StreamVerifier::with_work_budget`] shares the counter
+//!   of `Transaction::verify_with_work_budget` and `SpendParams::work_limit`.
+//!   These are local policies, never invalid-script verdicts. The reader's
+//!   own bound is the charter's.
 //!
 //! # The format, at the pin
 //!
-//! BEEF: `BRCs@ed1b015 transactions/0062.md:63-69` (the version word, nBUMPs,
+//! BEEF: `BRCs@5119a9b transactions/0062.md:63-69` (the version word, nBUMPs,
 //! the BUMPs, nTransactions, each raw transaction then the has-BUMP byte and
 //! the index), `:172-191` (the validation; the soonest failure stops). BUMP:
 //! `transactions/0074.md:50-68` (block height, tree height "max 64", the
@@ -46,14 +73,17 @@
 //!
 //! # What is and is not the Lean's
 //!
-//! The twenty-four [`Kind`]s, the offsets and the order of the checks inside one
-//! element are the Lean's. Two things are outside it and say so in the type:
+//! The twenty-six [`Kind`]s, the offsets and the order of the checks inside one
+//! element are the Lean's. Three things are outside it and say so in the type
+//! (the third [`Kind::ElementDisagrees`], which no bytes reach, bsv-rs#1033):
 //!
 //! - Script execution and the value rule are the interpreter's verdict on a
 //!   spend, not a rule about the BEEF's bytes (the Lean leaves them to the
 //!   node). A spend that fails is [`Verdict::SpendRefused`], never one of the
-//!   twenty-four kinds. [`StreamVerifier::structure_only`] turns the spend
+//!   twenty-six kinds. [`StreamVerifier::structure_only`] turns the spend
 //!   checks off and leaves exactly the Lean's validity.
+//!   Chain facts outside the live verifier's scope, or work beyond the local
+//!   budget, yield [`Verdict::NotJudged`] with a typed cause and input index.
 //! - Next-block mining context: P2SH's Genesis era, finality and coinbase
 //!   maturity are spend checks. Missing finality or maturity context yields
 //!   [`Verdict::Unverifiable`], a decline outside the Lean's byte validity.
@@ -69,25 +99,21 @@
 //!     Verdict::Invalid { offset, kind, .. } => { /* the byte and the kind */ }
 //!     Verdict::SpendRefused { offset, why, .. } => { /* a spend said no */ }
 //!     Verdict::Unverifiable { check, .. } => { /* supply the mining context */ }
+//!     Verdict::NotJudged { input, cause, .. } => { /* scope or local work budget */ }
 //! }
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
-use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
+use std::io::{Read, Seek};
 
 use sha2::{Digest, Sha256};
 
-use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
-use crate::primitives::{to_hex, Reader, Writer};
-use crate::script::spend::PreGenesis;
-use crate::script::{p2sh_redeem::Redeem, LockingScript, Spend, TxSpendParams, UnlockingScript};
+use crate::primitives::{saturating_usize, to_hex, Reader, SeededHashMap, SeededHashSet, Writer};
 
 use super::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use super::chain_tracker::{ChainTracker, ChainTrackerError};
-use super::merkle_path::{MerklePath, MerklePathLeaf};
 use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
 
 /// A 32-byte digest in the order the wire carries it (a txid or a merkle
@@ -105,252 +131,49 @@ pub fn display_hex(hash: &Hash32) -> String {
 // The refusal: invalid bytes, named
 // ---------------------------------------------------------------------------
 
-/// The twenty-four kinds of refusal, the Lean's `Kind`. None is a size or a
-/// count: no byte is wrong by being one of many.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Kind {
-    /// The version word is neither `0100BEEF` nor `0200BEEF`.
-    BadVersion,
-    /// A varint cut short or encoded non-canonically.
-    BadVarint,
-    /// A fixed-width field cut short.
-    Truncated,
-    /// A flag byte outside its table.
-    BadFlag,
-    /// A BUMP's tree-height byte over 64.
-    TreeHeightOver64,
-    /// A BUMP's tree-height byte 0.
-    TreeHeightZero,
-    /// A leaf's offset at or beyond the width of its level.
-    OffsetOutsideTree,
-    /// A BUMP whose level 0 carries no hash.
-    NoTxidAtLevelZero,
-    /// A path needs a node the BUMP neither carries nor determines.
-    MissingSibling,
-    /// A node the level below determines differs from the one carried.
-    MismatchedNode,
-    /// A BUMP's root is not the root the headers carry at its height.
-    RootNotCarried,
-    /// A transaction's BUMP index names no BUMP.
-    BumpIndexNamesNoBump,
-    /// A transaction's BUMP does not carry its txid at level 0.
-    TxidNotInBump,
-    /// An input of an unproven transaction names no earlier transaction.
-    InputNamesNoElement,
-    /// A txid-only entry no BUMP proves.
-    StubNotProven,
-    /// A byte after the frame's end.
-    TrailingBytes,
-    /// Atomic: the subject is not a raw transaction of the BEEF.
-    SubjectMissing,
-    /// Atomic: an entry outside the subject's dependency graph (BRC-95): one
-    /// the walk from the subject over the inputs of raw entries does not
-    /// reach. The stream names the earliest such entry by the trie order
-    /// (the txid's bytes, each byte's bits reversed, least first), at its
-    /// offset.
-    UnrelatedTransaction,
-    /// A raw transaction with no input (since 0.4.1).
-    NoInputs,
-    /// A raw transaction with an input and no output (since 0.4.3).
-    NoOutputs,
-    /// An unproven single null-outpoint input, at the transaction's leading byte.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:35-38,102 (#68).
-    UnprovenCoinbase,
-    /// A null outpoint in a regular transaction, at the input's previous txid.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:31-32,107 (#68).
-    NullOutpoint,
-    /// A repeated outpoint, at the repeating input's previous txid.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:108 (#68).
-    DuplicateInput,
-    /// An output value or running total outside MoneyRange, at the value field.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
-    ValueOutOfRange,
-}
-
-impl Kind {
-    /// The twenty-four kinds, each once, in the Lean's order (`Kind.all`).
-    pub const ALL: [Kind; 24] = [
-        Kind::BadVersion,
-        Kind::BadVarint,
-        Kind::Truncated,
-        Kind::BadFlag,
-        Kind::TreeHeightOver64,
-        Kind::TreeHeightZero,
-        Kind::OffsetOutsideTree,
-        Kind::NoTxidAtLevelZero,
-        Kind::MissingSibling,
-        Kind::MismatchedNode,
-        Kind::RootNotCarried,
-        Kind::BumpIndexNamesNoBump,
-        Kind::TxidNotInBump,
-        Kind::InputNamesNoElement,
-        Kind::StubNotProven,
-        Kind::TrailingBytes,
-        Kind::SubjectMissing,
-        Kind::UnrelatedTransaction,
-        Kind::NoInputs,
-        Kind::NoOutputs,
-        Kind::UnprovenCoinbase,
-        Kind::NullOutpoint,
-        Kind::DuplicateInput,
-        Kind::ValueOutOfRange,
-    ];
-}
-
-/// A refusal's reason with its data, the Lean's `Reason`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reason {
-    /// The version word read.
-    BadVersion {
-        /// The word, little-endian.
-        word: u32,
-    },
-    /// A varint cut short or encoded non-canonically.
-    BadVarint,
-    /// A fixed-width field cut short.
-    Truncated {
-        /// The bytes that were due.
-        needed: u64,
-    },
-    /// A BUMP leaf flag not `00`, `01` or `02`; a has-BUMP byte not `00` or
-    /// `01`; a V2 format byte not 0, 1 or 2.
-    BadFlag {
-        /// The byte read.
-        byte: u8,
-    },
-    /// The tree-height byte read.
-    TreeHeightOver64 {
-        /// The byte.
-        height: u8,
-    },
-    /// A tree height of 0: no level 0, no txid, no root.
-    TreeHeightZero,
-    /// A leaf outside its level.
-    OffsetOutsideTree {
-        /// The level.
-        level: u8,
-        /// The leaf's offset.
-        offset: u64,
-    },
-    /// Nothing to prove.
-    NoTxidAtLevelZero,
-    /// The node a path needs.
-    MissingSibling {
-        /// The level.
-        level: u8,
-        /// The node's offset at that level.
-        offset: u64,
-    },
-    /// The node that disagrees.
-    MismatchedNode {
-        /// The level.
-        level: u8,
-        /// The node's offset at that level.
-        offset: u64,
-    },
-    /// The root computed and the height the BUMP claims.
-    RootNotCarried {
-        /// The block height.
-        height: u64,
-        /// The root, in wire order.
-        root: Hash32,
-    },
-    /// The index read.
-    BumpIndexNamesNoBump {
-        /// The index.
-        index: u64,
-    },
-    /// The BUMP named and the txid it does not carry.
-    TxidNotInBump {
-        /// The index.
-        index: u64,
-        /// The transaction's txid.
-        txid: Hash32,
-    },
-    /// The previous txid an input names.
-    InputNamesNoElement {
-        /// The txid.
-        txid: Hash32,
-    },
-    /// The txid of the entry.
-    StubNotProven {
-        /// The txid.
-        txid: Hash32,
-    },
-    /// The byte at the offset belongs to no field.
-    TrailingBytes,
-    /// The subject that is not a raw transaction of the BEEF.
-    SubjectMissing {
-        /// The subject.
-        subject: Hash32,
-    },
-    /// An entry outside the subject's graph that no raw transaction spends.
-    UnrelatedTransaction {
-        /// Its txid.
-        txid: Hash32,
-    },
-    /// A raw transaction whose input count is 0, named at the transaction's
-    /// leading byte. It is no transaction: the node refuses one before any
-    /// script runs (the sibling's rule, bsv-script-lean
-    /// `lean/BsvScript/TxRules.lean`, `checkTransactionCommon_vinEmpty`), so
-    /// no block holds it, a BUMP that claims it proves nothing, and an
-    /// unproven one has no input for the reader to hold it by.
-    NoInputs,
-    /// A raw transaction with at least one input and an output count of 0,
-    /// named at the transaction's leading byte. The node refuses it beside
-    /// one with no input, after it (bsv-script-lean@87f0461
-    /// `lean/BsvScript/TxRules.lean:86`, `checkTransactionCommon_voutEmpty`),
-    /// so a transaction with neither is [`Reason::NoInputs`]. An unproven
-    /// coinbase is [`Reason::UnprovenCoinbase`] ahead of this check.
-    NoOutputs,
-    /// An unproven single null-outpoint input, at the transaction's leading byte.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:35-38,102 (#68).
-    UnprovenCoinbase,
-    /// A null outpoint in a regular transaction, at the input's previous txid.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:31-32,107 (#68).
-    NullOutpoint,
-    /// A repeated outpoint, at the repeating input's previous txid.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:108 (#68).
-    DuplicateInput,
-    /// An output value or running total outside MoneyRange, at the value field.
-    /// \[SRC\] sibling@87f0461 TxRules.lean:25,88-93 (#68).
-    ValueOutOfRange,
-}
-
-impl Reason {
-    /// The reason without its data.
-    pub fn kind(&self) -> Kind {
-        match self {
-            Reason::BadVersion { .. } => Kind::BadVersion,
-            Reason::BadVarint => Kind::BadVarint,
-            Reason::Truncated { .. } => Kind::Truncated,
-            Reason::BadFlag { .. } => Kind::BadFlag,
-            Reason::TreeHeightOver64 { .. } => Kind::TreeHeightOver64,
-            Reason::TreeHeightZero => Kind::TreeHeightZero,
-            Reason::OffsetOutsideTree { .. } => Kind::OffsetOutsideTree,
-            Reason::NoTxidAtLevelZero => Kind::NoTxidAtLevelZero,
-            Reason::MissingSibling { .. } => Kind::MissingSibling,
-            Reason::MismatchedNode { .. } => Kind::MismatchedNode,
-            Reason::RootNotCarried { .. } => Kind::RootNotCarried,
-            Reason::BumpIndexNamesNoBump { .. } => Kind::BumpIndexNamesNoBump,
-            Reason::TxidNotInBump { .. } => Kind::TxidNotInBump,
-            Reason::InputNamesNoElement { .. } => Kind::InputNamesNoElement,
-            Reason::StubNotProven { .. } => Kind::StubNotProven,
-            Reason::TrailingBytes => Kind::TrailingBytes,
-            Reason::SubjectMissing { .. } => Kind::SubjectMissing,
-            Reason::UnrelatedTransaction { .. } => Kind::UnrelatedTransaction,
-            Reason::NoInputs => Kind::NoInputs,
-            Reason::NoOutputs => Kind::NoOutputs,
-            Reason::ValueOutOfRange => Kind::ValueOutOfRange,
-            Reason::DuplicateInput => Kind::DuplicateInput,
-            Reason::NullOutpoint => Kind::NullOutpoint,
-            Reason::UnprovenCoinbase => Kind::UnprovenCoinbase,
-        }
-    }
-}
+mod ambiguous_length;
+mod budget;
+use ambiguous_length::element_through_rule;
+mod cursor_ranges;
+#[cfg(test)]
+mod cursor_ranges_tests;
+mod cursor_tip;
+pub use cursor_tip::{CursorTip, TipProof};
+use cursor_tip::{RawEntry, RawProof};
+mod deferred;
+mod evaluation;
+#[cfg(test)]
+mod not_judged_tests;
+mod reason;
+mod rederive;
+mod spends;
+mod stream_error;
+mod tip;
+use budget::WorkSpent;
+use deferred::{read_held, write_held, Deferred, TxFields};
+pub use evaluation::verify_stream_two_pass_with_chain_params;
+use evaluation::Evaluation;
+pub use reason::{Kind, Reason};
+pub use tip::ChainTip;
 
 /// A refusal: the offset of the byte it names, and the reason.
+///
+/// An answer this crate produces, so it is `#[non_exhaustive]` (#843): read
+/// the fields, end a pattern over it in `..`, build one with [`Refusal::new`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::Refusal) -> bsv_rs::transaction::Refusal {
+///     bsv_rs::transaction::Refusal { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::Refusal) -> bsv_rs::transaction::Refusal {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Refusal {
     /// The stream offset of the byte the refusal names.
     pub offset: u64,
@@ -358,8 +181,12 @@ pub struct Refusal {
     pub reason: Reason,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(Refusal, bsv_rs::transaction::Refusal);
+
 impl Refusal {
-    fn new(offset: u64, reason: Reason) -> Self {
+    /// The refusal of the byte at `offset` for `reason`.
+    #[must_use]
+    pub fn new(offset: u64, reason: Reason) -> Self {
         Self { offset, reason }
     }
 
@@ -395,15 +222,13 @@ pub(crate) fn no_transaction(inputs: usize, outputs: usize) -> Option<Reason> {
 
 // [SRC] sibling@87f0461 TxRules.lean:25.
 const MAX_MONEY: u64 = 2_100_000_000_000_000;
-/// Mainnet's Genesis height, the era of a coin when no tip names a chain.
-const MAINNET_GENESIS: u64 = crate::script::ProtocolEra::MAINNET_GENESIS_HEIGHT as u64;
 
 // [SRC] sibling@87f0461 TxRules.lean:31-38,101-110; reading #68.
 fn is_coinbase(inputs: &[InputRef]) -> bool {
     matches!(inputs, [i] if i.prev == [0; 32] && i.vout == u32::MAX)
 }
 
-fn check_transaction(
+pub(crate) fn check_transaction(
     offset: u64,
     inputs: &[InputRef],
     outputs: &[OutputRef],
@@ -424,7 +249,7 @@ fn check_transaction(
         total += output.satoshis;
     }
     if !is_coinbase(inputs) {
-        let mut seen = HashSet::with_capacity(inputs.len());
+        let mut seen = SeededHashSet::with_capacity_and_hasher(inputs.len(), Default::default());
         for input in inputs {
             if input.prev == [0; 32] && input.vout == u32::MAX {
                 return Err(Refusal::new(input.at, Reason::NullOutpoint));
@@ -489,36 +314,6 @@ impl Bump {
                 None
             }
         })
-    }
-
-    /// The BUMP as the in-memory [`MerklePath`] (hashes as display hex). A
-    /// block height above `u32::MAX` has no in-memory form.
-    pub fn to_merkle_path(&self) -> crate::Result<MerklePath> {
-        let block_height = u32::try_from(self.block_height).map_err(|_| {
-            crate::Error::MerklePathError(format!(
-                "block height {} has no in-memory form",
-                self.block_height
-            ))
-        })?;
-        let path = self
-            .levels
-            .iter()
-            .map(|level| {
-                level
-                    .iter()
-                    .map(|l| match &l.node {
-                        Node::Hash(h) => MerklePathLeaf {
-                            offset: l.offset,
-                            hash: Some(display_hex(h)),
-                            txid: l.client,
-                            duplicate: false,
-                        },
-                        Node::Duplicate => MerklePathLeaf::new_duplicate(l.offset),
-                    })
-                    .collect()
-            })
-            .collect();
-        Ok(MerklePath { block_height, path })
     }
 }
 
@@ -618,11 +413,14 @@ fn pair(left: &Hash32, right: &Hash32) -> Hash32 {
 }
 
 /// A node on a hashed leaf's path: its offset at the current level, its hash,
-/// and the stream offset of the level-0 leaf whose path it is on.
+/// the stream offset of the level-0 leaf whose path it is on, and whether the
+/// reference's walk can compute it as another path's sibling: not when it
+/// rests on a duplicate at an even offset (bsv-rs#167).
 struct PathNode {
     offset: u64,
     hash: Hash32,
     at: u64,
+    whole: bool,
 }
 
 /// The root of a BUMP, bottom up, one level at a time (the Lean's `Bump.root`
@@ -630,8 +428,12 @@ struct PathNode {
 /// level 0 climb through; each one's sibling is the leaf the level carries at
 /// `offset ^ 1` or, when the level carries none there, the path node computed
 /// at that offset from the level below; every path node agrees with whatever
-/// the level carries at its own offset. Two map operations per leaf and a
-/// constant number per path node per level: linear in the BUMP.
+/// the level carries at its own offset. A duplicate sibling, at either
+/// offset, pairs the node with itself (`ts-stack@edf6e03` `MerklePath.ts:60`);
+/// a computed sibling that rests on a duplicate at an even offset, a left
+/// node with no hash, is `LeftDuplicateBelow`, where the reference's walk
+/// gives up (`:58`, `:628-631`; bsv-rs#167). Two map operations per leaf and
+/// a constant number per path node per level: linear in the BUMP.
 ///
 /// The maps are keyed by offsets a stranger chose, so they keep the standard
 /// library's keyed hasher.
@@ -646,6 +448,7 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
                 offset: l.offset,
                 hash,
                 at: l.at,
+                whole: true,
             }),
             Node::Duplicate => None,
         })
@@ -671,22 +474,27 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
     }
 
     for (level, leaves) in levels.iter().enumerate() {
-        let level = level as u8;
-        // The level's leaves by offset, the earliest leaf at an offset standing.
-        let mut given: HashMap<u64, Node> = HashMap::with_capacity(leaves.len());
+        let level = u8::try_from(level).unwrap_or(u8::MAX);
+        // The level's leaves by offset, one at each (a second is refused before, `DuplicateOffset`).
+        let mut given: SeededHashMap<u64, Node> =
+            SeededHashMap::with_capacity_and_hasher(leaves.len(), Default::default());
         for l in leaves {
             given.entry(l.offset).or_insert(l.node);
         }
         // The path nodes of this level by offset.
-        let mut computed: HashMap<u64, Hash32> = HashMap::with_capacity(needed.len());
+        let mut computed: SeededHashMap<u64, (Hash32, bool)> =
+            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
         for n in &needed {
-            computed.insert(n.offset, n.hash);
+            computed.insert(n.offset, (n.hash, n.whole));
         }
-        let mut parents: HashMap<u64, Hash32> = HashMap::with_capacity(needed.len());
+        let mut parents: SeededHashMap<u64, Hash32> =
+            SeededHashMap::with_capacity_and_hasher(needed.len(), Default::default());
         let mut next: Vec<PathNode> = Vec::with_capacity(needed.len());
         for n in &needed {
+            // A node the level carries is found, not computed.
+            let mut whole = n.whole;
             match given.get(&n.offset) {
-                Some(Node::Hash(g)) if *g == n.hash => {}
+                Some(Node::Hash(g)) if *g == n.hash => whole = true,
                 Some(_) => {
                     return Err(Refusal::new(
                         n.at,
@@ -701,9 +509,19 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
             let s = n.offset ^ 1;
             let sibling: Option<Hash32> = match given.get(&s) {
                 Some(Node::Hash(h)) => Some(*h),
-                Some(Node::Duplicate) => None,
+                Some(Node::Duplicate) => {
+                    // On the left it is no hash: the node above is not whole.
+                    whole &= s % 2 == 1;
+                    None
+                }
                 None => match computed.get(&s) {
-                    Some(h) => Some(*h),
+                    Some((h, true)) => Some(*h),
+                    Some((_, false)) => {
+                        return Err(Refusal::new(
+                            n.at,
+                            Reason::LeftDuplicateBelow { level, offset: s },
+                        ))
+                    }
                     None => {
                         return Err(Refusal::new(
                             n.at,
@@ -735,6 +553,7 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
                         offset: up,
                         hash: parent,
                         at: n.at,
+                        whole,
                     });
                 }
             }
@@ -742,7 +561,7 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
         needed = next;
     }
 
-    let height = levels.len() as u8;
+    let height = u8::try_from(levels.len()).unwrap_or(u8::MAX);
     match needed.as_slice() {
         [root] => Ok(root.hash),
         [] => Err(Refusal::new(
@@ -760,45 +579,6 @@ pub(crate) fn bump_root(offset: u64, levels: &[Vec<Leaf>]) -> Result<Hash32, Ref
             },
         )),
     }
-}
-
-/// The root of an in-memory BUMP by the same walk ([`bump_root`]): the one
-/// walker under the stream and under [`Beef::verify_valid`](super::beef::Beef::verify_valid)
-/// (0.4.2; at 0.4.1 the whole path walked the BUMP once per leaf, NL-8 W1).
-/// The levels keep their in-memory order; a hash that is not 32 bytes of hex
-/// (only a BUMP built by hand holds one) is a node the BUMP does not carry.
-/// A refusal names the kind; its offset is 0, there being no stream.
-pub(crate) fn merkle_path_root(path: &MerklePath) -> Result<Hash32, Refusal> {
-    let levels: Vec<Vec<Leaf>> = path
-        .path
-        .iter()
-        .map(|level| {
-            level
-                .iter()
-                .filter_map(|l| {
-                    let node = if l.duplicate {
-                        Node::Duplicate
-                    } else {
-                        Node::Hash(wire_hash(l.hash.as_deref()?)?)
-                    };
-                    Some(Leaf {
-                        at: 0,
-                        offset: l.offset,
-                        node,
-                        client: l.txid,
-                    })
-                })
-                .collect()
-        })
-        .collect();
-    bump_root(0, &levels)
-}
-
-/// A display-hex hash in wire order, if it is 32 bytes of hex.
-pub(crate) fn wire_hash(display: &str) -> Option<Hash32> {
-    let mut h: Hash32 = crate::primitives::from_hex(display).ok()?.try_into().ok()?;
-    h.reverse();
-    Some(h)
 }
 
 // ---------------------------------------------------------------------------
@@ -936,6 +716,7 @@ struct BumpBuilder {
     leaf_at: u64,
     leaf_offset: u64,
     leaf_client: bool,
+    offsets_seen: SeededHashSet<(u8, u64)>,
 }
 
 /// The transaction under construction.
@@ -989,6 +770,10 @@ pub struct BeefDecoder {
     run_left: u64,
     bump: Option<BumpBuilder>,
     tx: Option<TxBuilder>,
+    /// Collecting (the whole-BEEF reader, bsv-rs#86): a transaction whose
+    /// content is refused is yielded, its refusal kept here.
+    collect: bool,
+    deferred: Option<Refusal>,
 }
 
 impl Default for BeefDecoder {
@@ -1019,6 +804,36 @@ impl BeefDecoder {
             run_left: 0,
             bump: None,
             tx: None,
+            collect: false,
+            deferred: None,
+        }
+    }
+
+    /// A decoder for the whole-BEEF reader: the frame and each BUMP refused
+    /// as the stream refuses them, each transaction yielded whatever its
+    /// content (the node's rules, [`check_transaction`]), the refusal of its
+    /// content kept for [`take_deferred`](Self::take_deferred).
+    pub(crate) fn collecting() -> Self {
+        Self {
+            collect: true,
+            ..Self::new()
+        }
+    }
+
+    /// The refusal of the content of the transaction just yielded, when
+    /// collecting.
+    pub(crate) fn take_deferred(&mut self) -> Option<Refusal> {
+        self.deferred.take()
+    }
+
+    /// A transaction's content refused: the error, or, collecting, kept.
+    fn judged(&mut self, judged: Result<(), Refusal>) -> Result<(), Refusal> {
+        match judged {
+            Err(r) if self.collect => {
+                self.deferred = Some(r);
+                Ok(())
+            }
+            judged => judged,
         }
     }
 
@@ -1111,10 +926,10 @@ impl BeefDecoder {
                     self.on_varint(value)?
                 }
                 Field::Run => {
-                    let take = self.run_left.min(input.len() as u64) as usize;
+                    let take = saturating_usize(self.run_left.min(input.len() as u64));
                     let (chunk, rest) = input.split_at(take);
                     *input = rest;
-                    self.frame.pos += take as u64;
+                    self.frame.pos = self.frame.pos.saturating_add(take as u64);
                     self.run_left -= take as u64;
                     if let Some(tx) = self.tx.as_mut() {
                         tx.hasher.update(chunk);
@@ -1128,7 +943,7 @@ impl BeefDecoder {
                 }
             };
             if let Some(element) = produced {
-                self.frame.k += 1;
+                self.frame.k = self.frame.k.saturating_add(1);
                 self.st = St::Boundary;
                 return Ok(Step::Element(element));
             }
@@ -1165,7 +980,7 @@ impl BeefDecoder {
         self.scratch[self.have..self.have + take].copy_from_slice(&input[..take]);
         *input = &input[take..];
         self.have += take;
-        self.frame.pos += take as u64;
+        self.frame.pos = self.frame.pos.saturating_add(take as u64);
         self.have >= n
     }
 
@@ -1194,6 +1009,7 @@ impl BeefDecoder {
                     leaf_at: 0,
                     leaf_offset: 0,
                     leaf_client: false,
+                    offsets_seen: SeededHashSet::default(),
                 });
                 St::BumpHeight
             }
@@ -1295,6 +1111,8 @@ impl BeefDecoder {
             St::LeafFlag => {
                 let flag = self.scratch[0];
                 let bump = self.bump.as_mut().expect("a BUMP is in hand");
+                // A duplicate at either offset (bsv-rs#167): the walk pairs the
+                // working hash with itself where it is the sibling.
                 match flag {
                     1 => {
                         let leaf = Leaf {
@@ -1430,21 +1248,19 @@ impl BeefDecoder {
             St::LeafOffset => {
                 let at = self.field_at;
                 let bump = self.bump.as_mut().expect("a BUMP is in hand");
-                let level = (bump.levels.len() - 1) as u8;
-                // The width of the level is 2 ^ (tree height - level); at 64
-                // no u64 is outside it.
-                let shift = bump.tree_height - level;
-                if shift < 64 && value >> shift != 0 {
-                    return Err(Refusal::new(
-                        at,
-                        Reason::OffsetOutsideTree {
-                            level,
-                            offset: value,
-                        },
-                    ));
+                let level = u8::try_from(bump.levels.len() - 1).unwrap_or(u8::MAX);
+                // The level's width is 2 ^ (tree height - level); at 64 no u64 is outside it.
+                let (shift, offset) = (bump.tree_height - level, value);
+                if shift < 64 && offset >> shift != 0 {
+                    let reason = Reason::OffsetOutsideTree { level, offset };
+                    return Err(Refusal::new(at, reason));
+                }
+                // A second leaf at an offset, agreeing or not (`MerklePath.ts:221`).
+                if !bump.offsets_seen.insert((level, offset)) {
+                    return Err(Refusal::new(at, Reason::DuplicateOffset { level, offset }));
                 }
                 bump.leaf_at = at;
-                bump.leaf_offset = value;
+                bump.leaf_offset = offset;
                 self.st = St::LeafFlag;
             }
             St::NTxs => {
@@ -1561,7 +1377,8 @@ impl BeefDecoder {
     #[allow(clippy::expect_used)] // #134: each state holds what it reads by the machine's invariant; a Reason for a broken one is a public enum change
     fn tx_done(&mut self) -> Result<Element, Refusal> {
         let tx = self.tx.take().expect("a transaction is in hand");
-        check_transaction(tx.offset, &tx.inputs, &tx.outputs, tx.bump_index)?;
+        let judged = check_transaction(tx.offset, &tx.inputs, &tx.outputs, tx.bump_index);
+        self.judged(judged)?;
         self.frame.txs_left -= 1;
         Ok(Element::Tx {
             offset: tx.offset,
@@ -1582,36 +1399,17 @@ impl BeefDecoder {
 // The stream over a reader
 // ---------------------------------------------------------------------------
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::StreamError;
 /// What stops a [`BeefStream`]: the source failed, or the bytes are invalid.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum StreamError {
     /// The source returned an error. Nothing is said about the bytes.
     Io(std::io::Error),
     /// The bytes are invalid.
     Refused(Refusal),
 }
-
-impl fmt::Display for StreamError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            StreamError::Io(e) => write!(f, "the BEEF source failed: {e}"),
-            StreamError::Refused(r) => r.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for StreamError {}
-
-impl From<std::io::Error> for StreamError {
-    fn from(e: std::io::Error) -> Self {
-        StreamError::Io(e)
-    }
-}
-
-impl From<Refusal> for StreamError {
-    fn from(r: Refusal) -> Self {
-        StreamError::Refused(r)
-    }
 }
 
 /// The bytes a [`BeefStream`] reads from its source at a time.
@@ -1681,18 +1479,42 @@ impl<R: Read> Iterator for BeefStream<R> {
 // The headers
 // ---------------------------------------------------------------------------
 
-mod ambiguous_length;
-mod budget;
-use ambiguous_length::element_through_rule;
-use budget::Budget;
-mod headers;
-pub use headers::{ChainTip, Headers, HeadersFn};
+/// Active-chain roots and optional mining context. Missing roots fail closed;
+/// missing tip context declines checks that need it.
+pub trait Headers {
+    /// The header at `height` carries `root` (wire order).
+    fn carries(&self, height: u64, root: &Hash32) -> bool;
+    /// The caller's active tip and network; none means no contextual evidence.
+    fn mining_tip(&self) -> Option<ChainTip> {
+        None
+    }
+}
 
-/// The arithmetic room guard (bsv-rs#374) reaches the streaming door: a spend
-/// the stream runs whose step the allocator refuses is a resource decline, not
-/// an abort.
-#[cfg(test)]
-mod arithmetic_room_stream_tests;
+impl<H: Headers + ?Sized> Headers for &H {
+    fn carries(&self, height: u64, root: &Hash32) -> bool {
+        (**self).carries(height, root)
+    }
+    fn mining_tip(&self) -> Option<ChainTip> {
+        (**self).mining_tip()
+    }
+}
+
+/// Roots by height, in wire order, whatever the map's hasher.
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash32, S> {
+    fn carries(&self, height: u64, root: &Hash32) -> bool {
+        self.get(&height) == Some(root)
+    }
+}
+
+/// A function as the headers.
+pub struct HeadersFn<F>(pub F);
+
+impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F> {
+    fn carries(&self, height: u64, root: &Hash32) -> bool {
+        (self.0)(height, root)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // The index
@@ -1736,10 +1558,12 @@ fn live_of(outputs: &Option<Box<[Option<Retained>]>>) -> usize {
         .map_or(0, |o| o.iter().filter(|slot| slot.is_some()).count())
 }
 
-/// Why a spend was refused. This is the interpreter's verdict on a
-/// transaction, not a rule about the BEEF's bytes, and it is not one of the
-/// twenty-four [`Kind`]s.
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::SpendRefusal;
+/// Why a spend was refused: a transaction judgment or a verifier decline,
+/// never a rule about the BEEF's bytes or one of the twenty-six [`Kind`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpendRefusal {
     /// The parent is a txid-only entry: its output is not in the BEEF.
     ParentIsTxidOnly,
@@ -1772,19 +1596,89 @@ pub enum SpendRefusal {
         /// The coinbase's verified block height; named at the spending input.
         height: u64,
     },
+    /// The input was not judged within the verifier's scope or local work budget.
+    NotJudged {
+        /// The index of the input whose verification stopped.
+        input: u32,
+        /// The typed scope, configuration or resource refusal.
+        cause: crate::script::NotJudgedCause,
+    },
+}
 }
 
+/// The refusal as one sentence (#213): the interpreter's words for a script,
+/// the interpreter's resource sentence for a decline, each other arm its
+/// rule. The texts are pinned (`tests/beef_stream.rs`,
+/// `a_spend_refusal_prints_*`): a host matches typed variants and fields.
+impl fmt::Display for SpendRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SpendRefusal::NotJudged { input, cause } => {
+                write!(f, "input {input} not judged: {cause}")
+            }
+            SpendRefusal::ParentIsTxidOnly => write!(
+                f,
+                "the parent is a txid-only entry: its output is not in the BEEF"
+            ),
+            SpendRefusal::OutputNotAvailable { vout } => {
+                write!(f, "the parent has no unspent output at vout {vout}")
+            }
+            SpendRefusal::Script(reason) => f.write_str(reason),
+            // The interpreter's own sentence, from the one place it lives
+            // (`ScriptResourceLimit`'s `Display`, #228).
+            SpendRefusal::Resource(limit) => limit.fmt(f),
+            SpendRefusal::CreatesValue => {
+                write!(f, "the transaction's outputs are worth more than its inputs")
+            }
+            SpendRefusal::InputValueOutOfRange => write!(
+                f,
+                "an input value or running input total is outside MoneyRange"
+            ),
+            SpendRefusal::P2shOutput { vout } => write!(
+                f,
+                "an exact P2SH output template at vout {vout} in a regular transaction mined after Genesis"
+            ),
+            SpendRefusal::NonFinal { lock_time } => write!(
+                f,
+                "the transaction is not final for mining in the next block under the supplied headers: lock_time {lock_time}"
+            ),
+            SpendRefusal::PrematureCoinbase { height } => write!(
+                f,
+                "a proven coinbase output at height {height} has not matured for the next block"
+            ),
+        }
+    }
+}
+
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::MiningCheck;
 /// A mining check that cannot be judged without header context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MiningCheck {
     /// Next-block transaction finality.
     Finality,
     /// Coinbase maturity at the next block's height.
     CoinbaseMaturity,
 }
+}
+
+/// What [`BeefIndex::fold_one`] came to.
+enum Folded {
+    /// Paused before this input.
+    Paused(u32),
+    /// Held until a parent is in ([`Deferred`]).
+    Held,
+    /// Folded in; `new` when its txid was not in the index before.
+    In { txid: Hash32, new: bool },
+}
 
 /// What stops a step: invalid bytes, or a spend the interpreter refused.
+///
+/// `#[non_exhaustive]` since 0.9.0 (bsv-rs#240), as [`Kind`] and [`Reason`]
+/// are: a `match` outside the crate ends in a wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Stop {
     /// The reader declined: missing context is never invalid bytes or an invalid spend.
     Unverifiable {
@@ -1797,7 +1691,9 @@ pub enum Stop {
         /// Check whose context is absent.
         check: MiningCheck,
     },
-    /// The bytes are invalid.
+    /// The bytes are invalid; or, at the public [`BeefIndex::fold`] and
+    /// [`BeefIndex::fold_bump`] alone, the element handed to them disagrees
+    /// with itself ([`Kind::ElementDisagrees`]): the caller's own record, no bytes.
     Invalid(Refusal),
     /// A spend was refused.
     Spend {
@@ -1824,8 +1720,12 @@ impl From<Refusal> for Stop {
 /// at level 0. When spends are checked, each transaction's unspent outputs
 /// are kept until a later input spends them: every output in one pass (the
 /// reader cannot know which will be spent), or only the outputs a first pass
-/// named ([`BeefIndex::retaining`]). Never a sibling hash, never an
-/// unlocking script, never a transaction's bytes after its step.
+/// named ([`BeefIndex::retaining`]). Never a sibling hash, never a
+/// transaction's bytes after its step, and never an unlocking script save an
+/// unproven transaction's read ahead of a parent, held by its index entry
+/// (the outpoints and sequences, the unlocking scripts and the outputs, its
+/// raw bytes dropped) until the parent is in (bsv-rs#240,
+/// [`deferred`](Self::deferred)).
 ///
 /// The tables are keyed by digests a stranger chose (a BUMP's leaves are not
 /// hashed here), so they keep the standard library's keyed hasher.
@@ -1834,12 +1734,22 @@ pub struct BeefIndex {
     /// Height and root of each BUMP, by position.
     bumps: Vec<(u64, Hash32)>,
     /// Each level-0 txid and the earliest BUMP that carries it.
-    proven: HashMap<Hash32, u64>,
+    proven: SeededHashMap<Hash32, u64>,
     /// A txid carried again by a later BUMP.
-    proven_again: HashSet<(Hash32, u64)>,
-    txs: HashMap<Hash32, TxEntry>,
-    /// The last raw transaction and its offset.
-    last_raw: Option<(Hash32, u64)>,
+    proven_again: SeededHashSet<(Hash32, u64)>,
+    txs: SeededHashMap<Hash32, TxEntry>,
+    /// The last raw transaction: its txid, offset, serialized length and the
+    /// verifier's fold-time proof decision (the one reading of the
+    /// ambiguous-length rule), read back through [`Cursor::tip`].
+    /// [`RawProof::NotRecorded`] for a cursor an earlier version wrote.
+    last_raw: Option<RawEntry>,
+    /// The atomic subject folded as a raw transaction (its latest copy, as
+    /// `last_raw`), read through [`Cursor::subject`]; `None` until it is read.
+    subject_entry: Option<RawEntry>,
+    /// The atomic subject's txid (the caller's or the prefix's), set by
+    /// [`BeefIndex::hold_to_subject`] so a fold can tell when it IS the subject.
+    /// Not serialized: a resume reconstructs it from the cursor.
+    subject: Option<Hash32>,
     /// A subject is known, so the atomic rule will be judged and each raw
     /// transaction's `prevs` are kept ([`BeefIndex::hold_to_subject`]).
     atomic: bool,
@@ -1848,18 +1758,22 @@ pub struct BeefIndex {
     inputs: u64,
     steps: u64,
     work: u64,
+    script_work: WorkSpent,
     check_spends: bool,
     /// The outputs worth keeping, when a first pass named them: the outpoints
     /// the unproven inputs of the BEEF spend, less the ones spent so far.
     /// `None` keeps every output until it is spent.
-    wanted: Option<HashSet<(Hash32, u32)>>,
+    wanted: Option<SeededHashSet<(Hash32, u32)>>,
+    /// The transactions read ahead of a parent, held until it arrives
+    /// (bsv-rs#240).
+    deferred: Deferred,
 }
 
 /// The outpoints the unproven transactions of a BEEF spend: what a first
 /// pass over the stream learns, so that the verifying pass keeps the outputs
 /// that will be spent and no others ([`referenced_outpoints`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Referenced(HashSet<(Hash32, u32)>);
+pub struct Referenced(SeededHashSet<(Hash32, u32)>);
 
 impl Referenced {
     /// The outpoints named.
@@ -1887,16 +1801,20 @@ impl BeefIndex {
     fn with_spend_checks(check_spends: bool) -> Self {
         Self {
             bumps: Vec::new(),
-            proven: HashMap::new(),
-            proven_again: HashSet::new(),
-            txs: HashMap::new(),
+            proven: SeededHashMap::default(),
+            proven_again: SeededHashSet::default(),
+            txs: SeededHashMap::default(),
             last_raw: None,
+            subject_entry: None,
+            subject: None,
             atomic: false,
             inputs: 0,
             steps: 0,
             work: 0,
+            script_work: WorkSpent::default(),
             check_spends,
             wanted: None,
+            deferred: Deferred::default(),
         }
     }
 
@@ -1926,7 +1844,9 @@ impl BeefIndex {
     /// call it when a subject is known (the caller's, or the prefix's once
     /// the header is read), before the first element; a transaction folded
     /// without it carries no edges, so [`finish`](Self::finish) under a
-    /// subject reaches less and refuses more, never accepts wrongly.
+    /// subject reaches less and refuses more, never accepts wrongly. The
+    /// readers set the `subject` field beside it so a fold can tell when it IS
+    /// the subject ([`Cursor::subject`]).
     pub fn hold_to_subject(&mut self) {
         self.atomic = true;
     }
@@ -1947,10 +1867,10 @@ impl BeefIndex {
     /// the (level-0 txid, BUMP) pairs, the distinct proven txids once more,
     /// and the inputs counted. The bound `memory_bounded_per_element` is
     /// stated on this number; this index keeps the edges only under a
-    /// subject, and a repeat's once.
+    /// subject, and a repeat's once. The sum saturates at `u64::MAX`.
     pub fn spec_size(&self) -> u64 {
-        (self.bumps.len() + 2 * self.proven.len() + self.proven_again.len() + self.txs.len()) as u64
-            + self.inputs
+        let tables = self.bumps.len() + 2 * self.proven.len() + self.proven_again.len();
+        ((tables + self.txs.len()) as u64).saturating_add(self.inputs)
     }
 
     /// The Lean cost model's count for the elements folded in: one unit per
@@ -1973,6 +1893,16 @@ impl BeefIndex {
         (count, bytes)
     }
 
+    /// The transactions held for a parent not read yet (bsv-rs#240), and
+    /// the bytes their index entries hold: none for a BEEF in BRC-62's order
+    /// (parents before children); for one written children first, at most
+    /// every unproven transaction read, by its entry (56 bytes, 48 per
+    /// input, and with spends checked 8, the unlocking scripts and 16 per
+    /// output with its script), until its parents are in.
+    pub fn deferred(&self) -> (u64, u64) {
+        (self.deferred.held.len() as u64, self.deferred.bytes)
+    }
+
     /// The roots checked, by BUMP position: height and root (wire order).
     pub fn roots(&self) -> &[(u64, Hash32)] {
         &self.bumps
@@ -1983,10 +1913,10 @@ impl BeefIndex {
         self.proven.get(txid) == Some(&index) || self.proven_again.contains(&(*txid, index))
     }
 
-    /// Folds one element in (the Lean's `fold`): the checks against the
-    /// index and the headers, then the index grown by what the element adds.
-    /// On a refusal the index is unchanged.
-    pub fn fold<H: Headers + ?Sized>(
+    /// [`fold`](Self::fold) for an element this crate's decoder yielded (the Lean's `fold`): its
+    /// root, its txid and its body trusted as computed while the bytes passed, where the public
+    /// door works them out again (#1033, `rederive.rs`). On a refusal the index is unchanged.
+    pub(crate) fn fold_decoded<H: Headers + ?Sized>(
         &mut self,
         element: &Element,
         headers: &H,
@@ -1994,15 +1924,14 @@ impl BeefIndex {
         match element {
             Element::Bump(bump) => {
                 let carried = headers.carries(bump.block_height, &bump.root);
-                self.fold_bump(bump, carried)
+                self.fold_bump_decoded(bump, carried)
             }
             other => self.fold_checked(other, headers.mining_tip()),
         }
     }
 
-    /// [`fold`](Self::fold) for a BUMP whose header answer the caller already
-    /// has (an asynchronous header lookup).
-    pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
+    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
+    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
         if !carried {
             return Err(Refusal::new(
                 bump.offset,
@@ -2030,47 +1959,61 @@ impl BeefIndex {
         }
         let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
         let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
-        self.steps += 1;
-        self.work += bump.wire_len + walk + 1 + 2 * hashed;
+        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
         Ok(())
     }
 
-    /// A transaction or a txid-only entry.
+    /// A transaction or a txid-only entry, and every held transaction it
+    /// releases (bsv-rs#240), in wire order.
     fn fold_checked(&mut self, element: &Element, tip: Option<ChainTip>) -> Result<(), Stop> {
-        self.fold_checked_from(element, 0, &mut || false, Budget::NONE, tip)
-            .map(|paused| debug_assert!(paused.is_none(), "a budget never spent"))
+        let evaluation = Evaluation::NONE;
+        self.fold_checked_from(element, 0, &mut || false, &evaluation, tip)
+            .map(|paused| debug_assert!(paused.is_none(), "a budget never spent"))?;
+        while self
+            .release_one(0, &mut || false, &evaluation, tip)?
+            .is_some()
+        {}
+        Ok(())
     }
 
     /// [`fold_checked`](Self::fold_checked) with the scripts run from input
     /// `from` and `spent` asked between inputs. `Ok(Some(i))` is a pause
     /// before input `i`: the index is unchanged.
+    ///
+    /// An unproven transaction an input of which names a txid the index does
+    /// not hold yet is held ([`Deferred`], bsv-rs#240) and folded in when the
+    /// last such txid is: a BEEF is valid whatever its order on the wire.
+    /// The transactions an element releases are left ready, and the readers
+    /// fold them in one per step ([`release_one`](Self::release_one)), in
+    /// wire order, under the caller's budget, before the next element.
     fn fold_checked_from(
         &mut self,
         element: &Element,
         from: u32,
         spent: &mut dyn FnMut() -> bool,
-        budget: Budget,
+        evaluation: &Evaluation,
         tip: Option<ChainTip>,
     ) -> Result<Option<u32>, Stop> {
+        match self.fold_one(element, from, spent, evaluation, tip)? {
+            Folded::Paused(input) => return Ok(Some(input)),
+            Folded::In { txid, new: true } => self.deferred.wake(&txid),
+            Folded::Held | Folded::In { new: false, .. } => {}
+        }
+        Ok(None)
+    }
+
+    /// One element folded in, or held ([`Folded`]).
+    fn fold_one(
+        &mut self,
+        element: &Element,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+    ) -> Result<Folded, Stop> {
         match element {
             Element::Bump(_) => unreachable!("a BUMP is folded with its header answer"),
-            Element::TxidOnly { offset, txid } => {
-                if !self.proven.contains_key(txid) {
-                    return Err(Refusal::new(*offset, Reason::StubNotProven { txid: *txid }).into());
-                }
-                self.txs.entry(*txid).or_insert(TxEntry {
-                    at: *offset,
-                    prevs: Box::default(),
-                    raw: false,
-                    reached: false,
-                    coinbase_height: None,
-                    outputs: None,
-                    live: 0,
-                });
-                self.steps += 1;
-                self.work += 32 + 3;
-                Ok(None)
-            }
+            Element::TxidOnly { offset, txid } => self.fold_txid_only(*offset, txid),
             Element::Tx {
                 offset,
                 txid,
@@ -2080,30 +2023,26 @@ impl BeefIndex {
                 // CVE-2017-12842 (the fourth way): a transaction whose
                 // serialized length equals a merkle inner node's (two
                 // concatenated child hashes) has a txid that cannot be told
-                // from one, so its BUMP is not used as proof
-                // (`proof_ambiguity::is_ambiguous_merkle_leaf`, the shared
-                // rule). The entry is judged as an unproven transaction,
-                // exactly as if it carried no BUMP index: its inputs must name
-                // earlier transactions of this BEEF and its spends are checked.
-                // The path offered for it is simply not used. The structure
-                // readers (`verify_stream_structure`, `Beef::verify_structure`)
-                // apply the same rule, so both readers still agree.
-                // The claim's consistency is judged through the one shared
-                // order (`classify_proof_claim`, CVE-2017-12842): the
-                // as-written index, WHATEVER the entry's length, so a 64-byte
-                // entry's false claim is refused here as any entry's is
-                // (`BumpIndexNamesNoBump`, `TxidNotInBump`), BEFORE the
-                // ambiguous-length rule sets a consistent 64-byte entry aside.
-                // The entry set aside is judged as an unproven transaction; its
-                // inputs must name earlier transactions of this BEEF. The
-                // structure readers apply the same rule, so both still agree.
-                // The verify folds the as-written index (`BeefDecoder::next_raw`);
-                // external element readers see the index answer through the rule.
+                // from one, so its BUMP is not used as proof. The claim's
+                // consistency is judged through the one shared order
+                // (`classify_proof_claim`): the as-written index, WHATEVER the
+                // entry's length, so a 64-byte entry's false claim is refused
+                // here as any entry's is (`BumpIndexNamesNoBump`,
+                // `TxidNotInBump`), BEFORE the ambiguous-length rule sets a
+                // consistent 64-byte entry aside. The entry set aside is judged
+                // as an unproven transaction, exactly as if it carried no BUMP
+                // index: its inputs must name transactions of this BEEF (held
+                // until they are in, refused at the end if they never are) and
+                // its spends are checked. The structure reader applies the same
+                // rule, so both readers agree. The verify folds the as-written
+                // index (`BeefDecoder::next_raw`); the index external element
+                // readers see answers through the rule.
                 let as_written = *bump_index;
                 // An index past `usize` names no BUMP, saturated so the range
-                // check refuses it, as the in-memory reader reads it.
+                // check refuses it, as the collecting reader reads it
+                // (`beef/collect.rs`).
                 let bump_index: Option<u64> = match classify_proof_claim(
-                    as_written.map(|i| usize::try_from(i).unwrap_or(usize::MAX)),
+                    as_written.map(saturating_usize),
                     self.bumps.len(),
                     body.raw.len(),
                     |index| self.bump_carries(index as u64, txid),
@@ -2134,153 +2073,212 @@ impl BeefIndex {
                 // Hand-built elements obey the decoder's mining byte checks
                 // in the same order, even when the index has seen this txid.
                 check_transaction(*offset, &body.inputs, &body.outputs, bump_index)?;
-                // The Lean's `checkTx`: with a BUMP index (judged above), the
-                // BUMP carries the txid and its proof vouches for the inputs;
-                // without one, each input names an earlier transaction of this
-                // BEEF.
+                // The Lean's `checkTx`: with a BUMP index, the BUMP carries
+                // the txid (judged above) and its proof vouches for the inputs;
+                // without one, each input names a transaction of this BEEF,
+                // folded in ahead of it (bsv-rs#240: one read ahead of a parent
+                // is held until the parent is in, and refused at the end if it
+                // never is).
                 match bump_index {
                     Some(_index) => {}
-                    None => {
-                        for input in &body.inputs {
-                            if !self.txs.contains_key(&input.prev) {
-                                return Err(Refusal::new(
-                                    input.at,
-                                    Reason::InputNamesNoElement { txid: input.prev },
-                                )
-                                .into());
-                            }
-                        }
-                    }
+                    None if self.held_for_a_parent(*offset, txid, body) => return Ok(Folded::Held),
+                    None => {}
                 }
+                let coinbase = is_coinbase(&body.inputs);
+                self.fold_tx(
+                    *offset, txid, bump_index, coinbase, body, from, spent, evaluation, tip,
+                )
+            }
+        }
+    }
 
-                // A transaction read before was judged then; its bytes are
-                // the same bytes.
-                let seen = self.txs.get(txid).is_some_and(|e| e.raw);
-                if self.check_spends && !seen {
-                    if bump_index.is_none() {
-                        // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204.
-                        let after_genesis = tip
-                            .is_none_or(|t| u64::from(t.height) + 1 >= u64::from(t.genesis_height));
-                        if after_genesis {
-                            for (vout, output) in body.outputs.iter().enumerate() {
-                                let script = &body.raw[output.script.clone()];
-                                if script.len() == 23
-                                    && script[0] == 0xa9
-                                    && script[1] == 0x14
-                                    && script[22] == 0x87
-                                {
-                                    return Err(Stop::Spend {
-                                        offset: output.at,
-                                        txid: *txid,
-                                        input: None,
-                                        why: SpendRefusal::P2shOutput { vout: vout as u32 },
-                                    });
-                                }
-                            }
-                        }
-                        // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
-                        // node@879fc8b42 validation.cpp:228-248 as cited there.
-                        if body.lock_time != 0 && body.inputs.iter().any(|i| i.sequence != u32::MAX)
+    /// A txid-only entry: a BUMP of the BEEF proves it.
+    fn fold_txid_only(&mut self, offset: u64, txid: &Hash32) -> Result<Folded, Stop> {
+        if !self.proven.contains_key(txid) {
+            return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
+        }
+        let new = !self.txs.contains_key(txid);
+        self.txs.entry(*txid).or_insert(TxEntry {
+            at: offset,
+            prevs: Box::default(),
+            raw: false,
+            reached: false,
+            coinbase_height: None,
+            outputs: None,
+            live: 0,
+        });
+        self.count_fold(32 + 3);
+        Ok(Folded::In { txid: *txid, new })
+    }
+
+    /// An unproven transaction whose inputs resolve, or a proven one, folded
+    /// in from its fields: read in order ([`TxBody`]) or released from the
+    /// held set ([`HeldTx`]), one fold for both.
+    #[allow(clippy::too_many_arguments)] // The element's frame fields and its resumed spend.
+    fn fold_tx<T: TxFields>(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        bump_index: Option<u64>,
+        coinbase: bool,
+        body: &T,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+    ) -> Result<Folded, Stop> {
+        // A transaction read before was judged then; its bytes are the same
+        // bytes.
+        let seen = self.txs.get(txid).is_some_and(|e| e.raw);
+        let n_inputs = body.input_count();
+        if self.check_spends && !seen {
+            if bump_index.is_none() {
+                // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
+                // chain parameters the default path reads the tip's Genesis
+                // height, mainnet's without a tip.
+                let genesis_height = evaluation.chain.as_ref().map_or_else(
+                    || {
+                        tip.map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
+                            t.genesis_height
+                        })
+                    },
+                    |chain| chain.genesis_height,
+                );
+                if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
+                    for vout in 0..body.output_count() {
+                        let (at, _, script) = body.output(vout);
+                        if script.len() == 23
+                            && script[0] == 0xa9
+                            && script[1] == 0x14
+                            && script[22] == 0x87
                         {
-                            let unavailable = || Stop::Unverifiable {
-                                offset: *offset,
+                            return Err(Stop::Spend {
+                                offset: at,
                                 txid: *txid,
                                 input: None,
-                                check: MiningCheck::Finality,
-                            };
-                            let context = tip.ok_or_else(unavailable)?;
-                            let next_height = u64::from(context.height) + 1;
-                            let limit = if body.lock_time < 500_000_000 {
-                                next_height
-                            } else if next_height >= u64::from(context.csv_height) {
-                                u64::from(context.median_time_past)
-                            } else {
-                                u64::from(context.next_block_time.ok_or_else(unavailable)?)
-                            };
-                            if u64::from(body.lock_time) >= limit {
-                                return Err(Stop::Spend {
-                                    offset: *offset,
-                                    txid: *txid,
-                                    input: None,
-                                    why: SpendRefusal::NonFinal {
-                                        lock_time: body.lock_time,
-                                    },
-                                });
-                            }
+                                why: SpendRefusal::P2shOutput {
+                                    vout: u32::try_from(vout).unwrap_or(u32::MAX),
+                                },
+                            });
                         }
-                        if let Some(next) =
-                            self.check_spends_of(*offset, txid, body, from, spent, budget, tip)?
-                        {
-                            return Ok(Some(next));
-                        }
-                    }
-                    for input in &body.inputs {
-                        self.spend_output(&input.prev, input.vout);
                     }
                 }
-                self.inputs += body.inputs.len() as u64;
-                let atomic = self.atomic;
-                let prevs = move || -> Box<[Hash32]> {
-                    if atomic {
-                        body.inputs.iter().map(|input| input.prev).collect()
+                // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
+                // node@879fc8b42 validation.cpp:228-248 as cited there.
+                let lock_time = body.lock_time();
+                if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
+                    let unavailable = || Stop::Unverifiable {
+                        offset,
+                        txid: *txid,
+                        input: None,
+                        check: MiningCheck::Finality,
+                    };
+                    let context = tip.ok_or_else(unavailable)?;
+                    let next_height = u64::from(context.height) + 1;
+                    let limit = if lock_time < 500_000_000 {
+                        next_height
+                    } else if next_height >= u64::from(context.csv_height) {
+                        u64::from(context.median_time_past)
                     } else {
-                        Box::default()
-                    }
-                };
-                let keep = |vout: usize| match &self.wanted {
-                    Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
-                    None => true,
-                };
-                let outputs = (self.check_spends && !seen)
-                    .then(|| {
-                        body.outputs
-                            .iter()
-                            .enumerate()
-                            .map(|(vout, o)| {
-                                keep(vout).then(|| Retained {
-                                    satoshis: o.satoshis,
-                                    script: body.raw[o.script.clone()].into(),
-                                })
-                            })
-                            .collect::<Box<[_]>>()
-                    })
-                    .filter(|outputs| outputs.iter().any(Option::is_some));
-                let coinbase_height = if is_coinbase(&body.inputs) {
-                    bump_index.map(|index| self.bumps[index as usize].0)
-                } else {
-                    None
-                };
-                match self.txs.get_mut(txid) {
-                    Some(entry) => {
-                        if !entry.raw {
-                            entry.raw = true;
-                            entry.prevs = prevs();
-                            entry.coinbase_height = coinbase_height;
-                            entry.live = live_of(&outputs);
-                            entry.outputs = outputs;
-                        }
-                    }
-                    None => {
-                        let prevs = prevs();
-                        self.txs.insert(
-                            *txid,
-                            TxEntry {
-                                at: *offset,
-                                prevs,
-                                raw: true,
-                                reached: false,
-                                coinbase_height,
-                                live: live_of(&outputs),
-                                outputs,
-                            },
-                        );
+                        u64::from(context.next_block_time.ok_or_else(unavailable)?)
+                    };
+                    if u64::from(lock_time) >= limit {
+                        return Err(Stop::Spend {
+                            offset,
+                            txid: *txid,
+                            input: None,
+                            why: SpendRefusal::NonFinal { lock_time },
+                        });
                     }
                 }
-                self.last_raw = Some((*txid, *offset));
-                self.steps += 1;
-                self.work += body.raw.len() as u64 + 5 + 2 * body.inputs.len() as u64;
-                Ok(None)
+                if let Some(next) =
+                    self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)?
+                {
+                    return Ok(Folded::Paused(next));
+                }
             }
+            for i in 0..n_inputs {
+                let input = body.input(i);
+                self.spend_output(&input.prev, input.vout);
+            }
+        }
+        self.inputs = self.inputs.saturating_add(n_inputs as u64);
+        let prevs = if self.atomic {
+            (0..n_inputs).map(|i| body.input(i).prev).collect()
+        } else {
+            Box::default()
+        };
+        let keep = |vout: usize| match &self.wanted {
+            Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
+            None => true,
+        };
+        let outputs = (self.check_spends && !seen)
+            .then(|| {
+                (0..body.output_count())
+                    .map(|vout| {
+                        keep(vout).then(|| {
+                            let (_, satoshis, script) = body.output(vout);
+                            Retained {
+                                satoshis,
+                                script: script.into(),
+                            }
+                        })
+                    })
+                    .collect::<Box<[_]>>()
+            })
+            .filter(|outputs| outputs.iter().any(Option::is_some));
+        let coinbase_height = if coinbase {
+            bump_index.map(|index| self.bumps[saturating_usize(index)].0)
+        } else {
+            None
+        };
+        let new = !self.txs.contains_key(txid);
+        match self.txs.get_mut(txid) {
+            Some(entry) => {
+                if !entry.raw {
+                    entry.raw = true;
+                    entry.prevs = prevs;
+                    entry.coinbase_height = coinbase_height;
+                    entry.live = live_of(&outputs);
+                    entry.outputs = outputs;
+                }
+            }
+            None => {
+                self.txs.insert(
+                    *txid,
+                    TxEntry {
+                        at: offset,
+                        prevs,
+                        raw: true,
+                        reached: false,
+                        coinbase_height,
+                        live: live_of(&outputs),
+                        outputs,
+                    },
+                );
+            }
+        }
+        self.note_raw(
+            txid,
+            offset,
+            body.wire_len(),
+            RawProof::Recorded(bump_index),
+        );
+        self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
+        Ok(Folded::In { txid: *txid, new })
+    }
+
+    /// The last raw transaction on the wire, a held one included, with its
+    /// length and the verifier's fold-time proof decision (never derived
+    /// again); the subject's entry its latest copy, as the in-memory index.
+    fn note_raw(&mut self, txid: &Hash32, offset: u64, length: u64, proof: RawProof) {
+        let entry = RawEntry::new(*txid, offset, length, proof);
+        let later = |held: Option<RawEntry>| held.is_none_or(|e| e.offset <= offset);
+        if later(self.last_raw) {
+            self.last_raw = Some(entry);
+        }
+        if self.subject == Some(*txid) && later(self.subject_entry) {
+            self.subject_entry = Some(entry);
         }
     }
 
@@ -2306,177 +2304,6 @@ impl BeefIndex {
         }
     }
 
-    /// The spends of an unproven transaction: each input's script executed
-    /// against the parent output the index kept, and the value rule
-    /// (`Transaction::verify`'s checks, in its order). Nothing is changed.
-    ///
-    /// The scripts run from input `from` on (the inputs before it were run by
-    /// an earlier slice of the same reading, against the same index), and
-    /// `spent` is asked between two inputs: `Ok(Some(i))` is a pause before
-    /// input `i`, at least one input after `from` having run.
-    #[allow(clippy::too_many_arguments)] // One resumed spend and its caller's mining context.
-    #[allow(clippy::expect_used)] // #134: the reader indexed every parent before its spend; a SpendRefusal for a broken invariant is a public enum change
-    fn check_spends_of(
-        &self,
-        offset: u64,
-        txid: &Hash32,
-        body: &TxBody,
-        from: u32,
-        spent: &mut dyn FnMut() -> bool,
-        budget: Budget,
-        tip: Option<ChainTip>,
-    ) -> Result<Option<u32>, Stop> {
-        let refuse = |at: u64, input: Option<u32>, why: SpendRefusal| Stop::Spend {
-            offset: at,
-            txid: *txid,
-            input,
-            why,
-        };
-        let mut sources: Vec<&Retained> = Vec::with_capacity(body.inputs.len());
-        let mut input_total: u64 = 0;
-        for (vin, input) in body.inputs.iter().enumerate() {
-            let vin = Some(vin as u32);
-            let vout = input.vout;
-            let parent = self
-                .txs
-                .get(&input.prev)
-                .expect("the input names an earlier transaction");
-            if !parent.raw {
-                return Err(refuse(input.at, vin, SpendRefusal::ParentIsTxidOnly));
-            }
-            let slot = parent.outputs.as_ref().and_then(|o| o.get(vout as usize));
-            let source = match slot {
-                Some(Some(source)) => source,
-                _ => {
-                    return Err(refuse(
-                        input.at,
-                        vin,
-                        SpendRefusal::OutputNotAvailable { vout },
-                    ))
-                }
-            };
-            // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:68,
-            // node@879fc8b42 consensus/consensus.h:75 as cited there.
-            if let Some(height) = parent.coinbase_height {
-                let context = tip.ok_or(Stop::Unverifiable {
-                    offset: input.at,
-                    txid: *txid,
-                    input: vin,
-                    check: MiningCheck::CoinbaseMaturity,
-                })?;
-                if (u64::from(context.height) + 1)
-                    .checked_sub(height)
-                    .is_none_or(|depth| depth < 100)
-                {
-                    return Err(refuse(
-                        input.at,
-                        vin,
-                        SpendRefusal::PrematureCoinbase { height },
-                    ));
-                }
-            }
-            if source.satoshis > MAX_MONEY || source.satoshis > MAX_MONEY - input_total {
-                return Err(refuse(input.at, vin, SpendRefusal::InputValueOutOfRange));
-            }
-            input_total += source.satoshis;
-            sources.push(source);
-        }
-        let mut output_total: u64 = 0;
-        for output in &body.outputs {
-            // check_transaction bounded every prefix by MAX_MONEY.
-            output_total += output.satoshis;
-            debug_assert!(output_total <= MAX_MONEY);
-        }
-
-        // One input list and one output list for the transaction, shared by
-        // every input's spend with the sighash midstates: hashPrevouts,
-        // hashSequence and hashOutputs are computed at most once per scope
-        // class here, never once per input (bsv-low #591). The digest reads
-        // no input's script, so the shared inputs carry none.
-        let outputs: Vec<TxOutput> = body
-            .outputs
-            .iter()
-            .map(|o| TxOutput {
-                satoshis: o.satoshis,
-                script: body.raw[o.script.clone()].to_vec(),
-            })
-            .collect();
-        let inputs: Vec<TxInput> = body
-            .inputs
-            .iter()
-            .map(|i| TxInput {
-                txid: i.prev,
-                output_index: i.vout,
-                script: Vec::new(),
-                sequence: i.sequence,
-            })
-            .collect();
-        let shared = Arc::new(TxSighashCache::new(
-            body.version as i32,
-            inputs,
-            outputs,
-            body.lock_time,
-        ));
-        // GHSA-h4m7-c6p8-725m: a coin the BUMP of its parent proves below the
-        // tip's Genesis height (mainnet's without a tip) is judged again as one
-        // created before Genesis.
-        let genesis = tip.map_or(MAINNET_GENESIS, |t| u64::from(t.genesis_height));
-        for (vin, (input, source)) in body
-            .inputs
-            .iter()
-            .zip(sources)
-            .enumerate()
-            .skip(from as usize)
-        {
-            // The clock between inputs (bsv-low #591): a transaction of many inputs yields.
-            if vin > from as usize && spent() {
-                return Ok(Some(vin as u32));
-            }
-            let script_error =
-                |message: String| refuse(input.at, Some(vin as u32), SpendRefusal::Script(message));
-            let parsed = |e: crate::Error| script_error(e.to_string());
-            let raw = &body.raw[input.script.clone()];
-            let locking_script = LockingScript::from_binary(&source.script).map_err(parsed)?;
-            let unlocking_script = UnlockingScript::from_binary(raw).map_err(parsed)?;
-            let params = TxSpendParams {
-                transaction: shared.clone(),
-                input_index: vin,
-                source_satoshis: source.satoshis,
-                locking_script,
-                unlocking_script,
-                memory_limit: budget.memory,
-                work_limit: budget.work,
-            };
-            let step = Redeem::of(&source.script, raw, &params, true);
-            let bump = self
-                .proven
-                .get(&input.prev)
-                .and_then(|i| usize::try_from(*i).ok());
-            let height = bump.and_then(|i| self.bumps.get(i)).map(|b| b.0);
-            let again = PreGenesis::of(&source.script, raw, &params, height, genesis);
-            let spend = Spend::with_transaction(params).map_err(parsed)?;
-            match PreGenesis::after(again, Redeem::judge(step, spend, |_| {})).0 {
-                Ok(true) => {}
-                Ok(false) => return Err(script_error("the script did not succeed".to_string())),
-                Err(e) => {
-                    return Err(match e.resource_limit {
-                        Some(limit) => {
-                            refuse(input.at, Some(vin as u32), SpendRefusal::Resource(limit))
-                        }
-                        None => script_error(e.message),
-                    })
-                }
-            }
-        }
-        // The reference's value rule: an unmined transaction may not create
-        // satoshis. (A transaction with no inputs never comes this far: it
-        // is `NoInputs` at the fold.)
-        if output_total > input_total {
-            return Err(refuse(offset, None, SpendRefusal::CreatesValue));
-        }
-        Ok(None)
-    }
-
     /// The atomic check at the end (the Lean's `finish`), on the subject's
     /// graph (BRC-95, 0.8.1): the subject is a raw transaction of the BEEF,
     /// else `SubjectMissing` at `subject_at`; then one walk from the subject
@@ -2485,7 +2312,15 @@ impl BeefIndex {
     /// judged. The entry a refusal names is the earliest the walk does not
     /// reach in the Lean's trie order (the txid's bytes, each byte's bits
     /// reversed, least first), at its offset.
+    ///
+    /// Ahead of it, a transaction still held for a parent that never came
+    /// (bsv-rs#240) is refused: the earliest held on the wire, at its
+    /// earliest input that names no transaction of the index,
+    /// [`Kind::InputNamesNoElement`].
     pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
+        if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
+            return Err(Refusal::new(at, Reason::InputNamesNoElement { txid }));
+        }
         let Some(subject) = subject else {
             return Ok(());
         };
@@ -2500,7 +2335,7 @@ impl BeefIndex {
         // The pass over the table and the walk's fuel three times (one per
         // entry, one per edge, two for the subject).
         let entries = self.txs.len() as u64;
-        self.work += entries + 3 * (entries + self.inputs + 2);
+        self.count_end(entries);
         Ok(())
     }
 }
@@ -2514,27 +2349,24 @@ impl Default for BeefIndex {
 /// BRC-95's atomic rule on the subject's dependency graph: the one walk of
 /// both readers ([`BeefIndex::finish`] and `Beef::verify_structure`, 0.8.1;
 /// the Lean's `finish`). `table` holds the BEEF's entries by txid (internal
-/// byte order), each read as raw or not, with the txids its inputs name
-/// ([`AtomicNode`]). The subject is a raw entry, else [`Kind::SubjectMissing`]; then
-/// one walk from the subject over the inputs of raw entries, and the answer
-/// is the entry it does not reach that comes earliest in the Lean's trie
-/// order (the txid's bytes, each byte's bits reversed, least first), or
-/// none when it reaches every entry.
+/// byte order), raw or not, with the txids their inputs name ([`AtomicNode`]).
+/// The subject is a raw entry, else [`Kind::SubjectMissing`]; the answer is
+/// the entry the walk from it over the inputs of raw entries does not reach
+/// that comes earliest in the Lean's trie order (the txid's bytes, each
+/// byte's bits reversed, least first), or none when it reaches every entry.
 ///
 /// Position is not judged: BRC-95 (`BRCs transactions/0095.md`) defines the
-/// rule on the graph, the TypeScript writer puts every proven transaction
-/// before the unproven ones (a raw unproven ancestor can follow its proven
-/// descendant), and the Go writer puts the subject last. Until 0.8.0 both
-/// readers counted a spend only by a transaction read after its parent, and
-/// refused the first shape (the bsv-dd x402 refund, P0-65). The graph
-/// follows the inputs of every raw entry, proven or not (the owner's ruling,
-/// 2026-10-22); `@bsv/sdk` 3 cuts it at each proven transaction (ts-stack
-/// `Beef.ts:420-434`) and refuses a raw ancestor behind a proof, a stated
-/// divergence. This crate's writer emits the cut closure
-/// (`Beef::to_binary_atomic`), which every reader accepts.
+/// rule on the graph, the TypeScript writer puts the proven transactions
+/// first (a raw unproven ancestor can follow its proven descendant), the Go
+/// writer the subject last; until 0.8.0 both readers counted a spend only
+/// after its parent and refused the former (the bsv-dd x402 refund, P0-65).
+/// The graph follows the inputs of every raw entry, proven or not (the
+/// owner's ruling, 2026-10-22); `@bsv/sdk` 3 cuts it at each proven
+/// transaction (`Beef.ts:420-434`) and refuses a raw ancestor behind a proof,
+/// a stated divergence; `Beef::to_binary_atomic` emits the cut closure.
 pub(crate) fn atomic_unreached<T: AtomicNode>(
     subject: &Hash32,
-    table: &mut HashMap<Hash32, T>,
+    table: &mut SeededHashMap<Hash32, T>,
 ) -> Result<Option<Hash32>, Kind> {
     if !table.get(subject).is_some_and(|e| e.raw()) {
         return Err(Kind::SubjectMissing);
@@ -2551,13 +2383,16 @@ pub(crate) fn atomic_unreached<T: AtomicNode>(
             }
         }
     }
-    // The Lean's `failing` over the table, the marks cleared as it passes.
+    // The Lean's `failing`, the marks cleared, the unreached by their bytes.
+    let left: BTreeSet<Hash32> = table
+        .iter_mut()
+        .filter_map(|(txid, entry)| (!std::mem::take(entry.reached())).then_some(*txid))
+        .collect();
     let trie_order = |txid: &Hash32| txid.map(u8::reverse_bits);
     let mut unreached: Option<Hash32> = None;
-    for (txid, entry) in table.iter_mut() {
-        let reached = std::mem::take(entry.reached());
-        if !reached && unreached.is_none_or(|u| trie_order(txid) < trie_order(&u)) {
-            unreached = Some(*txid);
+    for txid in left {
+        if unreached.is_none_or(|u| trie_order(&txid) < trie_order(&u)) {
+            unreached = Some(txid);
         }
     }
     Ok(unreached)
@@ -2590,7 +2425,11 @@ impl AtomicNode for TxEntry {
 // ---------------------------------------------------------------------------
 
 /// The verdict of a reading.
+///
+/// `#[non_exhaustive]` since 0.9.0 (bsv-rs#240), as [`Kind`] and [`Reason`]
+/// are: a `match` outside the crate ends in a wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Verdict {
     /// A decline for missing mining context, never a transaction verdict.
     Unverifiable {
@@ -2611,7 +2450,7 @@ pub enum Verdict {
         /// order).
         roots: Vec<(u64, Hash32)>,
     },
-    /// The bytes are invalid: the offset of the byte and one of the twenty-four
+    /// The bytes are invalid: the offset of the byte and one of the twenty-six
     /// kinds.
     Invalid {
         /// The stream offset of the byte the refusal names.
@@ -2622,7 +2461,7 @@ pub enum Verdict {
         reason: Reason,
     },
     /// The BEEF's bytes are well formed up to here and the interpreter
-    /// refused a spend. Not one of the twenty-four kinds: the verdict is the
+    /// refused a spend. Not one of the twenty-six kinds: the verdict is the
     /// script's, on a transaction. `SpendRefusal::Resource` is a LOCAL
     /// evaluator decline: this spend was not judged invalid.
     SpendRefused {
@@ -2635,6 +2474,17 @@ pub enum Verdict {
         input: Option<u32>,
         /// Why.
         why: SpendRefusal,
+    },
+    /// The verifier stopped at its scope or local work budget; no transaction judgment.
+    NotJudged {
+        /// The offset of the input.
+        offset: u64,
+        /// The spending transaction.
+        txid: Hash32,
+        /// The index of the input whose verification stopped.
+        input: u32,
+        /// The typed scope, configuration or resource refusal.
+        cause: crate::script::NotJudgedCause,
     },
 }
 
@@ -2670,6 +2520,17 @@ impl From<Stop> for Verdict {
                 check,
             },
             Stop::Invalid(r) => r.into(),
+            Stop::Spend {
+                offset,
+                txid,
+                why: SpendRefusal::NotJudged { input, cause },
+                ..
+            } => Verdict::NotJudged {
+                offset,
+                txid,
+                input,
+                cause,
+            },
             Stop::Spend {
                 offset,
                 txid,
@@ -2709,7 +2570,9 @@ pub struct Cursor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
     /// The transaction's stream offset (its raw bytes' leading byte; the
-    /// frame stands at the element's first byte, at or before it).
+    /// frame stands at the element's first byte, at or before it, or, for a
+    /// transaction held for a parent and released, after the last element
+    /// read, bsv-rs#240).
     offset: u64,
     txid: Hash32,
     /// The first input whose script has not run.
@@ -2717,9 +2580,24 @@ struct Pending {
 }
 
 const CURSOR_MAGIC: &[u8; 4] = b"BSC3";
+/// BSC3 and, after the outputs named, the transactions held for a parent
+/// (bsv-rs#240): written only when one is held, so a cursor of a BEEF in
+/// BRC-62's order keeps BSC3's bytes.
+const CURSOR_MAGIC_BSC4: &[u8; 4] = b"BSC4";
+/// BSC3, a held-set presence byte and optional BSC4 entries, then the current
+/// transaction's charged work before its optional pause.
+const CURSOR_MAGIC_BSC5: &[u8; 4] = b"BSC5";
 /// 0.5.0 to 0.8.0's layout: BSC3 without the input count and the edges,
 /// and a transaction's flags byte carrying a spent bit (ignored).
 const CURSOR_MAGIC_BSC2: &[u8; 4] = b"BSC2";
+/// The only magic this version writes: BSC3's body with the last raw
+/// transaction's length and fold-time proof word after its offset
+/// ([`Cursor::tip`]), the subject's entry after it ([`Cursor::subject`]), and
+/// the held set (bsv-rs#240) and metered work behind two presence bytes. BSC2
+/// to BSC5 are still read; they carried no length, proof word or subject
+/// entry, so their last raw transaction answers [`RawProof::NotRecorded`] and
+/// they name no subject. An earlier version refuses BSC6 at its leading word.
+const CURSOR_MAGIC_BSC6: &[u8; 4] = b"BSC6";
 
 impl Cursor {
     /// The elements read.
@@ -2746,14 +2624,30 @@ impl Cursor {
         self.pending.map(|p| p.input)
     }
 
-    /// The cursor's bytes. Equal states give equal bytes; a cursor between
-    /// two elements encodes the verified coinbase heights as well, and (BSC3,
-    /// 0.8.1) the inputs counted and the edges the atomic walk follows: each
-    /// raw transaction's prevs, by txid strictly ascending.
-    /// [`from_binary`](Self::from_binary) reads a BSC2 cursor as BSC3 with no
-    /// edge for a transaction read before it: the walk reaches less, so it
-    /// only refuses more, never accepts wrongly. BSC1 is refused: restart
-    /// its reading.
+    /// The cursor's bytes. These are this crate's own versioned format and are
+    /// OPAQUE: read the cursor through its typed words ([`Cursor::tip`],
+    /// [`offset`](Self::offset), [`input_reached`](Self::input_reached)), never
+    /// by their layout; the layout is a version's own and a later version may
+    /// change it. Equal states give equal bytes.
+    ///
+    /// This version writes one magic, BSC6: the verified coinbase heights, the
+    /// inputs counted and the edges the atomic walk follows (each raw
+    /// transaction's prevs, by txid strictly ascending), the last raw
+    /// transaction's serialized length and fold-time proof word after its
+    /// offset, the atomic subject's entry (the same fields, once it has been
+    /// folded, read through [`Cursor::subject`]), then two explicit presence
+    /// bytes, one for the transactions held for a parent (bsv-rs#240, by
+    /// offset, each its index entry: `deferred.rs`, `write_held`, never its raw
+    /// bytes) and one for the current transaction's charged work (its hash and
+    /// `u64` total). Work limits remain local configuration and are never
+    /// serialized.
+    /// [`from_binary`](Self::from_binary) reads a cursor an earlier version
+    /// wrote (BSC2, BSC3, BSC4, BSC5); a BSC2 cursor reads as BSC3 with no edge
+    /// for a transaction read before it (the walk reaches less, so it only
+    /// refuses more, never accepts wrongly), and BSC1 is refused (restart its
+    /// reading). An earlier version refuses BSC6 at its leading word. A
+    /// transaction's flags byte this writes is 0 or 2;
+    /// [`from_binary`](Self::from_binary) refuses any other.
     /// A paused cursor appends the transaction and the input reached.
     pub fn to_binary(&self) -> Vec<u8> {
         fn put_hash(w: &mut Writer, h: &Option<Hash32>) {
@@ -2768,7 +2662,9 @@ impl Cursor {
             }
         }
         let mut w = Writer::new();
-        w.write_bytes(CURSOR_MAGIC);
+        let held = &self.index.deferred.held;
+        let metered = self.index.script_work.txid.is_some();
+        w.write_bytes(CURSOR_MAGIC_BSC6);
         w.write_u8(self.index.check_spends as u8);
         put_hash(&mut w, &self.subject);
         w.write_u64_le(self.frame.pos);
@@ -2786,16 +2682,11 @@ impl Cursor {
         let index = &self.index;
         w.write_u64_le(index.steps);
         w.write_u64_le(index.work);
-        match &index.last_raw {
-            Some((txid, at)) => {
-                w.write_u8(1);
-                w.write_bytes(txid);
-                w.write_u64_le(*at);
-            }
-            None => {
-                w.write_u8(0);
-            }
-        }
+        // BSC6: the last raw transaction (txid, offset, length, proof word) and
+        // the atomic subject's entry (the same, once folded), each behind a
+        // presence byte.
+        cursor_tip::write_entry(&mut w, &index.last_raw);
+        cursor_tip::write_entry(&mut w, &index.subject_entry);
         w.write_var_int(index.bumps.len() as u64);
         for (height, root) in &index.bumps {
             w.write_u64_le(*height);
@@ -2884,6 +2775,19 @@ impl Cursor {
                 }
             }
         }
+        // BSC6 carries the held set and the metered work by explicit presence
+        // bytes (the magic no longer tells them apart): the held transactions
+        // (bsv-rs#240) by offset, each its index entry, then the current
+        // transaction's hash and `u64` charged total.
+        w.write_u8(u8::from(!held.is_empty()));
+        if !held.is_empty() {
+            write_held(&mut w, &self.index.deferred);
+        }
+        w.write_u8(u8::from(metered));
+        if let Some(txid) = self.index.script_work.txid {
+            w.write_bytes(&txid);
+            w.write_u64_le(self.index.script_work.total);
+        }
         if let Some(pending) = &self.pending {
             w.write_u8(1);
             w.write_u64_le(pending.offset);
@@ -2893,7 +2797,15 @@ impl Cursor {
         w.into_bytes()
     }
 
-    /// A cursor from its bytes.
+    /// A cursor from its bytes. These bytes are this crate's own versioned format and are OPAQUE: a
+    /// caller reads the cursor through its typed words ([`Cursor::tip`] and the rest), never by
+    /// their layout. A BSC6 (and the earlier BSC3, BSC4, BSC5) transaction's flags byte is 0 or 2,
+    /// the raw bit; any other value is refused. A cursor an earlier version wrote reads here and
+    /// resumes; its last raw transaction answers [`TipProof::NotRecorded`] where a proof carries
+    /// it. A field whose use could index, cast, sum or vouch for a proof and that holds a value
+    /// this crate's writer never writes is refused before any use, as `BeefError("not a cursor:
+    /// ...")`; past the bytes left, a retained output's script length is [`crate::Error::ReaderUnderflow`]
+    /// and a held transaction's is `BeefError("not a cursor: bytes cut short")`, on every target.
     pub fn from_binary(bin: &[u8]) -> crate::Result<Self> {
         fn bad(what: &str) -> crate::Error {
             crate::Error::BeefError(format!("not a cursor: {what}"))
@@ -2911,9 +2823,12 @@ impl Cursor {
             }
         }
         let mut r = Reader::new(bin);
-        let bsc3 = match r.read_bytes(4)? {
-            magic if magic == CURSOR_MAGIC => true,
-            magic if magic == CURSOR_MAGIC_BSC2 => false,
+        let (bsc3, bsc4, metered, bsc6) = match r.read_bytes(4)? {
+            magic if magic == CURSOR_MAGIC_BSC6 => (true, false, false, true),
+            magic if magic == CURSOR_MAGIC_BSC5 => (true, true, true, false),
+            magic if magic == CURSOR_MAGIC_BSC4 => (true, true, false, false),
+            magic if magic == CURSOR_MAGIC => (true, false, false, false),
+            magic if magic == CURSOR_MAGIC_BSC2 => (false, false, false, false),
             _ => return Err(bad("the leading word")),
         };
         let check_spends = match r.read_u8()? {
@@ -2947,13 +2862,14 @@ impl Cursor {
         let mut index = BeefIndex::with_spend_checks(check_spends);
         index.steps = r.read_u64_le()?;
         index.work = r.read_u64_le()?;
-        index.last_raw = match r.read_u8()? {
-            0 => None,
-            1 => {
-                let txid = hash(&mut r)?;
-                Some((txid, r.read_u64_le()?))
-            }
-            _ => return Err(bad("a presence byte")),
+        // BSC6 records the last raw transaction's length and proof word after
+        // its offset, then the atomic subject's entry; an earlier magic
+        // recorded neither.
+        index.last_raw = cursor_tip::read_entry(&mut r, bsc6, bsc6)?;
+        index.subject_entry = if bsc6 {
+            cursor_tip::read_entry(&mut r, true, true)?
+        } else {
+            None
         };
         for _ in 0..r.read_var_int()? {
             let height = r.read_u64_le()?;
@@ -2992,7 +2908,7 @@ impl Cursor {
                             let satoshis = r.read_u64_le()?;
                             Some(Retained {
                                 satoshis,
-                                script: r.read_var_bytes()?.into(),
+                                script: cursor_ranges::var_bytes(&mut r)?.into(),
                             })
                         }
                         _ => return Err(bad("a presence byte")),
@@ -3038,12 +2954,17 @@ impl Cursor {
             }
         }
         // The readers hold the index to a subject once one is known: the
-        // caller's, or the prefix's once the header is read.
+        // caller's, or the prefix's once the header is read. The subject's txid
+        // is seeded so a resume that folds more records its entry; the two raw
+        // entries are held to what the rest of the cursor says.
+        index.subject = subject.or(frame_subject);
         index.atomic = subject.is_some() || frame_subject.is_some();
+        index.check_raw_entries(frame.pos).map_err(bad)?;
+        index.check_recorded_proofs().map_err(bad)?;
         index.wanted = match r.read_u8()? {
             0 => None,
             1 => {
-                let mut wanted = HashSet::new();
+                let mut wanted = SeededHashSet::default();
                 for _ in 0..r.read_var_int()? {
                     let txid = hash(&mut r)?;
                     wanted.insert((txid, r.read_u32_le()?));
@@ -3052,6 +2973,41 @@ impl Cursor {
             }
             _ => return Err(bad("a presence byte")),
         };
+        // BSC6 and BSC5 carry a held-set presence byte; BSC4 is held by its
+        // magic; BSC2/BSC3 hold nothing.
+        let has_held = if bsc6 || metered {
+            match r.read_u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(bad("a held transaction presence byte")),
+            }
+        } else {
+            bsc4
+        };
+        if has_held {
+            let BeefIndex { deferred, txs, .. } = &mut index;
+            read_held(&mut r, deferred, check_spends, frame.pos, |txid| {
+                txs.contains_key(txid)
+            })
+            .map_err(bad)?;
+        }
+        // BSC6 carries a metered-work presence byte after the held set; an
+        // earlier magic's metered flag is its magic (BSC5).
+        let has_metered = if bsc6 {
+            match r.read_u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(bad("a metered work presence byte")),
+            }
+        } else {
+            metered
+        };
+        if has_metered {
+            index.script_work = WorkSpent {
+                txid: Some(hash(&mut r)?),
+                total: r.read_u64_le()?,
+            };
+        }
         let pending = if r.is_empty() {
             None
         } else {
@@ -3061,9 +3017,8 @@ impl Cursor {
             let offset = r.read_u64_le()?;
             let txid = hash(&mut r)?;
             let input = r.read_u32_le()?;
-            if offset < frame.pos {
-                return Err(bad("a pause before its frame"));
-            }
+            cursor_ranges::check_pause(&index.deferred, frame.pos, offset, &txid, input)
+                .map_err(bad)?;
             Some(Pending {
                 offset,
                 txid,
@@ -3102,6 +3057,7 @@ impl Judge {
     fn new(subject: Option<Hash32>, mut index: BeefIndex) -> Self {
         if subject.is_some() {
             index.hold_to_subject();
+            index.subject = subject;
         }
         Self {
             index,
@@ -3114,7 +3070,7 @@ impl Judge {
     fn resumed(cursor: Cursor) -> (Frame, Self) {
         let mut judge = Self::new(cursor.subject, cursor.index);
         if cursor.frame.subject.is_some() {
-            judge.index.hold_to_subject();
+            judge.index.hold_to_subject(); // `from_binary` seeded `index.subject`
         }
         judge.resume_at = cursor.pending;
         (cursor.frame, judge)
@@ -3154,6 +3110,8 @@ impl Judge {
         // before anything is folded.
         if decoder.subject().is_some() {
             self.index.hold_to_subject();
+            // The caller's subject takes precedence; else the prefix's.
+            self.index.subject = self.subject.or(decoder.subject());
         }
         match (self.subject, decoder.subject()) {
             (Some(named), Some(prefixed)) if named != prefixed => {
@@ -3169,13 +3127,13 @@ impl Judge {
             return r.into();
         }
         let subject = self.subject.or(decoder.subject());
-        // A missing subject is named at the prefix's 32 bytes; without a
-        // prefix, at the last raw transaction instead, or at the stream's end
-        // when there is none.
+        // Where a missing subject is named (the prefix's 32 bytes, else the
+        // last raw transaction, else the stream's end): the public line on
+        // `Reason::SubjectMissing`.
         let subject_at = if decoder.subject().is_some() {
             4
         } else {
-            self.index.last_raw.map_or(decoder.offset(), |(_, at)| at)
+            self.index.last_raw.map_or(decoder.offset(), |e| e.offset)
         };
         match self.index.finish(subject.as_ref(), subject_at) {
             Ok(()) => Verdict::Valid {
@@ -3190,7 +3148,8 @@ impl Judge {
 /// What one call to [`StreamVerifier::step`] came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
-    /// One element was read and folded in.
+    /// One element was read and folded in, or one transaction held for a
+    /// parent and released by an earlier step was (bsv-rs#240).
     Stepped,
     /// The reading is over.
     Verdict(Verdict),
@@ -3202,8 +3161,9 @@ pub enum Timed {
     /// As [`StreamVerifier::step`].
     Progress(Progress),
     /// The budget was spent between two inputs of an unproven transaction:
-    /// [`StreamVerifier::cursor`] stands before the transaction and names
-    /// the input reached ([`Cursor::input_reached`]).
+    /// [`StreamVerifier::cursor`] stands before the transaction (after the
+    /// last element read, for one held for a parent and released, bsv-rs#240)
+    /// and names the input reached ([`Cursor::input_reached`]).
     Paused,
 }
 
@@ -3218,7 +3178,7 @@ pub struct StreamVerifier<R, H> {
     boundary: Frame,
     /// The transaction a pause left in hand and the input it reached.
     held: Option<(Element, u32)>,
-    budget: Budget,
+    evaluation: Evaluation,
 }
 
 impl<R: Read, H: Headers> StreamVerifier<R, H> {
@@ -3268,7 +3228,10 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     ///
     /// A cursor paused inside a transaction is positioned at that
     /// transaction: it is read again and its scripts run from the input
-    /// reached, the inputs before it never again.
+    /// reached. Applying a work budget to an old or unmetered cursor replays
+    /// its prefix to recover charges; metered cursors retain them. One paused inside a
+    /// transaction held for a parent (bsv-rs#240) carries it: the source
+    /// continues after the last element read.
     pub fn resume(cursor: Cursor, source: R, headers: H) -> Self {
         let (frame, judge) = Judge::resumed(cursor);
         Self::from_parts(BeefDecoder::at(frame), judge, source, headers)
@@ -3282,7 +3245,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             headers,
             verdict: None,
             held: None,
-            budget: Budget::NONE,
+            evaluation: Evaluation::NONE,
         }
     }
 
@@ -3327,6 +3290,18 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         if let Some(verdict) = &self.verdict {
             return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
         }
+        // A held transaction an earlier step released (bsv-rs#240): one per
+        // step, under the caller's budget, ahead of the next element.
+        if self.held.is_none() && self.judge.index.deferred.has_ready() {
+            let tip = self.headers.mining_tip();
+            return Ok(
+                match self.judge.release_next(spent, &self.evaluation, tip) {
+                    Some(Ok(true)) => Timed::Paused,
+                    Some(Err(stop)) => self.latch(stop.into()),
+                    Some(Ok(false)) | None => Timed::Progress(Progress::Stepped),
+                },
+            );
+        }
         let (element, from) = match self.held.take() {
             Some(held) => held,
             None => {
@@ -3350,13 +3325,13 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             Element::Bump(_) => self
                 .judge
                 .index
-                .fold(&element, &self.headers)
+                .fold_decoded(&element, &self.headers)
                 .map(|()| None),
             other => self.judge.index.fold_checked_from(
                 other,
                 from,
                 spent,
-                self.budget,
+                &self.evaluation,
                 self.headers.mining_tip(),
             ),
         };
@@ -3393,9 +3368,10 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
 /// resolved against the index and their scripts executed against the parent
 /// output the index kept, the subject held to the atomic rule.
 ///
-/// Memory is the one element in hand and the index; nothing is refused for
-/// its size or its counts. `Err` is the source's failure and says nothing
-/// about the bytes.
+/// Memory is the one element in hand and the index, and the transactions
+/// held for a parent not read yet (none for a BEEF in BRC-62's order);
+/// nothing is refused for its size or its counts. `Err` is the source's
+/// failure and says nothing about the bytes.
 pub fn verify_stream<R: Read, H: Headers>(
     source: R,
     headers: H,
@@ -3419,7 +3395,7 @@ pub fn verify_stream_structure<R: Read, H: Headers>(
 /// input). A refusal here is the refusal the verifying pass would give for
 /// the frame.
 pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError> {
-    let mut referenced = HashSet::new();
+    let mut referenced = SeededHashSet::default();
     for element in BeefStream::new(source) {
         if let Element::Tx {
             bump_index: None,
@@ -3440,18 +3416,11 @@ pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamErro
 /// large outputs nothing spends is their bytes; two passes keep one entry per
 /// element and one outpoint per input, never a script nothing spends.
 pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(
-    mut source: R,
+    source: R,
     headers: H,
     subject: Option<Hash32>,
 ) -> std::io::Result<Verdict> {
-    let start = source.stream_position()?;
-    let referenced = match referenced_outpoints(&mut source) {
-        Ok(referenced) => referenced,
-        Err(StreamError::Io(e)) => return Err(e),
-        Err(StreamError::Refused(r)) => return Ok(r.into()),
-    };
-    source.seek(SeekFrom::Start(start))?;
-    StreamVerifier::retaining(source, headers, subject, referenced).run()
+    evaluation::two_pass(source, headers, subject, None)
 }
 
 /// Resumes a reading from a cursor over the rest of the stream (`source`
@@ -3478,7 +3447,11 @@ pub trait AsyncByteSource {
 
 /// What stops an asynchronous reading short of a verdict. Neither says
 /// anything about the bytes, and neither is an acceptance.
+///
+/// `#[non_exhaustive]` since 0.9.0 (bsv-rs#240), as [`Kind`] and [`Reason`]
+/// are: a `match` outside the crate ends in a wildcard arm.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum AsyncVerifyError {
     /// The source failed.
     Source(std::io::Error),
@@ -3501,7 +3474,7 @@ impl std::error::Error for AsyncVerifyError {}
 pub struct AsyncStreamVerifier {
     decoder: BeefDecoder,
     judge: Judge,
-    budget: Budget,
+    evaluation: Evaluation,
 }
 
 impl AsyncStreamVerifier {
@@ -3510,7 +3483,7 @@ impl AsyncStreamVerifier {
         Self {
             decoder: BeefDecoder::new(),
             judge: Judge::new(subject, BeefIndex::new()),
-            budget: Budget::NONE,
+            evaluation: Evaluation::NONE,
         }
     }
 
@@ -3519,7 +3492,7 @@ impl AsyncStreamVerifier {
         Self {
             decoder: BeefDecoder::new(),
             judge: Judge::new(subject, BeefIndex::structure_only()),
-            budget: Budget::NONE,
+            evaluation: Evaluation::NONE,
         }
     }
 
@@ -3530,7 +3503,7 @@ impl AsyncStreamVerifier {
         Self {
             decoder: BeefDecoder::at(frame),
             judge,
-            budget: Budget::NONE,
+            evaluation: Evaluation::NONE,
         }
     }
 
@@ -3547,6 +3520,10 @@ impl AsyncStreamVerifier {
         source: &mut S,
         tracker: &dyn ChainTracker,
     ) -> Result<Verdict, AsyncVerifyError> {
+        // A cursor taken between a release and its fold.
+        if let Some(verdict) = self.release_all(tracker).await? {
+            return Ok(verdict);
+        }
         loop {
             let chunk = source
                 .next_chunk()
@@ -3577,10 +3554,12 @@ impl AsyncStreamVerifier {
                                 .map_err(AsyncVerifyError::Headers)?,
                             Err(_) => false,
                         };
-                        self.judge.index.fold_bump(&bump, carried)
+                        self.judge.index.fold_bump_decoded(&bump, carried)
                     }
                     Step::Element(other) => {
                         let from = self.judge.start_of(&other);
+                        // An unproven transaction's spends read the mining
+                        // tip.
                         let tip = if self.judge.index.check_spends
                             && matches!(
                                 &other,
@@ -3598,12 +3577,16 @@ impl AsyncStreamVerifier {
                         };
                         self.judge
                             .index
-                            .fold_checked_from(&other, from, &mut || false, self.budget, tip)
+                            .fold_checked_from(&other, from, &mut || false, &self.evaluation, tip)
                             .map(|_| ())
                     }
                 };
                 if let Err(stop) = folded {
                     return Ok(stop.into());
+                }
+                // The held transactions this element released.
+                if let Some(verdict) = self.release_all(tracker).await? {
+                    return Ok(verdict);
                 }
             }
         }

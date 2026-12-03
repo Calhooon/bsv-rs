@@ -23,17 +23,18 @@
 //! | the opcodes of a coin from before Chronicle | `411-427` |
 //!
 //! The door runs this as a SECOND evaluation of an input its first
-//! evaluation (the default mode, unchanged) found valid ([`PreGenesis::after`]):
+//! evaluation (the default mode, unchanged) found valid
+//! ([`Spend::pre_genesis_refusal`]):
 //! the answer is valid only when both are, so an answer can only move from
 //! valid to refused, and only where these rules refuse. A refusal the first
 //! evaluation gives keeps its words. The second evaluation charges no work:
 //! the rules it adds bound it (each script at most 10,000 bytes, at most 500
 //! opcodes, elements of at most 520 bytes).
 
-use super::super::op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF};
-use super::{ScriptEvaluationError, Spend};
-#[cfg(feature = "transaction")]
-pub(crate) use driver::PreGenesis;
+use crate::script::evaluation_error::ScriptEvaluationError;
+use crate::script::op::{OP_16, OP_2DIV, OP_2MUL, OP_NOP2, OP_VERIF, OP_VERNOTIF};
+
+use super::Spend;
 
 /// `MAX_SCRIPT_ELEMENT_SIZE_BEFORE_GENESIS` (`src/script/script.h:29`).
 const ELEMENT: usize = 520;
@@ -70,6 +71,7 @@ impl Spend {
     pub(crate) fn set_pre_genesis(&mut self) {
         self.pre_genesis = Some(0);
         self.utxo_after_chronicle = false;
+        self.chronicle_opcodes = false;
     }
 
     /// The coin is judged as one from before Genesis.
@@ -177,7 +179,7 @@ impl Spend {
             self.pre_genesis_error("the lock-time opcodes need an item on the stack (SCRIPT_ERR_INVALID_STACK_OPERATION).")
         })?;
         let operand = self
-            .read_number_within(top, Some(LOCK_TIME_NUMBER))?
+            .read_number_within(top, 0, Some(LOCK_TIME_NUMBER))?
             .to_i64()
             .unwrap_or(-1);
         if operand < 0 {
@@ -229,99 +231,57 @@ impl Spend {
 mod driver {
     use std::sync::Arc;
 
-    use super::super::super::p2sh_redeem::Redeem;
-    use super::super::{
-        ExecutionContext, LockingScript, ScriptEvaluationError, Spend, TxSpendParams,
-        UnlockingScript,
-    };
-    use super::SCRIPT;
     use crate::primitives::bsv::sighash::TxSighashCache;
+    use crate::script::evaluation_error::{ExecutionContext, ScriptEvaluationError};
+    use crate::script::p2sh_redeem::Redeem;
+    use crate::script::{LockingScript, UnlockingScript};
 
-    /// The second evaluation a door runs for an input whose coin it proves was
-    /// created before the chain's Genesis height: the same input in the default
-    /// mode, judged as a coin of that era.
-    pub(crate) struct PreGenesis {
-        locking: Vec<u8>,
-        unlocking: Vec<u8>,
-        oversized: bool,
-        transaction: Arc<TxSighashCache>,
-        input_index: usize,
-        source_satoshis: u64,
-        memory_limit: Option<usize>,
-    }
+    use super::super::{Spend, TxSpendParams};
+    use super::SCRIPT;
 
-    impl PreGenesis {
-        /// The evaluation for the input `first` describes (its coin locked by
-        /// `locking`, spent by `unlocking`), or `None` when the coin is not
-        /// proven at a height below `genesis_height` (a coin with no proof was
-        /// created by an unmined transaction, after Genesis).
-        pub(crate) fn of(
+    impl Spend {
+        /// The second evaluation a door runs for an input whose coin it proves
+        /// was created before the chain's Genesis height, after the default mode
+        /// has judged the input valid: the same input in the default mode, judged
+        /// as a coin of that era. `None` when it holds; else its refusal. It
+        /// charges no work: the rules it adds bound it.
+        pub(crate) fn pre_genesis_refusal(
+            transaction: &Arc<TxSighashCache>,
+            input_index: usize,
             locking: &[u8],
             unlocking: &[u8],
-            first: &TxSpendParams,
-            coin_height: Option<u64>,
-            genesis_height: u64,
-        ) -> Option<Self> {
-            coin_height.filter(|height| *height < genesis_height)?;
-            let oversized = locking.len() > SCRIPT || unlocking.len() > SCRIPT;
-            let copy = |script: &[u8]| {
-                if oversized {
-                    Vec::new()
-                } else {
-                    script.to_vec()
-                }
-            };
-            Some(Self {
-                locking: copy(locking),
-                unlocking: copy(unlocking),
-                oversized,
-                transaction: Arc::clone(&first.transaction),
-                input_index: first.input_index,
-                source_satoshis: first.source_satoshis,
-                memory_limit: first.memory_limit,
-            })
-        }
-
-        /// `first`, the default mode's verdict and work; then, when it is valid
-        /// and `this` is `Some`, this evaluation's verdict. The work is `first`'s.
-        pub(crate) fn after(
-            this: Option<Self>,
-            first: (Result<bool, ScriptEvaluationError>, u64),
-        ) -> (Result<bool, ScriptEvaluationError>, u64) {
-            match (this, &first.0) {
-                (Some(this), Ok(true)) => (this.judge().map(|()| true), first.1),
-                _ => first,
-            }
-        }
-
-        fn judge(self) -> Result<(), ScriptEvaluationError> {
-            if self.oversized {
-                return Err(refusal(&format!(
+            source_satoshis: u64,
+            memory_limit: Option<usize>,
+        ) -> Option<ScriptEvaluationError> {
+            if locking.len() > SCRIPT || unlocking.len() > SCRIPT {
+                return Some(refusal(&format!(
                     "A coin created before Genesis: a script exceeds {SCRIPT} bytes (SCRIPT_ERR_SCRIPT_SIZE)."
                 )));
             }
-            let built = LockingScript::from_binary(&self.locking).and_then(|locking| {
-                let unlocking = UnlockingScript::from_binary(&self.unlocking)?;
+            let built = LockingScript::from_binary(locking).and_then(|locking_script| {
                 let params = TxSpendParams {
-                    transaction: self.transaction,
-                    input_index: self.input_index,
-                    source_satoshis: self.source_satoshis,
-                    locking_script: locking,
-                    unlocking_script: unlocking,
-                    memory_limit: self.memory_limit,
+                    transaction: Arc::clone(transaction),
+                    input_index,
+                    source_satoshis,
+                    locking_script,
+                    unlocking_script: UnlockingScript::from_binary(unlocking)?,
+                    memory_limit,
                     work_limit: None,
                 };
-                let step = Redeem::of(&self.locking, &self.unlocking, &params, true);
+                let step = Redeem::of(locking, unlocking, &params, true);
                 Ok((step, Spend::with_transaction(params)?))
             });
-            let (step, mut spend) = built.map_err(|e| refusal(&e.to_string()))?;
+            let (step, mut spend) = match built {
+                Ok(built) => built,
+                Err(error) => return Some(refusal(&error.to_string())),
+            };
             spend.set_pre_genesis();
             match Redeem::judge(step, spend, Spend::set_pre_genesis).0 {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(refusal(
+                Ok(true) => None,
+                Ok(false) => Some(refusal(
                     "A coin created before Genesis: the script did not succeed.",
                 )),
-                Err(error) => Err(error),
+                Err(error) => Some(error),
             }
         }
     }

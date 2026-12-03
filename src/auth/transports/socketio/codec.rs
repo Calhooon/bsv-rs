@@ -53,12 +53,38 @@
 //!   - `2/admin,["x"]`  → EVENT `[x]` on /admin
 //!   - `212["foo"]`     → EVENT `[foo]` on default ns with ack id 12
 //!
+//! The reader is the reference's, `socket.io-parser` 4.2.7's
+//! `decodeString` (bsv-rs#110): the run after the namespace is the id on
+//! every type (`00` is a CONNECT with the id 0, written back by
+//! [`SocketIoPacket::encode`]), and the payload must have the type's shape
+//! (`isPayloadValid`: CONNECT an object, DISCONNECT none, CONNECT_ERROR a
+//! string or an object, EVENT an array headed by a number or an unreserved
+//! name, ACK an array), else `invalid payload`. The rules are in
+//! `packet_rules.rs`; the frames the reference reads and this codec refuses
+//! are listed in `CLAUDE.md`'s cross-SDK divergences.
+//!
 //! Only the no-namespace and default-`/` namespace cases are exercised
 //! by [`SocketIoTransport`](super::SocketIoTransport), but the parser
 //! handles arbitrary namespaces correctly so non-standard clients still
 //! parse.
+//!
+//! # Numbers
+//!
+//! A packet's JSON goes through `serde_json` with its `float_roundtrip`
+//! feature (the crate's `Cargo.toml`): a number reads to the correctly
+//! rounded double, as the reference's `JSON.parse` reads it, and is written
+//! as the shortest text that reads back to it, so every finite `f64`
+//! survives a decode and an encode and a frame's encoding is a fixed point
+//! (bsv-rs#285). The text may differ from `JSON.stringify`'s (`100.0` for
+//! `100`, `-0.0` for `0`, an integer within `u64` kept exact); a number past
+//! the double range is a `Malformed` refusal, where the reference's
+//! `JSON.parse` reads it as `Infinity` and `JSON.stringify` writes `null`
+//! back (a divergence, stated in `CLAUDE.md`).
 
+use serde_json::value::RawValue;
 use serde_json::Value;
+
+use super::packet_rules;
 
 /// U+001E record separator used between concatenated Engine.IO
 /// packets in HTTP polling bodies.
@@ -68,10 +94,13 @@ pub const RECORD_SEP: char = '\x1e';
 // Engine.IO
 // ============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::auth::transports::socketio::codec::EngineIoPacket;
 /// One Engine.IO packet in decoded form. The payload (when present) is
 /// kept as `String` because the polling/WS transports always speak text
 /// for the AuthSocket use-case.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EngineIoPacket {
     /// Server → client open packet. Payload is the handshake JSON.
     Open(String),
@@ -89,6 +118,7 @@ pub enum EngineIoPacket {
     Upgrade,
     /// Server → client noop, used to flush a pending HTTP poll mid-upgrade.
     Noop,
+}
 }
 
 impl EngineIoPacket {
@@ -166,23 +196,31 @@ pub fn decode_polling_batch(raw: &str) -> Result<Vec<EngineIoPacket>, CodecError
 // Socket.IO
 // ============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::auth::transports::socketio::codec::SocketIoPacket;
 /// Decoded Socket.IO packet. `BINARY_EVENT` / `BINARY_ACK` are
 /// intentionally omitted because the AuthSocket transport never sends
 /// binary attachments — the JSON payload carries everything.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SocketIoPacket {
     /// CONNECT (type 0). Client → server: optional auth payload.
     /// Server → client: `{ sid: <socket-sid> }`.
     Connect {
         /// Namespace this packet targets (`/` for default).
         nsp: String,
-        /// Optional JSON payload (auth on client side, `{sid}` on server side).
+        /// The id the frame carries after the namespace: the reference
+        /// reads and writes one on every packet type (bsv-rs#110).
+        ack_id: Option<u64>,
+        /// Optional JSON object (auth on client side, `{sid}` on server side).
         data: Option<Value>,
     },
     /// DISCONNECT (type 1). No payload.
     Disconnect {
         /// Namespace being disconnected.
         nsp: String,
+        /// The id the frame carries after the namespace (bsv-rs#110).
+        ack_id: Option<u64>,
     },
     /// EVENT (type 2). Payload is the JSON array `[event_name, ...args]`.
     Event {
@@ -206,9 +244,12 @@ pub enum SocketIoPacket {
     ConnectError {
         /// Namespace the connection was rejected on.
         nsp: String,
-        /// Optional rejection reason JSON.
+        /// The id the frame carries after the namespace (bsv-rs#110).
+        ack_id: Option<u64>,
+        /// Optional rejection reason: a JSON string or object.
         data: Option<Value>,
     },
+}
 }
 
 const DEFAULT_NSP: &str = "/";
@@ -218,10 +259,21 @@ impl SocketIoPacket {
     pub fn nsp(&self) -> &str {
         match self {
             SocketIoPacket::Connect { nsp, .. }
-            | SocketIoPacket::Disconnect { nsp }
+            | SocketIoPacket::Disconnect { nsp, .. }
             | SocketIoPacket::Event { nsp, .. }
             | SocketIoPacket::Ack { nsp, .. }
             | SocketIoPacket::ConnectError { nsp, .. } => nsp,
+        }
+    }
+
+    /// The packet's id, on every type as the reference carries it.
+    pub fn ack_id(&self) -> Option<u64> {
+        match self {
+            SocketIoPacket::Connect { ack_id, .. }
+            | SocketIoPacket::Disconnect { ack_id, .. }
+            | SocketIoPacket::Event { ack_id, .. }
+            | SocketIoPacket::ConnectError { ack_id, .. } => *ack_id,
+            SocketIoPacket::Ack { ack_id, .. } => Some(*ack_id),
         }
     }
 
@@ -239,23 +291,18 @@ impl SocketIoPacket {
         };
         out.push(type_code);
 
-        // Namespace prefix: only present when non-default. Followed by `,`.
+        // Namespace prefix: only present when non-default (the reference
+        // omits an empty one too, `encodeAsString`). Followed by `,`.
         let nsp = self.nsp();
-        if nsp != DEFAULT_NSP {
+        if !nsp.is_empty() && nsp != DEFAULT_NSP {
             out.push_str(nsp);
             out.push(',');
         }
 
-        // Ack id (decimal) — encoded between the namespace and the JSON
-        // payload, with no separator.
-        if let SocketIoPacket::Event {
-            ack_id: Some(id), ..
-        } = self
-        {
+        // Ack id (decimal), on every type that carries one, between the
+        // namespace and the JSON payload with no separator.
+        if let Some(id) = self.ack_id() {
             out.push_str(&id.to_string());
-        }
-        if let SocketIoPacket::Ack { ack_id, .. } = self {
-            out.push_str(&ack_id.to_string());
         }
 
         // JSON payload — only present for some packet types.
@@ -276,105 +323,99 @@ impl SocketIoPacket {
     }
 
     /// Decode a Socket.IO packet from the payload of an Engine.IO message
-    /// packet (i.e. without the leading `4`).
+    /// packet (i.e. without the leading `4`), as the reference's
+    /// `decodeString` reads it (bsv-rs#110): the namespace, the id on every
+    /// type, the payload judged by `isPayloadValid` (`invalid payload`).
     pub fn decode(raw: &str) -> Result<Self, CodecError> {
         let mut chars = raw.chars();
         let type_ch = chars.next().ok_or(CodecError::EmptyPacket)?;
-
-        // Optional namespace: if next char is `/`, read up to the first
-        // `,` (or end of string for type-only packets like CONNECT to
-        // /custom with no payload, where the wire form is `0/custom,`).
-        let mut rest: String = chars.collect();
-        let nsp = if rest.starts_with('/') {
-            // Find the comma that ends the namespace; if there's no
-            // comma, the entire remainder is the namespace.
-            if let Some(comma_idx) = rest.find(',') {
-                let ns = rest[..comma_idx].to_string();
-                rest = rest[comma_idx + 1..].to_string();
-                ns
-            } else {
-                let ns = rest.clone();
-                rest.clear();
-                ns
-            }
-        } else {
-            DEFAULT_NSP.to_string()
-        };
-
-        // Optional ack id: leading run of decimal digits.
-        let ack_digit_count = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-        let ack_id: Option<u64> = if ack_digit_count > 0 {
-            rest[..ack_digit_count].parse().ok()
-        } else {
-            None
-        };
-        let payload = &rest[ack_digit_count..];
-
-        // Parse JSON payload if present.
-        let data: Option<Value> = if payload.is_empty() {
-            None
-        } else {
-            Some(serde_json::from_str(payload).map_err(|e| {
-                CodecError::Malformed(format!("invalid JSON in socket.io payload: {e}"))
-            })?)
-        };
-
+        if !('0'..='4').contains(&type_ch) {
+            return Err(CodecError::UnknownType(type_ch));
+        }
+        let (nsp, rest) = split_namespace(chars.as_str());
+        let (run, payload) = packet_rules::split_id_run(rest);
+        let ack_id = packet_rules::read_id(run)?;
+        let data = packet_rules::read_payload(type_ch, payload)?;
+        let nsp = nsp.to_string();
         Ok(match type_ch {
-            '0' => SocketIoPacket::Connect { nsp, data },
-            '1' => SocketIoPacket::Disconnect { nsp },
-            '2' => {
-                let arr = match data {
-                    Some(Value::Array(a)) if !a.is_empty() => a,
-                    Some(_) => {
-                        return Err(CodecError::Malformed(
-                            "socket.io EVENT payload must be a non-empty array".into(),
-                        ))
-                    }
-                    None => {
-                        return Err(CodecError::Malformed(
-                            "socket.io EVENT requires a payload".into(),
-                        ))
-                    }
-                };
-                SocketIoPacket::Event {
-                    nsp,
-                    ack_id,
-                    data: arr,
-                }
-            }
-            '3' => {
-                let arr = match data {
-                    Some(Value::Array(a)) => a,
-                    Some(_) => {
-                        return Err(CodecError::Malformed(
-                            "socket.io ACK payload must be an array".into(),
-                        ))
-                    }
-                    None => Vec::new(),
-                };
-                let id = ack_id.ok_or_else(|| {
+            '0' => SocketIoPacket::Connect { nsp, ack_id, data },
+            '1' => SocketIoPacket::Disconnect { nsp, ack_id },
+            '2' => SocketIoPacket::Event {
+                nsp,
+                ack_id,
+                data: carried_array(data, "EVENT")?,
+            },
+            '3' => SocketIoPacket::Ack {
+                nsp,
+                ack_id: ack_id.ok_or_else(|| {
                     CodecError::Malformed("socket.io ACK requires an ack id".into())
-                })?;
-                SocketIoPacket::Ack {
-                    nsp,
-                    ack_id: id,
-                    data: arr,
-                }
-            }
-            '4' => SocketIoPacket::ConnectError { nsp, data },
-            other => {
-                return Err(CodecError::UnknownType(other));
-            }
+                })?,
+                data: carried_array(data, "ACK")?,
+            },
+            _ => SocketIoPacket::ConnectError { nsp, ack_id, data },
         })
     }
+}
+
+/// The namespace and the text after it: a leading `/` up to the first `,`
+/// (consumed) or the end, else the default namespace (`decodeString`,
+/// `:206-219`).
+fn split_namespace(rest: &str) -> (&str, &str) {
+    if !rest.starts_with('/') {
+        return (DEFAULT_NSP, rest);
+    }
+    match rest.find(',') {
+        Some(comma) => (&rest[..comma], &rest[comma + 1..]),
+        None => (rest, ""),
+    }
+}
+
+/// An EVENT's or ACK's array, already judged by `isPayloadValid`. A frame
+/// without a payload is a packet the reference reads (its `data`
+/// undefined) and this crate's `Vec` cannot tell from an empty array, so it
+/// is refused.
+fn carried_array(data: Option<Value>, kind: &str) -> Result<Vec<Value>, CodecError> {
+    match data {
+        Some(Value::Array(a)) => Ok(a),
+        _ => Err(CodecError::Malformed(format!(
+            "socket.io {kind} requires a payload"
+        ))),
+    }
+}
+
+/// The arguments of an EVENT or ACK packet (the payload of an Engine.IO
+/// message, without the leading `4`) as their JSON texts on the wire.
+///
+/// [`SocketIoPacket::decode`] reads the arguments into `serde_json::Value`,
+/// whose objects sort their keys; a BRC-103 certificateRequest or
+/// certificateResponse is signed over the text as transmitted (#280), so
+/// the transport reads an `authMessage` argument from its text here.
+pub fn decode_event_args_text(raw: &str) -> Result<Vec<Box<RawValue>>, CodecError> {
+    match raw.as_bytes().first() {
+        None => return Err(CodecError::EmptyPacket),
+        Some(b'2') | Some(b'3') => {}
+        Some(_) => {
+            return Err(CodecError::Malformed(
+                "socket.io packet carries no event arguments".into(),
+            ))
+        }
+    }
+    // The type digit is one ASCII byte
+    let (_, rest) = split_namespace(&raw[1..]);
+    let (_, rest) = packet_rules::split_id_run(rest);
+    serde_json::from_str(rest)
+        .map_err(|e| CodecError::Malformed(format!("invalid JSON in socket.io payload: {e}")))
 }
 
 // ============================================================================
 // Errors
 // ============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::auth::transports::socketio::codec::CodecError;
 /// Error returned by the Engine.IO / Socket.IO codec on malformed input.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CodecError {
     /// The packet string was empty (no leading type digit).
     EmptyPacket,
@@ -382,6 +423,7 @@ pub enum CodecError {
     UnknownType(char),
     /// The packet was structurally invalid (bad JSON, missing ack id, ...).
     Malformed(String),
+}
 }
 
 impl std::fmt::Display for CodecError {
@@ -404,6 +446,28 @@ impl std::error::Error for CodecError {}
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn event_args_text_keeps_each_argument_as_written() {
+        for raw in [
+            r#"2["authMessage",{"b":1,"a":[2, 3]}]"#,
+            r#"2/chat,["authMessage",{"b":1,"a":[2, 3]}]"#,
+            r#"212["authMessage",{"b":1,"a":[2, 3]}]"#,
+            r#"3/chat,7["authMessage",{"b":1,"a":[2, 3]}]"#,
+        ] {
+            let args = decode_event_args_text(raw).unwrap();
+            assert_eq!(args.len(), 2, "{raw}");
+            assert_eq!(args[0].get(), r#""authMessage""#);
+            assert_eq!(args[1].get(), r#"{"b":1,"a":[2, 3]}"#);
+        }
+        assert_eq!(
+            decode_event_args_text("").unwrap_err(),
+            CodecError::EmptyPacket
+        );
+        for raw in ["0{}", "é[]", "2", "2[", "2/chat"] {
+            assert!(decode_event_args_text(raw).is_err(), "{raw}");
+        }
+    }
 
     // ---------- Engine.IO ----------
 
@@ -517,6 +581,7 @@ mod tests {
         // Client→server CONNECT: bare `0` (default namespace, no auth).
         let p = SocketIoPacket::Connect {
             nsp: "/".into(),
+            ack_id: None,
             data: None,
         };
         assert_eq!(p.encode(), "0");
@@ -528,6 +593,7 @@ mod tests {
         // Server→client CONNECT ack: `0{"sid":"..."}`.
         let p = SocketIoPacket::Connect {
             nsp: "/".into(),
+            ack_id: None,
             data: Some(json!({"sid":"wZX3oN0bSVIhsaknAAAI"})),
         };
         let s = p.encode();
@@ -539,6 +605,7 @@ mod tests {
     fn socketio_connect_custom_namespace_with_payload() {
         let p = SocketIoPacket::Connect {
             nsp: "/admin".into(),
+            ack_id: None,
             data: Some(json!({"token":"123"})),
         };
         let s = p.encode();
@@ -548,7 +615,10 @@ mod tests {
 
     #[test]
     fn socketio_disconnect_default_namespace() {
-        let p = SocketIoPacket::Disconnect { nsp: "/".into() };
+        let p = SocketIoPacket::Disconnect {
+            nsp: "/".into(),
+            ack_id: None,
+        };
         assert_eq!(p.encode(), "1");
         assert_eq!(SocketIoPacket::decode("1").unwrap(), p);
     }
@@ -557,6 +627,7 @@ mod tests {
     fn socketio_disconnect_custom_namespace_round_trips() {
         let p = SocketIoPacket::Disconnect {
             nsp: "/admin".into(),
+            ack_id: None,
         };
         // Wire form per spec sample: `1/admin,`
         assert_eq!(p.encode(), "1/admin,");
@@ -616,6 +687,7 @@ mod tests {
     fn socketio_connect_error_round_trips() {
         let p = SocketIoPacket::ConnectError {
             nsp: "/".into(),
+            ack_id: None,
             data: Some(json!({"message":"Not authorized"})),
         };
         let s = p.encode();
@@ -625,7 +697,7 @@ mod tests {
 
     #[test]
     fn socketio_event_rejects_non_array_payload() {
-        // Per spec: EVENT payload MUST be a non-empty array.
+        // `isPayloadValid`: an EVENT's payload is an array with a head.
         assert!(SocketIoPacket::decode("2{\"foo\":1}").is_err());
         assert!(SocketIoPacket::decode("2[]").is_err());
     }

@@ -17,7 +17,9 @@ const ISSUE_108_INPUT: &str = "ezQ0NDQ0NDQ0NDQ0NDQ0NDQidmZiZTHEMzciXSwGAABhdHVyZ
 fn certificate_head() -> Vec<u8> {
     let subject = PrivateKey::from_bytes(&[1u8; 32]).unwrap().public_key();
     let certifier = PrivateKey::from_bytes(&[2u8; 32]).unwrap().public_key();
-    let bytes = Certificate::new([3u8; 32], [4u8; 32], subject, certifier).to_binary(false);
+    let bytes = Certificate::new([3u8; 32], [4u8; 32], subject, certifier)
+        .to_binary(false)
+        .unwrap();
     assert_eq!(bytes.last(), Some(&0), "the field count closes the head");
     bytes
 }
@@ -28,14 +30,18 @@ fn a_certificate_length_that_wraps_the_bounds_check_is_refused() {
     assert_eq!(data.len(), 189);
     let result = std::panic::catch_unwind(|| Certificate::from_binary(&data));
     let result = result.expect("Certificate::from_binary panicked on the #108 input");
-    // The #108 regression property is: refused, never a process-ending panic.
-    // When the certificate revocation-outpoint-index bound released in 0.8.14
-    // co-lands it refuses this input's u64::MAX revocation-outpoint index before
-    // the field-length guard, so assert "refused" rather than the ReaderUnderflow
-    // kind (the two constructed-input cert tests above still pin ReaderUnderflow).
+    // Two typed refusals meet on these bytes: the revocation outpoint's index
+    // varint reads above u32::MAX, refused first since #120 landed (#121,
+    // `CertificateValidationError`), and behind it the field length that
+    // wrapped the bounds check (#108, `ReaderUnderflow`). Either is the
+    // finding's pin: a refusal, never a panic. The constructed inputs below
+    // carry a valid index and pin the length check alone.
     assert!(
-        result.is_err(),
-        "the #108 input must be refused: {result:?}"
+        matches!(
+            result,
+            Err(Error::ReaderUnderflow { .. }) | Err(Error::CertificateValidationError(_))
+        ),
+        "{result:?}"
     );
 }
 
@@ -50,9 +56,16 @@ fn a_certificate_field_length_of_usize_max_minus_k_is_refused() {
         data.extend_from_slice(b"name");
         let result = std::panic::catch_unwind(|| Certificate::from_binary(&data));
         let result = result.unwrap_or_else(|_| panic!("panicked at usize::MAX - {k}"));
-        assert!(
-            matches!(result, Err(Error::ReaderUnderflow { .. })),
-            "usize::MAX - {k}: {result:?}"
+        // Since #297 the reference's 1 to 50 byte bound refuses the name's
+        // length before the bytes remaining are asked (`Certificate.ts:367-370`):
+        // a refusal, never a wrap, as #108 asks.
+        assert_eq!(
+            result.map(drop),
+            Err(Error::CertificateValidationError(format!(
+                "Invalid certificate field name length: received {}",
+                usize::MAX as u64 - k
+            ))),
+            "usize::MAX - {k}"
         );
     }
 }
@@ -64,9 +77,14 @@ fn a_certificate_value_length_of_usize_max_is_refused() {
     data.extend_from_slice(&[1, 1, b'a', 0xff]); // one field "a", then its value length
     data.extend_from_slice(&u64::MAX.to_le_bytes());
     let result = std::panic::catch_unwind(|| Certificate::from_binary(&data)).unwrap();
-    assert!(
-        matches!(result, Err(Error::ReaderUnderflow { .. })),
-        "{result:?}"
+    // Since #275 the reference's 1 MiB bound refuses the length before the
+    // bytes remaining are asked (`Certificate.ts:377-381`): a refusal, never
+    // a wrap, as #108 asks.
+    assert_eq!(
+        result.map(drop),
+        Err(Error::CertificateValidationError(
+            "Certificate field a exceeds the maximum of 1048576 bytes".into()
+        ))
     );
 }
 
@@ -138,9 +156,11 @@ fn an_http_header_length_that_wraps_a_32_bit_bounds_check_is_refused() {
 
 #[test]
 fn an_http_response_body_length_that_wraps_a_32_bit_bounds_check_is_refused() {
-    // On this line a response body-length prefix that overruns the payload is
-    // refused (the short-body guard of #843), not read as an empty body; the
-    // wrapping length must not slip that guard on a 32-bit target.
+    // A response body-length prefix that overruns the payload is refused, not
+    // read as an empty body: the response reader rejects a body shorter than
+    // its length prefix, as the request reader (above) and the reference's
+    // `StrictResponseReader` (`readExact`) do (bsv-rs #843). A lenient empty
+    // read once let such an over-claim swallow a trailing suffix.
     for len in wrapping_lengths() {
         let mut payload = request_head();
         payload.extend_from_slice(&[0xfd, 200, 0, 0]); // status 200, no headers
@@ -160,10 +180,13 @@ fn a_valid_certificate_and_http_payloads_still_parse() {
     let subject = PrivateKey::from_bytes(&[1u8; 32]).unwrap().public_key();
     let certifier = PrivateKey::from_bytes(&[2u8; 32]).unwrap().public_key();
     let mut cert = Certificate::new([3u8; 32], [4u8; 32], subject, certifier);
-    cert.fields.insert("name".into(), b"value".to_vec());
-    let bytes = cert.to_binary(false);
+    cert.set_field("name", "value");
+    let bytes = cert.to_binary(false).unwrap();
     assert_eq!(
-        Certificate::from_binary(&bytes).unwrap().to_binary(false),
+        Certificate::from_binary(&bytes)
+            .unwrap()
+            .to_binary(false)
+            .unwrap(),
         bytes
     );
 
@@ -185,116 +208,4 @@ fn a_valid_certificate_and_http_payloads_still_parse() {
     };
     let parsed = HttpResponse::from_payload(&response.to_payload()).unwrap();
     assert_eq!(parsed.to_payload(), response.to_payload());
-}
-
-// ---------------------------------------------------------------------------
-// The production-target-only guards, their 32-bit arithmetic pinned on every
-// host (#108 fold).
-//
-// Three of the guards the fix adds only bite on the production target (wasm32,
-// where `usize` is `u32`): the certificate `read_len` conversion, the HTTP
-// `take` bound, and the HTTP header-count conversion. A 64-bit host cannot make
-// the real door fail through any input — a 64-bit `usize` cannot wrap these
-// sums, so the pre-fix door returns an error there too. The real door on the
-// production target is therefore bound by a wasm32 run (recorded in the fold
-// ledger): on the pre-fix tree each door is an uncatchable trap; on this tip
-// each returns an error.
-//
-// These tests pin the SAME arithmetic the door uses, at the 32-bit width, on
-// every host. Each transcribes the door's expression (named in its comment),
-// feeds it the two crafted lengths `wrapping_lengths()` feeds the real door,
-// and asserts the fixed form refuses both while the pre-fix form wrapped or
-// truncated them. They cannot drift unnoticed: the wasm32 run cross-checks the
-// real door against this same arithmetic (pre-fix trap / tip error) for the
-// same inputs. A model was chosen over factoring the door to keep the port
-// faithful (the certificate reader is byte-identical to #108; the HTTP reader
-// is the reviewed hand port).
-
-// The two crafted lengths, as `read_varint` yields them (i64): `near` fits a
-// `u32` (the pre-fix `cursor + len` wrapped); `past` exceeds it (the pre-fix
-// `as usize` truncated it to 5).
-const NEAR_RAW: i64 = (u32::MAX - 8) as i64; // 4_294_967_287
-const PAST_RAW: i64 = (1i64 << 32) + 5; // 4_294_967_301
-
-/// Models HTTP `take` at `usize == u32`: `usize::try_from(len).ok()?`, then
-/// `len > payload.len().checked_sub(cursor)?` (src/auth/transports/http.rs).
-/// `Some` means the field is accepted; `None` means refused.
-fn http_take_32bit(payload_len: u32, cursor: u32, len_raw: i64) -> Option<u32> {
-    let len = u32::try_from(len_raw).ok()?;
-    let remaining = payload_len.checked_sub(cursor)?;
-    if len > remaining {
-        return None;
-    }
-    Some(len) // payload.get(cursor..cursor + len) is Some
-}
-
-/// Models the pre-#108 HTTP field read at `usize == u32`:
-/// `let len = raw as usize; if cursor + len > payload.len() { Err }`.
-/// Returns true when the crafted length slips the check — the sum wrapped, or
-/// the length truncated and fit — i.e. the pre-fix door would index past-end.
-fn http_bound_pre108_slips_32bit(payload_len: u32, cursor: u32, len_raw: i64) -> bool {
-    let len = len_raw as u32; // `raw as usize` truncates on a 32-bit target
-    let end = cursor.wrapping_add(len); // `cursor + len` wraps on a 32-bit target
-    end <= payload_len // the (wrapped/truncated) sum passes `> payload.len()`
-}
-
-#[test]
-fn the_http_bound_refuses_a_32_bit_wrapping_length() {
-    // A header-sized payload: a cursor a few bytes in, little room left.
-    let payload_len: u32 = 51;
-    let cursor: u32 = 33;
-    for len_raw in [NEAR_RAW, PAST_RAW] {
-        assert_eq!(
-            http_take_32bit(payload_len, cursor, len_raw),
-            None,
-            "the fixed bound must refuse a length of {len_raw} at 32-bit width"
-        );
-        assert!(
-            http_bound_pre108_slips_32bit(payload_len, cursor, len_raw),
-            "the pre-fix bound slipped a length of {len_raw} at 32-bit width"
-        );
-    }
-    // An honest length is still accepted (no false refusal).
-    assert_eq!(http_take_32bit(payload_len, cursor, 10), Some(10));
-}
-
-/// Models the certificate `read_len` conversion at `usize == u32`:
-/// `usize::try_from(varint)` (src/auth/certificates/certificate.rs). `None`
-/// means a length past the width is refused, never truncated.
-fn cert_read_len_32bit(varint: u64) -> Option<u32> {
-    u32::try_from(varint).ok()
-}
-
-#[test]
-fn the_certificate_length_above_32_bits_is_refused_not_truncated() {
-    for varint in [u64::MAX, (1u64 << 32) + 5, PAST_RAW as u64] {
-        assert_eq!(
-            cert_read_len_32bit(varint),
-            None,
-            "a length of {varint} must be refused at 32-bit width"
-        );
-        // The pre-fix `varint as usize` (== `as u32`) would truncate it to a
-        // short, in-range length and read the wrong bytes.
-        assert!((varint as u32) < u32::MAX || varint == u64::MAX);
-    }
-    // A length within the width still converts.
-    assert_eq!(cert_read_len_32bit(64), Some(64));
-}
-
-/// Models the HTTP header-count conversion at `usize == u32`:
-/// `usize::try_from(count).unwrap_or(usize::MAX)` (src/auth/transports/http.rs).
-fn header_count_32bit(count: i64) -> u32 {
-    u32::try_from(count).unwrap_or(u32::MAX)
-}
-
-#[test]
-fn the_header_count_above_32_bits_saturates_not_truncates() {
-    // A count past the width saturates to u32::MAX (the header loop then runs
-    // out of bytes and errors), never truncating to a small, plausible count.
-    assert_eq!(header_count_32bit(PAST_RAW), u32::MAX);
-    assert_eq!(header_count_32bit(i64::MAX), u32::MAX);
-    // The pre-fix `count as usize` (== `as u32`) truncated it to a small count.
-    assert_eq!(PAST_RAW as u32, 5);
-    // An honest count is unchanged.
-    assert_eq!(header_count_32bit(3), 3);
 }

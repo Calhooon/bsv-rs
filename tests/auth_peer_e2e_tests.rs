@@ -22,7 +22,7 @@ use bsv_rs::auth::{
 use bsv_rs::primitives::PrivateKey;
 use bsv_rs::wallet::ProtoWallet;
 use bsv_rs::Result;
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 
@@ -99,24 +99,20 @@ async fn create_connected_peers(
 
     // Create peers
     let alice_wallet = ProtoWallet::new(Some(alice_key.clone()));
-    let alice = Arc::new(Peer::new(PeerOptions {
-        wallet: alice_wallet,
-        transport: alice_transport,
-        certificates_to_request: alice_certs_to_request,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    }));
+    let alice = Arc::new(Peer::new(
+        PeerOptions::new(alice_wallet, alice_transport)
+            .with_certificates_to_request(alice_certs_to_request)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    ));
 
     let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
-    let bob = Arc::new(Peer::new(PeerOptions {
-        wallet: bob_wallet,
-        transport: bob_transport,
-        certificates_to_request: bob_certs_to_request,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    }));
+    let bob = Arc::new(Peer::new(
+        PeerOptions::new(bob_wallet, bob_transport)
+            .with_certificates_to_request(bob_certs_to_request)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    ));
 
     // Spawn routing task: messages from Alice's channel go to Alice's handle_incoming_message
     let alice_clone = alice.clone();
@@ -392,14 +388,11 @@ async fn test_invalid_auth_version_rejected() {
     let (bob_tx, _bob_rx) = mpsc::unbounded_channel::<AuthMessage>();
     let bob_transport = ChannelTransport::new(bob_tx);
     let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
-    let bob = Peer::new(PeerOptions {
-        wallet: bob_wallet,
-        transport: bob_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let bob = Peer::new(
+        PeerOptions::new(bob_wallet, bob_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     // Craft a message with an invalid version and deliver it directly
     let alice_pub = alice_key.public_key();
@@ -432,19 +425,16 @@ async fn test_handle_initial_request_creates_session() {
     let (bob_tx, mut bob_rx) = mpsc::unbounded_channel::<AuthMessage>();
     let bob_transport = ChannelTransport::new(bob_tx);
     let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
-    let bob = Peer::new(PeerOptions {
-        wallet: bob_wallet,
-        transport: bob_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let bob = Peer::new(
+        PeerOptions::new(bob_wallet, bob_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     // Create an InitialRequest from Alice
     let alice_pub = alice_key.public_key();
     let mut initial_request = AuthMessage::new(MessageType::InitialRequest, alice_pub.clone());
-    initial_request.initial_nonce = Some(bsv_rs::primitives::to_base64(&[0xAA; 32]));
+    initial_request.initial_nonce = Some(bsv_rs::primitives::to_base64(&[0xAA; 48]));
 
     // Deliver to Bob directly via handle_incoming_message
     bob.handle_incoming_message(initial_request).await.unwrap();
@@ -482,14 +472,11 @@ async fn test_listener_registration_and_deregistration() {
     let (tx, _rx) = mpsc::unbounded_channel::<AuthMessage>();
     let transport = ChannelTransport::new(tx);
     let wallet = ProtoWallet::new(Some(key.clone()));
-    let peer = Peer::new(PeerOptions {
-        wallet,
-        transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let peer = Peer::new(
+        PeerOptions::new(wallet, transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     // Register general message listener
     let id1 = peer
@@ -532,14 +519,11 @@ async fn test_identity_key_consistency() {
     let (tx, _rx) = mpsc::unbounded_channel::<AuthMessage>();
     let transport = ChannelTransport::new(tx);
     let wallet = ProtoWallet::new(Some(key.clone()));
-    let peer = Peer::new(PeerOptions {
-        wallet,
-        transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let peer = Peer::new(
+        PeerOptions::new(wallet, transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     let identity = peer.get_identity_key().await.unwrap();
     assert_eq!(identity.to_hex(), expected_pub.to_hex());
@@ -657,10 +641,10 @@ async fn test_certificate_request_callback_invoked() {
 // Test 11: Certificate response flow
 // =============================================================================
 
-/// After authentication, Bob can send a certificate response to Alice,
-/// and Alice's certificate received callback is invoked.
+/// With no certificate policy, an unsolicited nonempty response is refused
+/// before Alice's listener, as Peer.ts:1239 requires (#445).
 #[tokio::test]
-async fn test_certificate_response_flow() {
+async fn test_certificate_response_without_policy_is_refused() {
     let alice_key = PrivateKey::random();
     let bob_key = PrivateKey::random();
     let certifier_key = PrivateKey::random();
@@ -693,11 +677,10 @@ async fn test_certificate_response_flow() {
     // Create a certificate for Bob (signed by certifier)
     let bob_pub = bob.get_identity_key().await.unwrap();
     let mut cert = Certificate::new([1u8; 32], [2u8; 32], bob_pub, certifier_key.public_key());
-    cert.fields
-        .insert("name".to_string(), b"encrypted_bob".to_vec());
+    cert.set_field("name", "encrypted_bob");
     cert.sign(&certifier_key).unwrap();
 
-    let keyring = HashMap::new();
+    let keyring = IndexMap::new();
     let verifiable = VerifiableCertificate::new(cert, keyring);
 
     // Bob sends certificate response to Alice
@@ -707,16 +690,10 @@ async fn test_certificate_response_flow() {
 
     settle().await;
 
-    // Verify Alice received the certificate
-    let received = certs_received.read().await;
-    assert_eq!(
-        received.len(),
-        1,
-        "Alice should have received one certificate"
-    );
-    assert_eq!(
-        received[0].certificate.certifier.to_hex(),
-        certifier_key.public_key().to_hex()
+    // The send reaches Alice, whose empty policy cannot match the response.
+    assert!(
+        certs_received.read().await.is_empty(),
+        "an unsolicited certificate must not reach the listener"
     );
 }
 
@@ -890,24 +867,24 @@ async fn test_general_message_without_session_fails() {
     let (bob_tx, _bob_rx) = mpsc::unbounded_channel::<AuthMessage>();
     let bob_transport = ChannelTransport::new(bob_tx);
     let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
-    let bob = Peer::new(PeerOptions {
-        wallet: bob_wallet,
-        transport: bob_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let bob = Peer::new(
+        PeerOptions::new(bob_wallet, bob_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     // Create a General message from Alice without prior handshake, its
     // yourNonce one Bob's wallet made (checked before the session since #353)
-    let your_nonce =
-        bsv_rs::auth::create_nonce(&ProtoWallet::new(Some(bob_key.clone())), None, "e2e-test")
-            .await
-            .unwrap();
+    let your_nonce = bsv_rs::auth::create_nonce(
+        &ProtoWallet::new(Some(bob_key.clone())),
+        None,
+        Some("e2e-test"),
+    )
+    .await
+    .unwrap();
     let alice_pub = alice_key.public_key();
     let mut msg = AuthMessage::new(MessageType::General, alice_pub);
-    msg.nonce = Some("some-nonce".to_string());
+    msg.nonce = Some(bsv_rs::primitives::to_base64(&[7; 32]));
     msg.your_nonce = Some(your_nonce.clone());
     msg.payload = Some(b"Hello".to_vec());
     msg.signature = Some(vec![0x30, 0x44]); // Fake DER
@@ -934,19 +911,16 @@ async fn test_certificate_request_without_session_fails() {
     let (bob_tx, _bob_rx) = mpsc::unbounded_channel::<AuthMessage>();
     let bob_transport = ChannelTransport::new(bob_tx);
     let bob_wallet = ProtoWallet::new(Some(bob_key.clone()));
-    let bob = Peer::new(PeerOptions {
-        wallet: bob_wallet,
-        transport: bob_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("e2e-test".into()),
-    });
+    let bob = Peer::new(
+        PeerOptions::new(bob_wallet, bob_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("e2e-test".into())),
+    );
 
     // Create a CertificateRequest from Alice without prior handshake
     let alice_pub = alice_key.public_key();
     let mut msg = AuthMessage::new(MessageType::CertificateRequest, alice_pub);
-    msg.nonce = Some("some-nonce".to_string());
+    msg.nonce = Some(bsv_rs::primitives::to_base64(&[7; 32]));
     msg.requested_certificates = Some(RequestedCertificateSet::new());
     msg.signature = Some(vec![0x30, 0x44]); // Fake
 
@@ -1045,14 +1019,11 @@ async fn test_ts_style_server_no_nonce_field() {
 
     let alice_transport = ChannelTransport::new(bob_tx);
     let alice_wallet = ProtoWallet::new(Some(alice_key.clone()));
-    let alice = Arc::new(Peer::new(PeerOptions {
-        wallet: alice_wallet,
-        transport: alice_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("ts-compat-test".into()),
-    }));
+    let alice = Arc::new(Peer::new(
+        PeerOptions::new(alice_wallet, alice_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("ts-compat-test".into())),
+    ));
 
     // Alice uses start() to set up the callback (not handle_incoming_message)
     alice.start();
@@ -1095,7 +1066,7 @@ async fn test_ts_style_server_no_nonce_field() {
         .clone();
 
     // Now act as a TS-style server: build InitialResponse WITHOUT nonce field
-    let responder_nonce = create_nonce(&bob_wallet, None, "ts-compat-test")
+    let responder_nonce = create_nonce(&bob_wallet, None, Some("ts-compat-test"))
         .await
         .unwrap();
 
@@ -1116,6 +1087,7 @@ async fn test_ts_style_server_no_nonce_field() {
             protocol_id: Protocol::new(SecurityLevel::Counterparty, "auth message signature"),
             key_id,
             counterparty: Some(Counterparty::Other(alice_key.public_key())),
+            ..Default::default()
         })
         .unwrap();
 
@@ -1158,7 +1130,7 @@ async fn test_ts_style_server_no_nonce_field() {
 /// the error should be delivered through the oneshot channel so the caller
 /// gets the actual error instead of a generic timeout.
 #[tokio::test]
-async fn test_error_propagation_through_oneshot() {
+async fn test_intake_refusal_leaves_the_handshake_waiter_to_timeout() {
     let alice_key = PrivateKey::random();
     let server_key = PrivateKey::random();
 
@@ -1167,14 +1139,11 @@ async fn test_error_propagation_through_oneshot() {
 
     let alice_transport = ChannelTransport::new(bob_tx);
     let alice_wallet = ProtoWallet::new(Some(alice_key.clone()));
-    let alice = Arc::new(Peer::new(PeerOptions {
-        wallet: alice_wallet,
-        transport: alice_transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("error-propagation-test".into()),
-    }));
+    let alice = Arc::new(Peer::new(
+        PeerOptions::new(alice_wallet, alice_transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("error-propagation-test".into())),
+    ));
 
     // Use start() to set up the callback (this is the code path we're testing)
     alice.start();
@@ -1200,7 +1169,7 @@ async fn test_error_propagation_through_oneshot() {
     let _initial_request = bob_rx.try_recv().expect("Should have InitialRequest");
 
     // Send a malformed InitialResponse: has your_nonce (so we can find the
-    // pending handshake) but NEITHER nonce NOR initial_nonce
+    // pending handshake) but neither nonce nor initial_nonce
     let mut bad_response = AuthMessage::new(MessageType::InitialResponse, server_key.public_key());
     // Read Alice's session nonce from the session manager
     let our_nonce = {
@@ -1209,19 +1178,15 @@ async fn test_error_propagation_through_oneshot() {
         sessions[0].session_nonce.clone().unwrap()
     };
     bad_response.your_nonce = Some(our_nonce);
-    // Neither nonce nor initial_nonce — should cause error
+    // Neither nonce nor initial_nonce: refused before the handler
     bad_response.signature = Some(vec![0x30, 0x44]);
 
     alice_tx.send(bad_response).unwrap();
 
-    // The handshake should fail with the actual error, not a timeout
+    // Intake refuses before the handler releases the waiter (#445).
     let result = handshake.await.unwrap();
-    assert!(result.is_err(), "Handshake should fail");
-    let err_msg = result.unwrap_err().to_string();
-    // Should get the actual error about missing nonce, not "Handshake timeout"
-    assert!(
-        !err_msg.contains("timeout"),
-        "Should get actual error, not timeout. Got: {}",
-        err_msg
+    assert_eq!(
+        result.map(|_| ()),
+        Err(bsv_rs::Error::AuthError("Handshake timeout".into()))
     );
 }
