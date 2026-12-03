@@ -75,7 +75,9 @@ impl StorageUploaderConfig {
 
 /// Default idle bound for every storage-upload HTTP request, in milliseconds
 /// (30 s): the uploader's client bounds its connect phase by it, and each
-/// exchange ends once no byte has been sent or received for it. Nothing bounds
+/// exchange ends once no byte has been sent or received for it (after a
+/// request body's last chunk, for it plus the body's drain allowance:
+/// [`StorageUploader::with_idle_timeout_ms`]). Nothing bounds
 /// the total by default, so a large file uploaded steadily over a slow link is
 /// sent whole, as the reference's uploader sends it on Node (its presigned
 /// `PUT` and its other requests through `createPublicHTTPSFetch`, a 30 s socket
@@ -189,7 +191,10 @@ impl StorageUploader {
     }
 
     /// Sets the idle bound, in milliseconds: the connect phase's bound, and the
-    /// longest an exchange may go with no byte sent or received.
+    /// longest an exchange may go with no byte sent or received, save that from
+    /// a request body's last chunk until the answer's first byte the bound is
+    /// this plus `min(body length, 16 MiB) / 8,000` seconds for the buffered
+    /// bytes to drain.
     ///
     /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
     /// unbounded. The default is [`DEFAULT_STORAGE_UPLOADER_IDLE_TIMEOUT_MS`].
@@ -531,7 +536,9 @@ impl StorageUploader {
     /// One exchange under the idle gap (`crate::util::idle_gap::exchange`): a
     /// failure to send is `{what}: ..` in the one classifier's class (#98), a
     /// gap that ran out [`crate::TransportFault::MayHaveBeenReceived`] (the
-    /// request may have reached the host); the answer as it came.
+    /// request may have reached the host), naming the time that passed with
+    /// no byte (the gap, plus a body's drain allowance where it was in
+    /// force); the answer as it came.
     #[cfg(feature = "http")]
     async fn exchange(
         &self,
@@ -543,12 +550,12 @@ impl StorageUploader {
         match exchange(build, Some(idle), self.max_response_bytes).await {
             Exchanged::Answered(answer) => Ok(answer),
             Exchanged::NotSent(e) => Err(fault::overlay_error(&e, what)),
-            Exchanged::Idle => Err(Error::TransportFault {
+            Exchanged::Idle(stood_still) => Err(Error::TransportFault {
                 fault: crate::TransportFault::MayHaveBeenReceived,
                 status: None,
                 detail: format!(
                     "{what}: no byte sent or received for {} ms",
-                    self.idle_timeout_ms
+                    stood_still.as_millis()
                 ),
             }),
         }
@@ -707,6 +714,9 @@ fn parse_json<T: serde::de::DeserializeOwned>(
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_content_type_1068_tests.rs"]
 mod content_type_1068_tests;
+#[cfg(all(test, feature = "http"))]
+#[path = "uploader_drain_tests.rs"]
+mod drain_tests;
 #[cfg(all(test, feature = "http"))]
 #[path = "uploader_http_tests.rs"]
 mod http_tests;
