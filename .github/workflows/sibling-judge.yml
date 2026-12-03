@@ -2,15 +2,26 @@ name: sibling-judge
 run-name: sibling-judge ${{ github.event.workflow_run.head_sha || format('of run {0}', inputs.run_id) }}
 
 # The node oracle's judge, stage J (#97; tests/sibling/CLAUDE.md, "The judge"; RELEASING.md step
-# 25). This file is the trampoline: it lives on main and on beta, byte for byte, and holds no rule.
+# 25). This file is the trampoline: it holds no rule, and while the line is beta it lives on main
+# and on beta byte for byte.
 # It runs from main alone (each job tests the ref, and the environment `sibling-judge` admits main
-# alone), checks beta out to `judge/` and runs beta's `sibling_judge.py`: `judge`, holding no key,
+# alone), checks the judge's line out to `judge/` and runs that line's `sibling_judge.py`. The
+# line, one sentence: there is one line (`main`) once the history of refs/heads/main holds the
+# commit ONE_LINE_COMMIT (the commit of v0.9.0-beta.13, on beta), else two (`beta`). A pick makes a
+# new commit, so only the release's merge of beta's history puts it there, and nothing deleted from
+# a tree takes it out. Each job reads it from the repository itself before its checkout: the
+# history of refs/heads/main and the commit by its id, fetched with no tree and no credential,
+# never HEAD, never a pull request's ref; ancestry answers 0 (one line) or 1 (two), and a failed
+# fetch, a shallow repository or any other answer ends the job with the reader's words, never a
+# fallback to either branch. The literal stands in each job under the name ONE_LINE_COMMIT, the
+# name every reader of the line gives it. `judge`, holding no key,
 # reads stage R's run and its artifact and writes six outputs, the run and attempt it judged among
 # them; `report`, the one job holding the App's token (`bsv-rs-sibling-judge`), asks with no key
 # whether a check is owed, mints the token only when the answer is not a plain `no`, hands the
 # script the run judged, posts the check `sibling-judge` on the run's head and never opens the
-# artifact. A change to this file is one sitting with the queue held: beta's pull request, main's
-# pick, then the sweep and one re-judge dispatch for each open pull request.
+# artifact. While the line is beta a change to this file is one sitting with the queue held: beta's
+# pull request, main's pick, then the sweep and one re-judge dispatch for each open pull request;
+# once the line is main it is main's pull request, then the same sweep and re-judges.
 on:
   workflow_run:
     workflows: [sibling-run]
@@ -29,7 +40,7 @@ permissions:
 # one group per judged head for an event's judgement, and one per run id for a dispatch (a hand
 # re-judge, the sequencer's, the sync's): an event's judgements of a head run one at a time; a
 # dispatch may run beside them, which is safe because every judgement judges the newest stage R run
-# of its head (one verdict per head), and beta's strict protection bounds a slower one posting
+# of its head (one verdict per head), and the line's strict protection bounds a slower one posting
 # last. GitHub keeps one pending run per group, and a newer pending run replaces (cancels) an older
 # one, so a judgement can be dropped; what recovers it: every judgement judges the newest stage R
 # run of its head (sibling_judge.py's `resolve`), so the one that runs posts the verdict a dropped
@@ -56,10 +67,31 @@ jobs:
       run: ${{ steps.judge.outputs.run }}
       attempt: ${{ steps.judge.outputs.attempt }}
     steps:
-      - name: Check out beta
+      # the judge's line (#97): main once main's history holds ONE_LINE_COMMIT, else beta
+      - name: The judge's line
+        id: line
+        run: |
+          set -euo pipefail
+          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
+          refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          rc=0
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          case "$rc" in
+            0) line=main ;;
+            1) line=beta ;;
+            *) refuse "git merge-base --is-ancestor exited $rc" ;;
+          esac
+          echo "the judge's line: $line (main's tip $(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main); one line once main's history holds $ONE_LINE_COMMIT)"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the judge's line
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/heads/beta
+          ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
           fetch-depth: 0
           persist-credentials: false
@@ -93,16 +125,37 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Check out beta
+      # the judge's line (#97): main once main's history holds ONE_LINE_COMMIT, else beta
+      - name: The judge's line
+        id: line
+        run: |
+          set -euo pipefail
+          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
+          refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          rc=0
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          case "$rc" in
+            0) line=main ;;
+            1) line=beta ;;
+            *) refuse "git merge-base --is-ancestor exited $rc" ;;
+          esac
+          echo "the judge's line: $line (main's tip $(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main); one line once main's history holds $ONE_LINE_COMMIT)"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the judge's line
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/heads/beta
+          ref: refs/heads/${{ steps.line.outputs.line }}
           path: judge
           fetch-depth: 0
           persist-credentials: false
 
       # asked with no key, before the mint: `owed=no` only where `report` would post nothing (a
-      # fork's run, a decoy, no open pull request into beta, a newer run still running). Every
+      # fork's run, a decoy, no open pull request owed a check, a newer run still running). Every
       # failure of the asking is read as owed: the step may fail without ending the job, and the two
       # steps below are skipped only when it succeeded and answered a plain `no`
       - name: Is a check owed
