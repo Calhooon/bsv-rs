@@ -321,3 +321,41 @@ fn trim_drops_a_level_0_pair_with_no_client_txid_wire_bump_023_to_026() {
     assert_eq!(trimmed.len(), 10);
     assert!(trimmed.contains(&"bump-024-unflagged-2"));
 }
+
+/// The constructor's root check walks from every level-0 leaf and its walks
+/// meet: a walk that reaches a node an earlier walk passed through stops
+/// there (the reference's `computeRootCached`, `MerklePath.ts:335-366` at
+/// `ts-stack@edf6e03`), so a level 0 of `n` flagged leaves with no node
+/// carried above it costs a number of pairs that grows with `n`, where walks
+/// that never meet hash every leaf's whole climb, `n` times the levels. A count of the pairs
+/// `hash_pair` is asked, so no load on the host moves it (#817's complete
+/// run: the `shared` field deleted from `RootWalker::shared`, 70:13).
+#[test]
+fn the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817() {
+    use super::merkle_path_walk::PAIRS_HASHED;
+    use super::{MerkleHash, Txid};
+    let pairs = |levels: u32| {
+        let leaf = |offset: u64| {
+            let mut bytes = [0x65; 32];
+            bytes[..8].copy_from_slice(&offset.to_le_bytes());
+            MerklePathLeaf::new_txid(offset, Txid::from_wire_bytes(bytes))
+        };
+        let mut path = vec![Vec::new(); levels as usize];
+        path[0] = (0..1u64 << levels).map(leaf).collect();
+        let before = PAIRS_HASHED.with(std::cell::Cell::get);
+        let built = MerklePath::new_unchecked(780_000, path).unwrap();
+        let hashed = PAIRS_HASHED.with(std::cell::Cell::get) - before;
+        let root: MerkleHash = built.compute_root(None).unwrap();
+        (hashed, root)
+    };
+    for levels in [6u32, 9] {
+        let leaves = 1u64 << levels;
+        let (hashed, _) = pairs(levels);
+        assert!(hashed >= leaves - 1, "the tree is hashed: {hashed}");
+        assert!(
+            hashed <= 3 * leaves,
+            "{leaves} leaves of {levels} levels: {hashed} pairs, {} were each walk whole",
+            leaves * u64::from(levels)
+        );
+    }
+}

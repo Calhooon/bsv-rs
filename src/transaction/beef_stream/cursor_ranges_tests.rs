@@ -15,6 +15,8 @@ use crate::transaction::{MerklePath, Transaction, TransactionInput, TransactionO
 
 // The coinbase branch's index of the re-proven set (#1170).
 mod coinbase;
+// The held set at the cursor's and the index's doors (#817's complete run).
+mod held;
 
 const HEIGHT: u64 = 1_000;
 const LATER: u64 = 1_001;

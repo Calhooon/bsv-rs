@@ -1,8 +1,11 @@
 # Equivalent mutants, declared under the owner's rule of 2026-11-01 ("each a test or a stated
 # equivalent mutant"): a mutant enters this list only with the rule that makes it unobservable
 # (the node's source at the pin, the sibling bsv-script-lean's definition, the reference's
-# operation) and after three independent reads accept it (the ensemble rule). A line shift makes
-# the entry stop matching and the mutant reappear as a survivor, which is the safe failure.
+# operation) and after three independent reads accept it (the ensemble rule). A mutant that
+# moves no answer and only the cost of one enters the same way where no count a test reads
+# reaches that cost, the cost stated in its entry (else it is killed by a count, as
+# merkle_path_walk.rs:70:13 is). A line shift makes the entry stop matching and the mutant
+# reappear as a survivor, which is the safe failure.
 # Every entry is checked against the mutant list in CI's `checks` job and the nightly's pin job
 # (`.github/scripts/mutants_entries.py`, #663); `mutants_entries.py --fix` re-points a stale one.
 exclude_re = [
@@ -66,6 +69,9 @@ exclude_re = [
   # (equivalent x4, 0.95). 70:13 is declared on the same reads but has no line here:
   # cargo-mutants 27.1.0 pushes a struct-field deletion without its name filter (src/visit.rs:
   # 703-747 against collect_mutant's allows_mutant at :335), so no exclude_re entry removes it.
+  # Since #817's complete run (46886154726) 70:13 is caught inside the Merkle surface's selection
+  # by a count of the pairs hashed, no clock:
+  # `the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817` (merkle_path_603_tests.rs).
   '''^src/transaction/merkle_path_walk\.rs:137:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
   '''^src/transaction/merkle_path_walk\.rs:137:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
   '''^src/transaction/merkle_path_walk\.rs:137:33: replace != with == in RootWalker<'a>::root_from$''',
@@ -207,4 +213,29 @@ exclude_re = [
   # removed when the switch reads a flag or a feature (the rustdoc's fold to
   # `self.flags.is_none()`), where the #681 kills cover the mutant in the default mode.
   '^src/script/spend/key_point\.rs:39:9: replace Spend::check_public_key_point -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  # src/transaction/beef/collect.rs:199:25, `leaf.at += at` to `*=` in `Beef::bumps_as_read` (#817,
+  # the complete run 46886154726 at 6d0e5577). The statement moves each leaf's stream offset to
+  # the BUMP's place in the frame, and nothing reads a leaf's offset after it: the one reader of
+  # `Leaf::at` is the walk `bump_root`, which ran inside `Bump::read_alone` on the line above (its
+  # refusals moved by `moved`, r.offset + at); what follows reads the BUMP's own offset, height,
+  # root, wire length, level lengths and level-0 hashes (`fold_bump_decoded`) and each leaf's
+  # offset in its level, node and flag (`Bump::in_memory`), then drops the element. So the value
+  # written is never an answer; the pre-pass's refusals are held to the literal round trip by
+  # `prepass_621_tests.rs` and `fuzz_beef_parser`. Stated beside it: with overflow checks on the
+  # product panics only at 2^64, more than 4 GiB of BUMPs ahead of a leaf more than 4 GiB into
+  # its own. Three independent reads accept it as equivalent.
+  '^src/transaction/beef/collect\.rs:199:25: replace \+= with \*= in Beef::bumps_as_read$',
+  # src/transaction/beef/rows.rs:246:36, the guard `!index.twins && !index.at.contains_key(&new)`
+  # replaced by false in `sealed::Rows::replace` (#817, the same run). The arm re-keys a filled
+  # index in constant time where no two entries share a txid and no entry holds the new one;
+  # without it the next arm empties the index, which `position` fills again from the rows at the
+  # next lookup: the last position of each txid and `twins` false, the map and the flag the
+  # re-key leaves (no duplicate under that guard). Nothing reads the index but through that
+  # fill, the map is never walked, and `twins` is read by this guard alone, so every answer is
+  # the same and the cost alone moves (a fill over the entries at the lookup after each edit
+  # that changes a txid). The law (`find_txid` of a row's txid is the last row holding it) is
+  # held after every door by `tests/beef_rows_843b.rs` and `beef/index_817_tests.rs`, and the
+  # module's tokens by `tests/arch_field_writes_843.rs`. Three independent reads accept it as
+  # moving the cost alone.
+  '''^src/transaction/beef/rows\.rs:246:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
 ]
