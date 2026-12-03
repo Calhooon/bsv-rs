@@ -14,6 +14,9 @@
 //!   (`Script.ts:340-352` at `ts-stack@edf6e03`: `OP_PUSHDATA2` below 65,536).
 //! - `unlocking_script.rs:50:9`: `as_script` lends the script read.
 //! - `evaluation_error.rs:58:9`: each `ScriptResource` prints its name.
+//! - `script.rs:285:32` (`<` to `<=`): `Script::write_bin` of exactly 2^32
+//!   bytes panics in its documented words, as no `OP_PUSHDATA4` length
+//!   writes it (run by hand: a 4 GiB slice).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::ec::PrivateKey;
@@ -99,4 +102,17 @@ fn a_script_resource_prints_its_name_705() {
     ] {
         assert_eq!(resource.to_string(), name);
     }
+}
+
+/// `Script::write_bin` of exactly 2^32 bytes, one past what an
+/// `OP_PUSHDATA4` length writes, panics in its documented words
+/// (`script.rs:285:32`, `<` to `<=`: the push taken). The slice is zeroed
+/// pages the panic never reads; no 32-bit target holds such a slice.
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[ignore = "by hand: a 4 GiB slice; cargo test --features full --test script_kill_705 write_bin_of_two_to_the_32_bytes_panics_705 -- --ignored"]
+#[should_panic(expected = "Data too large to push")]
+fn write_bin_of_two_to_the_32_bytes_panics_705() {
+    let bin = vec![0u8; 1 << 32];
+    Script::new().write_bin(&bin);
 }
