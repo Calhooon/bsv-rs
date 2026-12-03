@@ -392,6 +392,173 @@ fn unlocking_of(size: usize) -> Cell {
     }
 }
 
+/// A coin locked by `<operand> OP_CHECKSEQUENCEVERIFY OP_DROP <key> OP_CHECKSIG`.
+fn csv_of(operand: &[u8]) -> Vec<u8> {
+    let mut lock = push(operand);
+    lock.extend([0xb2, 0x75]);
+    lock.extend(push(&public_key()));
+    lock.push(0xac);
+    lock
+}
+
+/// A locking script of exactly `size` bytes (10,000 or 10,001): nineteen
+/// pushes of 497 bytes (500 bytes each), one push that fills the rest, ten
+/// `OP_2DROP` and `OP_1`.
+fn lock_of(size: usize) -> Vec<u8> {
+    let mut lock = Vec::new();
+    for _ in 0..19 {
+        lock.extend(push(&[9u8; 497]));
+    }
+    // 9,500 bytes so far, 11 after the last push, 3 of its own header.
+    lock.extend(push(&vec![9u8; size - 9_500 - 11 - 3]));
+    lock.extend([0x6d; 10]);
+    lock.push(0x51);
+    assert_eq!(lock.len(), size);
+    lock
+}
+
+/// Spends at the bounds of the era's rules, each on the side the node
+/// accepts (#705): the bound itself where the rule refuses what is past it,
+/// and the operand values at which a lock-time rule turns.
+fn accepted_at_the_bounds_of_the_era() -> Vec<Cell> {
+    // `OP_16` is no counted opcode (`opcode > OP_16`, `interpreter.cpp:466`):
+    // 500 `OP_NOP` beside it are the 500 the rule allows.
+    let mut ops_at_the_bound = vec![0x60];
+    ops_at_the_bound.extend([0x61; 500]);
+    // The count is each script's own (`EvalScript` starts it at zero,
+    // `interpreter.cpp:432`): 300 in the unlocking script, 300 in the lock.
+    let mut second_script = vec![0x61; 300];
+    second_script.push(0x51);
+    // A 0-of-20 `OP_CHECKMULTISIG`: 20 keys are the most the era allows.
+    let mut twenty_keys = vec![0x00, 0x00];
+    for _ in 0..20 {
+        twenty_keys.extend(push(&public_key()));
+    }
+    twenty_keys.extend([0x01, 20, 0xae]);
+    vec![
+        cell("exactly 500 opcodes beside an OP_16", ops_at_the_bound, 2),
+        Cell {
+            below: vec![0x61; 300],
+            ..cell("300 opcodes in each of the two scripts", second_script, 2)
+        },
+        cell("exactly 20 keys", twenty_keys, 2),
+        cell(
+            "a locking script of exactly 10,000 bytes",
+            lock_of(10_000),
+            2,
+        ),
+        Cell {
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a lock time of zero",
+                cltv(&[]),
+                2,
+                vec![],
+            )
+        },
+        // 500,000,000 (`LOCKTIME_THRESHOLD`) is a time on both sides: the
+        // operand and the transaction's lock time are of one kind and equal.
+        Cell {
+            lock_time: 500_000_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY at the threshold of a time",
+                cltv(&[0x00, 0x65, 0xcd, 0x1d]),
+                2,
+                vec![],
+            )
+        },
+        // Bit 31 of the operand (`SEQUENCE_LOCKTIME_DISABLE_FLAG`) makes the
+        // opcode a no-op (`interpreter.cpp:585-590`), whatever the version
+        // and the sequence.
+        signed(
+            "OP_CHECKSEQUENCEVERIFY with its operand's disable flag",
+            csv_of(&[0x00, 0x00, 0x00, 0x80, 0x00]),
+            1,
+            vec![],
+        ),
+    ]
+}
+
+/// Spends the era's lock-time and size rules refuse, each a cell no other
+/// rule refuses (#705); the default mode's post-Genesis rules accept each.
+fn refused_past_the_bounds_of_the_era() -> Vec<Cell> {
+    let height = [0xa0, 0xbb, 0x0d];
+    vec![
+        cell(
+            "a locking script of exactly 10,001 bytes",
+            lock_of(10_001),
+            2,
+        ),
+        Cell {
+            lock_time: 900_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a negative lock time",
+                cltv(&[0x81]),
+                2,
+                vec![],
+            )
+        },
+        // Six bytes: the lock-time opcodes read at most five
+        // (`interpreter.cpp:546`), the bound `.cargo/mutants.toml`'s
+        // `184:24` entry rests on.
+        Cell {
+            lock_time: 900_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a 6-byte operand",
+                cltv(&[0, 0, 0, 0, 0, 1]),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            lock_time: 800_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY before its lock time on a sequence that is not final",
+                cltv(&height),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            lock_time: 900_000,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY after its lock time on a final sequence",
+                cltv(&height),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            sequence: 5,
+            ..signed("OP_CHECKSEQUENCEVERIFY before its delay", csv(), 2, vec![])
+        },
+        Cell {
+            sequence: 10,
+            ..signed(
+                "OP_CHECKSEQUENCEVERIFY after its delay at version 1",
+                csv(),
+                1,
+                vec![],
+            )
+        },
+        // Bit 22 (`SEQUENCE_LOCKTIME_TYPE_FLAG`): an operand counted in time
+        // against a sequence counted in blocks.
+        Cell {
+            sequence: 10,
+            ..signed(
+                "OP_CHECKSEQUENCEVERIFY of a time against a sequence in blocks",
+                csv_of(&[0x05, 0x00, 0x40]),
+                2,
+                vec![],
+            )
+        },
+    ]
+}
+
 /// The tip of every door given one: its next block is `NEXT_BLOCK`. Built by
 /// `ChainTip::new`, so its Genesis height is mainnet's; the default doors read
 /// it. A chain names its own with `with_genesis_height`.
@@ -1020,4 +1187,47 @@ async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesi
         matches!(declined, Err(bsv_rs::Error::TransactionNotJudged { .. })),
         "{declined:?}"
     );
+}
+
+/// The era's rules at their bounds (#705): what the node accepts for a coin
+/// from before Genesis stays valid at every door.
+#[tokio::test]
+async fn a_spend_at_the_bounds_of_the_eras_rules_stays_valid_at_every_door_705() {
+    let mut wrong = Vec::new();
+    for cell in accepted_at_the_bounds_of_the_era() {
+        let tx = spend(&cell);
+        for door in DOORS {
+            let got = answer(door, &tx, Some(tip())).await;
+            if got != Answer::Valid {
+                wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The lock-time and size rules of the era past their bounds (#705): refused
+/// at every door for a coin from before Genesis, and the same spends of a
+/// coin from after Genesis valid, so each refusal is the era's.
+#[tokio::test]
+async fn a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705() {
+    let mut wrong = Vec::new();
+    for cell in refused_past_the_bounds_of_the_era() {
+        let before = spend(&cell);
+        let after = spend_at(&cell, MAINNET_GENESIS);
+        for door in DOORS {
+            let got = answer(door, &before, Some(tip())).await;
+            if got != Answer::Refused {
+                wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+            }
+            let got = answer(door, &after, Some(tip())).await;
+            if got != Answer::Valid {
+                wrong.push(format!(
+                    "{} after Genesis through {door:?}: {got:?}",
+                    cell.name
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
