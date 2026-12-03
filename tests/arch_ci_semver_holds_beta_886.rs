@@ -1,7 +1,7 @@
 //! On `beta` the `semver` check holds a pull request to a minor change unless it carries the
 //! `api-break` label (#886).
 //!
-//! Every version on `beta` is a prerelease, and cargo-semver-checks 0.51.0 reads any prerelease
+//! Every version on `beta` until its release commit is a prerelease, and cargo-semver-checks 0.51.0 reads any prerelease
 //! step as a major one: with the release type inferred the required `semver` check ran 0 checks
 //! and passed whatever a pull request removed. The step now names `--release-type minor` for a
 //! pull request into `beta` (an addition passes; a break the tool has a lint for fails, and one
@@ -60,8 +60,13 @@ const LABEL_READ: &str =
     r#"labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')"#;
 /// The wasm32 target for the second run (#843), added to the pinned toolchain before either branch.
 const TARGET: &str = "rustup target add wasm32-unknown-unknown";
-/// The branch a pull request into `beta` takes.
-const BETA_BRANCH: &str = r#"if [ "$BASE_REF" = beta ]; then"#;
+/// The branch the label rule takes: a pull request into `beta`, or onto a base whose manifest
+/// reads a prerelease (`.github/scripts/semver_rule.sh`).
+const BETA_BRANCH: &str = r#"if [ "$rule" = label ]; then"#;
+/// The rule's file, sourced before the branches.
+const RULE_SOURCE: &str = ". .github/scripts/semver_rule.sh";
+/// The rule, chosen by the base branch and the base commit's manifest.
+const RULE: &str = r#"rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")""#;
 /// The commit the pull request is tested on: the merge ref's base parent.
 const BASELINE: &str = r#"baseline="$(git rev-parse HEAD^1)""#;
 /// The tool's run on the host target on `beta`, its exit kept for the label's reading.
@@ -70,10 +75,12 @@ const CHECK: &str = r#""$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-releas
 const WASM_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?"#;
 /// The label's reading: a lint failure (the tool's exit 100) and the label, matched whole.
 const LABEL_MATCH: &str = r#"if [ "$status" = 100 ] && [[ ",$labels," == *",api-break,"* ]]; then"#;
-/// The lines every other base keeps: the last tag, the release type inferred.
-const TAG_BASELINE: &str =
-    r#"baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$BASE_REV")""#;
-const TAG_CHECK: &str = r#""$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features"#;
+/// The lines the stable rule keeps: the newest stable tag behind the base, a version of its
+/// major.minor held to a patch.
+const TAG_BASELINE: &str = r#"baseline="$(stable_baseline "$(git rev-parse HEAD^1)")""#;
+const PATCH_ASKED: &str = r#"if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then"#;
+const PATCH_HOLD: &str = "release_type=(--release-type patch)";
+const TAG_CHECK: &str = r#""$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}"#;
 const PERMISSIONS: &str = "    permissions:\n      contents: read\n      pull-requests: read\n";
 /// The step that runs the tool, whole: from its `name:` to the last line of its `run:` block,
 /// as it stands in `ci.yml` after the step's `      - `. A change to the step is a change here,
@@ -91,7 +98,11 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
         run: |
           set -euo pipefail
           rustup target add wasm32-unknown-unknown
-          if [ "$BASE_REF" = beta ]; then
+          # shellcheck source=/dev/null
+          . .github/scripts/semver_rule.sh
+          rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")"
+          echo "rule: $rule (base branch $BASE_REF)"
+          if [ "$rule" = label ]; then
             # read live before the check; a failed read fails the job, never a waived check
             labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
             echo "labels: ${labels:-none}"
@@ -122,15 +133,22 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
             fi
             exit "$status"
           fi
-          baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$BASE_REV")"
+          baseline="$(stable_baseline "$(git rev-parse HEAD^1)")"
           echo "Checking the PR against $baseline (base $BASE_REV)"
           git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
           cd "$RUNNER_TEMP/semver-source"
-          # Off `beta` the release type is inferred from the version change between the baseline
-          # tag and Cargo.toml (a 0.x minor bump is semver's major): a breaking change passes
-          # only when the version says so, an additive one only when it says at least minor.
-          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
-          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES""##;
+          # The tool reads a 0.x patch (0.8.3 to 0.8.4) and an unchanged version as minor, which
+          # lets a minor-level change through: a version whose major.minor is the baseline's is
+          # held to a patch; any other move is inferred by the tool from the version (a 0.x
+          # minor bump is semver's major).
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bsv-rs") | .version')"
+          release_type=()
+          if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then
+            release_type=(--release-type patch)
+          fi
+          echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
+          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}"##;
 const STEP_PINNED: &str = "the step that runs the tool is not SEMVER_STEP byte for byte";
 /// The job's id and its keys beside `steps:`, whole, comments aside.
 const JOB_HEAD: &str = "  semver:
@@ -421,13 +439,26 @@ fn refusals(ci: &str) -> Vec<String> {
         );
     }
 
-    // the beta branch: from its `if` to the `fi` at the same column
+    // the label rule's branch: from its `if` to the `fi` at the same column
     let Some(open) = lines.iter().position(|line| *line == BETA_BRANCH) else {
         errors.push(format!(
             "semver: no `{BETA_BRANCH}` branch: a pull request into beta is not held to minor"
         ));
         return errors;
     };
+    // the rule chosen once, before the branch, by the base: the base branch and the base
+    // commit's manifest, never the pull request's own tree
+    let source = position(&lines[..open], RULE_SOURCE);
+    let rule = position(&lines[..open], RULE);
+    let assigns = lines
+        .iter()
+        .filter(|line| line.trim_start().starts_with("rule="))
+        .count();
+    if !matches!((source, rule), (Some(s), Some(r)) if s < r) || assigns != 1 {
+        errors.push(format!(
+            "semver: the rule is not chosen once by the base, before the branch, by the lines `{RULE_SOURCE}` and `{RULE}`: a pull request into beta, or onto a prerelease base, must take the label rule"
+        ));
+    }
     let Some(close) = lines[open..].iter().position(|line| *line == "fi") else {
         errors.push("semver: the beta branch is not closed by a `fi` at its column".to_owned());
         return errors;
@@ -442,7 +473,11 @@ fn refusals(ci: &str) -> Vec<String> {
         ));
     }
     let baseline = position(beta, BASELINE);
-    if baseline.is_none() || beta.iter().any(|line| line.contains("git describe")) {
+    if baseline.is_none()
+        || beta
+            .iter()
+            .any(|line| line.contains("git describe") || line.contains("stable_baseline"))
+    {
         errors.push(format!(
             "semver: the beta branch's baseline is not `{BASELINE}` (the commit the pull request is tested on): against the last tag one labelled break would fail every later pull request"
         ));
@@ -514,10 +549,15 @@ fn refusals(ci: &str) -> Vec<String> {
         );
     }
 
-    // every other base: today's lines, the release type inferred
-    if position(rest, TAG_BASELINE).is_none() || position(rest, TAG_CHECK).is_none() {
+    // the stable rule: the newest stable tag behind the base, a same major.minor held to patch
+    let asked = position(rest, PATCH_ASKED);
+    let held = position(rest, PATCH_HOLD);
+    let tag_check = position(rest, TAG_CHECK);
+    if position(rest, TAG_BASELINE).is_none()
+        || !matches!((asked, held, tag_check), (Some(a), Some(h), Some(c)) if a + 1 == h && h < c)
+    {
         errors.push(
-            "semver: a base other than beta no longer compares with the last tag by the lines it had"
+            "semver: the stable rule no longer compares with the newest stable tag and holds a version of its major.minor to a patch, by the lines it has"
                 .to_owned(),
         );
     }
@@ -650,14 +690,33 @@ fn a_planted_semver_step_is_refused_886() {
         (
             "the beta branch removed",
             format!("          {BETA_BRANCH}\n"),
-            "          if [ \"$BASE_REF\" = never ]; then\n".to_owned(),
+            "          if [ \"$rule\" = never ]; then\n".to_owned(),
             "a pull request into beta is not held to minor",
         ),
         (
-            "another base moved off the last tag",
+            "the stable rule's check moved off its release type",
             format!("          {TAG_CHECK}\n"),
             format!("          {TAG_CHECK} --release-type major\n"),
-            "a base other than beta no longer compares with the last tag",
+            "the stable rule no longer compares with the newest stable tag",
+        ),
+        (
+            "the stable rule's patch hold dropped",
+            format!("            {PATCH_HOLD}\n"),
+            "            release_type=()\n".to_owned(),
+            "the stable rule no longer compares with the newest stable tag",
+        ),
+        (
+            "the rule read from the base branch alone",
+            format!("          {RULE}\n"),
+            "          rule=\"$( [ \"$BASE_REF\" = beta ] && echo label || echo stable )\"\n"
+                .to_owned(),
+            "the rule is not chosen once by the base",
+        ),
+        (
+            "the rule chosen a second time after the read",
+            format!("          {RULE}\n"),
+            format!("          {RULE}\n          rule=stable\n"),
+            "the rule is not chosen once by the base",
         ),
     ];
     for (name, from, to, message) in &plants {
@@ -702,7 +761,7 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
     let baseline = format!("            {BASELINE}\n");
     let check = format!("            {CHECK}\n");
     let echo = "            echo \"labels: ${labels:-none}\"\n";
-    let open = format!("          {TARGET}\n          {BETA_BRANCH}\n");
+    let open = format!("          {BETA_BRANCH}\n");
     let last = format!("          {TAG_WASM_CHECK}\n");
     let inserts: Vec<(&str, &str, String, &str)> = vec![
         (
@@ -726,7 +785,7 @@ fn a_line_inserted_in_the_semver_step_is_refused_by_the_pin_886() {
         (
             "the cold read: the base line renamed before the branch",
             &open,
-            format!("          {TARGET}\n          BASE_REF=main\n          {BETA_BRANCH}\n"),
+            format!("          BASE_REF=main\n          {BETA_BRANCH}\n"),
             "found `BASE_REF=main`",
         ),
         (
@@ -966,7 +1025,7 @@ const BOUND: &str = r#"if [ "$status" = 100 ] && [[ "$version" != "$BREAKING_LIN
 /// The worse of the two runs' exits becomes the step's.
 const WORSE: &str = r#"if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then"#;
 /// The wasm32 run of every other base.
-const TAG_WASM_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES""#;
+const TAG_WASM_CHECK: &str = r#"RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}"#;
 
 /// The rules of #843 on the step, each saying why a change would matter; the pin
 /// (`SEMVER_STEP`) says that nothing else changed.
@@ -1060,8 +1119,10 @@ fn refusals_843(ci: &str) -> Vec<String> {
         )),
     }
     if position(rest, TAG_WASM_CHECK).is_none() {
-        errors
-            .push("semver: a base other than beta no longer checks the wasm32 surface".to_owned());
+        errors.push(
+            "semver: the stable rule no longer checks the wasm32 surface under its release type"
+                .to_owned(),
+        );
     }
     errors
 }
@@ -1149,10 +1210,10 @@ fn the_label_is_bound_to_the_breaking_line_and_wasm32_is_checked_843() {
             "the wasm32 run has no target to build",
         ),
         (
-            "the wasm32 run removed from the other bases",
+            "the wasm32 run removed from the stable rule",
             format!("          {TAG_WASM_CHECK}\n"),
             String::new(),
-            "a base other than beta no longer checks the wasm32 surface",
+            "the stable rule no longer checks the wasm32 surface",
         ),
     ];
     for (name, from, to, message) in &plants {
@@ -1181,4 +1242,246 @@ fn the_label_is_bound_to_the_breaking_line_and_wasm32_is_checked_843() {
     assert!(refusals_843(&moved)
         .iter()
         .any(|e| e.contains("no longer the slice that is built")));
+}
+
+/// `git` in a repository a test builds, under no configuration of this host's.
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=a test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_AUTHOR_DATE", "2026-12-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-12-01T00:00:00Z")
+        .output()
+        .expect("git");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// A commit on the checked-out branch whose manifest reads `version`.
+fn commit(dir: &std::path::Path, version: &str, subject: &str) -> String {
+    fs::write(
+        dir.join("Cargo.toml"),
+        format!("[package]\nname = \"bsv-rs\"\nversion = \"{version}\"\nedition = \"2021\"\n"),
+    )
+    .expect("write the manifest");
+    git(dir, &["add", "Cargo.toml"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+/// The step's selection, run as the step runs it: the rule's file sourced, the rule chosen by
+/// the pinned line, and on the stable rule the baseline and the release type by the pinned
+/// lines; `HEAD` is the event's merge ref, `HEAD^1` the base commit, which the lines read
+/// alone: `base_rev` is the event's copy of the base, set as the step's `BASE_REV` and read by
+/// no selection line. The tree's version is given, as the step reads it from the tree by
+/// `cargo metadata`.
+fn select(dir: &std::path::Path, base_ref: &str, base_rev: &str, version: &str) -> String {
+    let rules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts/semver_rule.sh");
+    let script = format!(
+        "set -euo pipefail\n. '{}'\n{RULE}\necho \"rule=$rule\"\nif [ \"$rule\" = stable ]; then\n{TAG_BASELINE}\nrelease_type=()\n{PATCH_ASKED}\n{PATCH_HOLD}\nfi\necho \"baseline=$baseline release_type=${{release_type[*]:-inferred}}\"\nfi\n",
+        rules.display()
+    );
+    let out = std::process::Command::new("bash")
+        .arg("-c")
+        .arg(script)
+        .current_dir(dir)
+        .env("BASE_REF", base_ref)
+        .env("BASE_REV", base_rev)
+        .env("version", version)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .expect("bash");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "the selection failed: {text}");
+    text.trim().to_owned()
+}
+
+/// The pull request's merge ref, as the event checks it out: a merge commit whose parents are
+/// `base` and `head` and whose tree is `head`'s (every pull request here is `base`'s descendant
+/// but the release's merge, whose tree is `beta`'s by the release's rules), detached.
+fn merge_ref(dir: &std::path::Path, base: &str, head: &str) {
+    let tree = format!("{head}^{{tree}}");
+    let merge = git(
+        dir,
+        &[
+            "commit-tree",
+            &tree,
+            "-p",
+            base,
+            "-p",
+            head,
+            "-m",
+            "the merge ref",
+        ],
+    );
+    git(dir, &["checkout", "-q", "--detach", &merge]);
+}
+
+/// One step for both lines: the rule is chosen by the pull request's base, so the release
+/// commit (the manifest at a stable version) can land on `beta` and the step still judges on
+/// `main` after the release. Run on a repository shaped as the two lines are on the day: a
+/// pull request into `beta` takes the label rule at a prerelease and at the stable version;
+/// the release's merge pull request (base `main` at the stable release before it) takes the
+/// stable rule against that release, the release type inferred, as `main` judged it; a pull
+/// request into `main` after the release takes the stable rule against the release's tag held
+/// to a patch, and before the tag is pushed against the stable release before it, the release
+/// type inferred; a base whose manifest reads a prerelease takes the label rule, whatever
+/// its branch; and the base is the merge ref's parent, whatever the event's copy of it says.
+#[test]
+fn the_rule_is_chosen_by_the_base_so_the_release_commit_can_land_on_beta() {
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the step's lines are run under bash on Unix alone");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "bsv-rs-semver-rule-one-step-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("the repository's folder");
+    git(&dir, &["init", "-q"]);
+    // `main`: a stable release, then the next patch
+    let v0816 = commit(&dir, "0.8.16", "release 0.8.16");
+    git(&dir, &["tag", "v0.8.16"]);
+    let v0817 = commit(&dir, "0.8.17", "release 0.8.17");
+    git(&dir, &["tag", "v0.8.17"]);
+    // `beta`: prereleases from the older release, then the release commit
+    git(&dir, &["checkout", "-q", "-b", "beta", &v0816]);
+    let beta13 = commit(&dir, "0.9.0-beta.13", "release 0.9.0-beta.13");
+    git(&dir, &["tag", "v0.9.0-beta.13"]);
+    // more prereleases, so a prerelease's tag is nearer the release's merge than the stable
+    // one, as on the day: the stable rule's baseline must pass every prerelease's tag over
+    for n in 1..=5 {
+        commit(&dir, "0.9.0-beta.13", &format!("a change on beta {n}"));
+    }
+    commit(&dir, "0.9.0-beta.14", "release 0.9.0-beta.14");
+    git(&dir, &["tag", "v0.9.0-beta.14"]);
+    let release = commit(&dir, "0.9.0", "release 0.9.0");
+
+    let mut wrong = Vec::new();
+    let mut expect = |case: &str, got: String, want: &str| {
+        if got != want {
+            wrong.push(format!("{case}: got `{got}`, want `{want}`"));
+        }
+    };
+
+    // (i) a pull request into `beta` today, and after the release commit on `beta`
+    let head = {
+        git(&dir, &["checkout", "-q", "--detach", &beta13]);
+        commit(&dir, "0.9.0-beta.13", "a change on beta")
+    };
+    merge_ref(&dir, &beta13, &head);
+    expect(
+        "(i) into beta at a prerelease",
+        select(&dir, "beta", &beta13, "0.9.0-beta.13"),
+        "rule=label",
+    );
+    let head = {
+        git(&dir, &["checkout", "-q", "--detach", &release]);
+        commit(&dir, "0.9.0", "a change on beta after its release commit")
+    };
+    merge_ref(&dir, &release, &head);
+    expect(
+        "(i') into beta at the stable version",
+        select(&dir, "beta", &release, "0.9.0"),
+        "rule=label",
+    );
+
+    // (ii) the release's merge pull request: base `main` at 0.8.17, head `beta`'s release
+    merge_ref(&dir, &v0817, &release);
+    expect(
+        "(ii) the merge pull request",
+        select(&dir, "main", &v0817, "0.9.0"),
+        "rule=stable\nbaseline=v0.8.17 release_type=inferred",
+    );
+    // the merge lands on `main` as that merge commit (its tree `beta`'s at the release)
+    let merged = git(&dir, &["rev-parse", "HEAD"]);
+    let head = {
+        git(&dir, &["checkout", "-q", "--detach", &merged]);
+        commit(&dir, "0.9.0", "a change on main after the release")
+    };
+
+    // (iv) a pull request into `main` after the merge, before `v0.9.0` is pushed
+    merge_ref(&dir, &merged, &head);
+    expect(
+        "(iv) into main before the release's tag",
+        select(&dir, "main", &merged, "0.9.0"),
+        "rule=stable\nbaseline=v0.8.17 release_type=inferred",
+    );
+
+    // (iii) the same once `v0.9.0` is pushed: the patch rule against it, the next patch too
+    git(&dir, &["tag", "v0.9.0", &merged]);
+    expect(
+        "(iii) into main after the release's tag",
+        select(&dir, "main", &merged, "0.9.0"),
+        "rule=stable\nbaseline=v0.9.0 release_type=--release-type patch",
+    );
+    expect(
+        "(iii') a patch release's pull request into main",
+        select(&dir, "main", &merged, "0.9.1"),
+        "rule=stable\nbaseline=v0.9.0 release_type=--release-type patch",
+    );
+    expect(
+        "(iii'') a minor's merge pull request into main",
+        select(&dir, "main", &merged, "0.10.0"),
+        "rule=stable\nbaseline=v0.9.0 release_type=inferred",
+    );
+    // (vi) the event's copy of the base behind the commit the pull request is tested on (`main`
+    // moved to the merge, and its tag was pushed, after the event's copy was made): the base is
+    // read once, from the merge ref's parent, so the tag is not missed
+    expect(
+        "(vi) the event's base sha behind the merge ref's parent",
+        select(&dir, "main", &v0817, "0.9.0"),
+        "rule=stable\nbaseline=v0.9.0 release_type=--release-type patch",
+    );
+
+    // (v) a pull request into `main` whose base manifest reads the next breaking line
+    let opened = {
+        git(&dir, &["checkout", "-q", "--detach", &merged]);
+        commit(&dir, "0.10.0-beta.1", "open the next breaking line")
+    };
+    let head = commit(&dir, "0.10.0-beta.1", "a change on the next breaking line");
+    merge_ref(&dir, &opened, &head);
+    expect(
+        "(v) into main at a prerelease base",
+        select(&dir, "main", &opened, "0.10.0-beta.1"),
+        "rule=label",
+    );
+
+    // a base whose manifest reads no version: no prerelease, the stable rule
+    let unread = {
+        git(&dir, &["checkout", "-q", "--detach", &merged]);
+        fs::write(dir.join("Cargo.toml"), "[workspace]\n").expect("write the manifest");
+        git(&dir, &["commit", "-q", "-am", "no package version"]);
+        git(&dir, &["rev-parse", "HEAD"])
+    };
+    let head = commit(&dir, "0.9.0", "a change over it");
+    merge_ref(&dir, &unread, &head);
+    expect(
+        "a base with no version read",
+        select(&dir, "main", &unread, "0.9.0"),
+        "rule=stable\nbaseline=v0.9.0 release_type=--release-type patch",
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

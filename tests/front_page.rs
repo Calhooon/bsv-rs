@@ -1014,115 +1014,57 @@ fn fold(body: &[&str]) -> String {
     out
 }
 
-/// The line a tree is on (#909): `beta`'s versions are prereleases, `main`'s are not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line {
-    Beta,
-    Main,
-}
-
-/// The tree's line by its manifest's version, read as `release.yml` reads a tag (F8):
-/// `X.Y.Z-beta.N` is `beta`'s, `X.Y.Z` is `main`'s, and any other form is no line's.
-fn line_of(manifest: &str) -> Result<Line, String> {
-    let version = manifest
-        .lines()
-        .find_map(|l| l.strip_prefix("version = \""))
-        .and_then(|v| v.strip_suffix('"'))
-        .ok_or("Cargo.toml: no `version = \"..\"` line")?;
-    let numbers = |text: &str, count: usize| {
-        let parts: Vec<&str> = text.split('.').collect();
-        parts.len() == count
-            && parts.iter().all(|p| {
-                !p.is_empty()
-                    && p.bytes().all(|b| b.is_ascii_digit())
-                    && (*p == "0" || !p.starts_with('0'))
-            })
-    };
-    match version.split_once("-beta.") {
-        Some((stable, n)) if numbers(stable, 3) && numbers(n, 1) => Ok(Line::Beta),
-        None if numbers(version, 3) => Ok(Line::Main),
-        _ => Err(format!(
-            "Cargo.toml's version `{version}` is neither X.Y.Z (main's) nor X.Y.Z-beta.N (beta's)"
-        )),
-    }
-}
-
-/// F7's producer on `ci.yml`'s semver step, by the line the tree is on (#909). The sentence
-/// has a clause for each line, and each line's `ci.yml` carries its own step: a pull request
-/// runs the `ci.yml` of its base line, so `main`'s file holds the clause on `main` alone and
-/// `beta`'s holds both (its step's other branch is the comparison with the last tag). On
-/// `beta` the producer asks for both clauses' lines; on `main` for `main`'s own, the last
-/// stable tag as the baseline and a patch held to a patch, the clause on `beta` being held
-/// where it is produced, by this test on `beta`'s tree. Until #909 the producer asked every
-/// tree for `beta`'s lines, so the README's sentence could not be carried to the stable line.
-fn semver_producer(ci: &str, line: Line) -> Result<(), String> {
-    require(ci, "cargo-semver-checks", "ci.yml")?;
-    require(ci, "--baseline-rev", "ci.yml")?;
+/// The lines F7 asks of `ci.yml`'s semver step. One step serves both lines: the rule is
+/// chosen by the pull request's base (`.github/scripts/semver_rule.sh`), so the sentence holds
+/// whatever the tree's version, a prerelease on `beta` or the stable version of the release
+/// commit and of `main` after it. From #909 until then each line's `ci.yml` carried its own
+/// step and the producer asked the tree for its line's, so the release commit (a stable
+/// version on `beta`'s tree) asked `beta`'s file for `main`'s step and failed.
+const SEMVER_STEP_NEEDLES: &[&str] = &[
     // the runs of 2026-11-11 and of #886 were of this version:
     // on a stable version it judged a removed function; on a prerelease, equal or
     // stepped, it reported `0 checks` with the release type inferred and judged the
     // removal under an explicit `--release-type minor`
-    require(
-        ci,
-        "cargo install cargo-semver-checks --version 0.51.0",
-        "ci.yml",
-    )?;
-    match line {
-        Line::Beta => {
-            // the sentence's clause on `beta` (#886): the commit the pull request builds on,
-            // held to a minor change, a failed lint let through for the `api-break` label
-            // alone, read live in the step (the line at the beta branch's own indentation;
-            // tests/arch_ci_semver_holds_beta_886.rs pins the step whole)
-            require(
-                ci,
-                "          if [ \"$BASE_REF\" = beta ]; then\n",
-                "ci.yml",
-            )?;
-            require(
-                ci,
-                "            baseline=\"$(git rev-parse HEAD^1)\"\n",
-                "ci.yml",
-            )?;
-            require(
-                ci,
-                "check-release --baseline-rev \"$baseline\" --all-features --release-type minor",
-                "ci.yml",
-            )?;
-            require(
-                ci,
-                "            labels=$(gh api \"repos/$REPOSITORY/pulls/$PR\" --jq '[.labels[].name] | join(\",\")')\n",
-                "ci.yml",
-            )?;
-            require(
-                ci,
-                "if [ \"$status\" = 100 ] && [[ \",$labels,\" == *\",api-break,\"* ]]; then",
-                "ci.yml",
-            )?;
-            // the sentence's clause on `main`, as `beta`'s step carries it for any other
-            // base: the last tag, the release type the version's
-            require(
-                ci,
-                "baseline=\"$(git describe --tags --abbrev=0 --match 'v[0-9]*' \"$BASE_REV\")\"",
-                "ci.yml",
-            )?;
-        }
-        Line::Main => {
-            // the sentence's clause on `main`, as `main`'s own step carries it: the last
-            // stable tag (a prerelease's tag is never its baseline), and a version whose
-            // major.minor is the baseline's held to a patch, so a removal the version does
-            // not allow fails
-            require(
-                ci,
-                "baseline=\"$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' \"$BASE_REV\")\"",
-                "ci.yml",
-            )?;
-            require(ci, "release_type=(--release-type patch)", "ci.yml")?;
-            require(
-                ci,
-                "check-release --baseline-rev \"$baseline\" --all-features \"${release_type[@]}\"",
-                "ci.yml",
-            )?;
-        }
+    "cargo install cargo-semver-checks --version 0.51.0",
+    "--baseline-rev",
+    // the rule, chosen once by the base
+    "          . .github/scripts/semver_rule.sh\n",
+    "          rule=\"$(semver_rule \"$BASE_REF\" \"$(git rev-parse HEAD^1)\")\"\n",
+    // the sentence's clause on `beta` and on a prerelease base (#886): the commit the pull
+    // request builds on, held to a minor change, a failed lint let through for the
+    // `api-break` label alone, read live, while the base is a prerelease of the breaking line
+    // (tests/arch_ci_semver_holds_beta_886.rs pins the step whole)
+    "          if [ \"$rule\" = label ]; then\n",
+    "            baseline=\"$(git rev-parse HEAD^1)\"\n",
+    "check-release --baseline-rev \"$baseline\" --all-features --release-type minor",
+    "            labels=$(gh api \"repos/$REPOSITORY/pulls/$PR\" --jq '[.labels[].name] | join(\",\")')\n",
+    "if [ \"$status\" = 100 ] && [[ \"$version\" != \"$BREAKING_LINE\"-* ]]; then",
+    "if [ \"$status\" = 100 ] && [[ \",$labels,\" == *\",api-break,\"* ]]; then",
+    // the sentence's clause on a stable base: the newest stable tag, a version of its
+    // major.minor held to a patch, so a removal the version does not allow fails
+    "          baseline=\"$(stable_baseline \"$(git rev-parse HEAD^1)\")\"\n",
+    "            release_type=(--release-type patch)\n",
+    "check-release --baseline-rev \"$baseline\" --all-features ${release_type[@]+\"${release_type[@]}\"}",
+];
+
+/// The lines F7 asks of the rule's file: a base branch `beta` and a prerelease base take the
+/// label rule, the stable rule's baseline is no prerelease's tag, and a shared major.minor is
+/// a patch.
+const SEMVER_RULE_NEEDLES: &[&str] = &[
+    "  if [ \"$1\" = beta ]; then\n    echo label\n",
+    "    *-*) echo label ;;\n",
+    "  git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' \"$1\"\n",
+    "    echo patch\n",
+];
+
+/// F7's producer on `ci.yml`'s semver step and the rule's file it sources: one step for both
+/// lines, read the same at any version of the tree.
+fn semver_producer(ci: &str, rules: &str) -> Result<(), String> {
+    for needle in SEMVER_STEP_NEEDLES {
+        require(ci, needle, "ci.yml")?;
+    }
+    for needle in SEMVER_RULE_NEEDLES {
+        require(rules, needle, ".github/scripts/semver_rule.sh")?;
     }
     Ok(())
 }
@@ -1422,10 +1364,10 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
         "F7",
         "ci.yml's semver job and release.yml's publish",
         |_| {
-            // the sentence's two clauses on the semver step, by the line the tree is on (#909)
+            // the sentence's two clauses on the one semver step, at any version of the tree
             semver_producer(
                 &read(".github/workflows/ci.yml")?,
-                line_of(&read("Cargo.toml")?)?,
+                &read(".github/scripts/semver_rule.sh")?,
             )?;
             let release = read(".github/workflows/release.yml")?;
             require(&release, "rust-lang/crates-io-auth-action@", "release.yml")?;
@@ -2527,8 +2469,8 @@ fn the_security_page_says_where_advisories_are_published_and_that_none_is_filed_
     }
 }
 
-/// `main`'s semver steps as its `ci.yml` writes them (`origin/main` at `6298954e`, the install
-/// and the check): what F7 must find once the front pages are picked onto the stable line.
+/// `main`'s semver steps as its `ci.yml` wrote them before the one step (`origin/main` at
+/// `6298954e`, the install and the check): the stable rule alone, which F7 refuses.
 const MAIN_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.51.0
         if: steps.semver-tool.outputs.cache-hit != 'true'
         env:
@@ -2562,8 +2504,8 @@ const MAIN_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features "${release_type[@]}"
 "##;
 
-/// `beta`'s semver steps as its `ci.yml` writes them (the install and the check, comments
-/// aside; `tests/arch_ci_semver_holds_beta_886.rs` holds the tree's own step byte for byte).
+/// `beta`'s semver steps as its `ci.yml` wrote them before the one step (the install and the
+/// check, comments aside): the label rule chosen by the base branch alone, which F7 refuses.
 const BETA_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.51.0
         if: steps.plan.outputs.docs_only != 'true' && steps.semver-tool.outputs.cache-hit != 'true'
         env:
@@ -2602,82 +2544,48 @@ const BETA_SEMVER_STEPS: &str = r##"      - name: Install cargo-semver-checks 0.
           "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
 "##;
 
-/// F7's producer asks each line's semver step for that line's own lines (#909). Until then it
-/// asked every tree for `beta`'s (the live label read, the `minor` hold, the base branch's
-/// test), so the README's sentence could not be carried to the stable line, whose step
-/// compares with the last stable tag and holds a patch to a patch.
+/// F7 asks the tree for one semver step serving both lines, whatever its version: each line's
+/// own step of #909 (`main`'s, `beta`'s) is refused, each line it asks of the step or the rule's
+/// file, taken out, is refused, and the tree's own step passes. Until then F7 asked a tree at a
+/// stable version for `main`'s step, so `beta`'s release commit failed it.
 #[test]
-fn f7_asks_the_semver_step_of_the_line_the_tree_is_on_909() {
-    assert_eq!(semver_producer(MAIN_SEMVER_STEPS, Line::Main), Ok(()));
-    assert_eq!(semver_producer(BETA_SEMVER_STEPS, Line::Beta), Ok(()));
-    // a line's step under the other line's version is refused, naming a line it lacks
+fn f7_asks_one_semver_step_for_both_lines_at_any_version() {
+    let ci = read(".github/workflows/ci.yml").unwrap();
+    let rules = read(".github/scripts/semver_rule.sh").unwrap();
+    assert_eq!(semver_producer(&ci, &rules), Ok(()));
+    // each line's own step, as the two lines' files carried it, lacks the other line's rule
     assert_eq!(
-        semver_producer(MAIN_SEMVER_STEPS, Line::Beta),
-        Err("ci.yml no longer holds `          if [ \"$BASE_REF\" = beta ]; then\n`".to_owned())
+        semver_producer(MAIN_SEMVER_STEPS, &rules),
+        Err("ci.yml no longer holds `          . .github/scripts/semver_rule.sh\n`".to_owned())
     );
     assert_eq!(
-        semver_producer(BETA_SEMVER_STEPS, Line::Main),
-        Err("ci.yml no longer holds `baseline=\"$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' \"$BASE_REV\")\"`".to_owned())
+        semver_producer(BETA_SEMVER_STEPS, &rules),
+        Err("ci.yml no longer holds `          . .github/scripts/semver_rule.sh\n`".to_owned())
     );
-    // each line the producer asks of a step, taken out of it, is refused
-    for (line, steps, needles) in [
-        (
-            Line::Main,
-            MAIN_SEMVER_STEPS,
-            &[
-                "cargo install cargo-semver-checks --version 0.51.0",
-                "--exclude 'v*-*' \"$BASE_REV\")\"",
-                "release_type=(--release-type patch)",
-                "--all-features \"${release_type[@]}\"",
-            ][..],
-        ),
-        (
-            Line::Beta,
-            BETA_SEMVER_STEPS,
-            &[
-                "cargo install cargo-semver-checks --version 0.51.0",
-                "--match 'v[0-9]*' \"$BASE_REV\")\"",
-                "if [ \"$BASE_REF\" = beta ]; then",
-                "baseline=\"$(git rev-parse HEAD^1)\"",
-                "--all-features --release-type minor",
-                "labels=$(gh api",
-                "== *\",api-break,\"* ]]; then",
-            ][..],
-        ),
-    ] {
-        for needle in needles {
-            let planted = steps.replacen(needle, "true", 1);
-            assert_ne!(planted, steps, "{needle}");
-            assert!(
-                semver_producer(&planted, line).is_err(),
-                "{line:?}: the step without `{needle}` passes"
-            );
-        }
+    for needle in SEMVER_STEP_NEEDLES {
+        assert!(ci.contains(needle), "the tree's ci.yml lacks `{needle}`");
+        let planted = ci.replace(needle, "true\n");
+        assert!(
+            semver_producer(&planted, &rules).is_err(),
+            "the step without `{needle}` passes"
+        );
     }
-    // the line is the manifest's version form, as release.yml reads a tag (F8)
-    let manifest =
-        |version: &str| format!("[package]\nname = \"bsv-rs\"\nversion = \"{version}\"\n");
-    assert_eq!(line_of(&manifest("0.9.0-beta.12")), Ok(Line::Beta));
-    assert_eq!(line_of(&manifest("0.8.16")), Ok(Line::Main));
-    for other in [
-        "0.9.0-rc.1",
-        "0.9.0-beta",
-        "0.9",
-        "0.9.0-beta.1+1",
-        "v0.9.0",
-        "",
-        // a leading zero, which release.yml's reading of a tag refuses
-        "0.09.0",
-        "0.9.0-beta.01",
-    ] {
-        assert!(line_of(&manifest(other)).is_err(), "{other}");
+    for needle in SEMVER_RULE_NEEDLES {
+        let planted = rules.replace(needle, "true\n");
+        assert_ne!(planted, rules, "{needle}");
+        assert!(
+            semver_producer(&ci, &planted).is_err(),
+            "the rule without `{needle}` passes"
+        );
     }
-    // the tree's own step under the tree's own line: F7's reading
-    let tree = line_of(&read("Cargo.toml").unwrap()).unwrap();
-    assert_eq!(
-        semver_producer(&read(".github/workflows/ci.yml").unwrap(), tree),
-        Ok(())
-    );
+    // F7 reads no version: its producer is the same function at a prerelease and at a stable
+    // version (the release commit's run of every test file at 0.9.0, 0.9.1 and 0.10.0-beta.1
+    // is recorded in docs/lanes/fix-line-semver.md)
+    let f7 = PRODUCERS
+        .iter()
+        .find(|(id, _, _)| *id == "F7")
+        .expect("F7's producer");
+    assert_eq!((f7.2)(""), Ok(vec![]));
 }
 
 /// A word of a workflow names a file by its exact name or not at all (the full matrix of
