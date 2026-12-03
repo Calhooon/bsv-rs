@@ -1218,6 +1218,20 @@ jobs:
       - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link
         run: |
           set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on beta:
+          # on one line beta takes no landing, so the check refuses; a refusal of the reader
+          # fails the check in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::main-in-beta: one line or two could not be read (the reader's words above); the check takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "::error::the line is \`main\` since the 0.9.0 merge: \`beta\` takes no landing; open this change against \`main\`"
+            exit 1
+          fi
+          # the reader's commit is beta's: the tree this check judges carries it while there are
+          # two lines (a commit of no line, or of main alone, could not be brought by the merge)
+          git merge-base --is-ancestor "$ONE_LINE_COMMIT" HEAD \
+            || { echo "::error::main-in-beta: ONE_LINE_COMMIT ($ONE_LINE_COMMIT, .github/scripts/line.sh) is not a commit of this tree's history"; exit 1; }
           git fetch --no-tags origin main
           base="$(git merge-base origin/main HEAD)"
           linked="$(git log --format=%B "$base..HEAD")"
@@ -1264,6 +1278,16 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on this
+          # pull request's own refs: on one line main is the only line and every commit is born
+          # here; on two the rule below; a refusal of the reader fails the job in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::beta-born: one line or two could not be read (the reader's words above); the guard takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; every commit of this pull request is born here"
+            exit 0
+          fi
           git fetch --no-tags origin beta
           # the admitted merge, stated once for both steps
           # shellcheck source=/dev/null
@@ -1352,6 +1376,16 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on this
+          # pull request's own refs: on one line main is the only line and every commit is born
+          # here; on two the rule below; a refusal of the reader fails the job in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::beta-born: one line or two could not be read (the reader's words above); the guard takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; every commit of this pull request is born here"
+            exit 0
+          fi
           git fetch --no-tags origin beta 'refs/tags/v*:refs/tags/v*'
           # the admitted merge, stated once for both steps
           # shellcheck source=/dev/null

@@ -765,7 +765,7 @@ fn sync_stage_r_reads(text: &str) -> Vec<String> {
 /// normalized (#97's third fold, the form #819 pins its macro file by). Whoever changes the
 /// workflow deliberately reads the change, then sets this to the digest the failure prints, in
 /// the same diff.
-const SYNC_FILE_DIGEST: u64 = 0xc63a_c1d6_ac8b_0910;
+const SYNC_FILE_DIGEST: u64 = 0xa761_bf4e_7341_dcb6;
 
 /// The sync workflow's text moved from its digest.
 fn sync_digest_refusals(text: &str) -> Vec<String> {
@@ -790,7 +790,8 @@ fn the_sync_workflow_is_pinned_whole_by_its_digest_97() {
         "{:?}",
         sync_digest_refusals(&text)
     );
-    let job = "    runs-on: ubuntu-latest\n";
+    // the sync job's own lines (the `line` job has a `runs-on:` of its own)
+    let job = "    if: needs.line.outputs.line == 'two'\n    runs-on: ubuntu-latest\n";
     let pick = "      - name: Cherry-pick main's commits onto beta\n        id: pick\n        run: |\n          set -euo pipefail\n";
     assert_eq!(text.matches(job).count(), 1);
     assert_eq!(text.matches(pick).count(), 1);
@@ -897,14 +898,15 @@ fn beta_born_fails_a_main_pr_commit_beta_did_not_bear_save_a_release() {
     );
     // and each line the later step copies, taken out of the link step alone
     for (from, to, lacks) in [
+        // the link step opens with the line's reader (.github/scripts/line.sh) before its fetch
         (
-            "          set -euo pipefail\n          git fetch --no-tags origin beta\n",
-            "          git fetch --no-tags origin beta\n",
+            "          set -euo pipefail\n          # one line or two (.github/scripts/line.sh), read on origin's main and never on this\n",
+            "          # one line or two (.github/scripts/line.sh), read on origin's main and never on this\n",
             "set -euo pipefail",
         ),
         (
-            "          set -euo pipefail\n          git fetch --no-tags origin beta\n",
-            "          set -euo pipefail\n",
+            "          fi\n          git fetch --no-tags origin beta\n",
+            "          fi\n",
             "git fetch --no-tags origin beta",
         ),
         (
@@ -1468,7 +1470,8 @@ fn every_variable_the_stage_r_dispatch_reads_has_its_one_definition_97() {
         sync_stage_r_reads(&text)
     );
     assert!(sync(&text).is_empty(), "{:?}", sync(&text));
-    let job = "    runs-on: ubuntu-latest\n";
+    // the sync job's own lines (the `line` job has a `runs-on:` of its own)
+    let job = "    if: needs.line.outputs.line == 'two'\n    runs-on: ubuntu-latest\n";
     let pick = "      - name: Cherry-pick main's commits onto beta\n        id: pick\n        run: |\n          set -euo pipefail\n";
     assert_eq!(text.matches(job).count(), 1);
     assert_eq!(text.matches(pick).count(), 1);

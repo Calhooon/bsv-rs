@@ -78,6 +78,10 @@ fn step_named<'a>(job: &'a str, name: &str) -> Option<&'a str> {
 /// the checkout; the test writes it into each clone it judges.
 const ADMITTED_MERGE: &str = ".github/scripts/beta_born_admitted_merge.sh";
 
+/// The line's reader each step sources first, and the commit it names.
+const LINE: &str = ".github/scripts/line.sh";
+const ONE_LINE_COMMIT: &str = "d3aec0f0fbb38d6e56d51453aef24835d555f548";
+
 /// The lines of the step's `run: |` block, its ten spaces of indentation taken off.
 fn script(step: &str) -> String {
     let (_, body) = step
@@ -302,6 +306,10 @@ fn judge(
     git(dir, &["clone", "-q", origin, clone.to_str().unwrap()]);
     // the checkout's copy of the admitted merge's file, as the step sources it
     fs::write(clone.join(ADMITTED_MERGE), function).unwrap();
+    // the line's reader, its commit read as beta's tip: a commit main's history lacks, so the
+    // steps judge on two lines (tests/arch_ci_one_line.rs holds the other states)
+    let tip = git(&clone, &["rev-parse", "origin/beta"]);
+    fs::write(clone.join(LINE), read(LINE).replace(ONE_LINE_COMMIT, &tip)).unwrap();
     // the step fetches the `v*` tags itself: none is here before it runs (the tag that is
     // no `v*` tag stays, as a full checkout would hold it)
     for tag in git(&clone, &["tag", "--list", "v*"]).lines() {

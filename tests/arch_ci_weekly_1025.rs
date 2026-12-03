@@ -1,4 +1,5 @@
-//! Everything a tag's run calls runs on `beta` once a week (#1025).
+//! Everything a tag's run calls runs on the line once a week (#1025): on `beta` while there are
+//! two lines, on `main` once `main` is the only line (`.github/scripts/line.sh`).
 //!
 //! `release.yml` calls `ci.yml` (whose whole test matrix runs on a call and a dispatch alone)
 //! and six workflows of its own (`docs.yml`, `msrv.yml`, `features.yml`, `machete.yml`,
@@ -13,11 +14,16 @@
 //!   called by a dispatched workflow on its dispatch path (a job of it whose `if:` is absent
 //!   or names `workflow_dispatch`, in a workflow whose `on:` carries `workflow_dispatch`:
 //!   `docs.yml`'s `release-checks` job reaching `release-checks.yml`, #99), so a call added to
-//!   the tag's run and reached by no week is refused; each with `--ref beta`, and each job's
-//!   wait listing that workflow on `--branch beta`;
-//! - its order: one chain, each dispatch job needing the one before it alone, every job under
-//!   `!cancelled()` (a red run does not stop the next), and the issue's job needing all six;
-//! - the issue: one job holding `issues: write`, titled `weekly: beta`, opened or rewritten on
+//!   the tag's run and reached by no week is refused; each with `--ref "$LINE_REF"`, and each
+//!   job's wait listing that workflow on `--branch "$LINE_REF"`, `LINE_REF` the `line` job's
+//!   answer in the step's own `env:`;
+//! - the line: a `line` job, needing nothing, reads `.github/scripts/line.sh`'s reader (`main`
+//!   on one line, `beta` on two, a refusal failing the run); its script is held byte for byte
+//!   (`LINE_STEP`) and run in repositories it builds by `arch_ci_one_line_flows.rs`;
+//! - its order: one chain, each dispatch job needing the one before it and the `line` job, every
+//!   job under `!cancelled()` and the `line` job's success (a red run does not stop the next; a
+//!   refused line dispatches nothing), and the issue's job needing all six and the line;
+//! - the issue: one job holding `issues: write`, titled `weekly: <line>`, opened or rewritten on
 //!   a red week and closed on a green one;
 //! - `RELEASING.md` step 14 (its numbered line and the paragraphs under it) naming the six as
 //!   a prerelease's witness, and `weekly.yml`.
@@ -35,7 +41,27 @@ use nightly_cap_rules::*;
 use std::fs;
 
 const ISSUE_JOB: &str = "report";
-const TITLE: &str = "title=\"weekly: beta\"";
+const LINE_JOB: &str = "line";
+const TITLE: &str = "title=\"weekly: ${LINE_REF}\"";
+/// Every job after the line's: run unless the run is cancelled, and only on a line read.
+const AFTER_THE_LINE: &str = "${{ !cancelled() && needs.line.result == 'success' }}";
+/// The `line` job's step, byte for byte: the reader asked, its answer the ref the week measures.
+pub const LINE_STEP: &str = r#"      - name: Read the line on origin's main
+        id: line
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::weekly: one line or two could not be read (the reader's words above); the week measures neither"; exit 1; }
+          case "$line" in
+            one)
+              echo "one line: \`main\` is the only line since the 0.9.0 merge; the week measures main"
+              ref=main ;;
+            two) ref=beta ;;
+            *) echo "::error::weekly: the reader answered '${line}'"; exit 1 ;;
+          esac
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+"#;
 
 fn releasing() -> String {
     fs::read_to_string(root().join("RELEASING.md")).expect("RELEASING.md")
@@ -144,10 +170,10 @@ fn weekly_errors(
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .windows(2)
-                .any(|w| w == ["--ref", "beta"])
+                .any(|w| w == ["--ref", "\"$LINE_REF\""])
             {
                 errors.push(format!(
-                    "weekly.yml {job}: `{line}` does not name `--ref beta`"
+                    "weekly.yml {job}: `{line}` does not name `--ref \"$LINE_REF\"`"
                 ));
             }
         }
@@ -160,22 +186,27 @@ fn weekly_errors(
                 !l.split_whitespace()
                     .collect::<Vec<_>>()
                     .windows(2)
-                    .any(|w| w == ["--branch", "beta"])
+                    .any(|w| w == ["--branch", "\"$LINE_REF\""])
             })
         {
             errors.push(format!(
-                "weekly.yml {job}: its wait does not list the dispatched run on `--branch beta`"
+                "weekly.yml {job}: its wait does not list the dispatched run on `--branch \"$LINE_REF\"`"
             ));
         }
-        if field(lines, "if") != Some("${{ !cancelled() }}") {
+        if !lines.contains(&"          LINE_REF: ${{ needs.line.outputs.ref }}") {
             errors.push(format!(
-                "weekly.yml {job}: its `if:` is {:?}, not `${{{{ !cancelled() }}}}`, so a red run before it stops it",
+                "weekly.yml {job}: its step's `env:` does not take `LINE_REF` from the `line` job"
+            ));
+        }
+        if field(lines, "if") != Some(AFTER_THE_LINE) {
+            errors.push(format!(
+                "weekly.yml {job}: its `if:` is {:?}, not `{AFTER_THE_LINE}`, so a red run before it stops it or a refused line dispatches",
                 field(lines, "if")
             ));
         }
         let expected: Vec<String> = match i {
-            0 => Vec::new(),
-            _ => vec![dispatchers[i - 1].0.clone()],
+            0 => vec![LINE_JOB.to_owned()],
+            _ => vec![LINE_JOB.to_owned(), dispatchers[i - 1].0.clone()],
         };
         if needs_of(lines) != expected {
             errors.push(format!(
@@ -196,7 +227,7 @@ fn weekly_errors(
     let missed = calls.iter().any(|c| !covered.contains(c));
     if stray || missed {
         errors.push(format!(
-            "weekly.yml: dispatches {started:?} on beta, reaching {covered:?}, where a tag's run calls {calls:?}"
+            "weekly.yml: dispatches {started:?} on the line, reaching {covered:?}, where a tag's run calls {calls:?}"
         ));
     }
 
@@ -207,15 +238,21 @@ fn weekly_errors(
             let mut need = needs_of(lines);
             need.sort();
             let mut all: Vec<String> = dispatchers.iter().map(|(n, _)| n.clone()).collect();
+            all.push(LINE_JOB.to_owned());
             all.sort();
             if need != all {
                 errors.push(format!(
-                    "weekly.yml {ISSUE_JOB}: needs {need:?}, not the six {all:?}"
+                    "weekly.yml {ISSUE_JOB}: needs {need:?}, not the six and the line {all:?}"
                 ));
             }
-            if field(lines, "if") != Some("${{ !cancelled() }}") {
+            if field(lines, "if") != Some(AFTER_THE_LINE) {
                 errors.push(format!(
-                    "weekly.yml {ISSUE_JOB}: its `if:` is not `!cancelled()`, so a red week opens no issue"
+                    "weekly.yml {ISSUE_JOB}: its `if:` is not `{AFTER_THE_LINE}`, so a red week opens no issue or a refused line opens one"
+                ));
+            }
+            if !lines.contains(&"          LINE_REF: ${{ needs.line.outputs.ref }}") {
+                errors.push(format!(
+                    "weekly.yml {ISSUE_JOB}: its step's `env:` does not take `LINE_REF` from the `line` job"
                 ));
             }
             let text = lines.join("\n");
@@ -223,7 +260,7 @@ fn weekly_errors(
                 errors.push(format!("weekly.yml {ISSUE_JOB}: no `issues: write`"));
             }
             for (needle, what) in [
-                (TITLE, "the title `weekly: beta`"),
+                (TITLE, "the title `weekly: <line>`"),
                 ("-f state=closed", "the close of a green week"),
                 ("-f title=\"$title\"", "the open of a red week"),
                 (
@@ -233,6 +270,44 @@ fn weekly_errors(
             ] {
                 if !text.contains(needle) {
                     errors.push(format!("weekly.yml {ISSUE_JOB}: lacks {what} (`{needle}`)"));
+                }
+            }
+        }
+    }
+    // the line: one job needing nothing, its step the reader's, its output the ref
+    match jobs.iter().find(|(name, _)| name == LINE_JOB) {
+        None => errors.push(format!("weekly.yml: no job `{LINE_JOB}` reads the line")),
+        Some((_, lines)) => {
+            let text = format!("{}\n", lines.join("\n"));
+            if !needs_of(lines).is_empty() || field(lines, "if").is_some() {
+                errors.push(format!(
+                    "weekly.yml {LINE_JOB}: it needs a job or carries an `if:`; it runs first, alone"
+                ));
+            }
+            // the step whole, from the file (the job's lines here are read without comments)
+            if weekly.matches(LINE_STEP).count() != 1
+                || !text.contains("      - name: Read the line on origin's main\n")
+            {
+                errors.push(format!(
+                    "weekly.yml {LINE_JOB}: its step is not `LINE_STEP` byte for byte"
+                ));
+            }
+            for (needle, what) in [
+                (
+                    "      ref: ${{ steps.line.outputs.ref }}",
+                    "its output `ref`",
+                ),
+                (
+                    "          fetch-depth: 0",
+                    "a checkout of the whole history",
+                ),
+                (
+                    "          persist-credentials: false",
+                    "a checkout keeping no credentials",
+                ),
+            ] {
+                if !text.contains(needle) {
+                    errors.push(format!("weekly.yml {LINE_JOB}: lacks {what} (`{needle}`)"));
                 }
             }
         }
@@ -304,7 +379,7 @@ fn refused(errors: &[String], needle: &str) {
 }
 
 #[test]
-fn everything_a_tags_run_calls_is_dispatched_on_beta_every_week_1025() {
+fn everything_a_tags_run_calls_is_dispatched_on_the_line_every_week_1025() {
     let (weekly, release, releasing, all) = tree();
     assert_eq!(
         release_calls(&release),
@@ -330,23 +405,28 @@ fn everything_a_tags_run_calls_is_dispatched_on_beta_every_week_1025() {
 #[test]
 fn a_planted_weekly_or_release_change_is_refused_1025() {
     let (weekly, release, releasing, all) = tree();
-    let plants: [(&str, &str, &str, &str); 16] = [
+    let plants: [(&str, &str, &str, &str); 21] = [
         ("weekly", "  schedule:\n    - cron: \"41 4 * * 0\"\n", "", "not a schedule and a dispatch alone"),
         ("weekly", "\"41 4 * * 0\"", "\"41 4 * * *\"", "not one cron that fires once a week"),
         ("weekly", "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches: [beta]\n", "not a schedule and a dispatch alone"),
-        ("weekly", "gh workflow run bench.yml --repo \"$GITHUB_REPOSITORY\" --ref beta", "echo bench.yml", "where a tag's run calls"),
-        ("weekly", "gh workflow run msrv.yml --repo \"$GITHUB_REPOSITORY\" --ref beta", "gh workflow run msrv.yml --repo \"$GITHUB_REPOSITORY\" --ref main", "does not name `--ref beta`"),
-        ("weekly", "--workflow ci.yml --branch beta", "--workflow ci.yml --branch main", "on `--branch beta`"),
-        ("weekly", "    needs: [features]\n", "    needs: [docs]\n", "so two of its runs can overlap"),
-        ("weekly", "  bench:\n    name: bench.yml on beta\n    needs: [ci]\n    if: ${{ !cancelled() }}\n", "  bench:\n    name: bench.yml on beta\n    needs: [ci]\n    if: ${{ success() }}\n", "so a red run before it stops it"),
-        ("weekly", "    needs: [docs, machete, msrv, features, ci, bench]\n", "    needs: [docs, machete, msrv, features, ci]\n", "not the six"),
-        ("weekly", "title=\"weekly: beta\"", "title=\"weekly\"", "the title `weekly: beta`"),
+        ("weekly", "gh workflow run bench.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo bench.yml", "where a tag's run calls"),
+        ("weekly", "gh workflow run msrv.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "gh workflow run msrv.yml --repo \"$GITHUB_REPOSITORY\" --ref beta", "does not name `--ref \"$LINE_REF\"`"),
+        ("weekly", "--workflow ci.yml --branch \"$LINE_REF\"", "--workflow ci.yml --branch beta", "on `--branch \"$LINE_REF\"`"),
+        ("weekly", "    needs: [line, features]\n", "    needs: [line, docs]\n", "so two of its runs can overlap"),
+        ("weekly", "    needs: [line, ci]\n    if: ${{ !cancelled() && needs.line.result == 'success' }}\n", "    needs: [line, ci]\n    if: ${{ success() }}\n", "so a red run before it stops it"),
+        ("weekly", "    needs: [line, ci]\n    if: ${{ !cancelled() && needs.line.result == 'success' }}\n", "    needs: [line, ci]\n    if: ${{ !cancelled() }}\n", "or a refused line dispatches"),
+        ("weekly", "    name: docs.yml on ${{ needs.line.outputs.ref }}\n    needs: [line]\n", "    name: docs.yml on ${{ needs.line.outputs.ref }}\n", "so two of its runs can overlap"),
+        ("weekly", "          LINE_REF: ${{ needs.line.outputs.ref }}\n", "          LINE_REF: beta\n", "does not take `LINE_REF` from the `line` job"),
+        ("weekly", "    needs: [line, docs, machete, msrv, features, ci, bench]\n", "    needs: [line, docs, machete, msrv, features, ci]\n", "not the six"),
+        ("weekly", "title=\"weekly: ${LINE_REF}\"", "title=\"weekly: beta\"", "the title `weekly: <line>`"),
+        ("weekly", "            one)\n", "            two)\n", "its step is not `LINE_STEP` byte for byte"),
+        ("weekly", "  line:\n    name: One line or two\n", "  first:\n    name: One line or two\n", "no job `line` reads the line"),
         ("weekly", "      gh api -X PATCH \"repos/$GITHUB_REPOSITORY/issues/$n\" --silent -f state=closed\n", "", "the close of a green week"),
         ("release", "  docs:\n", "  extra:\n    uses: ./.github/workflows/front-pages.yml\n  docs:\n", "where a tag's run calls"),
         // the chain's two links (#99): docs.yml no longer calls release-checks.yml on a
         // dispatch, and weekly.yml no longer dispatches docs.yml
         ("docs", "    if: github.event_name == 'workflow_dispatch'\n    uses: ./.github/workflows/release-checks.yml\n", "    if: github.event_name == 'workflow_call'\n    uses: ./.github/workflows/release-checks.yml\n", "where a tag's run calls"),
-        ("weekly", "gh workflow run docs.yml --repo \"$GITHUB_REPOSITORY\" --ref beta", "echo docs.yml", "where a tag's run calls"),
+        ("weekly", "gh workflow run docs.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo docs.yml", "where a tag's run calls"),
         ("releasing", "A prerelease's witness is all six", "A prerelease's witness is", "does not name `witness is all six`"),
         ("releasing", "\n\n   A prerelease's witness is all six", "\n\n15. A step between.\n\n   A prerelease's witness is all six", "does not name `weekly.yml`"),
     ];
