@@ -28,16 +28,17 @@ This crate has had no third-party security audit. The advisories published so fa
 
 | Line | Supported |
 |---|---|
-| The stable line: the latest patch of the minor on `main` | yes, by a patch release |
-| The current beta prerelease on `beta` | yes, in the next prerelease |
-| Older minors and older prereleases | no: upgrade to the latest patch of the stable minor |
+| The stable line: the latest patch of the latest stable minor | yes, by a patch release |
+| A prerelease of the next minor (`-beta.N`), while one is published | yes, in the next prerelease |
+| The stable minor before the latest | as each advisory states: its patched versions name a patch of that minor, or name none |
+| Older minors and older prereleases | no: upgrade to the latest patch of the latest stable minor |
 
-`Cargo.toml` on each line names its version; crates.io lists every published one.
+Each advisory on the Security tab names the versions it affects and the versions that carry its fix. A minor that no longer receives fixes is said so there, and here, once that is decided. `Cargo.toml` names the version of the tree it is in; crates.io lists every published one.
 
 ## What happens after a report
 
 1. The maintainers confirm the report in the draft advisory and say whether it is in scope.
-2. The fix is made off the public repository, on the advisory's temporary private fork, with a test that fails before it, for `beta` and for the stable line as a patch under `RELEASING.md`'s direction rule (the security-advisory class; the procedure is `RELEASING.md` step 23). The public pull requests are opened only when the release can follow in the same sitting, their two public CI runs (on `beta` and on the stable line) included.
+2. The fix is made off the public repository, on the advisory's temporary private fork, with a test that fails before it, for every line that will carry the fix (on the stable line, as a patch release; the procedure is `RELEASING.md`'s step "A security patch on the stable line"). The public pull requests are opened only when the release can follow in the same sitting, the public CI run of each of them included.
 3. The patch lands, is tagged and is published to crates.io in one sitting, and the advisory is published then on this repository's Security tab: the affected range, the patched versions, and the migration if there is one. An advisory may be published with no patched version: GHSA-82g9-h6jw-r99f named none on either line on 2026-11-16, and its text says what a caller does instead. No file is sent to the RustSec advisory database ("Published advisories", below; "CVE ids" there says what is true of a CVE id).
 4. The advisory on the Security tab is what reaches users. `cargo audit` and `cargo deny` report no advisory of this crate published after 2026-11-13: "Published advisories", below, says what each tool reports and how to hear of an advisory. A defect that every published release carries is answered by the patch and the advisory, and nothing is yanked (where the advisory names no patched version, as GHSA-82g9-h6jw-r99f, by the advisory alone, until a version is patched): a yank reaches no lockfile and leaves a build with nothing to resolve to. A release that is wrong against its predecessor is yanked and superseded (`RELEASING.md` step 9).
 

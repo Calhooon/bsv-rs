@@ -1284,7 +1284,10 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
     (
         "F4",
         "tests/sibling/column.json's entries and corpora, and ci.yml's sibling job",
-        |_| {
+        |line| {
+            if line.contains("`beta`") || line.contains("`main`") {
+                return Err("the line names a branch; the registry's page of a release outlives where a branch stands".into());
+            }
             let text = read("tests/sibling/column.json")?;
             let column: serde_json::Value = serde_json::from_str(&text)
                 .map_err(|e| format!("tests/sibling/column.json: {e}"))?;
@@ -1305,19 +1308,34 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
                 "\n    name: sibling\n",
                 "judges the script verdicts against bsv-script-lean",
             )?;
-            // "on `beta`" is the pull request clause, "before every tag cut from it" the push
-            // clause (a tag's call is not a push to main): both (the strength re-read's F-4)
-            for clause in [
-                "github.base_ref == 'beta'",
-                "github.event_name != 'push' || github.ref != 'refs/heads/main'",
-            ] {
-                require(&condition, clause, "ci.yml's sibling job")?;
-            }
+            // "before every tag is published": a tag's call of ci.yml is a push of a tag, never
+            // a push to a branch, so the job's push clause admits it, and release.yml's publish
+            // waits on that call, so a divergence fails the release. The sentence names no
+            // branch: which pull requests run the job is the workflow's, and moves with it
+            // (`docs/lanes/fix-line-words.md`: the README of a release is its registry page for
+            // good)
+            sibling_admits_a_tag(&condition)?;
+            let release = read(".github/workflows/release.yml")?;
+            let call = release
+                .split("\n  ci:\n")
+                .nth(1)
+                .ok_or("release.yml has no `ci` job")?;
             require(
-                &read(".github/workflows/release.yml")?,
+                call.lines().take(4).collect::<Vec<_>>().join("\n").as_str(),
                 "uses: ./.github/workflows/ci.yml",
-                "release.yml",
+                "release.yml's ci job",
             )?;
+            let publish = release
+                .split("\n  publish:\n")
+                .nth(1)
+                .ok_or("release.yml has no `publish` job")?;
+            let needs = publish
+                .lines()
+                .find(|l| l.trim_start().starts_with("needs:"))
+                .ok_or("release.yml's publish job names no `needs`")?;
+            if !needs.contains(" ci,") && !needs.contains(" ci]") && !needs.contains("[ci") {
+                return Err("release.yml's publish job does not wait on its ci call".into());
+            }
             Ok(vec![entries, corpora.len() as u64])
         },
     ),
@@ -1436,11 +1454,17 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
             Ok(vec![])
         },
     ),
-    ("F8", "release.yml's two lines", |_| {
+    ("F8", "release.yml's tag forms", |line| {
+        // the sentence names no branch (`docs/lanes/fix-line-words.md`): a prerelease is a
+        // `-beta.N` tag, which release.yml admits beside the plain `vX.Y.Z`, and `cargo add`
+        // takes no prerelease
+        if line.contains("`beta`") || line.contains("`main`") {
+            return Err("the line names a branch; the registry's page of a release outlives where a branch stands".into());
+        }
         require(
             &read(".github/workflows/release.yml")?,
-            "*-beta.*) line=beta ;;",
-            "release.yml",
+            r"\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]",
+            "release.yml's tag form",
         )?;
         Ok(vec![])
     }),
@@ -2467,6 +2491,134 @@ fn the_security_page_says_where_advisories_are_published_and_that_none_is_filed_
             "{what}: {refusals:?}"
         );
     }
+}
+
+/// Whether ci.yml's sibling job's condition lets a tag's call of ci.yml through (F4, "before
+/// every tag is published"). A tag's call runs under the caller's event, a push of the tag, so
+/// the condition must hold a push clause that leaves out a branch alone
+/// (`github.event_name != 'push' || github.ref != 'refs/heads/...'`), and no other clause that
+/// reads the event or the ref: a condition that leaves out every push leaves out the tag's call
+/// with it.
+fn sibling_admits_a_tag(condition: &str) -> Result<(), String> {
+    const PUSH_CLAUSE: &str = "github.event_name != 'push' || github.ref != 'refs/heads/";
+    let refused = |why: &str| {
+        Err(format!(
+            "ci.yml's sibling job's condition `{condition}` can leave out a tag's call ({why}); the sentence says it runs before every tag"
+        ))
+    };
+    if condition.contains("refs/tags") {
+        return refused("it names a tag");
+    }
+    if condition.contains("github.event_name ==") {
+        return refused("it admits named events alone");
+    }
+    if !condition.contains(PUSH_CLAUSE) {
+        return refused("it holds no push clause that leaves out a branch alone");
+    }
+    if condition
+        .match_indices("github.event_name != 'push'")
+        .any(|(at, _)| !condition[at..].starts_with(PUSH_CLAUSE))
+    {
+        return refused("a push clause leaves out every push");
+    }
+    if condition
+        .match_indices("github.ref")
+        .any(|(at, _)| !condition[at..].starts_with("github.ref != 'refs/heads/"))
+    {
+        return refused("it reads the ref otherwise than to leave out a branch");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_sibling_condition_must_let_a_tags_call_through() {
+    let ci = read(".github/workflows/ci.yml").unwrap();
+    let job = ci.split("\n  sibling:\n").nth(1).unwrap();
+    let condition: String = job.lines().take(5).collect();
+    assert_eq!(sibling_admits_a_tag(&condition), Ok(()), "{condition}");
+    for planted in [
+        // every push left out, the tag's call among them
+        "if: >-  (github.event_name != 'pull_request' || github.base_ref == 'beta') &&  (github.event_name != 'push')",
+        "if: >-  github.event_name != 'push'",
+        "if: >-  (github.event_name != 'push' || github.ref != 'refs/heads/main') && github.event_name != 'push'",
+        // pull requests alone
+        "if: >-  github.event_name == 'pull_request'",
+        // a tag named
+        "if: >-  (github.event_name != 'push' || github.ref != 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/')",
+        // the ref read otherwise
+        "if: >-  (github.event_name != 'push' || github.ref != 'refs/heads/main') && github.ref == 'refs/heads/beta'",
+    ] {
+        assert!(sibling_admits_a_tag(planted).is_err(), "admitted: {planted}");
+    }
+}
+
+/// The supported lines of `SECURITY.md`, row for row (`docs/lanes/fix-line-words.md`): what
+/// each kind of version receives, named by its place among the published versions and never by
+/// a branch, so the page
+/// a reporter reads is true while a prerelease line is open, at a stable release and after it.
+/// Which minors before the latest still receive fixes is each advisory's to state (its patched
+/// versions), so the page decides nothing a release has not decided.
+const SUPPORTED_LINES: &[&str] = &[
+    "| The stable line: the latest patch of the latest stable minor | yes, by a patch release |",
+    "| A prerelease of the next minor (`-beta.N`), while one is published | yes, in the next prerelease |",
+    "| The stable minor before the latest | as each advisory states: its patched versions name a patch of that minor, or name none |",
+    "| Older minors and older prereleases | no: upgrade to the latest patch of the latest stable minor |",
+];
+
+/// `SECURITY.md`'s supported lines and its steps after a report, from `## Supported lines` to
+/// `## Verifying a release`, refused where they name a branch: the page outlives where a branch
+/// stands (a release's tree is its page on the registry and on the default branch for good).
+fn security_policy_names_a_branch(page: &str) -> Vec<String> {
+    let Some(start) = page.find("\n## Supported lines\n") else {
+        return vec!["SECURITY.md has no `## Supported lines`".into()];
+    };
+    let end = page[start..]
+        .find("\n## Verifying a release\n")
+        .map_or(page.len(), |e| start + e);
+    let mut found = Vec::new();
+    let table: Vec<&str> = page[start..end]
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| Line |"))
+        .collect();
+    if table != SUPPORTED_LINES {
+        found.push(format!(
+            "SECURITY.md's supported lines read {table:?}, not {SUPPORTED_LINES:?}"
+        ));
+    }
+    for line in page[start..end].lines() {
+        for branch in ["`main`", "`beta`"] {
+            if line.contains(branch) {
+                found.push(format!(
+                    "SECURITY.md names the branch {branch} as a line: {line}"
+                ));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_security_policy_names_its_lines_by_version_never_by_branch() {
+    let page = read("SECURITY.md").unwrap();
+    let found = security_policy_names_a_branch(&page);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    // the guard refuses the page's words of before: a row on a branch, a step for two branches
+    let planted = page.replacen(
+        "the latest patch of the latest stable minor |",
+        "the latest patch of the minor on `main` |",
+        1,
+    );
+    assert_ne!(planted, page);
+    assert!(!security_policy_names_a_branch(&planted).is_empty());
+    let planted = page.replacen(
+        "for every line that will carry the fix",
+        "for `beta` and for the stable line",
+        1,
+    );
+    assert_ne!(planted, page);
+    assert!(security_policy_names_a_branch(&planted)
+        .iter()
+        .any(|f| f.contains("`beta`")));
 }
 
 /// `main`'s semver steps as its `ci.yml` wrote them before the one step (`origin/main` at

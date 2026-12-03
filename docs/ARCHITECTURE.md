@@ -130,20 +130,20 @@ cycle by `tests/beef_cycle.rs` (#160), and `src/block/` has its `CLAUDE.md`
 
 ## 4. The lines and the gates
 
-**The lines.** `main` is the stable line: every change through a PR, the
-required checks green, rebase-merged, linear history. `beta` is the
-programme's line (epic #101): every lane PR targets it, one concern each,
-reviewed cold before the captain merges; `main` merges into `beta` after every
-stable patch, `beta` into `main` at a phase exit as the next minor. A tag
-`vX.Y.Z` on `main` is a release of record; `vX.Y.Z-beta.N` on `beta` a
-prerelease; either runs `release.yml`, which re-runs CI, runs the measurement
+**The lines.** The stable line carries the latest minor and takes its
+patches; a next minor, while one is in development, is published as
+prereleases before its stable release. Every change reaches a branch through
+a PR, the required checks green, rebase-merged, linear history, one concern
+each; which branches are open and how a change moves between them is
+[RELEASING.md](../RELEASING.md)'s. A tag `vX.Y.Z` is a release of record and
+`vX.Y.Z-beta.N` a prerelease; either runs `release.yml`, which re-runs CI, runs the measurement
 workflows (`bench.yml`, `msrv.yml`, `features.yml`, `machete.yml`,
 `docs.yml` for actionlint, off the push run since 2026-10-27) and publishes through
 crates.io trusted publishing, nothing from a laptop: since 2026-11-12 the
 crate's setting on crates.io requires it, so no credential in the tree or on a
-host can publish this crate (`RELEASING.md` step 7). A beta tag is never
+host can publish this crate (`RELEASING.md` step 7). A prerelease tag is never
 admitted to the stack's line. [RELEASING.md](../RELEASING.md), [NORTH-STAR.md](NORTH-STAR.md).
-Documentation runs in `ci.yml` on every pull request and push of both lines,
+Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.
 The node oracle's judge (#97) runs beside `ci.yml` on a pull request into

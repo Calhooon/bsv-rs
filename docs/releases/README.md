@@ -7,6 +7,6 @@
 - `## Not changed`: what a reader might expect to have moved and did not.
 - `## How it was checked`: the runs behind the release's sentences, by what they were run on.
 
-It lands on `beta` by its own pull request before the tag, and `main` takes it by `git cherry-pick -x` with the front pages under the direction rule's fifth class (`RELEASING.md`; the owner's word of 2026-11-12). It names no figure the page's generated block already carries, and nothing of a draft advisory.
+It lands by its own pull request before the tag, in the tree the tag is cut from, with the other front pages (`RELEASING.md` says how a front page reaches each line that carries the release). It names no figure the page's generated block already carries, and nothing of a draft advisory.
 
 A minor's move has a page of its own beside these notes: [MIGRATION-0.9.md](../MIGRATION-0.9.md), from the newest 0.8 release to 0.9.0.

@@ -81,10 +81,11 @@ overlay's row names its three crates, the middleware worker's its two), and the
 two rows it lacks say so. The requirement is the manifest's own text (a bare
 `0.8.0` is cargo's caret, `^0.8.0`), the resolved version is what a lockfile
 committed at that tip holds, and the date beside a sha is its commit's committer
-date (UTC). The captain refreshes this table before every release, by its own
-pull request on `beta` ahead of the release pull request (`RELEASING.md` step
-3). The features, targets, test selections, production cells and captains are
-the 2026-10-23 snapshot's unless a cell says otherwise.
+date (UTC). This table is refreshed before every release, by a pull request
+of its own ahead of the release pull request (`RELEASING.md`, the step "A
+release is a PR like any other"). The features, targets, test selections,
+production cells and captains are the 2026-10-23 snapshot's unless a cell says
+otherwise.
 
 | Consumer and remote manifest | Ref read | bsv-rs requirement | Resolved version | Features and slice (2026-10-23 `[X]`) | Target; hermetic test selection | Production bsv-rs | Captain `[D]` |
 |---|---|---|---|---|---|---|---|
@@ -94,11 +95,11 @@ the 2026-10-23 snapshot's unless a cell says otherwise.
 | bsv-wallet-toolbox-rs, beta line | `beta` `184c4182` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` in the root and in `fuzz/` `[X]` | no lock committed `[X]` | as above | as above | [D] Unknown | Toolbox captain, stack keeper |
 | [bsv-overlay-cloudflare](https://github.com/Calhooon/bsv-overlay-cloudflare), crates `bsv-overlay-engine`, `bsv-overlay-discovery` and `bsv-overlay-cloudflare` | `main` `a2f8c7bc` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` in the root and in `workers/` (a caret requirement since `2c626f7c`, 2026-11-17; `=0.7.2` before) `[X]` | 0.8.13 (`Cargo.lock` and `workers/Cargo.lock`) `[X]` | default + `overlay`; overlay worker adds `wasm`, app-layer tests add `auth` | Native engine workspace and wasm32 worker workspace (`workers/Cargo.toml`, which `crates/overlay-cloudflare` and `crates/low-app-layer` name by `package.workspace`) | `[D]` 0.5.0 with worker 0.1.3 on 2026-10-13; current unknown | Stack keeper until named |
 | rust-message-box (the relay); not on crates.io's reverse-dependency list on 2026-11-12 | `main` `44a63204` (2026-10-21), read 2026-11-12 `[X]` | `=0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` (read at `44a63204` on 2026-11-29 `[X]`; not read on 2026-10-23 or 2026-11-10); `tests/load_gen/`, a native binary, asks default + `auth,wallet,http,primitives` `[X]` | wasm32 (`crate-type` `cdylib`, `rlib`) `[X]`; test selection not read | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `97d003bb` (2026-11-18), read 2026-11-28 `[X]` | `0.8.12` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests but `payment_core::tests::the_door_verifies_against_the_sdks_dispatched_signing_digest` (below) | [D] Unknown | Stack keeper until named |
+| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `4a99c088` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests, the whole selection since `4a99c088` (below) | [D] Unknown | Stack keeper until named |
 | [chaintracks-cloudflare](https://github.com/Calhooon/chaintracks-cloudflare), crate `bsv-chaintracks-cloudflare` | `main` `54336437` (2026-11-27), read 2026-11-27 `[X]` | `0.8.12` `[X]` | 0.8.12 (`Cargo.lock`, committed since `413f9eec`, 2026-11-17) `[X]` | `block`, no defaults `[X]` | wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
 | [bsv-tracker](https://github.com/Calhooon/bsv-tracker/blob/96a55b5be5af5b2eecc88d3ac2cf36edcb8ddd06/Cargo.toml) | `main` `96a55b5b` (2026-11-18), read 2026-11-28 `[X]` | `0.8.0` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | `transaction`, no defaults; wasm adds `wasm` | Native and wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
 | bsv-tracker, beta line | `beta` `3cfba165` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` `[X]` | 0.9.0-beta.7 (`Cargo.lock`) `[X]` | `transaction`, no defaults (read 2026-11-14 `[X]`) | not read | [D] Unknown | Stack keeper until named |
-| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/7f430ccd3e1a7cb861ac4b5ced7987c91578a64c/Cargo.toml), alias `bsv-sdk` | `main` `7f430ccd` (2026-11-28), read 2026-11-28 `[X]` | `0.8.11` `[X]` | 0.8.11 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
+| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/7f430ccd3e1a7cb861ac4b5ced7987c91578a64c/Cargo.toml), alias `bsv-sdk` | `main` `7f430ccd` (2026-11-28), read 2026-11-28 `[X]` | `0.8.11` `[X]` | 0.8.11 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests but three tests of one hand-built BEEF fixture (below) | [D] Unknown | Stack keeper until named |
 | [bsv-messagebox-cloudflare](https://github.com/Calhooon/bsv-messagebox-cloudflare/blob/9e9082e40171efe7a98e8effdc57aa2a7f4aaa1c/Cargo.toml) | `main` `9e9082e4` (2026-11-27), read 2026-11-28 `[X]` | `0.8.12` in the root, `0.8.1` in `tests/load_gen/` `[X]` | 0.8.12 (`Cargo.lock`, committed since 2026-11-17) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library tests; the integration suite's version guard asserts the resolved bsv-rs is 0.8.12 (0.8.3 at the revision locked until 2026-11-28) and is excluded, as any later patch fails it; `tests/load_gen` is a separate live client, excluded | [D] Unknown | Stack keeper until named |
 | [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/751e4877205663ce272f11896a916bff29cc9f98/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `751e4877` (2026-11-18), read 2026-11-28 `[X]` | `0.8.12` in the root and in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
 | [bsv-agent-template](https://github.com/Calhooon/bsv-agent-template/blob/b1dcbdbfa9d8beab6783dc515789f5690968f462/Cargo.toml), alias `bsv-sdk`; not on crates.io's reverse-dependency list on 2026-11-14 | `main` `b1dcbdbf` (2026-10-13; the linked commit, still the tip), read 2026-11-28 `[X]` | `0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32 | [D] Unknown | Stack keeper until named |
@@ -337,6 +338,43 @@ fourteen `SKIP` lines and `{"include":[]}`, by design (the section of
 worker's rows on the 0.8 line before; no consumer's build was run for this
 move, so the pull request into `main` that carries it is the witness.
 
+## The rows' moves after 2026-11-28
+
+Two rows changed after the move of 2026-11-28, each by a pull request of its
+own, and the pin table above is theirs since.
+
+- `bsv-middleware-rs` moved to `4a99c088` (the tip of its `main` from
+  2026-11-28 03:22Z, the consumer's pull request #36): the test the section
+  above left out builds its `SIGHASH_CHRONICLE` spend at transaction version 2
+  there, so the exclusion went and the row runs its library and integration
+  tests whole; its requirement stays `0.8.12`.
+- `bsv-wallet-infra-cloudflare` leaves out three tests at `7f430ccd`, by name:
+  the unit test `door::beef_measure::tests::the_counts_are_the_parses` and, in
+  `tests/beef_measure.rs`, `the_estimate_bounds_the_parse` and
+  `the_inline_door_holds_its_request_under_the_ceiling`. Each builds a BEEF by
+  hand whose BUMP places leaves outside its one-level tree and expects it
+  parsed, which 0.8.14's reader refuses; the three go when the row moves to a
+  revision whose fixture holds on both sides of 0.8.14.
+
+## How the consumers name this crate
+
+Every requirement of [dependents.lock](dependents.lock) is a version on
+crates.io: a caret (`0.8.12`, `0.6.0`) or an exact version (`=0.8.13`); the
+pin table's rows for a consumer's own prerelease line, which the lock does not
+hold, name an exact prerelease (`=0.9.0-beta.N`). No row names a git source, a
+branch or a tag of this repository; a row's `branch` is the consumer's own
+branch, the one its `rev` was read on. For every row the plan admits, the
+`dependents` job reads each manifest of the row at the row's revision and
+refuses, before it builds that manifest, a requirement or features other than
+the row's or a `git` or `path` source (`.github/scripts/dependents.py`, `run`).
+
+A consumer moves to 0.9.0 by its own pull request: the move from the newest
+0.8 release is [MIGRATION-0.9.md](MIGRATION-0.9.md), every break with its fix.
+Until a consumer's requirement admits 0.9.0, the plan skips its row on a 0.9
+tree (on 0.9.0-beta.13, 0.9.0 and 0.9.1 alike, every row today: `0.8.12
+excludes 0.9.0`), and the row's requirement and revision move here when its
+pin does.
+
 ## How the checks work
 
 `dependents-plan` validates the lock and selects admitted requirements on pull
@@ -380,19 +418,21 @@ in rustdoc JSON formats), with `--all-features`. The
 [tool's baseline-rev mode](https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.51.0#does-the-crate-im-checking-have-to-be-published-on-cratesio)
 reads the baseline's tree, and the tool documents its
 [release-type override](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/src/main.rs).
-Into `beta` (#886): the baseline is the commit the pull request is tested on
-(`HEAD^1` of the merge ref) and the release type is named, `--release-type minor`,
-since every version on `beta` is a prerelease and the tool, left to infer the
-type, reads any prerelease step as a major one and runs no check; a lint
-failure passes only under the `api-break` label, read live before the check
-(`RELEASING.md` step 2, `tests/arch_ci_semver_holds_beta_886.rs`). Into any
-other base this line's `ci.yml` compares with the last `v*` tag reachable from
-the PR base commit, the release type inferred from the version change; a pull
-request into `main` runs `main`'s own `ci.yml`, which holds a version on the
-baseline's `major.minor` to `--release-type patch` against the last stable tag.
-What the tool has no lint for it passes on either line: a changed return type
-(beyond a value gained or lost) and a changed parameter type among them, so a
-green `semver` is no evidence for such a change: `docs/public-surface.txt`
+One step serves every base, its rule chosen by the pull request's base
+(`.github/scripts/semver_rule.sh`). The label rule, when the base branch is
+`beta` or the base commit's manifest reads a prerelease version (#886): the
+baseline is the commit the pull request is tested on (`HEAD^1` of the merge
+ref) and the release type is named, `--release-type minor`, since the tool,
+left to infer the type, reads any prerelease step as a major one and runs no
+check; a lint failure passes only under the `api-break` label, read live
+before the check (`RELEASING.md` step 2,
+`tests/arch_ci_semver_holds_beta_886.rs`). The stable rule, for any other
+base: the baseline is the newest stable tag behind the base commit (a
+prerelease's tag is never one), and a version whose `major.minor` is the
+baseline's is held to `--release-type patch`, any other move inferred by the
+tool. What the tool has no lint for it passes under either rule: a changed
+return type (beyond a value gained or lost) and a changed parameter type among
+them, so a green `semver` is no evidence for such a change: `docs/public-surface.txt`
 (every item the sources declare `pub`, with its whole signature) is, since a
 pull request that retypes a door must carry the moved line
 (`python3 -B .github/scripts/public_surface.py`, checked by the Test Suite's
