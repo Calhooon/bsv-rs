@@ -24,11 +24,24 @@ use std::sync::{Mutex, MutexGuard};
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// dhat allows one profiler per process; a test takes this before it builds one.
+/// The heap figures dhat reads are the whole process's, and it allows one
+/// profiler a process: EVERY test of this binary takes this guard as its
+/// opening statement and holds it for its whole body, its setup included, so no
+/// neighbour allocates or frees while another measures (under `cargo test` the
+/// tests are threads of one process). A guard taken only around the measured
+/// call left the neighbours' setup outside it: a 4,000,000-byte script built
+/// by one test was counted into another's live figure.
+/// `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
 static PROFILER: Mutex<()> = Mutex::new(());
+
+/// Waits for the guard; a poisoned lock still serializes the next test.
 fn serial() -> MutexGuard<'static, ()> {
     PROFILER.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// The guard as its holder lends it: a measuring helper asks for it, so it
+/// cannot be called by a test that does not hold it.
+type Held<'a> = &'a MutexGuard<'static, ()>;
 
 /// Live heap a within-budget materialisation may hold: well under this (the
 /// bounded peak is ~the budget plus the input and a clone), and smaller than an
@@ -40,8 +53,7 @@ const PEAK_BOUND: usize = 64 << 20; // 64 MiB
 const BUDGET: usize = 32_000_000;
 
 /// Runs `f` under a dhat profiler and returns its value and the live-heap peak.
-fn measure<T>(f: impl FnOnce() -> T) -> (T, usize) {
-    let _serial = serial();
+fn measure<T>(_held: Held<'_>, f: impl FnOnce() -> T) -> (T, usize) {
     let file = std::env::temp_dir().join(format!("bsv-rs-chunkbudget-{}.json", std::process::id()));
     let profiler = dhat::Profiler::builder().file_name(&file).build();
     let value = f();
@@ -82,11 +94,12 @@ fn spend_of(locking: &[u8], memory_limit: Option<usize>) -> Spend {
 
 #[test]
 fn a_budgeted_spend_of_a_many_opcode_locking_script_declines_before_materialising_its_chunks() {
+    let serial = serial();
     // 2 M opcodes exceed the set 32 MB budget (which admits ~1 M chunks
     // native), so this declines before the vector is built.
     let locking = many_opcode_script(2_000_000);
     let (verdict, peak): (Result<bool, ScriptEvaluationError>, usize) =
-        measure(|| spend_of(&locking, Some(BUDGET)).validate());
+        measure(&serial, || spend_of(&locking, Some(BUDGET)).validate());
     // The materialisation is refused before the allocation: the live heap stays
     // a small multiple of the budget.
     assert!(
@@ -107,10 +120,11 @@ fn a_budgeted_spend_of_a_many_opcode_locking_script_declines_before_materialisin
 
 #[test]
 fn a_pushdrop_decode_of_a_many_opcode_script_declines_before_materialising_its_chunks() {
+    let serial = serial();
     // The token decoders carry a 32 MB default ceiling; a script past it declines
     // before the vector is built.
     let script = LockingScript::from_binary(&many_opcode_script(4_000_000)).unwrap();
-    let (decoded, peak) = measure(|| PushDrop::decode(&script));
+    let (decoded, peak) = measure(&serial, || PushDrop::decode(&script));
     assert!(
         decoded.is_err(),
         "a 4,000,000-opcode script is not a PushDrop token"
@@ -123,12 +137,13 @@ fn a_pushdrop_decode_of_a_many_opcode_script_declines_before_materialising_its_c
 
 #[test]
 fn an_ordinary_script_parses_and_validates_unchanged_within_the_budget() {
+    let serial = serial();
     // A standard P2PKH locking script: a handful of chunks, far below any
     // budget, so it parses whole and its verdict is unchanged (S2).
     let locking =
         bsv_rs::primitives::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
     let (verdict, peak): (Result<bool, ScriptEvaluationError>, usize) =
-        measure(|| spend_of(&locking, None).validate());
+        measure(&serial, || spend_of(&locking, None).validate());
     // Not a resource decline: a real script verdict (the trivial unlocking
     // does not satisfy P2PKH), unchanged by this fix.
     assert_eq!(verdict.unwrap_err().resource_limit, None);
@@ -137,8 +152,7 @@ fn an_ordinary_script_parses_and_validates_unchanged_within_the_budget() {
 
 /// The live heap `f` leaves behind while its value is held, measured under a
 /// dhat profiler: the bytes live after `f` returns, less those live before.
-fn live_after<T>(f: impl FnOnce() -> T) -> (T, usize) {
-    let _serial = serial();
+fn live_after<T>(_held: Held<'_>, f: impl FnOnce() -> T) -> (T, usize) {
     let file = std::env::temp_dir().join(format!("bsv-rs-chunklive-{}.json", std::process::id()));
     let profiler = dhat::Profiler::builder().file_name(&file).build();
     let base = dhat::HeapStats::get().curr_bytes;
@@ -151,6 +165,7 @@ fn live_after<T>(f: impl FnOnce() -> T) -> (T, usize) {
 
 #[test]
 fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
+    let serial = serial();
     // An unlocking script of 100,000 opcodes parses within the shared budget;
     // the 2,000,000-opcode locking script then crosses what it left and
     // declines. The spend must keep no chunk list of the unlocking script it
@@ -166,7 +181,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
     let unlocking = many_opcode_script(N);
     let locking = many_opcode_script(2_000_000);
     let unit = core::mem::size_of::<bsv_rs::script::ScriptChunk>();
-    let (spend, spend_live) = live_after(|| {
+    let (spend, spend_live) = live_after(&serial, || {
         Spend::new(SpendParams {
             source_txid: [0x11; 32],
             source_output_index: 0,
@@ -186,7 +201,7 @@ fn a_locking_decline_holds_no_chunk_list_of_the_unlocking_script() {
             work_limit: Some(50_000_000),
         })
     });
-    let ((u, l), scripts_live) = live_after(|| {
+    let ((u, l), scripts_live) = live_after(&serial, || {
         let u = UnlockingScript::from_binary(&unlocking).unwrap();
         let l = LockingScript::from_binary(&locking).unwrap();
         let _ = u.as_script().chunks_bounded(Some(BUDGET));

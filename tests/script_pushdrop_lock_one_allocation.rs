@@ -14,8 +14,17 @@ use bsv_rs::script::templates::{LockPosition, PushDrop};
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
-/// The one dhat profiler of this process.
+/// The one dhat profiler of this process, whose heap figures are the whole
+/// process's: EVERY test of this binary takes this guard as its opening
+/// statement and holds it for its whole body, so no neighbour allocates while
+/// another counts its blocks (under `cargo test` the tests are threads of one
+/// process). `tests/arch_heap_measuring_tests_take_the_guard.rs` holds the rule.
 static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits for the guard; a poisoned lock still serializes the next test.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    PROFILER.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn key() -> bsv_rs::primitives::PublicKey {
     PrivateKey::from_hex("0000000000000000000000000000000000000000000000000000000000000009")
@@ -46,7 +55,7 @@ fn lock_hex(fields: Vec<Vec<u8>>, position: LockPosition) -> String {
 
 #[test]
 fn the_lock_writes_the_same_bytes_at_both_positions_with_and_without_a_signature() {
-    let _serial = PROFILER.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = serial();
     let key = format!("21{KEY_9_COMPRESSED}");
     let data = "054253563230087472616e736665720431303030";
     let mut signed = bench_fields();
@@ -85,7 +94,7 @@ fn hex(bytes: &[u8]) -> String {
 /// copy, and no reallocation.
 #[test]
 fn a_three_field_lock_builds_its_chunk_list_in_one_allocation_545() {
-    let _serial = PROFILER.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = serial();
     for position in [LockPosition::Before, LockPosition::After] {
         let template = PushDrop::new(key(), bench_fields()).with_position(position);
         let profiler = dhat::Profiler::builder().testing().build();
