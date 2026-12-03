@@ -7,12 +7,13 @@
 //! the bytes both stacks and the step held off them when the allocator
 //! refused, `attempted` those and the bytes asked (the complete mutation run
 //! of 2026-12-02, #705). The default mode's 1 GiB element bound itself is
-//! held by the two tests at the end, by hand.
+//! held by the three tests at the end, by hand.
 
 use super::{reserve_element, ELEMENT_CEILING};
 use crate::script::evaluation_error::{ScriptEvaluationError, ScriptResource, ScriptResourceLimit};
 use crate::script::op::{
-    OP_1, OP_CAT, OP_DROP, OP_DUP, OP_NOP4, OP_NOP5, OP_NOP6, OP_NUM2BIN, OP_SPLIT,
+    OP_0, OP_1, OP_CAT, OP_DROP, OP_DUP, OP_ENDIF, OP_IF, OP_LSHIFT, OP_NOP4, OP_NOP5, OP_NOP6,
+    OP_NUM2BIN, OP_RSHIFT, OP_SPLIT,
 };
 use crate::script::spend::{Spend, SpendParams};
 use crate::script::{LockingScript, Script, UnlockingScript};
@@ -204,6 +205,22 @@ fn a_left_or_right_the_allocator_refuses_holds_the_data_and_the_length_705() {
     }
 }
 
+/// `OP_LSHIFT` and `OP_RSHIFT` of 10 bytes by 2 bits beside a 2-byte
+/// element, the 10-byte result refused under a ceiling of 5: the value's 10
+/// bytes and the count's 1 held off the stacks (`bitwise.rs:91:38`, `+` to
+/// `*` and `+` to `-`: 10 and 9 held).
+#[test]
+fn a_shift_the_allocator_refuses_holds_the_value_and_the_count_705() {
+    for opcode in [OP_LSHIFT, OP_RSHIFT] {
+        let message = refused(
+            under_ceiling(5, opcode, &[vec![0x5a, 0x5a], vec![3; 10], vec![2]]),
+            13,
+            10,
+        );
+        assert_eq!(message, "Stack memory usage has exceeded 13 bytes");
+    }
+}
+
 /// `OP_1 <size> OP_NUM2BIN` then `tail`, `OP_DROP OP_1`, run whole.
 fn padded_one(size: u32, tail: &[u8]) -> Result<bool, ScriptEvaluationError> {
     let mut lock = Script::new();
@@ -236,4 +253,20 @@ fn a_cat_to_exactly_the_element_bound_is_valid_705() {
         padded_one(1 << 29, &[OP_DUP, OP_CAT]).map_err(|e| e.message),
         Ok(true)
     );
+}
+
+/// A push of exactly the default mode's element bound, 2^30 bytes, in a
+/// branch not taken, is valid uncapped: the step refuses a push past the
+/// bound, executed or not, and not one at it (`mod.rs:708:28`, `>` to `==`
+/// and `>` to `>=`: the step's refusal at 2^30).
+#[test]
+#[ignore = "by hand: about 3.2 GB resident; cargo test --lib --features full a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705 -- --ignored"]
+fn a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705() {
+    let mut lock = Script::new();
+    lock.write_opcode(OP_0)
+        .write_opcode(OP_IF)
+        .write_bin(&vec![0u8; 1 << 30])
+        .write_opcode(OP_ENDIF)
+        .write_opcode(OP_1);
+    assert_eq!(uncapped(lock).validate().map_err(|e| e.message), Ok(true));
 }
