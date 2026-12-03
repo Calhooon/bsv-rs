@@ -2,17 +2,23 @@ name: sibling-run
 run-name: sibling-run ${{ github.event.pull_request.head.sha || github.sha }}
 
 # The node oracle's judge, stage R (#97; tests/sibling/CLAUDE.md, "The judge"; RELEASING.md step
-# 25): the one job a pull request into beta runs outside ci.yml. It builds the head's crate against
-# the sibling at the head's own pin and runs beta's `sibling_harness.py raw` on it, with no secret,
-# no environment and no write: it judges nothing and uploads the raw output as `sibling-raw`, which
-# sibling-judge.yml, on main, reads with beta's files and reports as the App's check
-# `sibling-judge`. It runs on every pull request into beta and on a dispatch (the sync's on its
-# branch, a re-drive by hand), with no path filter and no condition but the upload's: a skipped
-# stage R would be a run without an artifact. A run that reached a verdict ends success whatever
-# the verdict; a crate that does not build ends failure with no artifact. ci.yml's `sibling` stays.
+# 25): the one job a pull request into the line runs outside ci.yml. It builds the head's crate
+# against the sibling at the head's own pin and runs the line's `sibling_harness.py raw` on it,
+# with no secret, no environment and no write: it judges nothing and uploads the raw output as
+# `sibling-raw`, which sibling-judge.yml, on main, reads with the line's files and reports as the
+# App's check `sibling-judge`. It runs on every pull request into beta or main and on a dispatch
+# (the sync's on its branch, a re-drive by hand), with no path filter and no condition but the
+# upload's: a skipped stage R would be a run without an artifact. Which of those pull requests is
+# owed a check is the judge's question, not this file's. A run that reached a verdict ends success
+# whatever the verdict; a crate that does not build ends failure with no artifact. ci.yml's
+# `sibling` stays.
+# The line: one line, `main`, once the history of `refs/heads/main` contains ONE_LINE_COMMIT (the
+# commit of the last prerelease of the 0.9 line, a commit of beta that only the minor's merge brings
+# to main), else the judge's line is `beta`; read by git in the step below, never by HEAD or a pull
+# request's ref, and a line that cannot be read ends the job, never a guess.
 on:
   pull_request:
-    branches: [beta]
+    branches: [beta, main]
   workflow_dispatch:
 
 permissions:
@@ -39,15 +45,45 @@ jobs:
           path: head
           persist-credentials: false
 
-      # beta's scripts run on the head's tree: the head's own .github/scripts is never executed
-      - name: Check out beta
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: refs/heads/beta
-          path: judge
-          persist-credentials: false
+      # the line by the witness above: main's branch fetched with its history and no tree (never the
+      # merge ref, whose second parent is the head, and never the head), the commit fetched by its
+      # id, then the ancestry: 0 is one line (main), 1 is two (beta), anything else, a shallow
+      # history or a failed fetch ends the job with its words. The tip of the line it names is
+      # checked out by sha to `judge/`: the line's scripts run on the head's tree, the head's own
+      # .github/scripts is never executed (git alone, no credential kept and no expression, so stage
+      # R's steps and their expressions are those of before)
+      - name: Check out the line
+        shell: bash
+        run: |
+          set -euo pipefail
+          ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
+          refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git init -q line
+          git -C line fetch -q --no-tags --filter=tree:0 "$url" \
+            +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
+          [ "$(git -C line rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          rc=0
+          git -C line merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          case "$rc" in
+            0) name=main ;;
+            1) name=beta ;;
+            *) refuse "git merge-base --is-ancestor exited $rc" ;;
+          esac
+          if [ "$name" = main ]; then
+            tip="$(git -C line rev-parse refs/line/main)"
+          else
+            tip="$(git ls-remote "$url" refs/heads/beta | cut -f1)" || refuse "the read of refs/heads/beta failed"
+          fi
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || refuse "the tip of $name does not read as a commit"
+          rm -rf line
+          git init -q judge
+          git -C judge fetch -q --no-tags --depth 1 "$url" "$tip"
+          git -C judge checkout -q --detach "$tip"
+          test "$(git -C judge rev-parse HEAD)" = "$tip"
+          echo "the judge's line: $name at $tip (one line once main's history holds $ONE_LINE_COMMIT)"
 
-      # the head's pin, never beta's: a pull request that moves the pin is run at its own
+      # the head's pin, never the line's: a pull request that moves the pin is run at its own
       - name: Read the head's pin
         id: pin
         shell: bash
