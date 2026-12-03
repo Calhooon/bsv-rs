@@ -1,9 +1,15 @@
-//! Every heavy run on the runners holds the slots of its window: fourteen of the account's
-//! twenty inside its own, six outside.
+//! Every heavy run on the runners holds the slots of its window: forty of the account's
+//! sixty inside its own, twenty outside, so twenty are always left to pull requests.
+//!
+//! The figures since 2026-12-02, when the account went from twenty hosted slots to sixty
+//! (fourteen, six and an input's bound of twenty until then): a heavy run takes at most
+//! [`ACCOUNT_SLOTS`] less [`RESERVED_SLOTS`], inside this crate's window that forty, inside
+//! another repository's window and by day twenty, the dispatch input's bound 1 to 40. A
+//! literal on a matrix that does not read the plan stays at most [`LITERAL_MAX_PARALLEL`].
 //!
 //! The heavy-run cap by window (#791, the owner's word of 2026-11-04 17:1xZ through the
 //! keeper, amending the fleet's runner cap of six of 10:0xZ 2026-11-03, `docs/lanes/ci-speed-7.md`,
-//! "The fleet's runner cap"): the account's twenty hosted runners are one pool across bsv-rs,
+//! "The fleet's runner cap"): the account's hosted runners are one pool across bsv-rs,
 //! the CLI, the toolbox and the stack; a heavy hosted run (a complete mutation run, a nightly)
 //! takes up to [`WINDOW_MAX_PARALLEL`] inside its own window when no other heavy run of the
 //! account is scheduled there, [`SHARED_MAX_PARALLEL`] otherwise, and a dispatch input
@@ -15,7 +21,7 @@
 //! `.github/workflows/*.yml` and that script (nothing else; no network, no environment) at the
 //! string level and refuses, naming it: a heavy matrix without `max-parallel`, a literal on
 //! the nightly's two matrices or above six elsewhere, a reading of anything but the plan's
-//! output, a plan whose figures pass fourteen, six or twenty or that does not hand out
+//! output, a plan whose figures pass forty, twenty or forty or that does not hand out
 //! `heavy_max_parallel`, and the two heavy jobs gone from the nightly (so the guard cannot pass
 //! by finding nothing). `ci.yml`'s two matrices (the Test
 //! Suite cells, the dependents) are not heavy on a pull request, but the nightly dispatches the
@@ -34,17 +40,30 @@ mod grown;
 use std::fs;
 use std::path::PathBuf;
 
-/// Inside its own window a heavy run holds at most fourteen of the twenty runners (#791).
-const WINDOW_MAX_PARALLEL: u32 = 14;
+/// The account's hosted slots since 2026-12-02 (twenty until then).
+const ACCOUNT_SLOTS: u32 = 60;
 
-/// Outside it, and on every matrix that does not read the plan, at most six.
-const SHARED_MAX_PARALLEL: u32 = 6;
+/// The slots a heavy run always leaves to the pull requests of every repository of the account.
+const RESERVED_SLOTS: u32 = 20;
 
-/// The dispatch input's bound: the account's twenty slots.
-const INPUT_MAX_PARALLEL: u32 = 20;
+/// Inside its own window a heavy run holds at most forty of the sixty runners (#791; fourteen
+/// of twenty until 2026-12-02).
+const WINDOW_MAX_PARALLEL: u32 = ACCOUNT_SLOTS - RESERVED_SLOTS;
+
+/// Outside it (another repository's window, the day) at most twenty (six until 2026-12-02).
+const SHARED_MAX_PARALLEL: u32 = 20;
+
+/// The dispatch input's bound: the forty a heavy run may take (twenty until 2026-12-02).
+const INPUT_MAX_PARALLEL: u32 = ACCOUNT_SLOTS - RESERVED_SLOTS;
+
+/// On every matrix that does not read the plan, a literal at most six, as before the account
+/// grew: the figure of `ci.yml`'s matrices under a dispatch and of every other workflow's.
+const LITERAL_MAX_PARALLEL: u32 = 6;
+
+const _: () = assert!(SHARED_MAX_PARALLEL <= WINDOW_MAX_PARALLEL);
 
 /// The heavy matrices that must read the plan, never a literal, each with the one reading of
-/// the plan it may make (#791): the window's waves, the tail after them at six (#791's fold,
+/// the plan it may make (#791): the window's waves, the tail after them at the shared figure (#791's fold,
 /// the keeper's word of 2026-11-04 18:0xZ) and the fuzz stage after the last shard.
 const PLAN_MATRICES: [(&str, &str); 3] = [
     ("nightly.yml mutants", PLAN_READING),
@@ -172,10 +191,23 @@ fn plan_errors(plan: &str) -> Vec<String> {
             None => errors.push(format!("nightly_mutants.py: no `{name} = <integer>`")),
         }
     }
+    // The plan states the account's slots and the reserve its figures are read against.
+    for (name, figure) in [
+        ("ACCOUNT_SLOTS", ACCOUNT_SLOTS),
+        ("RESERVED_SLOTS", RESERVED_SLOTS),
+    ] {
+        match constant(plan, name) {
+            Some(n) if n == figure => {}
+            Some(n) => errors.push(format!(
+                "nightly_mutants.py: {name} = {n}, not the account's {figure}"
+            )),
+            None => errors.push(format!("nightly_mutants.py: no `{name} = <integer>`")),
+        }
+    }
     match bounds(plan) {
         Some((1, high)) if (1..=INPUT_MAX_PARALLEL).contains(&high) => {}
         Some((low, high)) => errors.push(format!(
-            "nightly_mutants.py: PARALLEL_BOUNDS = ({low}, {high}), outside 1 to the account's {INPUT_MAX_PARALLEL}"
+            "nightly_mutants.py: PARALLEL_BOUNDS = ({low}, {high}), outside 1 to {INPUT_MAX_PARALLEL}, the account's {ACCOUNT_SLOTS} less the {RESERVED_SLOTS} left to pull requests"
         )),
         None => errors.push("nightly_mutants.py: no `PARALLEL_BOUNDS = (<low>, <high>)`".to_owned()),
     }
@@ -187,7 +219,7 @@ fn plan_errors(plan: &str) -> Vec<String> {
     for line in TAIL_LINES {
         if !plan.lines().any(|have| have.trim() == line) {
             errors.push(format!(
-                "nightly_mutants.py: the plan does not split the tail at six: no `{line}`"
+                "nightly_mutants.py: the plan does not split the tail at the shared figure: no `{line}`"
             ));
         }
     }
@@ -229,9 +261,9 @@ fn cap_errors(workflows: &[(String, String)], plan: &str) -> Vec<String> {
                     reads.unwrap_or_default()
                 )),
                 [value] => match value.parse::<u32>() {
-                    Ok(n) if (1..=SHARED_MAX_PARALLEL).contains(&n) => {},
+                    Ok(n) if (1..=LITERAL_MAX_PARALLEL).contains(&n) => {},
                     Ok(n) => errors.push(format!(
-                        "{file} {job}: max-parallel {n}, above the shared cap of {SHARED_MAX_PARALLEL}"
+                        "{file} {job}: max-parallel {n}, above the shared cap of {LITERAL_MAX_PARALLEL}"
                     )),
                     Err(_) => errors.push(format!(
                         "{file} {job}: max-parallel `{value}` is neither a literal nor `{PLAN_READING}`"
@@ -436,7 +468,7 @@ fn a_literal_cap_or_the_line_removed_is_refused_791() {
             .iter()
             .filter(|(_, other)| *other != reading)
             .map(|(_, other)| other.to_string());
-        for literal in ["6", "14", "20"]
+        for literal in ["6", "14", "20", "40"]
             .map(str::to_owned)
             .into_iter()
             .chain(others)
@@ -458,9 +490,14 @@ fn a_literal_cap_or_the_line_removed_is_refused_791() {
         }
     }
     for (from, to) in [
-        ("WINDOW_PARALLEL = 14\n", "WINDOW_PARALLEL = 15\n"),
-        ("SHARED_PARALLEL = 6\n", "SHARED_PARALLEL = 7\n"),
-        ("PARALLEL_BOUNDS = (1, 20)\n", "PARALLEL_BOUNDS = (1, 21)\n"),
+        // RED on the base: 14, 6 and (1, 20), the figures of the account's twenty slots.
+        ("WINDOW_PARALLEL = 40\n", "WINDOW_PARALLEL = 41\n"),
+        ("SHARED_PARALLEL = 20\n", "SHARED_PARALLEL = 21\n"),
+        ("PARALLEL_BOUNDS = (1, 40)\n", "PARALLEL_BOUNDS = (1, 41)\n"),
+        // A run that could take all sixty, or one that reserves fewer than twenty.
+        ("PARALLEL_BOUNDS = (1, 40)\n", "PARALLEL_BOUNDS = (1, 60)\n"),
+        ("ACCOUNT_SLOTS = 60\n", "ACCOUNT_SLOTS = 80\n"),
+        ("RESERVED_SLOTS = 20\n", "RESERVED_SLOTS = 0\n"),
     ] {
         let raised = plan.replacen(from, to, 1);
         assert_ne!(raised, plan, "{from}");
@@ -482,7 +519,7 @@ fn a_literal_cap_or_the_line_removed_is_refused_791() {
         let errors = cap_errors(&workflows(), &edited);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].contains("does not split the tail at six"),
+            errors[0].contains("does not split the tail at the shared figure"),
             "{errors:?}"
         );
     }
@@ -704,9 +741,9 @@ fn ci_matrix_errors(ci: &str) -> Vec<String> {
         });
         match dispatch.map(str::parse::<u32>) {
             None => errors.push(format!("ci.yml {job}: a matrix without `max-parallel`")),
-            Some(Ok(n)) if (1..=SHARED_MAX_PARALLEL).contains(&n) => {}
+            Some(Ok(n)) if (1..=LITERAL_MAX_PARALLEL).contains(&n) => {}
             Some(Ok(n)) => errors.push(format!(
-                "ci.yml {job}: max-parallel {n} on a dispatch, above the shared cap of {SHARED_MAX_PARALLEL}"
+                "ci.yml {job}: max-parallel {n} on a dispatch, above the shared cap of {LITERAL_MAX_PARALLEL}"
             )),
             Some(Err(_)) => errors.push(format!("ci.yml {job}: max-parallel `{}` unread", value.unwrap_or(""))),
         }
@@ -1710,4 +1747,77 @@ fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
             ("a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705", a_probe_of_a_pull_requests_head_is_built_and_run_without_root_705),
         ]);
     });
+}
+
+/// The jobs that do not run beside one surface of the complete run alone (the dispatch's
+/// `surface` input): the fuzz targets, both full-set dispatches and the bench.
+const NOT_BESIDE_ONE_SURFACE: [&str; 4] = ["fuzz", "ci-full-beta", "ci-full-main", "bench"];
+
+/// What is wrong with the nightly's reading of its `surface` input.
+fn surface_errors(nightly: &str, plan: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for needle in [
+        "      surface:\n",
+        "          ONE_SURFACE: ${{ inputs.surface }}\n",
+        "            --surface \"$ONE_SURFACE\"\n",
+    ] {
+        if !nightly.contains(needle) {
+            errors.push(format!("nightly.yml: no `{}`", needle.trim()));
+        }
+    }
+    if !plan.contains("    planner.add_argument(\"--surface\", default=None,\n") {
+        errors.push("nightly_mutants.py: the plan takes no `--surface`".to_owned());
+    }
+    for (name, lines) in jobs(nightly) {
+        if !NOT_BESIDE_ONE_SURFACE.contains(&name.as_str()) {
+            continue;
+        }
+        let gated = lines
+            .iter()
+            .any(|line| line.starts_with("    if: ") && line.contains("&& inputs.surface == ''"));
+        if !gated {
+            errors.push(format!(
+                "nightly.yml {name}: runs beside one surface alone (no `inputs.surface == ''` in its `if:`)"
+            ));
+        }
+    }
+    errors
+}
+
+#[test]
+fn one_surface_alone_runs_its_shards_and_no_heavy_job_after_them() {
+    let nightly = read(".github/workflows/nightly.yml");
+    let plan = read(".github/scripts/nightly_mutants.py");
+    assert_eq!(surface_errors(&nightly, &plan), Vec::<String>::new());
+    // The shards, their tail and the score job read no `surface`: they run what the plan gives.
+    for job in ["mutants", "mutants-tail", "mutation-score"] {
+        assert!(
+            !grown::job_text(&nightly, job).contains("inputs.surface"),
+            "{job}"
+        );
+    }
+    for job in NOT_BESIDE_ONE_SURFACE {
+        let text = grown::job_text(&nightly, job);
+        let open = grown::in_job(
+            &nightly,
+            job,
+            text,
+            &text.replacen(" && inputs.surface == ''", "", 1),
+        );
+        assert_ne!(open, nightly, "{job}");
+        assert_eq!(
+            surface_errors(&open, &plan),
+            [format!(
+                "nightly.yml {job}: runs beside one surface alone (no `inputs.surface == ''` in its `if:`)"
+            )]
+        );
+    }
+    let unread = nightly.replacen("            --surface \"$ONE_SURFACE\"\n", "", 1);
+    assert_eq!(surface_errors(&unread, &plan).len(), 1);
+    let deaf = plan.replacen(
+        "planner.add_argument(\"--surface\"",
+        "planner.add_argument(\"--area\"",
+        1,
+    );
+    assert_eq!(surface_errors(&nightly, &deaf).len(), 1);
 }

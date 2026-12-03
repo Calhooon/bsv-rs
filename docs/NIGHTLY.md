@@ -134,7 +134,10 @@ beside it, following `ci.yml`. The mutation jobs' token has only `contents: read
 The shards are the plan's (cut 7, below). Since the six-hour finding of run
 46809018009 a complete run's count for each surface is derived from the measured
 minutes in the tree (`derived_shards`, the section "A complete run's shards from
-measured minutes" below): fifty-seven on the figures of 2026-12-02 with every
+measured minutes" below): fifty-nine on the minutes of the complete run of
+2026-12-02 (run 46886154726, "The BEEF surface's shards from that run's own
+minutes" below), twenty-four script, eleven BEEF, two Merkle, four wire, fourteen
+substrates and four identity; fifty-seven on the figures before that run, with every
 split file in its surface (#705, "Every file of a surface is measured" below),
 eighteen script, six BEEF, one Merkle, seven wire, seventeen substrates and eight
 identity; forty-seven before the split files came in (three BEEF, one identity).
@@ -153,7 +156,8 @@ the plan's figure by window (below; at six, the fleet's cap of the keeper's line
 of 10:0xZ 2026-11-03 until #791, five waves, 6, 6, 6, 6 and 2 since #705's fold (four, 6, 6, 6 and 6, before it; 6, 6, 6 and 5 before the identity shard); the twenty of the
 fixed lists replayed at about 3h07m from run 41579707627's shard times,
 `docs/lanes/ci-speed-7.md`; at fourteen, two waves, 14 and 12 (14 and 10 before #705's fold, 14 and 9 before the identity shard), the second the
-tail at six when it is projected past 09:00Z, below); a night is as many as its
+tail at six when it is projected past 09:00Z, below; at forty since 2026-12-02,
+two waves, 40 and 19, the tail at twenty); a night is as many as its
 files' estimated minutes need, at the same figure.
 
 **The heavy-run cap by window (#791).** The owner's word of 2026-11-04
@@ -161,7 +165,15 @@ files' estimated minutes need, at the same figure.
 fleet's cap of six: a heavy hosted run (a complete mutation run, a nightly)
 takes up to fourteen of the account's twenty slots inside its own window
 when no other heavy run of the account is scheduled in that window, six
-otherwise. The plan (`nightly_mutants.py plan`, `heavy_max_parallel`) reads
+otherwise. **Since 2026-12-02 the account has sixty hosted slots**, and the
+figures are, as decided that day: a heavy run takes at most forty and always
+leaves twenty for the pull requests of every repository of the account: forty
+inside this crate's window, twenty inside another repository's window and by
+day, the dispatch input's bound 1 to 40 (`ACCOUNT_SLOTS`, `RESERVED_SLOTS`,
+`WINDOW_PARALLEL`, `SHARED_PARALLEL` and `PARALLEL_BOUNDS` in the script;
+`tests/arch_nightly_cap.rs` refuses a figure above them). Where the text below
+quotes fourteen, six and twenty, it quotes the rule as it was worded for twenty
+slots; the table's figures are today's. The plan (`nightly_mutants.py plan`, `heavy_max_parallel`) reads
 the plan step's UTC clock (minutes after the dispatch) against the keeper's
 windows table, kept as data in
 the script (`HEAVY_WINDOWS`, one row per window with its owner and source, so
@@ -169,15 +181,16 @@ a later word edits a row):
 
 | Window (UTC) | Owner | Figure here |
 | --- | --- | ---: |
-| 01:00Z to 09:00Z | bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches | 14 |
-| 17:00Z to 20:00Z (the keeper's table of 2026-11-04 18:0xZ, superseding the one-hour entries of 2026-11-03) | bsv-wallet-cli's night | 6 |
-| 20:00Z to 01:00Z (the same table; a window past midnight wraps) | the toolbox's night | 6 |
-| 09:00Z to 17:00Z (the same table: outside every window) | the day, every repository's PR CI | 6 |
-| any other hour | none | 6 |
+| 01:00Z to 09:00Z | bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches | 40 |
+| 17:00Z to 20:00Z (the keeper's table of 2026-11-04 18:0xZ, superseding the one-hour entries of 2026-11-03) | bsv-wallet-cli's night | 20 |
+| 20:00Z to 01:00Z (the same table; a window past midnight wraps) | the toolbox's night | 20 |
+| 09:00Z to 17:00Z (the same table: outside every window) | the day, every repository's PR CI | 20 |
+| any other hour | none | 20 |
 
-None runs at fourteen while another heavy run's window holds the hour. The
-dispatch input `heavy_max_parallel` (an integer from 1 to 20; empty by
-default) overrides the window for one run. The plan writes the figure as
+None runs at forty while another heavy run's window holds the hour. The
+dispatch input `heavy_max_parallel` (an integer from 1 to 40; empty by
+default) overrides the window for one run; forty-one would leave nineteen of
+the sixty, and is refused. The plan writes the figure as
 `max_parallel` and why as `max_parallel_reason` (the window matched, "outside
 every window", or the dispatch input) into `plan.json` and the step's
 outputs.
@@ -199,10 +212,12 @@ estimates (its shards are not the complete run's). The shards whose wave ends at
 or before 09:00Z are the `mutants` job's matrix at the window's figure; the rest
 are the tail, the `mutants-tail` job (the same steps and artifact names, pinned
 byte for byte; `needs: [source, mutants]`, `!cancelled()`, skipped on an empty
-tail) at `max_parallel_tail`, six. A run whose opening wave already ends past
-09:00Z runs whole at six with no tail; outside the window there is no tail. The
-dispatch input sets the window's waves only; the tail stays six (outside the
-window it is the whole run's figure, as before the fold). `plan.json` keeps
+tail) at `max_parallel_tail`, the shared figure (twenty; six until 2026-12-02). A run whose opening wave already ends past
+09:00Z runs whole at the shared figure with no tail; outside the window there is no tail. The
+dispatch input sets the window's waves only; the tail stays the shared figure (outside the
+window it is the whole run's figure, as before the fold), and an input under the
+shared figure holds the tail, such a late run and the fuzz stage too, so a run never
+takes more slots than it was given. `plan.json` keeps
 `matrix` (every shard, the score's planned set) and adds `matrix_window`,
 `matrix_tail`, `shards_tail`, `max_parallel_tail` and `max_parallel_fuzz`; the
 step's `matrix` output is the window's waves and `matrix_tail` the tail;
@@ -211,12 +226,13 @@ step's `matrix` output is the window's waves and `matrix_tail` the tail;
 0/8 and wire 2/3) a complete run runs whole at fourteen when dispatched by
 01:22Z; at 03:00Z its waves end at 06:32Z and 10:37Z, so 14 shards run at
 fourteen and the 11 after them (the three wire shards and the eight substrates
-shards; 9 before #705's fold, wire 2/3 and the eight substrates) are the tail; at 07:00Z the opening wave ends at 10:32Z and the whole run is at six. The
+shards; 9 before #705's fold, wire 2/3 and the eight substrates) are the tail; at 07:00Z the opening wave ends at 10:32Z and the whole run is at six
+(the figures of fourteen and six; at forty that record's 25 shards are one wave, whole in the window when dispatched by 04:55Z). The
 word's "by about 04:00Z" reads a shorter run than the record measures. The waves
 are a bound: GitHub starts a queued shard as soon as any slot frees, so the
 window's job ends no later than its projection. The mutant shards read
 `max_parallel` and `max_parallel_tail`, the fuzz targets `max_parallel_fuzz` (the
-window's figure, six after a tail, which ends past the window; a literal 6 until
+window's figure, the tail's after a tail, which ends past the window; a literal 6 until
 #791); the fuzz stage and the score job need both shard jobs. The
 night's record names both in its run entry and a complete run's record in its
 producing-run section ("23 shards at 14 at a time, at 07:00Z, inside this
@@ -977,6 +993,8 @@ table, never a new failure of the night.
 gh workflow run nightly.yml --ref beta
 # The complete run (the day's one dispatch in the 01:00Z slot from the chain of 2026-11-05 on, the window's start, so the whole run fits at fourteen by the record's minutes; the keeper's word of 2026-11-04 18:2xZ; 07:00Z until the beta.7 cut; the incremental night keeps 07:00Z): for a release that moves the minor version, before any public step of it (RELEASING.md step 3, decided on 2026-12-02; at each prerelease pin until then), after a measured cap change, by hand.
 gh workflow run nightly.yml --ref beta -f mode=complete
+# One surface of the complete run alone (here the BEEF surface, at most 20 slots): its files in the shards the plan derives, judged against their floors, recorded nowhere; no fuzz target, no full-set dispatch, no bench.
+gh workflow run nightly.yml --ref beta -f mode=complete -f surface=beef -f heavy_max_parallel=20
 # The captain's Sunday night: the night, then the bench after beta's run, then main's (#683).
 gh workflow run nightly.yml --ref beta -f weekly=true
 ```
@@ -1040,12 +1058,88 @@ its surface has no complete figure: a missing or unfinished shard fails closed a
 before. Each complete run whose record lands in `docs/census/` refreshes the
 measurement, so the counts follow the suite.
 
-The plan assumes the account's twenty concurrent jobs and #791's figures (fourteen
-inside this crate's window, six after it). At fourteen from 01:00Z the
-fifty-seven shards are projected to end about 27.8 hours later (the window's 28,
-the tail's 29 at six); the dispatch input `heavy_max_parallel=20` gives about
-19.9 hours (40 in the window, the tail's 17 at six), inside a day. Before the
-split files came in the forty-seven were 23 and 15.5 hours. Each
+### The BEEF surface's shards from that run's own minutes (run 46886154726)
+
+The complete run of 2026-12-02 on `beta` at `6d0e5577` (run 46886154726, the
+fifty-seven shards above) stands for five of its six surfaces. Of the six BEEF
+shards two ended past the 240-minute bound (246.2 and 293.1 minutes a job; the
+others 167.3, 197.8 and 234.6) and a third, shard 5/6, ended its two stages after
+299 minutes and reached its 315-minute deadline inside the lone re-run of one timed-out mutant, so
+its record was incomplete by time and every BEEF file read PARTIAL.
+
+What the plan assumed, and where it was wrong: 0.714 minutes a mutant, the slowest
+BEEF shard of run 46809018009, measured on the three `beef*.rs` files alone (765
+mutants, 2 to 6 stage-one survivors a shard), applied to the 1,449 mutants the set
+lists since the split files came in. The split files do not cost what those three
+cost: the run's shards had 27 to 39 stage-one survivors each (197 in all, 51 of them
+survivors of the whole set), and each survivor of stage one runs the surface's whole
+set in stage two, 2.0 minutes when caught there and 5.7 when not. Stage two took
+577 of the surface's 1,297 mutant-minutes where it had taken 48 of 486. By file,
+minutes a mutant: `beef_stream/budget.rs` 3.48, `beef/link_budget.rs` and
+`beef/merge_graph.rs` 2.97, `beef/signing.rs` 2.34, `beef_stream/deferred.rs` 1.98
+(153 mutants, 302 minutes, the most of any file but `beef_stream.rs`'s 284 for its
+508 mutants at 0.56). The slowest shard ran 1.157 minutes a mutant, not 0.714.
+
+The two timeouts, both in stage one at BEEF's 300-second minimum (a stage-one
+baseline's tests ran 26 and 76 seconds in the two passes): `src/transaction/beef_stream.rs:1320:9`
+(`replace BeefDecoder::on_run_done with ()`, shard 4/6: 5.4 minutes in its pass,
+then its lone re-run, 6.6 minutes of the whole set's baseline and 14.5 to the
+re-timed limit of 807 seconds, a timeout again: 26.5 minutes for one mutant) and
+`src/transaction/beef/link.rs:529:28` (`replace += with *= in
+Beef::add_input_proof`, shard 5/6: 5.2 minutes in its pass, its re-run cut by the
+deadline).
+
+The mend, from those minutes (`docs/census/shard-minutes-2026-12-02b.json`, the
+run's shard minutes as `timing` reads them, the newest measurement of every
+surface): **eleven BEEF shards** of at most 132 mutants, each expected to end
+inside 232.8 minutes (132 mutants at 1.157, 152.7; 24.1 fixed; 56.0 reserved for
+two lone re-runs; 231.7 for a shard of 131); at the run's mean rate (0.90
+minutes a mutant, 20 fixed) a shard takes about 138 minutes. Every surface is
+counted from the same run: script twenty-four (237.9), BEEF eleven (232.8), Merkle
+two (182.4), wire four (200.3), substrates fourteen (239.3), identity four (204.3):
+fifty-nine shards, 13,604 shard-minutes at the expected longest.
+
+**A mutant that times out does not eat a shard.** One mutant's cost is bounded by
+the limits it is judged under: its pass's limit, then in its lone re-run (#781) the
+whole set's baseline re-timed and the limit over it, 1 + `TEST_TIMEOUT_MULTIPLIER`
+whole-set baselines in all. Those limits did not move. What moved is the plan: each
+shard's bound now holds `RERUN_RESERVE`, two, such re-runs at its surface's slowest
+measured whole-set baseline (BEEF: 7.0 minutes, 28.0 a re-run), and a shard's fixed
+minutes are read without the re-runs it happened to meet (`timing` writes each
+shard's `reruns`, `rerun_minutes` and `whole_set_baseline_minutes`). Two is the most
+any of that run's 57 shards met (17 timeouts in all; each of the 16 re-runs that
+ended timed out again). A third timeout in the slowest planned shard still ends
+inside the 315-minute deadline (`test_one_more_re_run_than_the_reserve_still_ends_
+before_the_deadline`). No timeout or multiplier was lowered, because a lower limit
+is the one change here that could hide a survivor: a mutant that passes every test
+slowly would be read as a timeout row, outside the score's denominator. The
+slowest of the 248 passes a BEEF mutant survived ran 1.07 times its baseline, so a
+tighter re-run limit would have moved no verdict of that run; it is not taken on
+one run's evidence.
+
+**One surface alone.** The dispatch input `surface` (with `mode=complete`) runs one
+surface of the complete run in the shards the plan derives for it: the plan
+filters its files, shards and test sets to the surface (`plan.json` carries
+`surface`), the score job judges those files against their floors (the BEEF
+surface's 80 percent) and requires every planned shard, and nothing else runs: no
+fuzz target, no full-set dispatch, no bench. It writes no `mutation-record`: a
+record holds every measured file and a night carries from it, so one surface's
+figures stand alone in their run's scoreboard (`mutation-summary`) and are read
+beside the other surfaces' run, each with its own commit; the judge does not join
+two runs, since it requires one source commit. A surface named with the
+incremental mode or with a probe input, or a name that is no surface, is refused
+by the plan. Without the input the complete run is unchanged.
+
+The plan assumes the account's sixty concurrent jobs and the figures of 2026-12-02
+(forty inside this crate's window, twenty after it and outside it). Dispatched at
+01:00Z the fifty-nine shards are two waves of forty and nineteen, projected to end
+by 08:57Z, about 8.0 hours, whole inside the window; at 01:30Z the second wave is
+projected at 09:27Z, so its nineteen shards are the tail at twenty, about 8.0
+hours as well; by day (14:00Z) three waves at twenty, about 11.9 hours. The BEEF
+surface alone is eleven shards in one wave, about 3.9 hours. (At the account's
+twenty slots the fifty-seven shards were projected at about 27.8 hours at
+fourteen and 19.9 with `heavy_max_parallel=20`; before the
+split files came in the forty-seven were 23 and 15.5 hours.) Each
 surface's shards are contiguous in the matrix, so a run stopped between waves
 leaves at most one surface partly measured. The projection reads every shard at
 its surface's expected longest; a typical shard ends sooner.

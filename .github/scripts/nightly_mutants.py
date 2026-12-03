@@ -1419,19 +1419,27 @@ NIGHT_SHARD_MINUTES = 45
 # the keeper, amending the balance rule of 2026-10-26 and the fleet's cap of 10:0xZ
 # 2026-11-03, six of the twenty in every hour until then): a heavy hosted run (a
 # complete mutation run, a nightly) takes up to WINDOW_PARALLEL of the account's
-# twenty slots inside its own window when no other heavy run of the account is
+# slots inside its own window when no other heavy run of the account is
 # scheduled in that window, SHARED_PARALLEL otherwise. The word names a nightly a
 # heavy run, so the incremental night takes the same rule (its six of the balance
 # rule, NIGHT_PARALLEL until #791, is gone). The one place the figure lives (GitHub
 # reads no `env` in `strategy`; the mutants and fuzz matrices read the plan's
 # `max_parallel` output); its owner is loop four's #675, which reads the account's
-# occupancy from the API and moves it. tests/arch_nightly_cap.rs refuses the window's
-# figure above 14, the shared one above 6 and the input's bound above 20.
-WINDOW_PARALLEL = 14
-SHARED_PARALLEL = 6
+# occupancy from the API and moves it.
+# The account has sixty hosted slots since 2026-12-02 (twenty until then, the figures
+# 14, 6 and 20). Decided that day: a heavy run takes at most forty, ACCOUNT_SLOTS less
+# RESERVED_SLOTS, and always leaves twenty for the pull requests of every repository of
+# the account: forty inside this crate's window, twenty inside another repository's
+# window and by day, the dispatch input's bound 1 to 40. tests/arch_nightly_cap.rs
+# refuses the window's figure above 40, the shared one above 20, the input's bound above
+# 40, and a window's figure or an input's bound that leaves fewer than twenty of the sixty.
+ACCOUNT_SLOTS = 60
+RESERVED_SLOTS = 20
+WINDOW_PARALLEL = 40
+SHARED_PARALLEL = 20
 # The dispatch's `heavy_max_parallel` input overrides the window for one run, inside
-# the account's twenty slots.
-PARALLEL_BOUNDS = (1, 20)
+# the forty a heavy run may take of the account's sixty slots.
+PARALLEL_BOUNDS = (1, 40)
 # The keeper's windows table (#791): one row per window, its UTC hours [start, end),
 # its owner, whether it is this crate's, and the keeper's source. A later word edits a
 # row, not the code. A window past midnight wraps (start > end). A row without hours
@@ -1447,7 +1455,8 @@ HEAVY_WINDOWS = (
      "owner": "wallet-toolbox: its night",
      "source": "#791, the keeper's table of 2026-11-04 18:0xZ (it supersedes the one-hour entries of 2026-11-03)"},
 )
-# The day, 09:00Z to 17:00Z, is every repository's PR CI at six: outside every window.
+# The day, 09:00Z to 17:00Z, is every repository's pull requests: outside every window, a
+# heavy run at SHARED_PARALLEL (twenty of the sixty since 2026-12-02; six of twenty until then).
 
 
 def window_text(row):
@@ -1481,14 +1490,15 @@ def heavy_max_parallel(at, override=None):
     The dispatch's input, when given, over the window, bounded to PARALLEL_BOUNDS;
     else WINDOW_PARALLEL inside this crate's window with no other heavy run's
     window at the hour, SHARED_PARALLEL otherwise. The figure of the run's opening
-    waves: `split_tail` moves the waves projected past the window's end to six.
+    waves: `split_tail` moves the waves projected past the window's end to SHARED_PARALLEL.
     """
     if override is not None and str(override).strip() != "":
         text = str(override).strip()
         low, high = PARALLEL_BOUNDS
         if not re.fullmatch(r"[0-9]+", text) or not low <= int(text) <= high:
             raise SystemExit(f"heavy_max_parallel: `{text}` is not an integer from "
-                             f"{low} to {high} (the account's slots)")
+                             f"{low} to {high} (a heavy run's share of the account's "
+                             f"{ACCOUNT_SLOTS} slots, {RESERVED_SLOTS} left to pull requests)")
         return int(text), f"the dispatch input heavy_max_parallel={int(text)}"
     clock = at.strftime("%H:%MZ")
     here = windows_at(at)
@@ -1505,7 +1515,8 @@ RECORD_ARTIFACT = "mutation-record"
 # The tail (#791, the keeper's word of 2026-11-04 18:0xZ): "a run overrunning its
 # window drops to six for the waves after the window's end: the plan's shard estimates
 # project each wave's end at dispatch, the waves projected inside 01:00Z to 09:00Z run
-# at fourteen and those past it at six [...] never fourteen into the CLI's window."
+# at fourteen and those past it at six [...] never fourteen into the CLI's window." (The
+# figures of the account's twenty slots; forty and twenty of its sixty since 2026-12-02.)
 # The waves are the matrix's order cut into runs of the window's figure, each starting
 # when the previous one's longest shard ends; a shard's minutes are the last complete
 # record's `job_minutes` in the tree (a shard's minutes do not move with the figure,
@@ -1558,8 +1569,10 @@ def split_tail(matrix, at, figure, reason, override=None, recorded=(None, {})):
 
     Outside this crate's window, or the matrix empty: no tail, the figure as given.
     Inside it, the waves projected to end at or before the window's end run at the
-    figure (the window's, or the dispatch input's) and the rest are the tail at six; a
-    run whose opening wave already ends past the window runs whole at six.
+    figure (the window's, or the dispatch input's) and the rest are the tail at the
+    shared figure; a run whose opening wave already ends past the window runs whole at
+    the shared figure, or at its own when that is lower (a run never takes more slots
+    than its window or its input gave it).
     """
     row = own_window(at)
     if row is None or not matrix:
@@ -1575,17 +1588,18 @@ def split_tail(matrix, at, figure, reason, override=None, recorded=(None, {})):
     by = f"by {end.strftime('%H:%MZ')}"
     told = (f"{reason}; the waves of {figure} projected from "
             f"{source or 'the plan estimates'} end at {ends}")
+    shared = min(figure, SHARED_PARALLEL)
     if override is not None and str(override).strip() != "":
-        told += " (the input sets the window's waves; the tail stays six)"
+        told += f" (the input sets the window's waves; the tail stays {shared})"
     if not window:
-        return list(matrix), [], SHARED_PARALLEL, (
+        return list(matrix), [], shared, (
             f"{told}: the opening wave ends past the window, every one of the "
-            f"{len(matrix)} shards at {SHARED_PARALLEL}")
+            f"{len(matrix)} shards at {shared}")
     if not tail:
         return window, [], figure, f"{told}: every wave ends {by}, all {len(window)} shards at {figure}"
     return window, tail, figure, (
         f"{told}: the {len(window)} shards of the waves ending {by} at {figure}, "
-        f"the {len(tail)} after them the tail at {SHARED_PARALLEL}")
+        f"the {len(tail)} after them the tail at {shared}")
 # A change to these reaches every measured file, whatever it touches.
 EVERYTHING = {
     "Cargo.toml": "the manifest: a dependency, a feature or a profile reaches every file that uses it",
@@ -2002,6 +2016,23 @@ SHARD_DEADLINE_MINUTES = 315
 # `run`'s exit code for a shard stopped at its deadline (`timeout`'s own code).
 INCOMPLETE_BY_TIME = 124
 TIMINGS_GLOB = "shard-minutes-*.json"
+# A mutant that times out is not allowed to eat a shard (run 46886154726 of 2026-12-02 on
+# `beta` 6d0e5577: BEEF shard 5/6 ended its two stages at 299 minutes and reached its
+# deadline inside the lone re-run of one stage-one timeout, so 241 judged mutants read
+# as an incomplete shard and the surface's every file as PARTIAL). One mutant's cost is
+# bounded by the limits it is judged under, which do not move: its pass's limit (the
+# surface's minimum or TEST_TIMEOUT_MULTIPLIER baselines of its pass, whichever is
+# more), then in its lone re-run the whole set's baseline re-timed and the same limit
+# over it, 1 + TEST_TIMEOUT_MULTIPLIER whole-set baselines (measured on BEEF 4/6: 6.6
+# minutes of baseline and 14.5 of the mutant, 21.1). What moves is the plan: every
+# shard's bound holds RERUN_RESERVE such re-runs at its surface's slowest measured
+# whole-set baseline (`surface_measure`'s `rerun`), beside its fixed minutes read
+# without the re-runs it happened to meet, so a timeout spends minutes the plan counted,
+# and the 75 minutes between SHARD_BOUND_MINUTES and SHARD_DEADLINE_MINUTES stay the
+# slower runner's. Two is the most any of that run's 57 shards met (17 timeouts in a pass).
+# No limit a mutant is judged under is lowered: a lower one would read a slow survivor
+# as a timeout row, outside the score's denominator, which is how a survivor hides.
+RERUN_RESERVE = 2
 
 
 def record_timing_rows(record):
@@ -2036,14 +2067,28 @@ def measured_sources(repo=Path(".")):
             for _, path, rows in sorted(found, key=lambda f: f[0], reverse=True)]
 
 
+def rerun_minutes(surface, baseline):
+    """One lone re-run's minutes at a whole-set baseline of `baseline` minutes (#781): the
+    baseline re-timed, then the mutant to its limit, the surface's minimum or
+    TEST_TIMEOUT_MULTIPLIER baselines, whichever is more."""
+    return baseline + max(MINIMUM_TEST_TIMEOUT[surface] / 60, TEST_TIMEOUT_MULTIPLIER * baseline)
+
+
 def surface_measure(rows):
-    """One surface's rows read: its mutants in all, the slowest shard's minutes a mutant
-    and the largest fixed minutes of a shard that ended (a cancelled shard's wall says
-    nothing of its fixed part)."""
-    fixed = [r["fixed_minutes"] for r in rows if r.get("fixed_minutes") is not None]
+    """One surface's rows read: its mutants in all, the slowest shard's minutes a mutant,
+    the largest fixed minutes of a shard that ended (a cancelled shard's wall says
+    nothing of its fixed part), read without the lone re-runs the shard met when the
+    measurement names them (`rerun_minutes`), and one lone re-run's minutes at the
+    surface's slowest whole-set baseline (`rerun`; None for a measurement that names no
+    baseline, the rows before the reserve)."""
+    fixed = [r["fixed_minutes"] - r.get("rerun_minutes", 0.0) for r in rows
+             if r.get("fixed_minutes") is not None]
+    whole = [r["whole_set_baseline_minutes"] for r in rows
+             if r.get("whole_set_baseline_minutes") is not None]
     return {"mutants": sum(r["mutants"] for r in rows),
             "per_mutant": max(r["mutant_minutes"] / r["mutants"] for r in rows if r["mutants"]),
-            "fixed": max(fixed) if fixed else None}
+            "fixed": round(max(fixed), 1) if fixed else None,
+            "rerun": round(rerun_minutes(rows[0]["surface"], max(whole)), 1) if whole else None}
 
 
 def shards_within(mutants, per_mutant, fixed, bound=SHARD_BOUND_MINUTES):
@@ -2066,7 +2111,8 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
     A surface with two-stage rows reads its newest. A surface with one-pass rows alone
     reads its newest scaled by the largest growth measured on a surface that has both
     (its two-stage minutes a mutant over its one-pass minutes), the fixed minutes the
-    largest of any two-stage surface. A surface with neither reads its two-part estimate
+    largest of any two-stage surface. A two-stage surface whose measurement names its
+    whole-set baseline holds RERUN_RESERVE lone re-runs inside its bound (`rerun_reserve`). A surface with neither reads its two-part estimate
     a mutant at ESTIMATE_TARGETS (`two_part_minutes_per_mutant`) scaled by the same
     growth (#705), and one with neither and no listing keeps COMPLETE_SHARDS. Every
     surface's mutants are the larger of its measurement's and its listing's, `listed`
@@ -2097,12 +2143,16 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
                          "plan a complete run from (#705)")
     derived = {}
     for surface in SURFACES:
+        reserve = 0.0
         if surface in two:
             path, measure = two[surface]
             basis = f"{path}, two stages"
             fixed = two_fixed if measure["fixed"] is None else measure["fixed"]
             per_mutant = measure["per_mutant"]
             measured = measure["mutants"]
+            if measure.get("rerun") is not None:
+                reserve = round(RERUN_RESERVE * measure["rerun"], 1)
+                basis += f", {RERUN_RESERVE} lone re-runs reserved"
         elif (surface, 1) in newest:
             path, measure = newest[(surface, 1)]
             basis = f"{path}, one pass, times {growth:.2f}"
@@ -2121,10 +2171,11 @@ def derived_shards(repo=Path("."), sources=None, listed=None):
         mutants = max(measured, listed.get(surface, 0))
         if mutants > measured and measured:
             basis += f", {mutants} mutants listed over {measured} measured"
-        count, longest = shards_within(mutants, per_mutant, fixed)
+        count, longest = shards_within(mutants, per_mutant, fixed + reserve)
         derived[surface] = {"shards": count, "longest": longest, "basis": basis,
                             "mutants": mutants,
-                            "per_mutant": round(per_mutant, 3), "fixed": fixed}
+                            "per_mutant": round(per_mutant, 3), "fixed": fixed,
+                            "rerun_reserve": reserve}
     return derived
 
 
@@ -2153,17 +2204,28 @@ def timing(args):
         own = {m["name"] for m in candidates}
         passes = {1: [0.0, 0], 2: [0.0, 0]}
         survivors = 0
+        whole_set = None
         for stage in (1, 2):
             for outcomes in sorted((manifest.parent / "stage" / str(stage)).glob("*/outcomes.json")):
                 for entry in json.loads(outcomes.read_text())["outcomes"]:
+                    if entry["scenario"] == "Baseline" and stage == 2:
+                        # Stage two's baseline is the shard's whole set, the one a lone
+                        # re-run times again.
+                        whole_set = took(entry)
                     if entry["scenario"] == "Baseline" \
                             or entry["scenario"]["Mutant"]["name"] not in own:
                         continue
                     passes[stage][0] += took(entry)
                     passes[stage][1] += 1
                     survivors += stage == 1 and entry["summary"] == "MissedMutant"
+        # The lone re-runs that ended (#781): each its re-timed baseline and its mutant.
+        reruns = [sum(took(entry) for entry in json.loads(outcomes.read_text())["outcomes"])
+                  for outcomes in sorted((manifest.parent / "rerun").glob("*/outcomes.json"))]
         ended = "complete" if job["conclusion"] == "success" else job["conclusion"]
         shards.append({"surface": data["surface"], "shard": data["shard"], "ended": ended,
+                       "reruns": len(reruns), "rerun_minutes": round(sum(reruns), 1),
+                       "whole_set_baseline_minutes": (None if whole_set is None
+                                                      else round(whole_set, 1)),
                        "job_minutes": round(wall(job), 1), "mutants": len(candidates),
                        "stage_one_mutants": passes[1][1],
                        "stage_one_minutes": round(passes[1][0], 1), "survivors": survivors,
@@ -2320,6 +2382,20 @@ def plan(args):
     if probe is not None and probe_base is not None:
         raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
                          "probe_base, not both")
+    # One surface of the complete run alone (the dispatch's `surface` input): its files,
+    # its derived shards, judged by the score job against their floors and recorded
+    # nowhere, since a record holds every measured file and a night carries from it.
+    alone = (getattr(args, "surface", None) or "").strip() or None
+    if alone is not None:
+        if alone not in SURFACES:
+            raise SystemExit(f"the surface `{alone}` is none of the measured surfaces: "
+                             f"{', '.join(SURFACES)}")
+        if probe is not None or probe_base is not None:
+            raise SystemExit("one surface alone is no probe: dispatch surface or a probe "
+                             "input, not both")
+        if args.mode != "complete":
+            raise SystemExit("one surface alone is a surface of the complete run: dispatch "
+                             "it with the complete mode")
     base_record = None
     if args.base_record is not None and (args.base_record / "record.json").exists():
         base_record = json.loads((args.base_record / "record.json").read_text())
@@ -2358,6 +2434,8 @@ def plan(args):
         files = set(found["files"])
     elif args.mode == "complete":
         why = "dispatched complete (a release that moves the minor version, or by hand)"
+        if alone is not None:
+            why += f", the {alone} surface alone"
     elif base_record is None:
         why = "no record of a complete run on the line to carry from"
     else:
@@ -2400,7 +2478,9 @@ def plan(args):
         result["mode"] = PROBE_MODE
     elif why:
         result.update(mode="complete", why_complete=why, callee_added=[])
-        files = set(measured)
+        files = {f for f, s in measured.items() if alone in (None, s)}
+        if alone is not None:
+            result["surface"] = alone
     else:
         result.update(mode="incremental", lockfile="carry")
     by_surface = {}
@@ -2428,7 +2508,8 @@ def plan(args):
     at = getattr(args, "at", None) or datetime.now(timezone.utc)
     result["max_parallel"], result["max_parallel_reason"] = heavy_max_parallel(
         at, getattr(args, "max_parallel", None))
-    # #791's tail: the waves projected past this crate's window run at six after it.
+    # #791's tail: the waves projected past this crate's window run at the shared figure
+    # after it.
     # A derived count's shards are projected by their own estimates, which read the newest
     # measurement; a record's minutes of other counts would not name them (#705).
     recorded = (recorded_shard_minutes(repo) if result["mode"] == "complete" and not derived
@@ -2439,9 +2520,13 @@ def plan(args):
         getattr(args, "max_parallel", None), recorded)
     result["matrix_window"], result["matrix_tail"] = window, tail
     result["shards_tail"], result["max_parallel_tail"] = len(tail), SHARED_PARALLEL
+    # A window's figure under the shared one (a dispatch input of 6) holds the tail too:
+    # twenty was six until 2026-12-02, and no input was under it.
+    result["max_parallel_tail"] = min(result["max_parallel_tail"], result["max_parallel"])
     # The fuzz stage starts after the last shard: the tail's figure when there is one.
-    result["max_parallel_fuzz"] = SHARED_PARALLEL if tail else result["max_parallel"]
-    result["carried"] = ([] if probe is not None or probe_base is not None
+    result["max_parallel_fuzz"] = (result["max_parallel_tail"] if tail
+                                   else result["max_parallel"])
+    result["carried"] = ([] if probe is not None or probe_base is not None or alone is not None
                          else sorted(set(measured) - files))
     write_json(args.output, result)
     print(json.dumps({k: result[k] for k in ("mode", "why_complete", "base", "files", "matrix",
@@ -2510,7 +2595,8 @@ def stage_text(result):
 def callee_line(the_plan):
     """The scoreboard's line: how many files the callee rule added tonight, and which."""
     added = the_plan.get("callee_added", [])
-    mode = ("complete: every file measured" if the_plan["mode"] == "complete"
+    mode = (f"complete: the {the_plan['surface']} surface alone" if the_plan.get("surface")
+            else "complete: every file measured" if the_plan["mode"] == "complete"
             else (f"a probe of the diff against {the_plan['probe_base']['ref']}"
                   if the_plan.get("probe_base") else f"a probe of `{the_plan['probe']}` alone")
             if the_plan["mode"] == PROBE_MODE
@@ -2686,6 +2772,18 @@ def report(args):
             result.update(mode=PROBE_MODE, probe=the_plan.get("probe"))
             if diff:
                 result["probe_base"] = diff
+        elif the_plan.get("surface"):
+            # One surface of the complete run alone: its shards against the plan's, its
+            # files against their floors, nothing carried and no record written (a record
+            # holds every measured file; a night carries from a complete run of them all).
+            expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
+            result = collect(args.input, None, floors, planned=expected, floor_files=False)
+            outside = sorted({s for s, _ in expected} - {the_plan["surface"]})
+            if outside:
+                result["errors"].append(f"a plan of the {the_plan['surface']} surface "
+                                        f"alone names shards of {', '.join(outside)}")
+                result["complete"] = result["passed"] = False
+            result.update(mode="complete", surface=the_plan["surface"])
         else:
             # Cut 7: the night's shards against the plan's, then the carried figures.
             expected = {(entry["surface"], entry["shard"]) for entry in the_plan["matrix"]}
@@ -2738,6 +2836,10 @@ def report(args):
              *([f"Mode: {result['mode']}; the carried figures are the record's, the complete "
                 f"run {carried_from['run_id']} at `{carried_from['commit']}` and the nights since "
                 f"(cut 7).", ""] if carried_from and result.get("mode") == "incremental" else []),
+             *([f"Mode: the {result['surface']} surface of the complete run alone: its "
+                f"files judged against their floors, nothing carried, no record written "
+                f"(a night carries from a complete run of every surface).", ""]
+               if result.get("surface") else []),
              *([f"Mode: a probe of `{result['probe']}` alone in one shard (#705): nothing "
                 f"carried, no record written.", ""]
                if result.get("mode") == PROBE_MODE and not result.get("probe_base") else []),
@@ -2888,8 +2990,12 @@ def main():
                          help="a ref or a sha: measure only the mutants on the lines the commit "
                               "adds or changes against its merge base with it (the dispatch's "
                               "probe_base input; empty: none, #705)")
+    planner.add_argument("--surface", default=None,
+                         help="one surface of the complete run, measured alone, judged "
+                              "against its floors and recorded nowhere (the dispatch's "
+                              "surface input, with the complete mode; empty: every surface)")
     planner.add_argument("--max-parallel", default=None,
-                         help="the dispatch's heavy_max_parallel input, 1 to 20 (empty: the window, #791)")
+                         help="the dispatch's heavy_max_parallel input, 1 to 40 (empty: the window, #791)")
     planner.add_argument("--at", type=lambda text: datetime.fromisoformat(text).astimezone(timezone.utc),
                          default=None, help="the time to read the windows at, ISO 8601 (default: now, UTC, the plan step's clock; the workflow passes none)")
     planner.set_defaults(func=plan)

@@ -181,12 +181,12 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
     );
     assert_eq!(
         cancelled_errors(&bench),
-        ["nightly.yml bench: runs after the shards with `if: ${{ inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
+        ["nightly.yml bench: runs after the shards with `if: ${{ inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
     let main = in_job(
         &nightly,
         "ci-full-main",
-        "    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' }}\n",
+        "    if: ${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}\n",
         "",
     );
     assert_eq!(
@@ -196,7 +196,7 @@ fn every_heavy_job_after_the_shards_keeps_not_cancelled_709() {
     let always = in_job(&nightly, "ci-full-beta", "!cancelled()", "always()");
     assert_eq!(
         cancelled_errors(&always),
-        ["nightly.yml ci-full-beta: runs after the shards with `if: ${{ always() && inputs.probe_file == '' && inputs.probe_base == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
+        ["nightly.yml ci-full-beta: runs after the shards with `if: ${{ always() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}`, not `!cancelled()`, so a failed shard does not sequence it or a cancelled run starts it"]
     );
 }
 

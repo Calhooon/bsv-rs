@@ -1242,55 +1242,63 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertEqual(nightly.SLOT_LIMIT, 20)
         self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 26)
         self.assertEqual(set(nightly.COMPLETE_SHARDS), set(nightly.SURFACES))
-        # #791: fourteen of the twenty inside the run's window, six otherwise.
-        self.assertEqual((nightly.WINDOW_PARALLEL, nightly.SHARED_PARALLEL), (14, 6))
-        self.assertEqual(nightly.PARALLEL_BOUNDS, (1, 20))
+        # #791 at the account's sixty slots (2026-12-02): forty inside the run's window,
+        # twenty otherwise, the input's bound the forty; twenty always left to pull
+        # requests. RED on the base: (14, 6) and (1, 20), the figures of twenty slots.
+        self.assertEqual((nightly.WINDOW_PARALLEL, nightly.SHARED_PARALLEL), (40, 20))
+        self.assertEqual(nightly.PARALLEL_BOUNDS, (1, 40))
+        self.assertEqual((nightly.ACCOUNT_SLOTS, nightly.RESERVED_SLOTS), (60, 20))
+        heavy = nightly.ACCOUNT_SLOTS - nightly.RESERVED_SLOTS
+        self.assertEqual((nightly.WINDOW_PARALLEL, nightly.PARALLEL_BOUNDS[1]), (heavy, heavy))
+        self.assertLessEqual(nightly.SHARED_PARALLEL, heavy)
 
     # #791, the owner's word of 2026-11-04 17:1xZ: the heavy-run cap by window.
-    def test_the_complete_run_inside_the_window_takes_fourteen_791(self):
+    def test_the_complete_run_inside_the_window_takes_forty_of_the_sixty_791(self):
         self.land("Cargo.toml", "[package]\nname = 'bumped'\n")
         planned = self.plan(at=INSIDE)
-        self.assertEqual((planned["mode"], planned["max_parallel"]), ("complete", 14))
+        self.assertEqual((planned["mode"], planned["max_parallel"]), ("complete", 40))
         self.assertTrue(planned["max_parallel_reason"].startswith(
-                         "at 07:00Z, inside this crate's window (bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the waves of 14 "
+                         "at 07:00Z, inside this crate's window (bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the waves of 40 "
                          "projected from the plan estimates end at "), planned["max_parallel_reason"])
         # A night is a heavy run by the word: the same figure in its window.
-        self.assertEqual(self.plan(mode="incremental", at=INSIDE)["max_parallel"], 14)
+        self.assertEqual(self.plan(mode="incremental", at=INSIDE)["max_parallel"], 40)
 
-    def test_outside_the_window_or_in_another_runs_the_run_takes_six_791(self):
+    def test_outside_the_window_or_in_another_runs_the_run_takes_twenty_791(self):
         planned = self.plan(mode="complete", at=OUTSIDE)
         self.assertEqual((planned["max_parallel"], planned["max_parallel_reason"]),
-                         (6, "at 12:30Z, outside every window"))
+                         (20, "at 12:30Z, outside every window"))
         cli = self.plan(mode="complete", at=datetime(2026, 11, 5, 17, 5, tzinfo=timezone.utc))
-        self.assertEqual(cli["max_parallel"], 6)
+        self.assertEqual(cli["max_parallel"], 20)
         self.assertIn("inside another heavy run's window (bsv-wallet-cli", cli["max_parallel_reason"])
         # The keeper's table of 2026-11-04 18:0xZ: the CLI's night 17:00Z to 20:00Z, the
-        # toolbox's 20:00Z to 01:00Z (past midnight), the day at six outside every window.
+        # other's 20:00Z to 01:00Z (past midnight), the day at twenty outside every window.
         late = self.plan(mode="complete", at=datetime(2026, 11, 5, 19, 30, tzinfo=timezone.utc))
         self.assertIn("inside another heavy run's window (bsv-wallet-cli: its night, 17:00Z to 20:00Z",
                       late["max_parallel_reason"])
         for hour, minute in ((20, 0), (23, 30), (0, 59)):
             toolbox = nightly.heavy_max_parallel(datetime(2026, 11, 5, hour, minute, tzinfo=timezone.utc))
-            self.assertEqual(toolbox[0], 6)
+            self.assertEqual(toolbox[0], 20)
             self.assertIn("inside another heavy run's window (wallet-toolbox: its night, 20:00Z to 01:00Z",
                           toolbox[1])
         # The window's edges: 01:00Z in, 00:59Z and 09:00Z out.
         at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
         self.assertEqual([nightly.heavy_max_parallel(at(*t))[0]
-                          for t in ((0, 59), (1, 0), (8, 59), (9, 0))], [6, 14, 14, 6])
+                          for t in ((0, 59), (1, 0), (8, 59), (9, 0))], [20, 40, 40, 20])
 
     def test_the_dispatch_input_overrides_the_window_bounded_to_the_slots_791(self):
         planned = self.plan(mode="complete", at=INSIDE, max_parallel="3")
         self.assertEqual(planned["max_parallel"], 3)
         self.assertTrue(planned["max_parallel_reason"].startswith(
             "the dispatch input heavy_max_parallel=3; the waves of 3 projected"))
-        self.assertEqual(self.plan(mode="complete", at=OUTSIDE, max_parallel="20")["max_parallel"], 20)
+        self.assertEqual(self.plan(mode="complete", at=OUTSIDE, max_parallel="40")["max_parallel"], 40)
         # Empty (the input's default) is the window's figure.
-        self.assertEqual(self.plan(mode="complete", at=INSIDE, max_parallel="")["max_parallel"], 14)
-        for bad in ("0", "21", "-1", "six", "1.5"):
+        self.assertEqual(self.plan(mode="complete", at=INSIDE, max_parallel="")["max_parallel"], 40)
+        # Forty-one would leave nineteen of the sixty to pull requests.
+        for bad in ("0", "41", "60", "-1", "six", "1.5"):
             with self.assertRaises(SystemExit) as refused:
                 nightly.heavy_max_parallel(INSIDE, bad)
-            self.assertIn("is not an integer from 1 to 20", str(refused.exception))
+            self.assertIn("is not an integer from 1 to 40 (a heavy run's share of the "
+                          "account's 60 slots, 20 left to pull requests)", str(refused.exception))
 
     def test_the_plan_writes_the_figure_and_its_reason_to_the_step_output_791(self):
         self.land("Cargo.toml", "[package]\nname = 'bumped'\n")
@@ -1303,15 +1311,15 @@ class ReachRuleFixture(unittest.TestCase):
                                             output=self.repo / "p.json", at=INSIDE,
                                             max_parallel=None))
         lines = out.read_text().splitlines()
-        self.assertIn("max_parallel=14", lines)
+        self.assertIn("max_parallel=40", lines)
         self.assertIn("max_parallel_reason=at 07:00Z, inside this crate's window (bsv-rs: the "
                       "complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the "
-                      "waves of 14 projected from the plan estimates end at 07:35Z, 07:59Z: every "
-                      "wave ends by 09:00Z, all 25 shards at 14", lines)
+                      "waves of 40 projected from the plan estimates end at 07:35Z: every "
+                      "wave ends by 09:00Z, all 25 shards at 40", lines)
         # #791's tail: none on the fixture's estimates, the tail job's matrix empty.
         self.assertIn("shards_tail=0", lines)
-        self.assertIn("max_parallel_tail=6", lines)
-        self.assertIn("max_parallel_fuzz=14", lines)
+        self.assertIn("max_parallel_tail=20", lines)
+        self.assertIn("max_parallel_fuzz=40", lines)
         self.assertIn("matrix_tail=[]", lines)
 
     # #791's fold, the keeper's word of 2026-11-04 18:0xZ: the waves projected past the
@@ -1324,73 +1332,97 @@ class ReachRuleFixture(unittest.TestCase):
     def labels(self, rows):
         return [row["label"] for row in rows]
 
-    def test_a_complete_run_tails_the_waves_projected_past_the_window_at_six_791(self):
+    def test_a_complete_run_tails_the_waves_projected_past_the_window_at_twenty_791(self):
         self.with_record()
         at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
-        # The record's waves of 14 in matrix order: the opening wave's longest is script
-        # 0/8's 212.8 minutes, the second's wire 2/3's 244.8 (457.6 in all): a run
-        # dispatched by 01:22Z ends by 09:00Z whole at fourteen.
-        for clock, ends in (((1, 0), "04:32Z, 08:37Z"), ((1, 22), "04:54Z, 08:59Z")):
+        # The record's 25 shards are one wave of forty, its longest wire 2/3's 244.8
+        # minutes: a run dispatched by 04:55Z ends by 09:00Z whole at forty.
+        for clock, ends in (((1, 0), "05:04Z"), ((4, 55), "08:59Z")):
             planned = self.plan(mode="complete", at=at(*clock))
             self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
                               planned["max_parallel"], planned["max_parallel_fuzz"]),
-                             (25, 0, 14, 14))
+                             (25, 0, 40, 40))
             self.assertTrue(planned["max_parallel_reason"].endswith(
-                f"the waves of 14 projected from docs/census/mutants-2026-11-04.json end at "
-                f"{ends}: every wave ends by 09:00Z, all 25 shards at 14"),
+                f"the waves of 40 projected from docs/census/mutants-2026-11-04.json end at "
+                f"{ends}: every wave ends by 09:00Z, all 25 shards at 40"),
                 planned["max_parallel_reason"])
-        # At 03:00Z the second wave ends at 10:37Z: its eleven shards are the tail at six.
-        planned = self.plan(mode="complete", at=at(3))
+        # A minute later the wave ends at 09:00.8Z, past the end: the whole run at twenty.
+        planned = self.plan(mode="complete", at=at(4, 56))
+        self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
+                          planned["max_parallel"], planned["max_parallel_fuzz"]), (25, 0, 20, 20))
+        self.assertTrue(planned["max_parallel_reason"].endswith(
+            "end at 09:00Z: the opening wave ends past the window, every one of the "
+            "25 shards at 20"), planned["max_parallel_reason"])
+        # Waves of 14 by the input: the opening wave's longest is script 0/8's 212.8
+        # minutes, the second's wire 2/3's 244.8. At 03:00Z the second wave ends at
+        # 10:37Z: its eleven shards are the tail, at the run's own fourteen (under twenty).
+        planned = self.plan(mode="complete", at=at(3), max_parallel="14")
         self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
                           planned["max_parallel"], planned["max_parallel_tail"],
-                          planned["max_parallel_fuzz"]), (14, 11, 14, 6, 6))
+                          planned["max_parallel_fuzz"]), (14, 11, 14, 14, 14))
         self.assertEqual(self.labels(planned["matrix_window"] + planned["matrix_tail"]),
                          self.labels(planned["matrix"]))
         self.assertEqual(self.labels(planned["matrix_tail"]),
                          [f"wire-{i}-3" for i in range(3)] + [f"substrates-{i}-8" for i in range(8)])
         self.assertEqual(planned["max_parallel_reason"],
-                         "at 03:00Z, inside this crate's window (bsv-rs: the complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the waves of 14 "
+                         "the dispatch input heavy_max_parallel=14; the waves of 14 "
                          "projected from docs/census/mutants-2026-11-04.json end at 06:32Z, "
-                         "10:37Z: the 14 shards of the waves ending by 09:00Z at 14, the 11 after "
-                         "them the tail at 6")
-        # A minute later than 01:22Z the second wave ends at 09:00.6Z, past the end.
-        self.assertEqual(self.plan(mode="complete", at=at(1, 23))["shards_tail"], 11)
-        # At 07:00Z the opening wave ends at 10:32Z: the whole run at six, no tail.
-        planned = self.plan(mode="complete", at=INSIDE)
-        self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
-                          planned["max_parallel"], planned["max_parallel_fuzz"]), (25, 0, 6, 6))
-        self.assertTrue(planned["max_parallel_reason"].endswith(
-            "end at 10:32Z, 14:37Z: the opening wave ends past the window, every one of the "
-            "25 shards at 6"), planned["max_parallel_reason"])
+                         "10:37Z (the input sets the window's waves; the tail stays 14): the "
+                         "14 shards of the waves ending by 09:00Z at 14, the 11 after "
+                         "them the tail at 14")
+        # At 01:22Z both waves of 14 end by 09:00Z (04:54Z, 08:59Z); a minute later the
+        # second ends at 09:00.6Z, past the end.
+        self.assertEqual(self.plan(mode="complete", at=at(1, 22), max_parallel="14")["shards_tail"], 0)
+        self.assertEqual(self.plan(mode="complete", at=at(1, 23), max_parallel="14")["shards_tail"], 11)
 
-    def test_outside_the_window_no_tail_and_six_791(self):
+    def test_outside_the_window_no_tail_and_twenty_791(self):
         self.with_record()
         planned = self.plan(mode="complete", at=OUTSIDE)
         self.assertEqual((planned["max_parallel"], planned["max_parallel_reason"],
                           planned["shards_tail"], planned["max_parallel_fuzz"]),
-                         (6, "at 12:30Z, outside every window", 0, 6))
+                         (20, "at 12:30Z, outside every window", 0, 20))
         self.assertEqual(planned["matrix_window"], planned["matrix"])
-        # The CLI's window: six, no projection.
+        # Another repository's window: twenty, no projection.
         cli = self.plan(mode="complete", at=datetime(2026, 11, 5, 18, 0, tzinfo=timezone.utc))
-        self.assertEqual((cli["max_parallel"], cli["shards_tail"]), (6, 0))
+        self.assertEqual((cli["max_parallel"], cli["shards_tail"]), (20, 0))
 
-    def test_the_input_sets_the_windows_waves_and_the_tail_stays_six_791(self):
+    def test_the_input_sets_the_windows_waves_and_the_tail_stays_twenty_791(self):
         self.with_record()
         at = datetime(2026, 11, 5, 3, 0, tzinfo=timezone.utc)
-        # Waves of 20: the opening one's longest wire 2/3's 244.8 (07:04Z), the five
-        # substrates shards after it 234.7 more (10:59Z), the tail at six (three until #705's
-        # fold, whose script and BEEF raises put two more shards ahead of them).
-        planned = self.plan(mode="complete", at=at, max_parallel="20")
+        # Waves of 30 by the input: the opening one's 25 shards end at 07:04Z, no tail;
+        # waves of 22: the three substrates shards after the opening wave end at 10:59Z,
+        # the tail at the shared twenty, under the input.
+        planned = self.plan(mode="complete", at=at, max_parallel="22")
         self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
-                          planned["max_parallel"], planned["max_parallel_tail"]), (20, 5, 20, 6))
+                          planned["max_parallel"], planned["max_parallel_tail"],
+                          planned["max_parallel_fuzz"]), (22, 3, 22, 20, 20))
         self.assertEqual(planned["max_parallel_reason"],
-                         "the dispatch input heavy_max_parallel=20; the waves of 20 projected "
+                         "the dispatch input heavy_max_parallel=22; the waves of 22 projected "
                          "from docs/census/mutants-2026-11-04.json end at 07:04Z, 10:59Z (the "
-                         "input sets the window's waves; the tail stays six): the 20 shards of "
-                         "the waves ending by 09:00Z at 20, the 5 after them the tail at 6")
+                         "input sets the window's waves; the tail stays 20): the 22 shards of "
+                         "the waves ending by 09:00Z at 22, the 3 after them the tail at 20")
         # Outside the window the input is the whole run's figure, as before the fold.
-        outside = self.plan(mode="complete", at=OUTSIDE, max_parallel="20")
-        self.assertEqual((outside["max_parallel"], outside["shards_tail"]), (20, 0))
+        outside = self.plan(mode="complete", at=OUTSIDE, max_parallel="40")
+        self.assertEqual((outside["max_parallel"], outside["shards_tail"]), (40, 0))
+
+    def test_an_input_under_the_shared_figure_holds_the_tail_and_the_late_run_too(self):
+        # The tail and a run whose opening wave ends past the window ran at
+        # SHARED_PARALLEL whatever the input, six until 2026-12-02; at twenty an input of
+        # 6 would run its tail, and such a run whole, at twenty. RED on a scratch copy of
+        # the tip with the two `min` of `split_tail` and `plan` taken out.
+        self.with_record()
+        at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
+        planned = self.plan(mode="complete", at=at(1), max_parallel="6")
+        self.assertGreater(planned["shards_tail"], 0)
+        self.assertEqual((planned["max_parallel"], planned["max_parallel_tail"],
+                          planned["max_parallel_fuzz"]), (6, 6, 6))
+        self.assertIn("the tail at 6", planned["max_parallel_reason"])
+        late = self.plan(mode="complete", at=at(8), max_parallel="6")
+        self.assertEqual((late["max_parallel"], late["shards_tail"], late["max_parallel_fuzz"]),
+                         (6, 0, 6))
+        self.assertTrue(late["max_parallel_reason"].endswith(
+            "the opening wave ends past the window, every one of the 25 shards at 6"),
+            late["max_parallel_reason"])
 
     def test_a_shard_the_record_does_not_name_reads_as_its_surfaces_longest_791(self):
         self.with_record()
@@ -1409,20 +1441,20 @@ class ReachRuleFixture(unittest.TestCase):
         rows = [{"surface": "script", "shard": f"{i}/9", "label": f"script-{i}-9"}
                 for i in range(9)]
         waves = nightly.project_waves(rows, minutes, datetime(2026, 11, 5, 1, 0,
-                                                              tzinfo=timezone.utc), 14)
+                                                              tzinfo=timezone.utc), 40)
         self.assertEqual([end.strftime("%H:%MZ") for _, end in waves], ["04:32Z"])
 
     def test_a_wave_ending_at_the_windows_end_is_inside_it_791(self):
-        rows = [{"surface": "beef", "shard": f"{i}/30", "label": f"beef-{i}-30",
-                 "estimated_minutes": 60} for i in range(30)]
+        rows = [{"surface": "beef", "shard": f"{i}/90", "label": f"beef-{i}-90",
+                 "estimated_minutes": 60} for i in range(90)]
         window, tail, figure, reason = nightly.split_tail(
-            rows, INSIDE, 14, "r", recorded=(None, {}))
+            rows, INSIDE, 40, "r", recorded=(None, {}))
         # Waves end at 08:00Z, 09:00Z (at the end: inside) and 10:00Z.
-        self.assertEqual((len(window), len(tail), figure), (28, 2, 14))
-        self.assertEqual(reason, "r; the waves of 14 projected from the plan estimates end at "
-                                 "08:00Z, 09:00Z, 10:00Z: the 28 shards of the waves ending by "
-                                 "09:00Z at 14, the 2 after them the tail at 6")
-        self.assertEqual(nightly.split_tail([], INSIDE, 14, "r"), ([], [], 14, "r"))
+        self.assertEqual((len(window), len(tail), figure), (80, 10, 40))
+        self.assertEqual(reason, "r; the waves of 40 projected from the plan estimates end at "
+                                 "08:00Z, 09:00Z, 10:00Z: the 80 shards of the waves ending by "
+                                 "09:00Z at 40, the 10 after them the tail at 20")
+        self.assertEqual(nightly.split_tail([], INSIDE, 40, "r"), ([], [], 40, "r"))
 
     # PR #666's fold: the five holes the reads found, each on the fixture tree.
     def put(self, path, body):
@@ -1633,6 +1665,65 @@ class ReachRuleFixture(unittest.TestCase):
                           "substrates": 120, "identity": 120})
         self.assertEqual(set(nightly.MINIMUM_TEST_TIMEOUT), set(nightly.SURFACES))
         self.assertGreater(nightly.TEST_TIMEOUT_MULTIPLIER, 1)
+
+
+    # One surface of the complete run alone (the dispatch's `surface` input): its files in
+    # its own shards; without the input the complete run is as it was.
+    def surface_plan(self, surface, mode="complete", **more):
+        commit = self.git("rev-parse", "HEAD")
+        output = self.repo / "surface-plan.json"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), \
+                patch("sys.stdout", new=io.StringIO()):
+            nightly.plan(argparse.Namespace(
+                commit=commit, mode=mode, base_record=self.repo / "none", repo=self.repo,
+                output=output, at=OUTSIDE, max_parallel=None, surface=surface, **more))
+        return json.loads(output.read_text())
+
+    def test_the_plan_filters_the_complete_run_to_the_surface(self):
+        # RED before the change: the plan took no surface (every surface's shards).
+        whole = self.surface_plan("")
+        alone = self.surface_plan("beef")
+        self.assertEqual((alone["mode"], alone["surface"], alone["lockfile"]),
+                         ("complete", "beef", "generate"))
+        self.assertEqual(alone["files"], {"beef": whole["files"]["beef"]})
+        self.assertEqual(alone["matrix"], [m for m in whole["matrix"] if m["surface"] == "beef"])
+        self.assertEqual(alone["surface_tests"], {"beef": whole["surface_tests"]["beef"]})
+        self.assertEqual((alone["carried"], alone["shards"]), ([], len(alone["matrix"])))
+        self.assertEqual(alone["why_complete"], "dispatched complete (a release that moves the "
+                         "minor version, or by hand), the beef surface alone")
+        self.assertEqual(nightly.callee_line(alone), "The callee rule added 0 files tonight "
+                         "(complete: the beef surface alone).")
+        # Every measured file is still the plan's `measured`, the selection's reading.
+        self.assertEqual(alone["measured"], whole["measured"])
+
+    def test_without_the_input_the_complete_run_is_unchanged(self):
+        self.assertEqual(self.surface_plan(""), self.surface_plan(None))
+        whole = self.surface_plan("")
+        self.assertNotIn("surface", whole)
+        self.assertEqual(set(whole["files"]), {m["surface"] for m in whole["matrix"]})
+        self.assertGreater(len(whole["files"]), 1)
+        self.assertEqual(whole["why_complete"],
+                         "dispatched complete (a release that moves the minor version, or by hand)")
+
+    def test_a_surface_that_is_none_an_incremental_mode_and_a_probe_are_refused(self):
+        with self.assertRaisesRegex(SystemExit, "the surface `beefs` is none of the measured "
+                                                "surfaces: script, beef, merkle, wire, "
+                                                "substrates, identity"):
+            self.surface_plan("beefs")
+        with self.assertRaisesRegex(SystemExit, "dispatch it with the complete mode"):
+            self.surface_plan("beef", mode="incremental")
+        with self.assertRaisesRegex(SystemExit, "one surface alone is no probe"):
+            self.surface_plan("beef", probe="src/transaction/beef.rs")
+        with self.assertRaisesRegex(SystemExit, "one surface alone is no probe"):
+            self.surface_plan("beef", probe_base="HEAD")
+
+    def test_the_workflow_hands_the_input_to_the_plan_and_runs_the_mutants_alone(self):
+        workflow = Path(__file__).resolve().parents[1].joinpath("workflows/nightly.yml").read_text()
+        self.assertIn("\n      surface:\n", workflow)
+        self.assertIn("          ONE_SURFACE: ${{ inputs.surface }}\n", workflow)
+        self.assertIn('            --surface "$ONE_SURFACE"\n', workflow)
+        # The fuzz targets, both full-set dispatches and the bench do not run beside it.
+        self.assertEqual(workflow.count("inputs.probe_base == '' && inputs.surface == '' }}"), 4)
 
 
 class IdentitySurface907(unittest.TestCase):
@@ -2007,6 +2098,46 @@ class RecordCarriesTheFigures(unittest.TestCase):
         self.assertEqual(nightly.newest_record([], "beta", "f" * 40, fetch, lambda o, n: True),
                          (None, None))
 
+
+
+    # One surface of the complete run alone: judged against its floors, recorded nowhere.
+    def alone(self, *outcomes, matrix=None):
+        plan = dict(self.plan(matrix or [{"surface": "beef", "shard": "0/1"}],
+                              {"beef": ["src/transaction/beef.rs"]}),
+                    mode="complete", surface="beef")
+        return self.report(plan, self.night(*outcomes))
+
+    def test_a_surface_alone_is_judged_against_its_floors_and_writes_no_record(self):
+        # RED before the change: a complete plan of one surface failed on every other
+        # surface's files (`measured, but neither tonight's nor the record's`).
+        status, result, markdown = self.alone(*["CaughtMutant"] * 9, "MissedMutant")
+        self.assertEqual((status, result["errors"]), (0, []))
+        self.assertEqual((result["complete"], result["mode"], result["surface"]),
+                         (True, "complete", "beef"))
+        self.assertEqual([(row["file"], row["passed"]) for row in result["files"]],
+                         [("src/transaction/beef.rs", True)])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        self.assertIn("Mode: the beef surface of the complete run alone: its files judged "
+                      "against their floors, nothing carried, no record written", markdown)
+        self.assertIn("| `src/transaction/beef.rs` | 9 | 1 | 0 | 0 | 90.00% | 80% | PASS |",
+                      markdown)
+
+    def test_a_surface_alone_below_its_floor_or_short_of_a_shard_is_red(self):
+        status, result, _ = self.alone(*["CaughtMutant"] * 7, *["MissedMutant"] * 3)
+        self.assertEqual(status, 1)
+        self.assertIn("src/transaction/beef.rs: below 80% or no viable mutants", result["errors"])
+        status, result, _ = self.alone(
+            *["CaughtMutant"] * 9, "MissedMutant",
+            matrix=[{"surface": "beef", "shard": "0/2"}, {"surface": "beef", "shard": "1/2"}])
+        self.assertEqual(status, 1)
+        self.assertTrue(any("missing or unexpected shards against the plan" in e
+                            for e in result["errors"]), result["errors"])
+        self.assertFalse((self.root / "record" / "record.json").exists())
+        # A plan of one surface that names another's shard is refused.
+        status, result, _ = self.alone(
+            *["CaughtMutant"] * 9, "MissedMutant",
+            matrix=[{"surface": "beef", "shard": "0/1"}, {"surface": "wire", "shard": "0/1"}])
+        self.assertIn("a plan of the beef surface alone names shards of wire", result["errors"])
 
 
 class TwoStageConfirmation705(unittest.TestCase):
@@ -3108,6 +3239,175 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
                          {f for f, s in measured.items() if s in nightly.GATE_SURFACES})
         for file in ("src/transaction/beef/rows.rs", "src/transaction/beef_stream/deferred.rs"):
             self.assertTrue(nightly.is_gate_path(file), file)
+
+
+class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
+    """The complete run of 2026-12-02 (run 46886154726 on `beta` 6d0e5577): four of the six
+    BEEF shards ran past the plan's 240-minute bound and shard 5/6 reached its 315-minute
+    deadline inside the lone re-run of one timed-out mutant. Its shard minutes, read by
+    `timing`, are `docs/census/shard-minutes-2026-12-02b.json` (named, so the next record
+    in the tree does not turn these red)."""
+
+    CENSUS = "docs/census/shard-minutes-2026-12-02b.json"
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def rows(self, surface=None):
+        rows = json.loads((self.ROOT / self.CENSUS).read_text())["shards"]
+        return [r for r in rows if surface in (None, r["surface"])]
+
+    def derived(self, listed=None):
+        return nightly.derived_shards(sources=[(self.CENSUS, self.rows())],
+                                      listed=nightly.SET_MUTANTS if listed is None else listed)
+
+    def test_the_plan_of_six_was_wrong_by_the_survivors_of_the_split_files(self):
+        # What the plan assumed: 0.714 minutes a mutant, the slowest BEEF shard of run
+        # 46809018009 (1/4's 131.4 minutes for 191 mutants of the three `beef*.rs` files,
+        # 2 to 6 stage-one survivors a shard), over the 1,449 mutants the set lists since
+        # the split files came in: six shards of 242, 218 minutes each.
+        old = json.loads((self.ROOT / "docs/census/shard-minutes-2026-12-02.json").read_text())
+        before = nightly.surface_measure([r for r in old["shards"] if r["surface"] == "beef"])
+        self.assertEqual((round(before["per_mutant"], 3), before["fixed"]), (0.714, 45.4))
+        self.assertEqual(nightly.shards_within(1449, before["per_mutant"], before["fixed"]),
+                         (6, 218.1))
+        # What the run measured: 27 to 39 stage-one survivors a shard, each run against the
+        # whole set in stage two, 1.157 minutes a mutant on the slowest shard.
+        beef = self.rows("beef")
+        self.assertEqual([r["survivors"] for r in beef], [28, 27, 35, 39, 31, 37])
+        self.assertEqual([r["mutant_minutes"] for r in beef],
+                         [178.5, 150.3, 214.9, 269.0, 205.7, 278.8])
+        self.assertEqual(sum(r["job_minutes"] > nightly.SHARD_BOUND_MINUTES for r in beef), 3)
+        self.assertEqual([(r["shard"], r["ended"], r["job_minutes"]) for r in beef
+                          if r["ended"] != "complete"], [("5/6", "failure", 318.2)])
+        measure = nightly.surface_measure(beef)
+        self.assertEqual((round(measure["per_mutant"], 3), measure["fixed"], measure["rerun"]),
+                         (1.157, 24.1, 28.0))
+
+    def test_the_run_s_minutes_give_the_beef_surface_eleven_shards_inside_the_bound(self):
+        # RED before the change: six. 132 mutants a shard at 1.157 minutes, 24.1 fixed and
+        # two lone re-runs of 28.0 reserved: 232.8 minutes, inside the 240.
+        derived = self.derived()
+        self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
+                          derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
+                         (11, 232.8, 1449, 56.0))
+        self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
+                         "reserved, 1449 mutants listed over 1446 measured")
+        # Every surface is counted from the same run, the newest measurement of each.
+        self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
+                         {"script": (24, 237.9), "beef": (11, 232.8), "merkle": (2, 182.4),
+                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 204.3)})
+        self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
+        # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
+        self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],
+                           nightly.SHARD_DEADLINE_MINUTES - 28.0)
+
+    def test_the_tree_s_newest_measurement_is_that_run_s(self):
+        # The later measurement of 2026-12-02 sorts ahead of the earlier one by its name.
+        sources = [path for path, _ in nightly.measured_sources(self.ROOT)]
+        self.assertLess(sources.index(self.CENSUS),
+                        sources.index("docs/census/shard-minutes-2026-12-02.json"))
+        self.assertGreaterEqual(nightly.derived_shards(self.ROOT)["beef"]["shards"], 11)
+
+    def synthetic(self, **more):
+        return [{"surface": "beef", "shard": f"{i}/2", "ended": "complete", "mutants": 100,
+                 "mutant_minutes": 100.0, "fixed_minutes": 20.0, "stages": 2, **more}
+                for i in range(2)]
+
+    def test_a_timeout_s_lone_re_runs_are_reserved_inside_every_shard_s_bound(self):
+        # RED before the change: no reserve, so a shard planned at the bound had only the
+        # slower runner's margin for a re-run, and a surface whose measured shards met no
+        # timeout planned for none. A whole-set baseline of 6 minutes: one re-run is the
+        # baseline again and three of it, 24 minutes (BEEF's minimum of 300 seconds under).
+        self.assertEqual(nightly.rerun_minutes("beef", 6.0), 24.0)
+        self.assertEqual(nightly.rerun_minutes("beef", 1.0), 6.0)   # the 300-second minimum
+        self.assertEqual(nightly.rerun_minutes("script", 1.0), 4.0)
+        self.assertEqual(nightly.RERUN_RESERVE, 2)
+        rows = self.synthetic(whole_set_baseline_minutes=6.0, rerun_minutes=0.0, reruns=0)
+        derived = nightly.derived_shards(sources=[("t.json", rows)], listed={"beef": 400})
+        # (240 - 20 - 48) / 1 = 172 mutants a shard: 400 in three of 134.
+        self.assertEqual((derived["beef"]["shards"], derived["beef"]["rerun_reserve"],
+                          derived["beef"]["longest"]), (3, 48.0, 134 + 20 + 48.0))
+        # The re-runs a measured shard met are not counted twice: its fixed minutes are
+        # read without them.
+        met = self.synthetic(whole_set_baseline_minutes=6.0, rerun_minutes=0.0, reruns=0)
+        met[1].update(fixed_minutes=44.0, rerun_minutes=24.0, reruns=1)
+        self.assertEqual(nightly.surface_measure(met)["fixed"], 20.0)
+        self.assertEqual(nightly.derived_shards(sources=[("t.json", met)],
+                                                listed={"beef": 400})["beef"], derived["beef"])
+        # A measurement that names no whole-set baseline (the rows before the reserve, a
+        # record's) plans as before.
+        plain = nightly.derived_shards(sources=[("t.json", self.synthetic())],
+                                       listed={"beef": 400})
+        self.assertEqual((plain["beef"]["shards"], plain["beef"]["rerun_reserve"]), (2, 0.0))
+
+    def test_one_more_re_run_than_the_reserve_still_ends_before_the_deadline(self):
+        # A third timeout in the slowest planned shard, on the slowest runner measured,
+        # spends the margin between the bound and the deadline and is still judged.
+        for surface, plan in self.derived().items():
+            one = plan["rerun_reserve"] / nightly.RERUN_RESERVE
+            self.assertLessEqual(plan["longest"] + one, nightly.SHARD_DEADLINE_MINUTES, surface)
+
+    def test_no_limit_a_mutant_is_judged_under_moved(self):
+        # The bound on a timeout's cost is the plan's reserve; the limits stay, since a
+        # lower one reads a slow survivor as a timeout row, outside the denominator.
+        self.assertEqual((nightly.TEST_TIMEOUT_MULTIPLIER, nightly.TIMEOUT_RERUN), (3, 1))
+        self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,
+                         {"script": 120, "beef": 300, "merkle": 120, "wire": 120,
+                          "substrates": 120, "identity": 120})
+        self.assertEqual(nightly.timeout_args("beef"),
+                         ["--minimum-test-timeout", "300", "--timeout-multiplier", "3",
+                          "--build-timeout", "300", "--jobs", "1"])
+        # The run's 17 timeouts in a pass: 16 lone re-runs ended, the seventeenth the one
+        # the deadline cut (BEEF 5/6); at most two in one shard.
+        self.assertEqual(sum(r["reruns"] for r in self.rows()), 16)
+        self.assertEqual(max(r["reruns"] for r in self.rows()), nightly.RERUN_RESERVE)
+
+    def test_timing_reads_a_shard_s_lone_re_runs_and_its_whole_set_baseline(self):
+        # RED before the change: neither was read, so a shard's re-runs were fixed minutes.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            where = root / "art" / "mutants-beef-0-1" / "run"
+            nightly.write_json(where / "run.json", {"surface": "beef", "shard": "0/1",
+                                                    "confirmation": 2})
+            names = [f"m{i}" for i in range(4)]
+            nightly.write_json(where / "candidates.json", [{"name": n} for n in names])
+
+            def outcomes(path, baseline, entries):
+                nightly.write_json(where / path / "outcomes.json", {"outcomes": [
+                    {"scenario": "Baseline", "summary": "Success",
+                     "phase_results": [{"duration": baseline}]}]
+                    + [{"scenario": {"Mutant": {"name": n}}, "summary": kind,
+                        "phase_results": [{"duration": seconds}]}
+                       for n, kind, seconds in entries]})
+            outcomes("stage/1/0", 60, [("m0", "CaughtMutant", 60), ("m1", "MissedMutant", 60),
+                                       ("m2", "MissedMutant", 60), ("m3", "Timeout", 300)])
+            outcomes("stage/2/0", 360, [("m1", "CaughtMutant", 240), ("m2", "MissedMutant", 360)])
+            outcomes("rerun/0", 420, [("m3", "Timeout", 1080)])
+            # A re-run the deadline cut has no outcomes: it is no minutes read.
+            (where / "rerun" / "1").mkdir(parents=True)
+            nightly.write_json(root / "jobs.json", {"jobs": [
+                {"name": "Mutants (beef, 0/1)", "conclusion": "success",
+                 "startedAt": "2026-12-02T01:00:00Z", "completedAt": "2026-12-02T02:00:00Z"}]})
+            nightly.timing(argparse.Namespace(artifacts=root / "art", jobs=root / "jobs.json",
+                                              run_id="1", commit="c" * 40,
+                                              output=root / "timing.json"))
+            row = json.loads((root / "timing.json").read_text())["shards"][0]
+        self.assertEqual((row["reruns"], row["rerun_minutes"],
+                          row["whole_set_baseline_minutes"]), (1, 25.0, 6.0))
+        # 8 minutes of stage one, 10 of stage two; the hour's other 42 are fixed, 25 of
+        # them the re-run: 17 without it.
+        self.assertEqual((row["mutant_minutes"], row["fixed_minutes"]), (18.0, 42.0))
+        measure = nightly.surface_measure([row])
+        self.assertEqual((measure["fixed"], measure["rerun"]), (17.0, 24.0))
+
+    def test_the_census_file_is_what_timing_writes(self):
+        # Every row of the measurement carries the fields the reserve reads.
+        rows = self.rows()
+        self.assertEqual(Counter(r["surface"] for r in rows),
+                         {"script": 18, "beef": 6, "merkle": 1, "wire": 7, "substrates": 17,
+                          "identity": 8})
+        for row in rows:
+            self.assertGreaterEqual(row["rerun_minutes"], 0, row)
+            self.assertIsNotNone(row["whole_set_baseline_minutes"], row)
 
 
 if __name__ == "__main__":

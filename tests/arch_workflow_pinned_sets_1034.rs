@@ -595,7 +595,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 64] = [
+const TRIGGERS: [(&str, &str, &str); 66] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -722,6 +722,16 @@ const TRIGGERS: [(&str, &str, &str); 64] = [
     (
         "nightly.yml",
         "on/workflow_dispatch/inputs/probe_head/required",
+        "false",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/surface/default",
+        "",
+    ),
+    (
+        "nightly.yml",
+        "on/workflow_dispatch/inputs/surface/required",
         "false",
     ),
     (
@@ -964,7 +974,7 @@ const PERMISSIONS: [(&str, &str, &str); 72] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 474] = [
+static EXPRESSIONS: [(&str, &str, &str); 475] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1183,16 +1193,16 @@ static EXPRESSIONS: [(&str, &str, &str); 474] = [
     ("nightly.yml", "concurrency/group", "${{ github.ref }}"),
     ("nightly.yml", "concurrency/group", "${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}"),
     ("nightly.yml", "env/FUZZ_MINUTES", "${{ vars.NIGHTLY_FUZZ_MINUTES || '10' }}"),
-    ("nightly.yml", "jobs/bench/if", "${{ !cancelled() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' }}"),
+    ("nightly.yml", "jobs/bench/if", "${{ !cancelled() && inputs.weekly && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}"),
     ("nightly.yml", "jobs/bench/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
     ("nightly.yml", "jobs/bench/steps/[0]/env/LINE", "${{ github.ref_name }}"),
-    ("nightly.yml", "jobs/ci-full-beta/if", "${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' }}"),
+    ("nightly.yml", "jobs/ci-full-beta/if", "${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}"),
     ("nightly.yml", "jobs/ci-full-beta/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
-    ("nightly.yml", "jobs/ci-full-main/if", "${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' }}"),
+    ("nightly.yml", "jobs/ci-full-main/if", "${{ !cancelled() && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}"),
     ("nightly.yml", "jobs/ci-full-main/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
     ("nightly.yml", "jobs/fuzz/env/FUZZ_FEATURES", "${{ matrix.features || 'shipped' }}"),
     ("nightly.yml", "jobs/fuzz/env/FUZZ_SANITIZER", "${{ matrix.sanitizer || 'address' }}"),
-    ("nightly.yml", "jobs/fuzz/if", "${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' && inputs.probe_base == '' }}"),
+    ("nightly.yml", "jobs/fuzz/if", "${{ !cancelled() && needs.source.result == 'success' && inputs.probe_file == '' && inputs.probe_base == '' && inputs.surface == '' }}"),
     ("nightly.yml", "jobs/fuzz/name", "${{ matrix.target }}"),
     ("nightly.yml", "jobs/fuzz/steps/[0]/with/ref", "${{ needs.source.outputs.commit }}"),
     ("nightly.yml", "jobs/fuzz/steps/[1]/with/toolchain", "${{ env.FUZZ_TOOLCHAIN }}"),
@@ -1318,6 +1328,7 @@ static EXPRESSIONS: [(&str, &str, &str); 474] = [
     ("nightly.yml", "jobs/source/steps/[9]/env/COMMIT", "${{ steps.source.outputs.commit }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/HEAVY_MAX_PARALLEL", "${{ inputs.heavy_max_parallel }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/MODE", "${{ inputs.mode || 'incremental' }}"),
+    ("nightly.yml", "jobs/source/steps/[9]/env/ONE_SURFACE", "${{ inputs.surface }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_BASE", "${{ inputs.probe_base }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_FILE", "${{ inputs.probe_file }}"),
     ("nightly.yml", "jobs/source/steps/[9]/if", "${{ steps.diff.outputs.skip != 'true' }}"),
@@ -1491,10 +1502,10 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("bench.yml", "jobs/benchmarks", "d4e75f855b220ec5"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
-    ("nightly.yml", "jobs/bench", "7d2a46d2b9f034a1"),
-    ("nightly.yml", "jobs/ci-full-beta", "f8bcaf1950b84c08"),
-    ("nightly.yml", "jobs/ci-full-main", "9542e347c1735de9"),
-    ("nightly.yml", "jobs/fuzz", "596d266fe5420c68"),
+    ("nightly.yml", "jobs/bench", "ae0c2a8b9a63ccc1"),
+    ("nightly.yml", "jobs/ci-full-beta", "a90e7b1993331e68"),
+    ("nightly.yml", "jobs/ci-full-main", "96f4ce78943cc3b1"),
+    ("nightly.yml", "jobs/fuzz", "367e8491ead485a8"),
     ("release.yml", "jobs/bench", "e2c55c663dffc2f5"),
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "3d811e33fafd9fd7"),

@@ -366,12 +366,12 @@ Every matrix that is a heavy run on the account's runners (a job that runs
 mutants or fuzzes) carries `max-parallel`: the nightly's three (the mutant
 shards of the window's waves, their tail, the fuzz targets) read the mutation
 plan's `max_parallel`, `max_parallel_tail` and `max_parallel_fuzz` outputs and
-no literal (the tail at six for the waves projected past the window's end,
+no literal (the tail at the shared figure for the waves projected past the window's end,
 #791's fold, the keeper's word of 2026-11-04 18:0xZ), the figure by window (#791, the owner's word of 2026-11-04
-17:1xZ through the keeper: fourteen of the twenty inside the run's own
+17:1xZ through the keeper, at the account's sixty slots since 2026-12-02: forty of the sixty inside the run's own
 window, 01:00Z to 09:00Z, when no other heavy run of the account is
-scheduled there, six otherwise; the dispatch input `heavy_max_parallel`
-over both, 1 to 20; `HEAVY_WINDOWS` and `heavy_max_parallel` in
+scheduled there, twenty otherwise, so twenty are always left to pull requests; the dispatch input `heavy_max_parallel`
+over both, 1 to 40 (fourteen, six and 1 to 20 at the account's twenty slots until then); `HEAVY_WINDOWS` and `heavy_max_parallel` in
 `.github/scripts/nightly_mutants.py`, owned by #675), any other a literal at
 most 6 (`tests/arch_nightly_cap.rs`; until #791 six in every hour, the
 keeper's line of 10:0xZ 2026-11-03, 14 from 06:2xZ before it,

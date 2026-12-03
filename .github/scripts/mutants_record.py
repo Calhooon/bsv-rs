@@ -687,7 +687,7 @@ def write_complete(args):
     if "max_parallel_reason" in planned:
         run["max_parallel"] = planned["max_parallel"]
         run["max_parallel_reason"] = planned["max_parallel_reason"]
-        # The tail matrix (#791): the shards projected past the window's end ran at six.
+        # The tail matrix (#791): the shards projected past the window's end ran at the tail's figure.
         if planned.get("shards_tail"):
             run["shards_tail"] = planned["shards_tail"]
             run["max_parallel_tail"] = planned["max_parallel_tail"]
