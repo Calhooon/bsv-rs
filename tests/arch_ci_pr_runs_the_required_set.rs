@@ -55,7 +55,8 @@ use std::path::PathBuf;
 /// the jobs a pull request may run: without the entry the job is refused as one left on.
 ///
 /// The App's entry, `{context: sibling-judge, app_id: 5700082}` (RELEASING.md step 25), is not
-/// in the live protection either (the owner's PATCH, after the witnesses and the soak) and does
+/// in the live protection either (it becomes a required check on `main` at the minor's merge and
+/// never on `beta`, RELEASING.md step 25) and does
 /// not belong in this list when it is: no workflow job reports that context (the App posts it;
 /// `tests/arch_ci_sibling_judge_97.rs` refuses a job of that id or name), and this guard proves
 /// each entry by a job of `ci.yml`, so it would refuse the name here as a context nothing runs.
