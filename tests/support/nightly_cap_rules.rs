@@ -52,7 +52,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "docs",
         "docs.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),
@@ -60,7 +60,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "machete",
         "machete.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),
@@ -68,7 +68,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "msrv",
         "msrv.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),
@@ -76,7 +76,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "features",
         "features.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),
@@ -84,7 +84,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "ci",
         "ci.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),
@@ -92,7 +92,7 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "weekly.yml",
         "bench",
         "bench.yml",
-        "a weekly schedule starts it (#1025: everything a tag's run calls, on beta); the six \
+        "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
     ),

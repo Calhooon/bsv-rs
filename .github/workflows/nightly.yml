@@ -107,6 +107,10 @@ jobs:
   # until main carried it. The cost: this job's one runner, held for beta's
   # run (22m42s in run 41579716973). tests/arch_nightly_cap.rs refuses an
   # edge removed, the wait removed or a dispatch job with a matrix.
+  # One line or two (.github/scripts/line.sh), read first on origin's main and
+  # never on this run's own ref: once main's history holds the 0.9.0 merge of
+  # beta's, beta no longer moves and this job dispatches nothing, saying so in
+  # one line (main's leg runs as before); a refusal of the reader fails the job.
   ci-full-beta:
     name: CI full set (beta)
     needs: [mutants, fuzz]
@@ -118,8 +122,27 @@ jobs:
     timeout-minutes: 60
     permissions:
       actions: write
+      contents: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the line on origin's main
+        id: line
+        timeout-minutes: 10
+        run: |
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::nightly: one line or two could not be read (the reader's words above); beta's full set takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; beta's full set is not dispatched"
+          fi
+          echo "line=${line}" >> "$GITHUB_OUTPUT"
+
       - name: Dispatch ci.yml on beta, wait for that run and read its conclusion
+        if: steps.line.outputs.line == 'two'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

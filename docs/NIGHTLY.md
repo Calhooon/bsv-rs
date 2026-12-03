@@ -33,7 +33,11 @@ its 23 minutes, given up at 55 minutes with a warning and no verdict, any
 other failed watch an error; a `failure` conclusion fails the job, #682's
 third and fourth folds) before `ci-full-main` dispatches main's, since
 beta's run holds up to 9 jobs at once and main's up to 22 (31 together; the
-fleet's runner cap, #682's two folds, the keeper's word (a)). On a Sunday
+fleet's runner cap, #682's two folds, the keeper's word (a)). Since #1235
+`ci-full-beta` reads the line before it dispatches (`.github/scripts/line.sh`,
+on `main`'s history): once `main` is the only line it dispatches nothing and
+says so in one line, and a refusal of the reader fails the job;
+`ci-full-main` runs as before. On a Sunday
 night (`-f weekly=true`) the `bench` job sits between them (#683): it
 dispatches `bench.yml` after the shards, the fuzz targets and beta's run,
 waits for that run under `ci-full-beta`'s rule (two jobs, then the
