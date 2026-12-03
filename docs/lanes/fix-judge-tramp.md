@@ -1,12 +1,13 @@
 # Lane fix-judge-tramp: the trampoline checks out the judge's line, not `beta` by name (#97, 2026-12-03)
 
-Two stages on one unpublished branch. The earlier stage started from `origin/beta` at
-`3a4f8b73ea7d2c78a08b6765de9aa3d6b92fdae9` and made each job decide the line by whether `main`'s
-tip held the judge's script; the later stage, rebased onto `origin/beta` at
-`ea56b992beda7f6a2089d4322343282354a45d9b`, replaced that sentence by a witness in `main`'s
-history before anything was published. `origin/main` read `74826e5604fe3b3359a66473dedbe7e3d48d671a`,
-its trampoline byte for byte beta's. Nothing pushed, nothing written to GitHub; reads by `gh api`
-and by a fetch of the public repository alone.
+The pull request stands on `beta` at `ea56b992beda7f6a2089d4322343282354a45d9b` (`origin/main`
+read `74826e5604fe3b3359a66473dedbe7e3d48d671a`, its trampoline byte for byte `beta`'s). Its
+commits, in order: `ci(#97): the trampoline's pin and rules for reading the judge's line from
+main's history (RED)`, `ci(#97): the trampoline reads the judge's line from main's history, not
+beta by name`, `docs(#97): the judge's line by main's history in the judge's manual, the changelog
+and the lane record`, and a fourth of words alone. An earlier form, set aside before anything was
+published (the next section but one), read whether `main`'s tip held the judge's script; no
+published commit carries it.
 
 ## What was wrong
 
@@ -90,9 +91,10 @@ From the release's merge on, both jobs run `main`'s copy.
 
 ## The step run, in a scratch world
 
-`run-line.sh` in the lane's notes extracts the step's text from each job of the file (the two one
-text), builds a bare origin holding `origin/main` and `origin/beta` as they stood, and runs the
-step against it. What it wrote:
+The step's `run:` text, taken from each job of the file (the two one text), was run against a bare
+scratch origin holding `origin/main` and `origin/beta` as they stood (the script that built the
+origin is not kept in the tree; each state below is a `git` command on that origin and the step
+run again). What it wrote:
 
 | State | Exit | `line=` | Words |
 |---|---|---|---|
@@ -165,13 +167,22 @@ reads (`RELEASING.md` step 25), so the refusal blocks nothing; it is stated, not
   no path). In `tests/arch_workflow_pinned_sets_1034.rs`: `EXPRESSIONS` 475 to 477 (the two
   `with/ref` rows; the step holds no expression), every later step of either job one index down,
   and `report`'s `HOLDERS` digest `3d811e33fafd9fd7` to `61c52fd4349f5faf`.
-- RED: on a scratch copy of `22789aab` with the two test files overlaid, 5 of 13 in
+- RED: on a scratch copy of the base `ea56b992` with the two test files overlaid, 5 of 13 in
   `arch_ci_sibling_judge_97` (the pin, stage J's rules, the three line tests: `job judge has 0
   steps before its checkout`, `names beta outside the line's answer for two lines: - name: Check
   out beta`, `ONE_LINE_COMMIT is assigned 0 times`) and 3 of 10 in `arch_workflow_pinned_sets_1034`;
-  with the earlier stage's trampoline (`7df279da`) in place of the base's, the same counts (its
-  step `does not run the line's sentence`, its `else line=beta`, no `ONE_LINE_COMMIT`); on the tip
-  13 of 13 and 10 of 10.
+  on the tip 13 of 13 and 10 of 10. From a clone of the repository, with `<tip>` the pull
+  request's head:
+
+  ```sh
+  git worktree add ../red ea56b992
+  git -C ../red checkout <tip> -- tests/arch_ci_sibling_judge_97.rs tests/arch_workflow_pinned_sets_1034.rs
+  cargo test --manifest-path ../red/Cargo.toml --no-fail-fast --test arch_ci_sibling_judge_97 --test arch_workflow_pinned_sets_1034
+  ```
+
+  With the earlier form's trampoline in place of the base's the counts were the same (its step
+  `does not run the line's sentence`, its `else line=beta`, no `ONE_LINE_COMMIT`); that form was
+  never published, so that half cannot be run again from the repository.
 
 ## How it reaches `main`
 
@@ -189,8 +200,8 @@ Proven again in a scratch clone with the new file: the branch replayed on a copy
 commit ids, as a rebase merge makes them; the trampoline's commit picked with `-x` onto a copy of
 `main`, clean; `beta-born`'s step as `main`'s `ci.yml` writes it, run on that pick, exit 0; the
 trampoline's blob on the picked branch equal to `beta`'s; a commit of `main` editing the
-trampoline with no link refused by the same step, exit 1. The sitting's commands are in the lane's
-notes, outside the tree.
+trampoline with no link refused by the same step, exit 1. Each is a `git` command and the step of
+`ci.yml` named, run in that scratch clone.
 
 Between the two landings the two copies differ, and every judgement reads `NOT JUDGED` (the
 script's comparison of the trampoline on `main` with the checkout's); the pick follows within
