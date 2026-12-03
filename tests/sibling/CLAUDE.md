@@ -204,11 +204,39 @@ python3 -I -B judge/.github/scripts/sibling_harness.py raw --tree head --sibling
 and uploads the files `python3 -I -B judge/.github/scripts/sibling_judge.py members` lists as the
 artifact `sibling-raw` (`sibling_judge.py pack --out <out> --zip <file>` zips them as the upload
 holds them). `raw` judges nothing and reads no column; it writes `stamp.json` beside the run's
-files and exits 0 whenever the harness ran to a verdict. Stage J, on the default branch, checks
-beta out and runs `sibling_judge.py judge` there, holding no key, then `sibling_judge.py report`,
+files and exits 0 whenever the harness ran to a verdict. Stage J, on the default branch, checks out
+the judge's line (below) and runs `sibling_judge.py judge` there, holding no key, then `sibling_judge.py report`,
 the one job holding the App's token (`bsv-rs-sibling-judge`, ID 5700082, from the environment
 `sibling-judge`), which creates the check run `sibling-judge` once, already completed. The
 script names no App id and no secret: the id is an option, the token the environment's.
+
+The judge's line, in each job of the trampoline (#97): there is one line (`main`) once the
+history of refs/heads/main holds the commit `ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548`
+(the commit of `v0.9.0-beta.13`, on `beta`), else two (`beta`). A pick makes a new commit, so no
+landing `main`'s guards admit puts that commit in `main`'s history but the release's merge of
+`beta`'s history; nothing deleted from a tree takes it out again, and what later becomes of `beta`
+does not move it. (An earlier form of this step read whether the tree at `main`'s tip held
+`.github/scripts/sibling_judge.py`; it was set aside before landing because `beta-born` admits a
+pick of any `beta` commit by its patch or its link, so a pick could bring that file to `main`
+early, and a later deletion could take it back.) Each job reads it before its checkout, in a step
+of its own (`The judge's line`): the history of refs/heads/main and the commit by its id, fetched
+from the repository itself with no tree and no credential, never `HEAD` and never a pull
+request's ref (GitHub's merge ref is a merge whose second parent is the head, so read there a
+pull request from `beta`'s history would read one line on its own run);
+`git merge-base --is-ancestor` answers 0 (one line) or 1 (two). Three answers, never two: a
+failed fetch, a shallow repository or any other exit ends the job with the reader's words
+(`::error::the judge's line cannot be read: ...`; `judge`'s failure is `report`'s `NOT JUDGED`, a
+failure in `report` posts nothing), never a fallback to either branch; the job then checks out
+`refs/heads/<line>`. The literal stands in each job under the name `ONE_LINE_COMMIT` (the
+trampoline runs from `main` before any checkout and sources no script), the name every reader of
+the line gives it. `tests/arch_ci_sibling_judge_97.rs` holds the trampoline's half
+(`the_trampoline_checks_out_the_judges_line_97`: the step before each checkout is the sentence
+alone and the checkout takes its ref, sixteen plants refused, `HEAD`, a pull request's ref, a
+refusal that falls back, a second constant and the file-presence sentence among them;
+`no_step_of_the_trampoline_names_beta_but_the_lines_fallback_97`: `refs/heads/beta` nowhere in the
+file's code, `beta` in the answer for two lines alone;
+`every_one_line_commit_under_github_is_the_same_97`: every assignment of `ONE_LINE_COMMIT` under
+`.github/` holds the same forty digits, the trampoline once in each job).
 
 `judge`'s rules, in this order (the shape of the change before the state of the run, so a bad
 pin reads `REFUSED` and never `NOT JUDGED`):
