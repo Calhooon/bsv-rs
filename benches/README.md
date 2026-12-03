@@ -236,7 +236,19 @@ the head then the base, so a run costs two measurements of the suite, four
 when a row is over the threshold. The record comparison is the workflow's
 `baseline` job: it reads the head's saved run and runs only where the
 runner's key has an entry in `benches/baseline.json`; a p99 over +5% there is
-a warning, since the A/B is the gate.
+a warning, since the A/B is the gate. Its tool run names an output directory
+under `$RUNNER_TEMP` (`--output`), as the tool requires of every run (a
+measuring run checks it is outside the checkout); a hosted runner sets none of `BSV_BENCH_ARTIFACT_DIR`,
+`CARGO_TARGET_DIR` or `TMPDIR` for that job, so until it named one the job ended
+at once, exit 2, and compared nothing. The run's summary says each comparison
+in one line, so a red run names which of its two failed:
+`A/B: PASS | FAIL | UNRESOLVED (<n> rows over in both attempts; <n> unresolved)`
+(`A/B: PASS (0 rows over in attempt 1; 0 unresolved)` where attempt 1 alone ran,
+`A/B: TOOLING FAILURE` where no attempt reached a verdict, a step that failed
+before attempt 1 included) and
+`baseline: compared (<n> rows; ...) | NO ENTRY for <key> | TOOLING FAILURE (...)`.
+A runner with no entry writes `baseline: NO ENTRY for <key>` and skips the
+`baseline` job; were the job to reach the tool's exit 3 it ends red, never green.
 The seed repository `Calgooon/bsv-script-lean` is private. The captain must
 provision `BSV_SCRIPT_CORPUS_TOKEN` with read access; CI downloads only
 `corpus/seed/seed.jsonl` at the named commit. No wallet or network request is
@@ -335,7 +347,7 @@ paragraph above on `--record` printing them again).
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has twenty-eight tests. Nineteen (`src/tests.rs`) judge a
+`tools/bench-compare` has twenty-nine tests. Nineteen (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
@@ -352,7 +364,7 @@ is measured without it. Six (`tests/ab.rs`) run the binary: four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables
-and reads exit 5 with the unresolved row's line. Three
+and reads exit 5 with the unresolved row's line. Four
 (`tests/from_run.rs`) read the file. Two take the entry whose key sorts ahead
 of every other (today the Linux one) as a saved run: the binary must answer
 exit 3 with that run's key against an empty baseline and exit 0 against a
@@ -367,7 +379,11 @@ p50, adds an unknown member (the tool would refuse the whole file), files it
 under another machine's key or deletes the entry fails that test; each was run
 on a scratch copy with a hand edit to the M1 Max entry, and the other two
 tests passed each time (`docs/lanes/b-bench911.md`). A record on a machine with
-no entry adds its key to the test's list in the same pull request.
+no entry adds its key to the test's list in the same pull request. The
+fourth, `the_baseline_jobs_command_compares_only_with_an_output_named`, runs
+the `baseline` job's command with `BSV_BENCH_ARTIFACT_DIR`, `CARGO_TARGET_DIR`
+and `TMPDIR` removed: without `--output` it exits 2 in the output rule's
+words, and with one it compares every row of the entry.
 
 What they do not hold:
 

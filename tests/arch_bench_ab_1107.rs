@@ -202,8 +202,10 @@ fn refusals(text: &str) -> Vec<String> {
             if !b.contains("    needs: benchmarks\n") {
                 errors.push("the baseline job must need the gate".into());
             }
+            errors.extend(baseline_refusals(b));
         }
     }
+    errors.extend(summary_refusals(gate));
     match job(text, "resolution") {
         None => errors.push("no `resolution` job".into()),
         Some(r) => {
@@ -222,6 +224,209 @@ fn refusals(text: &str) -> Vec<String> {
         errors.push("a line reads the tool's exit 3 (no entry) and can end it green".into());
     }
     errors
+}
+
+/// The baseline job's tool run meets the tool's rule: an output directory under `$RUNNER_TEMP`
+/// (the tool refuses a run that names none and sets none of its three variables, exit 2, and
+/// every dispatch's baseline job ended so until the step named one). Its summary line names
+/// what it did, apart from the A/B's: compared, NO ENTRY or TOOLING FAILURE, a tool that did
+/// not build named apart from an exit of the tool.
+fn baseline_refusals(job: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some(s) = step(job, "Compare the head's p99 with this runner's entry") else {
+        return vec!["the baseline job has no comparison step".into()];
+    };
+    let output = s.find("--output ");
+    match output {
+        Some(at) if s[at..].starts_with("--output \"$RUNNER_TEMP/") => {}
+        _ => errors.push(
+            "the baseline comparison must pass an --output under $RUNNER_TEMP, outside the checkout"
+                .into(),
+        ),
+    }
+    if s.matches("--output").count() != 1 {
+        errors.push("the baseline comparison must pass exactly one --output".into());
+    }
+    if !s.contains("--from-run \"$RUNNER_TEMP/evidence/bench-results/head1/run.json\"") {
+        errors.push("the baseline comparison must read the gate's saved head run".into());
+    }
+    if !s.contains("id: compare\n") || !s.contains("status=${PIPESTATUS[0]}\n") {
+        errors.push(
+            "the baseline comparison must carry the id compare and read the tool's own exit".into(),
+        );
+    }
+    for line in [
+        "0) line=\"baseline: compared ($rows rows;",
+        "1) line=\"baseline: compared ($rows rows;",
+        "3) line=\"baseline: NO ENTRY for $MACHINE\" ;;",
+        "*) line=\"baseline: TOOLING FAILURE (bench-compare exit $status)\" ;;",
+    ] {
+        if !s.contains(line) {
+            errors.push(format!("the baseline job's summary must say `{line}`"));
+        }
+    }
+    if !s.contains("tee -a \"$GITHUB_STEP_SUMMARY\"") {
+        errors.push("the baseline job's line must reach the run's summary".into());
+    }
+    // Exit 3 (no entry) and every exit but 1 stay the step's: only the informational p99 is excused.
+    if !s.trim_end().ends_with("exit \"$status\"") || s.matches("exit 0").count() != 1 {
+        errors
+            .push("the baseline comparison must end with the tool's exit, 1 alone excused".into());
+    }
+    match step(job, "Build the comparison tool") {
+        Some(b)
+            if b.contains("id: build\n")
+                && b.contains(
+                    "cargo build --locked --manifest-path tools/bench-compare/Cargo.toml",
+                ) => {}
+        _ => errors.push("the baseline job must build the tool in a step of its own".into()),
+    }
+    match step(job, "Say a tooling failure the comparison did not reach") {
+        Some(t)
+            if t.contains("if: failure() && steps.compare.outputs.said != 'true'\n")
+                && t.contains("baseline: TOOLING FAILURE") => {}
+        _ => errors.push(
+            "the baseline job must say a tooling failure its comparison did not reach".into(),
+        ),
+    }
+    match step(job, "Say a tooling failure the comparison did not reach") {
+        Some(t)
+            if t.contains("BUILD: ${{ steps.build.outcome }}\n")
+                && t.contains("if [ \"$BUILD\" = failure ]; then\n")
+                && t.contains("baseline: TOOLING FAILURE (bench-compare did not build;") => {}
+        _ => errors.push("the baseline job must name a tool that did not build as such".into()),
+    }
+    errors
+}
+
+/// The gate's job says the A/B's verdict in one summary line and the entry step says a
+/// runner with no entry, so a red run names which of its comparisons failed.
+fn summary_refusals(gate: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    match step(gate, "Say the A/B's verdict in the summary") {
+        None => errors.push("the gate has no step saying the A/B's verdict".into()),
+        Some(s) => {
+            for needle in [
+                "if: ${{ !cancelled() && inputs.bench_baseline_record != true }}\n",
+                "line = f\"A/B: {word} ({counts[1]} rows over in both attempts; {counts[2]} unresolved)\"",
+                "line = \"A/B: PASS (0 rows over in attempt 1; 0 unresolved)\"",
+                "line = \"A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)\"",
+                "GITHUB_STEP_SUMMARY",
+            ] {
+                if !s.contains(needle) {
+                    errors.push(format!("the A/B's summary line must hold `{}`", needle.trim_end()));
+                }
+            }
+            if s.contains("exit 1") || s.contains("SystemExit") {
+                errors.push("the A/B's summary step must change no conclusion".into());
+            }
+        }
+    }
+    match step(gate, "Read this runner's baseline entry") {
+        Some(s) if s.contains("baseline: NO ENTRY for {key}") => {}
+        _ => errors
+            .push("the entry step must say `baseline: NO ENTRY for <model>` in the summary".into()),
+    }
+    errors
+}
+
+/// The finding of the dispatches of 2026-12-02 and 2026-12-03 in UTC (runs 46896140623,
+/// 47013207061): the baseline job ended at once on the tool's rule (`set --output or
+/// BSV_BENCH_ARTIFACT_DIR/CARGO_TARGET_DIR/TMPDIR outside the checkout`), and the run's summary
+/// did not say which of its two comparisons was red. Every path of the run that ends red leaves
+/// one summary line naming it: the A/B's (a failure before attempt 1 included), the baseline
+/// job's, and a tool that did not build apart from an exit of the tool.
+#[test]
+fn the_baseline_comparison_passes_an_output_outside_the_checkout_and_the_run_names_its_red_1107() {
+    let text = read(".github/workflows/bench.yml");
+    let baseline = job(&text, "baseline").expect("the baseline job");
+    let gate = job(&text, "benchmarks").expect("the gate");
+    let mut errors = baseline_refusals(baseline);
+    errors.extend(summary_refusals(gate));
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let planted = |from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    let cases: Vec<(String, &str)> = vec![
+        (
+            planted(
+                " \\\n            --output \"$RUNNER_TEMP/bench-baseline\"",
+                "",
+            ),
+            "--output under $RUNNER_TEMP",
+        ),
+        (
+            planted(
+                "--output \"$RUNNER_TEMP/bench-baseline\"",
+                "--output \"bench-baseline\"",
+            ),
+            "--output under $RUNNER_TEMP",
+        ),
+        (
+            planted(
+                "3) line=\"baseline: NO ENTRY for $MACHINE\" ;;",
+                "3) line=\"baseline: compared\" ;;",
+            ),
+            "NO ENTRY for $MACHINE",
+        ),
+        (
+            planted(
+                "          exit \"$status\"\n\n      - name: Say a tooling failure",
+                "          exit 0\n\n      - name: Say a tooling failure",
+            ),
+            "1 alone excused",
+        ),
+        (
+            planted(
+                "if: failure() && steps.compare.outputs.said != 'true'",
+                "if: false",
+            ),
+            "did not reach",
+        ),
+        (
+            planted(
+                "      - name: Say the A/B's verdict in the summary",
+                "      - name: Say nothing",
+            ),
+            "saying the A/B's verdict",
+        ),
+        (
+            planted(
+                "baseline: NO ENTRY for {key}",
+                "Baseline comparison: SKIPPED, no entry for {key}",
+            ),
+            "NO ENTRY for <model>",
+        ),
+        (
+            planted(
+                "if: ${{ !cancelled() && inputs.bench_baseline_record != true }}\n        run: |\n          python3 - <<'PY'\n          import os\n          import re\n",
+                "if: always() && steps.ab1.outcome != 'skipped'\n        run: |\n          python3 - <<'PY'\n          import os\n          import re\n",
+            ),
+            "inputs.bench_baseline_record != true",
+        ),
+        (
+            planted(
+                "      - name: Build the comparison tool\n        id: build\n",
+                "      - name: Build the comparison tool\n",
+            ),
+            "in a step of its own",
+        ),
+        (
+            planted(
+                "baseline: TOOLING FAILURE (bench-compare did not build;",
+                "baseline: TOOLING FAILURE (the job ended;",
+            ),
+            "did not build as such",
+        ),
+    ];
+    for (copy, needle) in cases {
+        let errors = refusals(&copy);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
 }
 
 #[test]
