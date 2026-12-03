@@ -254,9 +254,14 @@ jobs:
           RUSTFLAGS: ""
         run: cargo install cargo-semver-checks --version 0.51.0 --locked --root "$RUNNER_TEMP/tools"
 
-      # On `beta` every version is a prerelease, and the tool reads any prerelease step as a major
-      # one: with the release type inferred it ran 0 checks and passed whatever the pull request
-      # removed (#886). A pull request into `beta` is held to `--release-type minor` (an addition
+      # One step for both lines: the rule is chosen by the pull request's base
+      # (.github/scripts/semver_rule.sh), so the step still judges once the release commit puts a
+      # stable version on `beta`'s tree. The label rule below serves a base branch `beta` and a
+      # base whose manifest reads a prerelease; the stable rule after it serves any other base.
+      #
+      # On `beta` every version until the release commit's is a prerelease, and the tool reads any
+      # prerelease step as a major one: with the release type inferred it ran 0 checks and passed
+      # whatever the pull request removed (#886). A pull request into `beta` is held to `--release-type minor` (an addition
       # passes; a break the tool has a lint for fails, and one it has no lint for, a changed
       # parameter or return type among them, passes it: a green check is no evidence for such a
       # change, which docs/public-surface.txt shows instead, held to the sources by the Test
@@ -265,7 +270,15 @@ jobs:
       # tag), unless it carries the `api-break` label: then the same commands run, their lints are
       # printed and the step ends green. The label is read live here, never from the event's
       # copy and never by a `labeled` trigger; a failed read fails the job, never a waived check.
-      # Any other base keeps the comparison with the last tag, the release type inferred.
+      # Any other base (a stable base, as `main` is outside a breaking line's window) compares
+      # with the newest stable tag behind it, a version of the baseline's major.minor held to
+      # `--release-type patch`, any other move inferred by the tool from the version.
+      #
+      # The base is read once, as `HEAD^1` of the merge ref the job checks out: the rule's choice,
+      # the label rule's baseline and the stable rule's tag are all read from that commit, the one
+      # the pull request is tested on. The event's `pull_request.base.sha` (BASE_REV, printed
+      # alone) can be an older commit of the base branch than that parent, when the branch moved
+      # after the event's copy was made: a stable tag pushed in between would be missed by it.
       #
       # The label is bound to the line that may break (#843): it excuses a lint failure only
       # while the manifest of the commit the pull request is tested on (the base's, which the
@@ -296,7 +309,11 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add wasm32-unknown-unknown
-          if [ "$BASE_REF" = beta ]; then
+          # shellcheck source=/dev/null
+          . .github/scripts/semver_rule.sh
+          rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")"
+          echo "rule: $rule (base branch $BASE_REF)"
+          if [ "$rule" = label ]; then
             # read live before the check; a failed read fails the job, never a waived check
             labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
             echo "labels: ${labels:-none}"
@@ -327,15 +344,22 @@ jobs:
             fi
             exit "$status"
           fi
-          baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$BASE_REV")"
+          baseline="$(stable_baseline "$(git rev-parse HEAD^1)")"
           echo "Checking the PR against $baseline (base $BASE_REV)"
           git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
           cd "$RUNNER_TEMP/semver-source"
-          # Off `beta` the release type is inferred from the version change between the baseline
-          # tag and Cargo.toml (a 0.x minor bump is semver's major): a breaking change passes
-          # only when the version says so, an additive one only when it says at least minor.
-          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features
-          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES"
+          # The tool reads a 0.x patch (0.8.3 to 0.8.4) and an unchanged version as minor, which
+          # lets a minor-level change through: a version whose major.minor is the baseline's is
+          # held to a patch; any other move is inferred by the tool from the version (a 0.x
+          # minor bump is semver's major).
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bsv-rs") | .version')"
+          release_type=()
+          if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then
+            release_type=(--release-type patch)
+          fi
+          echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
+          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}
 
       - name: No API to check
         if: steps.plan.outputs.docs_only == 'true'

@@ -205,10 +205,14 @@ the wasm32 slice, five in the defaults; the census in
 | cpufeatures | 0.2.17, 0.3.1 | all, default | aes 0.8.4, polyval 0.6.2, sha1 0.10.7 (all) | in this crate | the same two moves |
 | sha1, digest, block-buffer | 0.10, 0.11/0.12 | all | tungstenite 0.24 (the `websocket` feature) | partly | tokio-tungstenite 0.30 clears the three and brings rand and thiserror pairs into all |
 
-**Semver.** `cargo-semver-checks` on every pull request that changes code.
-Into `main`: against the last `v*` tag reachable from the PR base, the
-release type read from the version, so a breaking change cannot ride a
-patch. Into `beta`, whose versions are prereleases (the tool reads any
+**Semver.** `cargo-semver-checks` on every pull request that changes code,
+one step for both lines, its rule chosen by the pull request's base
+(`.github/scripts/semver_rule.sh`), so it judges the same before and after a
+release commit puts a stable version on `beta`'s tree. Onto a stable base
+(`main` outside a breaking line's window): against the newest stable tag
+behind the base, a version of that tag's major.minor held to a patch, any
+other move read from the version, so a breaking change cannot ride a patch.
+Into `beta`, or onto a base whose version is a prerelease (the tool reads any
 prerelease step as a major one and would judge nothing): against the commit
 the pull request is tested on, as a minor change, so a removal fails unless
 the pull request carries the `api-break` label, read live before the check
