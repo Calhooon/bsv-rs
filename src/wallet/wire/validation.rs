@@ -350,6 +350,23 @@ mod tests {
         );
     }
 
+    /// #705: a result byte field of exactly the frame bound is within it
+    /// (`bytes`, `WalletResultValidation.ts:884-886,899` at `ts-stack@edf6e03`:
+    /// `length > maximumLength` refused, so a length equal to it is taken).
+    /// On the length alone: a result of that size through the processor is a
+    /// 256 MiB answer.
+    #[test]
+    fn a_result_byte_field_of_exactly_the_frame_bound_is_within_it_705() {
+        assert_eq!(
+            result_bytes(MAX_WALLET_WIRE_FRAME_BYTES, "encrypt", "ciphertext"),
+            Ok(())
+        );
+        assert_eq!(
+            result_bytes(MAX_WALLET_WIRE_FRAME_BYTES - 1, "decrypt", "plaintext"),
+            Ok(())
+        );
+    }
+
     #[test]
     fn date_parse_ranges_follow_v8() {
         for good in [

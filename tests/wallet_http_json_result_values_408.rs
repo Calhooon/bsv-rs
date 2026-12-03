@@ -233,3 +233,47 @@ async fn the_strict_rule_stays_for_every_other_status_and_returns_on_the_upstrea
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
+
+/// #705: `bytes` judges an array by its length before its entries
+/// (`WalletResultValidation.ts:882-887` at `ts-stack@edf6e03`: `length >
+/// maximumLength` is `at most N bytes`, then the entries), and an entry that
+/// is no integer is no byte whatever it would round to
+/// (`snapshotDenseByteArray`, `:550-557`; the words `:895`).
+#[tokio::test]
+async fn a_signature_array_is_judged_by_its_length_and_then_by_its_entries_705() {
+    let recorded = cases()
+        .into_iter()
+        .find(|c| c.group == "signature" && c.call == "createSignature")
+        .expect("a recorded createSignature case");
+    let answer_to = |entries: String| Case {
+        name: "705".into(),
+        group: "signature".into(),
+        call: "createSignature".into(),
+        args: recorded.args.clone(),
+        body_text: format!(r#"{{"signature":[{entries}]}}"#),
+        expansion: None,
+        reference: Value::Null,
+    };
+    let words = |result: Result<(), Error>| match result {
+        Err(Error::WalletError(words)) => words,
+        other => panic!("not a refusal in words: {other:?}"),
+    };
+    // 73 entries, the last no byte: the length is named, as for 73 bytes.
+    for last in ["null", "0", "256", "\"a\""] {
+        let entries = format!("{}{last}", "0,".repeat(72));
+        assert_eq!(
+            words(answer(&answer_to(entries)).await),
+            "Invalid createSignature result signature: expected at most 72 bytes",
+            "{last}"
+        );
+    }
+    // Within the length, a fraction is no byte: the array is refused as no
+    // array of bytes, never read as the bytes its entries round to.
+    for entries in ["0.5", "48.5,6.5,2.5,1.5,1.5,2.5,1.5,1.5"] {
+        assert_eq!(
+            words(answer(&answer_to(entries.into())).await),
+            "Invalid createSignature result signature: expected an array of bytes",
+            "{entries}"
+        );
+    }
+}

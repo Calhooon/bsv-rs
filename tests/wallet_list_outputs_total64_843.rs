@@ -272,6 +272,27 @@ mod http_json {
         format!(r#"{{"totalOutputs":{total},"outputs":[]}}"#)
     }
 
+    /// #705: the fallback reading keeps an integer balance whole. A member
+    /// written twice fails the typed reading (`serde` refuses a duplicate
+    /// field), so the answer is read again through `normalize_numbers`, whose
+    /// `is_f64` guard keeps an integer past 2^53 out of `f64`, where 2^53 + 1
+    /// would be read as 2^53.
+    #[tokio::test]
+    async fn a_balance_past_two_to_the_53_is_read_whole_by_the_fallback_reading_705() {
+        let total = TWO_53 + 1;
+        for basket in BALANCE_BASKETS {
+            for body in [
+                format!(r#"{{"totalOutputs":{total},"totalOutputs":{total},"outputs":[]}}"#),
+                format!(r#"{{"totalOutputs":{total},"outputs":[],"outputs":[]}}"#),
+            ] {
+                let read = read_json(basket, &body)
+                    .await
+                    .expect("a balance answer the typed reading refuses is read by the fallback");
+                assert_eq!(read.total_outputs, 9_007_199_254_740_993, "{basket} {body}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_balance_past_two_to_the_32_is_read_from_json_843() {
         for basket in BALANCE_BASKETS {

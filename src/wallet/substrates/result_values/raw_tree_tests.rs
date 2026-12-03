@@ -52,3 +52,21 @@ fn only_the_reference_token_is_replaced_crate_contract_pin_603() {
         r#"{"signableTransaction":{"reference":"AQ=="},"a":"abcd"}"#
     );
 }
+
+// Crate contract: `raw_tree.rs`'s `enqueue`, the reference's
+// `normalizeBRC100WalletByteFields` (`BRC100ByteEncoding.ts:148-190` at
+// `ts-stack@edf6e03`): an index-keyed object of bytes is written as an array
+// under a byte field's name alone; under another name it stays the object it
+// is, and under a byte field's name an object that is no byte object stays
+// one too (#705; an HTTP answer cannot tell the two apart where the member is
+// one the typed reading ignores).
+#[cfg(feature = "http")]
+#[test]
+fn only_a_byte_fields_index_object_is_written_as_an_array_crate_contract_pin_705() {
+    let body = raw(r#"{"other":{"0":1,"1":2},"tx":{"0":1,"1":2},"data":{"a":1}}"#);
+    let normalized = Snapshot::read(body, "getHeight").unwrap().normalized();
+    assert_eq!(
+        normalized,
+        r#"{"other":{"0":1,"1":2},"tx":[1, 2],"data":{"a":1}}"#
+    );
+}

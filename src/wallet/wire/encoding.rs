@@ -1332,6 +1332,18 @@ mod tests {
     use super::*;
     use crate::primitives::PrivateKey;
 
+    /// #705: `with_capacity` reserves the room it is asked for before any
+    /// byte is written (`Writer::with_capacity`, `Vec::with_capacity`), where
+    /// `new` reserves none: the buffer of a writer built for 48 bytes holds
+    /// room for 48 without growing.
+    #[test]
+    fn a_writer_built_for_n_bytes_holds_room_for_them_before_a_write_705() {
+        let reserved = WireWriter::with_capacity(48).inner.into_bytes();
+        assert!(reserved.is_empty());
+        assert!(reserved.capacity() >= 48, "{}", reserved.capacity());
+        assert_eq!(WireWriter::new().inner.into_bytes().capacity(), 0);
+    }
+
     #[test]
     fn test_signed_var_int_roundtrip() {
         for val in [0, 1, -1, 127, 128, 252, 253, 1000, i64::MAX] {

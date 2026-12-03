@@ -456,6 +456,43 @@ fn the_form_charge_admits_at_the_exact_figure_and_refuses_one_byte_below() {
     assert!(matches!(err, Error::BeefResourceLimit(_)), "{err:?}");
 }
 
+// --- The form ceiling's edge on a shared budget (#705: the complete mutation
+// run's survivors at the shared meter's form comparison) ---
+
+#[test]
+fn a_shared_budget_admits_a_form_at_its_ceiling_and_refuses_one_byte_below_705() {
+    // The figure is read through the per-link door, whose own edge the test
+    // above pins without the door; the shared budget's per-link ceiling is
+    // then held to the same figure.
+    let (bytes, subject) = chain_beef(5);
+    let subject_txid = subject.parse().unwrap();
+    let f = figure(&Beef::from_binary(&bytes).expect("parses"), &subject);
+    let pool = 64 * 1024 * 1024;
+    let shared =
+        |ceiling: u64| BeefLinkBudget::shared(pool).with_max_linked_form_heap_bytes(Some(ceiling));
+
+    let at = shared(f);
+    let linked = Transaction::from_beef_with_budget(&bytes, Some(subject_txid), &at)
+        .expect("a form at exactly the ceiling is admitted on a shared budget");
+    assert_eq!(linked.id(), subject);
+    drop(linked);
+    // A ceiling well above the form admits it too: the form is refused past
+    // its ceiling, never under it.
+    let above = shared(f * 2);
+    let linked = Transaction::from_beef_with_budget(&bytes, Some(subject_txid), &above)
+        .expect("a form under its ceiling is admitted on a shared budget");
+    assert_eq!(linked.id(), subject);
+    drop(linked);
+
+    let below = shared(f - 1);
+    let err = Transaction::from_beef_with_budget(&bytes, Some(subject_txid), &below)
+        .expect_err("a ceiling one byte below the form refuses it");
+    assert!(
+        matches!(&err, Error::BeefResourceLimit(m) if m.contains("whole linked form")),
+        "{err:?}"
+    );
+}
+
 // --- The ceiling edges (bsv-rs #749 fold) ---
 
 #[test]

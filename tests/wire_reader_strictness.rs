@@ -1436,3 +1436,163 @@ fn a_list_actions_satoshis_value_outside_the_reference_bound_is_refused() {
         ))
     );
 }
+
+// ---------------------------------------------------------------------------
+// 8. The complete mutation run's survivors on the wire codec (#705)
+// ---------------------------------------------------------------------------
+
+/// `#readActionSatoshis` at the two edges of the precision checks
+/// (`WalletWireTransceiver.ts:400-416` at `ts-stack@edf6e03`): `2^53 - 1` is
+/// read by `readVarIntNumStrict(false)` and `-(2^53 - 1)` by
+/// `readInt64LEBn().toNumber()`, so each reaches `#requireInteger`'s bound and
+/// is refused in the bound's words, never the precision words one past it.
+#[test]
+fn a_list_actions_satoshis_value_at_the_precision_edge_is_refused_by_the_bound_705() {
+    const MAX_SAFE: i64 = (1 << 53) - 1;
+    for satoshis in [MAX_SAFE, -MAX_SAFE] {
+        let read = WireReader::new(&action(satoshis)).read_wallet_action();
+        assert_eq!(
+            read.map(drop),
+            Err(Error::WalletError(format!(
+                "Invalid listActions satoshis: expected an integer from -2100000000000000 to 2100000000000000, received {satoshis}"
+            )))
+        );
+    }
+}
+
+/// The writer's key check answers a subject or certifier of no bytes in the
+/// refusal's words, as it answers every other length that is not 33.
+#[test]
+fn a_certificate_key_of_no_bytes_is_refused_by_the_writer_in_the_key_words_705() {
+    for (subject, certifier, what) in [("", G, "subject"), (G, "", "certifier")] {
+        let certificate = WalletCertificate {
+            certificate_type: to_base64(&[1; 32]),
+            subject: subject.into(),
+            serial_number: to_base64(&[2; 32]),
+            certifier: certifier.into(),
+            revocation_outpoint: format!("{}.0", "11".repeat(32)),
+            signature: hex::encode(SIGNATURE),
+            fields: IndexMap::default(),
+        };
+        let mut writer = WireWriter::new();
+        let refusal = writer
+            .write_wallet_certificate(&certificate)
+            .map(drop)
+            .map_err(message);
+        assert_eq!(
+            refusal,
+            Err(format!(
+                "Invalid certificate {what}: expected a compressed secp256k1 public key"
+            ))
+        );
+        assert!(
+            writer.is_empty(),
+            "no byte is written for a refused certificate"
+        );
+    }
+}
+
+/// `sendWithResults` is counted against the bytes remaining at 33 bytes an
+/// entry (`WalletWireTransceiver.ts:1955-1969` at `ts-stack@edf6e03`): a
+/// count of two over one entry's bytes is refused as a count, before any
+/// entry is read.
+#[test]
+fn a_send_with_results_count_past_the_entries_remaining_is_refused_as_a_count_705() {
+    let mut entry = vec![0x11; 32];
+    entry.push(1); // unproven
+    let mut one = vec![1];
+    one.extend_from_slice(&entry);
+    let read = WireReader::new(&one).read_send_with_result_array().unwrap();
+    assert_eq!(read.map(|results| results.len()), Some(1));
+
+    let mut two_declared = vec![2];
+    two_declared.extend_from_slice(&entry);
+    assert_eq!(
+        WireReader::new(&two_declared)
+            .read_send_with_result_array()
+            .map(drop)
+            .map_err(message),
+        Err("Wallet Wire sendWithResults count exceeds the remaining response data".into())
+    );
+}
+
+/// A record as its JSON, for types that carry no equality.
+fn json<T: serde::Serialize>(value: &T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap()
+}
+
+/// The three optional records of the codec read a flag below zero as absence
+/// and any other flag as presence: a zero flag is followed by the record.
+/// This pins the doc-hidden codec's helper alone: no method's frame carries
+/// these three records behind such a flag (the reference selects an
+/// internalizeAction output's remittance by a protocol byte, 1 or 2,
+/// `WalletWireProcessor.ts:1083-1104` at `ts-stack@edf6e03`; go-sdk@2ca481c
+/// `wallet/serializer/internalize_action.go:74-97` the same), so the wire has
+/// no such field.
+#[test]
+fn an_optional_record_behind_a_zero_flag_is_read_as_present_705() {
+    let mut certificate = vec![0];
+    certificate.extend_from_slice(&Parts::valid().bytes());
+    let read = WireReader::new(&certificate)
+        .read_optional_wallet_certificate()
+        .unwrap();
+    assert_eq!(
+        json(&read),
+        json(&Some(read_certificate(&Parts::valid().bytes()).unwrap()))
+    );
+
+    let payment = WalletPayment {
+        derivation_prefix: "prefix".into(),
+        derivation_suffix: "suffix".into(),
+        sender_identity_key: G.into(),
+    };
+    let mut writer = WireWriter::new();
+    writer.write_optional_wallet_payment(Some(&payment));
+    let mut bytes = writer.into_bytes();
+    assert_eq!(bytes[0], 1, "the writer's present flag");
+    bytes[0] = 0;
+    let read = WireReader::new(&bytes)
+        .read_optional_wallet_payment()
+        .unwrap();
+    assert_eq!(json(&read), json(&Some(payment)));
+
+    let insertion = BasketInsertion {
+        basket: "tokens".into(),
+        custom_instructions: Some("keep".into()),
+        tags: Some(vec!["a".into()]),
+    };
+    let mut writer = WireWriter::new();
+    writer.write_optional_basket_insertion(Some(&insertion));
+    let mut bytes = writer.into_bytes();
+    assert_eq!(bytes[0], 1, "the writer's present flag");
+    bytes[0] = 0;
+    let read = WireReader::new(&bytes)
+        .read_optional_basket_insertion()
+        .unwrap();
+    assert_eq!(json(&read), json(&Some(insertion)));
+}
+
+/// The writer's fixed-width integers are little-endian bytes appended to the
+/// writer they are called on, each call answering that writer; a writer is
+/// empty until its first byte.
+#[test]
+fn the_writers_fixed_width_integers_are_appended_little_endian_705() {
+    let mut writer = WireWriter::new();
+    assert!(writer.is_empty());
+    writer
+        .write_u16_le(0x0102)
+        .write_u32_le(0x0304_0506)
+        .write_u64_le(0x0708_090a_0b0c_0d0e)
+        .write_u8(0x0f);
+    assert!(!writer.is_empty());
+    assert_eq!(writer.len(), 15);
+    assert_eq!(
+        writer.as_bytes(),
+        [2, 1, 6, 5, 4, 3, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a, 9, 8, 7, 0x0f]
+    );
+    // A writer built with room reserved writes the same bytes.
+    let mut reserved = WireWriter::with_capacity(64);
+    assert!(reserved.is_empty());
+    reserved.write_u16_le(0x0102);
+    assert_eq!(reserved.as_bytes(), [2, 1]);
+}
