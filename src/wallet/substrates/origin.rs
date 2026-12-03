@@ -242,6 +242,38 @@ mod tests {
         );
     }
 
+    /// #705: `has_scheme` is the reference's `/^[a-z][a-z0-9+.-]*:\/\//i`
+    /// (`toOriginHeader.ts:3` at `ts-stack@edf6e03`): `localhost:3000` has
+    /// none, so its origin is `http://localhost:3000` (a URL parse of the text
+    /// alone reads `localhost` as a scheme, an opaque origin); `a:b_c://x` has
+    /// none either (its text before `://` holds `:` and `_`), so it is read
+    /// under `http://` and refused. Recorded in
+    /// `tests/vectors/http_json_kill_705.json`'s `origin`. Kills `has_scheme`
+    /// answering `true` and its `&&` read as `||`.
+    #[test]
+    fn an_origin_header_takes_the_scheme_only_where_the_reference_does_705() {
+        let vector: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/vectors/http_json_kill_705.json"
+        ))
+        .expect("the vector");
+        assert_eq!(vector["source"], "ts-stack@edf6e03");
+        let cases = vector["origin"].as_array().expect("origin cases");
+        assert_eq!(cases.len(), 4);
+        for case in cases {
+            let originator = case["originator"].as_str().expect("originator");
+            let reference = match case["reference"]["origin"].as_str() {
+                Some(origin) => Ok(origin.to_owned()),
+                None => Err(Error::WalletError(
+                    case["reference"]["error"]
+                        .as_str()
+                        .expect("words")
+                        .to_owned(),
+                )),
+            };
+            assert_eq!(to_origin_header(originator), reference, "{originator}");
+        }
+    }
+
     #[test]
     fn the_default_wallet_http_connect_timeout_is_thirty_seconds_1162() {
         assert_eq!(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS, 30_000);

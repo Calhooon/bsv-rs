@@ -1,0 +1,544 @@
+{
+  "source": "ts-stack@edf6e03",
+  "runtime": "node v22.18.0",
+  "cases": [
+    {
+      "name": "revelation_time_one_digit_hour",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T1:00Z\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "error": "Invalid revealCounterpartyKeyLinkage result revelationTime: expected a valid ISO timestamp"
+      }
+    },
+    {
+      "name": "revelation_time_zone_hour_24",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00+24:00\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "error": "Invalid revealCounterpartyKeyLinkage result revelationTime: expected a valid ISO timestamp"
+      }
+    },
+    {
+      "name": "revelation_time_zone_minute_60",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00+00:60\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "error": "Invalid revealCounterpartyKeyLinkage result revelationTime: expected a valid ISO timestamp"
+      }
+    },
+    {
+      "name": "revelation_time_empty_fraction",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00:00.Z\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "error": "Invalid revealCounterpartyKeyLinkage result revelationTime: expected a valid ISO timestamp"
+      }
+    },
+    {
+      "name": "revelation_time_fraction_without_seconds",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00.5Z\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "error": "Invalid revealCounterpartyKeyLinkage result revelationTime: expected a valid ISO timestamp"
+      }
+    },
+    {
+      "name": "revelation_time_zone_23_59",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00+23:59\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "revelation_time_minutes_only",
+      "group": "timestamp_705",
+      "call": "revealCounterpartyKeyLinkage",
+      "args": {
+        "counterparty": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "verifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      "bodyText": "{\"prover\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"verifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"counterparty\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"revelationTime\":\"2026-10-19T12:00Z\",\"encryptedLinkage\":[1,2,3,4,5,6,7,8],\"encryptedLinkageProof\":[8,7,6,5,4,3,2,1]}",
+      "reference": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "outpoint_txid_not_hex",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg.1\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"Zml4dHVyZQ==\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "reference": {
+        "error": "Invalid listCertificates result certificates[0]: expected a canonical signed wallet certificate"
+      }
+    },
+    {
+      "name": "outpoint_index_plus_sign",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.+1\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"Zml4dHVyZQ==\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "reference": {
+        "error": "Invalid listCertificates result certificates[0]: expected a canonical signed wallet certificate"
+      }
+    },
+    {
+      "name": "encoded_limit_index_300_0",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.300\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"EXPAND_705_CERTIFICATE_VALUE\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "expansion": {
+        "marker": "EXPAND_705_CERTIFICATE_VALUE",
+        "length": 16777032
+      },
+      "reference": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "encoded_limit_index_300_1",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.300\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"EXPAND_705_CERTIFICATE_VALUE\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "expansion": {
+        "marker": "EXPAND_705_CERTIFICATE_VALUE",
+        "length": 16777033
+      },
+      "reference": {
+        "error": "Invalid listCertificates result certificates[0]: expected a canonical signed wallet certificate"
+      }
+    },
+    {
+      "name": "certifier_not_requested",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.1\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"Zml4dHVyZQ==\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "reference": {
+        "error": "Invalid listCertificates result certificates[0].certifier: expected one of the requested certifiers"
+      }
+    },
+    {
+      "name": "certifier_requested_in_upper_case",
+      "group": "certificate_705",
+      "call": "listCertificates",
+      "args": {
+        "certifiers": [
+          "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        ],
+        "types": [
+          "ERERERERERERERERERERERERERERERERERERERERERE="
+        ],
+        "limit": 10,
+        "offset": 0
+      },
+      "bodyText": "{\"totalCertificates\":1,\"certificates\":[{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02C6047F9441ED7D6D3045406E95C07CD85C778E4B8CEF3CA7ABAC09B95C709EE5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.1\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"Zml4dHVyZQ==\"},\"keyring\":{\"name\":\"a2V5cmluZw==\"},\"verifier\":\"02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9\"}]}",
+      "reference": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "issuance_extra_field",
+      "group": "certificate_705",
+      "call": "acquireCertificate",
+      "args": {
+        "type": "ERERERERERERERERERERERERERERERERERERERERERE=",
+        "certifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "acquisitionProtocol": "issuance",
+        "fields": {
+          "name": "Fixture"
+        },
+        "certifierUrl": "https://certifier.invalid"
+      },
+      "bodyText": "{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.1\",\"signature\":\"3006020101020101\",\"fields\":{\"name\":\"Zml4dHVyZQ==\",\"extra\":\"eA==\"}}",
+      "reference": {
+        "error": "Invalid acquireCertificate result certificate.fields: expected the requested certificate fields"
+      }
+    },
+    {
+      "name": "issuance_other_field",
+      "group": "certificate_705",
+      "call": "acquireCertificate",
+      "args": {
+        "type": "ERERERERERERERERERERERERERERERERERERERERERE=",
+        "certifier": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "acquisitionProtocol": "issuance",
+        "fields": {
+          "name": "Fixture"
+        },
+        "certifierUrl": "https://certifier.invalid"
+      },
+      "bodyText": "{\"type\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"subject\":\"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\",\"serialNumber\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=\",\"certifier\":\"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5\",\"revocationOutpoint\":\"3333333333333333333333333333333333333333333333333333333333333333.1\",\"signature\":\"3006020101020101\",\"fields\":{\"other\":\"eA==\"}}",
+      "reference": {
+        "error": "Invalid acquireCertificate result certificate.fields: expected the requested certificate fields"
+      }
+    },
+    {
+      "name": "signable_beside_txid",
+      "group": "actions_705",
+      "call": "createAction",
+      "args": {
+        "description": "fixture action",
+        "inputBEEF": [
+          2,
+          0,
+          190,
+          239,
+          1,
+          254,
+          0,
+          53,
+          12,
+          0,
+          1,
+          1,
+          0,
+          2,
+          182,
+          10,
+          153,
+          93,
+          247,
+          33,
+          9,
+          25,
+          30,
+          73,
+          131,
+          150,
+          246,
+          127,
+          24,
+          16,
+          177,
+          31,
+          160,
+          229,
+          224,
+          144,
+          137,
+          186,
+          12,
+          159,
+          178,
+          73,
+          253,
+          243,
+          24,
+          220,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          68,
+          0,
+          0,
+          0,
+          0,
+          1,
+          81,
+          255,
+          255,
+          255,
+          255,
+          1,
+          232,
+          3,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          81,
+          0,
+          0,
+          0,
+          0
+        ],
+        "inputs": [
+          {
+            "outpoint": "dc18f3fd49b29f0cba8990e0e5a01fb110187ff69683491e190921f75d990ab6.0",
+            "inputDescription": "fixture input",
+            "unlockingScriptLength": 1
+          }
+        ],
+        "outputs": [
+          {
+            "lockingScript": "51",
+            "satoshis": 900,
+            "outputDescription": "fixture output"
+          }
+        ],
+        "options": {
+          "knownTxids": [
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ],
+          "returnTXIDOnly": false,
+          "noSend": true,
+          "randomizeOutputs": false,
+          "signAndProcess": false
+        }
+      },
+      "bodyText": "{\"txid\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"signableTransaction\":{}}",
+      "reference": {
+        "error": "Invalid createAction result signableTransaction: expected exclusive of txid and tx"
+      }
+    },
+    {
+      "name": "outputs_beside_send_with",
+      "group": "actions_705",
+      "call": "createAction",
+      "args": {
+        "description": "fixture action",
+        "outputs": [
+          {
+            "lockingScript": "51",
+            "satoshis": 1,
+            "outputDescription": "an output"
+          }
+        ],
+        "options": {
+          "sendWith": [
+            "4444444444444444444444444444444444444444444444444444444444444444"
+          ]
+        }
+      },
+      "bodyText": "{}",
+      "reference": {
+        "error": "Invalid createAction result txid: expected the requested completed transaction"
+      }
+    },
+    {
+      "name": "review_txid_past_the_double_range_negative",
+      "group": "review_705",
+      "call": "signAction",
+      "args": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "51"
+          }
+        }
+      },
+      "bodyText": "{\"isError\":true,\"code\":5,\"name\":\"WERR_REVIEW_ACTIONS\",\"message\":\"m\",\"txid\":-1e400,\"sendWithResults\":[{\"txid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"sending\"}],\"reviewActionResults\":[{\"txid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"serviceError\"}]}",
+      "status": 400,
+      "reference": {
+        "error": "Invalid signAction result txid: expected a string"
+      }
+    },
+    {
+      "name": "review_txid_past_the_double_range_positive",
+      "group": "review_705",
+      "call": "signAction",
+      "args": {
+        "reference": "UlJSUlJSUlI=",
+        "spends": {
+          "0": {
+            "unlockingScript": "51"
+          }
+        }
+      },
+      "bodyText": "{\"isError\":true,\"code\":5,\"name\":\"WERR_REVIEW_ACTIONS\",\"message\":\"m\",\"txid\":1e400,\"sendWithResults\":[{\"txid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"sending\"}],\"reviewActionResults\":[{\"txid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"serviceError\"}]}",
+      "status": 400,
+      "reference": {
+        "error": "Invalid signAction result txid: expected a string"
+      }
+    }
+  ],
+  "outputsBound": [
+    {
+      "count": 100000,
+      "output": {
+        "lockingScript": "51",
+        "satoshis": 1,
+        "outputDescription": "an output"
+      },
+      "body": "{}",
+      "reference": {
+        "error": "Invalid createAction result txid: expected the requested completed transaction"
+      }
+    },
+    {
+      "count": 100001,
+      "output": {
+        "lockingScript": "51",
+        "satoshis": 1,
+        "outputDescription": "an output"
+      },
+      "body": "{}",
+      "reference": {
+        "error": "The outputs parameter must be an array of at most 100000 items"
+      }
+    }
+  ],
+  "wire": [
+    {
+      "name": "originator_250",
+      "configured": "example.com",
+      "frameHex": "01fa6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "reference": {
+        "error": "Wallet Wire frame originator does not match the configured originator",
+        "asked": false
+      }
+    },
+    {
+      "name": "originator_251",
+      "configured": "example.com",
+      "frameHex": "01fb6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "reference": {
+        "error": "Invalid originator length: expected at most 250 bytes, received 251",
+        "asked": false
+      }
+    },
+    {
+      "name": "frame_at_bound_call_code_0",
+      "configured": "example.com",
+      "zeroedLength": 268435456,
+      "reference": {
+        "error": "Invalid call code: 0",
+        "asked": false
+      }
+    }
+  ],
+  "origin": [
+    {
+      "originator": "localhost:3000",
+      "reference": {
+        "origin": "http://localhost:3000"
+      }
+    },
+    {
+      "originator": "a:b_c://x",
+      "reference": {
+        "error": "Invalid originator value: a:b_c://x"
+      }
+    },
+    {
+      "originator": "example.com",
+      "reference": {
+        "origin": "http://example.com"
+      }
+    },
+    {
+      "originator": "http://example.com",
+      "reference": {
+        "origin": "http://example.com"
+      }
+    }
+  ]
+}

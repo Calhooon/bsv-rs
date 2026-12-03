@@ -213,3 +213,30 @@ fn canonical_refusal_is_decode_canonical_pushdrop_kvstore_local_489() {
         "PushDrop token must use the canonical PushDrop envelope"
     );
 }
+
+/// #705: a chunk a caller builds with an opcode of `OP_1` and empty data is
+/// read as the reference's `PushDrop.decode` reads it (`chunk.data ?? []`,
+/// then the opcode's one byte when that is empty, `PushDrop.ts:98-109` at
+/// `ts-stack@edf6e03`): a field of one byte, so a bound of none refuses it.
+/// Kills `reference_field_len`'s guard `!data.is_empty()` read as `true`
+/// (`pushdrop_position.rs:137:23`), which counts it as no byte.
+#[test]
+fn an_opcode_field_with_empty_data_counts_one_byte_705() {
+    use crate::script::op::{OP_CHECKSIG, OP_DROP};
+    use crate::script::ScriptChunk;
+    let key = PrivateKey::from_bytes(&[9u8; 32])
+        .unwrap()
+        .public_key()
+        .to_compressed()
+        .to_vec();
+    let script = LockingScript::from_chunks(vec![
+        ScriptChunk::new(33, Some(key)),
+        ScriptChunk::new(OP_CHECKSIG, None),
+        ScriptChunk::new(0x51, Some(Vec::new())),
+        ScriptChunk::new(OP_DROP, None),
+    ]);
+    assert_eq!(
+        canonical_refusal(&script, &[1], 0, 1024),
+        Some("PushDrop token contains an oversized field")
+    );
+}
