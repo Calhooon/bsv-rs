@@ -21,6 +21,7 @@ use bsv_rs::overlay::{
     TaggedBEEF,
 };
 use bsv_rs::primitives::from_hex;
+use bsv_rs::script::templates::{LockPosition, PushDrop};
 use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 use bsv_rs::wallet::*;
@@ -352,6 +353,36 @@ async fn a_lookup_past_the_references_bounds_is_refused_before_any_token_is_read
     );
 }
 
+/// At the bounds themselves the answer is read (`IdentityClient.ts:732-758`
+/// at `ts-stack@edf6e03`: more than 10,000 outputs and more than 16 MiB of
+/// BEEF refused, not as many): 10,000 outputs, the matching token among
+/// them, reach createAction; 16 outputs of a BEEF of exactly 1 MiB, 16 MiB
+/// in all, are read and none is a token (#705, the complete run's survivors
+/// at `revoke.rs:159` and `:167`).
+#[tokio::test]
+async fn a_lookup_at_the_references_bounds_is_read_705() {
+    let v = vector();
+    let lookups = [0..3334u32, 3334..6668, 6668..10000]
+        .into_iter()
+        .map(|range| outputs(&v.lookups.single, &range.collect::<Vec<_>>()))
+        .collect();
+    let (wallet, verdict, _) = revoke_across(&v.serial_number, lookups, None, vec![]).await;
+    assert_eq!(
+        verdict,
+        Err(Error::IdentityError(
+            "Failed to create signable transaction".to_string()
+        ))
+    );
+    assert_eq!(wallet.calls().last(), Some(&wallet_call!(create_action)));
+
+    let overhead = beef_of(1 << 20).len() - (1 << 20);
+    let beef = beef_of((1 << 20) - overhead);
+    assert_eq!(beef.len(), 1 << 20);
+    let indexes: Vec<u32> = (0..16).collect();
+    let (_, verdict, _) = revoke(&v.serial_number, outputs(&beef, &indexes), None, vec![]).await;
+    assert_eq!(verdict, Err(Error::IdentityError(NO_MATCH.to_string())));
+}
+
 #[tokio::test]
 async fn a_serial_number_not_of_32_bytes_is_refused_before_any_wallet_call() {
     let v = vector();
@@ -616,6 +647,187 @@ async fn a_revelation_with_a_pathological_ancestry_is_read_through_the_subject_d
         "the subject door authenticated the token past the link: calls {:?}",
         wallet.calls()
     );
+}
+
+/// The vector's revelation token's certificate JSON (the single lookup's
+/// output 0), as the reference published it.
+fn published_json(v: &Vector) -> Vec<u8> {
+    let tx = Transaction::from_beef(&v.lookups.single, None).unwrap();
+    let script = &tx.outputs()[0].locking_script;
+    PushDrop::decode(script).unwrap().fields[0].clone()
+}
+
+/// A BEEF of one transaction whose output 0 is the identity token over
+/// `json`, locked and signed by the subject's wallet (the scalar 9) as the
+/// reveal locks it (`PushDrop::lock_with_wallet` for `anyone`, `forSelf`,
+/// the client's `[1, 'identity']` and key `1`); with `two_drops` its closing
+/// `OP_2DROP` written as `OP_DROP OP_DROP`, the same two fields under a
+/// layout the reference's `assertCanonicalIdentityTokenScript` refuses
+/// (`IdentityClient.ts:123-147` at `ts-stack@edf6e03`).
+async fn token_beef(json: Vec<u8>, two_drops: bool) -> Vec<u8> {
+    let script = PushDrop::lock_with_wallet(
+        &Counting::of_scalar(9),
+        None,
+        vec![json],
+        Protocol::from_tuple((1, "identity")).unwrap(),
+        "1",
+        Counterparty::Anyone,
+        true,
+        true,
+        LockPosition::Before,
+    )
+    .await
+    .unwrap();
+    let mut bytes = script.to_binary();
+    if two_drops {
+        assert_eq!(bytes.pop(), Some(0x6d));
+        bytes.extend_from_slice(&[0x75, 0x75]);
+    }
+    let mut tx = Transaction::new();
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::from_hex("51").unwrap());
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_binary(&bytes).unwrap(),
+    ))
+    .unwrap();
+    tx.to_beef(true).unwrap()
+}
+
+const NO_MATCH: &str = "No authenticated revelation output matches the requested certificate.";
+
+/// The revocation's verdict on a lookup of one output, `beef`'s output 0,
+/// with no signable transaction: a token the checks authenticate reaches
+/// createAction and is refused there for the signable transaction it lacks.
+async fn verdict_on(v: &Vector, beef: &[u8]) -> (Counting, bsv_rs::Result<()>) {
+    let (wallet, verdict, sent) = revoke(&v.serial_number, outputs(beef, &[0]), None, vec![]).await;
+    assert_eq!(sent, Vec::<String>::new());
+    (wallet, verdict)
+}
+
+/// The token the reference authenticates (`IdentityClient.ts:768-825`) is
+/// two fields in the canonical envelope over a certificate that verifies:
+/// the vector's certificate relocked as published reaches createAction; the
+/// same two fields under `OP_DROP OP_DROP`, and a certificate whose field
+/// was changed under a token the subject signed again, are skipped (#705,
+/// the complete run's survivors at `revoke.rs:198` and `:448`).
+#[tokio::test]
+async fn a_token_off_the_envelope_or_over_a_certificate_that_fails_is_skipped_705() {
+    let v = vector();
+    let json = published_json(&v);
+    let (wallet, verdict) = verdict_on(&v, &token_beef(json.clone(), false).await).await;
+    assert_eq!(
+        verdict,
+        Err(Error::IdentityError(
+            "Failed to create signable transaction".to_string()
+        ))
+    );
+    assert_eq!(wallet.calls().last(), Some(&wallet_call!(create_action)));
+
+    let (wallet, verdict) = verdict_on(&v, &token_beef(json.clone(), true).await).await;
+    assert_eq!(verdict, Err(Error::IdentityError(NO_MATCH.to_string())));
+    assert!(!wallet.calls().contains(&wallet_call!(create_action)));
+
+    let mut certificate: Value = serde_json::from_slice(&json).unwrap();
+    let field = certificate["fields"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .next()
+        .unwrap();
+    *field = Value::String("AAAA".to_string());
+    let changed = serde_json::to_vec(&certificate).unwrap();
+    let (wallet, verdict) = verdict_on(&v, &token_beef(changed, false).await).await;
+    assert_eq!(verdict, Err(Error::IdentityError(NO_MATCH.to_string())));
+    assert!(!wallet.calls().contains(&wallet_call!(create_action)));
+}
+
+/// The run's signed transaction with one edit: what the wallet's signAction
+/// answers in place of the reference's.
+fn signed_with(r: &Run, edit: impl FnOnce(&mut Transaction)) -> bsv_rs::Result<SignActionResult> {
+    let mut tx = Transaction::from_atomic_beef(&r.signed_tx.clone().unwrap()).unwrap();
+    edit(&mut tx);
+    Ok(SignActionResult {
+        txid: None,
+        tx: Some(tx.to_atomic_beef(true).unwrap()),
+        send_with_results: None,
+    })
+}
+
+/// A signed transaction that departs from the signable one in one part alone
+/// (its version, its lock time, its count of outputs or of inputs, an
+/// input's sequence, an output's amount) is refused in the reference's words
+/// (`assertRevelationTransactionTemplate`, `IdentityClient.ts:174-200,
+/// 917-932` at `ts-stack@edf6e03`), nothing broadcast and the action aborted
+/// (#705, the complete run's survivors at `revoke.rs:498-517`).
+#[tokio::test]
+async fn a_signed_transaction_departing_in_one_part_is_refused_705() {
+    let v = vector();
+    let r = run(&v, "second_output_matches");
+    const TEMPLATE: &str = "Signed revelation transaction substituted the authorized template";
+    const INPUT: &str = "Signed revelation transaction substituted an authorized input";
+    const OUTPUT: &str = "Signed revelation transaction substituted an authorized output";
+    let extra_output = || TransactionOutput::new(5, LockingScript::from_hex("51").unwrap());
+    let cases: Vec<(&str, bsv_rs::Result<SignActionResult>, &str)> = vec![
+        (
+            "version",
+            signed_with(r, |tx| tx.set_version(tx.version() + 1)),
+            TEMPLATE,
+        ),
+        (
+            "lock time",
+            signed_with(r, |tx| tx.set_lock_time(tx.lock_time() + 1)),
+            TEMPLATE,
+        ),
+        (
+            "an output more",
+            signed_with(r, |tx| tx.add_output(extra_output()).unwrap()),
+            TEMPLATE,
+        ),
+        (
+            "an input more",
+            signed_with(r, |tx| {
+                let mut input = TransactionInput::new("33".repeat(32).parse().unwrap(), 7);
+                input.unlocking_script = Some(UnlockingScript::from_hex("51").unwrap());
+                tx.inputs_mut().push(input);
+            }),
+            TEMPLATE,
+        ),
+        (
+            "a sequence",
+            signed_with(r, |tx| tx.inputs_mut()[0].sequence ^= 1),
+            INPUT,
+        ),
+        (
+            "an amount",
+            signed_with(r, |tx| {
+                let output = &mut tx.outputs_mut()[0];
+                output.satoshis = output.satoshis.map(|s| s + 1);
+            }),
+            OUTPUT,
+        ),
+    ];
+    for (name, answer, words) in cases {
+        let (wallet, verdict, sent) = revoke(
+            &v.serial_number,
+            outputs(&v.lookups.both, &[0, 1]),
+            r.signable_tx.as_deref(),
+            vec![answer],
+        )
+        .await;
+        assert_eq!(
+            verdict,
+            Err(Error::IdentityError(words.to_string())),
+            "{name}"
+        );
+        assert_eq!(sent, Vec::<String>::new(), "{name}");
+        assert_eq!(
+            wallet.calls().last(),
+            Some(&wallet_call!(abort_action)),
+            "{name}"
+        );
+    }
 }
 
 /// The reference's method name as this crate's.

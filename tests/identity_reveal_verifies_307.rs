@@ -319,3 +319,128 @@ fn the_vectors_signature_is_this_crates_own() {
         w.certificate.signature
     );
 }
+
+/// The refusal of the names `fields` asked of the signed certificate, before
+/// any wallet call: the display-control refusal, or, for names the checks
+/// pass, the absent field's.
+async fn name_refusal(fields: Vec<String>) -> String {
+    let w = witness("signed");
+    let wallet = Counting::new();
+    match reveal(&wallet, w.certificate, fields).await {
+        Err(Error::IdentityError(words)) => {
+            assert_eq!(wallet.calls(), Vec::<&str>::new(), "{words}");
+            words
+        }
+        other => panic!("expected a refusal before the wallet, got {other:?}"),
+    }
+}
+
+const UNSAFE: &str =
+    "Invalid display identity: fieldsToReveal[0] is oversized or contains unsafe controls";
+const ABSENT: &str = "Public reveal failed: requested field is not present in the certificate!";
+
+/// The reference's `hasUnsafeDisplayControl` (`IdentityClient.ts:70-87` at
+/// `ts-stack@edf6e03`) at each edge of its ranges: a name holding the code
+/// unit is refused as unsafe on one side of every edge and reaches the
+/// field check on the other (#705, the complete run's survivors at
+/// `reveal.rs:42-49`).
+#[tokio::test]
+async fn a_display_control_is_refused_at_each_edge_of_the_references_ranges_705() {
+    let edges: [(u32, bool); 27] = [
+        (0, true),
+        (8, true),
+        (9, false),
+        (10, false),
+        (11, true),
+        (12, true),
+        (13, false),
+        (14, true),
+        (31, true),
+        (32, false),
+        (126, false),
+        (127, true),
+        (128, false),
+        (0x200a, false),
+        (0x200b, true),
+        (0x200f, true),
+        (0x2010, false),
+        (0x2029, false),
+        (0x202a, true),
+        (0x202e, true),
+        (0x202f, false),
+        (0x2065, false),
+        (0x2066, true),
+        (0x2069, true),
+        (0x206a, false),
+        (0xfeff, true),
+        (0xff00, false),
+    ];
+    for (code, unsafe_control) in edges {
+        let name = format!("a{}", char::from_u32(code).unwrap());
+        let expected = if unsafe_control { UNSAFE } else { ABSENT };
+        assert_eq!(name_refusal(vec![name]).await, expected, "U+{code:04X}");
+    }
+}
+
+/// A name of 50 bytes is within the reference's bound (`identityString`,
+/// `IdentityClient.ts:89-102,439`) and 51 is past it; 100 names are within
+/// the count's bound and 101 past it (`:431-433`) (#705, `reveal.rs:79`,
+/// `:86`).
+#[tokio::test]
+async fn the_name_and_count_bounds_hold_at_their_limits_705() {
+    let names = |count: usize| (0..count).map(|n| format!("n{n}")).collect::<Vec<_>>();
+    assert_eq!(name_refusal(vec!["a".repeat(50)]).await, ABSENT);
+    assert_eq!(name_refusal(vec!["a".repeat(51)]).await, UNSAFE);
+    assert_eq!(name_refusal(names(100)).await, ABSENT);
+    assert_eq!(
+        name_refusal(names(101)).await,
+        "Public reveal failed: You may reveal at most 100 fields!"
+    );
+}
+
+/// A keyring value whose `=` stands before the last two characters, or whose
+/// padding leaves a length the padding does not allow, is no base64 to the
+/// reference's `validateBase64String` (`validationHelpers.ts:439-498` at
+/// `ts-stack@edf6e03`: `countBase64Padding`, `validateBase64Padding`); the
+/// well-formed values beside them are published (#705, `reveal.rs:202`,
+/// `:209`).
+#[tokio::test]
+async fn a_keyring_value_padded_out_of_place_is_no_base64_705() {
+    let w = witness("signed");
+    for (value, refused) in [
+        ("AAAAA=AA", true),
+        ("AAAAAA=", true),
+        ("AAAAAA==", false),
+        ("AAAAAAA=", false),
+        ("AAAAAAAA", false),
+    ] {
+        let mut wallet = Counting::new();
+        wallet.keyring = Some(
+            [("email".to_string(), value.to_string())]
+                .into_iter()
+                .collect(),
+        );
+        let result = reveal(&wallet, w.certificate.clone(), w.fields_to_reveal.clone()).await;
+        if refused {
+            match result {
+                Err(Error::WalletRefusal { class, message }) => {
+                    assert_eq!(class, WalletRefusalClass::InvalidParameter, "{value}");
+                    assert_eq!(
+                        message,
+                        "The keyringForVerifier.email parameter must be valid base64 string",
+                        "{value}"
+                    );
+                }
+                other => panic!("{value}: expected the base64 refusal, got {other:?}"),
+            }
+            assert_eq!(wallet.calls(), [wallet_call!(prove_certificate)], "{value}");
+        } else {
+            assert_reached_create_action(&result, &wallet, value);
+            assert_eq!(
+                published_keyring(&wallet),
+                serde_json::json!({ "email": value }),
+                "{value}"
+            );
+        }
+    }
+}
