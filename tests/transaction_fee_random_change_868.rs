@@ -8,7 +8,8 @@
 //! last 0, the last the whole change). These tests pin the reference's distribution at the pin
 //! (`Transaction.ts:864-897`): every change output but the last takes
 //! `floor(remaining * log10(1 + 1/d))` for a digit `d` of 1 to 9, the last
-//! takes what remains; an output may be 0 satoshis
+//! takes what remains; the equal arm writes `floor(change / n)` to every
+//! change output and the remainder to the last; an output may be 0 satoshis
 //! (the reference gives no output a minimum). The change is the inputs less
 //! the other outputs less the fee; with none, the change outputs are removed.
 //! A sum of a caller's amounts past `u64` is refused in the reference's
@@ -54,7 +55,7 @@ fn spend(change: u64, n: usize) -> Transaction {
 }
 
 fn change_amounts(tx: &Transaction) -> Vec<u64> {
-    tx.outputs
+    tx.outputs()
         .iter()
         .filter(|o| o.change)
         .map(|o| o.satoshis.expect("a change output is written"))
@@ -107,10 +108,10 @@ async fn random_change_over_two_or_more_outputs_is_the_reference_distribution_86
                 tx.fee(Some(FEE), ChangeDistribution::Random).await.unwrap();
                 if change == 0 {
                     assert!(
-                        tx.outputs.iter().all(|o| !o.change),
+                        tx.outputs().iter().all(|o| !o.change),
                         "no change: the change outputs are removed"
                     );
-                    assert_eq!(tx.outputs.len(), 1);
+                    assert_eq!(tx.outputs().len(), 1);
                     continue;
                 }
                 let amounts = change_amounts(&tx);
@@ -158,6 +159,21 @@ async fn random_change_below_the_output_count_leaves_outputs_at_zero_868() {
 }
 
 #[tokio::test]
+async fn equal_change_writes_the_floor_to_each_and_the_remainder_to_the_last_868() {
+    for (change, n, expected) in [
+        (5u64, 3usize, vec![1u64, 1, 3]),
+        (1, 3, vec![0, 0, 1]),
+        (12_345, 5, vec![2_469; 5]),
+        (12_346, 5, vec![2_469, 2_469, 2_469, 2_469, 2_470]),
+        (10, 4, vec![2, 2, 2, 4]),
+    ] {
+        let mut tx = spend(change, n);
+        tx.fee(Some(FEE), ChangeDistribution::Equal).await.unwrap();
+        assert_eq!(change_amounts(&tx), expected, "change {change} over {n}");
+    }
+}
+
+#[tokio::test]
 async fn an_input_total_past_u64_is_refused_in_the_reference_words_868() {
     let mut tx = Transaction::new();
     let src = source(&[u64::MAX, 1]);
@@ -171,10 +187,11 @@ async fn an_input_total_past_u64_is_refused_in_the_reference_words_868() {
         .fee(Some(FEE), ChangeDistribution::Random)
         .await
         .unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "transaction error: Transaction input total exceeds the maximum valid monetary range."
-    );
+    // Since #871 an amount past 21e14 is refused at the amount, ahead of the
+    // total, as the reference's `requireSatoshiAmount` refuses it
+    // (`Transaction.ts:68-78`); the total's words at the 21e14 bound are
+    // pinned by `transaction_fee_refusals_871.rs`.
+    assert_eq!(err.to_string(), "transaction error: Input 0 source amount must be a non-negative safe integer no greater than 21e14.");
 }
 
 #[tokio::test]
@@ -186,9 +203,11 @@ async fn an_output_total_past_u64_is_refused_in_the_reference_words_868() {
         .fee(Some(FEE), ChangeDistribution::Equal)
         .await
         .unwrap_err();
+    // Since #871 the amount, ahead of the total (output 3: the payment and
+    // two change outputs before it).
     assert_eq!(
         err.to_string(),
-        "transaction error: Transaction output total exceeds the maximum valid monetary range."
+        "transaction error: Output 3 amount must be a non-negative safe integer no greater than 21e14."
     );
 }
 
@@ -203,17 +222,15 @@ fn get_fee_refuses_a_total_past_u64_and_the_output_sum_saturates_868() {
         .unwrap();
     tx.add_input(TransactionInput::with_source_transaction(src, 1))
         .unwrap();
-    assert_eq!(
-        tx.get_fee().unwrap_err().to_string(),
-        "transaction error: Transaction input total exceeds the maximum valid monetary range."
-    );
+    // Since #871 the amounts are refused ahead of their totals.
+    assert_eq!(tx.get_fee().unwrap_err().to_string(), "transaction error: Input 0 source amount must be a non-negative safe integer no greater than 21e14.");
 
     let mut tx = spend(10, 0);
     tx.add_output(TransactionOutput::new(u64::MAX, script()))
         .unwrap();
     assert_eq!(
         tx.get_fee().unwrap_err().to_string(),
-        "transaction error: Transaction output total exceeds the maximum valid monetary range."
+        "transaction error: Output 1 amount must be a non-negative safe integer no greater than 21e14."
     );
     assert_eq!(tx.total_output_satoshis(), u64::MAX);
 }

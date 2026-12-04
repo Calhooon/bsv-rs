@@ -17,7 +17,8 @@
 //! `wallet`, `messages`, `compat`, `totp`, `auth`, `overlay`, `storage`,
 //! `registry`, `kvstore`, `identity`, `socketio`; `full` turns every module
 //! on. Transports and platforms: `http` (reqwest: ARC, WhatsOnChain, the
-//! HTTP wallet substrate, overlay hosts), `websocket` (a tokio-tungstenite
+//! HTTP wallet substrate, overlay hosts; native-only, refused on wasm32 by
+//! the build script, #152), `websocket` (a tokio-tungstenite
 //! auth transport, opt-in), `wasm` (the JS RNG, runtime-agnostic timers,
 //! `js_sys::Date` for wall-clock reads).
 //!
@@ -32,9 +33,32 @@
 //! let signature = private_key.sign(&digest).unwrap();
 //! assert!(public_key.verify(&digest, &signature));
 //! ```
+#![cfg_attr(docsrs, feature(doc_cfg))]
+// docs.rs labels each item with the feature that enables it (Cargo.toml's [package.metadata.docs.rs])
+// A hashed map or set the library holds keys through `SeededState` or carries an allowance with
+// its reason (`clippy.toml`, `tests/arch_seeded_collection_hashers.rs`; #1166). The unit tests'
+// own collections (`cfg(test)`) are not the library's and keep the standard ones.
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+// A value read from outside bytes at 64 bits is judged at full width and
+// narrowed through `primitives::saturating_usize`, never cast down (#1197); a
+// remaining narrowing is a conscious, bounded one carrying its own allowance
+// with a reason, guarded by `tests/arch_narrowing_guard_1197.rs`. The unit
+// tests' own casts (`cfg(test)`) are outside the guard.
+#![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]
 
 // Error types (shared across modules)
 pub mod error;
+// The crate's own name inside it: the lib's own tests read the integration
+// tests' shared builders, written against `bsv_rs::` paths, through this alias
+// (#621's pre-pass differential, `transaction/beef/prepass_621_tests.rs`), and
+// the `#[non_exhaustive]` pins name their types' public paths through it, the
+// compiler holding that each names the type it follows (#819's third fold,
+// `util/non_exhaustive.rs`). A private item: no public path moves.
+extern crate self as bsv_rs;
+#[cfg(feature = "transaction")]
+pub use error::TransportFault;
+#[cfg(feature = "wallet")]
+pub use error::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily, WalletRefusalClass};
 pub use error::{Error, Result};
 
 // Internal utilities (wasm32-safe time helpers, etc.). Not part of the
@@ -84,11 +108,31 @@ pub mod kvstore;
 #[cfg(feature = "identity")]
 pub mod identity;
 
+// The `Send` rule's compile-time witnesses (#843): private, never called,
+// built on every target the library is built for.
+#[cfg(feature = "transaction")]
+mod send_rule;
+
+// The outward-request redirect rule (native, `http`-only; bsv-rs#152 forbids
+// `http` on wasm32): the shared client builder that follows no redirect, as
+// the reference's `redirect: 'error'` refuses every hop, and the overlay
+// doors' fetch-time public-address check (bsv-rs#1244).
+#[cfg(feature = "http")]
+mod outward_client;
+
+// The reference's public-address table (`isPublicNetworkAddress`), shared by
+// the storage provider URL check (#1066) and the overlay doors' fetch-time
+// address check (bsv-rs#1244). `overlay` covers both (`storage` requires it).
+#[cfg(feature = "overlay")]
+mod public_address;
+
 // Convenience re-exports from primitives (most common items)
+#[cfg(feature = "wallet")]
+pub use primitives::SeededIndexMap;
 #[cfg(feature = "primitives")]
 pub use primitives::{
-    from_hex, hash160, sha256, sha256d, to_hex, BigNumber, PrivateKey, PublicKey, Signature,
-    SymmetricKey,
+    from_hex, hash160, sha256, sha256d, to_hex, BigNumber, PrivateKey, PublicKey, SeededHashMap,
+    SeededHashSet, SeededHasher, SeededState, Signature, SymmetricKey,
 };
 
 // Convenience re-exports from script
@@ -97,7 +141,11 @@ pub use script::{Address, LockingScript, Script, ScriptChunk, UnlockingScript};
 
 // Convenience re-exports from transaction
 #[cfg(feature = "transaction")]
-pub use transaction::{ChangeDistribution, Transaction, TransactionInput, TransactionOutput};
+pub use transaction::{
+    transaction_input_size, transaction_output_size, transaction_size, var_uint_size,
+    ChangeDistribution, Transaction, TransactionInput, TransactionOutput, TransactionParts,
+    TransactionPartsMut, Txid,
+};
 
 // Convenience re-exports from wallet
 #[cfg(feature = "wallet")]
@@ -121,14 +169,14 @@ pub use totp::{Algorithm as TotpAlgorithm, Totp, TotpOptions, TotpValidateOption
 // Convenience re-exports from auth
 #[cfg(feature = "socketio")]
 pub use auth::{
-    install_app_event_listener, run_dispatch, AppEvent, SocketIoFrameSource, SocketIoSink,
-    SocketIoTransport,
+    install_app_event_listener, run_dispatch, AppEvent, AppEventReceiver, SocketIoFrameSource,
+    SocketIoSink, SocketIoTransport,
 };
 #[cfg(feature = "auth")]
 pub use auth::{
     AuthMessage, Certificate, MasterCertificate, MessageType, Peer, PeerOptions, PeerSession,
-    RequestedCertificateSet, SessionManager, SimplifiedFetchTransport, Transport,
-    VerifiableCertificate,
+    RequestedCertificateSet, RequestedCertificateTypes, SessionManager, SessionManagerHandle,
+    SimplifiedFetchTransport, Transport, VerifiableCertificate,
 };
 #[cfg(feature = "websocket")]
 pub use auth::{WebSocketTransport, WebSocketTransportOptions};
@@ -151,10 +199,9 @@ pub use storage::{
 // Convenience re-exports from registry
 #[cfg(feature = "registry")]
 pub use registry::{
-    BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
-    CertificateDefinitionData, CertificateFieldDescriptor, CertificateQuery, DefinitionData,
-    DefinitionType, ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult,
-    RegistryClient, RegistryClientConfig, RegistryRecord, RevokeDefinitionResult, TokenData,
+    BasketDefinitionData, BasketQuery, CertificateDefinitionData, CertificateFieldDescriptor,
+    CertificateQuery, DefinitionData, DefinitionType, ProtocolDefinitionData, ProtocolQuery,
+    RegistryClient, RegistryClientConfig, RegistryRecord, TokenData,
 };
 
 // Convenience re-exports from kvstore
@@ -170,3 +217,36 @@ pub use identity::{
     Contact, ContactsManager, ContactsManagerConfig, DisplayableIdentity, IdentityClient,
     IdentityClientConfig, IdentityQuery, KnownCertificateType,
 };
+
+/// The doc tests of the test double's call-name macro (#904's third fold),
+/// compiled by `cargo test --doc` alone (`cfg(doctest)`: no item of the
+/// crate's API). The macro is `tests/support/wallet_call.rs`, included as
+/// the counting wallet includes it. A wallet method's name compiles:
+///
+/// ```
+/// include!("../tests/support/wallet_call.rs");
+/// fn main() {
+///     assert_eq!(wallet_call!(sign_action), "sign_action");
+///     assert_eq!(wallet_call!(create_signature), "create_signature");
+/// }
+/// ```
+///
+/// A name another trait in scope could resolve (`From::from`) does not:
+///
+/// ```compile_fail,E0576
+/// include!("../tests/support/wallet_call.rs");
+/// fn main() {
+///     let _ = wallet_call!(from);
+/// }
+/// ```
+///
+/// Nor does the reference's camelCase name of a wallet method:
+///
+/// ```compile_fail,E0576
+/// include!("../tests/support/wallet_call.rs");
+/// fn main() {
+///     let _ = wallet_call!(signAction);
+/// }
+/// ```
+#[cfg(all(doctest, feature = "wallet"))]
+pub struct WalletCallMacroDocTests;

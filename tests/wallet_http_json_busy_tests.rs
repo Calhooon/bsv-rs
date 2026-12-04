@@ -12,7 +12,7 @@
 
 use bsv_rs::wallet::substrates::HttpWalletJson;
 use bsv_rs::wallet::CreateActionArgs;
-use bsv_rs::Error;
+use bsv_rs::{Error, WalletRefusalClass};
 use std::io::Read;
 use std::net::TcpListener;
 use std::time::Duration;
@@ -40,9 +40,10 @@ async fn create_action_against(answer: ResponseTemplate) -> Error {
         .expect(1)
         .mount(&server)
         .await;
-    let wallet = HttpWalletJson::new(None, Some(server.uri()));
+    let wallet = HttpWalletJson::new(Some("app.example.com".into()), Some(server.uri()))
+        .expect("the substrate is configured");
     wallet
-        .create_action(create_action_args(), "app.example.com")
+        .create_action(create_action_args(), Some("app.example.com"))
         .await
         .expect_err("the wallet answered an error")
 }
@@ -256,9 +257,13 @@ async fn a_refused_connection_is_a_transport_fault() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let wallet = HttpWalletJson::new(None, Some(format!("http://127.0.0.1:{}", port)));
+    let wallet = HttpWalletJson::new(
+        Some("app.example.com".into()),
+        Some(format!("http://127.0.0.1:{}", port)),
+    )
+    .expect("the substrate is configured");
     let err = wallet
-        .create_action(create_action_args(), "app.example.com")
+        .create_action(create_action_args(), Some("app.example.com"))
         .await
         .expect_err("nothing listens");
     match err {
@@ -281,9 +286,13 @@ async fn a_connection_reset_before_an_answer_is_a_transport_fault() {
         let _ = stream.read(&mut one);
         drop(stream);
     });
-    let wallet = HttpWalletJson::new(None, Some(format!("http://{}", addr)));
+    let wallet = HttpWalletJson::new(
+        Some("app.example.com".into()),
+        Some(format!("http://{}", addr)),
+    )
+    .expect("the substrate is configured");
     let err = wallet
-        .create_action(create_action_args(), "app.example.com")
+        .create_action(create_action_args(), Some("app.example.com"))
         .await
         .expect_err("the peer closed");
     peer.join().unwrap();
@@ -308,9 +317,11 @@ async fn a_timeout_is_a_transport_fault() {
         .timeout(Duration::from_millis(200))
         .build()
         .unwrap();
-    let wallet = HttpWalletJson::with_client(client, None, Some(server.uri()));
+    let wallet =
+        HttpWalletJson::with_client(client, Some("app.example.com".into()), Some(server.uri()))
+            .expect("the substrate is configured");
     let err = wallet
-        .create_action(create_action_args(), "app.example.com")
+        .create_action(create_action_args(), Some("app.example.com"))
         .await
         .expect_err("the answer came too late");
     match err {
@@ -358,6 +369,9 @@ async fn a_503_with_a_numeric_code_keeps_the_coded_wallet_error() {
     );
 }
 
+/// A numeric code 2 to 8 names the SDK's class since #137
+/// (`tests/wallet_http_json_refusal_class.rs`); the body's words are its
+/// `description` when it carries no `message`.
 #[tokio::test]
 async fn every_other_status_keeps_the_wallet_error_mapping() {
     let err = create_action_against(
@@ -368,7 +382,10 @@ async fn every_other_status_keeps_the_wallet_error_mapping() {
     .await;
     assert_eq!(
         err,
-        Error::WalletError("wallet error (code 6): bad args".into())
+        Error::WalletRefusal {
+            class: WalletRefusalClass::InvalidParameter,
+            message: "bad args".into(),
+        }
     );
 
     let err = create_action_against(
@@ -378,7 +395,10 @@ async fn every_other_status_keeps_the_wallet_error_mapping() {
     .await;
     assert_eq!(
         err,
-        Error::WalletError("wallet error (code 7): internal".into())
+        Error::WalletRefusal {
+            class: WalletRefusalClass::InsufficientFunds,
+            message: "internal".into(),
+        }
     );
 
     let err = create_action_against(ResponseTemplate::new(500).set_body_string("boom")).await;

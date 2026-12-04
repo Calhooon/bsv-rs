@@ -39,16 +39,16 @@
 //!
 //! // Create client
 //! let wallet = ProtoWallet::new(None);
-//! let config = IdentityClientConfig::with_originator("myapp.com");
+//! let config = IdentityClientConfig::default().with_originator("myapp.com");
 //! let client = IdentityClient::new(wallet, config);
 //!
-//! // Resolve an identity
-//! if let Some(identity) = client.resolve_by_identity_key("02abc123...").await? {
+//! // Resolve an identity: every admitted one, in the answer's order at the parser's one trust (#737)
+//! if let Some(identity) = client.resolve_by_identity_key("02abc123...", false).await?.first() {
 //!     println!("Found: {} ({})", identity.name, identity.abbreviated_key);
 //! }
 //!
 //! // Search by attribute
-//! let mut attrs = std::collections::HashMap::new();
+//! let mut attrs = indexmap::IndexMap::new();
 //! attrs.insert("email".to_string(), "user@example.com".to_string());
 //! let identities = client.resolve_by_attributes(attrs).await?;
 //!
@@ -79,19 +79,16 @@
 
 mod badge;
 pub mod client;
+mod client_attributes;
 pub mod contacts;
-pub mod types;
-
-// The reference's two reader checks at the `ls_identity` door, crate-internal
-// (#544 token authentication, #730 transaction-evidence admission).
-// `token_envelope` and `evidence` are standalone; the `client_token`
-// submodule is declared inside `client` (it reads the client's configuration).
+mod display_validation;
 mod evidence;
-mod token_envelope;
-
-// The signed two-field identity token `publicly_reveal_attributes` writes
-// (#310), crate-internal, so the writer and the reader agree.
+mod query_bounds;
 mod reveal;
+mod revoke;
+mod token_envelope;
+mod token_maps;
+pub mod types;
 
 // Re-exports
 pub use client::IdentityClient;
@@ -99,18 +96,15 @@ pub use contacts::ContactsManager;
 pub use types::{
     // Type aliases
     Base64String,
-    // Broadcast types
-    BroadcastFailure,
-    BroadcastResult,
-    BroadcastSuccess,
     CertificateFieldNameUnder50Bytes,
     // Core types
-    CertifierInfo,
     Contact,
     ContactsManagerConfig,
     DefaultIdentityValues,
     DisplayableIdentity,
+    // The wallet's discovery record and its certifier, re-exported (#843)
     IdentityCertificate,
+    IdentityCertifier,
     IdentityClientConfig,
     IdentityQuery,
     IdentityResolutionResult,
@@ -121,3 +115,35 @@ pub use types::{
     // Constants
     DEFAULT_SOCIALCERT_CERTIFIER,
 };
+
+/// Whether a revelation token's two fields (the certificate record's text and
+/// the signature) pass the identity parsers' record checks, the lenient
+/// reading of a lone surrogate escape included (#553, #566): for this
+/// repository's fuzz crate alone, no part of the API (`internal-test-doors`,
+/// `tests/arch_test_doors_869.rs`; #1166's fuzz target, `fuzz_host_answer_maps`).
+#[cfg(any(test, feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub fn certificate_record_for_test(fields: &[Vec<u8>]) -> bool {
+    client::record::read(fields).is_some()
+}
+
+#[cfg(test)]
+mod certificate_record_door_1166_tests {
+    use super::certificate_record_for_test;
+
+    const RECORD: &[u8] = include_bytes!("../../fuzz/corpus/fuzz_host_answer_maps/record");
+
+    // The door answers what the identity parsers' record check answers: a
+    // corpus seed's record with a signature of a legal length is read, a
+    // text that is no record is not, and neither is a missing signature.
+    #[test]
+    fn the_certificate_record_door_reads_a_seed_record_1166() {
+        let signature = vec![0x30; 72];
+        assert!(certificate_record_for_test(&[
+            RECORD.to_vec(),
+            signature.clone()
+        ]));
+        assert!(!certificate_record_for_test(&[b"[]".to_vec(), signature]));
+        assert!(!certificate_record_for_test(&[RECORD.to_vec()]));
+    }
+}

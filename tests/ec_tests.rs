@@ -639,9 +639,9 @@ fn test_malformed_der_trailing_data_refused_842() {
     use bsv_rs::Error;
     // Valid DER with a trailing byte (a hash type left on): refused, as the
     // reference's `Signature.fromDER` refuses it (`ts-stack@edf6e03`
-    // `Signature.ts:64-66`), in its words (#842). Until #842 this crate
-    // accepted it and ignored the byte (this test was
-    // `test_malformed_der_trailing_data_accepted`). A checksig signature's hash type is read by
+    // `Signature.ts:64-66`), in its words (#842). Until #842 it was accepted
+    // and the byte ignored, after go-sdk's `ParseDERSignature`, which trims
+    // to the sequence's length. A checksig signature's hash type is read by
     // `TransactionSignature::from_checksig_format`, which takes it off before the DER is read.
     let sig: Vec<u8> = vec![
         0x30, 0x44, 0x02, 0x20, 0x4e, 0x45, 0xe1, 0x69, 0x32, 0xb8, 0xaf, 0x51, 0x49, 0x61, 0xa1,
@@ -850,7 +850,7 @@ mod custom_k_tests {
         spend_tx.sign().await.expect("sign() should work");
 
         // Verify unlocking script was generated
-        let input = &spend_tx.inputs[0];
+        let input = &spend_tx.inputs()[0];
         assert!(
             input.unlocking_script.is_some(),
             "Unlocking script should be set after signing"
@@ -936,7 +936,7 @@ mod custom_k_tests {
 
         // Verify unlocking script was generated
         assert!(
-            spend_tx.inputs[0].unlocking_script.is_some(),
+            spend_tx.inputs()[0].unlocking_script.is_some(),
             "Unlocking script should be set after signing with Hash160 RPuzzle"
         );
     }

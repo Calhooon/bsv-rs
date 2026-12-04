@@ -13,6 +13,7 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 |------|---------|-------|
 | `mod.rs` | Module declarations and re-exports | 36 |
 | `hash.rs` | SHA-1, SHA-256, SHA-512, RIPEMD-160, HMAC, PBKDF2, HKDF (RFC 5869) | 800 |
+| `hash_state.rs` | `SeededState`, the crate's public per-process `BuildHasher` (SipHash-1-3; a state takes its key at its first hash, never when it is built: the key drawn once per process from `getrandom`, or, where the host refuses the draw then, a key derived from the one the standard hasher takes there, kept by that state alone for its life, never a panic; the module's documentation states the contract and what a caller on a hosted target does; opaque, `Debug` shows no key), and the `SeededHashMap`/`SeededHashSet`/`SeededIndexMap` aliases carried by every hashed collection the library holds; `clippy.toml`'s `disallowed-types`, denied in `src/lib.rs`, refuses the standard ones but at a site allowed with a listed reason (#1166, `tests/arch_seeded_collection_hashers.rs`) | ~600 |
 | `symmetric.rs` | AES-256-GCM encryption (32-byte nonce for BSV SDK compatibility) | 972 |
 | `encoding.rs` | Hex, Base58, Base58Check, Base64, UTF-8, Reader/Writer | 1696 |
 | `bignum.rs` | Arbitrary-precision integers for EC scalars | 1550 |
@@ -62,6 +63,14 @@ pub struct Writer { ... }       // write_u8, write_u16_le, write_u32_le, write_u
                                 // write_var_int, write_bytes, write_var_bytes,
                                 // len, is_empty, as_bytes, into_bytes, with_capacity
 
+// A count, length or index read from outside is a u64 whatever the platform.
+// It is judged against its bound at full width, then narrowed through this one
+// crate-private conversion, which saturates at the platform's index rather than
+// casting the value down (so no reader folds a too-large value to a shorter one
+// on a 32-bit target). The crate denies clippy::cast_possible_truncation outside
+// the unit tests to keep a new narrowing from skipping it.
+pub(crate) fn saturating_usize(value: u64) -> usize;
+
 // Symmetric encryption
 pub struct SymmetricKey { ... }  // random(), from_bytes(), as_bytes(), encrypt(), decrypt()
 
@@ -74,7 +83,9 @@ pub struct BigNumber { ... }  // from_hex(), from_dec_str(), from_bytes_be(), fr
                                // pow(), mod_inverse(), mod_pow(), gcd(), compare(),
                                // is_zero(), is_negative(), is_positive(), is_odd(), is_even(),
                                // bit_length(), byte_length(), secp256k1_order(), secp256k1_prime(),
-                               // as_bigint(), from_bigint()
+                               // (as_bigint(), into_bigint(), from_bigint() crate-private
+                               //  under `script`, no From<BigInt> either way, #843d23:
+                               //  cross through to_hex()/from_hex() or the decimal text)
 
 // HMAC-DRBG
 pub struct HmacDrbg { ... }  // new(), new_with_hash(), generate(), reseed()
@@ -82,12 +93,15 @@ pub struct HmacDrbg { ... }  // new(), new_with_hash(), generate(), reseed()
 // EC (secp256k1)
 pub struct PrivateKey { ... }  // random(), from_bytes(), from_hex(), from_wif(), sign(),
                                 // public_key(), to_bytes(), to_hex(), to_wif(), to_wif_with_prefix(),
-                                // derive_child(), derive_shared_secret()
+                                // derive_child(), derive_shared_secret() -> Result<SharedSecret>
 pub struct PublicKey { ... }   // from_bytes(), from_hex(), from_private_key(), from_scalar_mul_generator(),
                                 // verify(), to_compressed(), to_uncompressed(), to_hex(),
                                 // to_hex_uncompressed(), x(), y(), y_is_even(), hash160(),
                                 // to_address(), to_address_with_prefix(), derive_child(),
-                                // derive_shared_secret(), mul_scalar(), add(), is_valid()
+                                // derive_shared_secret() -> Result<SharedSecret>, mul_scalar() (point arithmetic),
+                                // add(), is_valid()
+pub struct SharedSecret { .. }  // the ECDH point (#843d6): to_compressed(), x(), to_point(), each a reveal;
+                                // Debug `SharedSecret { .. }`, constant-time ==; no Display/Hash/serde, no public constructor
 pub struct Signature { ... }   // new(), from_der(), from_compact(), from_compact_slice(),
                                 // r(), s(), to_der(), to_compact(), is_low_s(), to_low_s(), verify()
 ```
@@ -116,7 +130,11 @@ pub struct Signature { ... }   // new(), from_der(), from_compact(), from_compac
 ### PublicKey.is_valid()
 - Always returns `true` for successfully parsed keys (matches Go `Validate()` / TS `validate()`)
 - Invalid keys fail at parse time (`from_bytes()` / `from_hex()`)
-- `from_bytes` refuses a SEC 1 tag `05` (the compact form k256 reads as `02 || x`) before k256 reads it, as `Point.fromDER` reads only `02`/`03`/`04`/`06`/`07` (#550); the single byte-to-key door, so `PushDrop::decode`, `bitcore_decrypt` and the sibling-module key readers refuse the `05` form through it. Pinned by `tests/primitives_sec1_tag05_witness.rs` (vector `sec1_tag_05_550.json`)
+
+### The key parser: `PublicKey::from_hex` (#498)
+- Reads a key string as the reference's `PublicKey.fromString` (`ts-stack@edf6e03` `PublicKey.ts:49-51`, `Point.ts:303-325,345-348,365-384,495-510`, `utils.ts:127-128`): an odd-length string with a leading `0`, a hybrid key (`06`/`07`) whose prefix names y's parity, a coordinate at or above p reduced. serde's `PublicKey` reading does not: it is `from_strict_hex` (hex, then `from_bytes`), as the reference's argument validators are strict. One parser, `ec/public_key_forms.rs` (`from_reference_der`, crate-visible under `overlay`, is its byte half; `script::templates::pushdrop_position::point_message` uses it for the six token readers' point words)
+- `from_bytes` refuses a SEC 1 tag `05` before k256 reads it as a compact point (#550; `Point.ts:303-325`: `Unknown point format`), in the lenient parser's words, `Invalid public key encoding: unknown point format`; pins `tests/primitives_sec1_tag_05_550.rs` (the vector `sec1_tag_05_550.json`, 14 Node 22 recordings over the sites that read a key through it)
+- The point held is the reduced one; `to_hex` writes the strict form back. `from_bytes` stays strict (compressed or uncompressed, coordinates below p): strictness returns on the upstream's answer, the keeper's word of 2026-10-30 05:1xZ. Pins: `tests/primitives_public_key_forms_498.rs` (the vector `public_key_forms_498.json`, 39 Node 22 recordings)
 
 ## Usage Examples
 
@@ -184,6 +202,12 @@ let new_key = private_key.add(&hmac_value).modulo(&order);
 let key_bytes = new_key.to_bytes_be(32);
 ```
 
+`BigNumber`'s operations allocate infallibly (`num-bigint` has no fallible form): a
+product is as long as its operands together, and an allocator's refusal aborts. Code
+that multiplies numbers it did not choose bounds them first; the script interpreter
+judges each arithmetic result's length from its operands' bytes and asks the allocator
+for a large one before the arithmetic (`src/script/spend/arithmetic_room.rs`, #374).
+
 ### Binary Serialization
 ```rust
 use bsv_rs::primitives::{Reader, Writer};
@@ -227,7 +251,7 @@ let key = PrivateKey::random();
 
 // Split into 5 shares with threshold of 3
 let shares = split_private_key(&key, 3, 5)?;
-let backup = shares.to_backup_format();
+let backup = shares.to_backup_format()?; // BRC-140's shares (#854)
 
 // Recover from any 3 shares
 let subset = KeyShares::from_backup_format(&backup[0..3])?;
@@ -243,11 +267,13 @@ assert_eq!(key.to_bytes(), recovered.to_bytes());
 |------|-------|---------|
 | `mod.rs` | 77 | Module exports |
 | `private_key.rs` | 564 | PrivateKey: random generation, WIF, signing, BRC-42 derivation, ECDH |
-| `public_key.rs` | 679 | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math |
+| `public_key.rs` | 696 | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math |
+| `public_key_forms.rs` | 116 | `from_hex`'s reading: the reference's lenient key forms (#498) |
+| `shared_secret.rs` | 101 | `SharedSecret`, the ECDH result both `derive_shared_secret` doors and `reveal_counterparty_secret` return; its `Debug` prints no secret (#843d6) |
 | `signature.rs` | 531 | Signature: DER/compact encoding, low-S normalization, standalone verify |
 | `ecdsa.rs` | 306 | Core ECDSA sign/verify/recover functions |
 
-Key exports: `PrivateKey`, `PublicKey`, `Signature`, `sign`, `verify`, `recover_public_key`, `calculate_recovery_id`
+Key exports: `PrivateKey`, `PublicKey`, `SharedSecret`, `Signature`, `sign`, `verify`, `recover_public_key`, `calculate_recovery_id`
 
 ### bsv/ (BSV-Specific Operations)
 
@@ -257,11 +283,12 @@ Key exports: `PrivateKey`, `PublicKey`, `Signature`, `sign`, `verify`, `recover_
 | `sighash.rs` | 623 | BIP-143 style sighash computation |
 | `tx_signature.rs` | 309 | Transaction signature encoding/decoding with sighash scope |
 | `schnorr.rs` | 413 | Schnorr zero-knowledge proofs for ECDH verification |
-| `shamir.rs` | 484 | Shamir secret sharing for private key backup/recovery; the reader's refusals before interpolating (#854's security fix) |
-| `shamir_tests.rs` | 604 | `shamir.rs`'s unit tests (moved out for the file-size ratchet by #854's port, beta's bsv-rs#180 the class) |
-| `polynomial.rs` | 394 | Polynomial operations over finite field (for Shamir) |
+| `shamir.rs` | 612 | BRC-140 Shamir backup (#854), the reference's writer and reader; `split_private_key_with` (bsv-rs#180) |
+| `shamir_legacy.rs` | 150 | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, each share bounded at 65 bytes (#854) |
+| `shamir_tests.rs` | 642 | `shamir.rs`'s unit tests (moved for the file-size ratchet, bsv-rs#180) |
+| `polynomial.rs` | 469 | Polynomial operations over finite field (for Shamir), `value_at` with one modular inverse per call (#880); `from_string` the reference's bounded canonical reading (#854) |
 
-Key exports: `compute_sighash`, `build_sighash_preimage`, `compute_sighash_for_signing`, `compute_sighash_from_raw`, `parse_transaction`, `RawTransaction`, `SighashCache`, `SighashParams`, `TxInput`, `TxOutput`, `TransactionSignature`, `Schnorr`, `SchnorrProof`, `split_private_key`, `KeyShares`, `Polynomial`, `PointInFiniteField`, sighash constants (`SIGHASH_ALL`, `SIGHASH_NONE`, `SIGHASH_SINGLE`, `SIGHASH_ANYONECANPAY`, `SIGHASH_FORKID`)
+Key exports: `compute_sighash`, `build_sighash_preimage`, `compute_sighash_for_signing`, `compute_sighash_from_raw`, `parse_transaction`, `RawTransaction`, `SighashCache`, `SighashParams`, `TxInput`, `TxOutput`, `TransactionSignature`, `Schnorr`, `SchnorrProof`, `split_private_key`, `split_private_key_with`, `recover_private_key_from_legacy_backup`, `KeyShares`, `Polynomial`, `PointInFiniteField`, sighash constants (`SIGHASH_ALL`, `SIGHASH_NONE`, `SIGHASH_SINGLE`, `SIGHASH_ANYONECANPAY`, `SIGHASH_FORKID`)
 
 ### p256 (P-256/secp256r1)
 

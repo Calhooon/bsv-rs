@@ -9,15 +9,30 @@
 //! - First 16 bytes: Random data
 //! - Last 32 bytes: Full HMAC-SHA256 of the random data
 //!
-//! Matches the TypeScript SDK's `createNonce` and go-sdk's `CreateNonce` so
-//! nonces are wire-compatible across all three SDKs.
+//! ## HMAC inputs (#1098)
 //!
-//! ### Legacy format (pre-v0.3.6)
+//! `create_nonce` computes the tag as the TypeScript reference's `createNonce`
+//! does (`ts-stack@57c5f13` `packages/sdk/src/auth/utils/createNonce.ts:29-37`):
+//! the protocol `[2, "server hmac"]` and the key id the 16 random bytes read as
+//! text by `TextDecoder` (a leading byte-order mark dropped, an ill-formed
+//! sequence one U+FFFD), so a nonce issued here verifies there and the reverse.
+//! Until #1098 the tag was computed under `[1, "server hmac"]` with the key id
+//! the bytes' base64. `verify_nonce` accepts both forms: the reference's, then
+//! the older one, so a nonce an earlier release issued (stored, or issued by a
+//! host on that release sharing the key) still verifies, save about 1 in 256
+//! issued by a release without #379 (the 0.8 line, and the 0.9 line before
+//! 0.9.0-beta.4), whose tag the wallet's minimal-length HMAC key (#379) does
+//! not reproduce. The older form is accepted through the whole 0.9 line; its
+//! removal is a later minor's, with its own changelog line.
 //!
-//! Older bsv-rs releases emitted a 32-byte nonce (16 random + 16 truncated
-//! HMAC). `verify_nonce` still accepts these so in-flight sessions and
-//! derivation prefixes created by older peers keep working through a single
-//! release cycle. The dual-accept path will be removed in v0.3.7.
+//! ## Length (#1244)
+//!
+//! `verify_nonce` and `validate_nonce_format` read the canonical 48-byte form
+//! alone, as the reference's `verifyNonce` does (`ts-stack@57c5f13`
+//! `packages/sdk/src/auth/utils/verifyNonce.ts:58`, `buffer.length !== 48`); a
+//! nonce of any other length is the door's `InvalidNonce` verdict. The tag is
+//! compared with `subtle::ConstantTimeEq`, as the crate's other secret-value
+//! compares are.
 
 use crate::primitives::{from_base64, to_base64};
 use crate::wallet::{Counterparty, CreateHmacArgs, Protocol, SecurityLevel, WalletInterface};
@@ -36,16 +51,71 @@ const NONCE_HMAC_SIZE: usize = 32;
 /// Total size of a canonical nonce (random + full HMAC).
 const NONCE_TOTAL_SIZE: usize = NONCE_RANDOM_SIZE + NONCE_HMAC_SIZE;
 
-/// Legacy nonce size from bsv-rs ≤ 0.3.5 (16 random + 16 truncated HMAC).
-/// `verify_nonce` accepts both formats for one release cycle.
-const NONCE_LEGACY_SIZE: usize = NONCE_RANDOM_SIZE + NONCE_RANDOM_SIZE;
+/// The two sets of HMAC inputs a nonce's tag is computed under (#1098).
+#[derive(Clone, Copy)]
+enum NonceInputs {
+    /// The TypeScript reference's: level 2, the key id the bytes as text.
+    Reference,
+    /// This crate's before #1098: level 1, the key id the bytes' base64.
+    Older,
+}
+
+impl NonceInputs {
+    fn protocol_and_key_id(self, random: &[u8]) -> (Protocol, String) {
+        match self {
+            NonceInputs::Reference => (
+                Protocol::new(SecurityLevel::Counterparty, NONCE_PROTOCOL),
+                reference_key_id(random),
+            ),
+            NonceInputs::Older => (
+                Protocol::new(SecurityLevel::App, NONCE_PROTOCOL),
+                to_base64(random),
+            ),
+        }
+    }
+}
+
+/// The reference's key id: `toUTF8(bytes)`, a default `TextDecoder`'s
+/// reading (`primitives/utils.ts:224-226`): a leading UTF-8 byte-order mark
+/// dropped, every ill-formed sequence one U+FFFD by the maximal-subpart rule,
+/// which `String::from_utf8_lossy` applies too.
+fn reference_key_id(random: &[u8]) -> String {
+    let body = random.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(random);
+    String::from_utf8_lossy(body).into_owned()
+}
+
+/// The tag of `random` under `inputs`, asked of the wallet.
+async fn nonce_tag<W: WalletInterface>(
+    wallet: &W,
+    random: &[u8],
+    inputs: NonceInputs,
+    counterparty: Option<&crate::primitives::PublicKey>,
+    originator: Option<&str>,
+) -> Result<[u8; NONCE_HMAC_SIZE]> {
+    let (protocol_id, key_id) = inputs.protocol_and_key_id(random);
+    let result = wallet
+        .create_hmac(
+            CreateHmacArgs {
+                data: random.to_vec(),
+                protocol_id,
+                key_id,
+                counterparty: counterparty.map(|pk| Counterparty::Other(pk.clone())),
+                ..Default::default()
+            },
+            originator,
+        )
+        .await?;
+    Ok(result.hmac)
+}
 
 /// Creates a cryptographic nonce.
 ///
-/// The nonce format is: base64(random_16_bytes || hmac_16_bytes) = 32 bytes total.
+/// The nonce format is: base64(random_16_bytes || hmac_32_bytes) = 48 bytes total.
 ///
-/// The HMAC is computed using BRC-42 key derivation with the `"server hmac"` protocol,
-/// making the nonce verifiable by the wallet.
+/// The HMAC is computed using BRC-42 key derivation under the TypeScript
+/// reference's inputs (since #1098): the `"server hmac"` protocol at security
+/// level 2, the key id the random bytes read as text, making the nonce
+/// verifiable by the wallet here and by the reference's `verifyNonce`.
 ///
 /// # Arguments
 /// * `wallet` - Wallet for HMAC computation
@@ -57,34 +127,26 @@ const NONCE_LEGACY_SIZE: usize = NONCE_RANDOM_SIZE + NONCE_RANDOM_SIZE;
 pub async fn create_nonce<W: WalletInterface>(
     wallet: &W,
     counterparty: Option<&crate::primitives::PublicKey>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<String> {
     // Generate 16 random bytes
     let mut random_bytes = [0u8; NONCE_RANDOM_SIZE];
     rand::thread_rng().fill_bytes(&mut random_bytes);
 
-    // Compute HMAC of the random bytes
-    let protocol = Protocol::new(SecurityLevel::App, NONCE_PROTOCOL);
+    // The tag under the reference's inputs (#1098).
+    let hmac = nonce_tag(
+        wallet,
+        &random_bytes,
+        NonceInputs::Reference,
+        counterparty,
+        originator,
+    )
+    .await?;
 
-    // Use the UTF-8 bytes of the random data as key_id
-    let key_id = to_base64(&random_bytes);
-
-    let hmac_result = wallet
-        .create_hmac(
-            CreateHmacArgs {
-                data: random_bytes.to_vec(),
-                protocol_id: protocol,
-                key_id,
-                counterparty: counterparty.map(|pk| Counterparty::Other(pk.clone())),
-            },
-            originator,
-        )
-        .await?;
-
-    // Combine random bytes and the full 32-byte HMAC. Matches TS/Go SDK.
+    // Combine random bytes and the full 32-byte HMAC, the reference's shape.
     let mut nonce = Vec::with_capacity(NONCE_TOTAL_SIZE);
     nonce.extend_from_slice(&random_bytes);
-    nonce.extend_from_slice(&hmac_result.hmac);
+    nonce.extend_from_slice(&hmac);
 
     Ok(to_base64(&nonce))
 }
@@ -92,7 +154,12 @@ pub async fn create_nonce<W: WalletInterface>(
 /// Verifies a nonce.
 ///
 /// Checks that the HMAC portion of the nonce matches the expected value
-/// computed from the random portion.
+/// computed from the random portion, under the TypeScript reference's inputs
+/// or, failing them, under the older inputs this crate issued before #1098
+/// (level 1, the key id the bytes' base64), accepted through the 0.9 line.
+/// A miss under the reference's inputs asks the wallet a second HMAC. A wallet
+/// error under the reference's inputs is returned as it came; the older inputs
+/// are not then asked.
 ///
 /// # Arguments
 /// * `nonce` - Base64-encoded nonce to verify
@@ -106,51 +173,35 @@ pub async fn verify_nonce<W: WalletInterface>(
     nonce: &str,
     wallet: &W,
     counterparty: Option<&crate::primitives::PublicKey>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<bool> {
+    use subtle::ConstantTimeEq;
+
     // Decode nonce
     let nonce_bytes = from_base64(nonce)?;
 
-    // Accept canonical (48-byte) and legacy (32-byte) formats. Legacy support
-    // keeps in-flight sessions and derivation prefixes working across the
-    // v0.3.6 upgrade window and will be removed in v0.3.7.
-    let (random_bytes, hmac_bytes) = match nonce_bytes.len() {
-        NONCE_TOTAL_SIZE => (
-            &nonce_bytes[..NONCE_RANDOM_SIZE],
-            &nonce_bytes[NONCE_RANDOM_SIZE..NONCE_TOTAL_SIZE],
-        ),
-        NONCE_LEGACY_SIZE => (
-            &nonce_bytes[..NONCE_RANDOM_SIZE],
-            &nonce_bytes[NONCE_RANDOM_SIZE..NONCE_LEGACY_SIZE],
-        ),
-        n => {
-            return Err(Error::InvalidNonce(format!(
-                "Nonce size invalid: expected {} or {} bytes, got {}",
-                NONCE_TOTAL_SIZE, NONCE_LEGACY_SIZE, n
-            )))
+    // The canonical 48-byte form alone, as the reference's verifyNonce reads it
+    // (`buffer.length !== 48`); any other length is the door's InvalidNonce
+    // verdict (#1244).
+    if nonce_bytes.len() != NONCE_TOTAL_SIZE {
+        return Err(Error::InvalidNonce(format!(
+            "Nonce size invalid: expected {} bytes, got {}",
+            NONCE_TOTAL_SIZE,
+            nonce_bytes.len()
+        )));
+    }
+    let random_bytes = &nonce_bytes[..NONCE_RANDOM_SIZE];
+    let hmac_bytes = &nonce_bytes[NONCE_RANDOM_SIZE..NONCE_TOTAL_SIZE];
+
+    // Recompute the HMAC under each form, the reference's first (#1098), and
+    // compare the full tag in constant time (`subtle::ConstantTimeEq`).
+    for inputs in [NonceInputs::Reference, NonceInputs::Older] {
+        let tag = nonce_tag(wallet, random_bytes, inputs, counterparty, originator).await?;
+        if bool::from(tag.as_slice().ct_eq(hmac_bytes)) {
+            return Ok(true);
         }
-    };
-
-    let protocol = Protocol::new(SecurityLevel::App, NONCE_PROTOCOL);
-    let key_id = to_base64(random_bytes);
-
-    // Recompute the HMAC. Compare as many bytes as the stored portion has —
-    // canonical nonces carry all 32 HMAC bytes; legacy nonces only kept the
-    // first 16.
-    let hmac_result = wallet
-        .create_hmac(
-            CreateHmacArgs {
-                data: random_bytes.to_vec(),
-                protocol_id: protocol,
-                key_id,
-                counterparty: counterparty.map(|pk| Counterparty::Other(pk.clone())),
-            },
-            originator,
-        )
-        .await?;
-
-    let stored_len = hmac_bytes.len();
-    Ok(hmac_result.hmac[..stored_len] == *hmac_bytes)
+    }
+    Ok(false)
 }
 
 /// Validates that a nonce has the correct format.
@@ -159,13 +210,12 @@ pub async fn verify_nonce<W: WalletInterface>(
 pub fn validate_nonce_format(nonce: &str) -> Result<()> {
     let bytes = from_base64(nonce)?;
 
-    // Accept canonical 48-byte or legacy 32-byte formats; anything shorter is
-    // definitely malformed. Size bigger than canonical is allowed (forward-
-    // compatible with any future extension).
-    if bytes.len() < NONCE_LEGACY_SIZE {
+    // The canonical 48-byte form is the shortest a nonce may be (#1244); a
+    // larger value is allowed for any future extension.
+    if bytes.len() < NONCE_TOTAL_SIZE {
         return Err(Error::InvalidNonce(format!(
             "Nonce too short: expected at least {} bytes, got {}",
-            NONCE_LEGACY_SIZE,
+            NONCE_TOTAL_SIZE,
             bytes.len()
         )));
     }
@@ -201,10 +251,10 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_nonce_format_legacy_still_ok() {
-        // Legacy 32-byte format stays valid through v0.3.6 for migration.
-        let legacy = to_base64(&[0u8; 32]);
-        assert!(validate_nonce_format(&legacy).is_ok());
+    fn test_validate_nonce_format_legacy_32_byte_refused_1244() {
+        // The 32-byte form is no longer a valid length (#1244).
+        let legacy = to_base64(&[0u8; 2 * NONCE_RANDOM_SIZE]);
+        assert!(validate_nonce_format(&legacy).is_err());
     }
 
     #[test]
@@ -239,24 +289,23 @@ mod tests {
             )
             .unwrap(),
         ));
-        let nonce = create_nonce(&wallet, None, "test.app").await.unwrap();
+        let nonce = create_nonce(&wallet, None, Some("test.app")).await.unwrap();
         let decoded = from_base64(&nonce).unwrap();
         assert_eq!(
             decoded.len(),
             NONCE_TOTAL_SIZE,
             "canonical nonce must be 48 bytes"
         );
-        assert!(verify_nonce(&nonce, &wallet, None, "test.app")
+        assert!(verify_nonce(&nonce, &wallet, None, Some("test.app"))
             .await
             .unwrap());
     }
 
-    // Upgrade-window coverage: nonces produced by bsv-rs ≤ 0.3.5 (16 random ||
-    // first 16 bytes of HMAC, 32 bytes total) must still verify against the
-    // v0.3.6 verify_nonce path, so a mid-flight session doesn't break when a
-    // peer upgrades. Dual-accept is planned to be removed in v0.3.7.
+    // The 32-byte form bsv-rs emitted before 0.3.6 (16 random and the HMAC's
+    // leading 16) is no longer read: verify_nonce returns the door's
+    // InvalidNonce verdict (#1244).
     #[tokio::test]
-    async fn test_verify_legacy_32_byte_nonce_still_passes() {
+    async fn verify_nonce_refuses_a_legacy_32_byte_nonce_1244() {
         let wallet = ProtoWallet::new(Some(
             PrivateKey::from_hex(
                 "0000000000000000000000000000000000000000000000000000000000000002",
@@ -271,15 +320,69 @@ mod tests {
                 protocol_id: Protocol::new(SecurityLevel::App, NONCE_PROTOCOL),
                 key_id: to_base64(&random),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
-        let mut legacy = Vec::with_capacity(NONCE_LEGACY_SIZE);
+        let mut legacy = Vec::with_capacity(2 * NONCE_RANDOM_SIZE);
         legacy.extend_from_slice(&random);
         legacy.extend_from_slice(&hmac.hmac[..NONCE_RANDOM_SIZE]);
         let nonce = to_base64(&legacy);
-        assert_eq!(from_base64(&nonce).unwrap().len(), NONCE_LEGACY_SIZE);
-        assert!(verify_nonce(&nonce, &wallet, None, "test.app")
-            .await
-            .unwrap());
+        assert_eq!(from_base64(&nonce).unwrap().len(), 2 * NONCE_RANDOM_SIZE);
+        assert!(matches!(
+            verify_nonce(&nonce, &wallet, None, Some("test.app")).await,
+            Err(Error::InvalidNonce(_))
+        ));
+    }
+
+    // #139: a wallet whose `createHmac` answers fewer bytes than the nonce's
+    // stored tail cannot reach the comparison. `CreateHmacResult.hmac` is a
+    // `[u8; 32]` and the stored tail is 32 bytes, so the slice is in bounds; a
+    // substrate decoding a short body refuses it before `verify_nonce` sees it.
+    // The pin: 0, 1, 15 and 31 bytes over HTTP, for a canonical nonce, are the
+    // substrate's error and no panic.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_wallet_answering_a_short_hmac_is_refused_and_verify_nonce_never_panics() {
+        use crate::wallet::substrates::HttpWalletJson;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let canonical = to_base64(
+            &[
+                [7u8; NONCE_RANDOM_SIZE],
+                [9u8; NONCE_RANDOM_SIZE],
+                [9u8; NONCE_RANDOM_SIZE],
+            ]
+            .concat(),
+        );
+
+        for short in [0usize, 1, NONCE_RANDOM_SIZE - 1, NONCE_HMAC_SIZE - 1] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/createHmac"))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({ "hmac": vec![9u8; short] })),
+                )
+                .mount(&server)
+                .await;
+
+            let wallet = HttpWalletJson::new(Some("app.example.com".into()), Some(server.uri()))
+                .expect("the substrate is configured");
+            let nonce = canonical.clone();
+            let answer =
+                tokio::spawn(
+                    async move { verify_nonce(&nonce, &wallet, None, Some("test.app")).await },
+                )
+                .await;
+            let answer = answer
+                .unwrap_or_else(|e| panic!("verify_nonce panicked on a {short}-byte HMAC: {e}"));
+            assert_eq!(
+                answer,
+                Err(Error::WalletError(
+                    "Invalid createHmac result hmac: expected 32 bytes".into()
+                ))
+            );
+        }
     }
 }

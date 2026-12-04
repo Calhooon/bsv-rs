@@ -1,7 +1,8 @@
-//! Proof-of-work parameters: bitcoin-sv@6504a3af `src/chainparams.cpp`
+//! Chain parameters: bitcoin-sv@6504a3af `src/chainparams.cpp`
 //! (`CMainParams` 1033-1160, `CTestNetParams` 1329-1428, `CRegTestParams`
 //! 1456-1533) and `src/consensus/params.h:41-49`. Checkpoints, the genesis
-//! hash and every other chain parameter belong to the host.
+//! hash and other unused chain parameters belong to the host. Script activation
+//! heights are the defaults at bitcoin-sv@879fc8b `src/chainparams.cpp:18-26`.
 
 use super::{POW_LIMIT_MAIN, POW_LIMIT_REGTEST, POW_LIMIT_TEST};
 use crate::primitives::U256;
@@ -13,15 +14,39 @@ const TWO_WEEKS: i64 = 14 * 24 * 60 * 60;
 /// (src/chainparams.cpp:1051, 1347, 1475).
 const TEN_MINUTES: i64 = 10 * 60;
 
-/// The consensus parameters `GetNextWorkRequired` reads, per chain.
+/// Consensus parameters for difficulty and script activation, per chain.
 ///
 /// The fields are public so a host can describe another chain starting from
 /// one of the constructors; new fields may be added in a minor release.
+/// Genesis activation is authoritative here when a `ChainParams` is supplied; with
+/// none, the default paths judge by mainnet's heights (`ChainTip` names no
+/// Genesis height since #843, its deprecated copy removed), so a caller on
+/// another chain supplies its `ChainParams`.
+///
+/// STN is not modelled. Nothing in the stack runs on STN, and bitcoin-sv
+/// v1.2.2 (`879fc8b`) leaves its BIP65, BIP66 and CSV heights uninitialized
+/// (`bsv-script-lean/docs/PARAMETERS.md:205`, finding #39), so a verdict there
+/// is not reproducible. Support may be added when a consumer names a use.
 /// ```
 /// use bsv_rs::block::ChainParams;
 /// let main = ChainParams::main();
 /// assert_eq!(main.difficulty_adjustment_interval(), 2016);
 /// assert_eq!(main.pow_limit_bits(), 0x1d00ffff);
+/// ```
+///
+/// The struct is `#[non_exhaustive]`: no struct expression builds one outside
+/// the crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::block::ChainParams) -> bsv_rs::block::ChainParams {
+///     bsv_rs::block::ChainParams { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::block::ChainParams) -> bsv_rs::block::ChainParams {
+///     value
+/// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -39,6 +64,83 @@ pub struct ChainParams {
     /// `consensus.daaHeight`: the DAA governs a header whose parent is at or
     /// above this height (src/pow.cpp:111).
     pub daa_height: u32,
+    /// Genesis activation, inclusive (`chainparams.cpp:18-21` at `879fc8b`).
+    /// Match `-genesisactivationheight` (`init.cpp:2473-2477` at that pin)
+    /// with [`Self::with_activation_heights`]. The node refuses zero or
+    /// negative values (`configscriptpolicy.cpp:310-321`) and, reading the
+    /// option as a signed 32-bit integer (`init.cpp:2474`), a height of 2^31
+    /// or more, which this `u32` accepts.
+    pub genesis_height: u32,
+    /// Chronicle activation, inclusive (`chainparams.cpp:23-26` at `879fc8b`).
+    /// Match `-chronicleactivationheight` (`init.cpp:2478-2481` at that pin)
+    /// with [`Self::with_activation_heights`]. The node refuses zero or
+    /// negative values (`configscriptpolicy.cpp:353-364`) and, reading the
+    /// option as a signed 32-bit integer (`init.cpp:2478`), a height of 2^31
+    /// or more, which this `u32` accepts.
+    pub chronicle_height: u32,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(ChainParams, bsv_rs::block::ChainParams);
+
+/// A setter per field (#843): a chain of a node's own, built from a network's
+/// parameters and changed field by field, as an assignment to the public
+/// field does. Nothing is judged here.
+impl ChainParams {
+    /// These parameters with `consensus.powLimit`.
+    #[must_use]
+    pub fn with_pow_limit(mut self, pow_limit: U256) -> Self {
+        self.pow_limit = pow_limit;
+        self
+    }
+
+    /// These parameters with `consensus.nPowTargetSpacing`, seconds.
+    #[must_use]
+    pub fn with_pow_target_spacing(mut self, pow_target_spacing: i64) -> Self {
+        self.pow_target_spacing = pow_target_spacing;
+        self
+    }
+
+    /// These parameters with `consensus.nPowTargetTimespan`, seconds.
+    #[must_use]
+    pub fn with_pow_target_timespan(mut self, pow_target_timespan: i64) -> Self {
+        self.pow_target_timespan = pow_target_timespan;
+        self
+    }
+
+    /// These parameters with `consensus.fPowAllowMinDifficultyBlocks`.
+    #[must_use]
+    pub fn with_allow_min_difficulty_blocks(mut self, allow_min_difficulty_blocks: bool) -> Self {
+        self.allow_min_difficulty_blocks = allow_min_difficulty_blocks;
+        self
+    }
+
+    /// These parameters with `consensus.fPowNoRetargeting`.
+    #[must_use]
+    pub fn with_no_retargeting(mut self, no_retargeting: bool) -> Self {
+        self.no_retargeting = no_retargeting;
+        self
+    }
+
+    /// These parameters with `consensus.daaHeight`.
+    #[must_use]
+    pub fn with_daa_height(mut self, daa_height: u32) -> Self {
+        self.daa_height = daa_height;
+        self
+    }
+
+    /// These parameters with the Genesis activation height, unjudged ([`Self::with_activation_heights`] refuses what the node refuses).
+    #[must_use]
+    pub fn with_genesis_height(mut self, genesis_height: u32) -> Self {
+        self.genesis_height = genesis_height;
+        self
+    }
+
+    /// These parameters with the Chronicle activation height, unjudged ([`Self::with_activation_heights`] refuses what the node refuses).
+    #[must_use]
+    pub fn with_chronicle_height(mut self, chronicle_height: u32) -> Self {
+        self.chronicle_height = chronicle_height;
+        self
+    }
 }
 
 impl ChainParams {
@@ -54,6 +156,8 @@ impl ChainParams {
             allow_min_difficulty_blocks: false,
             no_retargeting: false,
             daa_height: 504_031,
+            genesis_height: 620_538,
+            chronicle_height: 943_816,
         }
     }
 
@@ -70,11 +174,17 @@ impl ChainParams {
             allow_min_difficulty_blocks: true,
             no_retargeting: false,
             daa_height: 1_188_697,
+            genesis_height: 1_344_302,
+            chronicle_height: 1_713_168,
         }
     }
 
     /// `CRegTestParams` (src/chainparams.cpp:1471-1477, no retargeting;
     /// `daaHeight` 0 at 1490).
+    /// The SV node uses Genesis 10,000 and Chronicle 15,000
+    /// (`bitcoin-sv@879fc8b src/chainparams.cpp:21,26`). Teranode's regtest uses
+    /// 100 and 200 (`go-chaincfg` v1.6.2 `params.go:475-476`); fixtures against
+    /// it use `Self::regtest().with_activation_heights(100, 200)?`.
     /// ```
     /// let regtest = bsv_rs::block::ChainParams::regtest();
     /// assert!(regtest.no_retargeting);
@@ -88,6 +198,8 @@ impl ChainParams {
             allow_min_difficulty_blocks: true,
             no_retargeting: true,
             daa_height: 0,
+            genesis_height: 10_000,
+            chronicle_height: 15_000,
         }
     }
 

@@ -14,16 +14,16 @@
 //! - **Auth/Chain Types**: Authentication, GetHeader, GetHeight, GetNetwork, GetVersion
 
 use crate::primitives::PublicKey;
+use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // =============================================================================
-// Hex Serialization Helpers
+// Hex Serialization Helpers (crate-private since #843: no public contract)
 // =============================================================================
 
 /// Serde helper module for serializing `Vec<u8>` as hex strings.
 /// Use with `#[serde(with = "hex_bytes")]` on `Vec<u8>` fields.
-pub mod hex_bytes {
+pub(crate) mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string.
@@ -47,7 +47,7 @@ pub mod hex_bytes {
 /// Serde helper module for serializing `Option<Vec<u8>>` as optional hex strings.
 /// Use with `#[serde(with = "hex_bytes_option", skip_serializing_if = "Option::is_none")]`
 /// on `Option<Vec<u8>>` fields.
-pub mod hex_bytes_option {
+pub(crate) mod hex_bytes_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string, or none.
@@ -74,51 +74,56 @@ pub mod hex_bytes_option {
     }
 }
 
-/// Serde helper module for serializing [u8; 32] TxId as hex strings.
-/// Use with `#[serde(with = "hex_txid")]` on TxId fields.
-pub mod hex_txid {
+/// Serde helper module for a [`Txid`] as its hex text.
+/// Use with `#[serde(with = "hex_txid")]` on `Txid` fields.
+pub(crate) mod hex_txid {
+    use crate::transaction::Txid;
     use serde::{Deserialize, Deserializer, Serializer};
 
-    /// Serializes the 32 bytes as one hex string.
-    pub fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&hex::encode(bytes))
-    }
-
-    /// Deserializes one hex string of 32 bytes into the array.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let s = String::deserialize(deserializer)?;
-        let bytes = hex::decode(&s).map_err(serde::de::Error::custom)?;
+    /// The id of a text the helpers' checks have passed: the same decode and
+    /// the same length check, in the same words, as before the type (#843).
+    pub(super) fn checked<E: serde::de::Error>(text: &str) -> Result<Txid, E> {
+        let bytes = hex::decode(text).map_err(E::custom)?;
         if bytes.len() != 32 {
-            return Err(serde::de::Error::custom(format!(
+            return Err(E::custom(format!(
                 "expected 32 bytes for txid, got {}",
                 bytes.len()
             )));
         }
-        let mut arr = [0u8; 32];
-        arr.copy_from_slice(&bytes);
-        Ok(arr)
+        Txid::from_hex(text).map_err(E::custom)
+    }
+
+    /// Serializes the id as one hex string.
+    pub fn serialize<S>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&txid.to_string())
+    }
+
+    /// Deserializes one hex string of 32 bytes into the id.
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Txid, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        checked(&String::deserialize(deserializer)?)
     }
 }
 
-/// Serde helper module for serializing Option<Vec<[u8; 32]>> as optional array of hex strings.
+/// Serde helper module for serializing `Option<Vec<Txid>>` as optional array of hex strings.
 /// Use with `#[serde(with = "hex_txid_vec_option", skip_serializing_if = "Option::is_none", default)]`
-pub mod hex_txid_vec_option {
+pub(crate) mod hex_txid_vec_option {
+    use crate::transaction::Txid;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    /// Serializes each 32-byte id as a hex string, or none.
-    pub fn serialize<S>(txids: &Option<Vec<[u8; 32]>>, serializer: S) -> Result<S::Ok, S::Error>
+    /// Serializes each id as a hex string, or none.
+    pub fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         match txids {
             Some(vec) => {
-                let hex_strings: Vec<String> = vec.iter().map(hex::encode).collect();
+                let hex_strings: Vec<String> = vec.iter().map(Txid::to_string).collect();
                 hex_strings.serialize(serializer)
             }
             None => serializer.serialize_none(),
@@ -126,39 +131,19 @@ pub mod hex_txid_vec_option {
     }
 
     /// Deserializes an array of hex strings of 32 bytes each, or none, into the ids.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<[u8; 32]>>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<Txid>>, D::Error>
     where
         D: Deserializer<'de>,
     {
         let opt: Option<Vec<String>> = Option::deserialize(deserializer)?;
-        match opt {
-            Some(vec) => {
-                let mut result = Vec::with_capacity(vec.len());
-                for s in vec {
-                    let bytes = hex::decode(&s).map_err(serde::de::Error::custom)?;
-                    if bytes.len() != 32 {
-                        return Err(serde::de::Error::custom(format!(
-                            "expected 32 bytes for txid, got {}",
-                            bytes.len()
-                        )));
-                    }
-                    let mut arr = [0u8; 32];
-                    arr.copy_from_slice(&bytes);
-                    result.push(arr);
-                }
-                Ok(Some(result))
-            }
-            None => Ok(None),
-        }
+        opt.map(|texts| texts.iter().map(|s| super::hex_txid::checked(s)).collect())
+            .transpose()
     }
 }
 
 // =============================================================================
 // Primitive Type Aliases
 // =============================================================================
-
-/// A transaction ID as a 32-byte array.
-pub type TxId = [u8; 32];
 
 /// A satoshi value (0 to 21 trillion).
 /// Maximum: 21,000,000 BTC * 100,000,000 satoshis = 2.1 * 10^15 satoshis.
@@ -171,7 +156,14 @@ pub const MAX_SATOSHIS: u64 = 2_100_000_000_000_000;
 // Network
 // =============================================================================
 
-/// The Bitcoin network.
+/// The Bitcoin network a wallet answers `getNetwork` with: the reference's
+/// `WalletNetwork`, `'mainnet' | 'testnet'` (`Wallet.interfaces.ts:219`).
+///
+/// Declared beside `compat::bip32::Network` on purpose (#843): that one
+/// selects an extended key's version bytes and lives under `compat`, a
+/// feature that does not depend on `wallet`; go-sdk keeps the same two
+/// apart (`wallet/interfaces.go:641`, `primitives/ec/privatekey.go:28` at
+/// `2ca481c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Network {
@@ -191,7 +183,6 @@ impl Network {
         }
     }
 }
-
 // =============================================================================
 // Security Level
 // =============================================================================
@@ -259,6 +250,14 @@ impl TryFrom<u8> for SecurityLevel {
 /// - Lowercase letters, numbers, and single spaces only
 /// - Cannot contain consecutive spaces
 /// - Cannot end with " protocol"
+///
+/// Declared beside `overlay::Protocol` on purpose (#843): this is the
+/// reference's `WalletProtocol`, a `[level, name]` pair
+/// (`Wallet.interfaces.ts:244`), that one its `OverlayDiscoveryProtocol`,
+/// `'SHIP' | 'SLAP'` (`OverlayAdminTokenTemplate.ts:21`); go-sdk keeps the
+/// same two apart by package (`wallet/wallet.go:26`, `overlay/overlay.go:15`
+/// at `2ca481c`). A value built by literal on purpose: its two fields are
+/// the pair.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Protocol {
@@ -316,9 +315,9 @@ pub enum Counterparty {
 }
 
 impl Counterparty {
-    /// Creates a counterparty from a public key hex string.
+    /// Parses compressed key hex, checking the encoding before the point (#420).
     pub fn from_hex(hex: &str) -> crate::Result<Self> {
-        let pubkey = PublicKey::from_hex(hex)?;
+        let pubkey = super::validation::validate_public_key(hex, "counterparty")?;
         Ok(Counterparty::Other(pubkey))
     }
 
@@ -349,10 +348,11 @@ impl Counterparty {
 ///
 /// Serializes to/from string format "txid.vout" (e.g., "abc123...def.0") for cross-SDK compatibility.
 /// Deserialization also accepts object format { "txid": "hex...", "vout": N } for flexibility.
+#[doc = include_str!("types/one_txid_843w1.md")]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Outpoint {
     /// The transaction ID.
-    pub txid: TxId,
+    pub txid: Txid,
     /// The output index within the transaction.
     pub vout: u32,
 }
@@ -395,7 +395,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
             where
                 M: MapAccess<'de>,
             {
-                let mut txid: Option<TxId> = None;
+                let mut txid: Option<Txid> = None;
                 let mut vout: Option<u32> = None;
 
                 while let Some(key) = map.next_key::<String>()? {
@@ -407,9 +407,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
                             if bytes.len() != 32 {
                                 return Err(de::Error::custom("txid must be 32 bytes"));
                             }
-                            let mut arr = [0u8; 32];
-                            arr.copy_from_slice(&bytes);
-                            txid = Some(arr);
+                            txid = Some(Txid::from_hex(&hex).map_err(de::Error::custom)?);
                         }
                         "vout" => {
                             vout = Some(map.next_value()?);
@@ -432,7 +430,7 @@ impl<'de> serde::Deserialize<'de> for Outpoint {
 
 impl Outpoint {
     /// Creates a new outpoint.
-    pub fn new(txid: TxId, vout: u32) -> Self {
+    pub fn new(txid: Txid, vout: u32) -> Self {
         Self { txid, vout }
     }
 
@@ -454,9 +452,8 @@ impl Outpoint {
             )));
         }
 
-        let txid_bytes = crate::primitives::from_hex(txid_hex)?;
-        let mut txid = [0u8; 32];
-        txid.copy_from_slice(&txid_bytes);
+        crate::primitives::from_hex(txid_hex)?;
+        let txid = Txid::from_hex(txid_hex)?;
 
         let vout: u32 = parts[1]
             .parse()
@@ -468,7 +465,7 @@ impl Outpoint {
 
 impl std::fmt::Display for Outpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}", crate::primitives::to_hex(&self.txid), self.vout)
+        write!(f, "{}.{}", self.txid, self.vout)
     }
 }
 
@@ -476,9 +473,12 @@ impl std::fmt::Display for Outpoint {
 // Action Status
 // =============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::ActionStatus;
 /// Status of a wallet action (transaction).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ActionStatus {
     /// Transaction has been completed and confirmed.
     Completed,
@@ -498,6 +498,7 @@ pub enum ActionStatus {
     NonFinal,
     /// Transaction failed.
     Failed,
+}
 }
 
 impl ActionStatus {
@@ -578,11 +579,15 @@ pub struct CreateActionOptions {
     /// If "known", input transactions may omit validity proof data for known TXIDs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trust_self: Option<TrustSelf>,
-    /// TXIDs that may be assumed valid.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub known_txids: Option<Vec<TxId>>,
-    /// If true, only return TXID instead of full transaction.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// TXIDs that may be assumed valid (hex strings in JSON, #105).
+    #[serde(
+        with = "hex_txid_vec_option",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub known_txids: Option<Vec<Txid>>,
+    /// If true, only return TXID instead of full transaction; `returnTXIDOnly` in JSON (#105).
+    #[serde(rename = "returnTXIDOnly", skip_serializing_if = "Option::is_none")]
     pub return_txid_only: Option<bool>,
     /// If true, construct but don't send the transaction.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -590,29 +595,40 @@ pub struct CreateActionOptions {
     /// Change outpoints from prior noSend actions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_send_change: Option<Vec<Outpoint>>,
-    /// Batch send with these TXIDs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub send_with: Option<Vec<TxId>>,
+    /// Batch send with these TXIDs (hex strings in JSON, #105).
+    #[serde(
+        with = "hex_txid_vec_option",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub send_with: Option<Vec<Txid>>,
     /// If false, don't randomize output order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub randomize_outputs: Option<bool>,
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::TrustSelf;
 /// Trust self option for BEEF validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum TrustSelf {
     /// Trust known TXIDs.
     Known,
+}
 }
 
 // =============================================================================
 // Action Results
 // =============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::SendWithResultStatus;
 /// Status of a send-with result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SendWithResultStatus {
     /// Transaction is unproven.
     Unproven,
@@ -621,21 +637,25 @@ pub enum SendWithResultStatus {
     /// Transaction failed.
     Failed,
 }
+}
 
 /// Result for a transaction sent with another action.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendWithResult {
     /// The transaction ID (hex encoded in JSON).
     #[serde(with = "hex_txid")]
-    pub txid: TxId,
+    pub txid: Txid,
     /// The status of the send operation.
     pub status: SendWithResultStatus,
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::ReviewActionResultStatus;
 /// Status of a review action result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum ReviewActionResultStatus {
     /// Transaction was successful.
     Success,
@@ -646,14 +666,71 @@ pub enum ReviewActionResultStatus {
     /// Transaction was invalid.
     InvalidTx,
 }
+}
 
 /// Result of reviewing an action.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `txid` is an `Option<Txid>` since #843, the reference's shape at its head
+/// (`ts-stack@11faa7d1`, `@bsv/sdk` 4.1.1, `Wallet.interfaces.ts:344-349`):
+/// `None` only for the answer a wallet gives when it finds an explicit input
+/// already spent before it constructs a transaction, so that there is no
+/// transaction to name; that answer's JSON carries the empty text
+/// (`txid: ''`, the reference wallet's
+/// `storage/methods/createAction.ts:588`), which this type reads as `None`
+/// and writes for it, whatever the status beside it (the type does not bind
+/// the answer to its status; a reader of a wallet's answer binds it). The
+/// member is required: a result without it is not read.
+///
+/// ```
+/// use bsv_rs::wallet::{ReviewActionResult, ReviewActionResultStatus, Txid};
+///
+/// let reviewed: ReviewActionResult = serde_json::from_str(
+///     r#"{"txid":"00000000000000000000000000000000000000000000000000000000000000aa","status":"success"}"#,
+/// ).unwrap();
+/// assert!(reviewed.txid.is_some());
+///
+/// // The answer made before any transaction: the empty text, both ways.
+/// let before: ReviewActionResult =
+///     serde_json::from_str(r#"{"txid":"","status":"doubleSpend"}"#).unwrap();
+/// assert_eq!(before.txid, None);
+/// assert_eq!(
+///     serde_json::to_string(&before).unwrap(),
+///     r#"{"txid":"","status":"doubleSpend"}"#
+/// );
+/// assert!(serde_json::from_str::<ReviewActionResult>(r#"{"status":"doubleSpend"}"#).is_err());
+///
+/// // Migration: a result that names its transaction holds `Some(txid)`.
+/// let txid: Txid = "00000000000000000000000000000000000000000000000000000000000000aa".parse().unwrap();
+/// let built = ReviewActionResult {
+///     txid: Some(txid),
+///     status: ReviewActionResultStatus::Success,
+///     competing_txs: None,
+///     competing_beef: None,
+/// };
+/// assert_eq!(built, reviewed);
+/// ```
+///
+/// A bare `Txid` no longer builds one:
+///
+/// ```compile_fail,E0308
+/// use bsv_rs::wallet::{ReviewActionResult, ReviewActionResultStatus, Txid};
+///
+/// fn built(txid: Txid) -> ReviewActionResult {
+///     ReviewActionResult {
+///         txid,
+///         status: ReviewActionResultStatus::Success,
+///         competing_txs: None,
+///         competing_beef: None,
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewActionResult {
-    /// The transaction ID (hex encoded in JSON).
-    #[serde(with = "hex_txid")]
-    pub txid: TxId,
+    /// The transaction reviewed (hex in JSON); `None`, the empty text in
+    /// JSON, only where the wallet reviewed before it built one (#843).
+    #[serde(with = "review_txid")]
+    pub txid: Option<Txid>,
     /// The status of the review.
     pub status: ReviewActionResultStatus,
     /// Competing transaction IDs (hex encoded in JSON).
@@ -662,7 +739,7 @@ pub struct ReviewActionResult {
         skip_serializing_if = "Option::is_none",
         default
     )]
-    pub competing_txs: Option<Vec<TxId>>,
+    pub competing_txs: Option<Vec<Txid>>,
     /// Merged BEEF of competing transactions (hex encoded).
     #[serde(
         with = "hex_bytes_option",
@@ -676,11 +753,10 @@ pub struct ReviewActionResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignableTransaction {
-    /// The transaction in atomic BEEF format (hex encoded).
-    #[serde(with = "hex_bytes")]
+    /// The transaction in atomic BEEF format (an array of byte numbers in JSON, #105).
     pub tx: Vec<u8>,
-    /// Reference for signing (hex encoded).
-    #[serde(with = "hex_bytes")]
+    /// Reference for signing (base64 in JSON, BRC-100's `Base64String`, #105).
+    #[serde(with = "base64_bytes")]
     pub reference: Vec<u8>,
 }
 
@@ -688,15 +764,15 @@ pub struct SignableTransaction {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CreateActionResult {
-    /// The transaction ID (if available).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub txid: Option<TxId>,
-    /// The transaction in atomic BEEF format (if available, hex encoded).
+    /// The transaction ID (if available; a hex string in JSON, #105).
     #[serde(
-        with = "hex_bytes_option",
+        with = "hex_txid_option",
         skip_serializing_if = "Option::is_none",
         default
     )]
+    pub txid: Option<Txid>,
+    /// The transaction in atomic BEEF format (if available; an array of byte numbers in JSON, #105).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub tx: Option<Vec<u8>>,
     /// Change outpoints for noSend transactions.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -729,45 +805,23 @@ pub struct CreateActionResult {
 // Certificate Types
 // =============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::AcquisitionProtocol;
 /// Acquisition protocol for certificates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum AcquisitionProtocol {
     /// Acquire directly.
     Direct,
     /// Acquire via issuance.
     Issuance,
 }
-
-/// A wallet certificate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Certificate {
-    /// Certificate type (base64 encoded).
-    pub certificate_type: String,
-    /// Subject's public key (hex).
-    pub subject: PublicKey,
-    /// Serial number (base64 encoded).
-    pub serial_number: String,
-    /// Certifier's public key (hex).
-    pub certifier: PublicKey,
-    /// Revocation outpoint (optional).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub revocation_outpoint: Option<Outpoint>,
-    /// Certificate fields.
-    pub fields: HashMap<String, String>,
-    /// Signature (hex encoded).
-    #[serde(
-        with = "hex_bytes_option",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
-    pub signature: Option<Vec<u8>>,
 }
 
-/// Keyring revealer for certificates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Keyring revealer for certificates: `'certifier'` or the key's hex in JSON
+/// (`types/json_forms.rs`, #105).
+#[derive(Debug, Clone)]
 pub enum KeyringRevealer {
     /// The certifier reveals the keyring.
     Certifier,
@@ -826,6 +880,7 @@ pub struct WalletActionOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_instructions: Option<String>,
     /// Tags for the output.
+    #[serde(default)]
     pub tags: Vec<String>,
     /// The output index.
     pub output_index: u32,
@@ -841,7 +896,7 @@ pub struct WalletActionOutput {
 pub struct WalletAction {
     /// The transaction ID (hex encoded in JSON).
     #[serde(with = "hex_txid")]
-    pub txid: TxId,
+    pub txid: Txid,
     /// The net satoshi value (negative for outgoing transactions).
     pub satoshis: i64,
     /// The action status.
@@ -901,47 +956,12 @@ pub struct WalletOutput {
 // Key Linkage Types
 // =============================================================================
 
-/// Result of revealing key linkage.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyLinkageResult {
-    /// Encrypted linkage data (hex encoded).
-    #[serde(with = "hex_bytes")]
-    pub encrypted_linkage: Vec<u8>,
-    /// Proof of encrypted linkage (hex encoded).
-    #[serde(with = "hex_bytes")]
-    pub encrypted_linkage_proof: Vec<u8>,
-    /// The prover's public key.
-    pub prover: PublicKey,
-    /// The verifier's public key.
-    pub verifier: PublicKey,
-    /// The counterparty's public key.
-    pub counterparty: PublicKey,
-}
-
-/// Result of revealing counterparty key linkage.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RevealCounterpartyKeyLinkageResult {
-    /// Base key linkage result.
-    pub linkage: KeyLinkageResult,
-    /// Time of revelation (ISO timestamp).
-    pub revelation_time: String,
-}
-
-/// Result of revealing specific key linkage.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RevealSpecificKeyLinkageResult {
-    /// Base key linkage result.
-    pub linkage: KeyLinkageResult,
-    /// The protocol ID.
-    pub protocol: Protocol,
-    /// The key ID.
-    pub key_id: String,
-    /// The proof type.
-    pub proof_type: u8,
-}
+mod json_forms;
+use json_forms::{base64_bytes, hex_txid_option, review_txid};
+mod linkage;
+pub use linkage::{
+    KeyLinkageResult, RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult,
+};
 
 // =============================================================================
 // Query Mode
@@ -968,11 +988,15 @@ impl QueryMode {
     }
 }
 
+/// Reads `"any"` and `"all"` case for case, as the reference's validators
+/// compare the text (`validationHelpers.ts:1623-1625,1686-1688` at
+/// `ts-stack@edf6e03`) and as serde's reading of this type does; any other
+/// text, another case included, is refused (#819).
 impl std::str::FromStr for QueryMode {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
+        match s {
             "any" => Ok(QueryMode::Any),
             "all" => Ok(QueryMode::All),
             _ => Err(crate::Error::WalletError(format!(
@@ -987,8 +1011,11 @@ impl std::str::FromStr for QueryMode {
 // Output Include Mode
 // =============================================================================
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::wallet::OutputInclude;
 /// Specifies what to include when listing outputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum OutputInclude {
     /// Include locking scripts with each output.
     #[serde(rename = "locking scripts")]
@@ -996,6 +1023,7 @@ pub enum OutputInclude {
     /// Include entire transactions as aggregated BEEF.
     #[serde(rename = "entire transactions")]
     EntireTransactions,
+}
 }
 
 impl OutputInclude {
@@ -1008,11 +1036,15 @@ impl OutputInclude {
     }
 }
 
+/// Reads `"locking scripts"` and `"entire transactions"` case for case, as
+/// the reference's validator compares the text (`validationHelpers.ts:1626-1631`
+/// at `ts-stack@edf6e03`) and as serde's reading of this type does; any other
+/// text, another case included, is refused (#819).
 impl std::str::FromStr for OutputInclude {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
+        match s {
             "locking scripts" => Ok(OutputInclude::LockingScripts),
             "entire transactions" => Ok(OutputInclude::EntireTransactions),
             _ => Err(crate::Error::WalletError(format!(
@@ -1033,12 +1065,8 @@ impl std::str::FromStr for OutputInclude {
 pub struct CreateActionArgs {
     /// A human-readable description of the action (5-50 characters).
     pub description: String,
-    /// Optional BEEF data for input transactions (hex encoded).
-    #[serde(
-        with = "hex_bytes_option",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
+    /// Optional BEEF data for input transactions; `inputBEEF`, an array of byte numbers, in JSON (#105).
+    #[serde(rename = "inputBEEF", skip_serializing_if = "Option::is_none", default)]
     pub input_beef: Option<Vec<u8>>,
     /// Optional array of inputs for the transaction.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1083,23 +1111,35 @@ pub struct SignActionOptions {
     /// If true, accept delayed broadcast.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accept_delayed_broadcast: Option<bool>,
-    /// If true, only return TXID instead of full transaction.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// If true, only return TXID instead of full transaction; `returnTXIDOnly` in JSON (#105).
+    #[serde(rename = "returnTXIDOnly", skip_serializing_if = "Option::is_none")]
     pub return_txid_only: Option<bool>,
     /// If true, construct but don't send the transaction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_send: Option<bool>,
-    /// Batch send with these TXIDs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub send_with: Option<Vec<TxId>>,
+    /// Batch send with these TXIDs (hex strings in JSON, #105).
+    #[serde(
+        with = "hex_txid_vec_option",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub send_with: Option<Vec<Txid>>,
 }
+
+/// The released shape of [`SignActionArgs::spends`], named once so the serde
+/// derive's expansion names it too (#1166).
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
+pub(crate) type SpendsByInput = std::collections::HashMap<u32, SignActionSpend>;
 
 /// Arguments for signing a previously created transaction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignActionArgs {
     /// Map of input indexes to their unlocking scripts.
-    pub spends: HashMap<u32, SignActionSpend>,
+    pub spends: SpendsByInput,
     /// Reference number from createAction.
     pub reference: String,
     /// Optional settings for signing behavior.
@@ -1111,15 +1151,15 @@ pub struct SignActionArgs {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignActionResult {
-    /// The transaction ID (if available).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub txid: Option<TxId>,
-    /// The transaction in atomic BEEF format (if available, hex encoded).
+    /// The transaction ID (if available; a hex string in JSON, #105).
     #[serde(
-        with = "hex_bytes_option",
+        with = "hex_txid_option",
         skip_serializing_if = "Option::is_none",
         default
     )]
+    pub txid: Option<Txid>,
+    /// The transaction in atomic BEEF format (if available; an array of byte numbers in JSON, #105).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub tx: Option<Vec<u8>>,
     /// Results of transactions sent with this action.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1228,28 +1268,14 @@ pub struct BasketInsertion {
     pub tags: Option<Vec<String>>,
 }
 
-/// Output specification for internalization.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InternalizeOutput {
-    /// Index of the output within the transaction.
-    pub output_index: u32,
-    /// Protocol type: "wallet payment" or "basket insertion".
-    pub protocol: String,
-    /// Remittance data for wallet payment protocol.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment_remittance: Option<WalletPayment>,
-    /// Remittance data for basket insertion protocol.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub insertion_remittance: Option<BasketInsertion>,
-}
+mod internalize_output;
+pub use internalize_output::InternalizeOutput;
 
 /// Arguments for internalizing a transaction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InternalizeActionArgs {
-    /// Transaction in atomic BEEF format (hex encoded).
-    #[serde(with = "hex_bytes")]
+    /// Transaction in atomic BEEF format (an array of byte numbers in JSON, #105).
     pub tx: Vec<u8>,
     /// Metadata about outputs to internalize.
     pub outputs: Vec<InternalizeOutput>,
@@ -1314,14 +1340,17 @@ pub struct ListOutputsArgs {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListOutputsResult {
-    /// Total number of matching outputs.
-    pub total_outputs: u32,
-    /// Optional aggregated BEEF data (hex encoded).
-    #[serde(
-        with = "hex_bytes_option",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
+    /// The number of matching outputs across every page: at most `2^32 - 1`
+    /// on the binary wire and a safe integer (`2^53 - 1`) on the HTTP JSON
+    /// substrate; a wallet handed in as an instance is not checked. For a BRC-112 balance query (a basket of
+    /// `balance <basket>` or `p <module> balance <basket>`) it is the
+    /// balance instead, any 64-bit value, with no outputs and no BEEF: the
+    /// reference's `PositiveInteger64OrZero` (`ts-stack@11faa7d16`
+    /// `Wallet.interfaces.ts:36-44,662-673`; #843). A `u32` until 0.9.0.
+    pub total_outputs: u64,
+    /// Optional aggregated BEEF data; `BEEF`, an array of byte numbers, in
+    /// JSON (#105).
+    #[serde(rename = "BEEF", skip_serializing_if = "Option::is_none", default)]
     pub beef: Option<Vec<u8>>,
     /// The matching outputs.
     pub outputs: Vec<WalletOutput>,
@@ -1357,7 +1386,8 @@ pub struct RelinquishOutputResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WalletCertificate {
-    /// Certificate type (base64 encoded).
+    /// Certificate type (base64 encoded); `type` in JSON, as BRC-100 names it (#105).
+    #[serde(rename = "type")]
     pub certificate_type: String,
     /// Subject's public key (hex).
     pub subject: String,
@@ -1370,21 +1400,22 @@ pub struct WalletCertificate {
     /// Signature (hex encoded).
     pub signature: String,
     /// Certificate fields.
-    pub fields: HashMap<String, String>,
+    pub fields: crate::primitives::SeededIndexMap<String, String>,
 }
 
 /// Arguments for acquiring a certificate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)] // Debug: `certifier_url` via debug_redact (url_debug.rs)
 #[serde(rename_all = "camelCase")]
 pub struct AcquireCertificateArgs {
-    /// Certificate type (base64 encoded).
+    /// Certificate type (base64 encoded); `type` in JSON, as BRC-100 names it (#105).
+    #[serde(rename = "type")]
     pub certificate_type: String,
     /// Certifier's public key (hex).
     pub certifier: String,
     /// Acquisition protocol ("direct" or "issuance").
     pub acquisition_protocol: AcquisitionProtocol,
     /// Certificate fields.
-    pub fields: HashMap<String, String>,
+    pub fields: crate::primitives::SeededIndexMap<String, String>,
     /// Serial number (required for direct acquisition).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub serial_number: Option<String>,
@@ -1402,7 +1433,7 @@ pub struct AcquireCertificateArgs {
     pub keyring_revealer: Option<KeyringRevealer>,
     /// Keyring for subject (required for direct acquisition).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyring_for_subject: Option<HashMap<String, String>>,
+    pub keyring_for_subject: Option<crate::primitives::SeededIndexMap<String, String>>,
     /// Whether this is a privileged request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privileged: Option<bool>,
@@ -1437,11 +1468,12 @@ pub struct ListCertificatesArgs {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateResult {
-    /// The certificate.
+    /// The certificate; its fields flat on the entry in JSON (#105).
+    #[serde(flatten)]
     pub certificate: WalletCertificate,
     /// Optional keyring for field decryption.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyring: Option<HashMap<String, String>>,
+    pub keyring: Option<crate::primitives::SeededIndexMap<String, String>>,
     /// Optional verifier (for prove operations).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verifier: Option<String>,
@@ -1480,7 +1512,7 @@ pub struct ProveCertificateArgs {
 #[serde(rename_all = "camelCase")]
 pub struct ProveCertificateResult {
     /// Keyring for the verifier to decrypt revealed fields.
-    pub keyring_for_verifier: HashMap<String, String>,
+    pub keyring_for_verifier: crate::primitives::SeededIndexMap<String, String>,
     /// The certificate (if requested).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<WalletCertificate>,
@@ -1493,7 +1525,8 @@ pub struct ProveCertificateResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelinquishCertificateArgs {
-    /// Certificate type (base64 encoded).
+    /// Certificate type (base64 encoded); `type` in JSON, as BRC-100 names it (#105).
+    #[serde(rename = "type")]
     pub certificate_type: String,
     /// Serial number (base64 encoded).
     pub serial_number: String,
@@ -1519,12 +1552,10 @@ pub struct RelinquishCertificateResult {
 pub struct IdentityCertifier {
     /// Name of the certifier.
     pub name: String,
-    /// URL to the certifier's icon.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon_url: Option<String>,
-    /// Description of the certifier.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
+    /// URL to the certifier's icon; required, as BRC-100 has it (#105).
+    pub icon_url: String,
+    /// Description of the certifier; required, as BRC-100 has it (#105).
+    pub description: String,
     /// Trust level (1-10).
     pub trust: u8,
 }
@@ -1533,17 +1564,16 @@ pub struct IdentityCertifier {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityCertificate {
-    /// The base certificate.
+    /// The base certificate; its fields flat on the entry in JSON (#105).
+    #[serde(flatten)]
     pub certificate: WalletCertificate,
     /// Information about the certifier.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub certifier_info: Option<IdentityCertifier>,
-    /// Publicly revealed keyring for field decryption.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub publicly_revealed_keyring: Option<HashMap<String, String>>,
-    /// Decrypted field values.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub decrypted_fields: Option<HashMap<String, String>>,
+    pub certifier_info: IdentityCertifier,
+    /// Publicly revealed keyring for field decryption (base64 values); an
+    /// empty map when nothing is revealed.
+    pub publicly_revealed_keyring: crate::primitives::SeededIndexMap<String, String>,
+    /// Decrypted field values; an empty map when none.
+    pub decrypted_fields: crate::primitives::SeededIndexMap<String, String>,
 }
 
 /// Arguments for discovering certificates by identity key.
@@ -1568,7 +1598,7 @@ pub struct DiscoverByIdentityKeyArgs {
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverByAttributesArgs {
     /// Attributes to search for.
-    pub attributes: HashMap<String, String>,
+    pub attributes: crate::primitives::SeededIndexMap<String, String>,
     /// Maximum number of certificates to return.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -1650,15 +1680,10 @@ pub struct GetVersionResult {
 // Validation Helpers
 // =============================================================================
 
-/// Validates a satoshi value.
+/// Validates a satoshi value: [`super::validation::validate_satoshis`] with
+/// no minimum, the same verdicts and words.
 pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64> {
-    if value > MAX_SATOSHIS {
-        return Err(crate::Error::WalletError(format!(
-            "Invalid {}: {} exceeds maximum of {} satoshis",
-            name, value, MAX_SATOSHIS
-        )));
-    }
-    Ok(value)
+    super::validation::validate_satoshis(value, name, None)
 }
 
 /// Validates a description string (5-50 characters).
@@ -1740,212 +1765,5 @@ pub fn validate_protocol_name(name: &str) -> crate::Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_security_level_conversion() {
-        assert_eq!(SecurityLevel::from_u8(0), Some(SecurityLevel::Silent));
-        assert_eq!(SecurityLevel::from_u8(1), Some(SecurityLevel::App));
-        assert_eq!(SecurityLevel::from_u8(2), Some(SecurityLevel::Counterparty));
-        assert_eq!(SecurityLevel::from_u8(3), None);
-
-        assert_eq!(SecurityLevel::Silent.as_u8(), 0);
-        assert_eq!(SecurityLevel::App.as_u8(), 1);
-        assert_eq!(SecurityLevel::Counterparty.as_u8(), 2);
-    }
-
-    #[test]
-    fn test_protocol_from_tuple() {
-        let proto = Protocol::from_tuple((1, "test protocol name")).unwrap();
-        assert_eq!(proto.security_level, SecurityLevel::App);
-        assert_eq!(proto.protocol_name, "test protocol name");
-
-        let tuple = proto.to_tuple();
-        assert_eq!(tuple, (1, "test protocol name"));
-    }
-
-    #[test]
-    fn test_outpoint_parsing() {
-        let txid_hex = "0000000000000000000000000000000000000000000000000000000000000001";
-        let outpoint_str = format!("{}.5", txid_hex);
-
-        let outpoint = Outpoint::from_string(&outpoint_str).unwrap();
-        assert_eq!(outpoint.vout, 5);
-        assert_eq!(outpoint.txid[31], 1);
-
-        assert_eq!(outpoint.to_string(), outpoint_str);
-    }
-
-    #[test]
-    fn test_outpoint_invalid_format() {
-        assert!(Outpoint::from_string("invalid").is_err());
-        assert!(Outpoint::from_string("txid").is_err());
-        assert!(Outpoint::from_string("abc.1").is_err()); // txid too short
-    }
-
-    #[test]
-    fn test_validate_satoshis() {
-        assert!(validate_satoshis(0, "test").is_ok());
-        assert!(validate_satoshis(MAX_SATOSHIS, "test").is_ok());
-        assert!(validate_satoshis(MAX_SATOSHIS + 1, "test").is_err());
-    }
-
-    #[test]
-    fn test_validate_description() {
-        assert!(validate_description("hello", "test").is_ok());
-        assert!(validate_description("a".repeat(50).as_str(), "test").is_ok());
-        assert!(validate_description("tiny", "test").is_err()); // Too short
-        assert!(validate_description("a".repeat(51).as_str(), "test").is_err());
-        // Too long
-    }
-
-    #[test]
-    fn test_validate_key_id() {
-        assert!(validate_key_id("a").is_ok());
-        assert!(validate_key_id("a".repeat(800).as_str()).is_ok());
-        assert!(validate_key_id("").is_err());
-        assert!(validate_key_id("a".repeat(801).as_str()).is_err());
-    }
-
-    #[test]
-    fn test_validate_protocol_name() {
-        assert!(validate_protocol_name("hello").is_ok());
-        assert!(validate_protocol_name("test protocol 123").is_ok());
-        assert!(validate_protocol_name("TEST SYSTEM").is_ok()); // Gets lowercased
-
-        assert!(validate_protocol_name("tiny").is_err()); // Too short
-        assert!(validate_protocol_name("hello  world").is_err()); // Double space
-        assert!(validate_protocol_name("hello-world").is_err()); // Invalid char
-        assert!(validate_protocol_name("test protocol").is_err()); // Ends with " protocol"
-    }
-
-    #[test]
-    fn test_counterparty_variants() {
-        let cp_self = Counterparty::Self_;
-        assert!(cp_self.is_self());
-        assert!(!cp_self.is_anyone());
-        assert!(cp_self.public_key().is_none());
-
-        let cp_anyone = Counterparty::Anyone;
-        assert!(!cp_anyone.is_self());
-        assert!(cp_anyone.is_anyone());
-        assert!(cp_anyone.public_key().is_none());
-    }
-
-    #[test]
-    fn test_hex_bytes_serialization() {
-        // Test that Vec<u8> fields serialize as hex strings, not JSON arrays
-        let output = CreateActionOutput {
-            locking_script: vec![0x76, 0xa9, 0x14], // OP_DUP OP_HASH160 OP_PUSH20
-            satoshis: 1000,
-            output_description: "Test output description".to_string(),
-            basket: None,
-            custom_instructions: None,
-            tags: None,
-        };
-
-        let json = serde_json::to_string(&output).unwrap();
-        // Should contain hex string "76a914", not array [118, 169, 20]
-        assert!(
-            json.contains("\"76a914\""),
-            "Expected hex string in JSON: {}",
-            json
-        );
-        assert!(
-            !json.contains("[118"),
-            "Should not contain int array: {}",
-            json
-        );
-
-        // Test deserialization from hex string
-        let json_input = r#"{"lockingScript":"76a914","satoshis":1000,"outputDescription":"Test output description"}"#;
-        let parsed: CreateActionOutput = serde_json::from_str(json_input).unwrap();
-        assert_eq!(parsed.locking_script, vec![0x76, 0xa9, 0x14]);
-    }
-
-    #[test]
-    fn test_hex_bytes_option_serialization() {
-        // Test that Option<Vec<u8>> fields serialize as hex strings when present
-        let txid_hex = "0000000000000000000000000000000000000000000000000000000000000001";
-        let outpoint = Outpoint::from_string(&format!("{}.0", txid_hex)).unwrap();
-
-        let input_with_script = CreateActionInput {
-            outpoint: outpoint.clone(),
-            input_description: "Test input description".to_string(),
-            unlocking_script: Some(vec![0x48, 0x30, 0x45]), // Signature prefix
-            unlocking_script_length: None,
-            sequence_number: None,
-        };
-
-        let json = serde_json::to_string(&input_with_script).unwrap();
-        // Should contain hex string "483045", not array [72, 48, 69]
-        assert!(
-            json.contains("\"483045\""),
-            "Expected hex string in JSON: {}",
-            json
-        );
-        assert!(
-            !json.contains("[72"),
-            "Should not contain int array: {}",
-            json
-        );
-
-        // Test that None serializes correctly (field should be absent)
-        let input_without_script = CreateActionInput {
-            outpoint,
-            input_description: "Test input description".to_string(),
-            unlocking_script: None,
-            unlocking_script_length: None,
-            sequence_number: None,
-        };
-
-        let json = serde_json::to_string(&input_without_script).unwrap();
-        assert!(
-            !json.contains("unlockingScript"),
-            "Field should be absent when None: {}",
-            json
-        );
-
-        // Test deserialization from hex string
-        let json_input = format!(
-            r#"{{"outpoint":"{}.0","inputDescription":"Test input description","unlockingScript":"483045"}}"#,
-            txid_hex
-        );
-        let parsed: CreateActionInput = serde_json::from_str(&json_input).unwrap();
-        assert_eq!(parsed.unlocking_script, Some(vec![0x48, 0x30, 0x45]));
-    }
-
-    #[test]
-    fn test_create_action_args_hex_serialization() {
-        // Test the main CreateActionArgs struct
-        let args = CreateActionArgs {
-            description: "Test action description".to_string(),
-            input_beef: Some(vec![0xBE, 0xEF, 0x00, 0x01]),
-            inputs: None,
-            outputs: None,
-            lock_time: None,
-            version: None,
-            labels: None,
-            options: None,
-        };
-
-        let json = serde_json::to_string(&args).unwrap();
-        // Should contain hex string "beef0001"
-        assert!(
-            json.contains("\"beef0001\""),
-            "Expected hex string for inputBeef: {}",
-            json
-        );
-        assert!(
-            !json.contains("[190"),
-            "Should not contain int array: {}",
-            json
-        );
-
-        // Test deserialization
-        let json_input = r#"{"description":"Test action description","inputBeef":"beef0001"}"#;
-        let parsed: CreateActionArgs = serde_json::from_str(json_input).unwrap();
-        assert_eq!(parsed.input_beef, Some(vec![0xBE, 0xEF, 0x00, 0x01]));
-    }
-}
+#[path = "types_tests.rs"]
+mod tests;

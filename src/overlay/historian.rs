@@ -7,9 +7,9 @@
 //! This is useful for protocols that track state changes over time, such as
 //! token transfers or key-value stores.
 
-use crate::transaction::Transaction;
+use crate::primitives::{SeededHashMap, SeededHashSet};
+use crate::transaction::{BeefLinkLimits, Transaction, Txid};
 use crate::Result;
-use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -19,26 +19,104 @@ use std::pin::Pin;
 /// value of type T. Returning `None` means the output does not contribute to
 /// history.
 ///
+/// The future it returns is `Send` (#843: until then the alias named no
+/// bound, and [`Historian::build_history`] returned a future no multi-threaded
+/// runtime could spawn): `Box::pin(async move { .. })` over `Send` captures is
+/// written as before.
+///
 /// # Type Parameters
 ///
 /// * `T` - The decoded/typed value produced for a matching output
 /// * `C` - The per-call context passed through Historian to the interpreter
 pub type InterpreterFn<T, C> = Box<
-    dyn Fn(&Transaction, u32, Option<&C>) -> Pin<Box<dyn Future<Output = Option<T>>>> + Send + Sync,
+    dyn Fn(&Transaction, u32, Option<&C>) -> Pin<Box<dyn Future<Output = Option<T>> + Send>>
+        + Send
+        + Sync,
 >;
 
 /// Configuration for the Historian.
-#[derive(Default)]
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::HistorianConfig<u8, u8>) -> bsv_rs::overlay::HistorianConfig<u8, u8> {
+///     bsv_rs::overlay::HistorianConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::HistorianConfig<u8, u8>) -> bsv_rs::overlay::HistorianConfig<u8, u8> {
+///     value
+/// }
+/// ```
 #[allow(clippy::type_complexity)]
+#[non_exhaustive]
 pub struct HistorianConfig<T, C> {
     /// Enable debug logging.
     pub debug: bool,
     /// Cache for history results.
-    pub history_cache: Option<HashMap<String, Vec<T>>>,
+    pub history_cache: Option<SeededHashMap<String, Vec<T>>>,
     /// Version string for cache key (bump when interpreter semantics change).
     pub interpreter_version: Option<String>,
     /// Function to generate cache key from context.
     pub ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(
+    HistorianConfig<u8, u8>,
+    bsv_rs::overlay::HistorianConfig<u8, u8>
+);
+
+// Written out so that neither `T` nor `C` needs `Default` (#843d8c); the values
+// are the derive's.
+impl<T, C> Default for HistorianConfig<T, C> {
+    fn default() -> Self {
+        Self {
+            debug: false,
+            history_cache: None,
+            interpreter_version: None,
+            ctx_key_fn: None,
+        }
+    }
+}
+
+impl<T, C> HistorianConfig<T, C> {
+    /// Sets `debug`.
+    #[must_use]
+    pub fn with_debug(mut self, debug: bool) -> Self {
+        self.debug = debug;
+        self
+    }
+
+    /// Sets `history_cache`.
+    #[must_use]
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_history_cache(
+        mut self,
+        history_cache: Option<std::collections::HashMap<String, Vec<T>>>,
+    ) -> Self {
+        self.history_cache = history_cache.map(|m| m.into_iter().collect());
+        self
+    }
+
+    /// Sets `interpreter_version`.
+    #[must_use]
+    pub fn with_interpreter_version(mut self, interpreter_version: Option<String>) -> Self {
+        self.interpreter_version = interpreter_version;
+        self
+    }
+
+    /// Sets `ctx_key_fn`.
+    #[must_use]
+    #[allow(clippy::type_complexity)]
+    pub fn with_ctx_key_fn(
+        mut self,
+        ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
+    ) -> Self {
+        self.ctx_key_fn = ctx_key_fn;
+        self
+    }
 }
 
 /// Traverses transaction ancestry to build history.
@@ -72,9 +150,10 @@ pub struct HistorianConfig<T, C> {
 pub struct Historian<T, C> {
     interpreter: InterpreterFn<T, C>,
     debug: bool,
-    history_cache: Option<tokio::sync::RwLock<HashMap<String, Vec<T>>>>,
+    history_cache: Option<tokio::sync::RwLock<SeededHashMap<String, Vec<T>>>>,
     interpreter_version: String,
     ctx_key_fn: Option<Box<dyn Fn(Option<&C>) -> String + Send + Sync>>,
+    link_limits: BeefLinkLimits,
 }
 
 impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C> {
@@ -93,7 +172,23 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
                 .interpreter_version
                 .unwrap_or_else(|| "v1".to_string()),
             ctx_key_fn: config.ctx_key_fn,
+            link_limits: BeefLinkLimits::default(),
         }
+    }
+
+    /// Sets the [`BeefLinkLimits`] this Historian links a BEEF under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef). The default is
+    /// [`BeefLinkLimits::default`], so without this the link behaves exactly as
+    /// [`Transaction::from_beef`]; a caller that must bound the memory an
+    /// untrusted BEEF's ancestry can hold before this Historian walks it sets a
+    /// whole-form ceiling with
+    /// [`BeefLinkLimits::with_max_linked_form_heap_bytes`](crate::transaction::BeefLinkLimits::with_max_linked_form_heap_bytes).
+    /// The existing [`build_history`](Self::build_history), which takes an
+    /// already-linked transaction, is unaffected.
+    #[must_use]
+    pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self {
+        self.link_limits = link_limits;
+        self
     }
 
     /// Build history starting from a transaction.
@@ -126,7 +221,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             }
         }
 
-        let mut visited: HashSet<String> = HashSet::new();
+        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
         self.traverse(start_transaction, context, &mut visited, &mut results)
@@ -147,17 +242,47 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
         Ok(results)
     }
 
+    /// Links `beef` under this Historian's [`BeefLinkLimits`] (see
+    /// [`with_link_limits`](Self::with_link_limits)), then builds the history of
+    /// the linked transaction exactly as [`build_history`](Self::build_history)
+    /// does for one already linked.
+    ///
+    /// The Historian walks a transaction's whole input ancestry, so a caller that
+    /// feeds it an untrusted BEEF should bound how much memory linking that
+    /// ancestry may hold: set a whole-form ceiling on the limits with
+    /// [`with_link_limits`](Self::with_link_limits), and a BEEF whose linked form
+    /// would hold past the ceiling is refused before it allocates, the decline
+    /// surfacing here. Without a ceiling the link uses the default limits, exactly
+    /// as [`Transaction::from_beef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// or lookup failure, or a
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// would hold past a bound.
+    pub async fn build_history_from_beef(
+        &self,
+        beef: &[u8],
+        txid: Option<Txid>,
+        context: Option<&C>,
+    ) -> Result<Vec<T>> {
+        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        self.build_history(&tx, context).await
+    }
+
     /// The traversal: depth first, a transaction's outputs interpreted on
     /// entry, then each input's linked source in input order, a txid visited
     /// once. The order is the recursive walk's, kept on an explicit stack
     /// (0.3.35, bsv-stack-lean #57): `from_beef` hands this a lookup answer's
     /// ancestry, a stranger's chain as deep as its BEEF is long, and the
     /// recursive future nested one poll per link on the stack.
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     async fn traverse(
         &self,
         start: &Transaction,
         context: Option<&C>,
-        visited: &mut HashSet<String>,
+        visited: &mut SeededHashSet<String>,
         results: &mut Vec<T>,
     ) -> Result<()> {
         let mut stack: Vec<&Transaction> = vec![start];
@@ -178,7 +303,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
             }
 
             // Interpret each output
-            for (idx, _output) in tx.outputs.iter().enumerate() {
+            for (idx, _output) in tx.outputs().iter().enumerate() {
                 if let Some(value) = (self.interpreter)(tx, idx as u32, context).await {
                     results.push(value);
                     if self.debug {
@@ -189,7 +314,7 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
 
             // Traverse input sources: pushed last to first, so the first
             // input's ancestry is walked first.
-            for input in tx.inputs.iter().rev() {
+            for input in tx.inputs().iter().rev() {
                 if let Some(ref source_tx) = input.source_transaction {
                     stack.push(source_tx);
                 } else if self.debug {
@@ -224,6 +349,7 @@ pub struct SyncHistorian<T, C> {
     debug: bool,
     #[allow(dead_code)]
     interpreter_version: String,
+    link_limits: BeefLinkLimits,
 }
 
 impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
@@ -236,12 +362,27 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
             interpreter: Box::new(interpreter),
             debug: false,
             interpreter_version: "v1".to_string(),
+            link_limits: BeefLinkLimits::default(),
         }
     }
 
     /// Enable debug logging.
     pub fn with_debug(mut self, debug: bool) -> Self {
         self.debug = debug;
+        self
+    }
+
+    /// Sets the [`BeefLinkLimits`] this Historian links a BEEF under in
+    /// [`build_history_from_beef`](Self::build_history_from_beef). The default is
+    /// [`BeefLinkLimits::default`], so without this the link behaves exactly as
+    /// [`Transaction::from_beef`]; set a whole-form ceiling with
+    /// [`BeefLinkLimits::with_max_linked_form_heap_bytes`](crate::transaction::BeefLinkLimits::with_max_linked_form_heap_bytes)
+    /// to bound the memory an untrusted BEEF's ancestry can hold. The existing
+    /// [`build_history`](Self::build_history), which takes an already-linked
+    /// transaction, is unaffected.
+    #[must_use]
+    pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self {
+        self.link_limits = link_limits;
         self
     }
 
@@ -255,7 +396,7 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     ///
     /// Returns values in chronological order (oldest first).
     pub fn build_history(&self, start_transaction: &Transaction, context: Option<&C>) -> Vec<T> {
-        let mut visited: HashSet<String> = HashSet::new();
+        let mut visited: SeededHashSet<String> = SeededHashSet::default();
         let mut results: Vec<T> = Vec::new();
 
         self.traverse(start_transaction, context, &mut visited, &mut results);
@@ -265,14 +406,40 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
         results
     }
 
+    /// Links `beef` under this Historian's [`BeefLinkLimits`] (see
+    /// [`with_link_limits`](Self::with_link_limits)), then builds the history of
+    /// the linked transaction exactly as [`build_history`](Self::build_history)
+    /// does for one already linked. A caller feeding an untrusted BEEF sets a
+    /// whole-form ceiling on the limits to bound the memory linking its ancestry
+    /// may hold; the link is refused before it allocates past the ceiling, the
+    /// decline surfacing here. Without a ceiling the link uses the default limits,
+    /// exactly as [`Transaction::from_beef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// or lookup failure, or a
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// would hold past a bound.
+    pub fn build_history_from_beef(
+        &self,
+        beef: &[u8],
+        txid: Option<Txid>,
+        context: Option<&C>,
+    ) -> Result<Vec<T>> {
+        let tx = Transaction::from_beef_with_limits(beef, txid, &self.link_limits)?;
+        Ok(self.build_history(&tx, context))
+    }
+
     /// The traversal, in the order of [`Historian`]'s: depth first, outputs
     /// on entry, sources in input order, a txid visited once, on an explicit
     /// stack.
+    #[allow(clippy::cast_possible_truncation, reason = "input index fits u32")]
     fn traverse(
         &self,
         start: &Transaction,
         context: Option<&C>,
-        visited: &mut HashSet<String>,
+        visited: &mut SeededHashSet<String>,
         results: &mut Vec<T>,
     ) {
         let mut stack: Vec<&Transaction> = vec![start];
@@ -290,14 +457,14 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
             }
 
             // Interpret each output
-            for (idx, _output) in tx.outputs.iter().enumerate() {
+            for (idx, _output) in tx.outputs().iter().enumerate() {
                 if let Some(value) = (self.interpreter)(tx, idx as u32, context) {
                     results.push(value);
                 }
             }
 
             // Traverse input sources, the first input's ancestry first
-            for input in tx.inputs.iter().rev() {
+            for input in tx.inputs().iter().rev() {
                 if let Some(ref source_tx) = input.source_transaction {
                     stack.push(source_tx);
                 }
@@ -314,15 +481,15 @@ mod tests {
 
     fn create_test_tx(_id_suffix: u8, source: Option<Transaction>) -> Transaction {
         let mut tx = Transaction::new();
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             1000,
             LockingScript::from_asm("OP_TRUE").unwrap(),
         ));
 
         if let Some(source_tx) = source {
-            let mut input = TransactionInput::new(source_tx.id(), 0);
+            let mut input = TransactionInput::new(source_tx.txid(), 0);
             input.source_transaction = Some(Box::new(source_tx));
-            tx.inputs.push(input);
+            tx.inputs_mut().push(input);
         }
 
         tx
@@ -419,7 +586,7 @@ mod tests {
 
         let config = HistorianConfig {
             debug: false,
-            history_cache: Some(HashMap::new()),
+            history_cache: Some(SeededHashMap::default()),
             interpreter_version: Some("v1".to_string()),
             ctx_key_fn: None,
         };
@@ -436,16 +603,20 @@ mod tests {
 
     /// The 0.3.34 recursive traversal, verbatim but for being a free
     /// function: the reference order for the iterative walk (0.3.35).
-    fn legacy_traverse(tx: &Transaction, visited: &mut HashSet<String>, results: &mut Vec<String>) {
+    fn legacy_traverse(
+        tx: &Transaction,
+        visited: &mut SeededHashSet<String>,
+        results: &mut Vec<String>,
+    ) {
         let txid = tx.id();
         if visited.contains(&txid) {
             return;
         }
         visited.insert(txid.clone());
-        for idx in 0..tx.outputs.len() {
+        for idx in 0..tx.outputs().len() {
             results.push(format!("{txid}:{idx}"));
         }
-        for input in &tx.inputs {
+        for input in tx.inputs() {
             if let Some(ref source_tx) = input.source_transaction {
                 legacy_traverse(source_tx, visited, results);
             }
@@ -462,17 +633,19 @@ mod tests {
             let mut tx = Transaction::new();
             for _ in 0..rng.gen_range(1..=3usize) {
                 if made.is_empty() {
-                    tx.inputs
-                        .push(TransactionInput::new(format!("{k:064x}"), 0));
+                    tx.inputs_mut().push(TransactionInput::new(
+                        (format!("{k:064x}")).parse().unwrap(),
+                        0,
+                    ));
                 } else {
                     let source = made[rng.gen_range(0..made.len())].clone();
-                    let mut input = TransactionInput::new(source.id(), 0);
+                    let mut input = TransactionInput::new(source.txid(), 0);
                     input.source_transaction = Some(Box::new(source));
-                    tx.inputs.push(input);
+                    tx.inputs_mut().push(input);
                 }
             }
             for _ in 0..rng.gen_range(1..=3usize) {
-                tx.outputs.push(TransactionOutput::new(
+                tx.outputs_mut().push(TransactionOutput::new(
                     rng.gen_range(1..1_000u64),
                     LockingScript::from_asm("OP_TRUE").unwrap(),
                 ));
@@ -489,7 +662,7 @@ mod tests {
         for round in 0..100 {
             let tx = random_ancestry(&mut rng, 12);
             let mut expected = Vec::new();
-            legacy_traverse(&tx, &mut HashSet::new(), &mut expected);
+            legacy_traverse(&tx, &mut SeededHashSet::default(), &mut expected);
             expected.reverse();
 
             let sync =

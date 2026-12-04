@@ -1,0 +1,512 @@
+#![allow(clippy::unwrap_used)] // checked fixtures for the gate itself
+use super::*;
+
+#[test]
+fn percentiles_normalize_iterations_before_ranking() {
+    let iters: Vec<_> = (1..=100).map(f64::from).collect();
+    let times = iters.iter().map(|n| n * 7.0).collect();
+    assert_eq!(
+        measure(Sample { iters, times }).unwrap(),
+        Measurement {
+            p50_ns: 7.0,
+            p99_ns: 7.0,
+            samples: 100
+        }
+    );
+    let sample = Sample {
+        iters: vec![1.0; 100],
+        times: (1..=100).map(f64::from).collect(),
+    };
+    let m = measure(sample).unwrap();
+    assert_eq!(m.p50_ns, 50.5);
+    assert!((m.p99_ns - 99.01).abs() < 1e-10);
+}
+
+#[test]
+fn refuses_partial_or_invalid_samples() {
+    for sample in [
+        Sample {
+            iters: vec![1.0; 99],
+            times: vec![7.0; 99],
+        },
+        Sample {
+            iters: vec![0.0; 100],
+            times: vec![7.0; 100],
+        },
+        Sample {
+            iters: vec![1.0; 100],
+            times: vec![f64::NAN; 100],
+        },
+        Sample {
+            iters: vec![1.0; 100],
+            times: vec![7.0; 101],
+        },
+    ] {
+        assert!(measure(sample).is_err());
+    }
+}
+
+fn fixture() -> Run {
+    let mut benchmarks = BTreeMap::new();
+    for id in required_ids() {
+        benchmarks.insert(
+            id,
+            Measurement {
+                p50_ns: 90.0,
+                p99_ns: 100.0,
+                samples: 100,
+            },
+        );
+    }
+    Run {
+            platform: "test-platform".into(),
+            machine: Machine {
+                model: "test cpu".into(),
+                cores: 2,
+            },
+            rustc: "test".into(),
+            source_commit: "test".into(),
+            recorded_unix_seconds: 1,
+            settings: Settings::default(),
+            corpus: serde_json::json!({"sha256": "a".repeat(64), "rows": 1}),
+            memory: ["structure", "scripts"].into_iter().flat_map(|mode| [1_000_000, 10_000_000].map(|bytes| serde_json::json!({
+                "mode": mode, "bytes": bytes, "start_rss_bytes": 100, "peak_rss_bytes": 200, "delta_rss_bytes": 100,
+            }))).collect(),
+            benchmarks,
+            skipped: Vec::new(),
+        }
+}
+
+#[test]
+fn threshold_is_inclusive_at_five_percent_and_rejects_above_it() {
+    let base = fixture();
+    let mut actual = base.clone();
+    actual
+        .benchmarks
+        .get_mut("beef_stream/scripts/1000000")
+        .unwrap()
+        .p99_ns = 105.0;
+    assert!(compare(&base, &actual).unwrap());
+    actual
+        .benchmarks
+        .get_mut("beef_stream/scripts/1000000")
+        .unwrap()
+        .p99_ns = 105.00001;
+    assert!(!compare(&base, &actual).unwrap());
+}
+
+#[test]
+fn a_missing_bench_changed_corpus_or_machine_never_passes() {
+    let base = fixture();
+    let mut actual = base.clone();
+    actual
+        .benchmarks
+        .remove("wire_codec/getVersion/result_decode");
+    assert!(compare(&base, &actual).is_err());
+    actual = base.clone();
+    actual.corpus["rows"] = 2.into();
+    assert!(compare(&base, &actual).is_err());
+    actual = base.clone();
+    actual.machine.cores = 4;
+    assert!(compare(&base, &actual).is_err());
+    actual = base.clone();
+    actual.benchmarks.clear();
+    assert!(validate_run(&actual).is_err());
+}
+
+#[test]
+fn each_runner_cpu_is_its_own_baseline_entry() {
+    let base = fixture();
+    let mut other = base.clone();
+    other.machine.model = "another cpu".into();
+    assert_ne!(machine_key(&base), machine_key(&other));
+    let mut more_cores = base.clone();
+    more_cores.machine.cores = 4;
+    assert_ne!(machine_key(&base), machine_key(&more_cores));
+    assert_eq!(machine_key(&base), machine_key(&base.clone()));
+}
+
+fn skipping(bench: &str) -> Run {
+    let mut run = fixture();
+    run.benchmarks
+        .retain(|id, _| !id.starts_with(&format!("{bench}/")));
+    run.skipped = vec![bench.into()];
+    run
+}
+
+#[test]
+fn a_skipped_bench_is_absent_from_the_comparison_and_named_in_the_summary() {
+    let base = fixture();
+    let mut run = skipping("script_spend");
+    run.corpus = Value::Null;
+    assert!(!run.benchmarks.contains_key("script_spend/seed_block"));
+    assert!(compare(&base, &run).unwrap());
+    let text = summary(true, &run);
+    assert!(text.contains("8 of 9 benches measured"));
+    assert!(text.contains("SKIPPED script_spend: not measured, neither a pass nor a regression"));
+    // The skip excuses only its own rows: another bench missing still fails.
+    run.benchmarks.remove("merkle_path/verify_depth20_10000");
+    assert!(compare(&base, &run).is_err());
+    // A measured row of a skipped bench, or a skipped baseline, never passes.
+    let mut measured = skipping("script_spend");
+    measured.benchmarks.insert(
+        "script_spend/seed_block".into(),
+        base.benchmarks["script_spend/seed_block"].clone(),
+    );
+    assert!(validate_run(&measured).is_err());
+    assert!(compare(&skipping("script_spend"), &fixture()).is_err());
+    // An unskippable bench name is refused.
+    let mut unknown = fixture();
+    unknown.skipped = vec!["hash_bench".into()];
+    assert!(validate_run(&unknown).is_err());
+}
+
+#[test]
+fn skipping_beef_stream_drops_its_rss_rows_too() {
+    let base = fixture();
+    let mut run = skipping("beef_stream");
+    assert!(validate_run(&run).is_err());
+    run.memory.clear();
+    assert!(compare(&base, &run).unwrap());
+}
+
+#[test]
+fn a_platform_with_no_baseline_entry_exits_three() {
+    let run = fixture();
+    let mut baseline = Baseline {
+        schema_version: 1,
+        ..Baseline::default()
+    };
+    let outcome = gate(&baseline, &run).unwrap();
+    assert_eq!(outcome, Outcome::NoBaseline);
+    assert_eq!(outcome.code(), 3);
+    baseline.platforms.insert(machine_key(&run), run.clone());
+    assert_eq!(gate(&baseline, &run).unwrap().code(), 0);
+    let mut slower = run.clone();
+    slower.benchmarks.get_mut("sha256").unwrap().p99_ns = 200.0;
+    assert_eq!(gate(&baseline, &slower).unwrap().code(), 1);
+}
+
+/// Every row's median and p99 multiplied by `factor` (a runner slower or faster as a whole).
+fn scaled(run: &Run, factor: f64) -> Run {
+    let mut out = run.clone();
+    for m in out.benchmarks.values_mut() {
+        m.p50_ns *= factor;
+        m.p99_ns *= factor;
+    }
+    out
+}
+
+fn slow_row(run: &Run, id: &str, factor: f64) -> Run {
+    let mut out = run.clone();
+    let m = out.benchmarks.get_mut(id).unwrap();
+    m.p50_ns *= factor;
+    m.p99_ns *= factor;
+    out
+}
+
+#[test]
+fn an_ab_whose_base_and_head_are_slowed_by_one_factor_passes_1107() {
+    let base = fixture();
+    // The runner's load or CPU model slows both sides alike: the A/B cancels it.
+    for factor in [0.5, 1.3, 2.0, 7.0] {
+        let attempt = (scaled(&base, factor), scaled(&base, factor));
+        assert_eq!(
+            ab_gate(&[attempt]).unwrap(),
+            Outcome::Pass,
+            "factor {factor}"
+        );
+    }
+    // One factor per attempt, each attempt's sides alike.
+    let attempts = [
+        (scaled(&base, 1.5), scaled(&base, 1.5)),
+        (scaled(&base, 0.8), scaled(&base, 0.8)),
+    ];
+    assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Pass);
+}
+
+#[test]
+fn an_ab_whose_head_alone_is_slowed_fails_in_two_attempts_1107() {
+    // Rows of 9 us, where +5% passes the floor of absolute change (the floor's own tests are
+    // below).
+    let base = scaled(&fixture(), 100.0);
+    let head = scaled(&base, 1.2);
+    assert_eq!(
+        ab_gate(&[(base.clone(), head.clone())]).unwrap(),
+        Outcome::Again
+    );
+    let attempts = [
+        (base.clone(), head.clone()),
+        (scaled(&base, 1.4), scaled(&head, 1.4)),
+    ];
+    let outcome = ab_gate(&attempts).unwrap();
+    assert_eq!(outcome, Outcome::Regression);
+    assert_eq!(outcome.code(), 1);
+    // One row alone slowed in both attempts fails as well.
+    let attempts = [
+        (base.clone(), slow_row(&base, "sha256", 1.06)),
+        (base.clone(), slow_row(&base, "sha256", 1.10)),
+    ];
+    assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Regression);
+}
+
+#[test]
+fn a_row_over_in_one_attempt_alone_is_noise_not_a_regression_1107() {
+    let base = fixture();
+    let attempts = [
+        (base.clone(), slow_row(&base, "sha256", 1.30)),
+        (base.clone(), slow_row(&base, "sha512", 1.30)),
+    ];
+    assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Pass);
+}
+
+#[test]
+fn a_first_attempt_over_the_threshold_asks_for_a_second_1107() {
+    let base = fixture();
+    let outcome = ab_gate(&[(base.clone(), slow_row(&base, "sha256", 1.06))]).unwrap();
+    assert_eq!(outcome, Outcome::Again);
+    assert_eq!(outcome.code(), 4);
+    // At exactly +5% the row passes; just above it is over.
+    assert!(ab_compare(1, &base, &slow_row(&base, "sha256", 1.05))
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        ab_compare(1, &base, &slow_row(&base, "sha256", 1.0500001))
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn the_ab_reads_the_median_not_the_p99_1107() {
+    let base = fixture();
+    // A head whose tails move and whose medians do not passes.
+    let mut head = base.clone();
+    for m in head.benchmarks.values_mut() {
+        m.p99_ns *= 3.0;
+    }
+    assert_eq!(ab_gate(&[(base.clone(), head)]).unwrap(), Outcome::Pass);
+    // A head whose medians move past the threshold under unchanged tails does not.
+    let mut head = base.clone();
+    for m in head.benchmarks.values_mut() {
+        m.p50_ns = m.p99_ns;
+    }
+    assert_eq!(ab_gate(&[(base, head)]).unwrap(), Outcome::Again);
+}
+
+#[test]
+fn an_ab_across_two_runners_or_corpora_is_refused_1107() {
+    let base = fixture();
+    let mut other = base.clone();
+    other.machine.model = "another cpu".into();
+    assert!(ab_gate(&[(base.clone(), other.clone())]).is_err());
+    assert!(ab_gate(&[(base.clone(), base.clone()), (other.clone(), other)]).is_err());
+    let mut corpus = base.clone();
+    corpus.corpus["rows"] = 2.into();
+    assert!(ab_gate(&[(base.clone(), corpus)]).is_err());
+    // The head is held to the whole inventory; the base to sound rows alone.
+    let mut short = base.clone();
+    short.benchmarks.remove("sha256");
+    assert!(ab_gate(&[(base.clone(), short.clone())]).is_err());
+    assert_eq!(ab_gate(&[(short, base)]).unwrap(), Outcome::Pass);
+    assert!(ab_gate(&[]).is_err());
+}
+
+#[test]
+fn a_row_on_one_side_alone_is_named_and_not_compared_1107() {
+    let base = fixture();
+    let mut older = base.clone();
+    older.benchmarks.remove("merkle_path/verify_depth20_10000");
+    older.benchmarks.insert(
+        "a_bench_the_change_removed".into(),
+        base.benchmarks["sha256"].clone(),
+    );
+    let over = ab_compare(1, &older, &base).unwrap();
+    assert!(over.is_empty());
+    let mut invalid = older.clone();
+    invalid.benchmarks.get_mut("sha256").unwrap().p50_ns = f64::NAN;
+    assert!(ab_compare(1, &invalid, &base).is_err());
+}
+
+/// A base tree older than a bench the head carries is measured without it: `cargo bench
+/// --bench` refuses a target the manifest does not declare, so the bench is named absent and
+/// not handed to cargo; the head (`full`) is handed every bench not skipped, as before.
+#[test]
+fn a_base_tree_lacking_a_bench_is_measured_without_it_1107() {
+    let tree = std::env::temp_dir().join(format!("bench-compare-targets-{}", std::process::id()));
+    let benches = tree.join("benches");
+    fs::create_dir_all(&benches).unwrap();
+    for bench in BENCHES.iter().filter(|b| **b != "wire_codec") {
+        fs::write(benches.join(format!("{bench}.rs")), "").unwrap();
+    }
+    let base = bench_targets(&tree, &[], false).unwrap();
+    assert_eq!(base.len(), BENCHES.len() - 1);
+    assert!(!base.contains(&"wire_codec"));
+    let skipped = bench_targets(&tree, &["script_spend".to_string()], false).unwrap();
+    assert!(!skipped.contains(&"script_spend") && !skipped.contains(&"wire_codec"));
+    assert_eq!(bench_targets(&tree, &[], true).unwrap(), BENCHES.to_vec());
+    fs::remove_dir_all(&benches).unwrap();
+    fs::create_dir_all(&benches).unwrap();
+    assert!(bench_targets(&tree, &[], false).is_err());
+    fs::remove_dir_all(&tree).unwrap();
+}
+
+/// The two A/B tables of run 46375297132 (2026-11-30, `c827d3ac` against `v0.9.0-beta.12`, a
+/// hosted Intel Xeon 6975P-C, 4 cores), as `tests/fixtures/ab_tables_from_log.py` read them
+/// from the job's log: each attempt's (base, head) medians of 212 rows, as saved runs.
+fn red_run() -> Vec<(Run, Run)> {
+    let tables: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/run_46375297132_ab.json")).unwrap();
+    let side = |table: &Value| {
+        let mut run = fixture();
+        run.benchmarks = table
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, p50)| {
+                let p50 = p50.as_f64().unwrap();
+                (
+                    id.clone(),
+                    Measurement {
+                        p50_ns: p50,
+                        p99_ns: p50,
+                        samples: 100,
+                    },
+                )
+            })
+            .collect();
+        run
+    };
+    tables["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (side(&a["base"]), side(&a["head"])))
+        .collect()
+}
+
+/// `attempts` with the head's median of `id` set to its base's times `factor` in each attempt.
+fn planted(attempts: &[(Run, Run)], id: &str, factor: f64) -> Vec<(Run, Run)> {
+    attempts
+        .iter()
+        .map(|(base, head)| {
+            let mut head = head.clone();
+            let m = head.benchmarks.get_mut(id).unwrap();
+            m.p50_ns = base.benchmarks[id].p50_ns * factor;
+            m.p99_ns = m.p50_ns;
+            (base.clone(), head)
+        })
+        .collect()
+}
+
+/// The red run without a regression: its one row over +5% in both attempts
+/// (`wire_codec/proveCertificate/request_decode`, 550 ns, +29.2 then +35.4 ns) is under the
+/// floor in both, so the answer is unresolved, exit 5, never FAIL and never PASS. RED before
+/// the floor: the run answered `Regression`.
+#[test]
+fn the_red_run_without_a_regression_answers_unresolved_not_fail_1107() {
+    let attempts = red_run();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0].1.benchmarks.len(), 212);
+    let outcome = ab_gate(&attempts).unwrap();
+    assert_eq!(outcome, Outcome::Unresolved);
+    assert_eq!(outcome.code(), 5);
+    let over_one = ab_compare(1, &attempts[0].0, &attempts[0].1).unwrap();
+    let over_two = ab_compare(2, &attempts[1].0, &attempts[1].1).unwrap();
+    assert_eq!((over_one.len(), over_two.len()), (8, 13));
+    let both: Vec<_> = over_one
+        .keys()
+        .filter(|id| over_two.contains_key(*id))
+        .collect();
+    assert_eq!(both, ["wire_codec/proveCertificate/request_decode"]);
+    // Over the threshold and the floor at once: two rows over a microsecond in attempt 2
+    // alone (noise of one measurement), none in attempt 1.
+    let resolved = |over: &BTreeMap<String, Change>| -> Vec<String> {
+        over.iter()
+            .filter(|(_, c)| c.over_floor())
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    assert!(resolved(&over_one).is_empty());
+    assert_eq!(
+        resolved(&over_two),
+        [
+            "Key Derivation/PublicKey::derive_child",
+            "Memory/KeyDerivation/ecdh_shared_secret"
+        ]
+    );
+}
+
+/// Planted slowdowns on the red run's own tables stay red, one for each regime of the rule:
+/// a row under a microsecond whose change passes the floor (the unresolved row itself at +20%,
+/// 110 ns; a 78 ns row at +80%, 63 ns), and rows over a microsecond at +6%, where the floor is
+/// under 5% of them (a 1.6 us hash, a 37 us derivation, a BEEF stream row past 1 ms). RED before: none;
+/// each was red before the floor too, and these pin that the floor did not open them.
+#[test]
+fn a_planted_slowdown_on_the_red_run_stays_red_1107() {
+    let attempts = red_run();
+    for (id, factor) in [
+        ("wire_codec/proveCertificate/request_decode", 1.20),
+        ("wire_codec/discoverByIdentityKey/request_encode", 1.80),
+        ("Hashing/sha512 (1KB)", 1.06),
+        ("Memory/KeyDerivation/ecdh_shared_secret", 1.06),
+    ] {
+        let base_ns = attempts[0].0.benchmarks[id].p50_ns;
+        let outcome = ab_gate(&planted(&attempts, id, factor)).unwrap();
+        assert_eq!(
+            outcome,
+            Outcome::Regression,
+            "{id} ({base_ns} ns) at {factor}"
+        );
+    }
+    let stream = attempts[0]
+        .0
+        .benchmarks
+        .iter()
+        .find(|(id, m)| id.starts_with("beef_stream/") && m.p50_ns > 1e6)
+        .map(|(id, _)| id.clone())
+        .unwrap();
+    assert_eq!(
+        ab_gate(&planted(&attempts, &stream, 1.06)).unwrap(),
+        Outcome::Regression,
+        "{stream}"
+    );
+}
+
+/// `run` with the median and p99 of `id` set to `ns`.
+fn with_row(run: &Run, id: &str, ns: f64) -> Run {
+    let mut out = run.clone();
+    let m = out.benchmarks.get_mut(id).unwrap();
+    m.p50_ns = ns;
+    m.p99_ns = ns;
+    out
+}
+
+/// Two attempts of a base whose `sha256` median is `base_ns` against a head's `heads`.
+fn sha256_ab(base_ns: f64, heads: [f64; 2]) -> Outcome {
+    let base = with_row(&fixture(), "sha256", base_ns);
+    let attempts = heads.map(|h| (base.clone(), with_row(&base, "sha256", h)));
+    ab_gate(&attempts).unwrap()
+}
+
+/// The floor's boundary on both sides, on a row of 500 ns (where 50 ns, not 5%, binds) and
+/// one of 2 us (where 5% binds): over +5% by exactly 50 ns is unresolved, by 50.5 ns a
+/// regression; over the floor in one attempt alone is unresolved; the 2 us row at exactly +5%
+/// passes and just over it fails. RED before the floor: the 500 ns row at +30, +50 and the
+/// mixed attempts answered `Regression`.
+#[test]
+fn the_floor_holds_its_boundary_on_both_sides_1107() {
+    assert_eq!(sha256_ab(500.0, [530.0, 530.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [550.0, 550.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [550.5, 550.5]), Outcome::Regression);
+    assert_eq!(sha256_ab(500.0, [530.0, 600.0]), Outcome::Unresolved);
+    assert_eq!(sha256_ab(500.0, [525.0, 525.0]), Outcome::Pass);
+    assert_eq!(sha256_ab(2000.0, [2100.0, 2100.0]), Outcome::Pass);
+    assert_eq!(sha256_ab(2000.0, [2100.5, 2100.5]), Outcome::Regression);
+    // A regression beside an unresolved row: the run fails.
+    let base = with_row(&with_row(&fixture(), "sha256", 500.0), "sha512", 2000.0);
+    let head = with_row(&with_row(&base, "sha256", 530.0), "sha512", 2200.0);
+    let attempts = [(base.clone(), head.clone()), (base, head)];
+    assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Regression);
+}

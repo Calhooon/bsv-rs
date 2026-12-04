@@ -3,7 +3,7 @@
 //! certifier is the one certifier key this crate anchors on
 //! (`DEFAULT_SOCIALCERT_CERTIFIER`) AND the certificate verifies as that
 //! key's. Every other record is handed over with no vouching label (the
-//! neutral `DefaultIdentityValues` badge, `CertifierInfo` trust 0). The
+//! neutral `DefaultIdentityValues` badge, `IdentityCertifier` trust 0). The
 //! anchor is the signature check, not a field the record's author writes.
 //!
 //! Hermetic (Rule 4): an in-process `ls_identity` resolver on an `.invalid`
@@ -12,22 +12,77 @@
 #![cfg(feature = "identity")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[path = "support/identity_token_1118e.rs"]
-mod support;
-
-use bsv_rs::auth::{Certificate, VerifiableCertificate};
+use bsv_rs::auth::{Certificate, MasterCertificate};
 use bsv_rs::identity::{
-    CertifierInfo, DefaultIdentityValues, DisplayableIdentity, IdentityCertificate, IdentityClient,
-    IdentityClientConfig, IdentityQuery, KnownCertificateType, DEFAULT_SOCIALCERT_CERTIFIER,
+    DefaultIdentityValues, DisplayableIdentity, IdentityCertificate, IdentityCertifier,
+    IdentityClient, IdentityClientConfig, IdentityQuery, KnownCertificateType,
+    DEFAULT_SOCIALCERT_CERTIFIER,
 };
-use bsv_rs::primitives::{from_base64, to_base64, PrivateKey, PublicKey};
+use bsv_rs::overlay::{
+    LookupAnswer, LookupQuestion, LookupResolver, LookupResolverConfig, OutputListItem,
+    OverlayLookupFacilitator,
+};
+use bsv_rs::primitives::{from_base64, to_base64, to_hex, PrivateKey, PublicKey};
 use bsv_rs::script::templates::PushDrop;
 use bsv_rs::script::LockingScript;
-use bsv_rs::wallet::{
-    Counterparty, CreateSignatureArgs, EncryptArgs, KeyDeriver, ProtoWallet, Protocol,
-    SecurityLevel,
+use bsv_rs::transaction::{
+    Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
 };
-use std::collections::HashMap;
+use bsv_rs::wallet::{Counterparty, CreateSignatureArgs, KeyDeriver, ProtoWallet, Protocol};
+use indexmap::IndexMap;
+use std::sync::Arc;
+
+// ---- the hermetic resolver ---------------------------------------------
+
+struct Answering(Vec<OutputListItem>);
+
+#[async_trait::async_trait]
+impl OverlayLookupFacilitator for Answering {
+    async fn lookup(
+        &self,
+        _url: &str,
+        _q: &LookupQuestion,
+        _t: Option<u64>,
+    ) -> bsv_rs::Result<LookupAnswer> {
+        Ok(LookupAnswer::OutputList {
+            outputs: self.0.clone(),
+        })
+    }
+}
+
+fn client(tag: &str, outputs: Vec<OutputListItem>) -> IdentityClient<ProtoWallet> {
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_facilitator(Some(Arc::new(Answering(outputs))))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(std::collections::HashMap::from([(
+                    "ls_identity".to_string(),
+                    vec![format!("https://ls_identity.{tag}-1118s.invalid")],
+                )]))),
+        )
+        .expect("a resolver"),
+    );
+    IdentityClient::with_resolver(
+        ProtoWallet::new(None),
+        IdentityClientConfig::default(),
+        resolver,
+    )
+}
+
+/// A lookup output carrying `script` at index 0, proven by a block of its
+/// own (a lone leaf at offset 0), so the parsers' evidence check admits it.
+fn output_of(script: LockingScript) -> OutputListItem {
+    let mut tx = Transaction::new();
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    tx.add_output(TransactionOutput::new(1, script)).unwrap();
+    let leaf = MerklePathLeaf::new_txid(0, tx.txid());
+    let mut beef = Beef::new();
+    let index = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
+    beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
+    OutputListItem::new(beef.to_binary().unwrap(), 0)
+}
 
 // ---- the token writer (this crate's own) -------------------------------
 
@@ -52,97 +107,98 @@ fn subject_signature(subject: &PrivateKey, field0: &[u8]) -> Vec<u8> {
     ProtoWallet::new(Some(subject.clone()))
         .create_signature(CreateSignatureArgs {
             data: Some(field0.to_vec()),
-            hash_to_directly_sign: None,
             protocol_id: protocol(),
             key_id: "1".to_string(),
             counterparty: Some(Counterparty::Anyone),
+            ..Default::default()
         })
         .unwrap()
         .signature
 }
 
+/// The "anyone" public key (private scalar 1), the verifier the identity
+/// resolver decrypts fields as (`ProtoWallet::anyone()`).
 fn anyone_pub() -> PublicKey {
     let mut b = [0u8; 32];
     b[31] = 1;
     PrivateKey::from_bytes(&b).unwrap().public_key()
 }
 
-fn anyone_keyring_entry(
-    subject: &PrivateKey,
-    serial: &[u8; 32],
-    field: &str,
-    value: &str,
-) -> Vec<u8> {
-    let proto = Protocol::new(SecurityLevel::Counterparty, "certificate field encryption");
-    let key_id = format!("{} {}", to_base64(serial), field);
-    ProtoWallet::new(Some(subject.clone()))
-        .encrypt(EncryptArgs {
-            plaintext: value.as_bytes().to_vec(),
-            protocol_id: proto,
-            key_id,
-            counterparty: Some(Counterparty::Other(anyone_pub())),
-        })
-        .unwrap()
-        .ciphertext
-}
-
-/// A self-authored XCert revelation: `subject` is the party, certified by the
-/// party's own `certifier` key (not SocialCert), its `user_name` field
-/// readable by anyone. `certifier_in_json`, when set, overrides the certifier
-/// hex WRITTEN into the certificate JSON while the signature stays
+/// A self-authored XCert revelation: `subject` is the party, certified by
+/// the party's own `certifier` key (not SocialCert), its `user_name` field
+/// readable by anyone. `certifier_in_json`, when set, overrides the
+/// certifier hex WRITTEN into the certificate JSON while the signature stays
 /// `certifier`'s — used to show that naming the anchored key without its
 /// signature is refused. Built by this crate's own writers.
-fn self_authored_token(
+async fn self_authored_token(
     subject: &PrivateKey,
     certifier: &PrivateKey,
     user_name: &str,
     certifier_in_json: Option<&str>,
 ) -> LockingScript {
     let cert_type: [u8; 32] = from_base64(XCERT).unwrap().try_into().unwrap();
+    token_of_type(cert_type, subject, certifier, user_name, certifier_in_json).await
+}
+
+/// `self_authored_token` of the certificate type `cert_type` (#705).
+async fn token_of_type(
+    cert_type: [u8; 32],
+    subject: &PrivateKey,
+    certifier: &PrivateKey,
+    user_name: &str,
+    certifier_in_json: Option<&str>,
+) -> LockingScript {
     let serial = [2u8; 32];
-    let mut cert = Certificate::new(
+    let subject_pub = subject.public_key();
+    let certifier_pub = certifier.public_key();
+    let certifier_wallet = ProtoWallet::new(Some(certifier.clone()));
+    let subject_wallet = ProtoWallet::new(Some(subject.clone()));
+    let mut plain = IndexMap::new();
+    plain.insert("userName".to_string(), user_name.to_string());
+    let master = MasterCertificate::issue_for_subject(
+        &certifier_wallet,
+        certifier,
+        subject_pub.clone(),
+        plain,
         cert_type,
-        serial,
-        subject.public_key(),
-        certifier.public_key(),
-    );
-    cert.set_field("userName".to_string(), b"master-encrypted".to_vec());
-    cert.sign(certifier).unwrap();
-    assert!(cert.verify().unwrap());
-    let keyring_entry = anyone_keyring_entry(subject, &serial, "userName", user_name);
-    let mut fields = serde_json::Map::new();
-    fields.insert(
-        "userName".to_string(),
-        serde_json::json!(to_base64(b"master-encrypted")),
-    );
-    let mut keyring = serde_json::Map::new();
-    keyring.insert(
-        "userName".to_string(),
-        serde_json::json!(to_base64(&keyring_entry)),
-    );
+        Some(serial),
+        None,
+    )
+    .await
+    .unwrap();
+    let keyring = MasterCertificate::create_keyring_for_verifier(
+        &subject_wallet,
+        &certifier_pub,
+        &anyone_pub(),
+        &master.certificate.fields,
+        &["userName".to_string()],
+        &master.master_keyring,
+        &serial,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     let certifier_hex = certifier_in_json
         .map(|s| s.to_string())
-        .unwrap_or_else(|| certifier.public_key().to_hex());
+        .unwrap_or_else(|| certifier_pub.to_hex());
     let json = serde_json::json!({
         "type": to_base64(&cert_type),
         "serialNumber": to_base64(&serial),
-        "subject": subject.public_key().to_hex(),
+        "subject": subject_pub.to_hex(),
         "certifier": certifier_hex,
-        "fields": fields,
-        "signature": to_base64(cert.signature.as_ref().unwrap()),
+        // issue_for_subject leaves no revocation outpoint; its signable is the
+        // all-zeros sentinel, which this 64-zero string reads back as (#553).
+        "revocationOutpoint": "0".repeat(64),
+        "fields": master.certificate.fields,
+        // the reference's WalletCertificate carries the signature as hex (#553)
+        "signature": to_hex(master.certificate.signature.as_ref().unwrap()),
         "keyring": keyring,
     });
     let field0 = serde_json::to_vec(&json).unwrap();
     let field1 = subject_signature(subject, &field0);
-    PushDrop::new(lock_key(&subject.public_key()), vec![field0, field1]).lock()
-}
-
-fn client(tag: &str, outputs: Vec<bsv_rs::overlay::OutputListItem>) -> IdentityClient<ProtoWallet> {
-    IdentityClient::with_resolver(
-        ProtoWallet::new(None),
-        IdentityClientConfig::default(),
-        support::answering("ls_identity", tag, outputs),
-    )
+    PushDrop::new(lock_key(&subject_pub), vec![field0, field1]).lock()
 }
 
 fn no_vouching(id: &DisplayableIdentity) {
@@ -168,20 +224,17 @@ async fn an_unanchored_record_carries_no_vouching_badge_at_every_door() {
         DEFAULT_SOCIALCERT_CERTIFIER
     );
     let party_hex = party.public_key().to_hex();
-    let script = self_authored_token(&party, &party_cert_key, "Alice Victim", None);
+    let script = self_authored_token(&party, &party_cert_key, "Alice Victim", None).await;
 
     // resolve_by_identity_key
-    let c = client("key", vec![support::output_of(script.clone())]);
-    let id = c
-        .resolve_by_identity_key(&party_hex, false)
-        .await
-        .unwrap()
-        .expect("the record is read");
-    assert_eq!(id.identity_key, party_hex);
-    no_vouching(&id);
+    let c = client("key", vec![output_of(script.clone())]);
+    let ids = c.resolve_by_identity_key(&party_hex, false).await.unwrap();
+    assert_eq!(ids.len(), 1, "the record is read");
+    assert_eq!(ids[0].identity_key, party_hex);
+    no_vouching(&ids[0]);
 
     // query
-    let c = client("query", vec![support::output_of(script.clone())]);
+    let c = client("query", vec![output_of(script.clone())]);
     let results = c.query(IdentityQuery::default()).await.unwrap();
     assert_eq!(results.len(), 1);
     no_vouching(&results[0].identity);
@@ -191,8 +244,8 @@ async fn an_unanchored_record_carries_no_vouching_badge_at_every_door() {
     );
 
     // resolve_by_attributes
-    let c = client("attr", vec![support::output_of(script)]);
-    let attrs = HashMap::from([("userName".to_string(), "Alice Victim".to_string())]);
+    let c = client("attr", vec![output_of(script)]);
+    let attrs = IndexMap::from([("userName".to_string(), "Alice Victim".to_string())]);
     let found = c.resolve_by_attributes(attrs, false).await.unwrap();
     assert_eq!(found.len(), 1);
     no_vouching(&found[0]);
@@ -206,9 +259,9 @@ async fn an_attribute_search_is_not_answered_with_a_vouched_record() {
     let party_cert_key = PrivateKey::random();
     // The party chose a name a caller might search; that caller is handed the
     // party's key, which must not wear a trusted-authority badge.
-    let script = self_authored_token(&party, &party_cert_key, "Someone Else", None);
-    let c = client("else", vec![support::output_of(script)]);
-    let attrs = HashMap::from([("userName".to_string(), "Someone Else".to_string())]);
+    let script = self_authored_token(&party, &party_cert_key, "Someone Else", None).await;
+    let c = client("else", vec![output_of(script)]);
+    let attrs = IndexMap::from([("userName".to_string(), "Someone Else".to_string())]);
     let found = c.resolve_by_attributes(attrs, false).await.unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].identity_key, party.public_key().to_hex());
@@ -223,14 +276,14 @@ async fn a_certifier_name_written_into_a_record_is_not_a_vouching_check() {
     // controls (the readable userName). The badge still carries no vouching.
     let party = PrivateKey::random();
     let party_cert_key = PrivateKey::random();
-    let script = self_authored_token(&party, &party_cert_key, "SocialCert", None);
-    let c = client("name", vec![support::output_of(script)]);
-    let id = c
+    let script = self_authored_token(&party, &party_cert_key, "SocialCert", None).await;
+    let c = client("name", vec![output_of(script)]);
+    let ids = c
         .resolve_by_identity_key(&party.public_key().to_hex(), false)
         .await
-        .unwrap()
-        .expect("the record is read");
-    no_vouching(&id);
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    no_vouching(&ids[0]);
 }
 
 #[tokio::test]
@@ -245,14 +298,15 @@ async fn a_record_naming_the_known_certifier_key_without_its_signature_is_refuse
         &party_cert_key,
         "Alice Victim",
         Some(DEFAULT_SOCIALCERT_CERTIFIER),
-    );
-    let c = client("forgekey", vec![support::output_of(script)]);
-    let got = c
+    )
+    .await;
+    let c = client("forgekey", vec![output_of(script)]);
+    let ids = c
         .resolve_by_identity_key(&party.public_key().to_hex(), false)
         .await
         .unwrap();
     assert!(
-        got.is_none(),
+        ids.is_empty(),
         "a record naming the known certifier without its signature is refused"
     );
 }
@@ -272,21 +326,20 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
     let subject = PrivateKey::random();
     let known = PublicKey::from_hex(DEFAULT_SOCIALCERT_CERTIFIER).unwrap();
     let certificate = Certificate::new(cert_type, [3u8; 32], subject.public_key(), known);
-    let verifiable = VerifiableCertificate::new(certificate, HashMap::new());
-    let mut decrypted = HashMap::new();
+    let mut decrypted = bsv_rs::SeededIndexMap::default();
     decrypted.insert("userName".to_string(), "alice_x".to_string());
     let anchored = IdentityCertificate {
-        certificate: verifiable,
-        certifier_info: CertifierInfo {
+        certificate: certificate.to_wallet_certificate(),
+        certifier_info: IdentityCertifier {
             name: "SocialCert".to_string(),
             icon_url: "https://socialcert.net/favicon.ico".to_string(),
             description: "Social identity verification".to_string(),
             trust: 5,
         },
-        publicly_revealed_keyring: HashMap::new(),
+        publicly_revealed_keyring: bsv_rs::SeededIndexMap::default(),
         decrypted_fields: decrypted,
     };
-    let shown = IdentityClient::<ProtoWallet>::parse_identity(&anchored);
+    let shown = IdentityClient::<ProtoWallet>::parse_identity(&anchored).unwrap();
     assert_eq!(shown.badge_label, "X account certified by SocialCert");
     assert_eq!(shown.badge_icon_url, "https://socialcert.net/favicon.ico");
     assert_eq!(shown.badge_click_url, "https://socialcert.net");
@@ -299,16 +352,19 @@ async fn a_record_the_known_certifier_signed_keeps_its_badge() {
 async fn an_unanchored_record_click_url_does_not_point_to_a_trusted_authority() {
     let party = PrivateKey::random();
     let party_cert_key = PrivateKey::random();
-    let script = self_authored_token(&party, &party_cert_key, "Alice Victim", None);
-    let c = client("click", vec![support::output_of(script)]);
-    let id = c
+    let script = self_authored_token(&party, &party_cert_key, "Alice Victim", None).await;
+    let c = client("click", vec![output_of(script)]);
+    let ids = c
         .resolve_by_identity_key(&party.public_key().to_hex(), false)
         .await
-        .unwrap()
-        .expect("the record is read");
-    assert!(!id.badge_click_url.contains("socialcert.net"));
-    assert_eq!(id.badge_label, DefaultIdentityValues::BADGE_LABEL);
-    assert_eq!(id.badge_click_url, DefaultIdentityValues::BADGE_CLICK_URL);
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    assert!(!ids[0].badge_click_url.contains("socialcert.net"));
+    assert_eq!(ids[0].badge_label, DefaultIdentityValues::BADGE_LABEL);
+    assert_eq!(
+        ids[0].badge_click_url,
+        DefaultIdentityValues::BADGE_CLICK_URL
+    );
 }
 
 // ---- the vouching badge is minted at exactly one guarded place ---------
@@ -362,4 +418,27 @@ fn the_vouching_badge_is_minted_at_one_guarded_place() {
         0,
         "the door file must not mint the vouching label inline"
     );
+}
+
+// ---- the trust step keeps one certificate per type, serial and certifier
+
+/// Two certificates of one subject, serial number and certifier and of two
+/// types are two identities: the trust step drops a repeat of all three
+/// alone (`transformVerifiableCertificatesWithTrust`, `identityUtils.ts:313-382`)
+/// (#705: the revealed certificate's type answered as one text for every
+/// certificate passed every test until then, the second certificate
+/// dropped as a repeat).
+#[tokio::test]
+async fn two_types_of_one_serial_and_certifier_are_two_identities_705() {
+    let party = PrivateKey::random();
+    let party_cert_key = PrivateKey::random();
+    let x_type: [u8; 32] = from_base64(XCERT).unwrap().try_into().unwrap();
+    let x = token_of_type(x_type, &party, &party_cert_key, "Ada", None).await;
+    let other = token_of_type([9u8; 32], &party, &party_cert_key, "Ada", None).await;
+    let c = client("types-705", vec![output_of(x), output_of(other)]);
+    let ids = c
+        .resolve_by_identity_key(&party.public_key().to_hex(), false)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 2, "{ids:?}");
 }

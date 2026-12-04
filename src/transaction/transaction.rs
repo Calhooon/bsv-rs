@@ -3,52 +3,28 @@
 //! Represents a complete Bitcoin transaction with inputs, outputs, and metadata.
 //! Provides parsing, serialization, signing, and fee computation functionality.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-
 use serde_json::Value;
 
+use super::amount::{read_amount, unnamed_source_amounts, written_amount, AmountRule};
 use super::beef::{Beef, BeefLinkLimits};
 use super::beef_tx::{BeefTx, BEEF_V1, BEEF_V2};
 use super::input::TransactionInput;
 use super::merkle_path::MerklePath;
 use super::output::TransactionOutput;
-use super::proof_ambiguity::is_ambiguous_merkle_leaf;
-use crate::primitives::{from_hex, sha256d, to_hex, var_int_len, Reader, Writer};
+use super::Txid;
+use crate::primitives::SeededHashSet;
+use crate::primitives::{
+    bounded_capacity, from_hex, sha256d, to_hex, Reader, SeededHashMap, Writer,
+};
 use crate::script::{LockingScript, SigningContext, UnlockingScript};
 use crate::Result;
 
-use super::transaction_reader::{refuse_trailing, EF_TRAILING_DATA, TRAILING_DATA};
-
 mod ef_reader;
-
-/// Number of placeholder outputs to fabricate for an EF source transaction whose
-/// spent output index is `source_output_index`, or `None` if that many outputs
-/// would exceed the fabrication budget (an implausibly large / adversarial vout
-/// that no real transaction could have).
-///
-/// EF (BRC-30) carries only the ONE spent output per input, so `from_ef` builds a
-/// stand-in source tx with the real output at position `source_output_index`.
-/// That index is an attacker-controlled `u32` (up to `u32::MAX`); fabricating
-/// billions of default outputs would OOM-abort the parser.
-///
-/// The count is computed and compared in **`u64`** so the `+ 1` cannot overflow
-/// on any target. On `wasm32` `usize` is 32-bit, so the earlier
-/// `source_output_index as usize + 1` wrapped `u32::MAX` to `0` — silently
-/// passing the budget check and then indexing a zero-length vec (index-OOB panic
-/// ⇒ `panic = abort`). Doing the arithmetic in `u64` and only narrowing *after*
-/// the guard (where the value is known ≤ the small budget) closes that.
-fn ef_source_placeholder_len(source_output_index: u32) -> Option<usize> {
-    const MAX_FABRICATED_BYTES: usize = 16 * 1024 * 1024;
-    let max_outputs = MAX_FABRICATED_BYTES / core::mem::size_of::<TransactionOutput>().max(1);
-    let needed = source_output_index as u64 + 1; // u64: cannot overflow on 32-bit
-    if needed > max_outputs as u64 {
-        return None;
-    }
-    // `needed <= max_outputs` (a small, platform-independent budget), so the
-    // narrowing to `usize` is exact on every target.
-    Some(needed as usize)
-}
+mod fields;
+pub(in crate::transaction) use fields::{
+    outpoint_txid, outpoint_txid_bytes, outpoint_txid_name, OutpointTxid,
+};
+pub use fields::{TransactionParts, TransactionPartsMut};
 
 /// Represents a complete Bitcoin transaction.
 ///
@@ -59,14 +35,23 @@ fn ef_source_placeholder_len(source_output_index: u32) -> Option<usize> {
 /// # Example
 ///
 /// ```rust,ignore
-/// use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
+/// use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput, Txid};
 ///
 /// let mut tx = Transaction::new();
-/// tx.add_input(TransactionInput::new("abc123...".to_string(), 0))?;
+/// tx.add_input(TransactionInput::new(Txid::from_hex("abc123...")?, 0))?;
 /// tx.add_output(TransactionOutput::new(100_000, locking_script))?;
 /// tx.fee(None, ChangeDistribution::Equal).await?;
 /// tx.sign().await?;
 /// ```
+///
+/// The four serialized fields are private (#843): read them through
+/// [`version`](Self::version), [`inputs`](Self::inputs),
+/// [`outputs`](Self::outputs) and [`lock_time`](Self::lock_time), write them
+/// through [`set_version`](Self::set_version), [`set_lock_time`](Self::set_lock_time),
+/// [`inputs_mut`](Self::inputs_mut), [`outputs_mut`](Self::outputs_mut) or
+/// [`parts_mut`](Self::parts_mut), each of which clears the caches first, so
+/// [`id`](Self::id), [`to_binary`](Self::to_binary) and [`to_hex`](Self::to_hex)
+/// are always those of the current fields.
 ///
 /// `Clone` and `Drop` walk the linked `source_transaction` ancestry with an
 /// explicit stack, not by recursion (0.3.35, bsv-stack-lean #57): a chain of
@@ -74,47 +59,39 @@ fn ef_source_placeholder_len(source_output_index: u32) -> Option<usize> {
 /// and the derived glue spent several stack frames per link. `Debug` prints
 /// each input's linked source as its txid, not its ancestry (0.3.35, P0-5c).
 pub struct Transaction {
-    /// Transaction version number.
-    ///
-    /// Version 1 is standard. Version 2 enables BIP 68/112/113 features.
-    pub version: u32,
-
-    /// Transaction inputs.
-    pub inputs: Vec<TransactionInput>,
-
-    /// Transaction outputs.
-    pub outputs: Vec<TransactionOutput>,
-
-    /// Lock time.
-    ///
-    /// If non-zero, specifies the earliest time or block height at which
-    /// the transaction can be added to the blockchain.
-    pub lock_time: u32,
+    // The four serialized fields and their three caches, in a struct whose
+    // fields only the `sealed` module of `fields.rs` sees (#843, #869's
+    // sixth fold): read through `version()`, `inputs()`, `outputs()`,
+    // `lock_time()`, written through the doors there, every one of them
+    // through `Fields::write`, which empties the caches before it lends.
+    fields: fields::Fields,
 
     /// Metadata for attaching additional data to the transaction.
     ///
     /// This is not included in the serialized transaction.
-    pub metadata: HashMap<String, Value>,
+    pub metadata: SeededHashMap<String, Value>,
 
     /// Merkle path (BRC-74 BUMP) proving this transaction is in a block.
     ///
     /// When set, indicates this transaction has been mined and has SPV proof.
-    /// Used by `to_beef()` to determine when to stop walking the ancestry chain.
+    /// Used by `to_beef()` to determine when to stop walking the ancestry chain,
+    /// save for a transaction of the 64-byte length that collides with a
+    /// merkle inner node (CVE-2017-12842), whose path is set aside and whose
+    /// sources are still walked.
     pub merkle_path: Option<MerklePath>,
-
-    // Caches for serialization and hashing
-    cached_hash: RefCell<Option<[u8; 32]>>,
-    raw_bytes_cache: RefCell<Option<Vec<u8>>>,
-    hex_cache: RefCell<Option<String>>,
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::ChangeDistribution;
 /// Specifies how change should be distributed among change outputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ChangeDistribution {
     /// Distribute change equally among all change outputs.
     Equal,
     /// Distribute change randomly using Benford's law distribution.
     Random,
+}
 }
 
 /// Script offsets for efficient script retrieval from binary transaction data.
@@ -137,20 +114,26 @@ pub struct ScriptOffset {
     pub length: usize,
 }
 
+/// The reference's words for bytes after a transaction
+/// (`ts-stack@edf6e03` `Transaction.ts:462`, `:535`; #840).
+const TRAILING_DATA: &str = "Serialized transaction contains trailing data";
+
+/// The reference's words for bytes after an EF transaction (`Transaction.ts:419`).
+const EF_TRAILING_DATA: &str = "Serialized EF transaction contains trailing data";
+
+/// Refuses a reader that has not reached its end, in `words`.
+fn refuse_trailing(reader: &Reader, words: &str) -> Result<()> {
+    if reader.is_empty() {
+        Ok(())
+    } else {
+        Err(crate::Error::TransactionError(words.to_string()))
+    }
+}
+
 impl Transaction {
     /// Creates a new empty transaction with default version 1.
     pub fn new() -> Self {
-        Self {
-            version: 1,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
-            lock_time: 0,
-            metadata: HashMap::new(),
-            merkle_path: None,
-            cached_hash: RefCell::new(None),
-            raw_bytes_cache: RefCell::new(None),
-            hex_cache: RefCell::new(None),
-        }
+        Self::with_params(1, Vec::new(), Vec::new(), 0)
     }
 
     /// Creates a new transaction with the specified parameters.
@@ -160,17 +143,14 @@ impl Transaction {
         outputs: Vec<TransactionOutput>,
         lock_time: u32,
     ) -> Self {
-        Self {
+        Self::from_parts(TransactionParts {
             version,
             inputs,
             outputs,
             lock_time,
-            metadata: HashMap::new(),
+            metadata: SeededHashMap::default(),
             merkle_path: None,
-            cached_hash: RefCell::new(None),
-            raw_bytes_cache: RefCell::new(None),
-            hex_cache: RefCell::new(None),
-        }
+        })
     }
 
     /// Parses a transaction from binary data: the bytes are exactly one
@@ -181,7 +161,9 @@ impl Transaction {
     /// the reference's words (`ts-stack@edf6e03` `Transaction.ts:532-535`);
     /// until #840 such bytes were kept as the cached serialization and hashed
     /// into the txid. To read one transaction from the front of a longer
-    /// buffer, use [`from_reader`](Self::from_reader).
+    /// buffer, use [`from_reader`](Self::from_reader). An output amount of
+    /// 2^53 satoshis or more is refused as `TransactionError("Number can only
+    /// safely store up to 53 bits")`, the reference's words (#844).
     ///
     /// ```
     /// use bsv_rs::transaction::Transaction;
@@ -193,9 +175,7 @@ impl Transaction {
     /// # Ok::<(), bsv_rs::Error>(())
     /// ```
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
-        let tx = Self::from_whole(bin, TRAILING_DATA)?;
-        *tx.raw_bytes_cache.borrow_mut() = Some(bin.to_vec());
-        Ok(tx)
+        Self::read_exact(bin.to_vec(), None)
     }
 
     /// One transaction read from `bin`, a byte after it refused in `words`.
@@ -206,15 +186,30 @@ impl Transaction {
         Ok(tx)
     }
 
+    /// The one-input door's reader (#874): exactly one transaction, as
+    /// [`from_binary`](Self::from_binary) reads it, save that an output
+    /// amount is any 64-bit value, as the node's consensus library reads it.
+    /// Beside the transaction, `from_binary`'s refusal when the only one it
+    /// makes is an amount of 2^53 or more; any other refusal is
+    /// `from_binary`'s own error (its amount refusal when such an amount
+    /// precedes it, as `from_binary` stops there).
+    pub(crate) fn from_binary_as_node(bin: &[u8]) -> Result<(Self, Option<crate::Error>)> {
+        let mut amounts = AmountRule::node();
+        let mut reader = Reader::new(bin);
+        let read = Self::read_one(&mut reader, &mut amounts)
+            .and_then(|tx| refuse_trailing(&reader, TRAILING_DATA).map(|()| tx));
+        let reference = amounts.reference_refusal();
+        match read {
+            Ok(tx) => Ok((tx, reference)),
+            Err(error) => Err(reference.unwrap_or(error)),
+        }
+    }
+
     /// Parses a transaction from a hex string: the text is exactly one
     /// transaction, refused as [`from_binary`](Self::from_binary) refuses
     /// bytes after it (#840).
     pub fn from_hex(hex: &str) -> Result<Self> {
-        let bin = from_hex(hex)?;
-        let tx = Self::from_whole(&bin, TRAILING_DATA)?;
-        *tx.hex_cache.borrow_mut() = Some(hex.to_lowercase());
-        *tx.raw_bytes_cache.borrow_mut() = Some(bin);
-        Ok(tx)
+        Self::read_exact(from_hex(hex)?, Some(hex.to_lowercase()))
     }
 
     /// Parses a transaction from Extended Format (BRC-30).
@@ -228,15 +223,15 @@ impl Transaction {
     ///
     /// # Returns
     ///
-    /// The parsed transaction with source transaction data populated.
-    /// An input spending output `n` is given a source transaction of `n + 1`
-    /// outputs, the spent one at `n`; [`from_ef_bounded`](Self::from_ef_bounded)
-    /// reads under a figure for those outputs over every input.
-    /// Bytes from a party you do not trust are read through that door, with a
-    /// figure your memory allows (each output is
-    /// `size_of::<TransactionOutput>()` bytes).
+    /// The parsed transaction with each input's spent output held aside. A
+    /// source or output amount of 2^53 satoshis or more is refused in the
+    /// reference's words, as [`from_binary`](Self::from_binary) refuses one (#844).
+    /// EF carries the one spent output per input; the reader holds it on the
+    /// input ([`TransactionInput::source_output`]) rather than building a
+    /// stand-in `source_transaction`, as the Go SDK keeps the spent output on
+    /// the input.
     pub fn from_ef(ef: &[u8]) -> Result<Self> {
-        Self::read_ef(ef, None)
+        Self::read_ef(ef)
     }
 
     /// Parses a transaction from a hex-encoded Extended Format string.
@@ -247,11 +242,96 @@ impl Transaction {
     ///
     /// # Returns
     ///
-    /// The parsed transaction, as [`from_ef`](Self::from_ef) reads its bytes;
-    /// [`from_hex_ef_bounded`](Self::from_hex_ef_bounded) reads under a figure.
+    /// The parsed transaction, as [`from_ef`](Self::from_ef) reads its bytes.
     pub fn from_hex_ef(hex: &str) -> Result<Self> {
         let bin = from_hex(hex)?;
         Self::from_ef(&bin)
+    }
+
+    /// Reads one transaction from the front of a reader and leaves the
+    /// reader after its lock time, the bytes after it unread: the
+    /// reference's `fromReader` (`ts-stack@edf6e03` `Transaction.ts:466-468`).
+    /// The door for a transaction at the front of a longer buffer, where
+    /// [`from_binary`](Self::from_binary) refuses the bytes after it (#840).
+    /// The transaction holds no copy of the reader's bytes: its serialization
+    /// and txid are computed from its fields. An output amount of 2^53
+    /// satoshis or more is refused in the reference's words, `Number can only
+    /// safely store up to 53 bits` (`Transaction.ts:497`, #844), as every
+    /// reader of a transaction refuses it.
+    ///
+    /// ```
+    /// use bsv_rs::{primitives::Reader, transaction::Transaction};
+    /// let tx = Transaction::new();
+    /// let mut bytes = tx.to_binary();
+    /// bytes.extend_from_slice(&[1, 2, 3, 4]);
+    /// let mut reader = Reader::new(&bytes);
+    /// let read = Transaction::from_reader(&mut reader)?;
+    /// assert_eq!(read.id(), tx.id());
+    /// assert_eq!(read.to_binary(), tx.to_binary());
+    /// assert_eq!(reader.remaining(), 4);
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    pub fn from_reader(reader: &mut Reader) -> Result<Self> {
+        Self::read_one(reader, &mut AmountRule::Reference)
+    }
+
+    /// The one reader of a transaction (#874): `from_reader` under the
+    /// reference's amount rule, the door's reader under the node's.
+    pub(crate) fn read_one(reader: &mut Reader, amounts: &mut AmountRule) -> Result<Self> {
+        let version = reader.read_u32_le()?;
+
+        let input_count = reader.read_var_int_num()?;
+        // Each input is >= 41 bytes (txid 32 + vout 4 + script len 1 +
+        // sequence 4); bound the pre-allocation so a bogus count varint cannot
+        // OOM-abort before any input is read.
+        let mut inputs = Vec::with_capacity(bounded_capacity(input_count, reader.remaining(), 41));
+
+        for _ in 0..input_count {
+            // Read TXID (stored reversed)
+            let mut txid_wire = [0u8; 32];
+            txid_wire.copy_from_slice(reader.read_bytes(32)?);
+            let source_txid = Txid::from_wire_bytes(txid_wire);
+
+            let source_output_index = reader.read_u32_le()?;
+
+            let script_len = reader.read_var_int_num()?;
+            let script_bytes = reader.read_bytes(script_len)?;
+            let unlocking_script = UnlockingScript::from_binary(script_bytes)?;
+
+            let sequence = reader.read_u32_le()?;
+
+            inputs.push(TransactionInput {
+                source_transaction: None,
+                source_txid: Some(source_txid),
+                source_output_index,
+                source_output: None,
+                unlocking_script: Some(unlocking_script),
+                unlocking_script_template: None,
+                sequence,
+            });
+        }
+
+        let output_count = reader.read_var_int_num()?;
+        // Each output is >= 9 bytes (satoshis 8 + script len 1); bound the
+        // pre-allocation so a bogus count cannot OOM-abort before any read.
+        let mut outputs = Vec::with_capacity(bounded_capacity(output_count, reader.remaining(), 9));
+
+        for _ in 0..output_count {
+            let satoshis = amounts.read(reader)?;
+            let script_len = reader.read_var_int_num()?;
+            let script_bytes = reader.read_bytes(script_len)?;
+            let locking_script = LockingScript::from_binary(script_bytes)?;
+
+            outputs.push(TransactionOutput {
+                satoshis: Some(satoshis),
+                locking_script,
+                change: false,
+            });
+        }
+
+        let lock_time = reader.read_u32_le()?;
+
+        Ok(Self::with_params(version, inputs, outputs, lock_time))
     }
 
     /// Parses script offsets from binary transaction data.
@@ -299,7 +379,8 @@ impl Transaction {
         // Parse output offsets
         let output_count = reader.read_var_int_num()?;
         for i in 0..output_count {
-            // Skip satoshis
+            // Skip satoshis, unread as the reference's `br.read(8)` skips
+            // them (`Transaction.ts:456`): no amount refused here (#844).
             reader.read_u64_le()?;
 
             let script_len = reader.read_var_int_num()?;
@@ -330,17 +411,27 @@ impl Transaction {
     // BEEF Format Methods
     // ===================
 
-    /// Parses a transaction from BEEF format.
+    /// Parses a transaction from BEEF format and links its input ancestry
+    /// under a budget, the default link bound
+    /// [`BeefLinkLimits::default`](crate::transaction::BeefLinkLimits::default)
+    /// ([`DEFAULT_MAX_LINK_BYTES`](crate::transaction::BeefLinkLimits::DEFAULT_MAX_LINK_BYTES)
+    /// and its heap twin); a BEEF whose linking passes it is refused with
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit). A caller that
+    /// reads the subject's own fields (its txid, its outputs) and no ancestry
+    /// takes [`from_beef_subject`](Self::from_beef_subject), which links
+    /// nothing and meets no budget (#101).
     ///
     /// # Arguments
     ///
     /// * `beef` - The BEEF binary data
-    /// * `txid` - Optional txid to extract. If None, returns the last transaction.
+    /// * `txid` - Optional txid to extract (a [`Txid`] since #843b:
+    ///   `Some(text.parse()?)` from text). If None, returns the Atomic BEEF's
+    ///   subject, else the last transaction.
     ///
     /// # Returns
     ///
     /// The parsed transaction.
-    pub fn from_beef(beef: &[u8], txid: Option<&str>) -> Result<Self> {
+    pub fn from_beef(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         Self::from_beef_with_limits(beef, txid, &BeefLinkLimits::default())
     }
 
@@ -353,11 +444,12 @@ impl Transaction {
     /// lookup resolver and every other door that parses a stranger's BEEF). A
     /// caller linking a large BEEF whose source it TRUSTS passes
     /// [`BeefLinkLimits::unbounded`](crate::transaction::BeefLinkLimits::unbounded)
-    /// to restore the old, unbounded linking.
+    /// to restore the old, unbounded linking. The txid is a [`Txid`] since
+    /// #843b, as [`from_beef`](Self::from_beef)'s is.
     #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
     pub fn from_beef_with_limits(
         beef: &[u8],
-        txid: Option<&str>,
+        txid: Option<Txid>,
         limits: &BeefLinkLimits,
     ) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
@@ -379,24 +471,33 @@ impl Transaction {
         // zanaadu#284 stored-BEEF corruption and a wrong-subject hazard for any
         // caller validating "the" transaction of an atomic submit.
         let target = match txid {
-            Some(id) => id.to_string(),
-            None => match parsed.atomic_txid.clone() {
+            Some(id) => id,
+            None => match parsed.atomic_txid {
                 Some(atomic) => atomic,
-                None => parsed.txs.last().map(BeefTx::txid).ok_or_else(|| {
+                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
                     crate::Error::TransactionError("No transactions in BEEF".to_string())
                 })?,
             },
         };
         parsed
-            .find_atomic_transaction_limited(&target, limits)?
+            .find_atomic_transaction_limited(target, limits)?
             .ok_or_else(|| {
                 crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
             })
     }
 
-    /// Parses a transaction from Atomic BEEF format.
+    /// Parses a transaction from Atomic BEEF format and links its input
+    /// ancestry under a budget, the default link bound
+    /// [`BeefLinkLimits::default`](crate::transaction::BeefLinkLimits::default),
+    /// as [`from_beef`](Self::from_beef) does; a caller that reads the
+    /// subject alone takes [`from_beef_subject`](Self::from_beef_subject)
+    /// (#101).
     ///
     /// The atomic txid in the BEEF header identifies the transaction to return.
+    ///
+    /// It does not judge BRC-95's atomic rule on the subject's graph (an entry
+    /// the subject does not reach is not refused here): that rule is the
+    /// readers', [`Beef::verify_valid`] and the streaming reader's.
     pub fn from_atomic_beef(beef: &[u8]) -> Result<Self> {
         Self::from_atomic_beef_with_limits(beef, &BeefLinkLimits::default())
     }
@@ -408,7 +509,7 @@ impl Transaction {
     pub fn from_atomic_beef_with_limits(beef: &[u8], limits: &BeefLinkLimits) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
 
-        let txid = parsed.atomic_txid.as_ref().ok_or_else(|| {
+        let txid = parsed.atomic_txid.ok_or_else(|| {
             crate::Error::TransactionError("Not an Atomic BEEF format".to_string())
         })?;
 
@@ -430,19 +531,19 @@ impl Transaction {
     /// applies for the ancestry it does not use. Target resolution is
     /// `from_beef`'s: `txid ?? atomic_txid ?? the last entry`.
     #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
-    pub fn from_beef_subject(beef: &[u8], txid: Option<&str>) -> Result<Self> {
+    pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;
         let target = match txid {
-            Some(id) => id.to_string(),
-            None => match parsed.atomic_txid.clone() {
+            Some(id) => id,
+            None => match parsed.atomic_txid {
                 Some(atomic) => atomic,
-                None => parsed.txs.last().map(BeefTx::txid).ok_or_else(|| {
+                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
                     crate::Error::TransactionError("No transactions in BEEF".to_string())
                 })?,
             },
         };
         parsed
-            .find_txid(&target)
+            .find_txid(target)
             .and_then(|b| b.tx().cloned())
             .ok_or_else(|| {
                 crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
@@ -453,7 +554,9 @@ impl Transaction {
     ///
     /// This method walks the `source_transaction` chain for each input,
     /// collecting all ancestor transactions and their merkle proofs until
-    /// it reaches transactions that are proven (have a `merkle_path`).
+    /// it reaches transactions whose `merkle_path` proves them (a 64-byte
+    /// transaction's path is set aside and its inputs are walked,
+    /// CVE-2017-12842).
     /// The entries are written in the order the walk collects them — each
     /// entry's sources above it, this transaction last (BRC-62's rule) —
     /// not the dependency order [`Beef::to_binary`](crate::transaction::Beef)
@@ -477,7 +580,7 @@ impl Transaction {
     /// its source transaction.
     pub fn to_beef(&self, allow_partial: bool) -> Result<Vec<u8>> {
         let mut beef = self.ancestry_beef(BEEF_V2, allow_partial)?;
-        Ok(beef.to_binary())
+        beef.to_binary()
     }
 
     /// Serializes this transaction and its ancestors to BEEF V1 format.
@@ -502,7 +605,7 @@ impl Transaction {
     /// its source transaction.
     pub fn to_beef_v1(&self, allow_partial: bool) -> Result<Vec<u8>> {
         let mut beef = self.ancestry_beef(BEEF_V1, allow_partial)?;
-        Ok(beef.to_binary())
+        beef.to_binary()
     }
 
     /// Serializes this transaction to Atomic BEEF format.
@@ -511,8 +614,11 @@ impl Transaction {
     /// followed by this transaction's TXID, and then the BEEF data containing
     /// only this transaction and its dependencies, this transaction last on the
     /// wire (BRC-62's rule; see [`to_beef`](Self::to_beef)): the closure is
-    /// sorted and this transaction then moved last by
-    /// [`Beef::to_binary_atomic`].
+    /// sorted as [`Beef::to_binary_atomic`] sorts it and this transaction is
+    /// then moved last (since 0.8.8; until then a graph holding a proven
+    /// entry beside a missing source left it ahead of the proven ones), while
+    /// `Beef::to_binary_atomic` on a BEEF a caller assembles by hand keeps
+    /// its documented dependency sort.
     ///
     /// # Arguments
     ///
@@ -529,8 +635,7 @@ impl Transaction {
     /// its source transaction.
     pub fn to_atomic_beef(&self, allow_partial: bool) -> Result<Vec<u8>> {
         let mut beef = self.ancestry_beef(BEEF_V2, allow_partial)?;
-        let txid = self.id();
-        beef.to_binary_atomic(&txid)
+        beef.to_binary_atomic_subject_last(self.txid())
     }
 
     /// The BEEF of this transaction and its ancestry under `version`'s word,
@@ -541,35 +646,26 @@ impl Transaction {
     /// as the reference's transaction door writes what it collects without a
     /// sort (`ts-stack@edf6e03` `Transaction.ts:1787-1839`), while its
     /// `Beef.toBinary` — and this crate's — still sorts a BEEF a caller
-    /// assembles by hand. Until 0.8.8 the doors sorted, so a graph holding
+    /// assembles by hand. The atomic door sorts its closure as
+    /// [`Beef::to_binary_atomic`] does and then moves this transaction last
+    /// (0.8.8's fold), where `Beef::to_binary_atomic` on a BEEF a caller
+    /// assembles by hand writes the sort alone. Until 0.8.8 the doors sorted, so a graph holding
     /// a proven entry beside a missing source wrote the subject before it.
     fn ancestry_beef(&self, version: u32, allow_partial: bool) -> Result<Beef> {
         let mut beef = Beef::with_version(version);
 
         // Collect all ancestors in dependency order
-        let mut seen_txids: HashSet<String> = HashSet::new();
+        let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
-        let mut bumps: Vec<MerklePath> = Vec::new();
-        let mut bump_index_by_root: HashMap<String, usize> = HashMap::new();
+        // Every proof met, with the txid it proves, in the walk's order.
+        let mut proofs: Vec<(Txid, MerklePath)> = Vec::new();
 
-        self.collect_ancestors(
-            allow_partial,
-            &mut seen_txids,
-            &mut ancestors,
-            &mut bumps,
-            &mut bump_index_by_root,
-        )?;
+        self.collect_ancestors(allow_partial, &mut seen_txids, &mut ancestors, &mut proofs)?;
 
-        // Add all collected merkle paths to the BEEF
-        for bump in bumps {
-            beef.merge_bump(bump);
-        }
-
-        // The ancestors as the walk collected them, each entry's sources
-        // above it, this transaction last
-        for ancestor in ancestors {
-            beef.merge_transaction(ancestor);
-        }
+        // The proofs merged as BUMPs, a block's folded in one pass where that
+        // is exact, and the ancestors in dependency order, each entry alone
+        // (#764's fold), its index the last BUMP holding its txid (#1165).
+        beef.merge_ancestry(&proofs, ancestors);
 
         beef.hold_order();
         Ok(beef)
@@ -577,8 +673,11 @@ impl Transaction {
 
     /// Collects ancestor transactions and their merkle proofs.
     ///
-    /// This implements the same algorithm as the TypeScript and Go SDKs:
-    /// - If this transaction has a merkle_path (is proven), add it and stop descending
+    /// The ancestry walk:
+    /// - If this transaction has a merkle_path it is proven and not descended;
+    ///   a transaction of the length that collides with a merkle inner node
+    ///   (CVE-2017-12842) is judged unproven, its path set aside, and the walk
+    ///   descends its inputs and keeps its sources, like any unproven one
     /// - Otherwise, collect ancestors from each input's source_transaction first
     /// - Ancestors are returned in dependency order (oldest first)
     /// - Merkle proofs are deduplicated by block height and computed root
@@ -598,18 +697,18 @@ impl Transaction {
     /// * `allow_partial` - If true, skip inputs with missing source transactions
     /// * `seen_txids` - Set of already-processed txids (for cycle detection)
     /// * `ancestors` - Output vector of ancestor transactions in dependency order
-    /// * `bumps` - Output vector of deduplicated merkle paths
-    /// * `bump_index_by_root` - Map from "height:root" to bump index for deduplication
+    /// * `proofs` - Output: every merkle path met, with the txid it proves, in
+    ///   the walk's order; the caller merges them into BUMPs
     fn collect_ancestors(
         &self,
         allow_partial: bool,
-        seen_txids: &mut HashSet<String>,
+        seen_txids: &mut SeededHashSet<String>,
         ancestors: &mut Vec<Transaction>,
-        bumps: &mut Vec<MerklePath>,
-        bump_index_by_root: &mut HashMap<String, usize>,
+        proofs: &mut Vec<(Txid, MerklePath)>,
     ) -> Result<()> {
-        /// An unproven transaction whose sources are being collected, and how
-        /// many of its inputs (counted from the last) are left to visit.
+        /// An unproven or set-aside (64-byte) transaction whose sources are
+        /// being collected, and how many of its inputs (counted from the last)
+        /// are left to visit.
         struct Frame<'a> {
             tx: &'a Transaction,
             txid: String,
@@ -624,36 +723,38 @@ impl Transaction {
                 if seen_txids.contains(&txid) {
                     // Already collected: skip it.
                 } else if let Some(ref merkle_path) = tx.merkle_path {
-                    // Proven (mined): add the proof and the transaction, and
-                    // do not descend. Deduplicate merkle proofs by block
-                    // height and computed root.
-                    let root = merkle_path.compute_root(Some(&txid)).unwrap_or_default();
-                    let key = format!("{}:{}", merkle_path.block_height, root);
+                    // A proof is claimed: its path is merged as a BUMP
+                    // (`Beef::merge_ancestry`, by block height and computed
+                    // root); the entry later takes the index of the BUMP
+                    // holding its txid (none for a claim that does not hold
+                    // it). A 64-byte transaction's path is set aside
+                    // (CVE-2017-12842, `is_ambiguous_merkle_leaf`): the walk
+                    // descends its inputs and keeps its sources; any other
+                    // length is not descended.
+                    proofs.push((tx.txid(), merkle_path.clone()));
 
-                    if let Some(&existing_idx) = bump_index_by_root.get(&key) {
-                        // Combine with existing bump at same height/root
-                        if bumps[existing_idx].combine(merkle_path).is_err() {
-                            // If combine fails, just add as new
-                            let new_idx = bumps.len();
-                            bumps.push(merkle_path.clone());
-                            bump_index_by_root.insert(key, new_idx);
-                        }
+                    if crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(
+                        tx.to_binary().len(),
+                    ) {
+                        // Set aside: descend its inputs as an unproven
+                        // transaction's; the Frame adds it to `ancestors` once
+                        // its sources are collected, so it is added exactly once.
+                        stack.push(Frame {
+                            tx,
+                            txid,
+                            inputs_left: tx.inputs().len(),
+                        });
                     } else {
-                        // Add as new bump
-                        let new_idx = bumps.len();
-                        bumps.push(merkle_path.clone());
-                        bump_index_by_root.insert(key, new_idx);
+                        seen_txids.insert(txid);
+                        ancestors.push(tx.clone_for_beef());
                     }
-
-                    seen_txids.insert(txid);
-                    ancestors.push(tx.clone_for_beef());
                 } else {
                     // Not proven: collect its sources first, last input first
                     // (like the TypeScript SDK) for the dependency order.
                     stack.push(Frame {
                         tx,
                         txid,
-                        inputs_left: tx.inputs.len(),
+                        inputs_left: tx.inputs().len(),
                     });
                 }
             }
@@ -672,12 +773,14 @@ impl Transaction {
             }
             top.inputs_left -= 1;
             let i = top.inputs_left;
-            let input = &top.tx.inputs[i];
+            let input = &top.tx.inputs()[i];
             if let Some(source_tx) = input.source_transaction.as_deref() {
                 entering = Some(source_tx);
             } else if !allow_partial {
                 // Missing source transaction and not allowing partial
-                let source_txid = input.source_txid.as_deref().unwrap_or("unknown");
+                let source_txid = input
+                    .source_txid
+                    .map_or_else(|| "unknown".to_string(), |txid| txid.to_string());
                 return Err(crate::Error::TransactionError(format!(
                     "Missing source transaction for input {} (txid: {}). \
                      Set allow_partial=true to skip missing source transactions.",
@@ -686,34 +789,6 @@ impl Transaction {
             }
             // If allow_partial and source_transaction is None, just skip this input
         }
-    }
-
-    /// The copy of this transaction a BEEF stores: every field but the
-    /// ancestry, with each input's `source_txid` filled from its source when
-    /// it had none, so its bytes, its txid and its input txids are this
-    /// transaction's.
-    fn clone_for_beef(&self) -> Transaction {
-        let mut copy = self.clone_without_sources();
-        for (copy_input, input) in copy.inputs.iter_mut().zip(&self.inputs) {
-            if copy_input.source_txid.is_none() {
-                if let Some(source) = input.source_transaction.as_deref() {
-                    copy_input.source_txid = Some(source.id());
-                }
-            }
-        }
-        copy
-    }
-
-    /// Invalidates all serialization caches.
-    ///
-    /// Public because `inputs`/`outputs` are public fields: after mutating
-    /// them directly (e.g. setting `outputs[i].satoshis` or an input's
-    /// `unlocking_script`), call this so `to_binary()`/`hash()`/`id()` reflect
-    /// the mutation instead of returning stale cached bytes.
-    pub fn invalidate_caches(&self) {
-        *self.cached_hash.borrow_mut() = None;
-        *self.raw_bytes_cache.borrow_mut() = None;
-        *self.hex_cache.borrow_mut() = None;
     }
 
     /// Adds an input to the transaction.
@@ -739,8 +814,7 @@ impl Transaction {
             input.sequence = 0xFFFFFFFF;
         }
 
-        self.invalidate_caches();
-        self.inputs.push(input);
+        self.inputs_mut().push(input);
         Ok(())
     }
 
@@ -760,8 +834,7 @@ impl Transaction {
             ));
         }
 
-        self.invalidate_caches();
-        self.outputs.push(output);
+        self.outputs_mut().push(output);
         Ok(())
     }
 
@@ -928,14 +1001,18 @@ impl Transaction {
     /// Adds an input from a previous TXID, output index, locking script, and satoshis,
     /// with an unlocking script template.
     ///
-    /// This is a convenience wrapper that creates a `TransactionInput` with a minimal
-    /// source transaction containing the specified locking script and satoshis at the
-    /// correct output index. This allows signing to work without having the full source
-    /// transaction available, matching the Go SDK's `AddInputFrom` method.
+    /// This is a convenience wrapper that creates a `TransactionInput` holding the
+    /// spent output (the given locking script and satoshis) aside in
+    /// [`TransactionInput::source_output`]. This allows signing to work without having
+    /// the full source transaction available, matching the Go SDK's `AddInputFrom`
+    /// method, which keeps the spent output on the input (`SetSourceTxOutput`).
     ///
     /// # Arguments
     ///
-    /// * `prev_txid` - The hex-encoded TXID of the previous transaction
+    /// * `prev_txid` - The TXID of the previous transaction, a [`Txid`] since
+    ///   #843 (its hex text until then, parsed here): a caller with text writes
+    ///   `Txid::from_hex(text)?`, which refuses any text that is not 64 hex
+    ///   digits in its own words
     /// * `vout` - The index of the output being spent
     /// * `prev_locking_script` - The locking script of the output being spent
     /// * `satoshis` - The satoshi value of the output being spent
@@ -943,69 +1020,71 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns an error if the TXID is empty or not valid hex encoding of 32 bytes.
+    /// Returns `add_input`'s error. A text that names no txid is refused where
+    /// the caller parses it, by [`Txid::from_hex`], since #843.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// use bsv_rs::transaction::Transaction;
-    /// use bsv_rs::script::{LockingScript, templates::P2PKH};
+    /// ```
+    /// use bsv_rs::primitives::PrivateKey;
+    /// use bsv_rs::script::templates::P2PKH;
+    /// use bsv_rs::script::{LockingScript, SignOutputs};
+    /// use bsv_rs::transaction::{Transaction, Txid};
     ///
+    /// let key = PrivateKey::from_hex(&"01".repeat(32))?;
     /// let mut tx = Transaction::new();
-    /// let locking_script = LockingScript::from_hex("76a914...88ac")?;
     /// tx.add_input_from(
-    ///     "abc123...",
+    ///     Txid::from_hex(&"ab".repeat(32))?,
     ///     0,
-    ///     &locking_script,
+    ///     &LockingScript::from_hex("51")?,
     ///     100_000,
-    ///     P2PKH::new().unlock(&private_key, None, None, None)?,
+    ///     P2PKH::unlock(&key, SignOutputs::All, false),
     /// )?;
+    /// assert_eq!(tx.inputs()[0].source_txid, Some(Txid::from_hex(&"ab".repeat(32))?));
+    /// # Ok::<(), bsv_rs::Error>(())
+    /// ```
+    ///
+    /// A text is no `Txid`:
+    ///
+    /// ```compile_fail,E0308
+    /// use bsv_rs::primitives::PrivateKey;
+    /// use bsv_rs::script::templates::P2PKH;
+    /// use bsv_rs::script::{LockingScript, SignOutputs};
+    /// use bsv_rs::transaction::Transaction;
+    ///
+    /// let key = PrivateKey::from_hex(&"01".repeat(32)).unwrap();
+    /// let mut tx = Transaction::new();
+    /// tx.add_input_from(
+    ///     &"ab".repeat(32),
+    ///     0,
+    ///     &LockingScript::new(),
+    ///     1,
+    ///     P2PKH::unlock(&key, SignOutputs::All, false),
+    /// );
     /// ```
     pub fn add_input_from(
         &mut self,
-        prev_txid: &str,
+        prev_txid: Txid,
         vout: u32,
         prev_locking_script: &LockingScript,
         satoshis: u64,
         template: crate::script::ScriptTemplateUnlock,
     ) -> Result<()> {
-        // Validate the TXID
-        if prev_txid.is_empty() {
-            return Err(crate::Error::TransactionError(
-                "Previous TXID must not be empty".to_string(),
-            ));
-        }
-
-        let txid_bytes = from_hex(prev_txid)?;
-        if txid_bytes.len() != 32 {
-            return Err(crate::Error::TransactionError(format!(
-                "Invalid TXID length: expected 32 bytes (64 hex chars), got {} bytes",
-                txid_bytes.len()
-            )));
-        }
-
-        // Build a minimal source transaction with the correct output at the given index
-        let mut source_tx = Transaction::new();
-        for _ in 0..vout {
-            source_tx
-                .outputs
-                .push(TransactionOutput::new(0, LockingScript::new()));
-        }
-        source_tx.outputs.push(TransactionOutput::new(
+        // Hold the one spent output aside, as the Go SDK does, rather than
+        // building a stand-in source transaction to carry it.
+        let mut input = TransactionInput::new(prev_txid, vout);
+        input.set_source_output(TransactionOutput::new(
             satoshis,
             prev_locking_script.clone(),
         ));
-
-        let mut input = TransactionInput::new(prev_txid.to_string(), vout);
-        input.source_transaction = Some(Box::new(source_tx));
         input.set_unlocking_script_template(template);
         self.add_input(input)
     }
 
     /// Adds inputs from a slice of UTXOs.
     ///
-    /// For each UTXO, creates a `TransactionInput` with a minimal source transaction
-    /// containing the UTXO's locking script and satoshis at the correct output index.
+    /// For each UTXO, creates a `TransactionInput` holding the spent output (the UTXO's
+    /// locking script and satoshis) aside in [`TransactionInput::source_output`].
     /// The unlocking script template is **not** set; the caller must set templates on
     /// the inputs separately or provide them during signing.
     ///
@@ -1013,60 +1092,39 @@ impl Transaction {
     ///
     /// # Arguments
     ///
-    /// * `utxos` - The UTXOs to add as inputs
+    /// * `utxos` - The UTXOs to add as inputs; each [`Utxo`](super::Utxo)'s txid
+    ///   a [`Txid`] since #843, parsed where the caller holds the text
     ///
     /// # Errors
     ///
-    /// Returns an error if any UTXO has an empty or invalid TXID.
+    /// Returns `add_input`'s error for the first input it refuses.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// use bsv_rs::transaction::{Transaction, Utxo};
+    /// ```
     /// use bsv_rs::script::LockingScript;
+    /// use bsv_rs::transaction::{Transaction, Txid, Utxo};
     ///
-    /// let utxos = vec![
-    ///     Utxo {
-    ///         txid: "abc123...".to_string(),
-    ///         vout: 0,
-    ///         satoshis: 100_000,
-    ///         locking_script: LockingScript::from_hex("76a914...88ac")?,
-    ///     },
-    /// ];
+    /// let utxos = vec![Utxo {
+    ///     txid: Txid::from_hex(&"cd".repeat(32))?,
+    ///     vout: 0,
+    ///     satoshis: 100_000,
+    ///     locking_script: LockingScript::from_hex("51")?,
+    /// }];
     /// let mut tx = Transaction::new();
     /// tx.add_inputs_from_utxos(&utxos)?;
+    /// assert_eq!(tx.inputs()[0].source_txid, Some(utxos[0].txid));
+    /// # Ok::<(), bsv_rs::Error>(())
     /// ```
     pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()> {
         for utxo in utxos {
-            // Validate the TXID
-            if utxo.txid.is_empty() {
-                return Err(crate::Error::TransactionError(
-                    "UTXO TXID must not be empty".to_string(),
-                ));
-            }
-
-            let txid_bytes = from_hex(&utxo.txid)?;
-            if txid_bytes.len() != 32 {
-                return Err(crate::Error::TransactionError(format!(
-                    "Invalid UTXO TXID length: expected 32 bytes (64 hex chars), got {} bytes",
-                    txid_bytes.len()
-                )));
-            }
-
-            // Build a minimal source transaction with the correct output at the given index
-            let mut source_tx = Transaction::new();
-            for _ in 0..utxo.vout {
-                source_tx
-                    .outputs
-                    .push(TransactionOutput::new(0, LockingScript::new()));
-            }
-            source_tx.outputs.push(TransactionOutput::new(
+            // Hold the one spent output aside, as the Go SDK does, rather than
+            // building a stand-in source transaction to carry it.
+            let mut input = TransactionInput::new(utxo.txid, utxo.vout);
+            input.set_source_output(TransactionOutput::new(
                 utxo.satoshis,
                 utxo.locking_script.clone(),
             ));
-
-            let mut input = TransactionInput::new(utxo.txid.clone(), utxo.vout);
-            input.source_transaction = Some(Box::new(source_tx));
             self.add_input(input)?;
         }
         Ok(())
@@ -1084,25 +1142,12 @@ impl Transaction {
 
     /// Serializes the transaction to binary format.
     pub fn to_binary(&self) -> Vec<u8> {
-        if let Some(ref bytes) = *self.raw_bytes_cache.borrow() {
-            return bytes.clone();
-        }
-
-        let bytes = self.build_serialized_bytes();
-        *self.raw_bytes_cache.borrow_mut() = Some(bytes.clone());
-        bytes
+        self.serialized_bytes().to_vec()
     }
 
     /// Serializes the transaction to a hex string.
     pub fn to_hex(&self) -> String {
-        if let Some(ref hex) = *self.hex_cache.borrow() {
-            return hex.clone();
-        }
-
-        let bytes = self.to_binary();
-        let hex = to_hex(&bytes);
-        *self.hex_cache.borrow_mut() = Some(hex.clone());
-        hex
+        self.serialized_hex().to_string()
     }
 
     /// Serializes the transaction to Extended Format (BRC-30).
@@ -1111,20 +1156,38 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns an error if any input is missing its source transaction.
+    /// Returns an error if any input is missing its source transaction, and,
+    /// since #843d7, if a linked source output's amount or an output's amount
+    /// is 2^53 satoshis or more: `TransactionError("The number is larger than
+    /// 2 ^ 53 (unsafe)")`, the reference writer's words, at the amount in
+    /// written order, as its `toEF` throws (`from_ef` refuses such bytes).
+    /// For an input that names no txid (`TransactionInput::source_txid`
+    /// `None`, as `with_source_transaction` and `add_input_from_tx` leave it)
+    /// the same refusal for such an amount in ANY output of its source, or of
+    /// a source reached through inputs naming no txid, ahead of that input's
+    /// other checks: the reference writes such an outpoint from the source's
+    /// `hash()`, its plain writer (`Transaction.ts:1137-1138`). This crate's
+    /// `to_binary`, `hash` and `id` refuse nothing (the node's serializer).
     pub fn to_ef(&self) -> Result<Vec<u8>> {
         let mut writer = Writer::new();
 
-        writer.write_u32_le(self.version);
+        writer.write_u32_le(self.version());
 
         // Write EF marker
         writer.write_bytes(&[0x00, 0x00, 0x00, 0x00, 0x00, 0xEF]);
 
         // Write inputs with source data
-        writer.write_var_int(self.inputs.len() as u64);
-        for input in &self.inputs {
+        writer.write_var_int(self.inputs().len() as u64);
+        for input in self.inputs() {
             // Get TXID bytes (reversed)
             let txid_bytes = input.get_source_txid_bytes()?;
+            // An input naming no txid: the reference writes its source's
+            // hash, which refuses an amount of 2^53 or more there (#843d7's fold).
+            if input.source_txid.is_none() {
+                if let Some(source) = input.source_transaction.as_deref() {
+                    unnamed_source_amounts(source)?;
+                }
+            }
             writer.write_bytes(&txid_bytes);
 
             writer.write_u32_le(input.source_output_index);
@@ -1142,22 +1205,23 @@ impl Transaction {
 
             writer.write_u32_le(input.sequence);
 
-            // Get source satoshis and locking script
-            let source_tx = input.source_transaction.as_ref().ok_or_else(|| {
-                crate::Error::TransactionError(
-                    "All inputs must have source transactions when serializing to EF format"
-                        .to_string(),
-                )
-            })?;
-
-            let source_output = source_tx
-                .outputs
-                .get(input.source_output_index as usize)
-                .ok_or_else(|| {
+            // The output held aside, or the one at `source_output_index` of a
+            // linked source (source wins); an input with a linked source whose
+            // output index is out of bounds keeps its own refusal.
+            let source_output = match (&input.source_transaction, &input.source_output) {
+                (Some(_), _) => input.spent_output().ok_or_else(|| {
                     crate::Error::TransactionError("Source output index out of bounds".to_string())
-                })?;
+                })?,
+                (None, Some(output)) => output,
+                (None, None) => {
+                    return Err(crate::Error::TransactionError(
+                        "All inputs must have source transactions when serializing to EF format"
+                            .to_string(),
+                    ))
+                }
+            };
 
-            writer.write_u64_le(source_output.satoshis.unwrap_or(0));
+            writer.write_u64_le(written_amount(source_output.satoshis.unwrap_or(0))?);
 
             let locking_script = source_output.locking_script.to_binary();
             writer.write_var_int(locking_script.len() as u64);
@@ -1165,121 +1229,42 @@ impl Transaction {
         }
 
         // Write outputs
-        writer.write_var_int(self.outputs.len() as u64);
-        for output in &self.outputs {
-            writer.write_u64_le(output.satoshis.unwrap_or(0));
+        writer.write_var_int(self.outputs().len() as u64);
+        for output in self.outputs() {
+            writer.write_u64_le(written_amount(output.satoshis.unwrap_or(0))?);
 
             let script = output.locking_script.to_binary();
             writer.write_var_int(script.len() as u64);
             writer.write_bytes(&script);
         }
 
-        writer.write_u32_le(self.lock_time);
+        writer.write_u32_le(self.lock_time());
 
         Ok(writer.into_bytes())
     }
 
     /// Serializes the transaction to a hex-encoded Extended Format string.
+    ///
+    /// # Errors
+    ///
+    /// What [`to_ef`](Self::to_ef) refuses, an amount of 2^53 or more among
+    /// them (#843d7).
     pub fn to_hex_ef(&self) -> Result<String> {
         Ok(to_hex(&self.to_ef()?))
-    }
-
-    /// Hashes, deepest first, every linked source whose id this transaction's
-    /// serialization reads THROUGH the source (an input with no
-    /// `source_txid`, the shape `add_input_from_tx` builds), so reading an id
-    /// never recurses more than one level: a chain built that way used to
-    /// recurse once per link through `id()` (0.3.35, bsv-stack-lean #57). The
-    /// reference does the same before it serializes (`@bsv/sdk`
-    /// `Transaction.materializeSourceTXIDs`).
-    fn hash_sources_without_txids(&self) {
-        fn unhashed(input: &TransactionInput) -> Option<&Transaction> {
-            if input.source_txid.is_some() {
-                return None;
-            }
-            input
-                .source_transaction
-                .as_deref()
-                .filter(|source| source.cached_hash.borrow().is_none())
-        }
-        if self.inputs.iter().all(|input| unhashed(input).is_none()) {
-            return;
-        }
-        // Every reachable source to hash, each after the one that links it,
-        // so the reversed list hashes a source before anything that reads it.
-        let mut order: Vec<&Transaction> = Vec::new();
-        let mut stack: Vec<&Transaction> = vec![self];
-        while let Some(tx) = stack.pop() {
-            for source in tx.inputs.iter().filter_map(unhashed) {
-                order.push(source);
-                stack.push(source);
-            }
-        }
-        for source in order.into_iter().rev() {
-            source.hash();
-        }
-    }
-
-    /// Builds the serialized bytes for this transaction.
-    fn build_serialized_bytes(&self) -> Vec<u8> {
-        self.hash_sources_without_txids();
-        let mut writer = Writer::new();
-
-        writer.write_u32_le(self.version);
-
-        // Write inputs
-        writer.write_var_int(self.inputs.len() as u64);
-        for input in &self.inputs {
-            // Write TXID (reversed)
-            if let Ok(txid_bytes) = input.get_source_txid_bytes() {
-                writer.write_bytes(&txid_bytes);
-            } else if let Some(ref tx) = input.source_transaction {
-                let hash = tx.hash();
-                writer.write_bytes(&hash);
-            } else {
-                writer.write_bytes(&[0u8; 32]);
-            }
-
-            writer.write_u32_le(input.source_output_index);
-
-            // Write unlocking script
-            if let Some(ref script) = input.unlocking_script {
-                let script_bytes = script.to_binary();
-                writer.write_var_int(script_bytes.len() as u64);
-                writer.write_bytes(&script_bytes);
-            } else {
-                writer.write_var_int(0);
-            }
-
-            writer.write_u32_le(input.sequence);
-        }
-
-        // Write outputs
-        writer.write_var_int(self.outputs.len() as u64);
-        for output in &self.outputs {
-            writer.write_u64_le(output.satoshis.unwrap_or(0));
-
-            let script = output.locking_script.to_binary();
-            writer.write_var_int(script.len() as u64);
-            writer.write_bytes(&script);
-        }
-
-        writer.write_u32_le(self.lock_time);
-
-        writer.into_bytes()
     }
 
     /// Computes the transaction hash (double SHA-256).
     ///
     /// This is the internal byte order hash, not the display TXID.
     pub fn hash(&self) -> [u8; 32] {
-        if let Some(hash) = *self.cached_hash.borrow() {
-            return hash;
-        }
+        self.serialized_hash()
+    }
 
-        let bytes = self.to_binary();
-        let hash = sha256d(&bytes);
-        *self.cached_hash.borrow_mut() = Some(hash);
-        hash
+    /// Returns the transaction ID as a [`Txid`]: the double SHA-256 of the
+    /// serialized fields, the value an input that spends this transaction
+    /// holds as its `source_txid` (#845).
+    pub fn txid(&self) -> Txid {
+        Txid::from_wire_bytes(self.hash())
     }
 
     /// Returns the transaction ID (TXID).
@@ -1310,14 +1295,11 @@ impl Transaction {
     /// - An input's `source_txid` (64 hex digits) is not the id of its linked
     ///   source, and that source has an input or a merkle path (#848, the
     ///   reference's refusal and words, `Transaction.ts:964-984`); no template
-    ///   runs and no field moves. A descriptor source (no input, no path) is
-    ///   exempt.
+    ///   runs and no field moves
     /// - Template signing fails
     pub async fn sign(&mut self) -> Result<()> {
-        self.invalidate_caches();
-
         // Validate all outputs have amounts
-        for output in &self.outputs {
+        for output in self.outputs() {
             if output.satoshis.is_none() {
                 if output.change {
                     return Err(crate::Error::TransactionError(
@@ -1335,18 +1317,16 @@ impl Transaction {
             }
         }
 
-        // No complete or anchored source linked under another txid is signed
-        // (#848): the signature would commit to the named outpoint with the
-        // linked source's amount and script.
-        super::source_link::refuse_at_sign(&self.inputs)?;
+        // No complete source linked under another txid is signed (#848).
+        super::source_link::refuse_at_sign(self.inputs())?;
 
         // Sign each input with a template
         let raw_tx = self.to_binary();
 
-        for i in 0..self.inputs.len() {
-            if self.inputs[i].unlocking_script_template.is_some() {
+        for i in 0..self.inputs().len() {
+            if self.inputs()[i].unlocking_script_template.is_some() {
                 // Get source data for signing context
-                let source_satoshis = self.inputs[i].source_satoshis().ok_or_else(|| {
+                let source_satoshis = self.inputs()[i].source_satoshis().ok_or_else(|| {
                     crate::Error::TransactionError(format!(
                         "Input {} is missing source satoshis for signing",
                         i
@@ -1354,7 +1334,7 @@ impl Transaction {
                 })?;
 
                 // Clone the locking script to avoid borrow issues
-                let locking_script = self.inputs[i]
+                let locking_script = self.inputs()[i]
                     .source_locking_script()
                     .ok_or_else(|| {
                         crate::Error::TransactionError(format!(
@@ -1365,7 +1345,7 @@ impl Transaction {
                     .clone();
 
                 // Take the template temporarily
-                let Some(template) = self.inputs[i].unlocking_script_template.take() else {
+                let Some(template) = self.inputs_mut()[i].unlocking_script_template.take() else {
                     continue;
                 };
 
@@ -1373,70 +1353,49 @@ impl Transaction {
                     SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
                 let unlocking = template.sign(&context)?;
 
-                self.inputs[i].unlocking_script = Some(unlocking);
-                self.inputs[i].unlocking_script_template = Some(template);
+                let input = &mut self.inputs_mut()[i];
+                input.unlocking_script = Some(unlocking);
+                input.unlocking_script_template = Some(template);
             }
         }
-
-        // Invalidate caches after signing
-        self.invalidate_caches();
 
         Ok(())
     }
 
-    /// Computes fees and distributes change.
+    /// Computes fees and distributes change, as the reference's `fee` does
+    /// (`ts-stack@edf6e03` `Transaction.ts:770-862`).
     ///
     /// # Arguments
     ///
-    /// * `model` - Optional fee model. If None, uses a default 1 sat/byte rate.
+    /// * `fee_sats` - The fee in satoshis. If `None`, one satoshi per byte of
+    ///   [`Transaction::estimate_size`], where the reference's default is its
+    ///   live fee policy (a stated difference, #871).
     /// * `change_distribution` - How to distribute change among change outputs.
     ///
     /// # Errors
     ///
-    /// Returns an error if source transactions are missing for inputs.
+    /// In the reference's order and words (#871): a fee past 21e14 satoshis;
+    /// then for each input in turn, no source transaction, a source output
+    /// that does not exist, a source output with no amount or one past 21e14,
+    /// an input total past 21e14; then for each output that is not a change
+    /// output, no amount or one past 21e14, an output total past 21e14; then
+    /// inputs that cannot pay the outputs and the fee
+    /// (`Transaction inputs are insufficient for the requested outputs and fee.`).
+    /// The transaction is unchanged on `Err`.
     pub async fn fee(
         &mut self,
         fee_sats: Option<u64>,
         change_distribution: ChangeDistribution,
     ) -> Result<()> {
-        self.invalidate_caches();
-
-        // Calculate fee based on transaction size if not provided
-        let fee = match fee_sats {
-            Some(f) => f,
-            None => {
-                // Estimate transaction size and use 1 sat/byte as default
-                self.estimate_size() as u64
-            }
-        };
-
-        // Calculate total input satoshis
-        let mut total_in: u64 = 0;
-        for input in &self.inputs {
-            let sats = input.source_satoshis().ok_or_else(|| {
-                crate::Error::TransactionError(
-                    "Source transactions are required for all inputs during fee computation"
-                        .to_string(),
-                )
-            })?;
-            total_in = super::amount::add_amount(total_in, sats, "Transaction input total")?;
-        }
-
-        // Calculate total output satoshis (excluding change)
-        let mut total_out: u64 = 0;
-        for output in &self.outputs {
-            if !output.change {
-                let sats = output.satoshis.unwrap_or(0);
-                total_out = super::amount::add_amount(total_out, sats, "Transaction output total")?;
-            }
-        }
-
-        // Calculate change
-        let change = total_in.saturating_sub(fee).saturating_sub(total_out);
+        let fee = super::amount::require_satoshi_amount(
+            Some(fee_sats.unwrap_or_else(|| self.estimate_size() as u64)),
+            "Computed transaction fee",
+        )?;
+        let change = self.calculate_change(fee)?;
 
         if change == 0 {
             // Remove change outputs if no change
-            self.outputs.retain(|o| !o.change);
+            self.outputs_mut().retain(|o| !o.change);
             return Ok(());
         }
 
@@ -1446,59 +1405,97 @@ impl Transaction {
         Ok(())
     }
 
-    /// Distributes change among change outputs. The random arm is the
-    /// reference's `#distributeChange` (`ts-stack@edf6e03` `Transaction.ts:864-897`):
-    /// a Benford portion of what remains to each but the last, the rest to the
-    /// last, an output at 0 satoshis where the change runs out, as there (#868).
-    /// The equal arm writes `change / n` to each and one satoshi more to each of
-    /// the first `change % n`, where the reference gives the remainder to the
-    /// last (`:886-892`; stated, the root `CLAUDE.md` row).
-    fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) {
-        let change_outputs: Vec<usize> = self
-            .outputs
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| o.change)
-            .map(|(i, _)| i)
-            .collect();
+    /// The input total of every source output, each checked as an amount
+    /// (`Input N source amount`), refused where an input has no source
+    /// transaction (`missing_source`, the caller's words) or names a source
+    /// output that does not exist (`Transaction.ts:836-848`, `:904-919`).
+    fn source_total(&self, missing_source: &str) -> Result<u64> {
+        let mut total: u64 = 0;
+        for (index, input) in self.inputs().iter().enumerate() {
+            // The output held aside, or the one at `source_output_index` of a
+            // linked source (source wins); an input with a linked source whose
+            // output index is out of bounds keeps the reference's refusal.
+            let output = match (&input.source_transaction, &input.source_output) {
+                (Some(_), _) => input.spent_output().ok_or_else(|| {
+                    crate::Error::TransactionError(format!(
+                        "Input {index} references a source output that does not exist."
+                    ))
+                })?,
+                (None, Some(output)) => output,
+                (None, None) => {
+                    return Err(crate::Error::TransactionError(missing_source.to_string()))
+                }
+            };
+            let amount = super::amount::require_satoshi_amount(
+                output.satoshis,
+                &format!("Input {index} source amount"),
+            )?;
+            total = super::amount::add_amount(total, amount, "Transaction input total")?;
+        }
+        Ok(total)
+    }
 
+    /// The reference's `#calculateChange` (`Transaction.ts:832-862`): the
+    /// inputs less the outputs that are not change less `fee`, refused when
+    /// the inputs cannot pay them (#871; saturated to 0 until then).
+    fn calculate_change(&self, fee: u64) -> Result<u64> {
+        let total_in = self.source_total(
+            "Source transactions are required for all inputs during fee computation",
+        )?;
+        let mut total_out: u64 = 0;
+        for (index, output) in self.outputs().iter().enumerate() {
+            if !output.change {
+                let amount = super::amount::require_satoshi_amount(
+                    output.satoshis,
+                    &format!("Output {index} amount"),
+                )?;
+                total_out =
+                    super::amount::add_amount(total_out, amount, "Transaction output total")?;
+            }
+        }
+        // Both at most 21e14: the sum fits.
+        if total_out + fee > total_in {
+            return Err(crate::Error::TransactionError(
+                "Transaction inputs are insufficient for the requested outputs and fee."
+                    .to_string(),
+            ));
+        }
+        Ok(total_in - total_out - fee)
+    }
+
+    /// Distributes change among change outputs, as the reference's
+    /// `#distributeChange` does (`ts-stack@edf6e03` `Transaction.ts:864-897`):
+    /// equal, `floor(change / n)` to each and the remainder to the last; random,
+    /// a Benford portion of what remains to each but the last, the rest to the
+    /// last. An output may receive 0 satoshis, as there (#868).
+    fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) {
+        let change_outputs: Vec<usize> = (0..self.outputs().len())
+            .filter(|&i| self.outputs()[i].change)
+            .collect();
         let Some((&last, rest)) = change_outputs.split_last() else {
             return;
         };
-
-        match distribution {
-            ChangeDistribution::Equal => {
-                let per_output = change / change_outputs.len() as u64;
-                let mut remaining = change % change_outputs.len() as u64;
-
-                for &idx in &change_outputs {
-                    let extra = if remaining > 0 {
-                        remaining -= 1;
-                        1
-                    } else {
-                        0
-                    };
-                    self.outputs[idx].satoshis = Some(per_output + extra);
-                }
-            }
-            ChangeDistribution::Random => {
-                // Benford's law, for privacy: each output but the last a
-                // portion of what remains, the last the rest.
-                let mut remaining = change;
-                for &idx in rest {
-                    let portion = Self::benford_number(remaining);
-                    self.outputs[idx].satoshis = Some(portion);
-                    remaining -= portion;
-                }
-                self.outputs[last].satoshis = Some(remaining);
-            }
+        let per_output = change / change_outputs.len() as u64;
+        let mut remaining = change;
+        for &idx in rest {
+            let portion = match distribution {
+                ChangeDistribution::Equal => per_output,
+                ChangeDistribution::Random => Self::benford_number(remaining),
+            };
+            self.outputs_mut()[idx].satoshis = Some(portion);
+            remaining -= portion;
         }
+        self.outputs_mut()[last].satoshis = Some(remaining);
     }
 
     /// The reference's `#benfordNumber(0, max)`: `floor(max * log10(1 + 1/d) / log10(10))`
     /// for a digit `d` of 1 to 9, never above `max` (the factor is at most log10(2)).
     /// The digit is drawn by `gen_range`, where the reference takes `Random(1)[0] % 9 + 1`.
     /// Until #868 it divided by `log10(1)`, zero.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "scaled float within u64 range"
+    )]
     fn benford_number(max: u64) -> u64 {
         use rand::Rng;
         let d: f64 = rand::thread_rng().gen_range(1..=9) as f64;
@@ -1506,82 +1503,69 @@ impl Transaction {
         (max as f64 * factor).floor() as u64
     }
 
-    /// Returns the current fee based on inputs and outputs.
+    /// Returns the current fee based on inputs and outputs, as the
+    /// reference's `getFee` (`Transaction.ts:899-933`).
     ///
     /// # Errors
     ///
-    /// Returns an error if source transactions are missing.
+    /// In the reference's order and words (#871): for each input, no source
+    /// transaction, a source output that does not exist, a source amount
+    /// absent or past 21e14, an input total past 21e14; then for each output,
+    /// a change output's included, no amount or one past 21e14, an output
+    /// total past 21e14. Where the outputs exceed the inputs the answer is 0,
+    /// where the reference answers a negative number (stated: a `u64`, and
+    /// `fee` refuses that transaction).
     pub fn get_fee(&self) -> Result<u64> {
-        let mut total_in: u64 = 0;
-        for input in &self.inputs {
-            let sats = input.source_satoshis().ok_or_else(|| {
-                crate::Error::TransactionError(
-                    "Source transactions or sourceSatoshis are required for all inputs to calculate fee"
-                        .to_string(),
-                )
-            })?;
-            total_in = super::amount::add_amount(total_in, sats, "Transaction input total")?;
-        }
-
+        let total_in = self.source_total(
+            "Source transactions or sourceSatoshis are required for all inputs to calculate fee",
+        )?;
         let mut total_out: u64 = 0;
-        for output in &self.outputs {
-            let sats = output.satoshis.unwrap_or(0);
-            total_out = super::amount::add_amount(total_out, sats, "Transaction output total")?;
+        for (index, output) in self.outputs().iter().enumerate() {
+            let amount = super::amount::require_satoshi_amount(
+                output.satoshis,
+                &format!("Output {index} amount"),
+            )?;
+            total_out = super::amount::add_amount(total_out, amount, "Transaction output total")?;
         }
-
         Ok(total_in.saturating_sub(total_out))
     }
 
     /// Estimates the transaction size in bytes.
     pub fn estimate_size(&self) -> usize {
-        let mut size = 8; // version (4) + locktime (4)
-
-        // Input count varint
-        size += var_int_len(self.inputs.len() as u64);
-
-        // Inputs
-        for input in &self.inputs {
-            size += 32; // TXID
-            size += 4; // vout
-            size += 4; // sequence
-
-            // Unlocking script
-            let script_len = input
-                .unlocking_script
-                .as_ref()
-                .map(|s| s.to_binary().len())
-                .or_else(|| {
-                    input
-                        .unlocking_script_template
-                        .as_ref()
-                        .map(|t| t.estimate_length())
-                })
-                .unwrap_or(0);
-
-            size += var_int_len(script_len as u64) + script_len;
-        }
-
-        // Output count varint
-        size += var_int_len(self.outputs.len() as u64);
-
-        // Outputs
-        for output in &self.outputs {
-            size += 8; // satoshis
-            let script_len = output.locking_script.to_binary().len();
-            size += var_int_len(script_len as u64) + script_len;
-        }
-
-        size
+        // An input with neither script nor template counts a script of 0 bytes.
+        let inputs: Vec<usize> = self
+            .inputs()
+            .iter()
+            .map(|input| {
+                input
+                    .unlocking_script
+                    .as_ref()
+                    .map(|s| s.to_binary().len())
+                    .or_else(|| {
+                        input
+                            .unlocking_script_template
+                            .as_ref()
+                            .map(|t| t.estimate_length())
+                    })
+                    .unwrap_or(0)
+            })
+            .collect();
+        let outputs: Vec<usize> = self
+            .outputs()
+            .iter()
+            .map(|o| o.locking_script.to_binary().len())
+            .collect();
+        super::transaction_size(&inputs, &outputs)
     }
 
     /// Returns the number of inputs.
     pub fn input_count(&self) -> usize {
-        self.inputs.len()
+        self.inputs().len()
     }
 
     /// Returns the number of outputs.
     pub fn output_count(&self) -> usize {
-        self.outputs.len()
+        self.outputs().len()
     }
 
     /// Returns true if this is a coinbase transaction.
@@ -1589,26 +1573,22 @@ impl Transaction {
     /// A coinbase transaction has exactly one input with a null TXID
     /// (all zeros) and output index of 0xFFFFFFFF.
     pub fn is_coinbase(&self) -> bool {
-        if self.inputs.len() != 1 {
+        if self.inputs().len() != 1 {
             return false;
         }
-        let input = &self.inputs[0];
+        let input = &self.inputs()[0];
         if input.source_output_index != 0xFFFFFFFF {
             return false;
         }
         // Check if source TXID is all zeros
-        if let Some(ref txid) = input.source_txid {
-            txid.chars().all(|c| c == '0')
-        } else {
-            false
-        }
+        input.source_txid.is_some_and(|txid| txid.is_null())
     }
 
     /// Returns true if this transaction has any data-only outputs (OP_RETURN).
     ///
     /// Checks each output's locking script using `Script::is_data()`.
     pub fn has_data_outputs(&self) -> bool {
-        self.outputs
+        self.outputs()
             .iter()
             .any(|o| o.locking_script.as_script().is_data())
     }
@@ -1619,7 +1599,7 @@ impl Transaction {
     /// the satoshi value cannot be determined without it.
     pub fn total_input_satoshis(&self) -> Result<u64> {
         let mut total: u64 = 0;
-        for (i, input) in self.inputs.iter().enumerate() {
+        for (i, input) in self.inputs().iter().enumerate() {
             match input.source_satoshis() {
                 Some(sats) => {
                     total = total.checked_add(sats).ok_or_else(|| {
@@ -1640,7 +1620,7 @@ impl Transaction {
     /// Returns the total satoshis of all outputs.
     pub fn total_output_satoshis(&self) -> u64 {
         // Saturating: a sum past `u64` panicked in a debug build (#868's class).
-        self.outputs
+        self.outputs()
             .iter()
             .filter_map(|o| o.satoshis)
             .fold(0, u64::saturating_add)
@@ -1657,20 +1637,31 @@ impl Transaction {
     /// links each distinct parent once and hands later inputs a bare stub),
     /// and keeps the work linear even on a graph linked by an older,
     /// duplicating walk.
-    fn reachable_by_txid(&self) -> HashMap<String, &Transaction> {
+    pub(super) fn reachable_by_txid(&self) -> SeededHashMap<String, &Transaction> {
+        /// Whether a copy's path proves it: it carries a merkle path the
+        /// ambiguous-length rule does not set aside. A 64-byte transaction's
+        /// path proves nothing (CVE-2017-12842, `is_ambiguous_merkle_leaf`), so
+        /// it is judged as an unproven transaction here too, descended and its
+        /// sources gathered, the way the readers judge it.
+        fn proven(tx: &Transaction) -> bool {
+            tx.merkle_path.is_some()
+                && !crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf(
+                    tx.to_binary().len(),
+                )
+        }
         /// How much ancestry a copy carries: a proof beats every link count.
         fn linkage(tx: &Transaction) -> usize {
-            if tx.merkle_path.is_some() {
+            if proven(tx) {
                 usize::MAX
             } else {
-                tx.inputs
+                tx.inputs()
                     .iter()
                     .filter(|input| input.source_transaction.is_some())
                     .count()
             }
         }
 
-        let mut by_txid: HashMap<String, &Transaction> = HashMap::new();
+        let mut by_txid: SeededHashMap<String, &Transaction> = SeededHashMap::default();
         let mut stack: Vec<&Transaction> = vec![self];
         while let Some(tx) = stack.pop() {
             match by_txid.entry(tx.id()) {
@@ -1684,10 +1675,10 @@ impl Transaction {
                     slot.insert(tx);
                 }
             }
-            if tx.merkle_path.is_some() {
+            if proven(tx) {
                 continue; // proven: its ancestry is not needed
             }
-            for input in &tx.inputs {
+            for input in tx.inputs() {
                 if let Some(source) = input.source_transaction.as_deref() {
                     stack.push(source);
                 }
@@ -1705,25 +1696,39 @@ impl Transaction {
     ///
     /// 1. a transaction carrying a merkle path is checked against the chain
     ///    tracker and is not descended;
-    /// 2. an unproven one has its fee checked when a fee model is given, every
-    ///    input's script executed with the source looked up BY TXID in the map,
-    ///    and the reference's value rule applied (its outputs may not spend
-    ///    more than its inputs);
+    /// 2. an unproven one has every output's amount read, its fee checked when
+    ///    a fee model is given, every input's script executed with the source
+    ///    looked up BY TXID in the map, and the reference's value rule applied
+    ///    (its outputs may not spend more than its inputs);
     /// 3. the sources of an unproven transaction are queued by txid.
     ///
-    /// Nothing is cloned and nothing depends on which copy of a parent an
-    /// input holds, so a BEEF that links each distinct parent once (the linear
-    /// structure `Beef::add_input_proof` builds, where later inputs sourcing
-    /// the same txid get a bare stub) verifies exactly like one that links
-    /// every input in full. The earlier object-graph walk forced that second
-    /// structure, which is exponential on a diamond chain (0.3.21).
+    /// Each input must link a source, and its `source_txid`, when 64 hex
+    /// digits, must be that source's id (#848); the copy looked up is then
+    /// one of the same id and bytes, so nothing depends on which copy of a
+    /// parent an input holds: a BEEF that links each distinct parent once (the
+    /// linear structure `Beef::add_input_proof` builds, where later inputs
+    /// sourcing the same txid get a stub of the same id) verifies exactly like
+    /// one that links every input in full. The earlier object-graph walk
+    /// forced that second structure, which is exponential on a diamond chain
+    /// (0.3.21).
     ///
-    /// An input whose `source_txid` (64 hex digits) names a transaction other
-    /// than the one it links as `source_transaction` is refused, whatever the
-    /// source holds (#848, the reference's refusal and words,
-    /// `Transaction.ts:1423-1432`): it does not spend the coin it links. A
-    /// stub that links nothing (its named txid resolved from the map) and an
-    /// input whose named txid is its own linked source's id are unaffected.
+    /// Refused in the reference's words (`ts-stack@edf6e03`
+    /// `Transaction.ts:1336-1432`, `:1464-1474`), for every unproven
+    /// transaction the walk reaches: an output amount absent or past 21e14,
+    /// the output total past 21e14 (both before any input); an input that
+    /// links no source (`... is missing an associated source transaction.
+    /// ...`), whatever another input links; a source output that does not
+    /// exist (in this crate's words, `Input N source output index out of
+    /// bounds`); a source amount absent or past 21e14, the input total past
+    /// 21e14; a linked source that is not the transaction the input names
+    /// (`Verification failed because input N of transaction <txid> does not
+    /// reference its supplied source transaction.`). An input that holds its
+    /// spent output aside and links no source transaction (`from_ef`,
+    /// `add_input_from`, `add_inputs_from_utxos`) links no ancestry, so it is
+    /// refused at the first check (`missing an associated source transaction`);
+    /// the reference, which builds a stand-in source, refuses it at the last
+    /// (`does not reference its supplied source transaction`): the verdict is
+    /// the same refusal, the words differ.
     ///
     /// Matches the Go SDK's `spv.Verify()` and TS SDK's `Transaction.verify()`,
     /// whose inputs share one source object per txid by reference.
@@ -1740,237 +1745,42 @@ impl Transaction {
     /// order (`ts-stack@edf6e03` `Transaction.ts:1336-1342`); this walk asks
     /// it of a proven one too, as the streaming reader does.
     ///
-    /// # Arguments
-    ///
-    /// * `chain_tracker` - The chain tracker for verifying merkle roots
-    /// * `fee_model` - Optional fee model for fee validation
+    /// Scripts run in the default mode under `memory_limit`, the reference's third parameter
+    /// (`ts-stack@edf6e03` `Transaction.ts:1685-1697`): `None` leaves per-stack element
+    /// STORAGE and a single step's WORKING memory uncapped, its default (`Spend.ts:295-296`;
+    /// bsv-rs#331), so a do-nothing caller's answer is the reference's; `Some(n)` caps both
+    /// per stack — a single step's transient is charged against the same budget before it
+    /// allocates (bsv-rs#1244), so a caller on a memory-tight host that verifies an untrusted
+    /// peer's transaction sets one.
+    /// `fee_model`, when given, is checked. An invalid script is `Err(TransactionError("Script
+    /// validation failed for input N: …"))`; one stopped at the budget or by the allocator is
+    /// `Err(ScriptEvaluationDeclined)`, a decline, never to be read as invalid (bsv-rs#38).
+    /// Work is unbounded by default, as in the reference's `verify`, which has no
+    /// work bound. [`Self::verify_with_work_budget`] and
+    /// [`Self::verify_with_chain_params_and_work_budget`] add an optional local
+    /// budget beside the memory budget, using [`crate::script::SpendParams::work_limit`]
+    /// and [`super::StreamVerifier::set_work_limit`]'s one counter per input.
+    /// Exceeding it is [`crate::script::NotJudgedCause::WorkBudgetExceeded`] on
+    /// [`crate::Error::TransactionNotJudged`], never a script failure. A service door
+    /// sets its own policy value; `None` keeps the reference's behavior.
+    /// This counter cannot interrupt one arithmetic opcode; an elapsed-time
+    /// bound must be external (#378).
     pub async fn verify(
-        &self,
-        chain_tracker: &dyn super::ChainTracker,
-        fee_model: Option<&dyn super::FeeModel>,
-    ) -> Result<bool> {
-        self.verify_with_memory_limit(chain_tracker, fee_model, None)
-            .await
-    }
-
-    /// [`verify`](Self::verify) with a caller's LOCAL per-stack memory budget
-    /// for the input scripts it runs. `None`, the budget the default `verify`
-    /// passes, is this line's 32,000,000-byte default mode; `Some(n)` bounds
-    /// each stack to `n` bytes, so an operand — and so the transient an
-    /// arithmetic step holds (bsv-rs#374) — stays within it, keeping the peak
-    /// under a memory-tight host (a consumer sets a budget at or below a tenth
-    /// of its memory ceiling). A budget exhausted, or the allocator refusing a
-    /// step's room, is `Error::ScriptEvaluationDeclined` — a decline, never read
-    /// as an invalid transaction (bsv-rs#38). Additive: `verify`'s signature is
-    /// unchanged.
-    pub async fn verify_with_memory_limit(
         &self,
         chain_tracker: &dyn super::ChainTracker,
         fee_model: Option<&dyn super::FeeModel>,
         memory_limit: Option<usize>,
     ) -> Result<bool> {
-        use crate::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
-        use crate::script::spend::PreGenesis;
-        use crate::script::{p2sh_redeem::Redeem, Spend, TxSpendParams};
-
-        let by_txid = self.reachable_by_txid();
-        let genesis_height = genesis_height(chain_tracker, &by_txid).await;
-        let overflow = || crate::Error::TransactionError("Input satoshis overflow".to_string());
-
-        let mut verified_txids: HashSet<String> = HashSet::new();
-        let mut tx_queue: Vec<String> = vec![self.id()];
-
-        while let Some(txid) = tx_queue.pop() {
-            if !verified_txids.insert(txid.clone()) {
-                continue;
-            }
-            let Some(tx) = by_txid.get(&txid).copied() else {
-                continue; // only txids found in the map are ever queued
-            };
-            refuse_no_transaction(tx, &txid)?;
-
-            // If the transaction has a merkle path, verify it — UNLESS its
-            // serialized length collides with a merkle inner node
-            // (CVE-2017-12842, the fourth way): a 64-byte transaction's txid
-            // cannot be told from a merkle inner node, so the path is not used
-            // as proof (`proof_ambiguity::is_ambiguous_merkle_leaf`, the shared
-            // rule). Such a transaction falls through to the unproven path
-            // below, where its inputs' sources must be present and verify, the
-            // way any unproven transaction's are. Otherwise the reference's
-            // `MerklePath.verify` (`MerklePath.ts:476-500`, #734) asks the
-            // tracker's current height at level-0 offset 0 alone and answers
-            // false when `block_height + 100 > height`, so an offset-0 proof
-            // under 100 blocks deep (a coinbase's maturity) is not proven.
-            if let Some(ref merkle_path) = tx.merkle_path {
-                if is_ambiguous_merkle_leaf(tx.to_binary().len()) {
-                    // CVE-2017-12842: the path is not used as proof, but a path
-                    // that does not bind this txid is a false claim, refused in
-                    // the words every version used (the compute_root refusal)
-                    // before the entry is set aside and judged as unproven.
-                    merkle_path.compute_root(Some(&txid))?;
-                } else if merkle_path.verify(&txid, chain_tracker).await? {
-                    continue;
-                } else {
-                    return Err(crate::Error::TransactionError(format!(
-                        "Invalid merkle path for transaction {}",
-                        txid
-                    )));
-                }
-            }
-
-            // Resolve every input's source output BY TXID, and total the
-            // inputs. The txid is the one the input names, falling back to the
-            // id of whatever source object it holds (TS `Transaction.verify`
-            // fills `sourceTXID` in the same way).
-            let mut sources: Vec<(String, &TransactionOutput, Option<u64>)> =
-                Vec::with_capacity(tx.inputs.len());
-            let mut input_total: u64 = 0;
-            for (vin, input) in tx.inputs.iter().enumerate() {
-                // An input that links a source under another txid (#848) does
-                // not spend the coin it links; refuse it, whatever the source
-                // holds, as the reference does (`Transaction.ts:1423-1432`).
-                if super::source_link::source_named_otherwise(input).is_some() {
-                    return Err(crate::Error::TransactionError(format!(
-                        "Verification failed because input {} of transaction {} does not \
-                         reference its supplied source transaction.",
-                        vin,
-                        tx.id()
-                    )));
-                }
-                let missing = || {
-                    crate::Error::TransactionError(format!(
-                        "Input {} has no source transaction",
-                        vin
-                    ))
-                };
-                let source_txid = input.get_source_txid().map_err(|_| missing())?;
-                let source = by_txid.get(&source_txid).copied().ok_or_else(missing)?;
-                // A source with no output is refused as itself, before the
-                // index into its outputs could only say "out of bounds".
-                refuse_no_transaction(source, &source_txid)?;
-                let source_output = source
-                    .outputs
-                    .get(input.source_output_index as usize)
-                    .ok_or_else(|| {
-                        crate::Error::TransactionError(format!(
-                            "Input {} source output index out of bounds",
-                            vin
-                        ))
-                    })?;
-                input_total = input_total
-                    .checked_add(source_output.satoshis.unwrap_or(0))
-                    .ok_or_else(overflow)?;
-                let height = source
-                    .merkle_path
-                    .as_ref()
-                    .map(|p| u64::from(p.block_height));
-                sources.push((source_txid, source_output, height));
-            }
-            let mut output_total: u64 = 0;
-            for output in &tx.outputs {
-                output_total = output_total
-                    .checked_add(output.satoshis.unwrap_or(0))
-                    .ok_or_else(overflow)?;
-            }
-
-            // Verify fee if fee model is provided
-            if let Some(fm) = fee_model {
-                let tx_fee = input_total.saturating_sub(output_total);
-                let required_fee = fm.compute_fee(tx)?;
-                if tx_fee < required_fee {
-                    return Err(crate::Error::TransactionError("Fee is too low".to_string()));
-                }
-            }
-
-            // One input list and one output list per transaction, shared by
-            // every input's spend with the sighash midstates (bsv-low #591).
-            // Every input names a source txid: the resolution above refused
-            // the transaction otherwise.
-            let outputs: Vec<TxOutput> = tx
-                .outputs
-                .iter()
-                .map(|o| TxOutput {
-                    satoshis: o.satoshis.unwrap_or(0),
-                    script: o.locking_script.to_binary(),
-                })
-                .collect();
-            let inputs: Vec<TxInput> = tx
-                .inputs
-                .iter()
-                .map(|inp| {
-                    Ok(TxInput {
-                        txid: inp.get_source_txid_bytes()?,
-                        output_index: inp.source_output_index,
-                        script: inp
-                            .unlocking_script
-                            .as_ref()
-                            .map(|s| s.to_binary())
-                            .unwrap_or_default(),
-                        sequence: inp.sequence,
-                    })
-                })
-                .collect::<Result<_>>()?;
-            let shared = std::sync::Arc::new(TxSighashCache::new(
-                tx.version as i32,
-                inputs,
-                outputs,
-                tx.lock_time,
-            ));
-
-            // Verify each input's script
-            for ((vin, input), (source_txid, source_output, height)) in
-                tx.inputs.iter().enumerate().zip(sources)
-            {
-                let source_satoshis = source_output.satoshis.unwrap_or(0);
-                let locking_script = &source_output.locking_script;
-                let unlocking_script = input.unlocking_script.as_ref().ok_or_else(|| {
-                    crate::Error::TransactionError(format!(
-                        "Input {} is missing unlocking script",
-                        vin
-                    ))
-                })?;
-
-                let (lock, unlock) = (locking_script.to_binary(), unlocking_script.to_binary());
-                let params = TxSpendParams {
-                    transaction: shared.clone(),
-                    input_index: vin,
-                    source_satoshis,
-                    locking_script: LockingScript::from_binary(&lock)?,
-                    unlocking_script: UnlockingScript::from_binary(&unlock)?,
-                    memory_limit,
-                    work_limit: None,
-                };
-                let step = Redeem::of(&lock, &unlock, &params, true);
-                let again = PreGenesis::of(&lock, &unlock, &params, height, genesis_height);
-                let spend = Spend::with_transaction(params)?;
-                let judged = PreGenesis::after(again, Redeem::judge(step, spend, |_| {}));
-                judged
-                    .0
-                    .map_err(|e| super::verify_refusal::script_refusal(vin, e))?;
-
-                // Enqueue unverified source transactions, by txid
-                if !verified_txids.contains(&source_txid) {
-                    tx_queue.push(source_txid);
-                }
-            }
-
-            // The reference's value rule: an unmined transaction may not
-            // create satoshis (TS `Transaction.verify`, `outputTotal > inputTotal`).
-            // Every transaction here has an input (`refuse_no_transaction`).
-            if output_total > input_total {
-                return Ok(false);
-            }
-        }
-
-        Ok(true)
+        self.verify_with_work_budget(chain_tracker, fee_model, memory_limit, None)
+            .await
     }
 }
 
 /// A transaction with no input, or with an input and no output, is no
 /// transaction: the streaming reader's refusal (`beef_stream::no_transaction`)
 /// for the whole-transaction path, naming the txid and the kind.
-fn refuse_no_transaction(tx: &Transaction, txid: &str) -> Result<()> {
-    match super::beef_stream::no_transaction(tx.inputs.len(), tx.outputs.len()) {
+pub(super) fn refuse_no_transaction(tx: &Transaction, txid: &str) -> Result<()> {
+    match super::beef_stream::no_transaction(tx.inputs().len(), tx.outputs().len()) {
         Some(reason) => Err(crate::Error::TransactionError(format!(
             "invalid transaction {}: {:?}",
             txid,
@@ -1980,129 +1790,19 @@ fn refuse_no_transaction(tx: &Transaction, txid: &str) -> Result<()> {
     }
 }
 
-/// The chain's Genesis height for [`Transaction::verify`]: the tracker's
-/// [`ChainTip::genesis_height`](super::beef_stream::ChainTip::genesis_height)
-/// when its [`mining_tip`](super::ChainTracker::mining_tip) names one,
-/// mainnet's otherwise (also when it fails). Asked once, and only when a
-/// reachable transaction carries a merkle path (GHSA-h4m7-c6p8-725m).
-async fn genesis_height(
-    tracker: &dyn super::ChainTracker,
-    reachable: &HashMap<String, &Transaction>,
-) -> u64 {
-    let mainnet = u64::from(crate::script::ProtocolEra::MAINNET_GENESIS_HEIGHT);
-    if !reachable.values().any(|tx| tx.merkle_path.is_some()) {
-        return mainnet;
-    }
-    match tracker.mining_tip().await {
-        Ok(Some(tip)) => u64::from(tip.genesis_height),
-        _ => mainnet,
-    }
-}
-
-impl Transaction {
-    /// A copy of this transaction with every input's `source_transaction`
-    /// left `None`: the one level [`Clone`] copies per step of its walk.
-    fn clone_without_sources(&self) -> Self {
-        Self {
-            version: self.version,
-            inputs: self
-                .inputs
-                .iter()
-                .map(TransactionInput::clone_without_source)
-                .collect(),
-            outputs: self.outputs.clone(),
-            lock_time: self.lock_time,
-            metadata: self.metadata.clone(),
-            merkle_path: self.merkle_path.clone(),
-            cached_hash: self.cached_hash.clone(),
-            raw_bytes_cache: self.raw_bytes_cache.clone(),
-            hex_cache: self.hex_cache.clone(),
-        }
-    }
-}
-
-/// The derive's output, field for field; each input prints its linked source
-/// as its txid (`TransactionInput`'s `Debug`), so the output is the
-/// transaction, not its history.
-impl std::fmt::Debug for Transaction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Transaction")
-            .field("version", &self.version)
-            .field("inputs", &self.inputs)
-            .field("outputs", &self.outputs)
-            .field("lock_time", &self.lock_time)
-            .field("metadata", &self.metadata)
-            .field("merkle_path", &self.merkle_path)
-            .field("cached_hash", &self.cached_hash)
-            .field("raw_bytes_cache", &self.raw_bytes_cache)
-            .field("hex_cache", &self.hex_cache)
-            .finish()
-    }
-}
-
-impl Clone for Transaction {
-    /// A deep copy, ancestry included, as the derived `Clone` made: every
-    /// linked `source_transaction` is copied, and every input's
-    /// `unlocking_script_template` is left `None` (templates hold closures).
-    /// The ancestry is copied depth first with an explicit stack, so a deep
-    /// chain costs heap, not stack.
-    #[allow(clippy::expect_used)] // #134: the loop pops only what it pushed and returns at the root; Clone has no Result
-    fn clone(&self) -> Self {
-        /// One transaction being copied, and the next input to look at.
-        struct Frame<'a> {
-            original: &'a Transaction,
-            copy: Transaction,
-            next_input: usize,
-        }
-
-        let mut stack = vec![Frame {
-            original: self,
-            copy: self.clone_without_sources(),
-            next_input: 0,
-        }];
-        loop {
-            let top = stack.last_mut().expect("the stack is not empty");
-            let original = top.original;
-            let next_source = original
-                .inputs
-                .iter()
-                .enumerate()
-                .skip(top.next_input)
-                .find_map(|(i, input)| input.source_transaction.as_deref().map(|src| (i, src)));
-            if let Some((i, source)) = next_source {
-                top.next_input = i + 1;
-                stack.push(Frame {
-                    original: source,
-                    copy: source.clone_without_sources(),
-                    next_input: 0,
-                });
-                continue;
-            }
-            let done = stack.pop().expect("the stack is not empty").copy;
-            match stack.last_mut() {
-                Some(parent) => {
-                    parent.copy.inputs[parent.next_input - 1].source_transaction =
-                        Some(Box::new(done));
-                }
-                None => return done,
-            }
-        }
-    }
-}
-
 impl Drop for Transaction {
     /// Drops the linked ancestry one transaction at a time: every
     /// `source_transaction` is taken out before its owner is dropped, so no
     /// drop reaches below the one in hand.
     fn drop(&mut self) {
         let mut ancestry: Vec<Box<Transaction>> = self
-            .inputs
+            .inputs_mut()
             .iter_mut()
             .filter_map(|input| input.source_transaction.take())
             .collect();
         while let Some(mut tx) = ancestry.pop() {
             ancestry.extend(
-                tx.inputs
+                tx.inputs_mut()
                     .iter_mut()
                     .filter_map(|input| input.source_transaction.take()),
             );
@@ -2127,6 +1827,7 @@ impl Eq for Transaction {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::var_int_len;
 
     // Test transaction hex (simple P2PKH spend)
     const TEST_TX_HEX: &str = "0100000001c997a5e56e104102fa209c6a852dd90660a20b2d9c352423edce25857fcd3704000000004847304402204e45e16932b8af514961a1d3a1a25fdf3f4f7732e9d624c6c61548ab5fb8cd410220181522ec8eca07de4860a4acdd12909d831cc56cbbac4622082221a8768d1d0901ffffffff0200ca9a3b00000000434104ae1a62fe09c5f51b13905f07f06b99a2f7159b2225f374cd378d71302fa28414e7aab37397f554a7df5f142c21c1b7303b8a0626f1baded5c72a704f7e6cd84cac00286bee0000000043410411db93e1dcdb8a016b49840f8c53bc1eb68a382e97b1482ecad7b148a6909a5cb2e0eaddfb84ccf9744464f82e160bfa9b8b64f9d4c03f999b8643f656b412a3ac00000000";
@@ -2173,10 +1874,10 @@ mod tests {
     }
 
     #[test]
-    fn test_from_ef_bogus_source_output_index_errs_not_panics() {
-        // A well-formed EF input whose source_output_index is u32::MAX would
-        // fabricate ~4.29e9 placeholder outputs; that must be rejected, not
-        // OOM-abort.
+    fn test_from_ef_reads_a_high_source_output_index_held_aside() {
+        // A well-formed EF input whose source_output_index is u32::MAX holds
+        // its one spent output aside, and no source transaction exists on the
+        // input.
         let mut ef: Vec<u8> = Vec::new();
         ef.extend_from_slice(&[0x01, 0x00, 0x00, 0x00]); // version
         ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0xEF]); // EF marker
@@ -2187,46 +1888,33 @@ mod tests {
         ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // sequence
         ef.extend_from_slice(&[0u8; 8]); // source satoshis
         ef.push(0x00); // source locking script len = 0
-        assert!(Transaction::from_ef(&ef).is_err());
-    }
-
-    /// PURE GUARD — the EF placeholder-length computation is overflow-safe on
-    /// EVERY target word size. `ef_source_placeholder_len` computes `needed` in
-    /// u64, so `u32::MAX + 1` cannot wrap to `0` (the 32-bit trap the native-only
-    /// functional test above masks — on wasm32 `usize` is 32-bit). These
-    /// assertions are correct on both widths and would FAIL on a 32-bit build if
-    /// the guard regressed to `source_output_index as usize + 1`, which there
-    /// returns `Some(0)` → a zero-length placeholder → an index-OOB abort.
-    #[test]
-    fn test_ef_source_placeholder_len_is_overflow_safe() {
-        // The value a 32-bit `usize + 1` would wrap `u32::MAX` to — the bug.
-        assert_eq!(u32::MAX.wrapping_add(1), 0);
-        // Small, plausible vouts: accepted, sized to exactly index + 1.
-        assert_eq!(ef_source_placeholder_len(0), Some(1));
-        assert_eq!(ef_source_placeholder_len(4), Some(5));
-        assert_eq!(ef_source_placeholder_len(1000), Some(1001));
-        // Adversarial vouts: rejected outright, never wrapped to Some(0).
-        assert_eq!(ef_source_placeholder_len(u32::MAX), None);
-        assert_eq!(ef_source_placeholder_len(u32::MAX - 1), None);
+        ef.push(0x00); // output_count = 0
+        ef.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // lock_time
+        let tx = Transaction::from_ef(&ef).unwrap();
+        let input = &tx.inputs()[0];
+        assert_eq!(input.source_output_index, u32::MAX);
+        assert!(input.source_transaction.is_none());
+        assert!(input.source_output.is_some());
+        assert_eq!(input.source_satoshis(), Some(0));
     }
 
     #[test]
     fn test_new_transaction() {
         let tx = Transaction::new();
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.lock_time, 0);
-        assert!(tx.inputs.is_empty());
-        assert!(tx.outputs.is_empty());
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.lock_time(), 0);
+        assert!(tx.inputs().is_empty());
+        assert!(tx.outputs().is_empty());
     }
 
     #[test]
     fn test_from_hex() {
         let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
 
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.outputs.len(), 2);
-        assert_eq!(tx.lock_time, 0);
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.outputs().len(), 2);
+        assert_eq!(tx.lock_time(), 0);
     }
 
     #[test]
@@ -2276,9 +1964,9 @@ mod tests {
         assert!(tx.add_input(bad_input).is_err());
 
         // Should succeed with TXID
-        let good_input = TransactionInput::new("abc123".repeat(11), 0);
+        let good_input = TransactionInput::new("ab".repeat(32).parse().unwrap(), 0);
         assert!(tx.add_input(good_input).is_ok());
-        assert_eq!(tx.inputs.len(), 1);
+        assert_eq!(tx.inputs().len(), 1);
     }
 
     #[test]
@@ -2301,7 +1989,7 @@ mod tests {
         let change_output = TransactionOutput::new_change(LockingScript::new());
         assert!(tx.add_output(change_output).is_ok());
 
-        assert_eq!(tx.outputs.len(), 2);
+        assert_eq!(tx.outputs().len(), 2);
     }
 
     #[test]
@@ -2356,14 +2044,14 @@ mod tests {
         let mut input = TransactionInput::with_source_transaction(source_tx, 0);
         input.unlocking_script = Some(UnlockingScript::from_hex("00").unwrap());
 
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
 
         // Add an output
         let output = TransactionOutput::new(
             50_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         );
-        tx.outputs.push(output);
+        tx.outputs_mut().push(output);
 
         // Serialize to EF
         let ef_bytes = tx.to_ef().unwrap();
@@ -2372,13 +2060,13 @@ mod tests {
         let parsed = Transaction::from_ef(&ef_bytes).unwrap();
 
         // Verify the parsed transaction
-        assert_eq!(parsed.version, tx.version);
-        assert_eq!(parsed.inputs.len(), tx.inputs.len());
-        assert_eq!(parsed.outputs.len(), tx.outputs.len());
-        assert_eq!(parsed.lock_time, tx.lock_time);
+        assert_eq!(parsed.version(), tx.version());
+        assert_eq!(parsed.inputs().len(), tx.inputs().len());
+        assert_eq!(parsed.outputs().len(), tx.outputs().len());
+        assert_eq!(parsed.lock_time(), tx.lock_time());
 
         // Verify input has source satoshis
-        assert!(parsed.inputs[0].source_satoshis().is_some());
+        assert!(parsed.inputs()[0].source_satoshis().is_some());
     }
 
     #[test]
@@ -2409,17 +2097,20 @@ mod tests {
     fn test_is_coinbase() {
         // Create a coinbase transaction
         let mut coinbase_tx = Transaction::new();
-        coinbase_tx.inputs.push(TransactionInput {
+        coinbase_tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
             source_txid: Some(
-                "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+                "0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse()
+                    .unwrap(),
             ),
             source_output_index: 0xFFFFFFFF,
+            source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("03a75e0b").unwrap()),
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
         });
-        coinbase_tx.outputs.push(TransactionOutput::new(
+        coinbase_tx.outputs_mut().push(TransactionOutput::new(
             5000000000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
@@ -2431,20 +2122,24 @@ mod tests {
 
         // Transaction with 2 inputs is not coinbase
         let mut two_input_tx = Transaction::new();
-        two_input_tx.inputs.push(TransactionInput {
+        two_input_tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
             source_txid: Some(
-                "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+                "0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse()
+                    .unwrap(),
             ),
             source_output_index: 0xFFFFFFFF,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
         });
-        two_input_tx.inputs.push(TransactionInput {
+        two_input_tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
-            source_txid: Some("abc123".repeat(11)),
+            source_txid: Some("ab".repeat(32).parse().unwrap()),
             source_output_index: 0,
+            source_output: None,
             unlocking_script: None,
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
@@ -2456,7 +2151,7 @@ mod tests {
     fn test_has_data_outputs() {
         // Transaction with no data outputs
         let mut tx = Transaction::new();
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             100_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
@@ -2464,7 +2159,7 @@ mod tests {
 
         // Transaction with an OP_RETURN output
         let mut tx_data = Transaction::new();
-        tx_data.outputs.push(TransactionOutput::new(
+        tx_data.outputs_mut().push(TransactionOutput::new(
             0,
             LockingScript::from_hex("6a0568656c6c6f").unwrap(), // OP_RETURN "hello"
         ));
@@ -2472,11 +2167,11 @@ mod tests {
 
         // Transaction with both data and non-data outputs
         let mut tx_mixed = Transaction::new();
-        tx_mixed.outputs.push(TransactionOutput::new(
+        tx_mixed.outputs_mut().push(TransactionOutput::new(
             100_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
-        tx_mixed.outputs.push(TransactionOutput::new(
+        tx_mixed.outputs_mut().push(TransactionOutput::new(
             0,
             LockingScript::from_asm("OP_FALSE OP_RETURN").unwrap(),
         ));
@@ -2492,17 +2187,17 @@ mod tests {
         let mut tx = Transaction::new();
         tx.add_op_return_output(b"hello world").unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert_eq!(tx.outputs[0].satoshis, Some(0));
-        assert!(tx.outputs[0].locking_script.as_script().is_data());
-        assert!(tx.outputs[0]
+        assert_eq!(tx.outputs().len(), 1);
+        assert_eq!(tx.outputs()[0].satoshis, Some(0));
+        assert!(tx.outputs()[0].locking_script.as_script().is_data());
+        assert!(tx.outputs()[0]
             .locking_script
             .as_script()
             .is_safe_data_carrier());
 
         // Verify the script structure: OP_FALSE OP_RETURN <data>
-        let asm = tx.outputs[0].locking_script.to_asm();
-        assert!(asm.starts_with("0 OP_RETURN"));
+        let asm = tx.outputs()[0].locking_script.to_asm();
+        assert!(asm.starts_with("OP_0 OP_RETURN"));
     }
 
     #[test]
@@ -2510,8 +2205,8 @@ mod tests {
         let mut tx = Transaction::new();
         tx.add_op_return_output(b"").unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert!(tx.outputs[0].locking_script.as_script().is_data());
+        assert_eq!(tx.outputs().len(), 1);
+        assert!(tx.outputs()[0].locking_script.as_script().is_data());
     }
 
     #[test]
@@ -2520,17 +2215,17 @@ mod tests {
         tx.add_op_return_parts_output(&[b"part1", b"part2", b"part3"])
             .unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert_eq!(tx.outputs[0].satoshis, Some(0));
-        assert!(tx.outputs[0].locking_script.as_script().is_data());
-        assert!(tx.outputs[0]
+        assert_eq!(tx.outputs().len(), 1);
+        assert_eq!(tx.outputs()[0].satoshis, Some(0));
+        assert!(tx.outputs()[0].locking_script.as_script().is_data());
+        assert!(tx.outputs()[0]
             .locking_script
             .as_script()
             .is_safe_data_carrier());
 
         // Verify all parts are present in the script
-        let asm = tx.outputs[0].locking_script.to_asm();
-        assert!(asm.starts_with("0 OP_RETURN"));
+        let asm = tx.outputs()[0].locking_script.to_asm();
+        assert!(asm.starts_with("OP_0 OP_RETURN"));
     }
 
     #[test]
@@ -2543,8 +2238,8 @@ mod tests {
         tx2.add_op_return_output(b"single").unwrap();
 
         assert_eq!(
-            tx.outputs[0].locking_script.to_hex(),
-            tx2.outputs[0].locking_script.to_hex()
+            tx.outputs()[0].locking_script.to_hex(),
+            tx2.outputs()[0].locking_script.to_hex()
         );
     }
 
@@ -2565,12 +2260,12 @@ mod tests {
         tx.add_hash_puzzle_output("my secret", pubkey_hash, 50_000)
             .unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert_eq!(tx.outputs[0].satoshis, Some(50_000));
+        assert_eq!(tx.outputs().len(), 1);
+        assert_eq!(tx.outputs()[0].satoshis, Some(50_000));
 
         // Verify the script structure:
         // OP_HASH160 <hash> OP_EQUALVERIFY OP_DUP OP_HASH160 <pubkeyhash> OP_EQUALVERIFY OP_CHECKSIG
-        let asm = tx.outputs[0].locking_script.to_asm();
+        let asm = tx.outputs()[0].locking_script.to_asm();
         assert!(asm.starts_with("OP_HASH160"));
         assert!(asm.contains("OP_EQUALVERIFY OP_DUP OP_HASH160"));
         assert!(asm.ends_with("OP_EQUALVERIFY OP_CHECKSIG"));
@@ -2596,13 +2291,13 @@ mod tests {
         let mut tx = Transaction::new();
         assert_eq!(tx.total_output_satoshis(), 0);
 
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             100_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
         assert_eq!(tx.total_output_satoshis(), 100_000);
 
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             50_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
@@ -2613,7 +2308,7 @@ mod tests {
     fn test_total_output_satoshis_with_op_return() {
         let mut tx = Transaction::new();
         tx.add_op_return_output(b"data").unwrap();
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             100_000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
@@ -2633,14 +2328,16 @@ mod tests {
         .unwrap();
 
         let total = tx.total_input_satoshis().unwrap();
-        assert_eq!(total, source_tx.outputs[0].satoshis.unwrap());
+        assert_eq!(total, source_tx.outputs()[0].satoshis.unwrap());
     }
 
     #[test]
     fn test_total_input_satoshis_missing_source() {
         let mut tx = Transaction::new();
         tx.add_input(TransactionInput::new(
-            "0000000000000000000000000000000000000000000000000000000000000001".to_string(),
+            "0000000000000000000000000000000000000000000000000000000000000001"
+                .parse()
+                .unwrap(),
             0,
         ))
         .unwrap();
@@ -2661,8 +2358,8 @@ mod tests {
         let large_data = vec![0xAB; 10_000];
         tx.add_op_return_output(&large_data).unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert!(tx.outputs[0].locking_script.as_script().is_data());
+        assert_eq!(tx.outputs().len(), 1);
+        assert!(tx.outputs()[0].locking_script.as_script().is_data());
     }
 
     #[test]
@@ -2671,11 +2368,11 @@ mod tests {
         let empty_parts: &[&[u8]] = &[];
         tx.add_op_return_parts_output(empty_parts).unwrap();
 
-        assert_eq!(tx.outputs.len(), 1);
-        assert!(tx.outputs[0].locking_script.as_script().is_data());
+        assert_eq!(tx.outputs().len(), 1);
+        assert!(tx.outputs()[0].locking_script.as_script().is_data());
         // Should just be OP_FALSE OP_RETURN with no data
-        let asm = tx.outputs[0].locking_script.to_asm();
-        assert_eq!(asm, "0 OP_RETURN");
+        let asm = tx.outputs()[0].locking_script.to_asm();
+        assert_eq!(asm, "OP_0 OP_RETURN");
     }
 
     #[test]
@@ -2690,8 +2387,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            tx1.outputs[0].locking_script.to_hex(),
-            tx2.outputs[0].locking_script.to_hex()
+            tx1.outputs()[0].locking_script.to_hex(),
+            tx2.outputs()[0].locking_script.to_hex()
         );
     }
 
@@ -2706,8 +2403,8 @@ mod tests {
             .unwrap();
 
         assert_ne!(
-            tx1.outputs[0].locking_script.to_hex(),
-            tx2.outputs[0].locking_script.to_hex()
+            tx1.outputs()[0].locking_script.to_hex(),
+            tx2.outputs()[0].locking_script.to_hex()
         );
     }
 
@@ -2727,22 +2424,24 @@ mod tests {
     fn test_add_input_from_tx() {
         let source_tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
         let expected_txid = source_tx.id();
-        let expected_satoshis = source_tx.outputs[0].satoshis.unwrap();
+        let expected_satoshis = source_tx.outputs()[0].satoshis.unwrap();
 
         let mut tx = Transaction::new();
         tx.add_input_from_tx(source_tx, 0, dummy_template())
             .unwrap();
 
-        assert_eq!(tx.inputs.len(), 1);
-        assert!(tx.inputs[0].has_source_transaction());
-        assert_eq!(tx.inputs[0].get_source_txid().unwrap(), expected_txid);
-        assert_eq!(tx.inputs[0].source_output_index, 0);
-        assert_eq!(tx.inputs[0].source_satoshis().unwrap(), expected_satoshis);
+        assert_eq!(tx.inputs().len(), 1);
+        assert!(tx.inputs()[0].has_source_transaction());
+        assert_eq!(tx.inputs()[0].get_source_txid().unwrap(), expected_txid);
+        assert_eq!(tx.inputs()[0].source_output_index, 0);
+        assert_eq!(tx.inputs()[0].source_satoshis().unwrap(), expected_satoshis);
     }
 
     #[test]
     fn test_add_input_from() {
-        let prev_txid = "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458";
+        let prev_txid =
+            Txid::from_hex("a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458")
+                .unwrap();
         let locking_script =
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
         let satoshis = 50_000u64;
@@ -2751,19 +2450,21 @@ mod tests {
         tx.add_input_from(prev_txid, 0, &locking_script, satoshis, dummy_template())
             .unwrap();
 
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.inputs[0].get_source_txid().unwrap(), prev_txid);
-        assert_eq!(tx.inputs[0].source_output_index, 0);
-        assert_eq!(tx.inputs[0].source_satoshis().unwrap(), satoshis);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.inputs()[0].get_source_txid().unwrap(), prev_txid);
+        assert_eq!(tx.inputs()[0].source_output_index, 0);
+        assert_eq!(tx.inputs()[0].source_satoshis().unwrap(), satoshis);
         assert_eq!(
-            tx.inputs[0].source_locking_script().unwrap().to_hex(),
+            tx.inputs()[0].source_locking_script().unwrap().to_hex(),
             locking_script.to_hex()
         );
     }
 
     #[test]
     fn test_add_input_from_with_nonzero_vout() {
-        let prev_txid = "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458";
+        let prev_txid =
+            Txid::from_hex("a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458")
+                .unwrap();
         let locking_script =
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
         let satoshis = 75_000u64;
@@ -2772,54 +2473,33 @@ mod tests {
         tx.add_input_from(prev_txid, 3, &locking_script, satoshis, dummy_template())
             .unwrap();
 
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.inputs[0].source_output_index, 3);
-        // The minimal source transaction should have padding outputs + the real one at index 3
-        let source = tx.inputs[0].source_transaction.as_ref().unwrap();
-        assert_eq!(source.outputs.len(), 4);
-        assert_eq!(source.outputs[3].satoshis.unwrap(), satoshis);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.inputs()[0].source_output_index, 3);
+        // The one spent output is held aside; no stand-in source transaction
+        // is built.
+        let input = &tx.inputs()[0];
+        assert!(input.source_transaction.is_none());
+        let spent = input.source_output.as_ref().unwrap();
+        assert_eq!(spent.satoshis.unwrap(), satoshis);
+        assert_eq!(spent.locking_script.to_hex(), locking_script.to_hex());
+        assert_eq!(input.source_satoshis(), Some(satoshis));
         assert_eq!(
-            source.outputs[3].locking_script.to_hex(),
+            input.source_locking_script().unwrap().to_hex(),
             locking_script.to_hex()
         );
     }
 
+    /// Since #843 `add_input_from` takes a `Txid`: the three texts its own
+    /// checks refused are refused where the caller parses them.
     #[test]
-    fn test_add_input_from_invalid_txid_empty() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        let result = tx.add_input_from("", 0, &locking_script, 1000, dummy_template());
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_add_input_from_invalid_txid_bad_hex() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        let result =
-            tx.add_input_from("not_valid_hex!", 0, &locking_script, 1000, dummy_template());
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_add_input_from_invalid_txid_wrong_length() {
-        let locking_script =
-            LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap();
-
-        let mut tx = Transaction::new();
-        // Only 16 bytes (32 hex chars) instead of 32 bytes (64 hex chars)
-        let result = tx.add_input_from(
-            "a477af6b2667c29670467e4e0728b685",
-            0,
-            &locking_script,
-            1000,
-            dummy_template(),
-        );
-        assert!(result.is_err());
+    fn a_text_that_names_no_txid_is_refused_where_it_is_parsed_843() {
+        for text in ["", "not_valid_hex!", "a477af6b2667c29670467e4e0728b685"] {
+            assert_eq!(
+                Txid::from_hex(text).unwrap_err().to_string(),
+                "transaction error: txid must be a 32-byte hexadecimal transaction ID.",
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
@@ -2831,22 +2511,28 @@ mod tests {
 
         let utxos = vec![
             Utxo {
-                txid: "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "a477af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58458",
+                )
+                .unwrap(),
                 vout: 0,
                 satoshis: 100_000,
                 locking_script: locking_script.clone(),
             },
             Utxo {
-                txid: "b577af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58459"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "b577af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58459",
+                )
+                .unwrap(),
                 vout: 1,
                 satoshis: 200_000,
                 locking_script: locking_script.clone(),
             },
             Utxo {
-                txid: "c677af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58460"
-                    .to_string(),
+                txid: Txid::from_hex(
+                    "c677af6b2667c29670467e4e0728b685ee07b240235771862318e29ddbe58460",
+                )
+                .unwrap(),
                 vout: 2,
                 satoshis: 300_000,
                 locking_script: locking_script.clone(),
@@ -2856,21 +2542,21 @@ mod tests {
         let mut tx = Transaction::new();
         tx.add_inputs_from_utxos(&utxos).unwrap();
 
-        assert_eq!(tx.inputs.len(), 3);
+        assert_eq!(tx.inputs().len(), 3);
 
         // Verify each input matches its UTXO
         for (i, utxo) in utxos.iter().enumerate() {
-            assert_eq!(tx.inputs[i].get_source_txid().unwrap(), utxo.txid);
-            assert_eq!(tx.inputs[i].source_output_index, utxo.vout);
-            assert_eq!(tx.inputs[i].source_satoshis().unwrap(), utxo.satoshis);
+            assert_eq!(tx.inputs()[i].get_source_txid().unwrap(), utxo.txid);
+            assert_eq!(tx.inputs()[i].source_output_index, utxo.vout);
+            assert_eq!(tx.inputs()[i].source_satoshis().unwrap(), utxo.satoshis);
             assert_eq!(
-                tx.inputs[i].source_locking_script().unwrap().to_hex(),
+                tx.inputs()[i].source_locking_script().unwrap().to_hex(),
                 utxo.locking_script.to_hex()
             );
         }
 
         // Template should NOT be set (add_inputs_from_utxos does not set it)
-        for input in &tx.inputs {
+        for input in tx.inputs() {
             assert!(input.unlocking_script_template.is_none());
         }
     }
@@ -2881,7 +2567,7 @@ mod tests {
         let mut tx = Transaction::new();
         tx.add_inputs_from_utxos(&utxos).unwrap();
 
-        assert_eq!(tx.inputs.len(), 0);
+        assert_eq!(tx.inputs().len(), 0);
     }
 
     #[test]
@@ -2895,10 +2581,10 @@ mod tests {
             .unwrap();
 
         // The template should be set on the input
-        assert!(tx.inputs[0].unlocking_script_template.is_some());
+        assert!(tx.inputs()[0].unlocking_script_template.is_some());
 
         // Verify the template can produce an unlocking script
-        let template = tx.inputs[0].unlocking_script_template.as_ref().unwrap();
+        let template = tx.inputs()[0].unlocking_script_template.as_ref().unwrap();
         let dummy_tx = Transaction::new();
         let raw_tx = dummy_tx.to_binary();
         let locking_script = Script::new();
@@ -2925,8 +2611,8 @@ mod from_beef_subject_tests {
         let parsed =
             Beef::from_binary(&crate::primitives::encoding::from_hex(CHAIN_BEEF_HEX).unwrap())
                 .unwrap();
-        let parent = parsed.txs[0].tx().unwrap().clone();
-        let child = parsed.txs[1].tx().unwrap().clone();
+        let parent = parsed.txs()[0].tx().unwrap().clone();
+        let child = parsed.txs()[1].tx().unwrap().clone();
         let (parent_id, child_id) = (parent.id(), child.id());
         assert_ne!(parent_id, child_id);
 
@@ -2940,7 +2626,7 @@ mod from_beef_subject_tests {
         }
 
         let mut w = crate::primitives::encoding::Writer::new();
-        beef.to_writer(&mut w);
+        beef.to_writer(&mut w).expect("the BEEF is writable");
         (w.into_bytes(), child_id, parent_id)
     }
 
@@ -2978,7 +2664,11 @@ mod from_beef_subject_tests {
     #[test]
     fn explicit_txid_outranks_everything() {
         let (bytes, child_id, parent_id) = wire_order_beef(true);
-        let tx = Transaction::from_beef(&as_atomic(&bytes, &child_id), Some(&parent_id)).unwrap();
+        let tx = Transaction::from_beef(
+            &as_atomic(&bytes, &child_id),
+            Some(parent_id.parse().unwrap()),
+        )
+        .unwrap();
         assert_eq!(tx.id(), parent_id);
     }
 }

@@ -1,132 +1,156 @@
-//! The caller's two LOCAL budgets for an unproven transaction's scripts
-//! (bsv-rs#1043, the stable line's port of beta's #373): the work bound per
-//! input (`set_work_limit`) and the memory budget per input's stacks
-//! (`set_memory_limit`).
+//! The caller's LOCAL budgets for an unproven transaction's scripts:
+//! work per input and per transaction (bsv-rs#519), and memory per input's
+//! stacks (`set_memory_limit`, bsv-rs#373), the third parameter of
+//! `Transaction::verify` (bsv-rs#331) on the stream.
 //!
-//! Neither is reader state: both are absent from the [`Cursor`](super::Cursor)
-//! and are set again after `resume`, a decoded cursor's included. A budget
-//! spent is a decline, [`Verdict::SpendRefused`](super::Verdict::SpendRefused)
-//! with [`SpendRefusal::Resource`](super::SpendRefusal::Resource), never an
-//! invalid script; the structure-only reader runs no script and spends none.
+//! Limits are absent from the [`Cursor`](super::Cursor) and set again after
+//! `resume`, a decoded cursor's included. Charged work is cursor state. None
+//! bounds the reader: the reader's own bound per element is the charter's
+//! structural guarantee (a valid BEEF is never refused for its size or its
+//! counts, NL-3), not a cap on a script. Exhausted work is
+//! [`Verdict::NotJudged`](super::Verdict::NotJudged) with
+//! [`crate::script::NotJudgedCause::WorkBudgetExceeded`]; exhausted memory is
+//! [`SpendRefusal::Resource`](super::SpendRefusal::Resource). Neither judges
+//! the script; the structure-only reader runs no script and spends none.
 
 use std::io::Read;
 
 use super::{AsyncStreamVerifier, Headers, StreamVerifier};
 
-/// The budgets every input of the reading runs under.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Budget {
-    /// As `TxSpendParams::work_limit`.
-    pub(super) work: Option<u64>,
-    /// As `TxSpendParams::memory_limit`: `None` is the default mode's
-    /// 32,000,000 bytes per stack on this line.
-    pub(super) memory: Option<usize>,
+/// Accounting state, unlike the local limits, survives a cursor round trip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct WorkSpent {
+    pub(super) txid: Option<super::Hash32>,
+    pub(super) total: u64,
 }
 
-impl Budget {
-    /// Neither budget set: the readers' default, the answers of 0.8.11.
-    pub(super) const NONE: Budget = Budget {
-        work: None,
-        memory: None,
-    };
+impl WorkSpent {
+    pub(super) fn start(&mut self, txid: super::Hash32, from: u32, metered: bool) -> u32 {
+        if from == 0 || (metered && self.txid != Some(txid)) {
+            *self = Self {
+                txid: metered.then_some(txid),
+                total: 0,
+            };
+            // An old or unmetered cursor has no saved charges: replay its prefix.
+            return 0;
+        }
+        from
+    }
+}
+
+impl super::Verdict {
+    /// The transaction's total when its work budget stopped verification.
+    ///
+    /// Returns the `total` from `TransactionWorkBudgetExceeded`. Other
+    /// verdicts carry no transaction-work measurement and return `None`;
+    /// [`StreamVerifier::work_spent`] also exposes the total on successful runs.
+    pub fn work_spent(&self) -> Option<u64> {
+        match self {
+            Self::NotJudged {
+                cause: crate::script::NotJudgedCause::TransactionWorkBudgetExceeded { total, .. },
+                ..
+            } => Some(*total),
+            _ => None,
+        }
+    }
 }
 
 impl<R: Read, H: Headers> StreamVerifier<R, H> {
-    /// Sets the LOCAL work bound per input, before its scripts run. A
-    /// resource decline is `SpendRefusal::Resource`, naming the input, work
-    /// spent and budget. `None` is the default. This configuration is not
-    /// cursor state: reapply it after `resume`, including a decoded cursor.
+    /// Sets the local work bound per input using `SpendParams::work_limit` accounting.
+    ///
+    /// Exhaustion is `Verdict::NotJudged` with
+    /// `NotJudgedCause::WorkBudgetExceeded`, naming the input, work already
+    /// charged and budget. `None` is the default, matching the reference's
+    /// `verify`, which has no work bound. This is a service door's policy,
+    /// not an elapsed-time bound. This configuration is not cursor state:
+    /// reapply it after `resume`, including a decoded cursor.
+    ///
+    /// `with_work_budget` and `set_work_limit` write the same per-input work limit:
+    /// whichever is called last wins.
     pub fn set_work_limit(&mut self, limit: Option<u64>) {
-        self.budget.work = limit;
+        self.evaluation.work.per_input = limit;
     }
 
-    /// Sets the LOCAL memory budget per input, in bytes per stack, before its
-    /// scripts run. `Some(n)` stops an input whose stack would pass `n`
-    /// bytes; the resource decline is
-    /// `SpendRefusal::Resource`, naming the input, the bytes asked and the
-    /// budget, never a verdict on the script. `None`, the default, is this
-    /// line's default-mode budget of 32,000,000 bytes per stack, the figure
-    /// every reading used before this setter (on the 0.9 line `None` is
-    /// uncapped). This configuration is not cursor state: reapply it after
-    /// `resume`, including a decoded cursor.
+    /// Configures an optional local work budget per input before verification.
+    ///
+    /// As [`Self::set_work_limit`]: the existing `SpendParams::work_limit`
+    /// accounting, `None` by default, with no work bound in the reference's
+    /// `verify`. Combine with `with_chain_params` for a live service door,
+    /// and reapply after `resume`; no budget is stored in the cursor.
+    ///
+    /// `with_work_budget` and `set_work_limit` write the same per-input work limit:
+    /// whichever is called last wins.
+    #[must_use]
+    pub fn with_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.set_work_limit(limit);
+        self
+    }
+
+    /// Configures a local work bound across each unproven transaction's inputs.
+    ///
+    /// Each input's charged work is added in verification order. A total above
+    /// `limit` returns `Verdict::NotJudged` with
+    /// `NotJudgedCause::TransactionWorkBudgetExceeded { input, limit, total }`.
+    /// `None` (the default) leaves this bound off. The per-input budget is
+    /// independent. Reapply both policies after resuming a cursor; recorded
+    /// work survives a pause, but the policies are not cursor state.
+    #[must_use]
+    pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.evaluation.work.per_transaction = limit;
+        self
+    }
+
+    /// Work charged in the current or most recently evaluated transaction.
+    ///
+    /// Includes the crossing input or work charged before an input refusal.
+    /// Zero until an input runs with either work bound configured. The total
+    /// resets for each unproven transaction, including a deferred one.
+    pub fn work_spent(&self) -> u64 {
+        self.judge.index.script_work.total
+    }
+
+    /// Sets the LOCAL memory budget per input, in bytes per stack, as
+    /// `Transaction::verify`'s `memory_limit` (bsv-rs#331, #373): `None`, the
+    /// default, uncapped; `Some(n)` stops an input whose stacks would pass
+    /// `n` bytes before the allocation, a decline,
+    /// `Verdict::SpendRefused { txid, input, why: SpendRefusal::Resource(limit) }`
+    /// naming the transaction, the input and the figures, never a verdict on
+    /// the script. Not cursor state: reapply it after `resume`.
     pub fn set_memory_limit(&mut self, limit: Option<usize>) {
-        self.budget.memory = limit;
+        self.evaluation.memory = limit;
     }
 }
 
 impl AsyncStreamVerifier {
-    /// Sets the LOCAL work bound per input, before its scripts run. A
-    /// resource decline is `SpendRefusal::Resource`, naming the input, work
-    /// spent and budget. `None` is the default. This configuration is not
-    /// cursor state: reapply it after `resume`, including a decoded cursor.
-    pub fn set_work_limit(&mut self, limit: Option<u64>) {
-        self.budget.work = limit;
+    /// Configures an optional local work budget per input before verification.
+    ///
+    /// As [`StreamVerifier::with_work_budget`]; reapply after `resume` and
+    /// set before feeding any transaction.
+    #[must_use]
+    pub fn with_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.set_work_limit(limit);
+        self
     }
 
-    /// Sets the LOCAL memory budget per input, in bytes per stack, before its
-    /// scripts run. `Some(n)` stops an input whose stack would pass `n`
-    /// bytes; the resource decline is
-    /// `SpendRefusal::Resource`, naming the input, the bytes asked and the
-    /// budget, never a verdict on the script. `None`, the default, is this
-    /// line's default-mode budget of 32,000,000 bytes per stack, the figure
-    /// every reading used before this setter (on the 0.9 line `None` is
-    /// uncapped). This configuration is not cursor state: reapply it after
-    /// `resume`, including a decoded cursor.
-    ///
-    /// The reader built as a payment check builds it, both budgets set:
-    ///
-    /// ```
-    /// use bsv_rs::script::{LockingScript, Script, ScriptResource, UnlockingScript};
-    /// use bsv_rs::transaction::beef_stream::{AsyncByteSource, SpendRefusal};
-    /// use bsv_rs::transaction::{
-    ///     AsyncStreamVerifier, MerklePath, MockChainTracker, Transaction, TransactionInput,
-    ///     TransactionOutput, Verdict,
-    /// };
-    ///
-    /// struct Body(Option<Vec<u8>>);
-    /// impl AsyncByteSource for Body {
-    ///     async fn next_chunk(&mut self) -> std::io::Result<Option<Vec<u8>>> {
-    ///         Ok(self.0.take())
-    ///     }
-    /// }
-    ///
-    /// // A proven parent locked by `OP_DUP OP_2DROP OP_1`, and a spend of it
-    /// // pushing 600 bytes: the duplicate needs 1,200 on the stack.
-    /// let mut parent = Transaction::new();
-    /// let mut phantom = TransactionInput::new("aa".repeat(32), 0);
-    /// phantom.set_unlocking_script(UnlockingScript::new());
-    /// parent.add_input(phantom).unwrap();
-    /// let lock = LockingScript::from_binary(&[0x76, 0x6d, 0x51]).unwrap();
-    /// parent.add_output(TransactionOutput::new(1_000, lock)).unwrap();
-    /// parent.merkle_path = Some(MerklePath::from_coinbase_txid(&parent.id(), 800_000));
-    /// let mut tracker = MockChainTracker::new(800_000);
-    /// tracker.add_root(800_000, parent.id());
-    ///
-    /// let mut push = Script::new();
-    /// push.write_bin(&[0x5a; 600]);
-    /// let mut input = TransactionInput::with_source_transaction(parent, 0);
-    /// input.set_unlocking_script(UnlockingScript::from_binary(&push.to_binary()).unwrap());
-    /// let paid = LockingScript::from_binary(&[0x51]).unwrap();
-    /// let output = TransactionOutput::new(900, paid);
-    /// let payment = Transaction::with_params(2, vec![input], vec![output], 0);
-    /// let beef = payment.to_beef(false).unwrap();
-    ///
-    /// let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-    /// let verdict = runtime.block_on(async {
-    ///     let mut reader = AsyncStreamVerifier::new(None);
-    ///     reader.set_work_limit(Some(1_000_000));
-    ///     reader.set_memory_limit(Some(1_000));
-    ///     reader.run(&mut Body(Some(beef)), &tracker).await.unwrap()
-    /// });
-    /// match verdict {
-    ///     Verdict::SpendRefused { input: Some(0), why: SpendRefusal::Resource(limit), .. } => {
-    ///         assert_eq!(limit.resource, ScriptResource::Stack);
-    ///         assert_eq!((limit.limit, limit.attempted), (1_000, 1_200));
-    ///     }
-    ///     other => panic!("expected the memory budget's decline: {other:?}"),
-    /// }
-    /// ```
+    /// As [`StreamVerifier::with_transaction_work_budget`].
+    #[must_use]
+    pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self {
+        self.evaluation.work.per_transaction = limit;
+        self
+    }
+
+    /// As [`StreamVerifier::work_spent`].
+    pub fn work_spent(&self) -> u64 {
+        self.judge.index.script_work.total
+    }
+
+    /// As [`StreamVerifier::set_memory_limit`].
     pub fn set_memory_limit(&mut self, limit: Option<usize>) {
-        self.budget.memory = limit;
+        self.evaluation.memory = limit;
+    }
+
+    /// As [`StreamVerifier::set_work_limit`].
+    pub fn set_work_limit(&mut self, limit: Option<u64>) {
+        self.evaluation.work.per_input = limit;
     }
 }

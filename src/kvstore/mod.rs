@@ -101,11 +101,18 @@
 //! - [`Error::KvStoreKeyNotFound`](crate::Error::KvStoreKeyNotFound): Key doesn't exist
 //! - [`Error::KvStoreCorruptedState`](crate::Error::KvStoreCorruptedState): Invalid state
 
+mod action_options;
+mod bound;
 pub mod global;
 pub mod interpreter;
-mod legacy_signature;
 pub mod local;
+mod options;
+#[cfg(test)]
+mod tag_rule_1076_tests;
 mod token_derivation;
+#[cfg(test)]
+mod token_merge_1165_tests;
+mod token_spends;
 mod token_validation;
 pub mod types;
 

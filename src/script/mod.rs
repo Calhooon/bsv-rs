@@ -59,9 +59,38 @@
 pub mod address;
 pub mod bip276;
 pub mod chunk;
+mod chunk_budget;
+// The in-place instruction cursor (#601 step 1), behind the unstable
+// `a8-read-in-place` feature: purely additive and read by nothing live yet, so
+// with the feature off it is not compiled. `push_bounds`' tests hold this line.
+#[cfg(feature = "a8-read-in-place")]
+pub(crate) mod cursor;
+// The cursor's walk for this repository's fuzz crate alone (`fuzz_script_cursor`):
+// no part of the API, built only with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use cursor::{
+    push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test,
+    StepForTest as CursorStepForTest,
+};
+// The selector primitive's door for this repository's fuzz crate alone
+// (`fuzz_script_into_source_bytes`, #601 step 2): no part of the API, built only
+// with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use script::source_bytes_of_binary_for_test;
+// The interpreter's Bytes/Chunks differential door (#601 step 3): no part of
+// the API, built only with `internal-test-doors` beside the flag.
+#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]
+#[doc(hidden)]
+pub use spend::{read_in_place_agree_for_test, read_in_place_run_for_test};
 pub mod evaluation_error;
 pub mod flags;
+#[cfg(feature = "block")]
+mod input_flags;
 pub mod locking_script;
+#[cfg(feature = "block")]
+mod not_judged;
 pub mod op;
 // Compiled under `transaction`, every caller's feature: a slice without it would carry
 // dead code (`ci.yml`'s clippy on each slice alone).
@@ -70,12 +99,13 @@ pub(crate) mod p2sh_redeem;
 mod push_bounds;
 #[allow(clippy::module_inception)]
 pub mod script;
+#[cfg(test)]
+mod script_length_603_tests;
 pub mod script_num;
 pub mod spend;
 pub mod template;
 mod template_push;
 pub mod templates;
-pub mod transaction;
 pub mod unlocking_script;
 
 // Re-exports for convenience
@@ -86,7 +116,11 @@ pub use evaluation_error::{
     ExecutionContext, ScriptEvaluationError, ScriptResource, ScriptResourceLimit,
 };
 pub use flags::{ProtocolEra, ScriptFlags, ScriptFlagsError};
+#[cfg(feature = "block")]
+pub use input_flags::{input_script_flags, Word};
 pub use locking_script::LockingScript;
+#[cfg(feature = "block")]
+pub use not_judged::NotJudgedCause;
 pub use script::Script;
 pub use script_num::ScriptNum;
 pub use spend::{Spend, SpendParams, TxSpendParams};
@@ -94,8 +128,15 @@ pub use template::{
     chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs,
     SigningContext,
 };
-pub use transaction::{
-    SimpleUtxo, SpendValidation, TransactionContext, TransactionInputContext,
-    TransactionOutputContext, UtxoProvider,
-};
 pub use unlocking_script::UnlockingScript;
+
+/// The interpreter's and the signer's types gained `Sync` with #843d1 (their
+/// `Script`s were `RefCell`s until then); held here, so a `RefCell` added under
+/// one fails every build, wasm32 included (#843d1's fold).
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<Spend>();
+    shareable::<SpendParams>();
+    shareable::<TxSpendParams>();
+    shareable::<SigningContext<'static>>();
+};

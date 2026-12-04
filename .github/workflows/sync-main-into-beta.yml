@@ -14,6 +14,13 @@ name: Sync main into beta
 # minutes: GitHub keeps one pending run per group, so of several pushes to main in that window
 # only the newest waits and each one it replaced shows as cancelled. A cancelled sync run under
 # a newer one is the group's, not a failure: the newest run finds every commit beta lacks.
+#
+# One line or two (.github/scripts/line.sh): the `line` job asks the reader before anything
+# else, on origin's main and never on this run's own ref (a dispatch on beta reads main's history
+# too). Two lines: the `sync` job runs as above. One line (main's history holds the 0.9.0 merge of
+# beta's): main is the only line and beta takes no landing, so the run ends green with one line of
+# words and the `sync` job is skipped: nothing fetched of beta, picked, pushed, opened or
+# dispatched. A refusal of the reader fails the run in its words.
 on:
   push:
     branches: [main]
@@ -30,8 +37,34 @@ env:
   SYNC_BRANCH: sync/main-into-beta
 
 jobs:
+  line:
+    name: One line or two
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      line: ${{ steps.line.outputs.line }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the line on origin's main
+        id: line
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::sync: one line or two could not be read (the reader's words above); the sync takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; nothing to sync"
+          fi
+          echo "line=${line}" >> "$GITHUB_OUTPUT"
+
   sync:
     name: Sync main into beta
+    needs: [line]
+    if: needs.line.outputs.line == 'two'
     runs-on: ubuntu-latest
     permissions:
       contents: write

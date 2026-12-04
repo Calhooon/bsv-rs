@@ -4,16 +4,28 @@
 //! primitives Reader/Writer with signed varint support and convenience methods
 //! for the WalletWire protocol.
 
+use super::{counterparty_codes, status_codes};
 use crate::primitives::encoding::{Reader, Writer};
-use crate::primitives::{bounded_capacity, from_base64, from_hex, to_base64, to_hex, PublicKey};
+use crate::primitives::{
+    bounded_capacity, from_base64, from_hex, to_base64, to_hex, PublicKey, SeededIndexMap,
+    SeededState,
+};
+use crate::transaction::Txid;
 use crate::wallet::types::{
     ActionStatus, BasketInsertion, Counterparty, IdentityCertificate, IdentityCertifier,
-    InternalizeOutput, Outpoint, OutputInclude, Protocol, QueryMode, SecurityLevel, SendWithResult,
+    InternalizeOutput, Outpoint, Protocol, QueryMode, SecurityLevel, SendWithResult,
     SendWithResultStatus, SignActionSpend, WalletAction, WalletActionInput, WalletActionOutput,
     WalletCertificate, WalletOutput, WalletPayment,
 };
 use crate::Error;
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
 use std::collections::HashMap;
+
+#[path = "reader.rs"]
+mod reader;
 
 /// Sentinel value for nil/absent optional values in the Go-compatible wire format.
 /// Go uses `VarInt(math.MaxUint64)` (9 bytes: `FF FF FF FF FF FF FF FF FF`) as a nil sentinel.
@@ -22,116 +34,55 @@ const NIL_SENTINEL: u64 = u64::MAX;
 /// Wire protocol reader with signed varint support.
 ///
 /// Wraps the primitives [`Reader`] and adds methods for reading signed varints
-/// and other wire protocol types.
+/// and other wire protocol types. Short reads return [`Error::WalletError`]
+/// with `ReaderUint8Array read exceeds available data`, the reference's words.
+///
+/// No part of the public contract: hidden from the documentation, it may
+/// change or vanish in any release (`wallet::wire`'s module docs).
 pub struct WireReader<'a> {
     inner: Reader<'a>,
 }
 
 impl<'a> WireReader<'a> {
-    /// Creates a new wire reader over the given bytes.
-    pub fn new(data: &'a [u8]) -> Self {
-        Self {
-            inner: Reader::new(data),
-        }
-    }
-
-    /// Returns the number of bytes remaining.
-    pub fn remaining(&self) -> usize {
-        self.inner.remaining()
-    }
-
-    /// Returns true if no bytes remain.
-    pub fn is_empty(&self) -> bool {
-        self.inner.is_empty()
-    }
-
-    /// Returns the current position.
-    pub fn position(&self) -> usize {
-        self.inner.position()
-    }
-
-    // =========================================================================
-    // Basic types (delegated to inner reader)
-    // =========================================================================
-
-    /// Reads an unsigned byte.
-    pub fn read_u8(&mut self) -> Result<u8, Error> {
-        self.inner.read_u8()
-    }
-
-    /// Reads a signed byte.
-    pub fn read_i8(&mut self) -> Result<i8, Error> {
-        self.inner.read_i8()
-    }
-
-    /// Reads a 16-bit unsigned integer in little-endian.
-    pub fn read_u16_le(&mut self) -> Result<u16, Error> {
-        self.inner.read_u16_le()
-    }
-
-    /// Reads a 32-bit unsigned integer in little-endian.
-    pub fn read_u32_le(&mut self) -> Result<u32, Error> {
-        self.inner.read_u32_le()
-    }
-
-    /// Reads a 64-bit unsigned integer in little-endian.
-    pub fn read_u64_le(&mut self) -> Result<u64, Error> {
-        self.inner.read_u64_le()
-    }
-
-    /// Reads a fixed number of bytes.
-    pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8], Error> {
-        self.inner.read_bytes(len)
-    }
-
-    /// Reads all remaining bytes.
-    pub fn read_remaining(&mut self) -> &'a [u8] {
-        self.inner.read_remaining()
-    }
-
-    /// Reads an unsigned varint.
-    pub fn read_var_int(&mut self) -> Result<u64, Error> {
-        self.inner.read_var_int()
-    }
-
     // =========================================================================
     // Signed varint (for optional values)
     // =========================================================================
 
-    /// Reads a signed varint.
-    ///
-    /// The WalletWire protocol uses signed varints to encode optional values,
-    /// where -1 indicates null/undefined.
-    ///
-    /// The encoding uses ZigZag encoding to efficiently store negative numbers:
-    /// - Non-negative n is encoded as 2n
-    /// - Negative n is encoded as 2|n| - 1
+    /// Reads a signed varint: nine `0xFF` (`u64::MAX`) is `-1`, BRC-100's
+    /// absent value, any other the plain varint (TS `readVarIntNum`, Go
+    /// `ReadOptionalUint32`; #149). Refused above `i64::MAX`.
     pub fn read_signed_var_int(&mut self) -> Result<i64, Error> {
-        let unsigned = self.inner.read_var_int()?;
-        // ZigZag decode: (n >> 1) ^ -(n & 1)
-        let signed = ((unsigned >> 1) as i64) ^ (-((unsigned & 1) as i64));
-        Ok(signed)
+        match self.read_var_int()? {
+            u64::MAX => Ok(-1),
+            value => i64::try_from(value).map_err(|_| {
+                Error::WalletError(format!(
+                    "invalid signed varint: expected at most {} or -1, got {}",
+                    i64::MAX,
+                    value
+                ))
+            }),
+        }
     }
 
-    /// Reads an optional value encoded as a signed varint.
-    ///
-    /// Returns `None` if the value is negative (representing null/undefined).
+    /// Reads an optional varint: `None` for nine `0xFF` (`-1`), else the value.
     pub fn read_optional_var_int(&mut self) -> Result<Option<u64>, Error> {
-        let signed = self.read_signed_var_int()?;
-        if signed < 0 {
-            Ok(None)
-        } else {
-            Ok(Some(signed as u64))
-        }
+        let value = self.read_var_int()?;
+        Ok((value != u64::MAX).then_some(value))
     }
 
     // =========================================================================
     // Wire protocol types
     // =========================================================================
 
+    /// Reads an unsigned strict varint byte length ([`Self::wire_length`]).
+    pub(crate) fn read_length(&mut self) -> Result<usize, Error> {
+        let length = self.read_var_int()?;
+        self.wire_length(length)
+    }
+
     /// Reads a length-prefixed string.
     pub fn read_string(&mut self) -> Result<String, Error> {
-        let len = self.read_var_int()? as usize;
+        let len = self.read_length()?;
         let bytes = self.read_bytes(len)?;
         String::from_utf8(bytes.to_vec())
             .map_err(|e| Error::WalletError(format!("invalid UTF-8: {}", e)))
@@ -143,7 +94,7 @@ impl<'a> WireReader<'a> {
         if len == NIL_SENTINEL {
             Ok(None)
         } else {
-            let bytes = self.read_bytes(len as usize)?;
+            let bytes = self.read_bytes(self.wire_length(len)?)?;
             let s = String::from_utf8(bytes.to_vec())
                 .map_err(|e| Error::WalletError(format!("invalid UTF-8: {}", e)))?;
             Ok(Some(s))
@@ -156,21 +107,25 @@ impl<'a> WireReader<'a> {
         if len == NIL_SENTINEL {
             Ok(None)
         } else {
-            let bytes = self.read_bytes(len as usize)?;
+            let bytes = self.read_bytes(self.wire_length(len)?)?;
             Ok(Some(bytes.to_vec()))
         }
     }
 
-    /// Reads a string array (Go-compatible: VarInt(MaxUint64) = null/empty).
+    /// Reads a string array: optional count, then plain length-prefixed entries.
     pub fn read_string_array(&mut self) -> Result<Vec<String>, Error> {
-        let count = self.read_var_int()?;
+        let count = self.read_optional_count()?;
         if count == NIL_SENTINEL {
             return Ok(Vec::new());
         }
 
-        let mut strings = Vec::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let mut strings = Vec::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
-            strings.push(self.read_optional_string()?.unwrap_or_default());
+            strings.push(self.read_string()?);
         }
         Ok(strings)
     }
@@ -191,9 +146,7 @@ impl<'a> WireReader<'a> {
 
     /// Reads an outpoint (32-byte txid + varint index).
     pub fn read_outpoint(&mut self) -> Result<Outpoint, Error> {
-        let txid_bytes = self.read_bytes(32)?;
-        let mut txid = [0u8; 32];
-        txid.copy_from_slice(txid_bytes);
+        let txid = self.read_txid()?;
         let vout = self.read_var_int_u32("outpoint index")?;
         Ok(Outpoint::new(txid, vout))
     }
@@ -214,14 +167,20 @@ impl<'a> WireReader<'a> {
     pub fn read_counterparty(&mut self) -> Result<Option<Counterparty>, Error> {
         let flag = self.read_u8()?;
         match flag {
-            0 => Ok(None),
-            11 => Ok(Some(Counterparty::Self_)),
-            12 => Ok(Some(Counterparty::Anyone)),
+            counterparty_codes::UNDEFINED => Ok(None),
+            counterparty_codes::SELF => Ok(Some(Counterparty::Self_)),
+            counterparty_codes::ANYONE => Ok(Some(Counterparty::Anyone)),
             _ => {
                 // First byte is part of the 33-byte public key
                 let remaining = self.read_bytes(32)?;
                 let mut pubkey_bytes = vec![flag];
                 pubkey_bytes.extend_from_slice(remaining);
+                // `#decodeCounterparty`'s `Point.fromDER` (`WalletWireProcessor.ts:2459-2460`):
+                // a 33-byte key whose tag is not `02`/`03` (a `05` among them) is
+                // its `Unknown point format` (`Point.ts:303-325`; #550)
+                if !matches!(flag, 2 | 3) {
+                    return Err(Error::WalletError("Unknown point format".into()));
+                }
                 let pubkey = PublicKey::from_bytes(&pubkey_bytes)?;
                 Ok(Some(Counterparty::Other(pubkey)))
             }
@@ -231,8 +190,11 @@ impl<'a> WireReader<'a> {
     /// Reads a protocol ID (security level + protocol name).
     pub fn read_protocol_id(&mut self) -> Result<Protocol, Error> {
         let level = self.read_u8()?;
-        let security_level = SecurityLevel::from_u8(level)
-            .ok_or_else(|| Error::WalletError(format!("invalid security level: {}", level)))?;
+        let security_level = SecurityLevel::from_u8(level).ok_or_else(|| {
+            Error::WalletError(format!(
+                "Invalid security level: expected 0, 1, or 2, received {level}"
+            ))
+        })?;
         let protocol_name = self.read_string()?;
         Ok(Protocol::new(security_level, protocol_name))
     }
@@ -247,39 +209,30 @@ impl<'a> WireReader<'a> {
             let _ = self.read_string()?;
             return Ok(None);
         }
-        let security_level = SecurityLevel::from_u8(level)
-            .ok_or_else(|| Error::WalletError(format!("invalid security level: {}", level)))?;
+        let security_level = SecurityLevel::from_u8(level).ok_or_else(|| {
+            Error::WalletError(format!(
+                "Invalid security level: expected 0, 1, or 2, received {level}"
+            ))
+        })?;
         let protocol_name = self.read_string()?;
         Ok(Some(Protocol::new(security_level, protocol_name)))
     }
 
-    /// Reads an action status code.
+    /// Reads an action status code: 1 to 8, or -1 as `None`, the twin of
+    /// [`WireWriter::write_action_status`]'s `None`. No method of the wire
+    /// carries -1 (the reference writes a status 1 to 8 and refuses another
+    /// byte, `WalletWireTransceiver.ts:395-399` at `ts-stack@edf6e03`), and
+    /// listActions' reader refuses it (#1002).
     pub fn read_action_status(&mut self) -> Result<Option<ActionStatus>, Error> {
-        let code = self.read_i8()?;
-        let status = match code {
-            1 => Some(ActionStatus::Completed),
-            2 => Some(ActionStatus::Unprocessed),
-            3 => Some(ActionStatus::Sending),
-            4 => Some(ActionStatus::Unproven),
-            5 => Some(ActionStatus::Unsigned),
-            6 => Some(ActionStatus::NoSend),
-            7 => Some(ActionStatus::NonFinal),
-            8 => Some(ActionStatus::Failed),
-            -1 => None,
-            _ => {
-                return Err(Error::WalletError(format!(
-                    "invalid action status code: {}",
-                    code
-                )))
-            }
-        };
-        Ok(status)
+        match self.read_i8()? {
+            status_codes::UNKNOWN => Ok(None),
+            code => super::flags::action_status(code).map(Some),
+        }
     }
 
     /// Reads a 32-byte txid as hex string.
     pub fn read_txid_hex(&mut self) -> Result<String, Error> {
-        let bytes = self.read_bytes(32)?;
-        Ok(to_hex(bytes))
+        Ok(self.read_txid()?.to_string())
     }
 
     /// Reads a 33-byte compressed public key as hex string.
@@ -292,68 +245,30 @@ impl<'a> WireReader<'a> {
     // New type encoding methods
     // =========================================================================
 
-    /// Reads a query mode (0 = any, 1 = all).
-    pub fn read_query_mode(&mut self) -> Result<QueryMode, Error> {
-        let val = self.read_u8()?;
-        match val {
-            0 => Ok(QueryMode::Any),
-            1 => Ok(QueryMode::All),
-            _ => Err(Error::WalletError(format!(
-                "invalid query mode: expected 0 (any) or 1 (all), got {}",
-                val
-            ))),
-        }
-    }
-
-    /// Reads an optional query mode.
+    /// Reads listActions' `labelQueryMode` as the reference's processor
+    /// reads it: -1 absent, 1 `any`, 2 `all`, another byte refused in its
+    /// words (`WalletWireProcessor.ts:831-842` at `ts-stack@edf6e03`; #1002,
+    /// 0 and 1 until then). Not listOutputs' `tagQueryMode`, which the
+    /// reference assigns the other way round (1 `all`, 2 `any`, `:1206-1217`).
     pub fn read_optional_query_mode(&mut self) -> Result<Option<QueryMode>, Error> {
-        let val = self.read_i8()?;
-        match val {
-            -1 => Ok(None),
-            0 => Ok(Some(QueryMode::Any)),
-            1 => Ok(Some(QueryMode::All)),
-            _ => Err(Error::WalletError(format!(
-                "invalid query mode: expected -1, 0, or 1, got {}",
-                val
-            ))),
-        }
-    }
-
-    /// Reads an output include mode.
-    pub fn read_output_include(&mut self) -> Result<OutputInclude, Error> {
-        let val = self.read_u8()?;
-        match val {
-            0 => Ok(OutputInclude::LockingScripts),
-            1 => Ok(OutputInclude::EntireTransactions),
-            _ => Err(Error::WalletError(format!(
-                "invalid output include mode: expected 0 or 1, got {}",
-                val
-            ))),
-        }
-    }
-
-    /// Reads an optional output include mode.
-    pub fn read_optional_output_include(&mut self) -> Result<Option<OutputInclude>, Error> {
-        let val = self.read_i8()?;
-        match val {
-            -1 => Ok(None),
-            0 => Ok(Some(OutputInclude::LockingScripts)),
-            1 => Ok(Some(OutputInclude::EntireTransactions)),
-            _ => Err(Error::WalletError(format!(
-                "invalid output include mode: expected -1, 0, or 1, got {}",
-                val
-            ))),
-        }
+        self.read_label_query_mode()
     }
 
     /// Reads a string to string map (Go-compatible: VarInt(MaxUint64) = empty).
-    pub fn read_string_map(&mut self) -> Result<HashMap<String, String>, Error> {
-        let count = self.read_var_int()?;
+    pub fn read_string_map(&mut self) -> Result<SeededIndexMap<String, String>, Error> {
+        let count = self.read_optional_count()?;
         if count == NIL_SENTINEL {
-            return Ok(HashMap::new());
+            return Ok(SeededIndexMap::default());
         }
 
-        let mut map = HashMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 2));
+        let mut map = SeededIndexMap::with_capacity_and_hasher(
+            bounded_capacity(
+                crate::primitives::saturating_usize(count),
+                self.remaining(),
+                2,
+            ),
+            SeededState::default(),
+        );
         for _ in 0..count {
             let key = self.read_string()?;
             let value = self.read_string()?;
@@ -363,13 +278,22 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads an optional string map.
-    pub fn read_optional_string_map(&mut self) -> Result<Option<HashMap<String, String>>, Error> {
-        let count = self.read_var_int()?;
+    pub fn read_optional_string_map(
+        &mut self,
+    ) -> Result<Option<SeededIndexMap<String, String>>, Error> {
+        let count = self.read_optional_count()?;
         if count == NIL_SENTINEL {
             return Ok(None);
         }
 
-        let mut map = HashMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 2));
+        let mut map = SeededIndexMap::with_capacity_and_hasher(
+            bounded_capacity(
+                crate::primitives::saturating_usize(count),
+                self.remaining(),
+                2,
+            ),
+            SeededState::default(),
+        );
         for _ in 0..count {
             let key = self.read_string()?;
             let value = self.read_string()?;
@@ -378,37 +302,41 @@ impl<'a> WireReader<'a> {
         Ok(Some(map))
     }
 
-    /// Reads a SendWithResultStatus.
+    /// Reads a SendWithResultStatus: 1 `unproven`, 2 `sending`, 3 `failed`
+    /// (BRC-100 `wallet/0100.md:1726`; `WalletWireTransceiver.ts:1226-1234` at
+    /// `ts-stack@edf6e03`, another byte refused in its words, read as `readInt8`
+    /// reads it, signed; #590).
     pub fn read_send_with_result_status(&mut self) -> Result<SendWithResultStatus, Error> {
-        let val = self.read_u8()?;
+        let val = self.read_i8()?;
         match val {
-            0 => Ok(SendWithResultStatus::Unproven),
-            1 => Ok(SendWithResultStatus::Sending),
-            2 => Ok(SendWithResultStatus::Failed),
+            1 => Ok(SendWithResultStatus::Unproven),
+            2 => Ok(SendWithResultStatus::Sending),
+            3 => Ok(SendWithResultStatus::Failed),
             _ => Err(Error::WalletError(format!(
-                "invalid send with result status: {}",
-                val
+                "Unknown sendWith result status code: {val}"
             ))),
         }
     }
 
     /// Reads a SendWithResult.
     pub fn read_send_with_result(&mut self) -> Result<SendWithResult, Error> {
-        let txid_bytes = self.read_bytes(32)?;
-        let mut txid = [0u8; 32];
-        txid.copy_from_slice(txid_bytes);
+        let txid = self.read_txid()?;
         let status = self.read_send_with_result_status()?;
         Ok(SendWithResult { txid, status })
     }
 
     /// Reads an array of SendWithResults.
     pub fn read_send_with_result_array(&mut self) -> Result<Option<Vec<SendWithResult>>, Error> {
-        let count = self.read_var_int()?;
+        let count = self.read_response_count("sendWithResults", 1001, 33)?;
         if count == NIL_SENTINEL {
             return Ok(None);
         }
 
-        let mut results = Vec::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let mut results = Vec::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
             results.push(self.read_send_with_result()?);
         }
@@ -417,7 +345,7 @@ impl<'a> WireReader<'a> {
 
     /// Reads a SignActionSpend.
     pub fn read_sign_action_spend(&mut self) -> Result<SignActionSpend, Error> {
-        let unlocking_script_len = self.read_var_int()? as usize;
+        let unlocking_script_len = self.read_length()?;
         let unlocking_script = self.read_bytes(unlocking_script_len)?.to_vec();
         let sequence_number = self.read_optional_var_int_u32("signAction spend sequenceNumber")?;
         Ok(SignActionSpend {
@@ -427,14 +355,17 @@ impl<'a> WireReader<'a> {
     }
 
     /// Reads a map of u32 to SignActionSpend.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error> {
-        let count = self.read_var_int()?;
-        if count == NIL_SENTINEL {
-            return Ok(HashMap::new());
-        }
-
-        let mut spends =
-            HashMap::with_capacity(bounded_capacity(count as usize, self.remaining(), 1));
+        let count = self.read_request_count("signAction spends")?;
+        let mut spends = HashMap::with_capacity(bounded_capacity(
+            crate::primitives::saturating_usize(count),
+            self.remaining(),
+            1,
+        ));
         for _ in 0..count {
             let index = self.read_var_int_u32("sign action spend input index")?;
             let spend = self.read_sign_action_spend()?;
@@ -443,34 +374,20 @@ impl<'a> WireReader<'a> {
         Ok(spends)
     }
 
-    /// Reads a WalletCertificate (Go-compatible field order).
-    ///
-    /// Go format: type(32 raw) → serial(32 raw) → subject(33 pubkey) → certifier(33 pubkey)
-    ///           → outpoint → fields(sorted map) → signature(remaining bytes, no length prefix)
+    /// Reads a WalletCertificate as `Certificate.fromBinary` reads it
+    /// (`ts-stack@edf6e03` `Certificate.ts:329-408`; bsv-rs#183): type(32),
+    /// serial(32), subject and certifier (33-byte compressed points), the
+    /// outpoint, the fields (a strict count, bounded, unique 1-50 byte names),
+    /// then the bytes remaining as a DER signature, kept as `toDER` writes it.
     pub fn read_wallet_certificate(&mut self) -> Result<WalletCertificate, Error> {
-        // Type: 32 raw bytes, stored as base64 string
-        let type_bytes = self.read_bytes(32)?;
-        let certificate_type = to_base64(type_bytes);
-
-        // Serial number: 32 raw bytes, stored as base64 string
-        let serial_bytes = self.read_bytes(32)?;
-        let serial_number = to_base64(serial_bytes);
-
-        // Subject: 33-byte compressed pubkey as hex
-        let subject = self.read_pubkey_hex()?;
-
-        // Certifier: 33-byte compressed pubkey as hex
-        let certifier = self.read_pubkey_hex()?;
-
-        // Revocation outpoint
+        super::result_validation::certificate_size(self.remaining())?;
+        let certificate_type = to_base64(self.read_bytes(32)?);
+        let serial_number = to_base64(self.read_bytes(32)?);
+        let subject = self.read_compressed_key("certificate subject")?;
+        let certifier = self.read_compressed_key("certificate certifier")?;
         let revocation_outpoint = self.read_outpoint_string()?;
-
-        // Fields: sorted string map (varint count + key/value pairs)
-        let fields = self.read_string_map()?;
-
-        // Signature: remaining bytes (no length prefix, raw DER)
-        let sig_bytes = self.read_remaining();
-        let signature = to_hex(sig_bytes);
+        let fields = self.read_certificate_fields()?;
+        let signature = self.read_certificate_signature()?;
 
         Ok(WalletCertificate {
             certificate_type,
@@ -493,51 +410,51 @@ impl<'a> WireReader<'a> {
         self.read_wallet_certificate().map(Some)
     }
 
-    /// Reads an IdentityCertifier.
+    /// Reads an IdentityCertifier as a discovery entry carries it
+    /// (`WalletWireTransceiver.ts:1704-1710` at `ts-stack@edf6e03`; go-sdk@2ca481c
+    /// `wallet/serializer/identity_certificate.go:63-66`): name, iconUrl and
+    /// description as plain varint-length strings, trust a byte. An empty
+    /// iconUrl or description is `""`, as the transceiver reads it; a
+    /// trust outside 1 to 10 is refused in the reference's words,
+    /// `#requireInteger(readUInt8(), 'discovery trust', 1, 10)` (`:1710`,
+    /// `:2018-2025`; bsv-rs#247), where go-sdk reads any byte (`:66`). The
+    /// transceiver's discovery reader reads its certifier info here.
     pub fn read_identity_certifier(&mut self) -> Result<IdentityCertifier, Error> {
-        let name = self.read_string()?;
-        let icon_url = self.read_optional_string()?;
-        let description = self.read_optional_string()?;
-        let trust = self.read_u8()?;
-
         Ok(IdentityCertifier {
-            name,
-            icon_url,
-            description,
-            trust,
+            name: self.read_string()?,
+            icon_url: self.read_string()?,
+            description: self.read_string()?,
+            trust: super::require_discovery_trust(self.read_u8()?)?,
         })
     }
 
-    /// Reads an optional IdentityCertifier.
+    /// Reads a discovery entry's certifier info: no present flag, the reference
+    /// having no absent case (the members are required, bsv-rs#105). Go's zero
+    /// value, which go-sdk writes for an absent certifier info (empty strings,
+    /// trust 0), is refused at its trust as the transceiver refuses it
+    /// (bsv-rs#247).
     pub fn read_optional_identity_certifier(&mut self) -> Result<Option<IdentityCertifier>, Error> {
-        let flag = self.read_i8()?;
-        if flag < 0 {
-            return Ok(None);
-        }
-        let name = self.read_string()?;
-        let icon_url = self.read_optional_string()?;
-        let description = self.read_optional_string()?;
-        let trust = self.read_u8()?;
-
-        Ok(Some(IdentityCertifier {
-            name,
-            icon_url,
-            description,
-            trust,
-        }))
+        self.read_identity_certifier().map(Some)
     }
 
-    /// Reads an IdentityCertificate (Go-compatible: length-prefixed certificate bytes).
+    /// Reads an IdentityCertificate as `write_identity_certificate` writes it and
+    /// the reference reads one discovery entry (`WalletWireTransceiver.ts:1702-1745`
+    /// at `ts-stack@edf6e03`; go-sdk@2ca481c `identity_certificate.go:51-100`):
+    /// the certificate behind a varint length, the certifier info, the public
+    /// keyring as varint-length keys and raw-byte values (base64 in the struct),
+    /// the decrypted fields as string pairs. Every member is present, as the
+    /// reference's entry has it (an empty map empty, #105); a repeated key in
+    /// either map is refused in the transceiver's words
+    /// (`#setUniqueWireRecordEntry`, `:1992-2002`; bsv-rs#192). The maps are
+    /// the transceiver's own reading (`read_discovery_maps`, bsv-rs#236): a
+    /// strict count, at most 100,000 and no more than the bytes left
+    /// (`:1711-1716`, `:1955-1969`), each key 1 to 50 bytes and not an unsafe
+    /// name (`#readRecordKey`, `:1979-1990`), refused in its words.
     pub fn read_identity_certificate(&mut self) -> Result<IdentityCertificate, Error> {
-        // Go format: VarInt(cert_len) + cert_bytes, then certifier_info fields, keyring, decrypted_fields
-        let cert_len = self.read_var_int()? as usize;
-        let cert_bytes = self.read_bytes(cert_len)?;
-        let mut cert_reader = WireReader::new(cert_bytes);
-        let certificate = cert_reader.read_wallet_certificate()?;
-
-        let certifier_info = self.read_optional_identity_certifier()?;
-        let publicly_revealed_keyring = self.read_optional_string_map()?;
-        let decrypted_fields = self.read_optional_string_map()?;
+        let cert_len = self.read_length()?;
+        let certificate = WireReader::new(self.read_bytes(cert_len)?).read_wallet_certificate()?;
+        let certifier_info = self.read_identity_certifier()?;
+        let (publicly_revealed_keyring, decrypted_fields) = self.read_discovery_maps()?;
 
         Ok(IdentityCertificate {
             certificate,
@@ -574,7 +491,7 @@ impl<'a> WireReader<'a> {
         let basket = self.read_string()?;
         let custom_instructions = self.read_optional_string()?;
         let tags = {
-            let arr = self.read_string_array()?;
+            let arr = self.read_insertion_tags()?;
             if arr.is_empty() {
                 None
             } else {
@@ -616,7 +533,7 @@ impl<'a> WireReader<'a> {
     /// Reads a WalletActionInput (Go-compatible format).
     pub fn read_wallet_action_input(&mut self) -> Result<WalletActionInput, Error> {
         let source_outpoint = self.read_outpoint()?;
-        let source_satoshis = self.read_var_int()?;
+        let source_satoshis = self.read_satoshis("listActions input sourceSatoshis")?;
         let source_locking_script = self.read_optional_bytes()?;
         let unlocking_script = self.read_optional_bytes()?;
         let input_description = self.read_string()?;
@@ -639,12 +556,12 @@ impl<'a> WireReader<'a> {
     ///          → OutputDescription → Basket → Tags → CustomInstructions
     pub fn read_wallet_action_output(&mut self) -> Result<WalletActionOutput, Error> {
         let output_index = self.read_var_int_u32("listActions output outputIndex")?;
-        let satoshis = self.read_var_int()?;
+        let satoshis = self.read_satoshis("listActions output satoshis")?;
         let locking_script = self.read_optional_bytes()?;
-        let spendable = self.read_optional_bool()?.unwrap_or(false);
+        let spendable = self.read_boolean_flag("listOutputs spendable")?;
         let output_description = self.read_string()?;
-        let basket = self.read_string()?;
-        let tags = self.read_string_array()?;
+        let basket = self.read_optional_string()?.unwrap_or_default();
+        let tags = self.read_response_strings("listActions output tags")?;
         let custom_instructions = self.read_optional_string()?;
 
         Ok(WalletActionOutput {
@@ -665,35 +582,27 @@ impl<'a> WireReader<'a> {
     ///           → description(string) → labels(string slice) → version(varint) → lockTime(varint)
     ///           → inputs(varint count or MaxUint64) → outputs(varint count or MaxUint64)
     pub fn read_wallet_action(&mut self) -> Result<WalletAction, Error> {
-        let txid_bytes = self.read_bytes(32)?;
-        let mut txid = [0u8; 32];
-        txid.copy_from_slice(txid_bytes);
-        // Go uses unsigned VarInt for satoshis, cast to i64
-        let satoshis = self.read_var_int()? as i64;
-        let status = self
-            .read_action_status()?
-            .unwrap_or(ActionStatus::Unprocessed);
-        let is_outgoing = self.read_optional_bool()?.unwrap_or(false);
+        let txid = self.read_txid()?;
+        // The reference's signed net amount in its bound (bsv-rs#236)
+        let satoshis = self.read_action_satoshis()?;
+        let status = self.read_listed_action_status()?;
+        let is_outgoing = self.read_boolean_flag("listActions isOutgoing")?;
         let description = self.read_string()?;
-        let labels = {
-            let arr = self.read_string_array()?;
-            if arr.is_empty() {
-                None
-            } else {
-                Some(arr)
-            }
-        };
+        let labels = self.read_optional_response_strings("listActions labels")?;
         // Go uses VarInt for version/lockTime (not u32_le)
         let version = self.read_var_int_u32("listActions version")?;
         let lock_time = self.read_var_int_u32("listActions lockTime")?;
 
         // Read optional inputs array (Go uses VarInt(MaxUint64) for nil)
-        let inputs_count = self.read_var_int()?;
+        let inputs_count = self.read_response_count("listActions inputs", 100_000, 1)?;
         let inputs = if inputs_count == NIL_SENTINEL {
             None
         } else {
-            let mut inputs =
-                Vec::with_capacity(bounded_capacity(inputs_count as usize, self.remaining(), 1));
+            let mut inputs = Vec::with_capacity(bounded_capacity(
+                crate::primitives::saturating_usize(inputs_count),
+                self.remaining(),
+                1,
+            ));
             for _ in 0..inputs_count {
                 inputs.push(self.read_wallet_action_input()?);
             }
@@ -701,12 +610,12 @@ impl<'a> WireReader<'a> {
         };
 
         // Read optional outputs array (Go uses VarInt(MaxUint64) for nil)
-        let outputs_count = self.read_var_int()?;
+        let outputs_count = self.read_response_count("listActions outputs", 100_000, 1)?;
         let outputs = if outputs_count == NIL_SENTINEL {
             None
         } else {
             let mut outputs = Vec::with_capacity(bounded_capacity(
-                outputs_count as usize,
+                crate::primitives::saturating_usize(outputs_count),
                 self.remaining(),
                 1,
             ));
@@ -736,25 +645,11 @@ impl<'a> WireReader<'a> {
     /// Note: Go WalletOutput does NOT have a `spendable` field. Defaults to true.
     pub fn read_wallet_output(&mut self) -> Result<WalletOutput, Error> {
         let outpoint = self.read_outpoint()?;
-        let satoshis = self.read_var_int()?;
+        let satoshis = self.read_satoshis("listOutputs satoshis")?;
         let locking_script = self.read_optional_bytes()?;
         let custom_instructions = self.read_optional_string()?;
-        let tags = {
-            let arr = self.read_string_array()?;
-            if arr.is_empty() {
-                None
-            } else {
-                Some(arr)
-            }
-        };
-        let labels = {
-            let arr = self.read_string_array()?;
-            if arr.is_empty() {
-                None
-            } else {
-                Some(arr)
-            }
-        };
+        let tags = self.read_optional_response_strings("listOutputs tags")?;
+        let labels = self.read_optional_response_strings("listOutputs labels")?;
 
         Ok(WalletOutput {
             satoshis,
@@ -772,6 +667,9 @@ impl<'a> WireReader<'a> {
 ///
 /// Wraps the primitives [`Writer`] and adds methods for writing signed varints
 /// and other wire protocol types.
+///
+/// No part of the public contract: hidden from the documentation, it may
+/// change or vanish in any release (`wallet::wire`'s module docs).
 pub struct WireWriter {
     inner: Writer,
 }
@@ -861,25 +759,24 @@ impl WireWriter {
     // Signed varint (for optional values)
     // =========================================================================
 
-    /// Writes a signed varint using ZigZag encoding.
-    ///
-    /// ZigZag encoding maps signed integers to unsigned integers:
-    /// - Non-negative n is encoded as 2n
-    /// - Negative n is encoded as 2|n| - 1
-    pub fn write_signed_var_int(&mut self, val: i64) -> &mut Self {
-        // ZigZag encode: (n << 1) ^ (n >> 63)
-        let unsigned = ((val << 1) ^ (val >> 63)) as u64;
-        self.write_var_int(unsigned)
+    /// Writes a signed varint: a non-negative value as the plain varint, `-1`
+    /// (absent) as nine `0xFF`, as TS `writeVarIntNum` and Go
+    /// `WriteNegativeOne` do (#149). Any other negative is refused, the
+    /// field named: no reader of the wire keeps it.
+    pub fn write_signed_var_int(&mut self, field: &str, val: i64) -> Result<&mut Self, Error> {
+        if val < -1 {
+            return Err(Error::WalletError(format!(
+                "invalid {}: expected at least -1, got {}",
+                field, val
+            )));
+        }
+        Ok(self.write_var_int(u64::try_from(val).unwrap_or(u64::MAX)))
     }
 
-    /// Writes an optional value as a signed varint.
-    ///
-    /// `None` is encoded as -1.
+    /// Writes an optional varint: `None` as nine `0xFF` (`-1`), `Some(v)` as
+    /// the plain varint (`Some(u64::MAX)` is the same bytes as `None`).
     pub fn write_optional_var_int(&mut self, val: Option<u64>) -> &mut Self {
-        match val {
-            Some(v) => self.write_signed_var_int(v as i64),
-            None => self.write_signed_var_int(-1),
-        }
+        self.write_var_int(val.unwrap_or(u64::MAX))
     }
 
     // =========================================================================
@@ -918,11 +815,11 @@ impl WireWriter {
         }
     }
 
-    /// Writes a string array (Go-compatible: VarInt count, each element via write_optional_string).
+    /// Writes a string array: count, then plain length-prefixed entries.
     pub fn write_string_array(&mut self, strings: &[String]) -> &mut Self {
         self.write_var_int(strings.len() as u64);
         for s in strings {
-            self.write_optional_string(Some(s));
+            self.write_string(s);
         }
         self
     }
@@ -947,7 +844,7 @@ impl WireWriter {
 
     /// Writes an outpoint (32-byte txid + varint index).
     pub fn write_outpoint(&mut self, outpoint: &Outpoint) -> &mut Self {
-        self.write_bytes(&outpoint.txid);
+        self.write_txid(&outpoint.txid);
         self.write_var_int(outpoint.vout as u64)
     }
 
@@ -966,9 +863,9 @@ impl WireWriter {
     /// - Other(pubkey) = 33-byte compressed public key
     pub fn write_counterparty(&mut self, counterparty: Option<&Counterparty>) -> &mut Self {
         match counterparty {
-            None => self.write_u8(0),
-            Some(Counterparty::Self_) => self.write_u8(11),
-            Some(Counterparty::Anyone) => self.write_u8(12),
+            None => self.write_u8(counterparty_codes::UNDEFINED),
+            Some(Counterparty::Self_) => self.write_u8(counterparty_codes::SELF),
+            Some(Counterparty::Anyone) => self.write_u8(counterparty_codes::ANYONE),
             Some(Counterparty::Other(pubkey)) => self.write_bytes(&pubkey.to_compressed()),
         }
     }
@@ -995,15 +892,15 @@ impl WireWriter {
     /// Writes an action status code.
     pub fn write_action_status(&mut self, status: Option<ActionStatus>) -> &mut Self {
         let code = match status {
-            Some(ActionStatus::Completed) => 1,
-            Some(ActionStatus::Unprocessed) => 2,
-            Some(ActionStatus::Sending) => 3,
-            Some(ActionStatus::Unproven) => 4,
-            Some(ActionStatus::Unsigned) => 5,
-            Some(ActionStatus::NoSend) => 6,
-            Some(ActionStatus::NonFinal) => 7,
-            Some(ActionStatus::Failed) => 8,
-            None => -1,
+            Some(ActionStatus::Completed) => status_codes::COMPLETED,
+            Some(ActionStatus::Unprocessed) => status_codes::UNPROCESSED,
+            Some(ActionStatus::Sending) => status_codes::SENDING,
+            Some(ActionStatus::Unproven) => status_codes::UNPROVEN,
+            Some(ActionStatus::Unsigned) => status_codes::UNSIGNED,
+            Some(ActionStatus::NoSend) => status_codes::NOSEND,
+            Some(ActionStatus::NonFinal) => status_codes::NONFINAL,
+            Some(ActionStatus::Failed) => status_codes::FAILED,
+            None => status_codes::UNKNOWN,
         };
         self.write_i8(code)
     }
@@ -1017,90 +914,64 @@ impl WireWriter {
                 bytes.len()
             )));
         }
-        Ok(self.write_bytes(&bytes))
+        // 32 decoded bytes are 64 hex digits: the text is a txid's.
+        let txid = Txid::from_hex(txid).map_err(|e| Error::WalletError(e.to_string()))?;
+        Ok(self.write_txid(&txid))
     }
 
     // =========================================================================
     // New type encoding methods
     // =========================================================================
 
-    /// Writes a query mode (0 = any, 1 = all).
-    pub fn write_query_mode(&mut self, mode: QueryMode) -> &mut Self {
-        let val = match mode {
-            QueryMode::Any => 0,
-            QueryMode::All => 1,
-        };
-        self.write_u8(val)
-    }
-
-    /// Writes an optional query mode (-1 = None).
+    /// Writes listActions' `labelQueryMode` as the reference's transceiver
+    /// writes it: -1 absent, 1 `any`, 2 `all` (`WalletWireTransceiver.ts:358-360`
+    /// at `ts-stack@edf6e03`; #1002, 0 and 1 until then). Not listOutputs'
+    /// `tagQueryMode` (1 `all`, 2 `any`, `:636-638`).
     pub fn write_optional_query_mode(&mut self, mode: Option<QueryMode>) -> &mut Self {
         match mode {
             None => self.write_i8(-1),
-            Some(QueryMode::Any) => self.write_i8(0),
-            Some(QueryMode::All) => self.write_i8(1),
+            Some(QueryMode::Any) => self.write_i8(1),
+            Some(QueryMode::All) => self.write_i8(2),
         }
     }
 
-    /// Writes an output include mode.
-    pub fn write_output_include(&mut self, mode: OutputInclude) -> &mut Self {
-        let val = match mode {
-            OutputInclude::LockingScripts => 0,
-            OutputInclude::EntireTransactions => 1,
-        };
-        self.write_u8(val)
-    }
-
-    /// Writes an optional output include mode.
-    pub fn write_optional_output_include(&mut self, mode: Option<OutputInclude>) -> &mut Self {
-        match mode {
-            None => self.write_i8(-1),
-            Some(OutputInclude::LockingScripts) => self.write_i8(0),
-            Some(OutputInclude::EntireTransactions) => self.write_i8(1),
-        }
-    }
-
-    /// Writes a string to string map (Go-compatible: sorted keys, VarInt count).
-    pub fn write_string_map(&mut self, map: &HashMap<String, String>) -> &mut Self {
-        // Go sorts keys lexicographically
-        let mut keys: Vec<&String> = map.keys().collect();
-        keys.sort();
-        self.write_var_int(keys.len() as u64);
-        for key in keys {
+    /// Writes a string to string map in its order, the reference's `Object.entries`
+    /// (`WalletWireTransceiver.ts:1389`, `:1583`; #385; go-sdk sorts), VarInt count.
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn write_string_map<S: std::hash::BuildHasher>(
+        &mut self,
+        map: &indexmap::IndexMap<String, String, S>,
+    ) -> &mut Self {
+        self.write_var_int(map.len() as u64);
+        for (key, value) in map {
             self.write_string(key);
-            self.write_string(&map[key]);
+            self.write_string(value);
         }
         self
     }
 
-    /// Writes an optional string map (Go-compatible: VarInt(MaxUint64) for None).
-    pub fn write_optional_string_map(
-        &mut self,
-        map: Option<&HashMap<String, String>>,
-    ) -> &mut Self {
-        match map {
-            None => self.write_var_int(NIL_SENTINEL),
-            Some(map) => self.write_string_map(map),
-        }
-    }
-
-    /// Writes a SendWithResultStatus.
+    /// Writes a SendWithResultStatus: 1 `unproven`, 2 `sending`, 3 `failed`
+    /// (BRC-100 `wallet/0100.md:1726`; `WalletWireProcessor.ts:151-156` at
+    /// `ts-stack@edf6e03`; #590).
     pub fn write_send_with_result_status(&mut self, status: SendWithResultStatus) -> &mut Self {
         let val = match status {
-            SendWithResultStatus::Unproven => 0,
-            SendWithResultStatus::Sending => 1,
-            SendWithResultStatus::Failed => 2,
+            SendWithResultStatus::Unproven => 1,
+            SendWithResultStatus::Sending => 2,
+            SendWithResultStatus::Failed => 3,
         };
         self.write_u8(val)
     }
 
     /// Writes a SendWithResult.
     pub fn write_send_with_result(&mut self, result: &SendWithResult) -> &mut Self {
-        self.write_bytes(&result.txid);
+        self.write_txid(&result.txid);
         self.write_send_with_result_status(result.status)
     }
 
-    /// Writes an optional array of SendWithResults (Go-compatible: VarInt(MaxUint64) for None).
+    /// Writes an optional array of SendWithResults, `None` as the absent marker
+    /// VarInt -1, nine `0xFF` (BRC-100 `wallet/0100.md:1719`;
+    /// `WalletWireProcessor.ts:619`, `:770` at `ts-stack@edf6e03`); go-sdk at
+    /// `2ca481c` writes an absent list as `00` (`wallet/serializer/status.go:21-23`).
     pub fn write_send_with_result_array(
         &mut self,
         results: Option<&[SendWithResult]>,
@@ -1125,6 +996,10 @@ impl WireWriter {
     }
 
     /// Writes a map of u32 to SignActionSpend (Go-compatible: VarInt count).
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn write_sign_action_spends(
         &mut self,
         spends: &HashMap<u32, SignActionSpend>,
@@ -1137,58 +1012,29 @@ impl WireWriter {
         self
     }
 
-    /// Writes a WalletCertificate (Go-compatible field order).
-    ///
-    /// Go order: type(32 raw base64) → serial(32 raw base64) → subject(33 hex pubkey)
-    ///          → certifier(33 hex pubkey) → outpoint → fields(sorted map) → signature(raw, no length prefix)
+    /// Writes a WalletCertificate as `Certificate.toBinary` writes it
+    /// (`ts-stack@edf6e03` `Certificate.ts:229-321`; go-sdk@2ca481c
+    /// `wallet/serializer/certificate.go:27-66`): type(32), serial(32),
+    /// subject(33), certifier(33), the outpoint, the fields (in the signed
+    /// order, `localeCompare`'s, `:282`; bsv-rs#246), then the signature's
+    /// bytes with no length prefix. What the reference's writer
+    /// refuses is refused before a byte is written, in the readers' words
+    /// (bsv-rs#189): a subject or certifier that is not a compressed point
+    /// (`:241-253`), a field name outside 1 to 50 bytes or unsafe (`:289`), a
+    /// signature that is not DER (`:300-312`); the DER it accepts is written as
+    /// given (`:311`). Since bsv-rs#246 the reference's three bounds too: more
+    /// than 100,000 fields (`:57-58`), a value over 1 MiB (`:76-79`), a frame
+    /// over 16 MiB (`:315-319`).
     pub fn write_wallet_certificate(
         &mut self,
         cert: &WalletCertificate,
     ) -> Result<&mut Self, Error> {
-        // Type: decode from base64, write 32 raw bytes
-        let type_bytes = from_base64(&cert.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {}", e)))?;
-        if type_bytes.len() != 32 {
-            return Err(Error::WalletError(format!(
-                "certificate_type must be 32 bytes, got {}",
-                type_bytes.len()
-            )));
-        }
-        self.write_bytes(&type_bytes);
-
-        // Serial: decode from base64, write 32 raw bytes
-        let serial_bytes = from_base64(&cert.serial_number)
-            .map_err(|e| Error::WalletError(format!("invalid serial_number base64: {}", e)))?;
-        if serial_bytes.len() != 32 {
-            return Err(Error::WalletError(format!(
-                "serial_number must be 32 bytes, got {}",
-                serial_bytes.len()
-            )));
-        }
-        self.write_bytes(&serial_bytes);
-
-        // Subject: 33-byte pubkey from hex
-        let subject_bytes = from_hex(&cert.subject)?;
-        self.write_bytes(&subject_bytes);
-
-        // Certifier: 33-byte pubkey from hex
-        let certifier_bytes = from_hex(&cert.certifier)?;
-        self.write_bytes(&certifier_bytes);
-
-        // Revocation outpoint
-        self.write_outpoint_string(&cert.revocation_outpoint)?;
-
-        // Fields: sorted string map (Go writes fields BEFORE signature)
-        self.write_string_map(&cert.fields);
-
-        // Signature: raw bytes, no length prefix (Go writes remaining bytes)
-        let sig_bytes = from_hex(&cert.signature)?;
-        self.write_bytes(&sig_bytes);
-
-        Ok(self)
+        let bytes = certificate_bytes(cert)?;
+        Ok(self.write_bytes(&bytes))
     }
 
-    /// Writes an optional WalletCertificate.
+    /// Writes an optional WalletCertificate: no present flag for one the
+    /// certificate writer refuses.
     pub fn write_optional_wallet_certificate(
         &mut self,
         cert: Option<&WalletCertificate>,
@@ -1199,49 +1045,49 @@ impl WireWriter {
                 Ok(self)
             }
             Some(cert) => {
+                let bytes = certificate_bytes(cert)?;
                 self.write_i8(1);
-                self.write_wallet_certificate(cert)
+                Ok(self.write_bytes(&bytes))
             }
         }
     }
 
-    /// Writes an IdentityCertifier.
-    pub fn write_identity_certifier(&mut self, certifier: &IdentityCertifier) -> &mut Self {
-        self.write_string(&certifier.name);
-        self.write_optional_string(certifier.icon_url.as_deref());
-        self.write_optional_string(certifier.description.as_deref());
-        self.write_u8(certifier.trust)
-    }
-
-    /// Writes an optional IdentityCertifier.
-    pub fn write_optional_identity_certifier(
-        &mut self,
-        certifier: Option<&IdentityCertifier>,
-    ) -> &mut Self {
-        match certifier {
-            None => self.write_i8(-1),
-            Some(c) => {
-                self.write_i8(1);
-                self.write_identity_certifier(c)
-            }
-        }
-    }
-
-    /// Writes an IdentityCertificate (Go-compatible: length-prefixed certificate bytes).
+    /// Writes an IdentityCertificate as one discovery entry
+    /// (`WalletWireProcessor.ts:2478-2558` at `ts-stack@edf6e03`; go-sdk@2ca481c
+    /// `wallet/serializer/identity_certificate.go:12-49`): the certificate behind
+    /// a varint length, certifierInfo's name, iconUrl and description as plain
+    /// strings and trust a byte, the public keyring's values as raw bytes, the
+    /// decrypted fields as strings. Every member is required by the type (#105).
     pub fn write_identity_certificate(
         &mut self,
         cert: &IdentityCertificate,
     ) -> Result<&mut Self, Error> {
-        // Go format: serialize certificate to bytes, then write as VarInt(len) + bytes
+        // The reference's reader refuses a trust outside 1 to 10 (bsv-rs#183):
+        // no frame is written that it refuses.
+        let info = &cert.certifier_info;
+        super::require_discovery_trust(info.trust)?;
         let mut cert_writer = WireWriter::new();
         cert_writer.write_wallet_certificate(&cert.certificate)?;
         let cert_bytes = cert_writer.into_bytes();
         self.write_var_int(cert_bytes.len() as u64);
         self.write_bytes(&cert_bytes);
 
-        self.write_optional_identity_certifier(cert.certifier_info.as_ref());
-        self.write_optional_string_map(cert.publicly_revealed_keyring.as_ref());
-        self.write_optional_string_map(cert.decrypted_fields.as_ref());
+        self.write_string(&info.name);
+        self.write_string(&info.icon_url);
+        self.write_string(&info.description);
+        self.write_u8(info.trust);
+
+        // In its order, the reference's `#recordEntries` (`WalletWireProcessor.ts:2523`, #385)
+        let keyring = &cert.publicly_revealed_keyring;
+        self.write_var_int(keyring.len() as u64);
+        for (key, value) in keyring {
+            let value = from_base64(value)
+                .map_err(|e| Error::WalletError(format!("invalid keyring value base64: {}", e)))?;
+            self.write_string(key);
+            self.write_var_int(value.len() as u64);
+            self.write_bytes(&value);
+        }
+        self.write_string_map(&cert.decrypted_fields);
         Ok(self)
     }
 
@@ -1325,14 +1171,13 @@ impl WireWriter {
     ///           → description(string) → labels(string slice) → version(varint) → lockTime(varint)
     ///           → inputs(varint count or MaxUint64) → outputs(varint count or MaxUint64)
     pub fn write_wallet_action(&mut self, action: &WalletAction) -> &mut Self {
-        self.write_bytes(&action.txid);
+        self.write_txid(&action.txid);
         // Go uses unsigned VarInt for satoshis
         self.write_var_int(action.satoshis as u64);
         self.write_action_status(Some(action.status));
         self.write_optional_bool(Some(action.is_outgoing));
         self.write_string(&action.description);
-        let labels = action.labels.as_deref().unwrap_or(&[]);
-        self.write_string_array(labels);
+        self.write_optional_string_array(action.labels.as_deref());
         // Go uses VarInt for version/lockTime (not u32_le)
         self.write_var_int(action.version as u64);
         self.write_var_int(action.lock_time as u64);
@@ -1375,10 +1220,8 @@ impl WireWriter {
         self.write_var_int(output.satoshis);
         self.write_optional_bytes(output.locking_script.as_deref());
         self.write_optional_string(output.custom_instructions.as_deref());
-        let tags = output.tags.as_deref().unwrap_or(&[]);
-        self.write_string_array(tags);
-        let labels = output.labels.as_deref().unwrap_or(&[]);
-        self.write_string_array(labels)
+        self.write_optional_string_array(output.tags.as_deref());
+        self.write_optional_string_array(output.labels.as_deref())
     }
 }
 
@@ -1388,37 +1231,129 @@ impl Default for WireWriter {
     }
 }
 
+/// The certificate's bytes, every part checked before the frame is built, so
+/// a refusal leaves the caller's writer as it was.
+fn certificate_bytes(cert: &WalletCertificate) -> Result<Vec<u8>, Error> {
+    let mut w = WireWriter::new();
+
+    // Type and serial: each decoded from base64, 32 raw bytes
+    w.write_bytes(&decoded_32_bytes(
+        &cert.certificate_type,
+        "certificate_type",
+    )?);
+    w.write_bytes(&decoded_32_bytes(&cert.serial_number, "serial_number")?);
+
+    // Subject and certifier: 33-byte compressed points from hex
+    for (hex, what) in [
+        (&cert.subject, "certificate subject"),
+        (&cert.certifier, "certificate certifier"),
+    ] {
+        let key = from_hex(hex).map_err(|_| {
+            Error::WalletError(format!(
+                "Invalid {what}: expected a compressed secp256k1 public key"
+            ))
+        })?;
+        super::require_compressed_key(&key, what)?;
+        w.write_bytes(&key);
+    }
+
+    // Revocation outpoint
+    w.write_outpoint_string(&cert.revocation_outpoint)?;
+
+    // Fields, checked and in the order the signature is made over,
+    // `localeCompare`'s (`Certificate.ts:282`), not the bytes: a byte-ordered
+    // frame of a certificate signed here does not verify over the bytes
+    // received (#246)
+    let names = checked_field_names(&cert.fields)?;
+    w.write_var_int(names.len() as u64);
+    for name in names {
+        w.write_string(name);
+        w.write_string(&cert.fields[name]);
+    }
+
+    // Signature: raw bytes, no length prefix (the bytes remaining)
+    let sig_bytes = from_hex(&cert.signature)?;
+    if !sig_bytes.is_empty() {
+        super::certificate_signature_der(&sig_bytes)?;
+    }
+    w.write_bytes(&sig_bytes);
+
+    // The frame: at most 16 MiB (`Certificate.ts:315-319`), in the
+    // reference writer's words (the reader's are `snapshotCertificateBinary`'s)
+    if w.as_bytes().len() > super::MAX_CERTIFICATE_BINARY_BYTES {
+        return Err(super::refused(super::certificate_binary_written_refusal()));
+    }
+
+    Ok(w.into_bytes())
+}
+
+/// A certificate type or serial number: base64 text decoding to 32 bytes,
+/// refused in the words the writer always used.
+fn decoded_32_bytes(text: &str, what: &str) -> Result<Vec<u8>, Error> {
+    let bytes = from_base64(text)
+        .map_err(|e| Error::WalletError(format!("invalid {what} base64: {}", e)))?;
+    if bytes.len() != 32 {
+        return Err(Error::WalletError(format!(
+            "{what} must be 32 bytes, got {}",
+            bytes.len()
+        )));
+    }
+    Ok(bytes)
+}
+
+/// The field names in the signed order, every bound checked first in the map's
+/// order, as `snapshotCertificateFields` walks `Reflect.ownKeys` before `toBinary`
+/// sorts (`Certificate.ts:56-83`, `:281-282`): at most 100,000 fields, each name
+/// 1 to 50 bytes and safe, each value at most 1 MiB, in the readers' words (#246, #385).
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+fn checked_field_names<S: std::hash::BuildHasher>(
+    fields: &indexmap::IndexMap<String, String, S>,
+) -> Result<Vec<&str>, Error> {
+    if fields.len() > super::MAX_CERTIFICATE_FIELDS {
+        return Err(super::refused(format!(
+            "Certificate field count exceeds the maximum of {}",
+            super::MAX_CERTIFICATE_FIELDS
+        )));
+    }
+    for (name, value) in fields {
+        super::require_certificate_field_name_length(name.len() as u64)?;
+        super::require_safe_certificate_field_name(name)?;
+        if value.len() > super::MAX_CERTIFICATE_FIELD_VALUE_BYTES {
+            return Err(super::refused(super::certificate_field_value_refusal(name)));
+        }
+    }
+    let mut names: Vec<&str> = fields.keys().map(String::as_str).collect();
+    crate::wallet::collation::sort_field_names(&mut names);
+    Ok(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::primitives::PrivateKey;
 
+    /// #705: `with_capacity` reserves the room it is asked for before any
+    /// byte is written (`Writer::with_capacity`, `Vec::with_capacity`), where
+    /// `new` reserves none: the buffer of a writer built for 48 bytes holds
+    /// room for 48 without growing.
+    #[test]
+    fn a_writer_built_for_n_bytes_holds_room_for_them_before_a_write_705() {
+        let reserved = WireWriter::with_capacity(48).inner.into_bytes();
+        assert!(reserved.is_empty());
+        assert!(reserved.capacity() >= 48, "{}", reserved.capacity());
+        assert_eq!(WireWriter::new().inner.into_bytes().capacity(), 0);
+    }
+
     #[test]
     fn test_signed_var_int_roundtrip() {
-        let test_values: &[i64] = &[
-            0,
-            1,
-            -1,
-            127,
-            -127,
-            128,
-            -128,
-            255,
-            -255,
-            1000,
-            -1000,
-            i64::MAX,
-            i64::MIN,
-        ];
-
-        for &val in test_values {
+        for val in [0, 1, -1, 127, 128, 252, 253, 1000, i64::MAX] {
             let mut writer = WireWriter::new();
-            writer.write_signed_var_int(val);
-
+            writer.write_signed_var_int("v", val).unwrap();
             let mut reader = WireReader::new(writer.as_bytes());
-            let read_val = reader.read_signed_var_int().unwrap();
-
-            assert_eq!(read_val, val, "roundtrip failed for {}", val);
+            assert_eq!(reader.read_signed_var_int().unwrap(), val);
+        }
+        for val in [-2, i64::MIN] {
+            assert!(WireWriter::new().write_signed_var_int("v", val).is_err());
         }
     }
 
@@ -1481,7 +1416,7 @@ mod tests {
 
     #[test]
     fn test_outpoint_roundtrip() {
-        let txid = [0xab; 32];
+        let txid = Txid::from_display_bytes([0xab; 32]);
         let outpoint = Outpoint::new(txid, 42);
 
         let mut writer = WireWriter::new();
@@ -1573,6 +1508,18 @@ mod tests {
         assert_eq!(reader.read_string_array().unwrap(), strings);
     }
 
+    #[test]
+    fn string_array_with_an_empty_entry_roundtrips() {
+        let strings = vec![String::new(), "a".to_string()];
+        let mut writer = WireWriter::new();
+        writer.write_string_array(&strings);
+
+        let mut reader = WireReader::new(writer.as_bytes());
+        assert_eq!(reader.read_string_array(), Ok(strings));
+        assert!(reader.is_empty());
+        assert_eq!(writer.as_bytes(), b"\x02\x00\x01a");
+    }
+
     // =========================================================================
     // Wire Protocol Complex Type Roundtrip Tests
     // =========================================================================
@@ -1638,16 +1585,6 @@ mod tests {
     }
 
     #[test]
-    fn test_query_mode_roundtrip() {
-        for mode in [QueryMode::Any, QueryMode::All] {
-            let mut writer = WireWriter::new();
-            writer.write_query_mode(mode);
-            let mut reader = WireReader::new(writer.as_bytes());
-            assert_eq!(reader.read_query_mode().unwrap(), mode);
-        }
-    }
-
-    #[test]
     fn test_optional_query_mode_roundtrip() {
         for mode in [None, Some(QueryMode::Any), Some(QueryMode::All)] {
             let mut writer = WireWriter::new();
@@ -1658,35 +1595,8 @@ mod tests {
     }
 
     #[test]
-    fn test_output_include_roundtrip() {
-        for mode in [
-            OutputInclude::LockingScripts,
-            OutputInclude::EntireTransactions,
-        ] {
-            let mut writer = WireWriter::new();
-            writer.write_output_include(mode);
-            let mut reader = WireReader::new(writer.as_bytes());
-            assert_eq!(reader.read_output_include().unwrap(), mode);
-        }
-    }
-
-    #[test]
-    fn test_optional_output_include_roundtrip() {
-        for mode in [
-            None,
-            Some(OutputInclude::LockingScripts),
-            Some(OutputInclude::EntireTransactions),
-        ] {
-            let mut writer = WireWriter::new();
-            writer.write_optional_output_include(mode);
-            let mut reader = WireReader::new(writer.as_bytes());
-            assert_eq!(reader.read_optional_output_include().unwrap(), mode);
-        }
-    }
-
-    #[test]
     fn test_string_map_roundtrip() {
-        let mut map = HashMap::new();
+        let mut map = SeededIndexMap::<String, String>::default();
         map.insert("key1".to_string(), "value1".to_string());
         map.insert("key2".to_string(), "value2".to_string());
         map.insert("key3".to_string(), "value3".to_string());
@@ -1697,7 +1607,7 @@ mod tests {
         assert_eq!(reader.read_string_map().unwrap(), map);
 
         // Empty map
-        let empty_map = HashMap::new();
+        let empty_map = SeededIndexMap::<String, String>::default();
         let mut writer = WireWriter::new();
         writer.write_string_map(&empty_map);
         let mut reader = WireReader::new(writer.as_bytes());
@@ -1706,31 +1616,33 @@ mod tests {
 
     #[test]
     fn test_optional_string_map_roundtrip() {
-        // Some map
-        let mut map = HashMap::new();
+        // Some map: a count and its pairs
+        let mut map = SeededIndexMap::<String, String>::default();
         map.insert("a".to_string(), "b".to_string());
 
         let mut writer = WireWriter::new();
-        writer.write_optional_string_map(Some(&map));
+        writer.write_string_map(&map);
         let mut reader = WireReader::new(writer.as_bytes());
         assert_eq!(reader.read_optional_string_map().unwrap(), Some(map));
 
-        // None
+        // None: the NIL sentinel
         let mut writer = WireWriter::new();
-        writer.write_optional_string_map(None);
+        writer.write_var_int(NIL_SENTINEL);
         let mut reader = WireReader::new(writer.as_bytes());
         assert_eq!(reader.read_optional_string_map().unwrap(), None);
     }
 
     #[test]
     fn test_send_with_result_status_roundtrip() {
-        for status in [
-            SendWithResultStatus::Unproven,
-            SendWithResultStatus::Sending,
-            SendWithResultStatus::Failed,
+        // The byte is the reference's (#590), not only a roundtrip.
+        for (status, byte) in [
+            (SendWithResultStatus::Unproven, 1),
+            (SendWithResultStatus::Sending, 2),
+            (SendWithResultStatus::Failed, 3),
         ] {
             let mut writer = WireWriter::new();
             writer.write_send_with_result_status(status);
+            assert_eq!(writer.as_bytes(), [byte]);
             let mut reader = WireReader::new(writer.as_bytes());
             assert_eq!(reader.read_send_with_result_status().unwrap(), status);
         }
@@ -1739,7 +1651,7 @@ mod tests {
     #[test]
     fn test_send_with_result_roundtrip() {
         let result = SendWithResult {
-            txid: [0xaa; 32],
+            txid: Txid::from_display_bytes([0xaa; 32]),
             status: SendWithResultStatus::Sending,
         };
 
@@ -1757,11 +1669,11 @@ mod tests {
         // Some array
         let results = vec![
             SendWithResult {
-                txid: [0x11; 32],
+                txid: Txid::from_display_bytes([0x11; 32]),
                 status: SendWithResultStatus::Unproven,
             },
             SendWithResult {
-                txid: [0x22; 32],
+                txid: Txid::from_display_bytes([0x22; 32]),
                 status: SendWithResultStatus::Failed,
             },
         ];
@@ -1861,7 +1773,7 @@ mod tests {
         // Use valid 33-byte hex strings (compressed pubkey format)
         let pubkey = PrivateKey::random().public_key();
         let certifier = PrivateKey::random().public_key();
-        let mut fields = HashMap::new();
+        let mut fields = SeededIndexMap::<String, String>::default();
         fields.insert("name".to_string(), "encrypted_value_1".to_string());
         fields.insert("email".to_string(), "encrypted_value_2".to_string());
 
@@ -1875,7 +1787,7 @@ mod tests {
             serial_number: crate::primitives::to_base64(&serial_bytes),
             certifier: certifier.to_hex(),
             revocation_outpoint: format!("{}.0", crate::primitives::to_hex(&[0xcc; 32])),
-            signature: crate::primitives::to_hex(&[0xdd; 72]),
+            signature: "3006020101020101".to_string(),
             fields,
         }
     }
@@ -1915,121 +1827,6 @@ mod tests {
         writer.write_optional_wallet_certificate(None).unwrap();
         let mut reader = WireReader::new(writer.as_bytes());
         assert!(reader.read_optional_wallet_certificate().unwrap().is_none());
-    }
-
-    #[test]
-    fn test_identity_certifier_roundtrip() {
-        // Full certifier
-        let certifier = IdentityCertifier {
-            name: "Test CA".to_string(),
-            icon_url: Some("https://example.com/icon.png".to_string()),
-            description: Some("A test certificate authority".to_string()),
-            trust: 3,
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certifier(&certifier);
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certifier().unwrap();
-        assert_eq!(read.name, certifier.name);
-        assert_eq!(read.icon_url, certifier.icon_url);
-        assert_eq!(read.description, certifier.description);
-        assert_eq!(read.trust, certifier.trust);
-
-        // Minimal certifier (no optional fields)
-        let minimal = IdentityCertifier {
-            name: "Minimal CA".to_string(),
-            icon_url: None,
-            description: None,
-            trust: 1,
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certifier(&minimal);
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certifier().unwrap();
-        assert_eq!(read.name, minimal.name);
-        assert_eq!(read.icon_url, None);
-        assert_eq!(read.description, None);
-        assert_eq!(read.trust, minimal.trust);
-    }
-
-    #[test]
-    fn test_optional_identity_certifier_roundtrip() {
-        // Some
-        let certifier = IdentityCertifier {
-            name: "Some CA".to_string(),
-            icon_url: None,
-            description: None,
-            trust: 5,
-        };
-        let mut writer = WireWriter::new();
-        writer.write_optional_identity_certifier(Some(&certifier));
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_optional_identity_certifier().unwrap().unwrap();
-        assert_eq!(read.name, certifier.name);
-        assert_eq!(read.trust, certifier.trust);
-
-        // None
-        let mut writer = WireWriter::new();
-        writer.write_optional_identity_certifier(None);
-        let mut reader = WireReader::new(writer.as_bytes());
-        assert!(reader.read_optional_identity_certifier().unwrap().is_none());
-    }
-
-    #[test]
-    fn test_identity_certificate_roundtrip() {
-        let mut keyring = HashMap::new();
-        keyring.insert("name".to_string(), "revealed_key_1".to_string());
-
-        let mut decrypted = HashMap::new();
-        decrypted.insert("name".to_string(), "John Doe".to_string());
-        decrypted.insert("email".to_string(), "john@example.com".to_string());
-
-        let cert = IdentityCertificate {
-            certificate: make_test_certificate(),
-            certifier_info: Some(IdentityCertifier {
-                name: "Trusted CA".to_string(),
-                icon_url: Some("https://ca.example.com/icon.png".to_string()),
-                description: None,
-                trust: 4,
-            }),
-            publicly_revealed_keyring: Some(keyring),
-            decrypted_fields: Some(decrypted),
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certificate(&cert).unwrap();
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certificate().unwrap();
-
-        assert_eq!(
-            read.certificate.certificate_type,
-            cert.certificate.certificate_type
-        );
-        assert!(read.certifier_info.is_some());
-        assert_eq!(read.certifier_info.unwrap().name, "Trusted CA");
-        assert_eq!(
-            read.publicly_revealed_keyring,
-            cert.publicly_revealed_keyring
-        );
-        assert_eq!(read.decrypted_fields, cert.decrypted_fields);
-
-        // Minimal: no optional fields
-        let minimal_cert = IdentityCertificate {
-            certificate: make_test_certificate(),
-            certifier_info: None,
-            publicly_revealed_keyring: None,
-            decrypted_fields: None,
-        };
-
-        let mut writer = WireWriter::new();
-        writer.write_identity_certificate(&minimal_cert).unwrap();
-        let mut reader = WireReader::new(writer.as_bytes());
-        let read = reader.read_identity_certificate().unwrap();
-        assert!(read.certifier_info.is_none());
-        assert_eq!(read.publicly_revealed_keyring, None);
-        assert_eq!(read.decrypted_fields, None);
     }
 
     #[test]
@@ -2174,7 +1971,7 @@ mod tests {
     fn test_wallet_action_input_roundtrip() {
         // Full input
         let input = WalletActionInput {
-            source_outpoint: Outpoint::new([0xab; 32], 0),
+            source_outpoint: Outpoint::new(Txid::from_display_bytes([0xab; 32]), 0),
             source_satoshis: 50_000,
             source_locking_script: Some(vec![0x76, 0xa9, 0x14]),
             unlocking_script: Some(vec![0x48, 0x30, 0x45]),
@@ -2196,7 +1993,7 @@ mod tests {
 
         // Minimal input (no optional scripts)
         let minimal = WalletActionInput {
-            source_outpoint: Outpoint::new([0x00; 32], 42),
+            source_outpoint: Outpoint::new(Txid::from_display_bytes([0x00; 32]), 42),
             source_satoshis: 0,
             source_locking_script: None,
             unlocking_script: None,
@@ -2267,7 +2064,7 @@ mod tests {
     fn test_wallet_action_roundtrip() {
         // Full action with inputs and outputs
         let action = WalletAction {
-            txid: [0xab; 32],
+            txid: Txid::from_display_bytes([0xab; 32]),
             satoshis: 50_000,
             status: ActionStatus::Completed,
             is_outgoing: true,
@@ -2276,7 +2073,7 @@ mod tests {
             version: 1,
             lock_time: 0,
             inputs: Some(vec![WalletActionInput {
-                source_outpoint: Outpoint::new([0xcc; 32], 0),
+                source_outpoint: Outpoint::new(Txid::from_display_bytes([0xcc; 32]), 0),
                 source_satoshis: 100_000,
                 source_locking_script: Some(vec![0x76, 0xa9]),
                 unlocking_script: Some(vec![0x48, 0x30]),
@@ -2314,7 +2111,7 @@ mod tests {
 
         // Negative satoshis (outgoing tx)
         let outgoing = WalletAction {
-            txid: [0x11; 32],
+            txid: Txid::from_display_bytes([0x11; 32]),
             satoshis: -25_000,
             status: ActionStatus::Sending,
             is_outgoing: true,
@@ -2346,7 +2143,7 @@ mod tests {
             spendable: true,
             custom_instructions: Some("custom".to_string()),
             tags: Some(vec!["utxo".to_string()]),
-            outpoint: Outpoint::new([0xdd; 32], 1),
+            outpoint: Outpoint::new(Txid::from_display_bytes([0xdd; 32]), 1),
             labels: Some(vec!["label1".to_string(), "label2".to_string()]),
         };
 
@@ -2370,7 +2167,7 @@ mod tests {
             spendable: false,
             custom_instructions: None,
             tags: None,
-            outpoint: Outpoint::new([0x00; 32], 0),
+            outpoint: Outpoint::new(Txid::from_display_bytes([0x00; 32]), 0),
             labels: None,
         };
 
@@ -2413,26 +2210,24 @@ mod tests {
         let mut writer = WireWriter::new();
 
         writer.write_u8(42);
-        writer.write_signed_var_int(-100);
+        writer.write_signed_var_int("v", 100).unwrap();
         writer.write_string("hello");
         writer.write_optional_string(None);
         writer.write_optional_bool(Some(true));
-        writer.write_outpoint(&Outpoint::new([0xff; 32], 7));
+        writer.write_outpoint(&Outpoint::new(Txid::from_display_bytes([0xff; 32]), 7));
         writer.write_counterparty(Some(&Counterparty::Self_));
         writer.write_protocol_id(&Protocol::new(SecurityLevel::App, "test protocol"));
         writer.write_action_status(Some(ActionStatus::Completed));
-        writer.write_query_mode(QueryMode::All);
-        writer.write_output_include(OutputInclude::EntireTransactions);
 
         let mut reader = WireReader::new(writer.as_bytes());
 
         assert_eq!(reader.read_u8().unwrap(), 42);
-        assert_eq!(reader.read_signed_var_int().unwrap(), -100);
+        assert_eq!(reader.read_signed_var_int().unwrap(), 100);
         assert_eq!(reader.read_string().unwrap(), "hello");
         assert_eq!(reader.read_optional_string().unwrap(), None);
         assert_eq!(reader.read_optional_bool().unwrap(), Some(true));
         let op = reader.read_outpoint().unwrap();
-        assert_eq!(op.txid, [0xff; 32]);
+        assert_eq!(op.txid, Txid::from_display_bytes([0xff; 32]));
         assert_eq!(op.vout, 7);
         assert_eq!(
             reader.read_counterparty().unwrap(),
@@ -2444,11 +2239,6 @@ mod tests {
         assert_eq!(
             reader.read_action_status().unwrap(),
             Some(ActionStatus::Completed)
-        );
-        assert_eq!(reader.read_query_mode().unwrap(), QueryMode::All);
-        assert_eq!(
-            reader.read_output_include().unwrap(),
-            OutputInclude::EntireTransactions
         );
 
         assert!(reader.is_empty());
@@ -2470,7 +2260,7 @@ mod tests {
         assert!(arr.is_empty());
 
         // Empty string map
-        let empty_map: HashMap<String, String> = HashMap::new();
+        let empty_map: SeededIndexMap<String, String> = SeededIndexMap::default();
         let mut writer = WireWriter::new();
         writer.write_string_map(&empty_map);
         let mut reader = WireReader::new(writer.as_bytes());
@@ -2538,7 +2328,7 @@ mod tests {
 
         for status in statuses {
             let action = WalletAction {
-                txid: [0x00; 32],
+                txid: Txid::from_display_bytes([0x00; 32]),
                 satoshis: 0,
                 status,
                 is_outgoing: false,

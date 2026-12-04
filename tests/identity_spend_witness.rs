@@ -3,19 +3,19 @@
 //! `ContactsManager::add_contact`, `ContactsManager::remove_contact`), their
 //! unlocking scripts run through `Spend` under the node's block word.
 //!
-//! Each path builds the BIP143 preimage and asks the wallet to sign a digest
-//! directly (`hash_to_directly_sign`). Until 0.7.0 that digest was ONE
-//! SHA-256 of the preimage, while the node verifies against the double SHA-256
-//! (bitcoin-sv v1.2.3 `SignatureHashBIP143`, `ss.GetHash()`); the reference
-//! hashes twice too (`@bsv/sdk` passes `data: sha256(preimage)` and the wallet
-//! hashes `data` again, ts-stack@4d0ea63 `packages/sdk/src/script/templates/PushDrop.ts:245-248`).
-//! Every signature these paths produced was one the node refuses. The paths
-//! now sign `compute_sighash_dispatched_for_signing`, the dispatcher every
-//! template reaches through `SigningContext`.
+//! Since #454 each path sends `data: SHA256(BIP143 preimage)` as the reference
+//! does (`ts-stack@edf6e03`, `PushDrop.ts:234-258`); the wallet hashes again.
+//! Before 0.7.0 these paths signed only one SHA256 and the node refused them.
+//! The existing signatures still verify under the node's block word.
 //!
 //! Hermetic: the wallet is a `ProtoWallet` for the keys and a mock for the
 //! actions, the overlay lookup is an injected facilitator, and the revocation
 //! stops before its broadcast (the mock's `signAction` returns no transaction).
+//! Since #327 the revocation spends only a token it authenticates: the
+//! subject's wallet (key 9) revokes the reference's token for #318's
+//! certificate (`vectors/identity_wallet_calls_318.json`, the token this
+//! crate's reveal writes byte for byte, #310), carried by a source
+//! transaction of this crate's writer.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 #![cfg(feature = "identity")]
 
@@ -49,16 +49,21 @@ use bsv_rs::wallet::{
     WalletRevealCounterpartyArgs, WalletRevealSpecificArgs,
 };
 use bsv_rs::{Error, Result};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-const CONTACT_KEY_ID: &str = "contact-key-1";
+/// Base64 of 32 bytes, as the reference's `#readKeyID` demands
+/// (`ContactsManager.ts:414-429`; #544).
+const CONTACT_KEY_ID: &str = "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=";
+/// Canonical compressed keys (1G, 2G): the reference's record admits no
+/// other identity key (`ContactsManager.ts:83-94`; #544).
+const ALICE: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+const BOB: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
 
 /// A transaction input the test can name: the source's own input spends a
 /// made-up outpoint, the source's output 0 is the token.
 fn source_transaction(lock: &LockingScript) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("11".repeat(32), 0);
+    let mut input = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     tx.add_input(input).unwrap();
     tx.add_output(TransactionOutput::new(1, lock.clone()))
@@ -86,7 +91,17 @@ struct TokenWallet {
 
 impl TokenWallet {
     fn new() -> Self {
-        let key = PrivateKey::from_hex(&"07".repeat(32)).unwrap();
+        Self::of_key(PrivateKey::from_hex(&"07".repeat(32)).unwrap())
+    }
+
+    /// A wallet of the scalar `n`, the reference's `new PrivateKey(n)`.
+    fn of_scalar(n: u8) -> Self {
+        let mut scalar = [0u8; 32];
+        scalar[31] = n;
+        Self::of_key(PrivateKey::from_bytes(&scalar).unwrap())
+    }
+
+    fn of_key(key: PrivateKey) -> Self {
         Self {
             keys: Arc::new(ProtoWallet::new(Some(key))),
             source: Arc::new(Mutex::new(None)),
@@ -103,8 +118,9 @@ impl TokenWallet {
                 key_id: Some(key_id.to_string()),
                 counterparty: Some(who),
                 for_self: Some(true),
+                ..Default::default()
             },
-            "test",
+            Some("test"),
         )
         .await
         .unwrap();
@@ -129,23 +145,23 @@ impl WalletInterface for TokenWallet {
     async fn get_public_key(
         &self,
         args: GetPublicKeyArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<GetPublicKeyResult> {
         WalletInterface::get_public_key(self.keys.as_ref(), args, originator).await
     }
 
-    async fn encrypt(&self, args: EncryptArgs, originator: &str) -> Result<EncryptResult> {
+    async fn encrypt(&self, args: EncryptArgs, originator: Option<&str>) -> Result<EncryptResult> {
         WalletInterface::encrypt(self.keys.as_ref(), args, originator).await
     }
 
-    async fn decrypt(&self, args: DecryptArgs, originator: &str) -> Result<DecryptResult> {
+    async fn decrypt(&self, args: DecryptArgs, originator: Option<&str>) -> Result<DecryptResult> {
         WalletInterface::decrypt(self.keys.as_ref(), args, originator).await
     }
 
     async fn create_hmac(
         &self,
         args: CreateHmacArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<CreateHmacResult> {
         WalletInterface::create_hmac(self.keys.as_ref(), args, originator).await
     }
@@ -153,7 +169,7 @@ impl WalletInterface for TokenWallet {
     async fn verify_hmac(
         &self,
         args: VerifyHmacArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<VerifyHmacResult> {
         WalletInterface::verify_hmac(self.keys.as_ref(), args, originator).await
     }
@@ -161,7 +177,7 @@ impl WalletInterface for TokenWallet {
     async fn create_signature(
         &self,
         args: CreateSignatureArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<CreateSignatureResult> {
         WalletInterface::create_signature(self.keys.as_ref(), args, originator).await
     }
@@ -169,7 +185,7 @@ impl WalletInterface for TokenWallet {
     async fn verify_signature(
         &self,
         args: VerifySignatureArgs,
-        originator: &str,
+        originator: Option<&str>,
     ) -> Result<VerifySignatureResult> {
         WalletInterface::verify_signature(self.keys.as_ref(), args, originator).await
     }
@@ -177,7 +193,7 @@ impl WalletInterface for TokenWallet {
     async fn reveal_counterparty_key_linkage(
         &self,
         _args: WalletRevealCounterpartyArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RevealCounterpartyKeyLinkageResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -185,7 +201,7 @@ impl WalletInterface for TokenWallet {
     async fn reveal_specific_key_linkage(
         &self,
         _args: WalletRevealSpecificArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RevealSpecificKeyLinkageResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -196,7 +212,7 @@ impl WalletInterface for TokenWallet {
     async fn create_action(
         &self,
         args: CreateActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<CreateActionResult> {
         let source = self.source();
         let mut partial = Transaction::new();
@@ -210,7 +226,8 @@ impl WalletInterface for TokenWallet {
             let lock = LockingScript::from_binary(&output.locking_script)?;
             partial.add_output(TransactionOutput::new(output.satoshis, lock))?;
         }
-        let beef = partial.to_beef(true)?;
+        // atomic, as a wallet answers a signable transaction (BRC-100)
+        let beef = partial.to_atomic_beef(true)?;
         self.seen.lock().unwrap().partial = Some(partial);
         Ok(CreateActionResult {
             txid: None,
@@ -234,14 +251,14 @@ impl WalletInterface for TokenWallet {
     async fn sign_action(
         &self,
         args: SignActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<SignActionResult> {
         let unlock = args.spends.get(&0).unwrap().unlocking_script.clone();
         let mut seen = self.seen.lock().unwrap();
         let partial = seen.partial.clone().unwrap();
         seen.signed.push((partial, unlock));
         Ok(SignActionResult {
-            txid: Some([0xab; 32]),
+            txid: Some(bsv_rs::transaction::Txid::from_display_bytes([0xab; 32])),
             tx: None,
             send_with_results: None,
         })
@@ -250,7 +267,7 @@ impl WalletInterface for TokenWallet {
     async fn abort_action(
         &self,
         _args: AbortActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<AbortActionResult> {
         Ok(AbortActionResult { aborted: true })
     }
@@ -258,7 +275,7 @@ impl WalletInterface for TokenWallet {
     async fn list_actions(
         &self,
         _args: ListActionsArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListActionsResult> {
         Ok(ListActionsResult {
             actions: vec![],
@@ -269,7 +286,7 @@ impl WalletInterface for TokenWallet {
     async fn internalize_action(
         &self,
         _args: InternalizeActionArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<InternalizeActionResult> {
         Ok(InternalizeActionResult { accepted: true })
     }
@@ -279,7 +296,7 @@ impl WalletInterface for TokenWallet {
     async fn list_outputs(
         &self,
         _args: ListOutputsArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListOutputsResult> {
         let source = self.source();
         Ok(ListOutputsResult {
@@ -302,7 +319,7 @@ impl WalletInterface for TokenWallet {
     async fn relinquish_output(
         &self,
         _args: RelinquishOutputArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RelinquishOutputResult> {
         Ok(RelinquishOutputResult { relinquished: true })
     }
@@ -310,7 +327,7 @@ impl WalletInterface for TokenWallet {
     async fn acquire_certificate(
         &self,
         _args: AcquireCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<WalletCertificate> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -318,7 +335,7 @@ impl WalletInterface for TokenWallet {
     async fn list_certificates(
         &self,
         _args: ListCertificatesArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ListCertificatesResult> {
         Ok(ListCertificatesResult {
             certificates: vec![],
@@ -329,7 +346,7 @@ impl WalletInterface for TokenWallet {
     async fn prove_certificate(
         &self,
         _args: ProveCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<ProveCertificateResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
@@ -337,7 +354,7 @@ impl WalletInterface for TokenWallet {
     async fn relinquish_certificate(
         &self,
         _args: RelinquishCertificateArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<RelinquishCertificateResult> {
         Ok(RelinquishCertificateResult { relinquished: true })
     }
@@ -345,7 +362,7 @@ impl WalletInterface for TokenWallet {
     async fn discover_by_identity_key(
         &self,
         _args: DiscoverByIdentityKeyArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<DiscoverCertificatesResult> {
         Ok(DiscoverCertificatesResult {
             certificates: vec![],
@@ -356,7 +373,7 @@ impl WalletInterface for TokenWallet {
     async fn discover_by_attributes(
         &self,
         _args: DiscoverByAttributesArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<DiscoverCertificatesResult> {
         Ok(DiscoverCertificatesResult {
             certificates: vec![],
@@ -364,37 +381,40 @@ impl WalletInterface for TokenWallet {
         })
     }
 
-    async fn is_authenticated(&self, _originator: &str) -> Result<AuthenticatedResult> {
+    async fn is_authenticated(&self, _originator: Option<&str>) -> Result<AuthenticatedResult> {
         Ok(AuthenticatedResult {
             authenticated: true,
         })
     }
 
-    async fn wait_for_authentication(&self, _originator: &str) -> Result<AuthenticatedResult> {
+    async fn wait_for_authentication(
+        &self,
+        _originator: Option<&str>,
+    ) -> Result<AuthenticatedResult> {
         Ok(AuthenticatedResult {
             authenticated: true,
         })
     }
 
-    async fn get_height(&self, _originator: &str) -> Result<GetHeightResult> {
+    async fn get_height(&self, _originator: Option<&str>) -> Result<GetHeightResult> {
         Ok(GetHeightResult { height: 800_000 })
     }
 
     async fn get_header_for_height(
         &self,
         _args: GetHeaderArgs,
-        _originator: &str,
+        _originator: Option<&str>,
     ) -> Result<GetHeaderResult> {
         Err(Error::WalletError("not implemented".to_string()))
     }
 
-    async fn get_network(&self, _originator: &str) -> Result<GetNetworkResult> {
+    async fn get_network(&self, _originator: Option<&str>) -> Result<GetNetworkResult> {
         Ok(GetNetworkResult {
             network: Network::Mainnet,
         })
     }
 
-    async fn get_version(&self, _originator: &str) -> Result<GetVersionResult> {
+    async fn get_version(&self, _originator: Option<&str>) -> Result<GetVersionResult> {
         Ok(GetVersionResult {
             version: "token-wallet-1.0".to_string(),
         })
@@ -406,7 +426,7 @@ struct TokenLookup {
     beef: Vec<u8>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for TokenLookup {
     async fn lookup(
         &self,
@@ -415,11 +435,7 @@ impl OverlayLookupFacilitator for TokenLookup {
         _timeout_ms: Option<u64>,
     ) -> Result<LookupAnswer> {
         Ok(LookupAnswer::OutputList {
-            outputs: vec![OutputListItem {
-                beef: self.beef.clone(),
-                output_index: 0,
-                context: None,
-            }],
+            outputs: vec![OutputListItem::new(self.beef.clone(), 0)],
         })
     }
 }
@@ -461,20 +477,51 @@ fn node_verdict(
 }
 
 /// A PushDrop token locked to `key`, as the identity paths lock theirs.
-fn token(key: PublicKey) -> LockingScript {
-    PushDrop::new(key, vec![b"token".to_vec()]).lock()
+/// The reference's contact token for `identity_key` (#544): the record
+/// encrypted under `[2, 'contact']`, the key ID and self, the wallet's
+/// signature over the ciphertext second, locked with the derived key.
+async fn contact_token(wallet: &TokenWallet, identity_key: &str) -> LockingScript {
+    let protocol = Protocol::new(SecurityLevel::Counterparty, "contact");
+    let record = serde_json::json!({
+        "name": "Alice", "avatarURL": "", "abbreviatedKey": "", "identityKey": identity_key,
+        "badgeIconURL": "", "badgeLabel": "", "badgeClickURL": "",
+    });
+    let ciphertext = WalletInterface::encrypt(
+        wallet.keys.as_ref(),
+        bsv_rs::wallet::EncryptArgs {
+            plaintext: record.to_string().into_bytes(),
+            protocol_id: protocol.clone(),
+            key_id: CONTACT_KEY_ID.into(),
+            counterparty: Some(Counterparty::Self_),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap()
+    .ciphertext;
+    let signature = WalletInterface::create_signature(
+        wallet.keys.as_ref(),
+        bsv_rs::wallet::CreateSignatureArgs {
+            data: Some(ciphertext.clone()),
+            protocol_id: protocol.clone(),
+            key_id: CONTACT_KEY_ID.into(),
+            counterparty: Some(Counterparty::Self_),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap()
+    .signature;
+    let key = wallet
+        .derived_key(protocol, CONTACT_KEY_ID, Counterparty::Self_)
+        .await;
+    PushDrop::new(key, vec![ciphertext, signature]).lock()
 }
 
 fn contact(identity_key: &str) -> Contact {
-    Contact {
-        identity_key: identity_key.to_string(),
-        name: "Alice".to_string(),
-        avatar_url: None,
-        added_at: 1_700_000_000_000,
-        notes: None,
-        tags: Vec::new(),
-        metadata: None,
-    }
+    Contact::new("Alice", identity_key).with_added_at(1_700_000_000_000)
 }
 
 fn assert_every_spend_verifies(wallet: &TokenWallet, lock: &LockingScript, expected: usize) {
@@ -490,39 +537,47 @@ fn assert_every_spend_verifies(wallet: &TokenWallet, lock: &LockingScript, expec
 
 #[tokio::test]
 async fn an_identity_revocation_signature_verifies_under_the_node_word() {
-    let wallet = TokenWallet::new();
+    let wallet = TokenWallet::of_scalar(9);
     let config = IdentityClientConfig::default();
-    let protocol = Protocol::from_tuple((config.protocol_id.0, &config.protocol_id.1)).unwrap();
-    let lock = token(
-        wallet
-            .derived_key(protocol, &config.key_id, Counterparty::Anyone)
-            .await,
-    );
+    let vector: serde_json::Value =
+        serde_json::from_str(include_str!("vectors/identity_wallet_calls_318.json")).unwrap();
+    let serial = vector["certificate"]["serialNumber"].as_str().unwrap();
+    let beef = bsv_rs::primitives::from_hex(vector["revocation"]["lookup_beef"].as_str().unwrap())
+        .unwrap();
+    let lock = Transaction::from_beef(&beef, None).unwrap().outputs()[0]
+        .locking_script
+        .clone();
     let source = source_transaction(&lock);
     wallet.set_source(source.clone());
 
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         "ls_identity".to_string(),
         vec!["http://token-lookup.invalid".to_string()],
     );
-    let resolver = Arc::new(LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(TokenLookup {
-            beef: source.to_beef(true).unwrap(),
-        }) as Arc<dyn OverlayLookupFacilitator>),
-        slap_trackers: Some(vec![]),
-        host_overrides: Some(host_overrides),
-        ..Default::default()
-    }));
+    let resolver = Arc::new(
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_network_preset(NetworkPreset::Local)
+                .with_facilitator(Some(Arc::new(TokenLookup {
+                    beef: source.to_beef(true).unwrap(),
+                })
+                    as Arc<dyn OverlayLookupFacilitator>))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(host_overrides)),
+        )
+        .expect("a resolver"),
+    );
     let client = IdentityClient::with_resolver(wallet.clone(), config, resolver);
 
     // the mock's signAction returns no transaction, so the call stops there,
     // before the broadcast, with the unlocking script recorded
-    let stopped = client.revoke_certificate_revelation("serial").await;
-    assert!(
-        matches!(&stopped, Err(Error::IdentityError(m)) if m.contains("did not return a transaction")),
-        "{stopped:?}"
+    let stopped = client.revoke_certificate_revelation(serial).await;
+    assert_eq!(
+        stopped,
+        Err(Error::IdentityError(
+            "Failed to sign transaction".to_string()
+        ))
     );
     assert_every_spend_verifies(&wallet, &lock, 1);
 }
@@ -530,37 +585,41 @@ async fn an_identity_revocation_signature_verifies_under_the_node_word() {
 #[tokio::test]
 async fn a_contact_update_signature_verifies_under_the_node_word() {
     let wallet = TokenWallet::new();
-    let protocol = Protocol::new(SecurityLevel::App, "contact");
-    let lock = token(
-        wallet
-            .derived_key(protocol, CONTACT_KEY_ID, Counterparty::Self_)
-            .await,
-    );
+    // The reference's contact token under `[2, 'contact']` (#542), signed
+    // and carrying the reference's record (#544).
+    let lock = contact_token(&wallet, ALICE).await;
     wallet.set_source(source_transaction(&lock));
     let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
 
-    manager
-        .add_contact(contact(&"02".repeat(33)))
-        .await
-        .unwrap();
+    // the mock's signAction returns no transaction: since #904 the update
+    // stops there in the reference's words, the unlocking script recorded
+    assert_eq!(
+        manager.add_contact(contact(ALICE)).await,
+        Err(Error::IdentityError(
+            "Failed to update contact output".to_string()
+        ))
+    );
     assert_every_spend_verifies(&wallet, &lock, 1);
 }
 
 #[tokio::test]
 async fn a_contact_removal_signature_verifies_under_the_node_word() {
     let wallet = TokenWallet::new();
-    let protocol = Protocol::new(SecurityLevel::App, "contact");
-    let lock = token(
-        wallet
-            .derived_key(protocol, CONTACT_KEY_ID, Counterparty::Self_)
-            .await,
-    );
+    // The reference's contact token under `[2, 'contact']` (#542), signed
+    // and carrying the reference's record (#544).
+    let identity_key = BOB.to_string();
+    let lock = contact_token(&wallet, &identity_key).await;
     wallet.set_source(source_transaction(&lock));
     let manager = ContactsManager::new(wallet.clone(), ContactsManagerConfig::default());
-    let identity_key = "03".repeat(33);
-    // the contact enters the cache through an update of the listed token
-    manager.add_contact(contact(&identity_key)).await.unwrap();
-
-    manager.remove_contact(&identity_key).await.unwrap();
+    // an update of the listed token, then its removal, each stopping at the
+    // mock's signAction (no transaction) with its unlocking script recorded;
+    // since #904 the removal asks the wallet whatever the cache holds
+    assert!(manager.add_contact(contact(&identity_key)).await.is_err());
+    assert_eq!(
+        manager.remove_contact(&identity_key).await,
+        Err(Error::IdentityError(
+            "Unable to authenticate or remove a contact output".to_string()
+        ))
+    );
     assert_every_spend_verifies(&wallet, &lock, 2);
 }

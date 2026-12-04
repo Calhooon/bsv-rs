@@ -1,0 +1,644 @@
+# Equivalent mutants, declared under the owner's rule of 2026-11-01 ("each a test or a stated
+# equivalent mutant"): an equivalent mutant enters this list only with the rule that makes it
+# unobservable (the node's source at the pin, the sibling bsv-script-lean's definition, the
+# reference's operation) and after three independent reads accept it (the ensemble rule). A
+# mutant that moves no answer and only the cost of one enters the same way where no count a test
+# reads reaches that cost, the cost stated in its entry (else it is killed by a count, as
+# merkle_path_walk.rs:70:13 is). A line shift makes the entry stop matching and the mutant
+# reappear as a survivor, which is the safe failure.
+# A mutant killed only by an ignored test (one run by hand for the memory it needs) enters this
+# list too, its reason naming the test, the memory it needs and the date and host of the run that
+# saw it RED: the nightly's run runs no ignored test, so without its entry it would count the
+# mutant missed.
+# Every entry is checked against the mutant list in CI's `checks` job and the nightly's pin job
+# (`.github/scripts/mutants_entries.py`, #663); `mutants_entries.py --fix` re-points a stale one.
+exclude_re = [
+  # src/script/templates/rpuzzle.rs:359:34, `<` to `<=` (#603, PR #615). The comparison bounds a
+  # direct push against OP_PUSHDATA1 (76 bytes): at the one length where the two branches differ,
+  # 76, both write the opcode byte 0x4c (bitcoin-sv v1.2.3 script.h:106-113 and
+  # interpreter.cpp:344-351; bsv-script-lean lean/BsvScript/Sighash.lean:277-281 and
+  # Machine.lean:78; RPuzzle.ts:65 at ts-stack@edf6e03 and its recording at 76 in
+  # tests/vectors/rpuzzle_lock_and_spend_603.json). Three reads: the cold read (0.86), the
+  # adversarial read with every length 0 to 80 and the PUSHDATA edges probed (0.98), the rule
+  # read (0.97).
+  '^src/script/templates/rpuzzle\.rs:359:34: replace < with <= in <impl ScriptTemplate for RPuzzle>::lock$',
+  # src/script/chunk.rs:41:23, `<` to `<=` in ScriptChunk::new_push (#705, the complete run
+  # 46886154726 at 6d0e5577). The comparison chooses a direct push (`len as u8`) against
+  # OP_PUSHDATA1 (0x4c, 76, src/script/op.rs:168): at the one length where the two branches
+  # differ, 76, both give the opcode 0x4c with the same data, so the chunk is the same value
+  # (Script.ts:340-352 at ts-stack@edf6e03, the same split; the rpuzzle.rs:359:34 entry above
+  # and the script.rs:279:23 entry below, the same boundary). Equivalent on three independent
+  # reads, one over the serializer, the parsers, equality, Debug and ASM.
+  '^src/script/chunk\.rs:41:23: replace < with <= in ScriptChunk::new_push$',
+  # src/script/template.rs:233:36, `|` to `^` in compute_sighash_scope (#603, PR #624). The
+  # operands' bits are disjoint under the sighash rule (a base type 1 to 3 against FORKID 0x40), so
+  # `^` and `|` give the same word for every SignOutputs (bitcoin-sv v1.2.3 sighashtype.h:16-21,43,
+  # 73-74,87; TransactionSignature.ts:240-245 and SignatureUtils.ts:44-62 at ts-stack@edf6e03;
+  # bsv-script-lean lean/BsvScript/Sighash.lean:52-58,73,79,478). Three reads: the cold read
+  # (accepts), the adversarial read with every SignOutputs value under both anyone_can_pay values
+  # and twelve signed and verified transactions byte-identical (EQUIVALENT, 0.97), the rule read
+  # with the six scopes 0x41, 0xc1, 0x42, 0xc2, 0x43, 0xc3 equal on the tree and the mutant
+  # (EQUIVALENT, 0.97).
+  '^src/script/template\.rs:233:36: replace \| with \^ in compute_sighash_scope$',
+  # src/transaction/beef.rs:960:29, `<` to `<=` in `dependency_order` (#603, PR #632, at
+  # 869:33 in `Beef::sort_txs` until #621's second fold moved the sort's body into the free
+  # function `dependency_order` beside it, the line unchanged; 1204 until #817's edit door
+  # moved `push_tx` into `beef/index.rs`; 1201 until its second fold added the `holds_twins`
+  # field and wrote `clone_shallow` through the derived `Clone`, 1197 then; 1132 since the BEEF
+  # writers and the two fallible merge doors moved to `beef_writable.rs`, #817; 1138 since
+  # #844's fold added the amount check at the head of `to_binary_atomic`; 1133 since #843's
+  # `bare_stub` became `clone_for_beef`; 1147 since #869's second fold linked through
+  # `replace_source`; 1154 since #869's third fold keyed the linker's stubs by what an input
+  # links; 1152 since its fourth fold descended an input that names no txid, where 0.8.8's
+  # `hold_order` landed above it; 1166 since the fix was carried onto `beta`'s line of
+  # 2026-11-12; 1029 since its atomic fold moved the doors' helpers out of the file; 857 since #749 moved the shared-parent link code to beef/link.rs; 918 since the
+  # 64-byte writer-class close gave `trim_known_proven`'s rustdoc the ambiguous-length clause above it; 920 since the linked-form ceiling
+  # (#749, PR #1148) added two lines of its doors above it; 892 since #843b moved the rows, the
+  # index and the marks to `beef/rows.rs`; 948 since the 0.9.0 cut's removals took `BeefLimits`
+  # and `from_binary_with_limits`; 970, a line further, since #843's typed leaf; 996 since #843's
+  # checks gave `find_transaction_for_signing` and `merge_bump` their rustdoc notes; 1017 since
+  # #101 gave both lookup doors a `Result` and their rustdoc its three answers; 946 since #817
+  # moved `find_transaction_for_signing` whole to `beef/signing.rs`; 952 since #101's link doors
+  # added four lines to `try_to_validate_bump_index`). The indices
+  # never equal at that comparison by the sort's invariant: a transaction never waits on its own
+  # txid once accepted (the repeat-txid skip precedes the waking of waiters), so `<` and `<=`
+  # choose the same branch (bsv-script-lean lean/BsvChain/Views/Wire/BEEF.lean:338-342,370-373,
+  # no txid among its own parents; the reference's sortTxs in Beef.ts at ts-stack@edf6e03). Three
+  # reads: the cold read (MERGE, 0.9), the adversarial read with self-referencing, merged
+  # raw/txid-only, self-caching and ring shapes probed byte-identical (EQUIVALENT, 0.95), the
+  # rule read (EQUIVALENT, 0.96).
+  '^src/transaction/beef\.rs:960:29: replace < with <= in dependency_order$',
+  # src/transaction/merkle_path_walk.rs:159:27 replaced by true, 159:27 replaced by false and
+  # 159:33 `!=` to `==` (line 142 until #843's typed leaf shortened the walk: the same guard on
+  # `MerkleHash`es), with 70:13 (the `shared` field deleted from `RootWalker::shared`; 73:13 until #843) (#603,
+  # PR #628; merkle_path.rs:652:27, 652:33 and 584:13 until the walker moved, #93 P0; 141 until
+  # #817 put the pairing's `?` on a line of its own).
+  # A node's hash at a level and offset is a function of its inputs, not of the walk that reaches
+  # it, and a walk whose root differs from the first is refused before any mark is read (BRC-74
+  # transactions/0074.md's root derivation; MerklePath.ts:242-261 at ts-stack@edf6e03;
+  # bsv-script-lean BUMP.lean:382-393): each changes only how much hashing a later walk does.
+  # Three reads: the cold read (0.92), the adversarial read (equivalent x4, 0.93), the rule read
+  # (equivalent x4, 0.95). 70:13 is declared on the same reads but has no line here:
+  # cargo-mutants 27.1.0 pushes a struct-field deletion without its name filter (src/visit.rs:
+  # 703-747 against collect_mutant's allows_mutant at :335), so no exclude_re entry removes it.
+  # Since #817's complete run (46886154726) 70:13 is caught inside the Merkle surface's selection
+  # by a count of the pairs hashed, no clock:
+  # `the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817` (merkle_path_603_tests.rs).
+  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:159:33: replace != with == in RootWalker<'a>::root_from$''',
+  # src/transaction/beef_stream.rs:525:28 (the guard `*p == parent` replaced by true), 530:42 (`+`
+  # to `-`) and 508:42 (`+` to `*`), the mismatch arm of bump_root's walk (#603, PR #644). The arm
+  # is dead: each level keeps one value per offset, each node is agreement-checked before its own
+  # parent comparison, and one node is pushed per parent offset, so sibling parents agree by
+  # construction (beef_stream.rs:444-447, 458-470, 513-519; bsv-stack-lean@9a69056
+  # lean/BeefOfAnySize.lean:503-507, 522-526, 547-550, the same order; MerklePath.ts:42, 56-62,
+  # 221 at ts-stack@edf6e03, parent-first through its cache, the repeat refused; bitcoin-sv v1.2.3
+  # merkleblock.cpp:146-192, each node computed once). Three reads: the cold read (MERGE, 0.9, the
+  # three accepted at 0.9 each; every BUMP of height 1 to 3 over absent, duplicate, true and wrong
+  # leaves, 2,127,069 shapes, the equal arm 702,099 times, the refusal never), the adversarial read
+  # (EQUIVALENT x3, 0.96; with the arm a panic, 9.65 million height-2 BUMPs, 2 million random to
+  # height 5 and the ts-stack corpus never reached it, the callers' pre-checks removed too), the
+  # rule read (EQUIVALENT x3, 0.95).
+  '^src/transaction/beef_stream/bump_root\.rs:156:28: replace match guard \*p == parent with true in bump_root$',
+  '^src/transaction/beef_stream/bump_root\.rs:161:42: replace \+ with - in bump_root$',
+  '^src/transaction/beef_stream/bump_root\.rs:161:42: replace \+ with \* in bump_root$',
+  # src/transaction/beef_stream.rs:2348:66, `<` to `<=` in atomic_unreached (#603, shard S4, PR
+  # #645). Every table the comparison walks holds one entry per txid, and the trie order's key
+  # (each byte's bits reversed) is one-to-one, so the two keys compared are never equal and `<`
+  # and `<=` pick the same entry (the stream's `HashMap`, beef_stream.rs:1746, a repeat through
+  # `entry().or_insert` at :2053 and `get_mut` then `insert` at :2205-2223; the whole path's
+  # beef/in_memory.rs:264-280; bsv-stack-lean@5df1e0a3 lean/BeefOfAnySize.lean:363-376 `failing`,
+  # :381-384 `key`, :993-998 `finish`, one value per trie node; Beef.ts:517-522, 529-538, 919-929
+  # at ts-stack@edf6e03, a `Map` by txid with repeats merged; go-sdk v1.7.2 beef.go:23, 416, a map
+  # by txid). Three reads: the cold read (accepts, 0.97), the adversarial read with a transaction
+  # carried twice raw and txid-only, in two BUMPs, merged from two BEEFs, a subject repeated and
+  # every feed split of a streamed BEEF probed (EQUIVALENT, 0.98), the rule read (EQUIVALENT,
+  # 0.98). At :2355:55 since the seed fold (#645), :2388:55 since the cursor accessors, :2391:55
+  # since the full-width reading, :2198:55 since the public fold works an element out again
+  # (#1033): the comparison walks the unreached txids in a `BTreeSet`, still one per map key, so
+  # the reason stands.
+  '^src/transaction/beef_stream\.rs:2198:55: replace < with <= in atomic_unreached$',
+  # src/script/chunk_budget.rs:165:26, 198:27, 198:39, 198:52, `|` to `^` in parse_chunks_within (#603,
+  # shard B; the size assembly moved from Script::parse_chunks into parse_chunks_within).
+  # The size of OP_PUSHDATA2 and OP_PUSHDATA4 is the little-endian sum of its size
+  # bytes, `a + 256 * b` and `a + 256 * (b + 256 * (c + 256 * d))` (bsv-script-lean@5dc337e1
+  # lean/BsvScript/Machine.lean:39,43; bitcoin-sv v1.2.3 script.h:180-191): each operand is one
+  # byte shifted into its own 8-bit lane, so every `|` joins operands with no bit in common, where
+  # `|`, `^` and `+` agree under any grouping (`^` binds before `|`). No entry of the sibling's
+  # corpora (all nine, road, million, xsig-144) moved under any of the four; every pair of size
+  # bytes checked exhaustively, 0 differences; tests/script_script_603_b.rs green under each.
+  # The lane's own reads; the ensemble's three independent reads are pending.
+  '^src/script/chunk_budget\.rs:165:26: replace \| with \^ in parse_chunks_within$',
+  '^src/script/chunk_budget\.rs:198:27: replace \| with \^ in parse_chunks_within$',
+  '^src/script/chunk_budget\.rs:198:39: replace \| with \^ in parse_chunks_within$',
+  '^src/script/chunk_budget\.rs:198:52: replace \| with \^ in parse_chunks_within$',
+  # src/script/script.rs:656:45 (`>` to `>=`), 669:41, 677:17, 678:17, 679:17 (`|` to `^`), all in
+  # truncated_push_index (#603, PR #638). The size bytes each sit in their own lane: every operand
+  # of the four `|` sites is a `u8` zero-extended by `as usize` and shifted by 0, 8, 16 or 24, no
+  # bit shared, so `^` equals `|` (bitcoin-sv v1.2.3 script.h:177-189, GetScriptOp's size reads;
+  # bsv-script-lean lean/BsvScript/Machine.lean:39,43). The zero-size push's index is unchanged by
+  # the comparison: `>=` only lets OP_0 take the direct-push arm with Some(0), and after the opcode
+  # is read pos <= length, so pos + 0 > length never holds and both trees count it once
+  # (Machine.lean:32,49). Three reads: the cold read (MERGE, 0.93), the adversarial read with
+  # 1,068,663 observations byte-identical on the tree and each mutant (EQUIVALENT x5, 0.97), the
+  # rule read (EQUIVALENT x5, 0.97).
+  '^src/script/script\.rs:656:45: replace > with >= in truncated_push_index$',
+  '^src/script/script\.rs:669:41: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:679:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:677:17: replace \| with \^ in truncated_push_index$',
+  '^src/script/script\.rs:678:17: replace \| with \^ in truncated_push_index$',
+  # src/script/script.rs:279:23 `<` to `<=` in write_bin, 311:29 `<` to `<=` in write_number,
+  # 313:27 `<` to `==`, `>` and `<=` in write_number, 331:28 `<` to `<=` in encode_script_number
+  # (#603, shard C, PR #636). The rules:
+  # - the direct-push bound differs only at length 76, where the direct opcode `76 as u8` is 0x4c,
+  #   OP_PUSHDATA1 itself, so both sides write the same chunk (279:23);
+  # - a number's minimal encoding of an i64 is at most nine bytes (eight of magnitude for 2^63
+  #   and a sign byte), so `len <= 75` always holds at 311:29 and 313:27's branch is never
+  #   reached;
+  # - zero returns before the sign test (and write_number pushes OP_0 for it before the call), so
+  #   `num < 0` and `num <= 0` agree on every value that reaches 331:28.
+  # bitcoin-sv v1.2.3 script.h:104-133 (CScript::operator<< of a vector) and script.cpp:228-251
+  # (push_int64, operator<< of a CScriptNum), CScriptNum::getvch script_num.cpp:465-483 on
+  # serialize int_serialization.h:23-59 (zero empty at :26-27); bsv-script-lean@5dc337e1
+  # lean/BsvScript/Sighash.lean:278-282 (pushData), Opcodes.lean:21 (OP_PUSHDATA1 = 0x4c),
+  # Numbers.lean:147 (encode) and :1019 (encode_length_le_iff); Script.ts writeBn:309-329,
+  # writeBin:338-360 and writeNumber:368-372 at ts-stack@edf6e03. Three reads, judged at
+  # b5e3f7d1: the cold read (accepts the six; FIX at 0.85 on other points), the adversarial read
+  # with push lengths 0 to 65537 and the i64 edges probed through the writers, from_asm and
+  # OP_NUM2BIN, all six diffs empty (EQUIVALENT x6, 0.97), the rule read (EQUIVALENT x6, 0.97).
+  '^src/script/script\.rs:279:23: replace < with <= in Script::write_bin$',
+  '^src/script/script\.rs:311:29: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with == in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with > in Script::write_number$',
+  '^src/script/script\.rs:313:27: replace < with <= in Script::write_number$',
+  '^src/script/script\.rs:331:28: replace < with <= in Script::encode_script_number$',
+  # src/script/script_asm.rs:73:37, `<` to `<=` in Script::from_asm (#603 shard A, PR #639;
+  # 71:37 before #723's comment, script.rs:91:37 before #634 moved the ASM code, 94:33 before
+  # #639's fold). The comparison
+  # bounds a hex token's direct push against OP_PUSHDATA1: at 76, the one length where the two
+  # branches differ, `len as u8` is 0x4c, OP_PUSHDATA1 itself, so both write the same chunk
+  # (bitcoin-sv v1.2.3 script.h:106-113, a direct push for 1 to 75 bytes and OP_PUSHDATA1 from
+  # 76; bsv-script-lean lean/BsvScript/Opcodes.lean:21, OP_PUSHDATA1 := 0x4c). Three reads: the
+  # cold read with lengths 70 to 80 in five ASM shapes (0.97), the adversarial read with every
+  # length 0 to 80 and 255, 256, 65535, 65536 through from_asm, to_binary, to_asm and the
+  # interpreter byte-identical (EQUIVALENT, 0.99), the rule read (EQUIVALENT, 0.97).
+  '^src/script/script_asm\.rs:77:37: replace < with <= in Script::from_asm$',
+  # src/transaction/beef_stream.rs:811:9, `BeefDecoder::take_deferred` replaced by `None` (#603,
+  # shard S1, PR #647; the line unmoved by #643 to #648). Only the collecting decoder fills
+  # `deferred` and only `Beef::collect` reads it; under the mutant the fold reaches the pure
+  # `check_transaction` with the same arguments, the same refusal, name and offset, the earliest
+  # kept either way (beef_stream.rs:787-799, the decoder's check at :1323, the fold's at :2019;
+  # beef/collect.rs:67-86, 118, 131; bsv-script-lean@387dab35 lean/BsvScript/TxRules.lean:82-95
+  # `checkTransactionCommon`, a check of the transaction alone; bsv-stack-lean@5df1e0a3
+  # lean/BeefOfAnySize.lean:797-825 `parseElement` and :951-965, the earliest refusal, nothing
+  # deferred; BRC-62 0062.md:183, "stopping at the soonest failure"; Beef.ts:1054-1090 at
+  # ts-stack@edf6e03, no per-transaction node rule in verifyValid). Three reads: the cold read
+  # (MERGE, 0.95), the adversarial read with 325,122 inputs compared on seven entries, the tree's
+  # and the mutant's tables with the same SHA-256 and 10,773 reaching the arm with identical
+  # errors (EQUIVALENT, 0.96), the rule read (EQUIVALENT, 0.96).
+  '^src/transaction/beef_stream\.rs:598:9: replace BeefDecoder::take_deferred -> Option<Refusal> with None$',
+  # src/transaction/beef_raw_frame.rs:42:14, `n > MAX_SAFE` to `>=` and to `==` in Scan::skip, and
+  # 73:76, `|` to `^` in Scan::var_int (#817, the complete run 46809018009 at e83693d1). The
+  # rules: `skip`'s two clauses return one refusal, EXCEEDS, and the second, `n > left`, holds
+  # for every n at or past 2^53 - 1, since `left` is the bytes remaining of a slice, below 2^53
+  # on any machine that runs this crate (a slice may hold up to isize::MAX bytes, but no address
+  # space maps 8 PiB; below 2^32 on 32 bits), so `>=` (which differs at n = 2^53 - 1
+  # alone) and `==` (which lets n past 2^53 - 1 fall to the second clause) give the same Ok, Err
+  # and words; `var_int` caps every length it returns at 2^53 - 1 besides. `(v << 8)` has its
+  # low eight bits zero and `u64::from(x)` only those, so `^` equals `|` on every input. The
+  # reference's `skipBytes` refuses an unsafe length and one past the buffer in one sentence
+  # (BeefTx.ts:16-19 at ts-stack@edf6e03) and its `readVarIntNumStrict` reads the same
+  # little-endian value. Three reads: the cold read (EQUIVALENT x3, 0.9 and 0.97), the
+  # adversarial read (EQUIVALENT x3, 0.95 and 0.99), the rule read (EQUIVALENT x3, 0.95).
+  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with >= in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with == in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:73:76: replace \| with \^ in Scan<'_>::var_int$''',
+  # src/script/spend/key_point.rs:39:9, `Spend::check_public_key_point` replaced by `Ok(())` (#681,
+  # PR #684; 37:9 before the fold's rustdoc note). The switch `reads_the_reference_point` is the
+  # literal `false` (key_point.rs:26-28), the node's reading in every mode (#660: bitcoin-sv
+  # v1.2.3 interpreter.cpp:132-152,312-327, `IsCompressedOrUncompressedPubKey` reading a key's
+  # length and prefix alone), so the `&&` short-circuits, `from_reference_der` is never evaluated
+  # and the body is `Ok(())` on every input; the function reads `&self` only and its one caller
+  # (crypto.rs) passes the result through. Three reads, 2026-11-03: the rule read (DECLARE,
+  # 0.96), the adversarial read (EQUIVALENT, 0.97), the design read (DECLARE, 0.85). The entry is
+  # removed when the switch reads a flag or a feature (the rustdoc's fold to
+  # `self.flags.is_none()`), where the #681 kills cover the mutant in the default mode.
+  '^src/script/spend/key_point\.rs:39:9: replace Spend::check_public_key_point -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  # src/transaction/beef/collect.rs:199:25, `leaf.at += at` to `*=` in `Beef::bumps_as_read` (#817,
+  # the complete run 46886154726 at 6d0e5577). The statement moves each leaf's stream offset to
+  # the BUMP's place in the frame, and nothing reads a leaf's offset after it: the one reader of
+  # `Leaf::at` is the walk `bump_root`, which ran inside `Bump::read_alone` on the line above (its
+  # refusals moved by `moved`, r.offset + at); what follows reads the BUMP's own offset, height,
+  # root, wire length, level lengths and level-0 hashes (`fold_bump_decoded`) and each leaf's
+  # offset in its level, node and flag (`Bump::in_memory`), then drops the element. So the value
+  # written is never an answer; the pre-pass's refusals are held to the literal round trip by
+  # `prepass_621_tests.rs` and `fuzz_beef_parser`. Stated beside it: with overflow checks on the
+  # product panics only at 2^64, more than 4 GiB of BUMPs ahead of a leaf more than 4 GiB into
+  # its own. Three independent reads accept it as equivalent.
+  '^src/transaction/beef/collect\.rs:199:25: replace \+= with \*= in Beef::bumps_as_read$',
+  # src/transaction/beef/rows.rs:246:36, the guard `!index.twins && !index.at.contains_key(&new)`
+  # replaced by false in `sealed::Rows::replace` (#817, the same run). The arm re-keys a filled
+  # index in constant time where no two entries share a txid and no entry holds the new one;
+  # without it the next arm empties the index, which `position` fills again from the rows at the
+  # next lookup: the last position of each txid and `twins` false, the map and the flag the
+  # re-key leaves (no duplicate under that guard). Nothing reads the index but through that
+  # fill, the map is never walked, and `twins` is read by this guard alone, so every answer is
+  # the same and the cost alone moves (a fill over the entries at the lookup after each edit
+  # that changes a txid). The law (`find_txid` of a row's txid is the last row holding it) is
+  # held after every door by `tests/beef_rows_843b.rs` and `beef/index_817_tests.rs`, and the
+  # module's tokens by `tests/arch_field_writes_843.rs`. Three independent reads accept it as
+  # moving the cost alone.
+  '''^src/transaction/beef/rows\.rs:246:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
+  # src/script/spend/bitwise.rs, five mutants of `shift_into`, the width-preserving byte shift of
+  # `OP_LSHIFT` and `OP_RSHIFT` (#705, the complete run 46886154726 at 6d0e5577). 105:20, `<` to
+  # `<=` in the guard `n < len * 8`: at the one count where the two differ, `n == len * 8`, the
+  # loop runs with a byte shift of `len` and a bit shift of 0, where the left shift reads every
+  # source index past the buffer as 0 and the right shift writes no byte (`i >= byte_shift` holds
+  # for no `i < len`), so the result is the `len` zero bytes the skipped loop leaves (bitcoin-sv
+  # v1.2.3 interpreter.cpp:65-116,1136-1137,1170-1171: a count of the width or more is zero
+  # bytes). 117:39 and 132:46, `bit_shift > 0` to `>= 0` in the choice of the neighbouring byte:
+  # at a bit shift of 0, the one value the two differ at, the neighbour is read and never used,
+  # the output byte being the source byte alone (the `if bit_shift == 0` arm five lines below
+  # each), and the read is in bounds by the clause beside it. 125:39 and 140:43, `|` to `^`
+  # joining the two halves of an output byte: for a bit shift `b` of 1 to 7 the `u8` value
+  # `hi << b` has its low `b` bits zero and `lo >> (8 - b)` only those (the mirror for the right
+  # shift), no bit in common, so `|` and `^` agree. Pinned beside them by
+  # tests/script_arithmetic_bitwise_mutants_705.rs (a count of 0, 4, 8, 12, 16, 23, the width
+  # and one past it, both opcodes, green under each of the five). Three independent reads
+  # accept it as equivalent.
+  '^src/script/spend/bitwise\.rs:105:20: replace < with <= in shift_into$',
+  '^src/script/spend/bitwise\.rs:117:39: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:125:39: replace \| with \^ in shift_into$',
+  '^src/script/spend/bitwise\.rs:132:46: replace > with >= in shift_into$',
+  '^src/script/spend/bitwise\.rs:140:43: replace \| with \^ in shift_into$',
+  # src/script/spend/pre_genesis.rs, three mutants of `Spend::pre_genesis_lock_time` (#705, the
+  # complete run 46886154726 at 6d0e5577). 184:24, the `-` of `unwrap_or(-1)` deleted: the
+  # operand is read under a length of 5 bytes (`read_number_within(.., Some(LOCK_TIME_NUMBER))`,
+  # two lines above; bitcoin-sv v1.2.3 interpreter.cpp:546,577), a magnitude below 2^39, so
+  # `to_i64` answers `Some` for every operand that reaches it and the default is never taken.
+  # The 5-byte bound is pinned by tests/pre_genesis_coin_rules.rs' cell `OP_CHECKLOCKTIMEVERIFY of
+  # a 6-byte operand`, refused before Genesis.
+  # 207:42 and 207:77, `|` to `^` in `TYPE_FLAG | MASK`: the two constants are bit 22 and bits 0
+  # to 15 (`SEQUENCE_LOCKTIME_TYPE_FLAG`, `SEQUENCE_LOCKTIME_MASK`, primitives/transaction.h),
+  # no bit in common, so both spellings are the one word 0x40ffff (`|` to `&` at 207:42, which
+  # gives 0, is killed by tests/pre_genesis_coin_rules.rs'
+  # `a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705`). Three independent
+  # reads accept it as equivalent.
+  '^src/script/spend/pre_genesis\.rs:184:24: delete - in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:207:42: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  '^src/script/spend/pre_genesis\.rs:207:77: replace \| with \^ in Spend::pre_genesis_lock_time$',
+  # src/script/flags.rs:189:35, `<<` to `>>` in `P2SH`'s constant, and the nine `|` to `^` of the
+  # two flag sets: 291:13 to 296:13 (`STANDARD_ONLY`) and 361:13 to 363:13 (`MEMPOOL_ONLY`) (#705,
+  # the complete run 46886154726 at 6d0e5577). The rules: `1 << 0` and `1 >> 0` are both 1
+  # (bitcoin-sv v1.2.2 script_flags.h, `SCRIPT_VERIFY_P2SH = (1U << 0)`); every named flag is one
+  # bit and no two share one (flags.rs:189-228, the node's bit values), so over the operands of
+  # either set `^` and `|` give one word at each of the nine sites, whatever the precedence, each
+  # sub-expression being of disjoint bits. The invariant's own pin is
+  # `every_named_flag_is_one_bit_of_its_own_705` (flags_tests.rs), which also holds both sets'
+  # values; the `&` forms of the same sites are not equivalent and are killed (the six of
+  # `STANDARD_ONLY` by the words' reference values, the three of `MEMPOOL_ONLY` by
+  # `a_word_is_a_mempool_word_only_with_all_four_mempool_bits_705`). Three independent reads
+  # accept the ten as equivalent.
+  '^src/script/flags\.rs:189:35: replace << with >>$',
+  '^src/script/flags\.rs:291:13: replace \| with \^$',
+  '^src/script/flags\.rs:292:13: replace \| with \^$',
+  '^src/script/flags\.rs:293:13: replace \| with \^$',
+  '^src/script/flags\.rs:294:13: replace \| with \^$',
+  '^src/script/flags\.rs:295:13: replace \| with \^$',
+  '^src/script/flags\.rs:296:13: replace \| with \^$',
+  '^src/script/flags\.rs:361:13: replace \| with \^$',
+  '^src/script/flags\.rs:362:13: replace \| with \^$',
+  '^src/script/flags\.rs:363:13: replace \| with \^$',
+  # src/script/spend/der_lax.rs:94:26, `>` to `==` and to `>=` (the sequence's long-form length
+  # against the input), 106:13, `>` to `==` and to `>=`, and 106:27, `-` to `+` (R's length against
+  # the bytes left), all in `parse` (#705, the complete run 46886154726 at 6d0e5577). The rule:
+  # after either bound the next read is a tag, `input.get(pos) != Some(&0x02)` (der_lax.rs:100,
+  # 112), which answers `None` for every position at or past the input's end, the answer the
+  # bound gives; the node's parse has the same shape (bitcoin-sv v1.2.2 pubkey.cpp:55-65,95-105,
+  # `pos == inputlen || input[pos] != 0x02` after each bound). So a bound that also refuses at
+  # equality (`>=`), one that refuses at equality alone (`==`) and one that refuses less often
+  # (`+`) each leave every input's answer as it is: where the forms differ the position is at or
+  # past the end and the tag read returns `None`. `pos` is at most the input's length there
+  # (`integer_length` advances only past bytes it read), so the subtraction never wraps. The
+  # sums cannot overflow where `usize` is 64 bits: the sequence's count is at most 127 and an
+  # integer's length below 2^56 (seven length bytes, der_lax.rs:53). 106:13's `==` form is
+  # equivalent on those targets alone, the mutation run's: where `usize` is 32 bits a length that
+  # saturates makes its `pos += rlen` overflow, and
+  # `an_r_length_past_the_input_is_refused_at_any_size_705` (der_lax_tests.rs) fails under it
+  # there; 94:26's two forms and 106:13's `>=` hold at either width, and 106:27's `+` at either
+  # width for every input under 1,431,655,765 bytes (a 32-bit `pos + rlen` wraps only past that,
+  # and the interpreter hands the parse a signature of at most 73 bytes). Three independent reads
+  # accept the five as equivalent where `usize` is 64 bits.
+  '^src/script/spend/der_lax\.rs:94:26: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:94:26: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:27: replace - with \+ in parse$',
+  # src/script/spend/dispatch.rs:25:13 (the `OP_0` arm of `Spend::execute_opcode` deleted) and
+  # 27:13 (its data-push arm deleted), with src/script/spend/push.rs:70:9 (`Spend::op_0` replaced
+  # by `Ok(())`) and 85:9 (`Spend::op_push_data` replaced by `Ok(())`) (#705, the complete run
+  # 46886154726 at 6d0e5577). The rule: `execute_opcode` is never entered with an opcode at or
+  # below OP_PUSHDATA4 (0x4e). `Spend::step` (spend/mod.rs:729-742), its one caller, pushes an
+  # executed opcode at or below OP_PUSHDATA4 itself and calls `execute_opcode` only for an
+  # executed opcode above it or, in a branch not executed, for OP_IF to OP_ENDIF (0x63 to 0x68);
+  # the node's loop pushes in the same place, ahead of its switch (bitcoin-sv v1.2.3
+  # interpreter.cpp:473-484), as the reference's does (Spend.ts:961 at ts-stack@edf6e03). The two arms are the
+  # dispatch's fallback and `op_0` and `op_push_data` have no other caller, on the `Chunks` and
+  # the `Bytes` program alike (one `step`). Three independent reads accept the four as equivalent. The
+  # entries are removed when `step` sends an executed push to `execute_opcode`, where every
+  # interpreter suite kills all four.
+  '^src/script/spend/dispatch\.rs:25:13: delete match arm OP_0 in Spend::execute_opcode$',
+  '^src/script/spend/dispatch\.rs:27:13: delete match arm 0x01\.\.= 0x4b \| OP_PUSHDATA1 \| OP_PUSHDATA2 \| OP_PUSHDATA4 in Spend::execute_opcode$',
+  '^src/script/spend/push\.rs:70:9: replace Spend::op_0 -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  '^src/script/spend/push\.rs:85:9: replace Spend::op_push_data -> Result<\(\), ScriptEvaluationError> with Ok\(\(\)\)$',
+  # src/script/spend/hash_type.rs:35:52 and 35:69, `|` to `^` in
+  # `Spend::check_signature_hash_type` (#705, the same run). The mask clears the three modifier
+  # bits `SIGHASH_CHRONICLE | SIGHASH_FORKID | SIGHASH_ANYONECANPAY`, the disjoint single bits
+  # 0x20, 0x40 and 0x80 (primitives/bsv/sighash.rs:97,100,106; bitcoin-sv v1.2.3
+  # sighashtype.h:16-21), so `^` and `|` give 0xe0 at either operator: the rule of
+  # template.rs:233:36 above. Three independent reads accept the two as equivalent.
+  '^src/script/spend/hash_type\.rs:35:52: replace \| with \^ in Spend::check_signature_hash_type$',
+  '^src/script/spend/hash_type\.rs:35:69: replace \| with \^ in Spend::check_signature_hash_type$',
+  # src/script/spend/differential.rs:143:57, `&&` to `||` in `agree` (#705, the same run). The
+  # rule is this crate's own, of a test door that is no part of the API (no outside rule names
+  # it): `build` makes both scripts with `from_binary` and parses neither before it selects
+  # their programs (the one read between, `to_binary`, answers the bytes held and fills no chunk
+  # list: script.rs:217, script_cache.rs:90-92), so `select_program_forced` gives both the
+  # `Bytes` program or both the `Chunks` program (program.rs:61-69,84-89; script_cache.rs:
+  # 127-132) and the two predicates of the marker are equal on every input.
+  # tests/script_read_in_place_differential_601.rs holds the marker at every run of every
+  # input it gives. Three independent reads accept it as equivalent. The entry is removed when `build`
+  # can give the two scripts different programs.
+  '^src/script/spend/differential\.rs:143:57: replace && with \|\| in agree$',
+  # src/identity/contacts_record.rs:75:9 and 76:9, `&&` to `||` in `identity_key`'s shape check
+  # (#705, the complete run 46886154726 at 6d0e5577). The rule: the check has two steps that
+  # refuse in one sentence, the shape (66 bytes, `02` or `03`, lower-case hex) and the key read
+  # and written back as the same text (`PublicKey::from_hex(key).is_ok_and(|k| k.to_hex() ==
+  # key)`); `to_hex` is `hex::encode` of the 33 compressed bytes (primitives/ec/public_key.rs:
+  # 127-149), always `02` or `03` and 64 lower-case digits, so the second step holds only for a
+  # text of the shape, and a text of the shape passes either mutant's wider shape: the same Ok,
+  # Err and words on every text. `from_hex` reads bytes and slices under a matched length alone
+  # (public_key_forms.rs:26-79), so the texts a mutant newly hands it panic nowhere. The
+  # reference has the same two steps and one sentence (ContactsManager.ts:83-94 at
+  # ts-stack@edf6e03). The door's pin, in tests/identity_contacts_envelope_544.rs:
+  # `the_writer_takes_a_key_in_the_canonical_compressed_text_alone_705`,
+  # ten other texts a key is read from refused in the sentence, green under both mutants
+  # applied by hand, and every prefix, length 1 to 66, case, white space and multi-byte text
+  # tried against the source. Three independent reads accept the two as equivalent.
+  '^src/identity/contacts_record\.rs:75:9: replace && with \|\| in identity_key$',
+  '^src/identity/contacts_record\.rs:76:9: replace && with \|\| in identity_key$',
+  # src/identity/client_record.rs:154:9, `||` to `&&` in `outpoint` (#705, the same run). The
+  # mutant lets through a txid of another length made of hex digits and a 64-byte txid holding
+  # a byte that is none (the operator's text is replaced and `&&` binds before `||`, so the guard
+  # reads `a || (b && c) || d` and a third part or a bad index still refuses there); both are
+  # judged again below, by `revocation_outpoint_from_str` through
+  # `Outpoint::from_string` (wallet/types.rs:438-463: two parts, 64 bytes, `from_hex`, then
+  # `Txid::from_hex`, transaction/txid.rs:63-78), and `.ok()` drops the words, so the answer is
+  # `None` either way; the text handed on holds a `.`, so the txid-alone arm of
+  # certificate_json.rs:141-147 is not taken. The reference judges the txid by one expression
+  # (Certificate.ts:257-270 at ts-stack@edf6e03). The pins, in client_record.rs:
+  # `the_outpoint_reads_as_certificate_to_binary_reads_it_553` and
+  # `a_txid_of_another_length_or_alphabet_is_no_outpoint_705`,
+  # green under the mutant applied by hand, and hex txids of 0, 1, 62, 63, 65, 66 and 128
+  # digits and 64-byte txids with signs, white space, a `0x` prefix and multi-byte text tried
+  # against the source. Three independent reads accept it as equivalent.
+  '^src/identity/client_record\.rs:154:9: replace \|\| with && in outpoint$',
+  # The complete run of 2026-12-02 (`nightly.yml` run 46886154726 at `6d0e5577`, #705), five
+  # survivors of the HTTP JSON result checks that cannot change an answer, read against
+  # WalletResultValidation.ts:1118-1150 and 1430-1441 and the toolbox's identityUtils.ts:177-213
+  # and 252-283 at ts-stack@edf6e03. Three independent reads accept the five as equivalent.
+  # src/wallet/substrates/result_values/action_binding.rs:274:28, `requested_count > 1` to `>=`
+  # in `outputs`: with one requested output the slice match finds it or misses, and the count
+  # the mutant also builds holds no entry the slice match missed, so the refusal and its words
+  # are the same; with none the loop never runs. Only the hashing moves.
+  '^src/wallet/substrates/result_values/action_binding\.rs:274:28: replace > with >= in outputs$',
+  # src/wallet/substrates/result_values/identity.rs:108:58, `raw.len() > 1` to `>=` in
+  # `text_matches`: the one query part of a byte starting `-` is `-` itself (a quoted part is
+  # two bytes or more), and its terms are empty read either way, `-` being `\p{Dash}`, which
+  # the token pattern leaves out; an empty term list neither refuses nor counts.
+  '^src/wallet/substrates/result_values/identity\.rs:108:58: replace > with >= in text_matches$',
+  # src/wallet/substrates/result_values/identity.rs:156:16, `usable += 1` to `-= 1` in `bind`:
+  # `usable` is an `i32` read only by `usable == 0`; counting down from 0 is non-zero once a
+  # usable attribute is counted, as counting up is, and no request carries 2^31 attributes, so
+  # it never wraps.
+  '^src/wallet/substrates/result_values/identity\.rs:156:16: replace \+= with -= in bind$',
+  # src/wallet/substrates/http_json/review_actions.rs:273:9 and 274:9, the `||` before the txid's
+  # hex check and the `||` before `index.is_empty()` to `&&` in `outpoint`: a txid either lets
+  # through is not 64 hex digits and `txid_of` (`Txid::from_hex`) refuses it, and an empty index
+  # fails `parse::<u32>`, each in the same `canonical()` words; `!digits` and the leading-zero
+  # clause still stand (their mutants, 275:9, 276:9 and 276:25, are killed by
+  # `an_outpoint_index_is_canonical_decimal_digits_705`).
+  '^src/wallet/substrates/http_json/review_actions\.rs:273:9: replace \|\| with && in outpoint$',
+  '^src/wallet/substrates/http_json/review_actions\.rs:274:9: replace \|\| with && in outpoint$',
+  # src/identity/contacts_actions.rs:11:42, `(1 << 53) - 1` written `+` (2^53 + 1) and `/`
+  # (2^53), `MAX_SAFE_SATOSHIS`, read only by `listed_source`'s filter on a source output's
+  # satoshis (#705, the complete run 46886154726 at 6d0e5577). The output is read from the
+  # listing's BEEF by `Transaction::from_beef_subject`, whose reader refuses an output past the
+  # node's `MoneyRange` (21e14, below 2^53 - 1) before the filter is reached (the BEEF row of
+  # #844; tests/transaction_numbers_844.rs
+  # `a_beef_whose_transaction_carries_such_an_output_is_refused_by_both_readers_844`), so no
+  # value between 2^53 - 1 and 2^53 + 1 meets the comparison. Three independent reads accept it
+  # as equivalent.
+  '^src/identity/contacts_actions\.rs:11:42: replace - with \+$',
+  '^src/identity/contacts_actions\.rs:11:42: replace - with /$',
+  # src/identity/contacts_actions.rs:63:28, `plaintext.len() > MAX_PLAINTEXT` written `==` and
+  # `>=` in `contact_lock` (#705). Every record `contact_lock` is given is built by
+  # `record::validate` (`record_of` and the 0.8 reader alike), whose bounds keep its JSON near
+  # 51,000 bytes at most: seven display fields of at most 7,966 bytes of input, written at most
+  # twice as long (a quote or a backslash escaped; no control but tab, LF and CR admitted) or
+  # three times for the click URL's percent-encoded path, and a metadata object of 32 KiB
+  # encoded; so the plaintext never reaches 65,536 bytes and the check refuses nothing either
+  # way. The reference checks the same bound (`MAX_CONTACT_PLAINTEXT_BYTES`,
+  # `ContactsManager.ts:32`). Its pin: src/identity/contacts_tests.rs
+  # `the_largest_valid_record_is_under_the_plaintext_bound_705`. Three independent reads accept
+  # it as equivalent.
+  '''^src/identity/contacts_actions\.rs:63:28: replace > with == in ContactsManager<W>::contact_lock$''',
+  '''^src/identity/contacts_actions\.rs:63:28: replace > with >= in ContactsManager<W>::contact_lock$''',
+  # src/identity/contacts_actions.rs:503:36, `SIGHASH_ALL | SIGHASH_FORKID` written `^` in
+  # `sign_bound` (#705): the two constants' bits are disjoint (0x01 and 0x40), so `^` and `|`
+  # are the same word, 0x41, the template.rs:233:36 entry's rule. Three independent reads accept
+  # it as equivalent.
+  '''^src/identity/contacts_actions\.rs:503:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
+  # src/identity/client.rs:404:21, 405:21 and 406:21, `protocol_id`, `key_id` and
+  # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
+  # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
+  # so the request is the same value either way. Three independent reads accept it as equivalent.
+  '^src/identity/client\.rs:447:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:448:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  '^src/identity/client\.rs:449:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
+  # src/identity/reveal.rs:209:21, `padding > 0` to `>=`, and 210:46, `4 - padding` to `4 +
+  # padding`, in base64_parameter (#705, the complete run 46886154726 at 6d0e5577). The loop admits
+  # `=` in the last two places alone, so the padding is 0 to 2, and the three clauses together
+  # refuse exactly a length that is no multiple of 4: with padding 0 the third clause does (a
+  # remainder of 1 to 3 is never 4), with padding 1 or 2 the second; `>=` makes the second clause
+  # `remainder != 0`, and `4 + padding` makes the third the same, so neither moves a verdict or a
+  # word. The reference's validateBase64Padding has the same three clauses
+  # (validationHelpers.ts:456-462 at ts-stack@edf6e03). Three independent reads accept the two as
+  # equivalent.
+  '^src/identity/reveal\.rs:190:21: replace > with >= in base64_parameter$',
+  '^src/identity/reveal\.rs:191:46: replace - with \+ in base64_parameter$',
+  # src/identity/revoke.rs:370:33, `|` to `^` in the revocation's unlocking script (#705). The
+  # operands are SIGHASH_ALL 0x01 and SIGHASH_FORKID 0x40 (src/primitives/bsv/sighash.rs), whose
+  # bits are disjoint, so both give 0x41, as compute_sighash_scope's entry above. Three independent
+  # reads accept it as equivalent.
+  '''^src/identity/revoke\.rs:370:33: replace \| with \^ in Revocation<'_, W>::unlocking_script$''',
+  # src/identity/client_attributes.rs:112:18, `c == '\r'` to `!=` in lines (#705). The mutant
+  # changes only whether a `\n` after a line break is consumed: the consumed character is always
+  # `\n`, itself a break, so the lines differ by empty lines alone; `lines` is read only by
+  # fuzzy_matches, whose tokens are never empty (`keeps` drops an empty expectation and any_matches
+  # asks two units), and no token is found in an empty line. The reference's split is
+  # identityUtils.ts:147 at ts-stack@edf6e03. Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:112:18: replace == with != in lines$',
+  # src/identity/client_attributes.rs:137:24, `unit < 128` to `<=` in canonical (#705). The two
+  # differ at U+0080 alone, whose upper case is itself, so the other arm (`*only >= 128`) holds and
+  # the unit is answered unchanged either way (ECMA-262 Canonicalize without `u`). Three independent
+  # reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:137:24: replace < with <= in canonical$',
+  # src/identity/client_attributes.rs:260:54, `raw.len() > 1` to `>=` in part_match (#705). The two
+  # differ only for the part `-` alone, which query_parts gives with no phrase (a quoted part is at
+  # least three bytes); its source is `-` under the tree and the empty text under the mutant, and
+  # text_tokens finds no token in either (`-` is Dash), so the part is neutral both ways
+  # (identityQueryPartMatch and identityTextTokens, identityUtils.ts:169-188 at ts-stack@edf6e03).
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:260:54: replace > with >= in part_match$',
+  # src/identity/client_door_args.rs:36:5, contact_key replaced by `Ok(())` (#705). Its one caller,
+  # resolve_by_identity_key with contacts (client.rs), calls ContactsManager::get_contact next,
+  # which runs the same contact_identity_key check ahead of everything else, before any wallet call
+  # (contacts.rs), so the same refusal in the same words comes back with nothing done between;
+  # tests/identity_door_args_818b.rs pins the refusal at that door and
+  # tests/contacts_key_arguments.rs get_contact's. The entry goes if get_contact's order changes.
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_door_args\.rs:36:5: replace contact_key -> Result<\(\)> with Ok\(\(\)\)$',
+  # Eight survivors of the complete run 46886154726 (beta at 6d0e5577, 2026-12-02) in the wallet
+  # wire frames, the result byte readers and the BEEF link meters, stated as equivalent (#705);
+  # the group's other twenty-nine are killed by tests named `_705`. Each entry ends with the
+  # three independent reads that accepted it.
+  #
+  # src/transaction/beef/link_budget.rs:124:9, `LinkMeter::form_bounded` replaced by `true`. The
+  # answer only chooses whether the linker computes a node's form heap or passes 0
+  # (beef/link.rs, `enter` and the stub's `stub_form`); `charge` reads the form figure inside
+  # `if let Some(..) = form_budget` (`per_link_form` on a shared meter) alone, so with no ceiling
+  # set the figure is summed and never compared, and with one set the function answers `true`
+  # already. No verdict, byte or pool draw moves: the mutant costs the unbounded path the
+  # figure's arithmetic and one `to_binary` of each node it computes the figure for. The unset
+  # path's answers are pinned by
+  # `with_the_form_ceiling_unset_every_door_links_the_deep_chain_unchanged` and
+  # `a_budget_without_a_form_ceiling_links_the_deep_chain_as_before`
+  # (tests/beef_link_form_bound.rs). Three independent reads accept it as equivalent.
+  '''^src/transaction/beef/link_budget\.rs:124:9: replace LinkMeter<'_>::form_bounded -> bool with true$''',
+  # src/transaction/beef/merge_graph.rs:67:67, `-` to `+` and to `/` in `Beef::merge_transaction`:
+  # the fallback of `self.position(&root).unwrap_or(self.txs().len() - 1)`. The walk's opening
+  # step stores the root under its txid (`push_transaction`, which answers the index it stored
+  # at) before the lookup, so `position(&root)` is `Some` on every call and the fallback's value
+  # is computed and dropped; with at least one entry held neither `len + 1` nor `len / 1`
+  # overflows or divides by zero. The root's place is pinned by
+  # tests/beef_merge_transaction_764.rs. Three independent reads accept the two as equivalent.
+  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with \+ in Beef::merge_transaction$',
+  '^src/transaction/beef/merge_graph\.rs:67:67: replace - with / in Beef::merge_transaction$',
+  # src/wallet/wire/reader.rs:114:27, the guard `needed <= self.remaining()` of
+  # `WireReader::wire_length` replaced by `true`. Every caller hands the length straight to
+  # `read_bytes` (`read_length`'s thirteen callers and the two optional readers of encoding.rs),
+  # which refuses a length past the bytes remaining in the same words (`underflow()`,
+  # `ReaderUint8Array read exceeds available data`, through `reference_error`), with no
+  # allocation or other read between; the precision check ahead of the guard and the arm for a
+  # length that is no `usize` stay. The words are pinned by tests/wire_header_words_458.rs.
+  # Three independent reads accept it as equivalent.
+  '''^src/wallet/wire/reader\.rs:114:27: replace match guard needed <= self\.remaining\(\) with true in WireReader<'a>::wire_length$''',
+  # src/wallet/substrates/result_values/bytes.rs:71:9 (the arm `Ok((Some(bytes), _))` of `read`
+  # deleted), 117:17 (the arm `(Some(bytes), Some(n))` of the visitor deleted) and 98:9
+  # (`expecting` replaced by `Ok(())`). `read` has two readings of one array: the visitor, which
+  # holds no `Value` per byte, and the fallback through `byte_fields::byte_array`. Both take an
+  # entry as a byte exactly when it is a number from 0 to 255 with no fraction (`-0` and `1.0`
+  # among them; a number `serde_json` cannot hold fails both), and the length past the maximum
+  # is judged ahead of either arm, so with an arm deleted every array within the maximum is read
+  # by the fallback to the same bytes or the same refusal. `expecting` writes the text of a
+  # `serde` error that `read` drops (`_ =>`). The mutants cost memory alone, which
+  # tests/memory_profiling.rs holds (behind `dhat-profiling`, outside the mutation set); the
+  # readings' agreement is pinned by tests/wallet_http_json_result_values_408.rs. Three
+  # independent reads accept the three as equivalent.
+  '^src/wallet/substrates/result_values/bytes\.rs:71:9: delete match arm Ok\(\(Some\(bytes\), _\)\) in read$',
+  '''^src/wallet/substrates/result_values/bytes\.rs:117:17: delete match arm \(Some\(bytes\), Some\(n\)\) in <impl Visitor<'de> for ByteArray>::visit_seq$''',
+  '''^src/wallet/substrates/result_values/bytes\.rs:98:9: replace <impl Visitor<'de> for ByteArray>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$''',
+  # src/wallet/substrates/byte_fields.rs:139:32, the guard `items.len() <= MAX_BYTES` of
+  # `byte_array` replaced by `true`. The function's last line asks the same bound of the bytes
+  # read (`(bytes.len() <= MAX_BYTES).then_some(bytes)`), one byte an entry, so an array past
+  # the bound answers `None` either way; the guard only spares reading its entries. Three
+  # independent reads accept it as equivalent.
+  '^src/wallet/substrates/byte_fields\.rs:139:32: replace match guard items\.len\(\) <= MAX_BYTES with true in byte_array$',
+  # src/script/spend/splice.rs:363:33 (`/` to `%`), 363:37 (`+` to `*`) and 363:41 (`>` to `==` and
+  # to `>=`), the default mode's element bound on a numeric left shift's result in
+  # `op_chronicle_splice` (#705, the complete run of 2026-12-02). The guard is dead, as its own
+  # comment says since #383: the branch runs without a word alone, where the value read is at
+  # most 536,870,888 bits (`check_reference_read`, num.rs; reference_read.rs, pinned by
+  # tests/script_reference_read_limit_331.rs) and the count at most INT_MAX (splice.rs:282,
+  # pinned by tests/script_shift_count_int_max_383.rs), so `bits` is at most 2,684,354,535 and
+  # `bits / 8 + 1` at most 335,544,317, under 2^30 = 1,073,741,824 on every target (the
+  # arithmetic is u64); `bits % 8 + 1` is at most 8, `bits / 8 * 1` one less than the original,
+  # and equality with 2^30 needs 8,589,934,584 bits. Three independent reads accept the four as
+  # equivalent.
+  '^src/script/spend/splice\.rs:363:33: replace / with % in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:37: replace \+ with \* in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:41: replace > with == in Spend::op_chronicle_splice$',
+  '^src/script/spend/splice\.rs:363:41: replace > with >= in Spend::op_chronicle_splice$',
+  # src/script/spend/splice.rs:99:50, `<` to `<=` in `Spend::op_num2bin` (#705, the same run).
+  # Under a word the mutant adds the pre-check where the value's minimal encoding is exactly the
+  # size asked: `check_node_budget(node_mem + size + 32)`, a `&self` test. The push that follows
+  # (`push_stack(minimal)`, stack.rs: `reserve_stack` to `charge`) makes the same call on the same
+  # count (both operands popped, nothing between but `try_reserve(1)` on a vector that has just
+  # given up two elements), so a refusal is the same refusal and a pass a pass; the size is at
+  # most INT32_MAX, so the plain and the saturating sums agree (bitcoin-sv v1.2.3
+  # limitedstack.cpp:62-66, `padRight` charging only where the size grows, the equal case charged
+  # at the push, limitedstack.h:171). The line's other three mutants are killed
+  # (tests/script_stack_memory_witness.rs, tests/script_budget_before_allocation_348.rs).
+  # `push_stack` reserves the stack's slot (`try_reserve(1)`) before its charge, so the two orders
+  # differ only where an allocator refuses that slot with the budget also crossed: a decline
+  # there, the budget's words here; no test makes an allocator refuse one slot. Three independent
+  # reads accept it as equivalent.
+  '^src/script/spend/splice\.rs:99:50: replace < with <= in Spend::op_num2bin$',
+  # src/script/spend/flow.rs:209:37, `>` to `>=` in `Spend::op_return` (#705, the same run). The
+  # counter was set on the line above to the executing script's chunk count, and `OP_RETURN` is
+  # itself a chunk of that script (`step` fetched it from the list, mod.rs; one call site,
+  # dispatch.rs), so the count is 1 at least and both comparisons are true; a `Bytes` program
+  # (the unstable `a8-read-in-place`) returns before the line. Three independent reads accept it
+  # as equivalent.
+  '^src/script/spend/flow\.rs:202:37: replace > with >= in Spend::op_return$',
+  # src/script/spend/script_code.rs:102:26, `<` to `<=` in `next_op` (#705, the same run). The
+  # mutant differs only for an instruction that ends exactly at the script's end, answering
+  # `None` where the walk answers the end. Its one caller, `find_and_delete`, looks for the
+  # pattern at an instruction's start before it reads the instruction, and appends the bytes from
+  # the last position read to the end after the walk: the original copies that last instruction
+  # on one more turn and appends nothing, the mutant stops and appends the same bytes, `found`
+  # the same (bitcoin-sv v1.2.3 script.h:192,201-224, the same walk and tail; the unit cases of
+  # src/script/spend/script_code_tests.rs hold the walk). Three independent reads accept it as
+  # equivalent.
+  '^src/script/spend/script_code\.rs:102:26: replace < with <= in next_op$',
+  # Killed by an ignored test (#705, the header's form): src/script/spend/splice.rs:49:49 (`>` to
+  # `==` and to `>=` in `Spend::op_cat`) by `a_cat_to_exactly_the_element_bound_is_valid_705`, about
+  # 1 GB resident, and 163:21 (`>` to `>=` in `Spend::num2bin_size`) by
+  # `a_num2bin_to_exactly_the_element_bound_is_valid_705`, about 2 GB resident (both in
+  # src/script/spend/limits_tests.rs, an element of exactly 2^30 bytes, the default mode's bound,
+  # valid uncapped). Run on 2026-12-02 on a macOS host of 36 GiB (`cargo test --lib --features full
+  # <name> -- --ignored`, debug): green without the mutant, RED with each of the three, under each
+  # its bound's refusal at the bound (`It's not currently possible to push data larger than
+  # 1073741824 bytes.` for `OP_CAT`, `... bytes or negative size.` for `OP_NUM2BIN`).
+  '^src/script/spend/splice\.rs:49:49: replace > with == in Spend::op_cat$',
+  '^src/script/spend/splice\.rs:49:49: replace > with >= in Spend::op_cat$',
+  '^src/script/spend/splice\.rs:163:21: replace > with >= in Spend::num2bin_size$',
+  # Killed by an ignored test (#705, the header's form): src/script/spend/mod.rs:716:28 (`>` to
+  # `==` and to `>=` in `Spend::step`, the push's element bound) by
+  # `a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705`
+  # (src/script/spend/limits_tests.rs: a push of exactly 2^30 bytes, the default mode's bound,
+  # in a branch not taken, valid uncapped), about 3.2 GB resident, 0.3 s; and
+  # src/script/script.rs:285:32 (`<` to `<=` in `Script::write_bin`) by
+  # `write_bin_of_two_to_the_32_bytes_panics_705` (tests/script_kill_705.rs: a zeroed slice of
+  # 2^32 bytes, which the original refuses with its documented panic before reading it), about
+  # 3 MB resident without the mutant and 8.6 GB with it. Run on 2026-12-03 on a macOS host of 36
+  # GiB (`cargo test --lib --features full <name> -- --ignored` and `cargo test --features full
+  # --test script_kill_705 <name> -- --ignored`, debug): green without the mutant, RED with each
+  # of the three (`Data push > 1073741824 bytes (pc=2)` under both forms of the bound; `test did
+  # not panic as expected` under the push's).
+  '^src/script/spend/mod\.rs:716:28: replace > with == in Spend::step$',
+  '^src/script/spend/mod\.rs:716:28: replace > with >= in Spend::step$',
+  '^src/script/script\.rs:285:32: replace < with <= in Script::write_bin$',
+]

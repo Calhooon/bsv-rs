@@ -33,6 +33,7 @@ Without the `http` feature, the tracker methods will return `ChainTrackerError::
 From `mod.rs`:
 - `WhatsOnChainTracker` - WhatsOnChain tracker implementation
 - `WocNetwork` - Network enum (Mainnet/Testnet)
+- `DEFAULT_WOC_TIMEOUT_MS` - `WhatsOnChainTracker`'s default per-request timeout (`30_000` ms); also `bsv_rs::transaction::DEFAULT_WOC_TIMEOUT_MS`
 - `BlockHeadersServiceTracker` - Block Headers Service tracker implementation
 - `BlockHeadersServiceConfig` - Configuration struct for Block Headers Service
 - `DEFAULT_HEADERS_URL` - Default URL constant (`"https://headers.spv.money"`)
@@ -66,6 +67,7 @@ impl WocNetwork {
 pub struct WhatsOnChainTracker {
     network: WocNetwork,
     base_url_override: Option<String>,
+    timeout_ms: u64,                 // Per-request timeout (default DEFAULT_WOC_TIMEOUT_MS = 30,000 ms)
     #[cfg(feature = "http")]
     client: reqwest::Client,
 }
@@ -75,7 +77,9 @@ impl WhatsOnChainTracker {
     pub fn testnet() -> Self                                      // Create testnet tracker
     pub fn new(network: WocNetwork) -> Self                       // Create with specific network
     pub fn with_base_url(base_url: &str, network: WocNetwork) -> Self  // Create with custom URL (for testing)
+    pub fn with_timeout_ms(self, timeout_ms: u64) -> Self        // Override the per-request timeout
     pub fn network(&self) -> WocNetwork                           // Get configured network
+    pub fn timeout_ms(&self) -> u64                              // Get configured per-request timeout
     fn base_url(&self) -> &str                                    // (http only) Resolve effective base URL
 }
 
@@ -84,7 +88,7 @@ impl Default for WhatsOnChainTracker {
 }
 
 impl Debug for WhatsOnChainTracker {
-    // Custom impl: shows network and base_url_override, omits reqwest::Client
+    // Custom impl: shows network, base_url_override and timeout_ms, omits reqwest::Client
 }
 ```
 
@@ -153,8 +157,8 @@ pub struct BlockHeadersServiceTracker {
 
 impl BlockHeadersServiceTracker {
     pub fn new() -> Self                                      // Create with default URL
-    pub fn with_url(base_url: &str) -> Self                   // Create with custom URL
-    pub fn with_config(config: BlockHeadersServiceConfig) -> Self  // Create with full config
+    pub fn with_url(base_url: &str) -> Result<Self>           // Refuses an empty text, past 2048 UTF-8 bytes or with a control character (#1066)
+    pub fn with_config(config: BlockHeadersServiceConfig) -> Result<Self>  // The same check on config.base_url, then auth_token past 16 KiB or with a control character refused (#1066)
     pub fn base_url(&self) -> &str                            // Get configured base URL
     pub fn auth_token(&self) -> Option<&str>                  // Get configured auth token
 }
@@ -187,7 +191,7 @@ use bsv_rs::transaction::{
 let tracker = BlockHeadersServiceTracker::default();
 
 // Or with custom URL
-let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com");
+let tracker = BlockHeadersServiceTracker::with_url("https://custom.headers.com")?;
 
 // Or with full configuration (including auth token)
 let config = BlockHeadersServiceConfig {
@@ -195,6 +199,12 @@ let config = BlockHeadersServiceConfig {
     auth_token: Some("my-api-token".to_string()),
     timeout_ms: 60_000,  // 60 second timeout
 };
+let tracker = BlockHeadersServiceTracker::with_config(config)?;
+// `#[non_exhaustive]` since #843d8c: `default()` and a setter per field
+let config = BlockHeadersServiceConfig::default()
+    .with_base_url(DEFAULT_HEADERS_URL.to_string())
+    .with_auth_token(Some("my-api-token".to_string()))
+    .with_timeout_ms(60_000); // 60 second timeout
 let tracker = BlockHeadersServiceTracker::with_config(config);
 
 // Verify a merkle root
@@ -234,9 +244,18 @@ Both trackers return `ChainTrackerError` variants:
 
 | Error | Condition |
 |-------|-----------|
-| `NetworkError` | HTTP request failed, timeout, or `http` feature not enabled |
+| `TransportFault { fault, status, detail }` | A connection never made (`NeverSent`, status `None`); a timeout, a connection lost or a body cut (a decode error whose source is not `serde_json`'s) after the request was written (`MayHaveBeenReceived`, status `None`); a 502, 503 or 504 (`MayHaveBeenReceived`), a 429 or a 503 with `Retry-After` (`RateLimited { retry_after_ms }`), status `Some`, detail `HTTP 429 Too Many Requests` (#87) |
+| `NetworkError` | `http` feature not enabled |
 | `BlockNotFound` | HTTP 404 response (block height doesn't exist) |
-| `InvalidResponse` | Non-success HTTP status, JSON parsing failure, or missing required fields |
+| `InvalidResponse` | Any other non-success HTTP status, JSON parsing failure (a decode error whose source is `serde_json`'s), or missing required fields |
+
+A provider's fault is an error, never a verdict: no `Ok(false)` for a fault.
+The class comes from the one classifier
+(`../broadcasters/transport_fault.rs`), the status read before the body;
+`ChainTrackerError::transport_fault()` reads it, and `From<ChainTrackerError>
+for Error` carries it to `Error::TransportFault` (so `Transaction::verify`'s
+error answers `Error::transport_fault()`). `ChainTrackerError` is
+`#[non_exhaustive]` (#87): a `match` on it needs a wildcard arm.
 
 ## SPV Verification with BEEF
 
@@ -289,9 +308,9 @@ When the `http` feature is enabled, each tracker instance creates its own `reqwe
 
 The `BlockHeadersServiceTracker` supports optional Bearer token authentication via the `auth_token` config field. When set, requests include an `Authorization: Bearer <token>` header.
 
-### Request Timeout (BlockHeadersServiceTracker only)
+### Request Timeout
 
-The `BlockHeadersServiceTracker` supports configurable request timeouts via `timeout_ms` (default: 30 seconds).
+Both trackers bound every request they make. `BlockHeadersServiceTracker` carries `timeout_ms` in its config (default: 30 seconds). `WhatsOnChainTracker` bounds each request at `timeout_ms` too, `DEFAULT_WOC_TIMEOUT_MS` (30 s) by default, overridable with `.with_timeout_ms(ms)`, matching the sibling and the TypeScript reference's default HTTP client (`DEFAULT_HTTP_CLIENT_TIMEOUT_MS`, 30 s, `ts-stack@edf6e03` `transaction/http/HttpClientResponseUtils.ts:4`, which the reference's tracker takes when it is given no client, `transaction/chaintrackers/WhatsOnChain.ts:64`). A timeout of `0` is not "no bound": the bound is then the timer's next tick, so only an answer arriving inside it is read; `u64::MAX` is in effect no bound. Without a bound a response whose body never arrives would hold the call (and any `Transaction::verify` awaiting it) with no end; the regressions are `the_whatsonchain_door_bounds_a_stalled_response_98` (the whole answer late) and `the_whatsonchain_door_bounds_a_body_that_never_ends_98` (the head, then a body that stops) in `tests/transport_fault_trackers.rs`.
 
 ### Conditional Compilation
 

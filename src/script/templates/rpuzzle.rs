@@ -71,12 +71,16 @@ use crate::Result;
 use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::point::AffineCoordinates;
 use k256::elliptic_curve::subtle::CtOption;
+use k256::elliptic_curve::zeroize::Zeroizing;
 use k256::{FieldBytes, NonZeroScalar, ProjectivePoint, Scalar, U256};
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::script::templates::RPuzzleType;
 /// The type of R-Puzzle to create.
 ///
 /// Determines whether the R value is stored raw or hashed in the locking script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum RPuzzleType {
     /// Store the raw R value (largest script, but simplest).
     #[default]
@@ -91,6 +95,7 @@ pub enum RPuzzleType {
     Ripemd160,
     /// Hash the R value with HASH160 (RIPEMD-160 of SHA-256, 20 bytes).
     Hash160,
+}
 }
 
 impl RPuzzleType {
@@ -172,8 +177,8 @@ impl RPuzzle {
     ///
     /// The R value as 32 bytes (big-endian)
     pub fn compute_r_from_k(k: &BigNumber) -> Result<[u8; 32]> {
-        // Get k as bytes and convert to scalar
-        let k_bytes = k.to_bytes_be(32);
+        // k's bytes are the nonce, wiped when dropped (#912).
+        let k_bytes = Zeroizing::new(k.to_bytes_be(32));
         let k_uint = U256::from_be_slice(&k_bytes);
         let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
 
@@ -311,6 +316,10 @@ impl ScriptTemplate for RPuzzle {
     /// OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP
     /// [OP_<HASH>] <value> OP_EQUALVERIFY OP_CHECKSIG
     /// ```
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "params length bounded above here"
+    )]
     fn lock(&self, params: &[u8]) -> Result<LockingScript> {
         // Build the R-extraction prefix:
         // OP_OVER OP_3 OP_SPLIT OP_NIP OP_1 OP_SPLIT OP_SWAP OP_SPLIT OP_DROP
@@ -375,13 +384,13 @@ fn sign_with_k(
 ) -> Result<crate::primitives::ec::Signature> {
     use k256::ecdsa::Signature as K256Signature;
 
-    // Get the private key as a scalar
-    let secret_key = k256::SecretKey::from_slice(&private_key.to_bytes())
-        .map_err(|e| Error::CryptoError(format!("Invalid private key: {}", e)))?;
-    let d = secret_key.to_nonzero_scalar();
+    // The private key's scalar, read through `secret_scalar` in a wrapper
+    // that wipes it when dropped (#912): no byte copy of it is exported.
+    let d = private_key.secret_scalar();
 
-    // Get k as a scalar
-    let k_bytes = k.to_bytes_be(32);
+    // Get k as a scalar; its bytes are the nonce, from which a signature
+    // gives the key, so they are wiped when dropped too.
+    let k_bytes = Zeroizing::new(k.to_bytes_be(32));
     let k_uint = U256::from_be_slice(&k_bytes);
     let k_scalar: CtOption<NonZeroScalar> = NonZeroScalar::from_uint(k_uint);
     let k_nonzero = k_scalar

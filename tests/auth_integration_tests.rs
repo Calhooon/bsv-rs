@@ -10,8 +10,8 @@ use bsv_rs::auth::{
     AuthMessage, Certificate, MessageType, PeerSession, RequestedCertificateSet, SessionManager,
     VerifiableCertificate,
 };
-use bsv_rs::primitives::PrivateKey;
-use std::collections::HashMap;
+use bsv_rs::primitives::{to_base64, PrivateKey};
+use indexmap::IndexMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -345,9 +345,9 @@ fn test_certificate_creation_and_signing() {
 
     // Add encrypted fields
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
     cert.fields
-        .insert("email".to_string(), b"encrypted_email".to_vec());
+        .insert("email".to_string(), "encrypted_email".to_string());
 
     // Sign the certificate
     cert.sign(&certifier_key).unwrap();
@@ -371,11 +371,11 @@ fn test_certificate_binary_roundtrip() {
         certifier_key.public_key(),
     );
 
-    cert.fields.insert("field1".to_string(), b"value1".to_vec());
+    cert.set_field("field1", "value1");
     cert.sign(&certifier_key).unwrap();
 
     // Binary roundtrip
-    let binary = cert.to_binary(true);
+    let binary = cert.to_binary(true).unwrap();
     let decoded = Certificate::from_binary(&binary).unwrap();
 
     assert_eq!(decoded.cert_type, cert.cert_type);
@@ -416,12 +416,12 @@ fn test_verifiable_certificate_creation() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("name".to_string(), b"encrypted".to_vec());
+        .insert("name".to_string(), "encrypted".to_string());
     cert.sign(&certifier_key).unwrap();
 
     // Create verifiable certificate with keyring
-    let mut keyring = HashMap::new();
-    keyring.insert("name".to_string(), b"decryption_key".to_vec());
+    let mut keyring = IndexMap::new();
+    keyring.insert("name".to_string(), to_base64(b"decryption_key"));
 
     let verifiable = VerifiableCertificate::new(cert.clone(), keyring);
 
@@ -441,23 +441,24 @@ fn test_verifiable_certificate_creation() {
 fn test_requested_certificate_set_matching() {
     let mut req = RequestedCertificateSet::new();
 
-    // Empty request accepts anything
-    assert!(req.is_certifier_trusted("any-certifier"));
-    assert!(req.is_type_requested("any-type"));
+    // An empty set holds no certifier and no type (the reference's inline
+    // allowlist test reads membership from the fields).
+    assert!(req.certifiers.is_empty());
+    assert!(req.get_fields_for_type("any-type").is_none());
 
     // Add specific certifier
     let certifier_key = PrivateKey::random().public_key();
     req.add_certifier(certifier_key.to_hex());
 
-    assert!(req.is_certifier_trusted(&certifier_key.to_hex()));
-    assert!(!req.is_certifier_trusted("wrong-certifier"));
+    assert!(req.certifiers.contains(&certifier_key.to_hex()));
+    assert!(!req.certifiers.contains(&"wrong-certifier".to_string()));
 
     // Add specific type with fields
     let type_id = bsv_rs::primitives::to_base64(&[1u8; 32]);
     req.add_type(&type_id, vec!["name".to_string(), "email".to_string()]);
 
-    assert!(req.is_type_requested(&type_id));
-    assert!(!req.is_type_requested("wrong-type"));
+    assert!(req.get_fields_for_type(&type_id).is_some());
+    assert!(req.get_fields_for_type("wrong-type").is_none());
 
     let fields = req.get_fields_for_type(&type_id).unwrap();
     assert_eq!(fields.len(), 2);
@@ -634,7 +635,7 @@ fn test_certificate_json_roundtrip() {
         subject_key,
         certifier_key.public_key(),
     );
-    cert.fields.insert("name".to_string(), b"test".to_vec());
+    cert.set_field("name", "test");
     cert.sign(&certifier_key).unwrap();
 
     let json = serde_json::to_string(&cert).unwrap();
@@ -658,8 +659,8 @@ fn test_verifiable_certificate_json_roundtrip() {
     );
     cert.sign(&certifier_key).unwrap();
 
-    let mut keyring = HashMap::new();
-    keyring.insert("field1".to_string(), b"key1".to_vec());
+    let mut keyring = IndexMap::new();
+    keyring.insert("field1".to_string(), to_base64(b"key1"));
 
     let verifiable = VerifiableCertificate::new(cert, keyring);
 
@@ -686,9 +687,9 @@ fn test_tampered_certificate_field_fails_verification() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
     cert.fields
-        .insert("email".to_string(), b"encrypted_email".to_vec());
+        .insert("email".to_string(), "encrypted_email".to_string());
 
     // Sign the certificate
     cert.sign(&certifier_key).unwrap();
@@ -699,7 +700,7 @@ fn test_tampered_certificate_field_fails_verification() {
 
     // Tamper with a field value after signing
     cert.fields
-        .insert("email".to_string(), b"attacker@evil.com".to_vec());
+        .insert("email".to_string(), "attacker@evil.com".to_string());
 
     // Verify should now return false (signature does not match modified content)
     let result = cert.verify().unwrap();
@@ -721,7 +722,7 @@ fn test_tampered_certificate_subject_fails_verification() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
 
     cert.sign(&certifier_key).unwrap();
     assert!(
@@ -785,7 +786,7 @@ fn test_tampered_certificate_type_fails_verification() {
     assert!(cert.verify().unwrap());
 
     // Tamper with the cert type
-    cert.cert_type = [99u8; 32];
+    cert.cert_type = [99u8; 32].into();
 
     let result = cert.verify().unwrap();
     assert!(
@@ -799,7 +800,7 @@ fn test_tampered_certificate_type_fails_verification() {
 // =================
 
 #[test]
-fn test_unsigned_certificate_verify_returns_error() {
+fn an_unsigned_certificate_verifies_false_not_an_error() {
     let certifier_key = PrivateKey::random();
     let subject_key = PrivateKey::random().public_key();
 
@@ -810,22 +811,13 @@ fn test_unsigned_certificate_verify_returns_error() {
         certifier_key.public_key(),
     );
 
-    // Certificate has no signature - verify() should return an error
-    let result = cert.verify();
-    assert!(
-        result.is_err(),
-        "Verifying an unsigned certificate should return an error"
-    );
-    let err_msg = result.unwrap_err().to_string();
-    assert!(
-        err_msg.contains("not signed"),
-        "Error should mention missing signature, got: {}",
-        err_msg
-    );
+    // No signature: an invalid credential, `false`, as the reference's
+    // `verify` answers (`Certificate.ts:425-440`; #299)
+    assert_eq!(cert.verify(), Ok(false));
 }
 
 #[test]
-fn test_certificate_with_invalid_der_signature_fails() {
+fn a_certificate_with_a_non_der_signature_verifies_false_not_an_error() {
     let certifier_key = PrivateKey::random();
     let subject_key = PrivateKey::random().public_key();
 
@@ -839,11 +831,7 @@ fn test_certificate_with_invalid_der_signature_fails() {
     // Set an invalid DER signature
     cert.signature = Some(vec![0x30, 0x06, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
 
-    let result = cert.verify();
-    assert!(
-        result.is_err(),
-        "Certificate with invalid DER signature should fail verification"
-    );
+    assert_eq!(cert.verify(), Ok(false));
 }
 
 // =================
@@ -858,13 +846,13 @@ async fn test_nonce_create_verify_roundtrip() {
     let wallet = ProtoWallet::new(Some(PrivateKey::random()));
 
     // Create a nonce with self counterparty (no counterparty = self)
-    let nonce = create_nonce(&wallet, None, "test-app").await.unwrap();
+    let nonce = create_nonce(&wallet, None, Some("test-app")).await.unwrap();
 
     // Nonce should not be empty
     assert!(!nonce.is_empty(), "Created nonce should not be empty");
 
     // Verify the nonce with the same wallet and same counterparty
-    let is_valid = verify_nonce(&nonce, &wallet, None, "test-app")
+    let is_valid = verify_nonce(&nonce, &wallet, None, Some("test-app"))
         .await
         .unwrap();
     assert!(
@@ -880,8 +868,8 @@ async fn test_nonce_uniqueness() {
 
     let wallet = ProtoWallet::new(Some(PrivateKey::random()));
 
-    let nonce1 = create_nonce(&wallet, None, "test-app").await.unwrap();
-    let nonce2 = create_nonce(&wallet, None, "test-app").await.unwrap();
+    let nonce1 = create_nonce(&wallet, None, Some("test-app")).await.unwrap();
+    let nonce2 = create_nonce(&wallet, None, Some("test-app")).await.unwrap();
 
     assert_ne!(
         nonce1, nonce2,
@@ -898,10 +886,10 @@ async fn test_nonce_verify_fails_with_wrong_counterparty() {
     let other_key = PrivateKey::random().public_key();
 
     // Create nonce with self counterparty (None)
-    let nonce = create_nonce(&wallet, None, "test-app").await.unwrap();
+    let nonce = create_nonce(&wallet, None, Some("test-app")).await.unwrap();
 
     // Verify with a different counterparty should fail
-    let is_valid = verify_nonce(&nonce, &wallet, Some(&other_key), "test-app")
+    let is_valid = verify_nonce(&nonce, &wallet, Some(&other_key), Some("test-app"))
         .await
         .unwrap();
     assert!(
@@ -919,10 +907,12 @@ async fn test_nonce_verify_fails_with_different_wallet() {
     let wallet2 = ProtoWallet::new(Some(PrivateKey::random()));
 
     // Create nonce with wallet1
-    let nonce = create_nonce(&wallet1, None, "test-app").await.unwrap();
+    let nonce = create_nonce(&wallet1, None, Some("test-app"))
+        .await
+        .unwrap();
 
     // Verify with wallet2 should fail
-    let is_valid = verify_nonce(&nonce, &wallet2, None, "test-app")
+    let is_valid = verify_nonce(&nonce, &wallet2, None, Some("test-app"))
         .await
         .unwrap();
     assert!(!is_valid, "Nonce should not verify with a different wallet");
@@ -937,19 +927,19 @@ async fn test_nonce_with_specific_counterparty_roundtrip() {
     let counterparty_key = PrivateKey::random().public_key();
 
     // Create nonce with specific counterparty
-    let nonce = create_nonce(&wallet, Some(&counterparty_key), "test-app")
+    let nonce = create_nonce(&wallet, Some(&counterparty_key), Some("test-app"))
         .await
         .unwrap();
 
     // Verify with same counterparty should succeed
-    let is_valid = verify_nonce(&nonce, &wallet, Some(&counterparty_key), "test-app")
+    let is_valid = verify_nonce(&nonce, &wallet, Some(&counterparty_key), Some("test-app"))
         .await
         .unwrap();
     assert!(is_valid, "Nonce should verify with the same counterparty");
 
     // Verify with different counterparty should fail
     let other_key = PrivateKey::random().public_key();
-    let is_valid2 = verify_nonce(&nonce, &wallet, Some(&other_key), "test-app")
+    let is_valid2 = verify_nonce(&nonce, &wallet, Some(&other_key), Some("test-app"))
         .await
         .unwrap();
     assert!(
@@ -967,7 +957,7 @@ async fn test_nonce_verify_invalid_format() {
 
     // Verify a too-short nonce should return an error
     let short_nonce = bsv_rs::primitives::to_base64(&[0u8; 16]);
-    let result = verify_nonce(&short_nonce, &wallet, None, "test-app").await;
+    let result = verify_nonce(&short_nonce, &wallet, None, Some("test-app")).await;
     assert!(
         result.is_err(),
         "Verifying a too-short nonce should return an error"
@@ -987,7 +977,7 @@ async fn test_master_certificate_issue_for_subject() {
     let subject_key = PrivateKey::random();
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("department".to_string(), "Engineering".to_string());
@@ -1002,7 +992,7 @@ async fn test_master_certificate_issue_for_subject() {
         plain_fields.clone(),
         cert_type,
         Some(serial_number),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1041,10 +1031,9 @@ async fn test_master_certificate_issue_for_subject() {
             field_name
         );
         // Encrypted values should not equal the plaintext
-        let plain_value = plain_fields[field_name].as_bytes();
+        let plain_value = &plain_fields[field_name];
         assert_ne!(
-            encrypted_value,
-            &plain_value.to_vec(),
+            encrypted_value, plain_value,
             "Field '{}' should be encrypted, not plaintext",
             field_name
         );
@@ -1081,7 +1070,7 @@ async fn test_master_certificate_decrypt_fields() {
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("department".to_string(), "Engineering".to_string());
@@ -1093,14 +1082,20 @@ async fn test_master_certificate_decrypt_fields() {
         plain_fields.clone(),
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
 
     // Subject decrypts all fields using their wallet
     let decrypted = master_cert
-        .decrypt_fields(&subject_wallet, &certifier_key.public_key(), "test-app")
+        .decrypt_fields(
+            &subject_wallet,
+            &certifier_key.public_key(),
+            None,
+            None,
+            Some("test-app"),
+        )
         .await
         .unwrap();
 
@@ -1132,7 +1127,7 @@ async fn test_master_certificate_decrypt_single_field() {
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
 
@@ -1143,7 +1138,7 @@ async fn test_master_certificate_decrypt_single_field() {
         plain_fields,
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1154,7 +1149,9 @@ async fn test_master_certificate_decrypt_single_field() {
             &subject_wallet,
             &certifier_key.public_key(),
             "name",
-            "test-app",
+            None,
+            None,
+            Some("test-app"),
         )
         .await
         .unwrap();
@@ -1165,7 +1162,9 @@ async fn test_master_certificate_decrypt_single_field() {
             &subject_wallet,
             &certifier_key.public_key(),
             "email",
-            "test-app",
+            None,
+            None,
+            Some("test-app"),
         )
         .await
         .unwrap();
@@ -1186,7 +1185,7 @@ async fn test_master_certificate_create_keyring_for_verifier() {
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("department".to_string(), "Engineering".to_string());
@@ -1198,7 +1197,7 @@ async fn test_master_certificate_create_keyring_for_verifier() {
         plain_fields,
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1209,10 +1208,13 @@ async fn test_master_certificate_create_keyring_for_verifier() {
         &subject_wallet,
         &certifier_key.public_key(),
         &verifier_key.public_key(),
-        &fields_to_reveal,
         &master_cert.certificate.fields,
+        &fields_to_reveal,
+        &master_cert.master_keyring,
         &master_cert.certificate.serial_number,
-        "test-app",
+        None,
+        None,
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1253,7 +1255,7 @@ async fn test_verifiable_certificate_full_chain() {
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
     let verifier_wallet = ProtoWallet::new(Some(verifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("organization".to_string(), "Example Corp".to_string());
@@ -1266,7 +1268,7 @@ async fn test_verifiable_certificate_full_chain() {
         plain_fields.clone(),
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1277,10 +1279,13 @@ async fn test_verifiable_certificate_full_chain() {
         &subject_wallet,
         &certifier_key.public_key(),
         &verifier_key.public_key(),
-        &all_field_names,
         &master_cert.certificate.fields,
+        &all_field_names,
+        &master_cert.master_keyring,
         &master_cert.certificate.serial_number,
-        "test-app",
+        None,
+        None,
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1296,7 +1301,7 @@ async fn test_verifiable_certificate_full_chain() {
 
     // Step 4: Verifier decrypts fields
     let decrypted = verifiable
-        .decrypt_fields(&verifier_wallet, &subject_key.public_key(), "test-app")
+        .decrypt_fields(&verifier_wallet, None, None, Some("test-app"))
         .await
         .unwrap();
 
@@ -1330,7 +1335,7 @@ async fn test_verifiable_certificate_selective_disclosure() {
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
     let verifier_wallet = ProtoWallet::new(Some(verifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("department".to_string(), "Engineering".to_string());
@@ -1343,7 +1348,7 @@ async fn test_verifiable_certificate_selective_disclosure() {
         plain_fields.clone(),
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1354,10 +1359,13 @@ async fn test_verifiable_certificate_selective_disclosure() {
         &subject_wallet,
         &certifier_key.public_key(),
         &verifier_key.public_key(),
-        &fields_to_reveal,
         &master_cert.certificate.fields,
+        &fields_to_reveal,
+        &master_cert.master_keyring,
         &master_cert.certificate.serial_number,
-        "test-app",
+        None,
+        None,
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1366,7 +1374,7 @@ async fn test_verifiable_certificate_selective_disclosure() {
 
     // Verifier can only decrypt revealed fields
     let decrypted = verifiable
-        .decrypt_fields(&verifier_wallet, &subject_key.public_key(), "test-app")
+        .decrypt_fields(&verifier_wallet, None, None, Some("test-app"))
         .await
         .unwrap();
 
@@ -1403,7 +1411,7 @@ async fn test_verifiable_certificate_wrong_key_decryption_fails() {
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
     let wrong_wallet = ProtoWallet::new(Some(verifier_b_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
 
@@ -1415,7 +1423,7 @@ async fn test_verifiable_certificate_wrong_key_decryption_fails() {
         plain_fields,
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1426,10 +1434,13 @@ async fn test_verifiable_certificate_wrong_key_decryption_fails() {
         &subject_wallet,
         &certifier_key.public_key(),
         &verifier_a_key.public_key(),
-        &fields_to_reveal,
         &master_cert.certificate.fields,
+        &fields_to_reveal,
+        &master_cert.master_keyring,
         &master_cert.certificate.serial_number,
-        "test-app",
+        None,
+        None,
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1438,7 +1449,7 @@ async fn test_verifiable_certificate_wrong_key_decryption_fails() {
 
     // Try to decrypt with verifier B's wallet (wrong key) -- should fail
     let result = verifiable
-        .decrypt_fields(&wrong_wallet, &subject_key.public_key(), "test-app")
+        .decrypt_fields(&wrong_wallet, None, None, Some("test-app"))
         .await;
 
     assert!(
@@ -1463,7 +1474,7 @@ async fn test_full_issuance_to_verification_chain() {
     let subject_wallet = ProtoWallet::new(Some(subject_key.clone()));
     let verifier_wallet = ProtoWallet::new(Some(verifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
     plain_fields.insert("email".to_string(), "alice@example.com".to_string());
     plain_fields.insert("clearance_level".to_string(), "Top Secret".to_string());
@@ -1480,7 +1491,7 @@ async fn test_full_issuance_to_verification_chain() {
         plain_fields.clone(),
         cert_type,
         Some(serial_number),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1500,7 +1511,13 @@ async fn test_full_issuance_to_verification_chain() {
 
     // === Phase 2: Subject verifies they can decrypt all fields ===
     let all_decrypted = master_cert
-        .decrypt_fields(&subject_wallet, &certifier_key.public_key(), "test-app")
+        .decrypt_fields(
+            &subject_wallet,
+            &certifier_key.public_key(),
+            None,
+            None,
+            Some("test-app"),
+        )
         .await
         .unwrap();
 
@@ -1516,10 +1533,13 @@ async fn test_full_issuance_to_verification_chain() {
         &subject_wallet,
         &certifier_key.public_key(),
         &verifier_key.public_key(),
-        &fields_to_reveal,
         &master_cert.certificate.fields,
+        &fields_to_reveal,
+        &master_cert.master_keyring,
         &master_cert.certificate.serial_number,
-        "test-app",
+        None,
+        None,
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1545,7 +1565,7 @@ async fn test_full_issuance_to_verification_chain() {
 
     // === Phase 5: Verifier decrypts only revealed fields ===
     let verifier_decrypted = verifiable
-        .decrypt_fields(&verifier_wallet, &subject_key.public_key(), "test-app")
+        .decrypt_fields(&verifier_wallet, None, None, Some("test-app"))
         .await
         .unwrap();
 
@@ -1593,10 +1613,13 @@ fn test_wallet_certificate_conversion_roundtrip() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
     cert.fields
-        .insert("email".to_string(), b"encrypted_email".to_vec());
-    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new([0xCC; 32], 7));
+        .insert("email".to_string(), "encrypted_email".to_string());
+    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new(
+        bsv_rs::transaction::Txid::from_display_bytes([0xCC; 32]),
+        7,
+    ));
     cert.sign(&certifier_key).unwrap();
 
     // Convert to WalletCertificate
@@ -1613,40 +1636,43 @@ fn test_wallet_certificate_conversion_roundtrip() {
         cert.serial_number_base64(),
         "Serial number should be preserved"
     );
+    // The wallet's record holds text (#843: `WalletCertificate`, where the
+    // removed `wallet::Certificate` held keys and bytes): the keys in
+    // compressed hex, the signature in hex, the outpoint as `txid.vout`.
     assert_eq!(
-        wallet_cert.subject, cert.subject,
+        wallet_cert.subject,
+        cert.subject.to_hex(),
         "Subject should be preserved"
     );
     assert_eq!(
-        wallet_cert.certifier, cert.certifier,
+        wallet_cert.certifier,
+        cert.certifier.to_hex(),
         "Certifier should be preserved"
     );
     assert!(
-        wallet_cert.signature.is_some(),
+        !wallet_cert.signature.is_empty(),
         "Signature should be preserved"
     );
     assert_eq!(
-        wallet_cert.signature.as_ref().unwrap(),
-        cert.signature.as_ref().unwrap(),
+        wallet_cert.signature,
+        bsv_rs::primitives::to_hex(cert.signature.as_ref().unwrap()),
         "Signature bytes should match"
     );
 
     // Verify revocation outpoint is preserved
-    assert!(wallet_cert.revocation_outpoint.is_some());
-    let outpoint = wallet_cert.revocation_outpoint.as_ref().unwrap();
-    assert_eq!(outpoint.txid, [0xCC; 32]);
+    assert_eq!(
+        wallet_cert.revocation_outpoint,
+        format!("{}.7", "cc".repeat(32))
+    );
+    let outpoint =
+        bsv_rs::wallet::types::Outpoint::from_string(&wallet_cert.revocation_outpoint).unwrap();
+    assert_eq!(outpoint.txid.to_display_bytes(), [0xCC; 32]);
     assert_eq!(outpoint.vout, 7);
 
-    // Verify fields are base64-encoded in WalletCertificate
+    // The fields are the held text in WalletCertificate, never re-encoded (#261)
     assert_eq!(wallet_cert.fields.len(), 2);
-    let name_b64 = wallet_cert.fields.get("name").unwrap();
-    let email_b64 = wallet_cert.fields.get("email").unwrap();
-
-    // Decode base64 fields back and verify they match original bytes
-    let name_bytes = bsv_rs::primitives::from_base64(name_b64).unwrap();
-    assert_eq!(name_bytes, b"encrypted_name");
-    let email_bytes = bsv_rs::primitives::from_base64(email_b64).unwrap();
-    assert_eq!(email_bytes, b"encrypted_email");
+    assert_eq!(wallet_cert.fields.get("name").unwrap(), "encrypted_name");
+    assert_eq!(wallet_cert.fields.get("email").unwrap(), "encrypted_email");
 }
 
 #[test]
@@ -1661,13 +1687,13 @@ fn test_wallet_certificate_conversion_without_signature() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("status".to_string(), b"approved".to_vec());
+        .insert("status".to_string(), "approved".to_string());
 
     // Do NOT sign - test unsigned conversion
     let wallet_cert = cert.to_wallet_certificate();
 
     assert!(
-        wallet_cert.signature.is_none(),
+        wallet_cert.signature.is_empty(),
         "Unsigned cert should have no signature in wallet format"
     );
     assert_eq!(wallet_cert.fields.len(), 1);
@@ -1688,8 +1714,8 @@ fn test_wallet_certificate_conversion_no_revocation() {
     let wallet_cert = cert.to_wallet_certificate();
 
     assert!(
-        wallet_cert.revocation_outpoint.is_none(),
-        "Certificate without revocation outpoint should preserve None"
+        wallet_cert.revocation_outpoint.is_empty(),
+        "Certificate without revocation outpoint should write the empty text"
     );
 }
 
@@ -1726,7 +1752,7 @@ async fn test_master_certificate_issue_with_random_serial() {
     let subject_key = PrivateKey::random();
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Bob".to_string());
 
     // Pass None for serial_number to get random one
@@ -1737,7 +1763,7 @@ async fn test_master_certificate_issue_with_random_serial() {
         plain_fields.clone(),
         [1u8; 32],
         None, // Random serial
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1749,7 +1775,7 @@ async fn test_master_certificate_issue_with_random_serial() {
         plain_fields,
         [1u8; 32],
         None, // Random serial
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1776,7 +1802,7 @@ async fn test_master_certificate_decrypt_with_wrong_wallet_fails() {
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let wrong_wallet = ProtoWallet::new(Some(wrong_key));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
 
     let master_cert = MasterCertificate::issue_for_subject(
@@ -1786,14 +1812,20 @@ async fn test_master_certificate_decrypt_with_wrong_wallet_fails() {
         plain_fields,
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
 
     // Try to decrypt with wrong wallet (not the subject)
     let result = master_cert
-        .decrypt_fields(&wrong_wallet, &certifier_key.public_key(), "test-app")
+        .decrypt_fields(
+            &wrong_wallet,
+            &certifier_key.public_key(),
+            None,
+            None,
+            Some("test-app"),
+        )
         .await;
 
     assert!(result.is_err(), "Decrypting with wrong wallet should fail");
@@ -1812,7 +1844,7 @@ async fn test_self_signed_master_certificate() {
     let self_key = PrivateKey::random();
     let self_wallet = ProtoWallet::new(Some(self_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Self-Certifier".to_string());
     plain_fields.insert("email".to_string(), "self@example.com".to_string());
     plain_fields.insert("role".to_string(), "admin".to_string());
@@ -1828,7 +1860,7 @@ async fn test_self_signed_master_certificate() {
         plain_fields.clone(),
         cert_type,
         Some(serial_number),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
@@ -1855,10 +1887,9 @@ async fn test_self_signed_master_certificate() {
     // Verify fields are encrypted (not plaintext)
     assert_eq!(master_cert.certificate.fields.len(), 3);
     for (field_name, encrypted_value) in &master_cert.certificate.fields {
-        let plain_value = plain_fields[field_name].as_bytes();
+        let plain_value = &plain_fields[field_name];
         assert_ne!(
-            encrypted_value,
-            &plain_value.to_vec(),
+            encrypted_value, plain_value,
             "Field '{}' should be encrypted, not plaintext",
             field_name
         );
@@ -1866,7 +1897,13 @@ async fn test_self_signed_master_certificate() {
 
     // Subject can decrypt its own fields (same wallet used for both roles)
     let decrypted = master_cert
-        .decrypt_fields(&self_wallet, &self_key.public_key(), "test-app")
+        .decrypt_fields(
+            &self_wallet,
+            &self_key.public_key(),
+            None,
+            None,
+            Some("test-app"),
+        )
         .await
         .unwrap();
 
@@ -1877,7 +1914,14 @@ async fn test_self_signed_master_certificate() {
 
     // Also test single-field decrypt
     let name_val = master_cert
-        .decrypt_field(&self_wallet, &self_key.public_key(), "name", "test-app")
+        .decrypt_field(
+            &self_wallet,
+            &self_key.public_key(),
+            "name",
+            None,
+            None,
+            Some("test-app"),
+        )
         .await
         .unwrap();
     assert_eq!(name_val, "Self-Certifier");
@@ -1900,9 +1944,12 @@ fn test_tampered_revocation_outpoint_fails_verification() {
         subject_key,
         certifier_key.public_key(),
     );
-    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new([0xAA; 32], 0));
+    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new(
+        bsv_rs::transaction::Txid::from_display_bytes([0xAA; 32]),
+        0,
+    ));
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
 
     cert.sign(&certifier_key).unwrap();
     assert!(
@@ -1911,7 +1958,10 @@ fn test_tampered_revocation_outpoint_fails_verification() {
     );
 
     // Tamper with the revocation outpoint
-    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new([0xBB; 32], 5));
+    cert.revocation_outpoint = Some(bsv_rs::wallet::types::Outpoint::new(
+        bsv_rs::transaction::Txid::from_display_bytes([0xBB; 32]),
+        5,
+    ));
 
     let result = cert.verify().unwrap();
     assert!(
@@ -1935,12 +1985,12 @@ fn test_verifiable_certificate_with_garbage_keyring() {
         certifier_key.public_key(),
     );
     cert.fields
-        .insert("name".to_string(), b"encrypted_name".to_vec());
+        .insert("name".to_string(), "encrypted_name".to_string());
     cert.sign(&certifier_key).unwrap();
 
     // Create VerifiableCertificate with garbage keyring
-    let mut garbage_keyring = HashMap::new();
-    garbage_keyring.insert("name".to_string(), vec![0xFF, 0xFE, 0xFD, 0xFC]);
+    let mut garbage_keyring = IndexMap::new();
+    garbage_keyring.insert("name".to_string(), to_base64(&[0xFF, 0xFE, 0xFD, 0xFC]));
 
     let verifiable = VerifiableCertificate::new(cert, garbage_keyring);
 
@@ -1978,7 +2028,7 @@ fn test_certificate_with_empty_fields_map() {
     );
 
     // Binary roundtrip should work with empty fields
-    let binary = cert.to_binary(true);
+    let binary = cert.to_binary(true).unwrap();
     let decoded = Certificate::from_binary(&binary).unwrap();
     assert!(
         decoded.fields.is_empty(),
@@ -2003,7 +2053,7 @@ async fn test_verifiable_certificate_garbage_keyring_decrypt_fails() {
     let certifier_wallet = ProtoWallet::new(Some(certifier_key.clone()));
     let verifier_wallet = ProtoWallet::new(Some(verifier_key.clone()));
 
-    let mut plain_fields = HashMap::new();
+    let mut plain_fields = IndexMap::new();
     plain_fields.insert("name".to_string(), "Alice".to_string());
 
     let master_cert = MasterCertificate::issue_for_subject(
@@ -2013,14 +2063,17 @@ async fn test_verifiable_certificate_garbage_keyring_decrypt_fails() {
         plain_fields,
         [1u8; 32],
         Some([2u8; 32]),
-        "test-app",
+        Some("test-app"),
     )
     .await
     .unwrap();
 
     // Create VerifiableCertificate with garbage keyring bytes
-    let mut garbage_keyring = HashMap::new();
-    garbage_keyring.insert("name".to_string(), vec![0x00, 0x01, 0x02, 0x03, 0x04]);
+    let mut garbage_keyring = IndexMap::new();
+    garbage_keyring.insert(
+        "name".to_string(),
+        to_base64(&[0x00, 0x01, 0x02, 0x03, 0x04]),
+    );
 
     let mut verifiable =
         VerifiableCertificate::new(master_cert.certificate.clone(), garbage_keyring);
@@ -2030,7 +2083,7 @@ async fn test_verifiable_certificate_garbage_keyring_decrypt_fails() {
 
     // Attempting to decrypt with garbage keyring should fail
     let result = verifiable
-        .decrypt_fields(&verifier_wallet, &subject_key.public_key(), "test-app")
+        .decrypt_fields(&verifier_wallet, None, None, Some("test-app"))
         .await;
 
     assert!(
@@ -2195,14 +2248,11 @@ async fn test_ts_style_initial_response_through_mock_transport() {
     let transport = MockTransport::new();
 
     let client_wallet = ProtoWallet::new(Some(client_key.clone()));
-    let client = Peer::new(PeerOptions {
-        wallet: client_wallet,
-        transport,
-        certificates_to_request: None,
-        session_manager: None,
-        auto_persist_last_session: false,
-        originator: Some("cross-sdk-test".into()),
-    });
+    let client = Peer::new(
+        PeerOptions::new(client_wallet, transport)
+            .with_auto_persist_last_session(false)
+            .with_originator(Some("cross-sdk-test".into())),
+    );
     client.start();
 
     // The mock transport's set_callback uses tokio::spawn, give it time
@@ -2217,7 +2267,7 @@ async fn test_ts_style_initial_response_through_mock_transport() {
     let our_nonce = bsv_rs::auth::create_nonce(
         &ProtoWallet::new(Some(client_key.clone())),
         None,
-        "cross-sdk-test",
+        Some("cross-sdk-test"),
     )
     .await
     .unwrap();
@@ -2228,7 +2278,7 @@ async fn test_ts_style_initial_response_through_mock_transport() {
     }
 
     // Craft a TS-style InitialResponse (no nonce field)
-    let server_nonce = bsv_rs::primitives::to_base64(&[0xBB; 32]);
+    let server_nonce = bsv_rs::primitives::to_base64(&[0xBB; 48]);
     let mut ts_response = AuthMessage::new(MessageType::InitialResponse, server_key.public_key());
     ts_response.initial_nonce = Some(server_nonce.clone());
     ts_response.your_nonce = Some(our_nonce.clone());

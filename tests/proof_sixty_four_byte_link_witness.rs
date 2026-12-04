@@ -29,6 +29,9 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
+#[path = "support/beef_frame.rs"]
+mod beef_frame;
+
 use bsv_rs::transaction::{
     Beef, BeefTx, MerklePath, MerklePathLeaf, MockChainTracker, Transaction,
 };
@@ -67,10 +70,10 @@ fn tx_from_hex(hex: &str) -> Transaction {
 }
 
 fn leaf_txid(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new_txid(offset, hash.to_string())
+    MerklePathLeaf::new_txid(offset, hash.to_string().parse().unwrap())
 }
 fn leaf_hash(offset: u64, hash: &str) -> MerklePathLeaf {
-    MerklePathLeaf::new(offset, hash.to_string())
+    MerklePathLeaf::new(offset, hash.to_string().parse().unwrap())
 }
 fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
     MerklePath::new(bh, levels.clone())
@@ -82,8 +85,8 @@ fn path(bh: u32, levels: Vec<Vec<MerklePathLeaf>>) -> MerklePath {
 fn proof_of(leaf: &str, bh: u32) -> (MerklePath, String) {
     let sib = "ab".repeat(32);
     let p = path(bh, vec![vec![leaf_txid(0, leaf), leaf_hash(1, &sib)]]);
-    let root = p.compute_root(Some(leaf)).expect("root");
-    (p, root)
+    let root = p.compute_root(Some(leaf.parse().unwrap())).expect("root");
+    (p, root.to_string())
 }
 
 // The reversed-txid prevout string for an input that spends `parent`'s output 0.
@@ -112,9 +115,7 @@ fn spender(parent: &Transaction, out_script_hex: &str) -> Transaction {
         out_script_hex,
         "00000000",
     );
-    let mut t = tx_from_hex(&hex);
-    t.inputs[0].source_transaction = Some(Box::new(parent.clone()));
-    t
+    tx_from_hex(&hex)
 }
 
 // Build F spending parent P's output 0; F serializes to exactly 64 bytes.
@@ -139,11 +140,13 @@ fn beef_parent_and_child() -> (Beef, MockChainTracker, String, String) {
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
+    let beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
     (beef, tracker, f_txid, parent_txid)
 }
 
@@ -153,7 +156,7 @@ fn collect_with_path(tx: &Transaction, out: &mut Vec<usize>) {
     if tx.merkle_path.is_some() {
         out.push(tx.to_binary().len());
     }
-    for input in &tx.inputs {
+    for input in tx.inputs() {
         if let Some(src) = &input.source_transaction {
             collect_with_path(src, out);
         }
@@ -168,21 +171,20 @@ fn collect_with_path(tx: &Transaction, out: &mut Vec<usize>) {
 #[test]
 fn a_linked_sixty_four_byte_subject_carries_no_path_and_its_source_is_linked() {
     let (mut beef, _t, f_txid, parent_txid) = beef_parent_and_child();
-    // The bundle-level verdict is "valid by its source" on both lines (the
-    // first half); the link door is this half.
     assert!(
         beef.verify_valid(false).valid,
         "the bundle is valid (F set aside)"
     );
-    let bytes = beef.to_binary();
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("subject links");
+    let subject =
+        Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("subject links");
     assert_eq!(subject.id(), f_txid, "the subject's own txid is unchanged");
     assert!(
         subject.merkle_path.is_none(),
         "a linked 64-byte subject carries NO merkle path"
     );
-    let src = subject.inputs[0]
+    let src = subject.inputs()[0]
         .source_transaction
         .as_ref()
         .expect("the 64-byte subject's input source is linked (descended as unproven)");
@@ -214,17 +216,20 @@ fn a_linked_sixty_four_byte_ancestor_at_depth_two_carries_no_path() {
     tracker.add_root(700_000, proot);
     tracker.add_root(800_000, froot);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
-    beef.txs.push(BeefTx::from_tx(s, None));
+    let mut beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+            BeefTx::from_tx(s, None),
+        ],
+    );
     let _ = tracker;
-    let bytes = beef.to_binary();
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&s_txid)).expect("subject links");
-    let f_node = subject.inputs[0]
+    let subject =
+        Transaction::from_beef(&bytes, Some(s_txid.parse().unwrap())).expect("subject links");
+    let f_node = subject.inputs()[0]
         .source_transaction
         .as_ref()
         .expect("F is linked below the subject");
@@ -233,7 +238,7 @@ fn a_linked_sixty_four_byte_ancestor_at_depth_two_carries_no_path() {
         f_node.merkle_path.is_none(),
         "a linked 64-byte ANCESTOR carries no merkle path"
     );
-    let p_node = f_node.inputs[0]
+    let p_node = f_node.inputs()[0]
         .source_transaction
         .as_ref()
         .expect("F's proven source P is linked below it (F descended as unproven)");
@@ -252,8 +257,8 @@ fn a_linked_sixty_four_byte_ancestor_at_depth_two_carries_no_path() {
 fn a_walk_of_a_linked_tree_never_yields_a_sixty_four_byte_entry_with_a_path() {
     let (mut beef, _t, f_txid, _p) = beef_parent_and_child();
     assert!(beef.verify_valid(false).valid);
-    let bytes = beef.to_binary();
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("links");
+    let bytes = beef.to_binary().expect("serialize");
+    let subject = Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("links");
     let mut lengths = Vec::new();
     collect_with_path(&subject, &mut lengths);
     assert!(
@@ -298,17 +303,19 @@ fn a_sixty_four_byte_parent_spent_twice_gives_a_stub_with_no_path() {
     let s2 = tx_from_hex(&s2_hex);
     let s2_txid = s2.id();
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
-    beef.txs.push(BeefTx::from_tx(s2, None));
-    let bytes = beef.to_binary();
+    let mut beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+            BeefTx::from_tx(s2, None),
+        ],
+    );
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&s2_txid)).expect("links");
-    assert_eq!(subject.inputs.len(), 2, "two inputs both spend F");
-    let stub = subject.inputs[1]
+    let subject = Transaction::from_beef(&bytes, Some(s2_txid.parse().unwrap())).expect("links");
+    assert_eq!(subject.inputs().len(), 2, "two inputs both spend F");
+    let stub = subject.inputs()[1]
         .source_transaction
         .as_ref()
         .expect("the repeat input gets F's stub");
@@ -327,19 +334,18 @@ fn a_linked_sixty_four_byte_subject_whose_source_is_absent_is_returned_unproven(
     let f_txid = f.id();
     let (fp, _froot) = proof_of(&f_txid, 800_000);
 
-    let mut beef = Beef::new();
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(f, Some(0)));
-    let bytes = beef.to_binary();
+    let mut beef = beef_frame::beef_of(vec![fp], vec![BeefTx::from_tx(f, Some(0))]);
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("subject resolves");
+    let subject =
+        Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("subject resolves");
     assert_eq!(subject.id(), f_txid);
     assert!(
         subject.merkle_path.is_none(),
         "a 64-byte subject is returned with no path even when its source is absent"
     );
     assert!(
-        subject.inputs[0].source_transaction.is_none(),
+        subject.inputs()[0].source_transaction.is_none(),
         "the absent source is left unlinked, exactly as for an unproven entry"
     );
 }
@@ -360,14 +366,14 @@ fn an_ordinary_linked_parent_still_carries_its_path() {
     let s_txid = s.id();
     let _ = proot;
 
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(s, None));
-    let bytes = beef.to_binary();
+    let mut beef = beef_frame::beef_of(
+        vec![pp],
+        vec![BeefTx::from_tx(parent, Some(0)), BeefTx::from_tx(s, None)],
+    );
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&s_txid)).expect("links");
-    let p_node = subject.inputs[0]
+    let subject = Transaction::from_beef(&bytes, Some(s_txid.parse().unwrap())).expect("links");
+    let p_node = subject.inputs()[0]
         .source_transaction
         .as_ref()
         .expect("the proven parent is linked");
@@ -387,8 +393,8 @@ fn an_ordinary_linked_parent_still_carries_its_path() {
 fn to_beef_of_a_linked_sixty_four_byte_subject_writes_no_index_and_its_source() {
     let (mut beef, _t, f_txid, parent_txid) = beef_parent_and_child();
     assert!(beef.verify_valid(false).valid);
-    let bytes = beef.to_binary();
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("links");
+    let bytes = beef.to_binary().expect("serialize");
+    let subject = Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("links");
 
     let written = subject
         .to_beef(false)
@@ -399,10 +405,12 @@ fn to_beef_of_a_linked_sixty_four_byte_subject_writes_no_index_and_its_source() 
         "the written bundle still verifies by its source"
     );
     let p_entry = reparsed
-        .find_txid(&parent_txid)
+        .find_txid(parent_txid.parse().unwrap())
         .expect("the proven source is written along the 64-byte subject");
     assert!(p_entry.has_proof(), "the written source keeps its proof");
-    let f_entry = reparsed.find_txid(&f_txid).expect("F is written");
+    let f_entry = reparsed
+        .find_txid(f_txid.parse().unwrap())
+        .expect("F is written");
     assert_eq!(
         f_entry.bump_index_as_written(),
         None,
@@ -444,7 +452,7 @@ fn a_merged_sixty_four_byte_entry_carries_the_as_written_index_but_no_word_says_
     beef.merge_transaction(f); // the merge door for a transaction
     let idx = beef.merge_bump(fp); // the merge door for a bump: assigns F's as-written index
 
-    let entry = beef.find_txid(&f_txid).expect("F present");
+    let entry = beef.find_txid(f_txid.parse().unwrap()).expect("F present");
     assert_eq!(
         entry.bump_index_as_written(),
         Some(idx),
@@ -464,7 +472,7 @@ fn a_merged_sixty_four_byte_entry_carries_the_as_written_index_but_no_word_says_
         "proof_vouches() is false for the 64-byte entry"
     );
     assert!(
-        beef.find_bump(&f_txid).is_none(),
+        beef.find_bump(f_txid.parse().unwrap()).is_none(),
         "find_bump() answers None for the 64-byte entry"
     );
 }
@@ -485,14 +493,17 @@ async fn the_linked_form_does_not_check_a_set_aside_entrys_unused_path() {
     let f = child_64(&parent); // 64 bytes, set aside; spends the parent's OP_TRUE output
     let f_txid = f.id();
     let (fp, froot) = proof_of(&f_txid, 800_000);
-    let mut beef = Beef::new();
-    beef.bumps.push(pp);
-    beef.bumps.push(fp);
-    beef.txs.push(BeefTx::from_tx(parent, Some(0)));
-    beef.txs.push(BeefTx::from_tx(f, Some(1)));
-    let bytes = beef.to_binary();
+    let mut beef = beef_frame::beef_of(
+        vec![pp, fp],
+        vec![
+            BeefTx::from_tx(parent, Some(0)),
+            BeefTx::from_tx(f, Some(1)),
+        ],
+    );
+    let bytes = beef.to_binary().expect("serialize");
 
-    let subject = Transaction::from_beef(&bytes, Some(&f_txid)).expect("subject links");
+    let subject =
+        Transaction::from_beef(&bytes, Some(f_txid.parse().unwrap())).expect("subject links");
     assert_eq!(subject.id(), f_txid, "the subject is the 64-byte entry");
     assert!(
         subject.merkle_path.is_none(),
@@ -507,8 +518,8 @@ async fn the_linked_form_does_not_check_a_set_aside_entrys_unused_path() {
     with.add_root(700_000, proot);
     with.add_root(800_000, froot);
 
-    let answer_without = format!("{:?}", subject.verify(&without, None).await);
-    let answer_with = format!("{:?}", subject.verify(&with, None).await);
+    let answer_without = format!("{:?}", subject.verify(&without, None, None).await);
+    let answer_with = format!("{:?}", subject.verify(&with, None, None).await);
     assert_eq!(
         answer_without, answer_with,
         "the linked form's verdict does not depend on the set-aside bump's root ({answer_without} vs {answer_with})"

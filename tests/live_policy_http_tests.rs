@@ -8,6 +8,7 @@
 
 #![cfg(all(feature = "transaction", feature = "http"))]
 
+#[allow(deprecated)] // `DEFAULT_POLICY_URL` pins the deprecated constructor's URL (#350)
 use bsv_rs::transaction::{
     FeeModel, LivePolicy, LivePolicyConfig, Transaction, DEFAULT_CACHE_TTL_SECS,
     DEFAULT_FALLBACK_RATE, DEFAULT_POLICY_URL,
@@ -36,7 +37,7 @@ async fn test_live_policy_refresh_success() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     // 1 satoshi per 1000 bytes = 1 sat/KB
@@ -61,7 +62,7 @@ async fn test_live_policy_refresh_higher_fee_rate() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     // 50 satoshis per 1000 bytes = 50 sat/KB
@@ -87,7 +88,7 @@ async fn test_live_policy_refresh_nested_policy() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     assert_eq!(rate, 5);
@@ -110,15 +111,14 @@ async fn test_live_policy_refresh_with_api_key() {
         .mount(&mock_server)
         .await;
 
-    let config = LivePolicyConfig {
-        policy_url: format!("{}/v1/policy", mock_server.uri()),
-        api_key: Some("test-api-key".to_string()),
-        cache_ttl: Duration::from_secs(DEFAULT_CACHE_TTL_SECS),
-        fallback_rate: DEFAULT_FALLBACK_RATE,
-        timeout_ms: 10_000,
-    };
+    let config = LivePolicyConfig::default()
+        .with_policy_url(format!("{}/v1/policy", mock_server.uri()))
+        .with_api_key(Some("test-api-key".to_string()))
+        .with_cache_ttl(Duration::from_secs(DEFAULT_CACHE_TTL_SECS))
+        .with_fallback_rate(DEFAULT_FALLBACK_RATE)
+        .with_timeout_ms(10_000);
 
-    let fee_model = LivePolicy::with_config(config);
+    let fee_model = LivePolicy::with_config(config).unwrap();
     let rate = fee_model.refresh().await.unwrap();
     assert_eq!(rate, 1);
 }
@@ -134,7 +134,7 @@ async fn test_live_policy_refresh_server_error() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let result = fee_model.refresh().await;
 
     assert!(result.is_err());
@@ -153,7 +153,7 @@ async fn test_live_policy_refresh_not_found() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let result = fee_model.refresh().await;
 
     assert!(result.is_err());
@@ -172,7 +172,7 @@ async fn test_live_policy_refresh_malformed_json() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let result = fee_model.refresh().await;
 
     assert!(result.is_err());
@@ -193,7 +193,7 @@ async fn test_live_policy_refresh_missing_mining_fee() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let result = fee_model.refresh().await;
 
     assert!(result.is_err());
@@ -204,7 +204,7 @@ async fn test_live_policy_refresh_missing_mining_fee() {
 #[tokio::test]
 async fn test_live_policy_fallback_when_not_refreshed() {
     // Without refreshing, the fee model should use the fallback rate
-    let fee_model = LivePolicy::new();
+    let fee_model = LivePolicy::default();
     assert_eq!(fee_model.effective_rate(), DEFAULT_FALLBACK_RATE);
     assert!(fee_model.cached_rate().is_none());
 }
@@ -225,7 +225,7 @@ async fn test_live_policy_compute_fee_after_refresh() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     fee_model.refresh().await.unwrap();
 
     // 1 sat/byte = 1000 sat/KB
@@ -240,7 +240,7 @@ async fn test_live_policy_compute_fee_after_refresh() {
 #[tokio::test]
 async fn test_live_policy_compute_fee_with_fallback() {
     // Without refreshing, should use fallback rate (100 sat/KB)
-    let fee_model = LivePolicy::new();
+    let fee_model = LivePolicy::default();
     let tx = Transaction::new();
     let fee = fee_model.compute_fee(&tx).unwrap();
     // Empty transaction: 10 bytes * 100 sat/KB / 1000 = 1 sat
@@ -249,7 +249,7 @@ async fn test_live_policy_compute_fee_with_fallback() {
 
 #[tokio::test]
 async fn test_live_policy_set_rate_overrides_fallback() {
-    let fee_model = LivePolicy::new();
+    let fee_model = LivePolicy::default();
     fee_model.set_rate(500);
 
     assert_eq!(fee_model.cached_rate(), Some(500));
@@ -263,15 +263,14 @@ async fn test_live_policy_set_rate_overrides_fallback() {
 
 #[tokio::test]
 async fn test_live_policy_cache_expiry() {
-    let config = LivePolicyConfig {
-        policy_url: "https://not-used.example.com/v1/policy".to_string(),
-        api_key: None,
-        cache_ttl: Duration::from_millis(50), // Very short TTL for testing
-        fallback_rate: 100,
-        timeout_ms: 10_000,
-    };
+    let config = LivePolicyConfig::default()
+        .with_policy_url("https://not-used.example.com/v1/policy".to_string())
+        .with_api_key(None)
+        .with_cache_ttl(Duration::from_millis(50)) // Very short TTL for testing
+        .with_fallback_rate(100)
+        .with_timeout_ms(10_000);
 
-    let fee_model = LivePolicy::with_config(config);
+    let fee_model = LivePolicy::with_config(config).unwrap();
     fee_model.set_rate(500);
 
     assert_eq!(fee_model.cached_rate(), Some(500));
@@ -303,7 +302,7 @@ async fn test_live_policy_refresh_updates_cache() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
 
     let rate1 = fee_model.refresh().await.unwrap();
     assert_eq!(rate1, 1);
@@ -312,27 +311,53 @@ async fn test_live_policy_refresh_updates_cache() {
 
 #[tokio::test]
 async fn test_live_policy_custom_fallback_rate() {
-    let config = LivePolicyConfig {
-        policy_url: "https://not-used.example.com/v1/policy".to_string(),
-        api_key: None,
-        cache_ttl: Duration::from_secs(300),
-        fallback_rate: 250,
-        timeout_ms: 10_000,
-    };
+    let config = LivePolicyConfig::default()
+        .with_policy_url("https://not-used.example.com/v1/policy".to_string())
+        .with_api_key(None)
+        .with_cache_ttl(Duration::from_secs(300))
+        .with_fallback_rate(250)
+        .with_timeout_ms(10_000);
 
-    let fee_model = LivePolicy::with_config(config);
+    let fee_model = LivePolicy::with_config(config).unwrap();
     assert_eq!(fee_model.effective_rate(), 250);
 }
 
 #[tokio::test]
+#[allow(deprecated)] // the deprecated constructor still reads ARC's URL (#350)
 async fn test_live_policy_default_policy_url() {
     let fee_model = LivePolicy::new();
     assert_eq!(fee_model.policy_url(), DEFAULT_POLICY_URL);
+    assert_eq!(
+        fee_model.policy_url(),
+        "https://arc.gorillapool.io/v1/policy"
+    );
+}
+
+#[tokio::test]
+async fn a_live_policy_built_without_a_url_refuses_to_refresh_and_reads_no_arc() {
+    // ARC is deprecated and nowhere a default (#350): neither Default names it.
+    assert_eq!(LivePolicyConfig::default().policy_url, "");
+    let fee_model = LivePolicy::default();
+    assert_eq!(fee_model.policy_url(), "");
+    let err = fee_model.refresh().await.unwrap_err();
+    assert!(
+        err.to_string().contains("No policy URL"),
+        "refused before any request: {err}"
+    );
+    assert!(fee_model.cached_rate().is_none());
+    assert_eq!(fee_model.effective_rate(), DEFAULT_FALLBACK_RATE);
+
+    // A config filled from the Default with only an API key names no URL:
+    // `with_config` refuses it at construction (#1066).
+    assert!(LivePolicy::with_config(
+        LivePolicyConfig::default().with_api_key(Some("key".to_string()))
+    )
+    .is_err());
 }
 
 #[tokio::test]
 async fn test_live_policy_default_cache_ttl() {
-    let fee_model = LivePolicy::new();
+    let fee_model = LivePolicy::default();
     assert_eq!(
         fee_model.cache_ttl(),
         Duration::from_secs(DEFAULT_CACHE_TTL_SECS)
@@ -356,7 +381,7 @@ async fn test_live_policy_refresh_converts_sat_per_byte_to_per_kb() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     assert_eq!(rate, 500);
@@ -378,7 +403,7 @@ async fn test_live_policy_refresh_defaults_missing_satoshis() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     // Default satoshis=1, bytes=1000: 1*1000/1000 = 1
@@ -401,7 +426,7 @@ async fn test_live_policy_refresh_defaults_missing_bytes() {
         .mount(&mock_server)
         .await;
 
-    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri()));
+    let fee_model = LivePolicy::with_url(&format!("{}/v1/policy", mock_server.uri())).unwrap();
     let rate = fee_model.refresh().await.unwrap();
 
     // satoshis=5, default bytes=1: 5*1000/1 = 5000

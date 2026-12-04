@@ -4,7 +4,7 @@
 //! testing complete workflows from key generation to transaction signing.
 
 use bsv_rs::primitives::bsv::schnorr::Schnorr;
-use bsv_rs::primitives::bsv::shamir::{split_private_key, KeyShares};
+use bsv_rs::primitives::bsv::shamir::{split_private_key, split_private_key_with, KeyShares};
 use bsv_rs::primitives::bsv::sighash::{
     compute_sighash, SighashParams, TxInput, TxOutput, SIGHASH_ALL, SIGHASH_FORKID,
 };
@@ -241,7 +241,7 @@ fn test_schnorr_proof_with_derived_keys() {
     let bob_pub = bob.public_key();
 
     // Alice computes shared secret
-    let shared = alice.derive_shared_secret(&bob_pub).unwrap();
+    let shared = alice.derive_shared_secret(&bob_pub).unwrap().to_point();
 
     // Generate and verify Schnorr proof
     let proof = Schnorr::generate_proof(&alice, &alice_pub, &bob_pub, &shared).unwrap();
@@ -257,8 +257,14 @@ fn test_schnorr_proof_fails_with_wrong_secret() {
     let bob = PrivateKey::random();
     let carol = PrivateKey::random();
 
-    let shared = alice.derive_shared_secret(&bob.public_key()).unwrap();
-    let wrong_shared = alice.derive_shared_secret(&carol.public_key()).unwrap();
+    let shared = alice
+        .derive_shared_secret(&bob.public_key())
+        .unwrap()
+        .to_point();
+    let wrong_shared = alice
+        .derive_shared_secret(&carol.public_key())
+        .unwrap()
+        .to_point();
 
     let proof =
         Schnorr::generate_proof(&alice, &alice.public_key(), &bob.public_key(), &shared).unwrap();
@@ -286,7 +292,7 @@ fn test_shamir_with_wif_export() {
 
     // Split into shares
     let shares = split_private_key(&original, 3, 5).unwrap();
-    let backup = shares.to_backup_format();
+    let backup = shares.to_backup_format().unwrap();
 
     // Recover from backup format (using first 3 shares)
     let restored = KeyShares::from_backup_format(&backup[0..3]).unwrap();
@@ -306,7 +312,7 @@ fn test_shamir_different_subsets() {
     let key_bytes = key.to_bytes();
 
     let shares = split_private_key(&key, 3, 5).unwrap();
-    let backup = shares.to_backup_format();
+    let backup = shares.to_backup_format().unwrap();
 
     // Test recovery with different subsets of 3 shares
     let subsets: Vec<Vec<String>> = vec![
@@ -559,7 +565,7 @@ fn test_key_backup_and_recovery_workflow() {
     let shares = split_private_key(&master_key, 3, 5).unwrap();
 
     // Step 3: Export to backup format
-    let backup_strings = shares.to_backup_format();
+    let backup_strings = shares.to_backup_format().unwrap();
     assert_eq!(backup_strings.len(), 5);
 
     // Step 4: Recover from any 3 shares (simulate user selecting shares 1, 3, 4)
@@ -590,8 +596,14 @@ fn test_multi_party_schnorr_verification() {
     let bob = PrivateKey::random();
 
     // Both compute the same shared secret
-    let alice_shared = alice.derive_shared_secret(&bob.public_key()).unwrap();
-    let bob_shared = bob.derive_shared_secret(&alice.public_key()).unwrap();
+    let alice_shared = alice
+        .derive_shared_secret(&bob.public_key())
+        .unwrap()
+        .to_point();
+    let bob_shared = bob
+        .derive_shared_secret(&alice.public_key())
+        .unwrap()
+        .to_point();
 
     assert_eq!(alice_shared.to_compressed(), bob_shared.to_compressed());
 
@@ -622,4 +634,75 @@ fn test_multi_party_schnorr_verification() {
         &bob_shared,
         &bob_proof
     ));
+}
+
+// The Shamir `_with` form (#180 item 1, #854): its shares are the given
+// coefficients' polynomial at x coordinates drawn by BRC-140's procedure,
+// `HMAC-SHA-512(seed, [i, attempt, draw]) mod p` (`key-derivation/0140.md`
+// at BRCs@f7f1520, `ts-stack@edf6e03` `PrivateKey.ts:513-531`).
+#[test]
+fn split_private_key_with_evaluates_its_coefficients_at_brc_140_coordinates() {
+    use bsv_rs::primitives::{sha512_hmac, BigNumber};
+    let p = BigNumber::secp256k1_prime();
+    let key = PrivateKey::from_bytes(&[5; 32]).unwrap();
+    let a0 = BigNumber::from_bytes_be(&key.to_bytes());
+    let (a1, a2) = ([1u8; 32], [2u8; 32]);
+    let (seed, draws) = (
+        [7u8; 64],
+        [[0xa0; 32], [0xa1; 32], [0xa2; 32], [0xa3; 32], [0xa4; 32]],
+    );
+    let shares = split_private_key_with(&key, 3, 5, &[a1, a2], &seed, &draws).unwrap();
+    for (i, point) in shares.points.iter().enumerate() {
+        let mut counter = vec![i as u8, 0];
+        counter.extend_from_slice(&draws[i]);
+        let x = BigNumber::from_bytes_be(&sha512_hmac(&seed, &counter)).modulo(&p);
+        assert_eq!(point.x, x, "share {i}'s x");
+        let (b1, b2) = (BigNumber::from_bytes_be(&a1), BigNumber::from_bytes_be(&a2));
+        let y = a0.add(&b1.mul(&x)).add(&b2.mul(&x).mul(&x)).modulo(&p);
+        assert_eq!(point.y, y, "share {i}'s y");
+    }
+    let subset = KeyShares::from_backup_format(&shares.to_backup_format().unwrap()[2..]).unwrap();
+    assert_eq!(
+        subset.recover_private_key().unwrap().to_bytes(),
+        key.to_bytes()
+    );
+}
+
+/// A fixed split's BRC-140 seed and coordinate draws (#854).
+const SEED: [u8; 64] = [9; 64];
+const DRAWS: [[u8; 32]; 5] = [[0xb0; 32], [0xb1; 32], [0xb2; 32], [0xb3; 32], [0xb4; 32]];
+
+#[test]
+fn split_private_key_with_refuses_a_coefficient_count_other_than_threshold_less_one() {
+    let key = PrivateKey::from_bytes(&[5; 32]).unwrap();
+    for given in [0usize, 1, 3] {
+        assert_eq!(
+            split_private_key_with(&key, 3, 5, &vec![[1; 32]; given], &SEED, &DRAWS).unwrap_err(),
+            bsv_rs::Error::InvalidDataLength {
+                expected: 64,
+                actual: 32 * given
+            }
+        );
+    }
+    let fixed = split_private_key_with(&key, 3, 5, &[[1; 32], [2; 32]], &SEED, &DRAWS).unwrap();
+    let again = split_private_key_with(&key, 3, 5, &[[1; 32], [2; 32]], &SEED, &DRAWS).unwrap();
+    assert_eq!(
+        fixed.to_backup_format().unwrap(),
+        again.to_backup_format().unwrap()
+    );
+}
+
+#[test]
+fn split_private_key_with_refuses_a_coefficient_zero_modulo_p() {
+    let key = PrivateKey::from_bytes(&[5; 32]).unwrap();
+    let p: [u8; 32] = bsv_rs::primitives::BigNumber::secp256k1_prime()
+        .to_bytes_be(32)
+        .try_into()
+        .unwrap();
+    for zero in [[0; 32], p] {
+        assert!(matches!(
+            split_private_key_with(&key, 2, 3, &[zero], &SEED, &DRAWS),
+            Err(bsv_rs::Error::CryptoError(_))
+        ));
+    }
 }

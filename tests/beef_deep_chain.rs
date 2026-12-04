@@ -74,8 +74,20 @@ fn on_small_stack<T: Send + 'static>(
     })
 }
 
+/// Held while a 1 GiB thread lives, on a target whose pointers are narrower
+/// than 64 bits: its address space holds few such reservations, and the
+/// harness runs this file's tests on several threads, so two set-ups at once
+/// can leave no room for another thread's stack (the spawn refused with
+/// `WouldBlock`). On a 64-bit target the set-ups run side by side as before.
+static ONE_BIG_STACK_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Runs set-up or tear-down on a fresh 1 GiB thread.
 fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let _one = (usize::BITS < 64).then(|| {
+        ONE_BIG_STACK_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    });
     on_stack("set-up", BIG_STACK, f)
 }
 
@@ -88,12 +100,13 @@ fn op_true() -> LockingScript {
 fn spend(spends: &[(String, u32)], outputs: usize) -> Transaction {
     let mut tx = Transaction::new();
     for (txid, vout) in spends {
-        let mut input = TransactionInput::new(txid.clone(), *vout);
+        let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
         input.unlocking_script = Some(UnlockingScript::new());
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
     }
     for _ in 0..outputs {
-        tx.outputs.push(TransactionOutput::new(SATS, op_true()));
+        tx.outputs_mut()
+            .push(TransactionOutput::new(SATS, op_true()));
     }
     tx
 }
@@ -103,8 +116,12 @@ fn funded_beef() -> (Beef, String) {
     let funding = spend(&[("aa".repeat(32), 0)], 2);
     let txid = funding.id();
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, 800_000));
-    beef.merge_raw_tx(funding.to_binary(), Some(bump));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(funding.to_binary(), Some(bump))
+        .expect("the bytes are one transaction");
     (beef, txid)
 }
 
@@ -116,7 +133,8 @@ fn chain_beef(n: usize) -> (Beef, String) {
     for _ in 1..n {
         let tx = spend(&[(prev, 0)], 1);
         prev = tx.id();
-        beef.merge_raw_tx(tx.to_binary(), None);
+        beef.merge_raw_tx(tx.to_binary(), None)
+            .expect("the bytes are one transaction");
     }
     (beef, prev)
 }
@@ -129,7 +147,8 @@ fn diamond_beef(levels: usize) -> (Beef, String) {
     for _ in 0..levels {
         let tx = spend(&[(prev.clone(), 0), (prev, 1)], 2);
         prev = tx.id();
-        beef.merge_raw_tx(tx.to_binary(), None);
+        beef.merge_raw_tx(tx.to_binary(), None)
+            .expect("the bytes are one transaction");
     }
     (beef, prev)
 }
@@ -137,7 +156,7 @@ fn diamond_beef(levels: usize) -> (Beef, String) {
 /// The BEEF's bytes in dependency order (oldest first).
 fn chain_bytes(n: usize) -> (Vec<u8>, String) {
     let (mut beef, subject) = chain_beef(n);
-    (beef.to_binary(), subject)
+    (beef.to_binary().expect("the BEEF is writable"), subject)
 }
 
 /// The subject of an `n`-deep chain, parsed and linked on the 1 GiB thread.
@@ -159,7 +178,7 @@ fn linked_depth(tx: &Transaction) -> (usize, bool) {
     let mut links = 0;
     let mut current = tx;
     while let Some(source) = current
-        .inputs
+        .inputs()
         .first()
         .and_then(|i| i.source_transaction.as_deref())
     {
@@ -188,7 +207,9 @@ fn a_deep_chain_links_through_from_beef_on_a_small_stack() {
 fn a_deep_chain_links_through_from_atomic_beef_on_a_small_stack() {
     let n = depth(DEFAULT_DEPTH);
     let (mut beef, subject) = chain_beef(n);
-    let bytes = beef.to_binary_atomic(&subject).expect("atomic bytes");
+    let bytes = beef
+        .to_binary_atomic(subject.parse().unwrap())
+        .expect("atomic bytes");
     let (tx, elapsed) = on_small_stack("from_atomic_beef", move || {
         Transaction::from_atomic_beef(&bytes).expect("the chain parses and links")
     });
@@ -206,7 +227,7 @@ fn a_deep_chain_verify_valid_on_a_small_stack() {
     let (bytes, _) = chain_bytes(n);
     let ((valid, txs), elapsed) = on_small_stack("verify_valid", move || {
         let mut beef = Beef::from_binary(&bytes).expect("the chain parses");
-        (beef.verify_valid(false).valid, beef.txs.len())
+        (beef.verify_valid(false).valid, beef.txs().len())
     });
     println!("verify_valid: N={n} valid={valid} in {elapsed:?}");
     assert!(
@@ -216,22 +237,32 @@ fn a_deep_chain_verify_valid_on_a_small_stack() {
     assert_eq!(txs, n);
 }
 
+/// The serializers' walk at a quarter of the depth on a quarter of the
+/// stack: the same links per byte of stack as 100,000 on 1 MiB, so a walk
+/// that recurses once per link overflows here as it would there (speed loop
+/// two, #670; the chain's set-up was five of the test's seven seconds).
+const ROUND_TRIP_DEPTH: usize = DEFAULT_DEPTH / 4;
+
+/// The stack of the round trip's walk: `SMALL_STACK / 4`, 256 KiB.
+const ROUND_TRIP_STACK: usize = SMALL_STACK / 4;
+
 #[test]
 fn a_deep_chain_round_trips_through_to_beef_on_a_small_stack() {
-    let n = depth(DEFAULT_DEPTH);
+    let n = depth(ROUND_TRIP_DEPTH);
     let (original, subject) = on_big_stack(move || chain_bytes(n));
     let tx = linked_chain(n);
-    let ((tx, beef, atomic), elapsed) = on_small_stack("to_beef", move || {
+    let ((tx, beef, atomic), elapsed) = on_stack("to_beef", ROUND_TRIP_STACK, move || {
+        let started = Instant::now();
         let beef = tx.to_beef(false).expect("to_beef");
         let atomic = tx.to_atomic_beef(false).expect("to_atomic_beef");
-        (tx, beef, atomic)
+        ((tx, beef, atomic), started.elapsed())
     });
     println!("to_beef + to_atomic_beef: N={n} in {elapsed:?}");
     drop_on_big_stack(tx);
     assert_eq!(beef, original, "the round trip is byte-identical");
     let reparsed = Beef::from_binary(&atomic).expect("the atomic bytes parse");
-    assert_eq!(reparsed.atomic_txid.as_deref(), Some(subject.as_str()));
-    assert_eq!(reparsed.txs.len(), n);
+    assert_eq!(reparsed.atomic_txid, Some(subject.parse().unwrap()));
+    assert_eq!(reparsed.txs().len(), n);
 }
 
 #[test]
@@ -243,7 +274,7 @@ fn a_deep_chain_verifies_on_a_small_stack() {
             .build()
             .expect("a current-thread runtime");
         let verified = runtime
-            .block_on(tx.verify(&MockChainTracker::always_valid(800_100), None))
+            .block_on(tx.verify(&MockChainTracker::always_valid(800_100), None, None))
             .map_err(|e| e.to_string());
         (tx, verified)
     });
@@ -289,11 +320,8 @@ fn a_deep_chain_built_in_memory_hashes_and_serializes_on_a_small_stack() {
         let mut linked = Transaction::from_beef(&bytes, None).expect("links");
         // Strip every source_txid: the shape `add_input_from_tx` builds.
         let mut current = &mut linked;
-        loop {
-            current.invalidate_caches();
-            let Some(input) = current.inputs.first_mut() else {
-                break;
-            };
+        // Each `inputs_mut()` clears that level's caches before the edit.
+        while let Some(input) = current.inputs_mut().first_mut() {
             if input.source_transaction.is_none() {
                 break;
             }
@@ -311,12 +339,57 @@ fn a_deep_chain_built_in_memory_hashes_and_serializes_on_a_small_stack() {
     drop_on_big_stack(tx);
     let subject = Beef::from_binary(&original)
         .expect("parses")
-        .txs
+        .txs()
         .last()
         .expect("a tx")
-        .txid();
+        .id();
     assert_eq!(id, subject, "the same id as the parsed chain");
     assert_eq!(beef, original, "the same bytes as the parsed chain");
+}
+
+/// The chain with every input naming no txid, so each outpoint is its linked
+/// parent's hash, read through the parent's own serialization (#869's third
+/// fold; the cold re-read of the second fold measured `id`, `to_binary` and
+/// `verify` overflowing a stack on 0.8.5 and on beta at 20,000 links). Until
+/// #845 the state was a `source_txid` text that does not parse (`"zz"`),
+/// which `verify` refused by the text (`Input 0 has no source transaction`);
+/// no such text is a `Txid`, an input naming none is found by its linked
+/// source's id, and the chain verifies, as the reference reads
+/// `sourceTXID ?? sourceTransaction.id` (`Transaction.ts:1349-1351`).
+#[test]
+fn a_deep_chain_whose_txid_texts_do_not_parse_hashes_serializes_and_verifies_on_a_small_stack_869()
+{
+    let n = depth(DEFAULT_DEPTH);
+    let (tx, original) = on_big_stack(move || {
+        let (bytes, _) = chain_bytes(n);
+        let mut linked = Transaction::from_beef(&bytes, None).expect("links");
+        let mut current = &mut linked;
+        while let Some(input) = current.inputs_mut().first_mut() {
+            if input.source_transaction.is_none() {
+                break;
+            }
+            input.source_txid = None;
+            current = input.source_transaction.as_deref_mut().expect("source");
+        }
+        (linked, bytes)
+    });
+    let ((tx, id, bin, verified), elapsed) = on_small_stack("zz", move || {
+        let id = tx.id();
+        let bin = tx.to_binary();
+        let verified = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a current-thread runtime")
+            .block_on(tx.verify(&MockChainTracker::always_valid(800_100), None, None))
+            .map_err(|e| e.to_string());
+        (tx, id, bin, verified)
+    });
+    println!("unparsable chain id + to_binary + verify: N={n} in {elapsed:?}");
+    drop_on_big_stack(tx);
+    let subject = Beef::from_binary(&original).expect("parses");
+    let subject = subject.txs().last().expect("a tx");
+    assert_eq!(id, subject.id(), "the same id as the parsed chain");
+    assert_eq!(Some(bin.as_slice()), subject.raw_tx(), "the same bytes");
+    assert_eq!(verified, Ok(true));
 }
 
 /// The overlay's historians walk a transaction's linked ancestry, the one
@@ -350,28 +423,152 @@ fn a_deep_chain_history_builds_on_a_small_stack() {
     assert_eq!(async_len, n + 1);
 }
 
-/// The same chain written newest first: a sort that rescans the pending list
-/// once per resolved link is quadratic here, so a stranger's byte order alone
-/// would cost `N^2 / 2` lookups.
-#[test]
-fn a_reversed_deep_chain_sorts_in_linear_time_on_a_small_stack() {
-    let n = depth(DEFAULT_DEPTH);
+/// The scale between the two depths the reversed chain is read at: the
+/// default depth and a sixteenth of it, in one run, on one host (#1027).
+const LINEAR_SCALE: usize = 16;
+
+/// How many times longer the reading at `n` may take than the reading at
+/// `n / 16`: a linear reader about 16 times as long (15.4 to 18.3 measured
+/// on an Apple M-series host, debug, at the default depth and at
+/// `BEEF_DEPTH=32000`, the larger tables of the longer reading costing a little more per link),
+/// a quadratic one 256 times. The bound sits a
+/// factor of four from each, so a load that slows the longer reading less
+/// than about four times more than the shorter passes, and a host slow by any factor
+/// passes, the factor cancelling in the ratio (#1027). A quadratic part is
+/// caught when it costs more than four times the linear work at `n`:
+/// `(1 + q) / (1/16 + q/256) > 64` exactly when `q > 4`.
+const LINEAR_RATIO_BOUND: f64 = 64.0;
+
+/// Below this many links at the smaller depth the ratio is not judged: a
+/// depth set by `BEEF_DEPTH` for a stack probe reads too fast to time.
+const LINEAR_MIN_SMALL: usize = 1_000;
+
+/// The reversed chain's bytes (the funding transaction written last) and
+/// the funding transaction's root, the one header the stream needs.
+fn reversed_chain(n: usize) -> (std::sync::Arc<Vec<u8>>, [u8; 32]) {
     let (mut beef, _) = chain_beef(n);
     beef.sort_txs();
-    beef.txs.reverse();
+    let root: [u8; 32] = *beef.bumps()[0].path[0][0]
+        .hash()
+        .expect("the funding txid")
+        .as_wire_bytes();
+    // The frame written from the newest entry to the oldest, entry by
+    // entry with the crate's own writers: no door reorders the entries a
+    // `Beef` holds (#843b; until then `txs` was reversed by hand and
+    // written by `Beef::to_writer`).
     let mut writer = bsv_rs::primitives::Writer::new();
-    beef.to_writer(&mut writer);
-    let bytes = writer.into_bytes();
-    let (valid, elapsed) = on_small_stack("reversed verify_valid", move || {
-        let mut beef = Beef::from_binary(&bytes).expect("the chain parses");
-        beef.verify_valid(false).valid
-    });
-    println!("reversed verify_valid: N={n} valid={valid} in {elapsed:?}");
-    assert!(valid, "the order on the wire does not change the verdict");
-    assert!(
-        elapsed < Duration::from_secs(30),
-        "sorting {n} reversed links must be linear, took {elapsed:?}"
-    );
+    writer.write_u32_le(beef.version);
+    writer.write_var_int(beef.bumps().len() as u64);
+    for bump in beef.bumps() {
+        bump.to_writer(&mut writer).expect("the BUMP is writable");
+    }
+    writer.write_var_int(beef.txs().len() as u64);
+    for entry in beef.txs().iter().rev() {
+        entry
+            .to_writer(&mut writer, beef.version)
+            .expect("the entry is writable");
+    }
+    (std::sync::Arc::new(writer.into_bytes()), root)
+}
+
+/// The three readers of the reversed chain, each with the name it prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// The whole path: `from_binary`, then `verify_structure`.
+    Whole,
+    /// The stream without its scripts.
+    Stream,
+    /// The stream with its scripts.
+    StreamWithScripts,
+}
+
+impl Reader {
+    fn name(self) -> &'static str {
+        match self {
+            Reader::Whole => "verify_structure",
+            Reader::Stream => "stream (scripts false)",
+            Reader::StreamWithScripts => "stream (scripts true)",
+        }
+    }
+}
+
+/// One reader of the three over a reversed chain on the 1 MiB stack: the
+/// whole path (`from_binary`, then `verify_structure`, which sorts), or the
+/// stream with or without its scripts. Answers whether the chain is valid
+/// and the time the reading took.
+fn read_reversed(
+    reader: Reader,
+    bytes: std::sync::Arc<Vec<u8>>,
+    root: [u8; 32],
+) -> (Result<(), String>, Duration) {
+    on_small_stack("reversed reader", move || {
+        if reader == Reader::Whole {
+            let mut beef = Beef::from_binary(&bytes).expect("the chain parses");
+            return beef
+                .verify_structure()
+                .map(|_| ())
+                .map_err(|kind| format!("{kind:?}"));
+        }
+        let headers = std::collections::HashMap::from([(800_000u64, root)]);
+        let verdict = if reader == Reader::StreamWithScripts {
+            bsv_rs::transaction::verify_stream(bytes.as_slice(), &headers, None)
+        } else {
+            bsv_rs::transaction::verify_stream_structure(bytes.as_slice(), &headers, None)
+        }
+        .unwrap();
+        if verdict.is_valid() {
+            Ok(())
+        } else {
+            Err(format!("{verdict:?}"))
+        }
+    })
+}
+
+/// The same chain written newest first: a sort that rescans the pending list
+/// once per resolved link is quadratic here, so a stranger's byte order alone
+/// would cost `N^2 / 2` lookups. A BEEF is valid whatever its order on the
+/// wire (bsv-rs#240): the whole path sorts before judging, as the
+/// reference's `Beef.verifyValid` does, and the stream holds each link until
+/// its parent is in, the funding transaction, written last, releasing the
+/// chain one link per step. Each reader is linear and runs on a 1 MiB stack. From
+/// bsv-rs#86 to #240 the newest link, held ahead of its parent, was
+/// `InputNamesNoElement` on both.
+///
+/// Linear is judged by a ratio in one run (#1027): each reader at `N` and at
+/// `N / 16`, the longer reading under 64 times the shorter
+/// ([`LINEAR_RATIO_BOUND`]). Until #1027 each reading was held under 30 s
+/// alone, a bound whose margin on the slowest hosted runner was not read:
+/// the whole test took 14.9 s and 19.1 s there (macos-15-intel, the
+/// full-matrix run 46243317204), so one reading could pass 30 s on a host
+/// twice as slow with nothing quadratic.
+#[test]
+fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small_stack() {
+    let n = depth(DEFAULT_DEPTH);
+    let small = n / LINEAR_SCALE;
+    let (big_bytes, big_root) = reversed_chain(n);
+    let small_bytes = (small >= 1).then(|| reversed_chain(small));
+    for reader in [Reader::Whole, Reader::Stream, Reader::StreamWithScripts] {
+        let name = reader.name();
+        let (verdict, elapsed) = read_reversed(reader, big_bytes.clone(), big_root);
+        println!("reversed {name}: N={n} {verdict:?} in {elapsed:?}");
+        assert_eq!(verdict, Ok(()), "reversed {name} at N={n}");
+        let Some((bytes, root)) = small_bytes.clone() else {
+            continue;
+        };
+        let (verdict, short) = read_reversed(reader, bytes, root);
+        println!("reversed {name}: N={small} {verdict:?} in {short:?}");
+        assert_eq!(verdict, Ok(()), "reversed {name} at N={small}");
+        if small < LINEAR_MIN_SMALL {
+            continue;
+        }
+        let ratio = elapsed.as_secs_f64() / short.as_secs_f64().max(1e-3);
+        println!("reversed {name}: {n} over {small} links, ratio {ratio:.1}");
+        assert!(
+            ratio < LINEAR_RATIO_BOUND,
+            "reversed {name} must be linear: {n} links took {elapsed:?}, {small} took \
+             {short:?}, ratio {ratio:.1}, linear about {LINEAR_SCALE}, bound {LINEAR_RATIO_BOUND}"
+        );
+    }
 }
 
 /// The 0.3.21 regression's shape (`a_deep_diamond_chain_links_and_verifies_in_linear_time`
@@ -380,7 +577,7 @@ fn a_reversed_deep_chain_sorts_in_linear_time_on_a_small_stack() {
 #[test]
 fn a_24_deep_diamond_parses_and_links_in_under_a_second_on_a_small_stack() {
     let (mut beef, subject) = diamond_beef(24);
-    let bytes = beef.to_binary();
+    let bytes = beef.to_binary().expect("the BEEF is writable");
     let (id, elapsed) = on_small_stack("diamond", move || {
         let tx = Transaction::from_beef(&bytes, None).expect("the diamond parses and links");
         tx.id()

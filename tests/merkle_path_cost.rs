@@ -88,7 +88,11 @@ fn full_tree(k: u32) -> Vec<Vec<[u8; 32]>> {
 fn beef_of_bump(bump: &MerklePath) -> Vec<u8> {
     let mut bytes = 0xEFBE_0001u32.to_le_bytes().to_vec();
     bytes.push(1);
-    bytes.extend_from_slice(&bump.to_binary());
+    bytes.extend_from_slice(
+        &bump
+            .to_binary()
+            .expect("the path holds only states a BUMP writes (#817)"),
+    );
     bytes.push(0);
     bytes
 }
@@ -101,7 +105,7 @@ fn flat_probe(k: u32) -> (Vec<u8>, String) {
     path[0] = tree[0]
         .iter()
         .enumerate()
-        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h)))
+        .map(|(i, h)| MerklePathLeaf::new_txid(i as u64, display(h).parse().unwrap()))
         .collect();
     let bump = MerklePath {
         block_height: 800_000,
@@ -137,9 +141,9 @@ fn compound_bump(k: u32, count: usize) -> (Vec<u8>, Vec<String>, String) {
         for o in nodes.union(&needed) {
             let hash = display(&level_hashes[*o as usize]);
             if h == 0 && nodes.contains(o) {
-                level.push(MerklePathLeaf::new_txid(*o, hash));
+                level.push(MerklePathLeaf::new_txid(*o, hash.parse().unwrap()));
             } else if !nodes.contains(o) {
-                level.push(MerklePathLeaf::new(*o, hash));
+                level.push(MerklePathLeaf::new(*o, hash.parse().unwrap()));
             }
         }
         path.push(level);
@@ -181,7 +185,7 @@ fn a_flat_bump_of_8192_leaves_parses_in_under_the_bound() {
             bytes.len(),
             elapsed.as_secs_f64()
         );
-        assert_eq!(beef.bumps[0].compute_root(None).unwrap(), root);
+        assert_eq!(beef.bumps()[0].compute_root(None).unwrap(), root);
         if leaves == 8192 {
             at_8192 = Some(elapsed);
         }
@@ -209,9 +213,17 @@ fn a_compound_bump_from_a_block_parses_in_under_the_bound() {
             bytes.len(),
             elapsed.as_secs_f64()
         );
-        let bump = &beef.bumps[0];
-        for txid in txids.iter().step_by(97) {
-            assert_eq!(bump.compute_root(Some(txid)).unwrap(), root);
+        // Nine txids spread over the block, the last included: each
+        // `compute_root` on 8,192 leaves takes about 0.1 s in a debug build,
+        // and the parse has already checked that every leaf reaches one root
+        // (speed loop two, #670; every 97th txid until then, 85 of them).
+        let bump = &beef.bumps()[0];
+        for k in 0..=8 {
+            let txid = &txids[k * (txids.len() - 1) / 8];
+            assert_eq!(
+                bump.compute_root(Some(txid.parse().unwrap())).unwrap(),
+                root
+            );
         }
         if count == 8192 {
             assert!(
@@ -270,7 +282,7 @@ fn a_tree_height_of_64_parses() {
     let path = MerklePath::from_binary(&bump_of_height(64, 64)).expect("64 levels parse");
     assert_eq!(path.path.len(), 64);
     let root = path.compute_root(None).unwrap();
-    assert_eq!(root.len(), 64);
+    assert_eq!(root.to_string().len(), 64);
 }
 
 // ---------------------------------------------------------------------------
@@ -311,12 +323,13 @@ fn op_true() -> LockingScript {
 fn spend(spends: &[(String, u32)], outputs: usize) -> Transaction {
     let mut tx = Transaction::new();
     for (txid, vout) in spends {
-        let mut input = TransactionInput::new(txid.clone(), *vout);
+        let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
         input.unlocking_script = Some(UnlockingScript::new());
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
     }
     for _ in 0..outputs {
-        tx.outputs.push(TransactionOutput::new(SATS, op_true()));
+        tx.outputs_mut()
+            .push(TransactionOutput::new(SATS, op_true()));
     }
     tx
 }
@@ -328,16 +341,22 @@ fn linked_chain(n: usize) -> (Transaction, String) {
         let funding = spend(&[("aa".repeat(32), 0)], 2);
         let mut prev = funding.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&prev, 800_000));
-        beef.merge_raw_tx(funding.to_binary(), Some(bump));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+            prev.parse().unwrap(),
+            800_000,
+        ));
+        beef.merge_raw_tx(funding.to_binary(), Some(bump))
+            .expect("the bytes are one transaction");
         let mut parent = prev.clone();
         for _ in 1..n {
             let tx = spend(&[(prev.clone(), 0)], 1);
             parent = prev;
             prev = tx.id();
-            beef.merge_raw_tx(tx.to_binary(), None);
+            beef.merge_raw_tx(tx.to_binary(), None)
+                .expect("the bytes are one transaction");
         }
-        let tx = Transaction::from_beef(&beef.to_binary(), None).expect("the chain links");
+        let tx = Transaction::from_beef(&beef.to_binary().expect("the BEEF is writable"), None)
+            .expect("the chain links");
         (tx, parent)
     })
 }
@@ -346,11 +365,12 @@ fn linked_chain(n: usize) -> (Transaction, String) {
 fn debug_of_a_deep_linked_chain_prints_each_source_as_its_txid() {
     let n = depth(DEFAULT_DEPTH);
     let (tx, parent) = linked_chain(n);
-    let grandparent = tx.inputs[0]
+    let grandparent = tx.inputs()[0]
         .source_transaction
         .as_ref()
-        .and_then(|p| p.inputs[0].source_txid.clone())
-        .expect("the parent spends the grandparent");
+        .and_then(|p| p.inputs()[0].source_txid)
+        .expect("the parent spends the grandparent")
+        .to_string();
     let (printed, tx) = on_stack("debug", SMALL_STACK, move || {
         let started = Instant::now();
         let printed = format!("{:?}", tx);

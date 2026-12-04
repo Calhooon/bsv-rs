@@ -60,19 +60,23 @@
 //! bsv-rs = { version = "0.3", features = ["registry"] }
 //! ```
 
+mod authenticate;
 pub mod client;
+mod definition_checks;
+mod token;
 pub mod types;
+mod unlock;
 
 // Re-exports from types
 pub use types::{
-    BasketDefinitionData, BasketQuery, BroadcastFailure, BroadcastSuccess,
-    CertificateDefinitionData, CertificateFieldDescriptor, CertificateQuery, DefinitionData,
-    DefinitionType, ProtocolDefinitionData, ProtocolQuery, RegisterDefinitionResult,
-    RegistryRecord, RevokeDefinitionResult, TokenData, UpdateDefinitionResult,
+    BasketDefinitionData, BasketQuery, CertificateDefinitionData, CertificateFieldDescriptor,
+    CertificateQuery, DefinitionData, DefinitionType, ProtocolDefinitionData, ProtocolQuery,
+    RegistryRecord, TokenData,
 };
 
 // Re-exports from client
 pub use client::{RegistryClient, RegistryClientConfig};
+pub use token::decode_and_verify_registry_token;
 
 // Constants for registry services
 /// Lookup service for basket definitions.

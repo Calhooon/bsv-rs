@@ -24,9 +24,11 @@
 //! resource limit (no verdict) where the reference decides. Under a word
 //! 0.3.30 counts as the node counts, with a local budget of 100,000,000 bytes
 //! on both paths (on the block path a resource limit, the node's own figure
-//! being its operator's setting, which this crate cannot know) and the
-//! policy's verdict on the mempool path; the default mode keeps 0.3.29's
-//! budget and count. The two `OP_LSHIFTNUM` witnesses of
+//! being its operator's setting, which this crate cannot know until a caller
+//! gives it, `set_stack_memory_consensus`, #38) and the
+//! policy's verdict on the mempool path; the default mode kept 0.3.29's
+//! budget and count until bsv-rs#331, and since runs uncapped without a
+//! caller's budget, as the reference's `Spend` does. The two `OP_LSHIFTNUM` witnesses of
 //! the same family, by `INT_MAX` and `INT_MAX + 1`, are pinned since 0.3.29 in
 //! `tests/script_shift_count_witness.rs`.
 //!
@@ -193,9 +195,23 @@ fn outcome(
     }
 }
 
-/// The witness transaction's own unlocking script, the default local budget.
+/// The witness transaction's own unlocking script, the mode's `None` (the word's 100,000,000 bytes; the default mode uncapped since bsv-rs#331).
 fn run(tx_hex: &str, lock_hex: &str, mode: Mode) -> Outcome {
     outcome(tx_hex, None, lock_hex, mode, None, |_| {})
+}
+
+/// The default mode under a caller's 32,000,000 bytes, each stack apart: the
+/// figure the default mode's `None` read until bsv-rs#331, which since runs
+/// uncapped as the reference's `Spend` does; a budget is the caller's.
+fn run_default_under_32_000_000(tx_hex: &str, lock_hex: &str) -> Outcome {
+    outcome(
+        tx_hex,
+        None,
+        lock_hex,
+        Mode::Default,
+        Some(32_000_000),
+        |_| {},
+    )
 }
 
 fn verdict(message: &str) -> Outcome {
@@ -227,6 +243,12 @@ const PUSH_SIZE_2POW31: &str = "OP_NUM2BIN requires a size from 0 to 2147483647,
 const PUSH_SIZE_NEGATIVE: &str = "OP_NUM2BIN requires a size from 0 to 2147483647, found -1.";
 const DEFAULT_PUSH_SIZE: &str =
     "It's not currently possible to push data larger than 1073741824 bytes or negative size.";
+/// The default mode's refusals of a size above `INT32_MAX` and of a negative
+/// size, the reference's words (`ts-stack@edf6e03` `Spend.ts:1930-1943`,
+/// bsv-rs#382).
+const DEFAULT_PUSH_SIZE_INT32: &str = "OP_NUM2BIN size exceeds the node int32 push limit.";
+const DEFAULT_PUSH_SIZE_NEGATIVE: &str =
+    "It's not currently possible to push data larger than Infinity bytes or negative size.";
 
 // ============================================================================
 // The witnesses
@@ -254,12 +276,13 @@ fn the_32000001_byte_read_overflows_under_the_standard_word() {
     );
 }
 
-/// gen-00009 in the default mode: 0.3.29's local budget, refused before the
-/// allocation, as before. Allocates nothing.
+/// gen-00009 in the default mode under a caller's 32,000,000 bytes (0.3.29's
+/// local budget, the default mode's `None` until bsv-rs#331), refused before
+/// the allocation, as before. Allocates nothing.
 #[test]
 fn the_32000001_byte_read_is_the_default_modes_resource_limit() {
     assert_eq!(
-        run(TX_READ_32000001, LOCK_READ_32000001, Mode::Default),
+        run_default_under_32_000_000(TX_READ_32000001, LOCK_READ_32000001),
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
@@ -289,7 +312,7 @@ fn a_left_shift_to_exactly_32000000_bytes_overflows_the_policy() {
         verdict(OVERFLOW_32000000_POLICY)
     );
     assert_eq!(
-        run(TX_SHIFT_AT_WIDTH, LOCK_SHIFT_AT_WIDTH, Mode::Default),
+        run_default_under_32_000_000(TX_SHIFT_AT_WIDTH, LOCK_SHIFT_AT_WIDTH),
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
@@ -325,7 +348,7 @@ fn a_left_shift_whose_result_takes_a_sign_byte_overflows_after_the_shift() {
         verdict(OVERFLOW_32000000_POLICY)
     );
     assert_eq!(
-        run(TX_SHIFT_SIGN_BYTE, LOCK_SHIFT_SIGN_BYTE, Mode::Default),
+        run_default_under_32_000_000(TX_SHIFT_SIGN_BYTE, LOCK_SHIFT_SIGN_BYTE),
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
@@ -342,7 +365,7 @@ fn a_40000000_byte_element_is_valid_under_both_words() {
     assert_eq!(run(TX_NUM2BIN_40M, LOCK_NUM2BIN_40M, Mode::Block), Valid);
     assert_eq!(run(TX_NUM2BIN_40M, LOCK_NUM2BIN_40M, Mode::Standard), Valid);
     assert_eq!(
-        run(TX_NUM2BIN_40M, LOCK_NUM2BIN_40M, Mode::Default),
+        run_default_under_32_000_000(TX_NUM2BIN_40M, LOCK_NUM2BIN_40M),
         Resource {
             resource: ScriptResource::ElementSize,
             limit: 32_000_000,
@@ -352,8 +375,9 @@ fn a_40000000_byte_element_is_valid_under_both_words() {
 }
 
 /// stack-00217: a size above `INT32_MAX` is `SCRIPT_ERR_PUSH_SIZE` under a word
-/// (0.3.29's message named its 1 GiB element bound; the default mode keeps
-/// it). Allocates nothing.
+/// (0.3.29's message named its 1 GiB element bound; the default mode kept it
+/// until bsv-rs#382 and now refuses in the reference's words). Allocates
+/// nothing.
 #[test]
 fn a_num2bin_size_above_int32_max_is_a_push_size_refusal() {
     assert_eq!(
@@ -366,7 +390,7 @@ fn a_num2bin_size_above_int32_max_is_a_push_size_refusal() {
     );
     assert_eq!(
         run(TX_NUM2BIN_2POW31, LOCK_NUM2BIN_2POW31, Mode::Default),
-        verdict(DEFAULT_PUSH_SIZE)
+        verdict(DEFAULT_PUSH_SIZE_INT32)
     );
 }
 
@@ -374,7 +398,8 @@ fn a_num2bin_size_above_int32_max_is_a_push_size_refusal() {
 // The budget's edges at the node's figures
 // ============================================================================
 
-/// A negative size is `SCRIPT_ERR_PUSH_SIZE` too. Allocates nothing.
+/// A negative size is `SCRIPT_ERR_PUSH_SIZE` too; in the default mode the
+/// reference's words (bsv-rs#382). Allocates nothing.
 #[test]
 fn a_negative_num2bin_size_is_a_push_size_refusal() {
     assert_eq!(
@@ -383,7 +408,7 @@ fn a_negative_num2bin_size_is_a_push_size_refusal() {
     );
     assert_eq!(
         run(TX_READ_32000001, LOCK_PAD_NEGATIVE, Mode::Default),
-        verdict(DEFAULT_PUSH_SIZE)
+        verdict(DEFAULT_PUSH_SIZE_NEGATIVE)
     );
 }
 
@@ -850,7 +875,7 @@ fn the_budgets_in_force() {
         }
         s
     };
-    assert_eq!(spend(Mode::Default, None).memory_limit(), 32_000_000);
+    assert_eq!(spend(Mode::Default, None).memory_limit(), usize::MAX);
     assert_eq!(spend(Mode::Block, None).memory_limit(), 100_000_000);
     assert_eq!(spend(Mode::Standard, None).memory_limit(), 100_000_000);
     assert_eq!(spend(Mode::Block, Some(7)).memory_limit(), 7);
@@ -871,5 +896,125 @@ fn the_budgets_in_force() {
     assert_eq!(
         ScriptFlags::block(ProtocolEra::PostChronicle).max_stack_memory_usage(5),
         None
+    );
+}
+
+/// `OP_NUM2BIN` to a size of 0 under a word: the node's bound is a size below
+/// 0 or above `INT32_MAX` (`interpreter.cpp:1747-1749`), so 0 pads the empty
+/// element to itself (the complete mutation run of 2026-12-02, #705:
+/// `splice.rs:131:21`). `OP_0 OP_0 OP_NUM2BIN OP_0 OP_EQUAL`.
+#[test]
+fn a_num2bin_to_size_zero_is_valid_under_both_words_705() {
+    for mode in [Mode::Block, Mode::Standard] {
+        assert_eq!(run(TX_READ_32000001, "0000800087", mode), Valid, "{mode:?}");
+    }
+}
+
+/// The default mode's local budget admits an `OP_NUM2BIN` element of exactly
+/// its figure (the test is `>`; one byte more is the element-size decline
+/// before anything is allocated), and charges the element its bytes alone: no
+/// 32 bytes of the node's count, which is a word's (#705: `splice.rs:158:21`,
+/// `99:33`). `OP_1 <size> OP_NUM2BIN OP_DROP OP_1`.
+#[test]
+fn the_default_modes_budget_admits_a_padded_element_of_exactly_its_figure_705() {
+    let default_under = |limit: usize, lock: &str| {
+        outcome(
+            TX_READ_32000001,
+            None,
+            lock,
+            Mode::Default,
+            Some(limit),
+            |_| {},
+        )
+    };
+    // a size of 64 under a budget of 64
+    assert_eq!(default_under(64, "510140807551"), Valid);
+    // a size of 65 under it
+    assert_eq!(
+        default_under(64, "510141807551"),
+        Resource {
+            resource: ScriptResource::ElementSize,
+            limit: 64,
+            attempted: 65,
+        }
+    );
+    // a size of 90 under a budget of 100: 90 bytes on the stack, where the
+    // node's count of the same element (122) would pass the figure
+    assert_eq!(default_under(100, "51015a807551"), Valid);
+}
+
+/// `OP_LSHIFTNUM` in the default mode judges its result's room (the bits over
+/// 8, plus 2) against the local budget with `>`: 1 shifted by 64 bits asks 10
+/// bytes and pushes 9, valid under a budget of 10 and the element-size decline
+/// under 9 (#705: `splice.rs:352:34`). `OP_1 <64> OP_LSHIFTNUM OP_DROP OP_1`.
+#[test]
+fn a_left_shift_whose_room_is_exactly_the_default_modes_budget_is_valid_705() {
+    let default_under = |limit: usize| {
+        outcome(
+            TX_READ_32000001,
+            None,
+            "510140b67551",
+            Mode::Default,
+            Some(limit),
+            |_| {},
+        )
+    };
+    assert_eq!(default_under(10), Valid);
+    assert_eq!(
+        default_under(9),
+        Resource {
+            resource: ScriptResource::ElementSize,
+            limit: 9,
+            attempted: 10,
+        }
+    );
+}
+
+/// Under a word `OP_LSHIFTNUM` tests the node's count as the push of its
+/// result will charge it: the count held, plus the result's bytes and one
+/// element's overhead (`limitedstack.h:171`). A 100-byte element below the
+/// operands (132 on the count), `1 << 8` (2 bytes): 166 at the result's
+/// push, 198 at the step's peak before it, valid under a local budget of 200
+/// (#705: `splice.rs:340:43`, whose product of the count and the length
+/// reads 296). `<100 bytes> OP_1 OP_8 OP_LSHIFTNUM OP_DROP OP_DROP OP_1`.
+#[test]
+fn a_left_shift_under_a_word_is_charged_the_count_plus_its_result_705() {
+    let lock = format!("4c64{}5158b6757551", "07".repeat(100));
+    for mode in [Mode::Block, Mode::Standard] {
+        assert_eq!(
+            outcome(TX_READ_32000001, None, &lock, mode, Some(200), |_| {}),
+            Valid,
+            "{mode:?}"
+        );
+        // the peak, both operands above the element: 198
+        assert_eq!(
+            outcome(TX_READ_32000001, None, &lock, mode, Some(197), |_| {}),
+            Resource {
+                resource: ScriptResource::Stack,
+                limit: 197,
+                attempted: 198,
+            },
+            "{mode:?}"
+        );
+    }
+}
+
+/// The block path's consensus figure admits exactly itself (the test is `>`,
+/// `limitedstack.cpp:202`): one element of one byte is 33 on the node's
+/// count, valid under a figure of 33 and the verdict under 32 (#705:
+/// `limits.rs:136:26`). The lock is `OP_1`.
+#[test]
+fn the_stack_memory_consensus_figure_admits_exactly_itself_705() {
+    let block_under = |figure: usize| {
+        outcome(TX_READ_32000001, None, "51", Mode::Block, None, |s| {
+            s.set_stack_memory_consensus(figure)
+        })
+    };
+    assert_eq!(block_under(33), Valid);
+    assert_eq!(
+        block_under(32),
+        verdict(
+            "Stack size limit exceeded: 33 bytes, the stack memory consensus limit is 32 bytes."
+        )
     );
 }

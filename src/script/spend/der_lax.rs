@@ -21,9 +21,11 @@
 pub(super) type LaxSignature = ([u8; 32], [u8; 32]);
 
 /// The order of secp256k1, big-endian (`secp256k1_ecdsa_signature_parse_compact`
-/// refuses a scalar at or above it, the overflow `:165-166` reads); the crate's
-/// one copy, `BigNumber::secp256k1_order`'s bytes (the stable line's port).
-const ORDER: [u8; 32] = crate::primitives::BigNumber::SECP256K1_ORDER_BYTES;
+/// refuses a scalar at or above it, the overflow `:165-166` reads).
+const ORDER: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+];
 
 /// An integer's length byte and the long form after it (`:67-94` for R,
 /// `:106-134` for S): `None` is the node's `return 0`. `pos` is the length
@@ -58,7 +60,7 @@ fn integer_length(input: &[u8], pos: usize) -> Option<(usize, usize)> {
         pos += 1;
         lenbyte -= 1;
     }
-    Some((usize::try_from(len).unwrap_or(usize::MAX), pos))
+    Some((crate::primitives::saturating_usize(len), pos))
 }
 
 /// An integer's value into its 32-byte slot (`:139-162`): its leading zeros

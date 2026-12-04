@@ -21,10 +21,27 @@ jobs:
   version:
     name: Tag matches Cargo.toml
     runs-on: ubuntu-latest
+    # actions: read is the last step's, for the list of this workflow's runs of the tag (#867)
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+
+      # Two forms of tag and no other (RELEASING.md step 14): vX.Y.Z, cut from main, and
+      # vX.Y.Z-beta.N, cut from beta. Any other prerelease identifier (-rc.1, -alpha) or a build
+      # suffix (+1) is refused here, before anything is published, so every prerelease page
+      # front_pages.py makes is beta's (the captain's ruling T7 of 2026-11-11)
+      - name: The tag is one of the two forms
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "tag ${GITHUB_REF_NAME}: one of the two forms"
+          else
+            echo "::error::tag ${GITHUB_REF_NAME} is neither vX.Y.Z (cut from main) nor vX.Y.Z-beta.N (cut from beta); no other form is released"
+            exit 1
+          fi
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
@@ -41,30 +58,111 @@ jobs:
             exit 1
           fi
 
-      - name: The tagged commit is on main
+      # The Release page is generated from the tag's own section (front_pages.py notes), so a
+      # tag whose CHANGELOG.md has no `## [X.Y.Z]` heading, or whose section is empty, is
+      # refused here, before anything is published: the page job would otherwise fail after the
+      # crate is on crates.io
+      - name: The tag's changelog has its section
         run: |
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::${GITHUB_SHA} is not on main; tag a commit that merged through a PR"
+          version="${GITHUB_REF_NAME#v}"
+          if ! grep -qE "^## \[${version//./\\.}\]( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [${version}]' heading; the Release page is made from that section"
             exit 1
           fi
+          if ! awk -v head="## [${version}]" 'index($0, head) == 1 && (length($0) == length(head) || substr($0, length(head) + 1, 1) == " ") { on = 1; next } on && /^## \[/ { exit } on && NF { found = 1 } END { exit !found }' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md's '## [${version}]' section is empty; the Release page is made from that section"
+            exit 1
+          fi
+
+      # Two lines (RELEASING.md, "The two lines"): a plain vX.Y.Z tag must be on main (the
+      # stable line); a vX.Y.Z-beta.N tag must be on beta (the programme's line, #75).
+      - name: The tagged commit is on its line
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-beta.*) line=beta ;;
+            *) line=main ;;
+          esac
+          git fetch --no-tags origin "$line"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$line"; then
+            echo "::error::${GITHUB_SHA} is not on ${line}; a tag of this shape is cut from ${line} after a PR merged there"
+            exit 1
+          fi
+
+      # A version is published once, from one commit (#867; RELEASING.md steps 8 and 9). The
+      # repository's ruleset forbids moving or deleting a `v*` tag; this step is the workflow's
+      # own refusal, should the ruleset ever change. It refuses, before any job that publishes
+      # starts (every one of them needs this job), a tag whose version crates.io's index
+      # lists (yanked included), a tag that has a Release page, and a tag an earlier run of
+      # this workflow ran at another commit (v0.9.0-beta.4 ran at three on 2026-10-30). It
+      # fails closed: an answer it cannot read (crates.io or GitHub unreachable, an index
+      # without 0.8.9, a status other than 200 or 404, a run list without this run's own
+      # commit) refuses too. Nothing here is consumed, so "Re-run failed jobs" tries again.
+      - name: The version is not published and the tag ran at no other commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          curl -fsS --retry 3 --max-time 60 -o "$RUNNER_TEMP/index.jsonl" https://index.crates.io/bs/v-/bsv-rs
+          listed="$(jq -r 'select(.name == "bsv-rs") | .vers' "$RUNNER_TEMP/index.jsonl")"
+          if ! grep -qxF '0.8.9' <<< "$listed"; then
+            echo "::error::crates.io's index for bsv-rs could not be read (its answer does not list 0.8.9); nothing is published on an answer that cannot be read: re-run this job when https://index.crates.io/bs/v-/bsv-rs answers"
+            exit 1
+          fi
+          if grep -qxF -- "$version" <<< "$listed"; then
+            echo "::error::bsv-rs ${version} is already on crates.io; a version is published once (RELEASING.md step 9). Leave the tag where it is and ship the fix as the next version, by a release pull request and a new tag (step 8)"
+            exit 1
+          fi
+          page="$(curl -sS --retry 3 --max-time 60 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json' "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")"
+          case "$page" in
+            404) ;;
+            200)
+              echo "::error::${GITHUB_REF_NAME} already has a Release page (gh release view ${GITHUB_REF_NAME}); a version is released once. If the page was made by mistake for a version crates.io does not list, delete the page and re-run this job; otherwise ship the next version (RELEASING.md step 8)"
+              exit 1
+              ;;
+            *)
+              echo "::error::GitHub answered ${page} for the Release page of ${GITHUB_REF_NAME}; nothing is published on an answer that cannot be read: re-run this job"
+              exit 1
+              ;;
+          esac
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch "$GITHUB_REF_NAME" --event push --limit 100 --json headSha,headBranch > "$RUNNER_TEMP/runs.json"
+          count="$(jq -r 'if type == "array" then length else error("not a list") end' "$RUNNER_TEMP/runs.json")"
+          if [ "$count" -ge 100 ]; then
+            echo "::error::100 runs of release.yml or more name ${GITHUB_REF_NAME}; the list cannot be read whole, so the tag is refused: ship the next version (RELEASING.md step 8)"
+            exit 1
+          fi
+          commits="$(jq -r --arg tag "$GITHUB_REF_NAME" '[.[] | select(.headBranch == $tag) | .headSha] | unique | .[]' "$RUNNER_TEMP/runs.json")"
+          if ! grep -qxF -- "$GITHUB_SHA" <<< "$commits"; then
+            echo "::error::the runs of release.yml for ${GITHUB_REF_NAME} do not list this run's own commit ${GITHUB_SHA}; nothing is published on an answer that cannot be read: re-run this job"
+            exit 1
+          fi
+          others="$(grep -vxF -- "$GITHUB_SHA" <<< "$commits" || true)"
+          if [ -n "$others" ]; then
+            echo "::error::${GITHUB_REF_NAME} was moved: release.yml ran for it at $(tr '\n' ' ' <<< "$others")and now at ${GITHUB_SHA}. A v* tag is never moved (RELEASING.md step 8): leave it, say in its CHANGELOG.md section that it was tagged and never published, and ship the next version"
+            exit 1
+          fi
+          echo "bsv-rs ${version}: not on crates.io, no Release page, release.yml ran for ${GITHUB_REF_NAME} at ${GITHUB_SHA} alone"
 
   ci:
     name: CI
     needs: version
     uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
     secrets:
       DEPENDENTS_READ_TOKEN: ${{ secrets.DEPENDENTS_READ_TOKEN }}
+    # ci.yml's Test Suite asks pull-requests: read for its label read (#667); a called job asking
+    # more than its caller grants never starts
+    permissions:
+      contents: read
+      pull-requests: read
 
   # Every job that left the push run (ci.yml runs the required set, nothing more; the owner's word
-  # of 2026-10-27) runs once here, on every version tag (main's tags are plain vX.Y.Z). The checks
-  # of the commit (rustdoc in ci.yml, actionlint in docs.yml, msrv, features, machete) hold the
-  # publish. Bench builds and the scoreboard run beside the publish and do not hold it;
-  # runner-sensitive regression comparisons skip tag refs (#515) and remain available on branch
-  # dispatches. nightly.yml's oracles (mutants, fuzz)
-  # are dispatch-only, not callable: RELEASING.md names their dispatch as a step before a minor tag.
+  # of 2026-10-27) runs once here, on every version tag, a prerelease's included. The checks of the
+  # commit (rustdoc in ci.yml, actionlint in docs.yml, msrv, features, machete) hold the publish.
+  # Bench builds and the scoreboard run beside the publish; runner-sensitive regression
+  # comparisons skip tag refs (#515) and remain available on branch dispatches.
+  # nightly.yml's oracles (mutants, fuzz)
+  # are dispatch-only, not callable: RELEASING.md step 3 names the complete
+  # mutation run's dispatch, before any public step of a release that moves the minor version.
   docs:
     name: Docs
     needs: version
@@ -93,16 +191,143 @@ jobs:
     permissions:
       contents: read
 
+  # The fourth check of cargo-deny (#1034): a pull request's `deny` step reads bans, licenses and
+  # sources, and the RustSec database is read once a day for each line by advisories.yml, which
+  # keeps an issue `advisories: <line>` while a line has a finding. A tag reads all four checks
+  # here, on the three graphs of that step and a lockfile resolved in this job (the library
+  # commits none), and the publish waits for it: nothing is released with an advisory nobody has
+  # looked at. A red job here spends the tag as any red job before the publish does, so the
+  # line's issue is read, and the daily workflow dispatched, before the tag is made (RELEASING.md
+  # step 2; tests/arch_advisories_1034.rs).
+  advisories:
+    name: Advisories
+    needs: version
+    runs-on: ubuntu-latest
+    # the daily run's shape and figure (advisories.yml: two jobs of about a minute, each
+    # bounded at 15): a fetch of the database or the index that hangs ends the job, and the tag,
+    # in 15 minutes, never at the runner's 6 hours (#1034's second fold)
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      - name: Install cargo-deny 0.20.2
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: cargo-deny@0.20.2
+
+      - name: Resolve the lockfile
+        run: cargo generate-lockfile
+
+      - name: deny, all four checks
+        run: |
+          result=0
+          cargo-deny --locked --all-features check advisories bans licenses sources || result=1
+          cargo-deny --locked --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm" --target wasm32-unknown-unknown check advisories bans licenses sources || result=1
+          cargo-deny --locked check advisories bans licenses sources || result=1
+          exit "$result"
+
   bench:
     name: Bench
     needs: version
     uses: ./.github/workflows/bench.yml
+    secrets:
+      BSV_SCRIPT_CORPUS_TOKEN: ${{ secrets.BSV_SCRIPT_CORPUS_TOKEN }}
     permissions:
       contents: read
 
+  # The two checks of a version that hold its publish (#99): `semver` (the public API against
+  # the previous version crates.io serves) and `package` (the package built twice and compared,
+  # its SBOM, the artifact `release-package`), in release-checks.yml so that a dispatch of
+  # docs.yml runs them at a line's tip before any tag (RELEASING.md step 4); that file can
+  # neither sign nor publish. Its output `toolchain` is the Rust version the package was built
+  # with, which the publish installs.
+  checks:
+    name: Release checks
+    needs: version
+    uses: ./.github/workflows/release-checks.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+
+  # The signature (#99): a Sigstore-signed build provenance of the package and a signed SBOM
+  # attestation bound to it, made with this run's OIDC identity and kept in the repository's
+  # attestations and Sigstore's public log (`gh attestation verify bsv-rs-X.Y.Z.crate --repo
+  # Calhooon/bsv-rs --signer-workflow Calhooon/bsv-rs/.github/workflows/release.yml
+  # --source-ref refs/tags/vX.Y.Z`; SECURITY.md, "Verifying a release"). No key is stored
+  # anywhere. It runs after every check that holds the publish and before the publish, so a
+  # version is signed only when it would publish and every version crates.io serves has its
+  # attestation; the publish refuses bytes other than the ones signed.
+  attest:
+    name: Sign the package and its SBOM
+    needs: [version, ci, docs, msrv, features, machete, advisories, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch the package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release
+
+      - name: The sums hold
+        id: names
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          echo "crate=$RUNNER_TEMP/release/bsv-rs-${version}.crate" >> "$GITHUB_OUTPUT"
+          echo "sbom=$RUNNER_TEMP/release/bsv-rs-${version}.cdx.json" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the package's build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.names.outputs.crate }}
+
+      - name: Attest the SBOM of the package
+        id: sbom
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ steps.names.outputs.crate }}
+          sbom-path: ${{ steps.names.outputs.sbom }}
+
+      - name: Name the two bundles for the Release page
+        env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p "$RUNNER_TEMP/attestations"
+          cp "$PROVENANCE" "$RUNNER_TEMP/attestations/bsv-rs-${version}.crate.provenance.sigstore.json"
+          cp "$SBOM" "$RUNNER_TEMP/attestations/bsv-rs-${version}.cdx.sigstore.json"
+
+      - name: Keep the bundles
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-attestations
+          path: ${{ runner.temp }}/attestations/
+          if-no-files-found: error
+          retention-days: 90
+
   publish:
     name: Publish to crates.io
-    needs: [version, ci, docs, msrv, features, machete]
+    needs: [version, ci, docs, msrv, features, machete, advisories, checks, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,16 +338,195 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
-          toolchain: stable
+          toolchain: ${{ needs.checks.outputs.toolchain }}
+
+      - name: Fetch the signed package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release
+
+      # The package this job publishes is the one `package` built twice and `attest` signed: the
+      # Rust version `package` built with is installed above, the recorded lockfile is put in
+      # place and every cargo command below reads it (`--locked`), and a package of other bytes
+      # is refused before the token is asked for (#99)
+      - name: The package to publish is the signed one
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          (cd "$RUNNER_TEMP/release" && sha256sum -c SHA256SUMS)
+          cp "$RUNNER_TEMP/release/Cargo.lock" Cargo.lock
+          cargo package --locked --no-verify
+          signed="$(sha256sum "$RUNNER_TEMP/release/bsv-rs-${version}.crate" | cut -d' ' -f1)"
+          built="$(sha256sum "target/package/bsv-rs-${version}.crate" | cut -d' ' -f1)"
+          echo "signed ${signed}, built here ${built}"
+          if [ "$signed" != "$built" ]; then
+            echo "::error::the package built for publishing (${built}) is not the signed one (${signed}); nothing is published"
+            exit 1
+          fi
 
       - name: Package dry run
-        run: cargo publish --dry-run
+        run: cargo publish --dry-run --locked
 
       - name: Exchange the OIDC token for a crates.io token
         uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
         id: auth
 
       - name: Publish
-        run: cargo publish
+        run: cargo publish --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  # crates.io's index records the SHA-256 of the bytes it serves (`cksum`); it is read back
+  # and compared with the signed package's. A mismatch is red; an index that does not list
+  # the version within ten minutes is a warning, the front-pages job reading the index again.
+  # A job of its own beside `page`, so a red read-back does not hold the Release page (#99).
+  served:
+    name: crates.io serves the signed bytes
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch the signed package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/release
+
+      - name: crates.io serves the signed bytes
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          signed="$(sha256sum "$RUNNER_TEMP/release/bsv-rs-${version}.crate" | cut -d' ' -f1)"
+          for _ in $(seq 1 20); do
+            if curl -fsS --retry 3 --max-time 60 -o "$RUNNER_TEMP/index.jsonl" https://index.crates.io/bs/v-/bsv-rs; then
+              served="$(jq -r --arg v "$version" 'select(.name == "bsv-rs" and .vers == $v) | .cksum' "$RUNNER_TEMP/index.jsonl")"
+              if [ -n "$served" ]; then
+                echo "crates.io serves ${served}, signed ${signed}"
+                if [ "$served" != "$signed" ]; then
+                  echo "::error::crates.io serves bsv-rs ${version} as ${served}, not the signed ${signed}"
+                  exit 1
+                fi
+                exit 0
+              fi
+            fi
+            sleep 30
+          done
+          echo "::warning::crates.io's index did not list bsv-rs ${version} within ten minutes; its checksum is not compared here"
+
+  # The GitHub Release page, made in the run that publishes (D7 of the design reads of
+  # 2026-11-11; RELEASING.md step 5): its notes generated from the tag's CHANGELOG.md section,
+  # the hand-written docs/releases/<X.Y.Z>.md when the tag has one, the PUBLISHED advisories
+  # and this run's jobs and logs (front_pages.py notes). Write access is this job's alone;
+  # actions: read and checks: read let it read this run's jobs and logs. A prerelease is
+  # marked so and never Latest; a stable tag takes Latest only when it is the highest stable
+  # version (a back-patch must not take the mark; front_pages.py flags). A page that exists
+  # (thirteen were made by hand on 2026-11-11, or a run's earlier attempt) is edited, never
+  # created twice, so "Re-run failed jobs" heals a red page job.
+  page:
+    name: Release page
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The page script's tests
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
+
+      # every "not recorded" line of the notes is also a warning of the run, so a figure the
+      # script could not read is seen in the run's summary and not only on the page
+      - name: The notes, from the tag's changelog and this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B .github/scripts/front_pages.py notes "$GITHUB_REF_NAME" --run "$GITHUB_RUN_ID" > "$RUNNER_TEMP/notes.md"
+          { grep -F 'not recorded' "$RUNNER_TEMP/notes.md" || true; } | sed 's/^/::warning::/'
+          # hand notes are optional: a security patch's cannot be public before its fix, so the
+          # page goes out without them and the sitting rebuilds it after the advisory is
+          # published (RELEASING.md step 23 (f)); said once, the step goes on
+          if [ ! -f "docs/releases/${GITHUB_REF_NAME#v}.md" ]; then
+            echo "::warning::${GITHUB_REF_NAME} has no docs/releases/${GITHUB_REF_NAME#v}.md: the page carries the generated notes alone (RELEASING.md step 23 (f))"
+          fi
+
+      # The flags are read into a variable on a line of their own: under `set -e` a failing
+      # `flags` (crates.io unreachable) stops the step there. Read inside a here-string of a
+      # command substitution its failure is lost, the page goes out with no mark and GitHub's
+      # default makes it Latest, a back-patch included (the strength read of 2026-11-11, run
+      # under bash -e).
+      - name: Make or edit the Release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          marks="$(python3 -B .github/scripts/front_pages.py flags "$GITHUB_REF_NAME")"
+          read -r -a flags <<< "$marks"
+          title="bsv-rs ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "gh release edit ${GITHUB_REF_NAME} ${marks}"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          else
+            echo "gh release create ${GITHUB_REF_NAME} ${marks}"
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          fi
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,url
+
+      - name: Fetch the package and its SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/assets
+
+      - name: Fetch the attestation bundles
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-attestations
+          path: ${{ runner.temp }}/assets
+
+      # The page carries what was published and signed (#99): the package, its SBOM, the
+      # lockfile it was built from, SHA256SUMS and the two Sigstore bundles. `--clobber` so a
+      # re-run of this job replaces them with the same bytes.
+      - name: Attach the package, the SBOM and the signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          sha256sum -c SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.crate ./*.cdx.json Cargo.lock SHA256SUMS ./*.sigstore.json
+
+  # The reconciler (D9): red when a front page disagrees with what was published (crates.io,
+  # GitHub's Latest and the newest stable tag; a page for every version crates.io serves, five
+  # untagged old versions named and tolerated; docs.rs; the rendered README; SECURITY.md on
+  # both lines; the About fields; every page inside a published advisory's range, and every
+  # page of a version that fixes one, naming it). It waits up to an hour for what time heals
+  # (docs.rs's build, crates.io's index), never for a permanent miss; when only such
+  # failures are left after the wait it ends with a warning naming them and exits 0, a
+  # release that published not being red for the clock (front-pages.yml checks again later).
+  # Also dispatched by front-pages.yml at an advisory sitting; never scheduled.
+  front-pages:
+    name: Front pages agree
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The front pages agree with what was published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/front_pages.py check --wait 3600

@@ -20,15 +20,18 @@ permissions:
 
 # The required set, nothing more (the owner's word of 2026-10-26 for a pull request, of
 # 2026-10-27 for a push): a pull request runs exactly the required contexts of its base line's
-# protection (and the jobs `dependents` needs to decide), one test cell and one wasm32 consumer
+# protection (and the jobs `dependents` needs to decide), one test cell, `lint` and `checks`
 # among them; a push to beta or main runs the same set for its line, less the jobs that read a
-# pull request (`semver`, `beta-born`). A dispatch (the nightly's on each line, the sync's on its
+# pull request (`semver`, `beta-born`), plus the seed of `semver`'s tool cache (#696), which
+# judges nothing. A dispatch (the nightly's on each line, the sync's on its
 # branch) and a tag's call from release.yml add the five other test cells and run `dependents` on
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other five wasm32 slices), machete.yml, docs.yml (actionlint). Documentation judges the commit
-# and joins the required set on both lines (#515, the keeper's word of 2026-10-30).
+# other five wasm32 slices, the tests on a 32-bit target), machete.yml, docs.yml (actionlint).
+# Documentation judges the commit
+# and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
+# `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
 # Each condition is on the event and the refs, so the one file serves both lines;
 # tests/arch_ci_pr_runs_the_required_set.rs pins
 # the exact set for every event.
@@ -77,8 +80,44 @@ jobs:
     needs: dependents-plan
     if: needs.dependents-plan.outputs.count != '0'
     runs-on: ubuntu-latest
+    # Each cell's verdict for `dependents`: `judged <id>`, or `not-judged <id>` for a consumer that
+    # fails at its pin without this tree too (dependents.py, `baseline`). A matrix's outputs are
+    # combined by name, so a cell writes the slot of its own index (strategy.job-index) and every
+    # slot is declared here; test_dependents.py holds the slots at the lock's row count or more.
+    outputs:
+      verdict_0: ${{ steps.check.outputs.verdict_0 }}
+      verdict_1: ${{ steps.check.outputs.verdict_1 }}
+      verdict_2: ${{ steps.check.outputs.verdict_2 }}
+      verdict_3: ${{ steps.check.outputs.verdict_3 }}
+      verdict_4: ${{ steps.check.outputs.verdict_4 }}
+      verdict_5: ${{ steps.check.outputs.verdict_5 }}
+      verdict_6: ${{ steps.check.outputs.verdict_6 }}
+      verdict_7: ${{ steps.check.outputs.verdict_7 }}
+      verdict_8: ${{ steps.check.outputs.verdict_8 }}
+      verdict_9: ${{ steps.check.outputs.verdict_9 }}
+      verdict_10: ${{ steps.check.outputs.verdict_10 }}
+      verdict_11: ${{ steps.check.outputs.verdict_11 }}
+      verdict_12: ${{ steps.check.outputs.verdict_12 }}
+      verdict_13: ${{ steps.check.outputs.verdict_13 }}
+      verdict_14: ${{ steps.check.outputs.verdict_14 }}
+      verdict_15: ${{ steps.check.outputs.verdict_15 }}
+      verdict_16: ${{ steps.check.outputs.verdict_16 }}
+      verdict_17: ${{ steps.check.outputs.verdict_17 }}
+      verdict_18: ${{ steps.check.outputs.verdict_18 }}
+      verdict_19: ${{ steps.check.outputs.verdict_19 }}
+      verdict_20: ${{ steps.check.outputs.verdict_20 }}
+      verdict_21: ${{ steps.check.outputs.verdict_21 }}
+      verdict_22: ${{ steps.check.outputs.verdict_22 }}
+      verdict_23: ${{ steps.check.outputs.verdict_23 }}
     strategy:
       fail-fast: false
+      # The fleet's runner cap (#682's second fold, the keeper's word (a) of 2026-11-03; six since
+      # the keeper's line of 10:0xZ 2026-11-03, the pool's non-heavy p95 being 14 of the twenty):
+      # a literal; the seven consumers run six, then one, wherever the matrix runs (a dispatch, a
+      # tag, a push to main, a pull request into main), the seventh, bsv-middleware-cloudflare
+      # (1m37s), after the earliest finish, inside the toolbox's 7m08s in run 41579745459;
+      # tests/arch_nightly_cap.rs refuses it removed or above 6.
+      max-parallel: 6
       matrix: ${{ fromJSON(needs.dependents-plan.outputs.matrix) }}
     steps:
       - name: Keep build output in runner scratch
@@ -118,10 +157,15 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
+      # A command that fails against the PR tree is run once more without it: a consumer that fails
+      # that way too is not judged (a warning, a green job, `not-judged` in its slot), a consumer
+      # that passes without the tree fails here as it always has.
       - name: Check the consumer against the PR tree
+        id: check
         env:
           CONSUMER: ${{ matrix.id }}
-        run: python3 -B sdk/.github/scripts/dependents.py run --sdk "$GITHUB_WORKSPACE/sdk" --checkout "$GITHUB_WORKSPACE/consumer" --consumer "$CONSUMER"
+          SLOT: ${{ strategy.job-index }}
+        run: python3 -B sdk/.github/scripts/dependents.py run --sdk "$GITHUB_WORKSPACE/sdk" --checkout "$GITHUB_WORKSPACE/consumer" --consumer "$CONSUMER" --slot "$SLOT" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
   dependents:
     name: dependents
@@ -131,50 +175,222 @@ jobs:
       (github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/beta')))
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Red when the plan failed, when a judged consumer failed or was cancelled, when a cell's
+      # verdict did not arrive, and when every eligible consumer came back not judged (an outage of
+      # the toolchain or the registry is not a pass); its summary counts the consumers judged and
+      # names those not judged (dependents.py, `aggregate`).
       - name: Require every eligible consumer check
         env:
           PLAN_RESULT: ${{ needs.dependents-plan.result }}
           CHECK_RESULT: ${{ needs.dependent-check.result }}
           CONSUMER_COUNT: ${{ needs.dependents-plan.outputs.count }}
-        run: |
-          if [ "$PLAN_RESULT" != success ]; then
-            echo '::error::The dependents plan failed or was cancelled.'
-            exit 1
-          fi
-          if [ "$CONSUMER_COUNT" != 0 ] && [ "$CHECK_RESULT" != success ]; then
-            echo '::error::An eligible dependent failed or was cancelled; see the named consumer check.'
-            exit 1
-          fi
-          echo "All $CONSUMER_COUNT eligible consumer checks passed."
+          VERDICTS: ${{ toJSON(needs.dependent-check.outputs) }}
+        run: python3 -B .github/scripts/dependents.py aggregate --sdk "$GITHUB_WORKSPACE" --summary "$GITHUB_STEP_SUMMARY"
 
-  # On main a PR checks against the last release tag reachable from its base, and a release tag
-  # (release.yml's call) against the release before it, never against itself (#214).
+  # tests/arch_ci_semver_holds_beta_886.rs pins this job's keys beside `steps:` (JOB_HEAD), its
+  # steps' opening lines in order (STEP_HEADS) and its checkout (CHECKOUT_STEP), comments aside.
   semver:
     name: semver
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # pull-requests: read for the label read below (#886); release.yml's call grants the same,
+    # a nested job asking more than its caller grants never starts (RELEASING.md step 22)
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      - name: Keep build output in runner scratch
-        run: |
-          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/semver-target" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      # Speed loop two (#689, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
+      # has no API to check, and this job bounded its run (4m39s of 4m43s on #690). The plan is
+      # lint's own step (one second, this job's own checkout), read here rather than through
+      # `needs: test`, which would start this job only after the Test Suite ends and add the
+      # suite's minutes to every code change's wall clock. Every step after it carries
+      # `docs_only` (the install also its cache miss); the last reports green.
+      - name: Plan whether the change is docs only
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+
+      - name: Keep build output in runner scratch
+        if: steps.plan.outputs.docs_only != 'true'
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/semver-target" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Install the Rust version supported by the pinned semver tool
+        if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: 1.95.0
 
       - name: Cache the pinned semver tool
         id: semver-tool
+        if: steps.plan.outputs.docs_only != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/tools
           key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install cargo-semver-checks 0.51.0
+        if: steps.plan.outputs.docs_only != 'true' && steps.semver-tool.outputs.cache-hit != 'true'
+        env:
+          RUSTFLAGS: ""
+        run: cargo install cargo-semver-checks --version 0.51.0 --locked --root "$RUNNER_TEMP/tools"
+
+      # One step for both lines: the rule is chosen by the pull request's base
+      # (.github/scripts/semver_rule.sh), so the step still judges once the release commit puts a
+      # stable version on `beta`'s tree. The label rule below serves a base branch `beta` and a
+      # base whose manifest reads a prerelease; the stable rule after it serves any other base.
+      #
+      # On `beta` every version until the release commit's is a prerelease, and the tool reads any
+      # prerelease step as a major one: with the release type inferred it ran 0 checks and passed
+      # whatever the pull request removed (#886). A pull request into `beta` is held to `--release-type minor` (an addition
+      # passes; a break the tool has a lint for fails, and one it has no lint for, a changed
+      # parameter or return type among them, passes it: a green check is no evidence for such a
+      # change, which docs/public-surface.txt shows instead, held to the sources by the Test
+      # Suite's plan step, #843) against the commit it is tested on, `HEAD^1` of the merge ref (the
+      # last tag would keep one labelled break red on every later pull request until the next
+      # tag), unless it carries the `api-break` label: then the same commands run, their lints are
+      # printed and the step ends green. The label is read live here, never from the event's
+      # copy and never by a `labeled` trigger; a failed read fails the job, never a waived check.
+      # Any other base (a stable base, as `main` is outside a breaking line's window) compares
+      # with the newest stable tag behind it, a version of the baseline's major.minor held to
+      # `--release-type patch`, any other move inferred by the tool from the version.
+      #
+      # The base is read once, as `HEAD^1` of the merge ref the job checks out: the rule's choice,
+      # the label rule's baseline and the stable rule's tag are all read from that commit, the one
+      # the pull request is tested on. The event's `pull_request.base.sha` (BASE_REV, printed
+      # alone) can be an older commit of the base branch than that parent, when the branch moved
+      # after the event's copy was made: a stable tag pushed in between would be missed by it.
+      #
+      # The label is bound to the line that may break (#843): it excuses a lint failure only
+      # while the manifest of the commit the pull request is tested on (the base's, which the
+      # pull request cannot write) carries a prerelease of BREAKING_LINE, the step's one constant.
+      # At any other version (the release itself, a patch line after it) the label excuses
+      # nothing and the step says so. A line that may break again is opened by changing
+      # BREAKING_LINE here and in the pin below, a change of this file a reviewer reads.
+      #
+      # The tool runs twice on either base (#843): on the host target with every feature, and on
+      # wasm32-unknown-unknown with the feature slice a Worker builds (the root CLAUDE.md's rule
+      # 6), so a break of the surface that target compiles is a lint failure too. The second run
+      # sets RUSTFLAGS to `--cap-lints=warn`: the tool passes `--cap-lints=allow`, under which
+      # rustc is silent about the crate types that target drops, and cargo then stops with
+      # "output of --print=file-names missing when learning about target-specific information
+      # from rustc" before any check (0.51.0 on 1.95.0, read on 2026-12-01).
+      # tests/arch_ci_semver_holds_beta_886.rs pins the step whole, byte for byte (SEMVER_STEP):
+      # a change to any line below, this comment excepted, is a change to that constant.
+      - name: Check the public API against the base line's baseline
+        if: steps.plan.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REV: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          BREAKING_LINE: 0.9.0
+          WASM_FEATURES: auth,wallet,transaction,overlay,socketio,wasm
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          # shellcheck source=/dev/null
+          . .github/scripts/semver_rule.sh
+          rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")"
+          echo "rule: $rule (base branch $BASE_REF)"
+          if [ "$rule" = label ]; then
+            # read live before the check; a failed read fails the job, never a waived check
+            labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
+            echo "labels: ${labels:-none}"
+            baseline="$(git rev-parse HEAD^1)"
+            # the base's own manifest, read whole; no version read is no line that may break
+            version="$(git show "$baseline:Cargo.toml" | awk -F'"' '/^version = "/ && !seen { print $2; seen = 1 }')"
+            echo "Checking the PR against $baseline, the commit it is tested on (base $BASE_REV, version ${version:-unread}), as a minor change"
+            git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
+            cd "$RUNNER_TEMP/semver-source"
+            status=0
+            "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features --release-type minor || status=$?
+            wasm=0
+            RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" --release-type minor || wasm=$?
+            # the step's exit is the worse of the two: an exit that is neither 0 nor 100 (a build,
+            # a bad baseline) before a failed lint, a failed lint before a pass
+            if [ "$status" = 0 ] || { [ "$status" = 100 ] && [ "$wasm" != 0 ] && [ "$wasm" != 100 ]; }; then
+              status="$wasm"
+            fi
+            # the tool's exit for a failed lint is 100; any other failure stays red with or
+            # without the label, and so does a failed lint off the line that may break
+            if [ "$status" = 100 ] && [[ "$version" != "$BREAKING_LINE"-* ]]; then
+              echo "::error::The public API breaks above are not allowed: the api-break label excuses a break only while the base's version is a $BREAKING_LINE prerelease, and it is ${version:-unread} (#843)."
+              exit "$status"
+            fi
+            if [ "$status" = 100 ] && [[ ",$labels," == *",api-break,"* ]]; then
+              echo "::notice::The public API breaks above are allowed by the api-break label on this pull request (#886)."
+              exit 0
+            fi
+            exit "$status"
+          fi
+          baseline="$(stable_baseline "$(git rev-parse HEAD^1)")"
+          echo "Checking the PR against $baseline (base $BASE_REV)"
+          git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
+          cd "$RUNNER_TEMP/semver-source"
+          # The tool reads a 0.x patch (0.8.3 to 0.8.4) and an unchanged version as minor, which
+          # lets a minor-level change through: a version whose major.minor is the baseline's is
+          # held to a patch; any other move is inferred by the tool from the version (a 0.x
+          # minor bump is semver's major).
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bsv-rs") | .version')"
+          release_type=()
+          if [ "$(stable_release_type "$version" "$baseline")" = patch ]; then
+            release_type=(--release-type patch)
+          fi
+          echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
+          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features ${release_type[@]+"${release_type[@]}"}
+          RUSTFLAGS=--cap-lints=warn "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --target wasm32-unknown-unknown --only-explicit-features --features "$WASM_FEATURES" ${release_type[@]+"${release_type[@]}"}
+
+      - name: No API to check
+        if: steps.plan.outputs.docs_only == 'true'
+        run: |
+          echo "docs-only: no API to check"
+
+  # Speed loop three (#696, docs/lanes/ci-speed-3.md): `semver` runs on pull requests alone, and
+  # a pull request's cache is read by that pull request's own re-runs only, so every pull
+  # request's opening run built the tool (241 to 294 s). A push to a line saves it under the key
+  # `semver` restores, in the line's scope, which every pull request into the line reads. The
+  # lookup downloads nothing on a hit; it judges nothing and is no required context.
+  # tests/arch_ci_semver_tool_seed.rs pins the action, the path, the key, the toolchain and the
+  # install to `semver`'s.
+  semver-tool-seed:
+    name: semver tool cache
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cache the pinned semver tool
+        id: semver-tool
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/tools
+          key: semver-checks-0.51.0-rust-1.95.0-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
+
+      - name: Install the Rust version supported by the pinned semver tool
+        if: steps.semver-tool.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: 1.95.0
 
       - name: Install cargo-semver-checks 0.51.0
         if: steps.semver-tool.outputs.cache-hit != 'true'
@@ -182,341 +398,829 @@ jobs:
           RUSTFLAGS: ""
         run: cargo install cargo-semver-checks --version 0.51.0 --locked --root "$RUNNER_TEMP/tools"
 
-      - name: Check against the last release tag
-        env:
-          BASE_REV: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # A beta prerelease tag (vX.Y.Z-beta.N) is never main's baseline.
-          if [ -n "$BASE_REV" ]; then
-            baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$BASE_REV")"
-            echo "Checking the PR against $baseline (base $BASE_REV)"
-          else
-            baseline="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' --exclude "$GITHUB_REF_NAME" "$GITHUB_SHA")"
-            echo "Checking tag $GITHUB_REF_NAME against $baseline"
-          fi
-          git clone --quiet --shared "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semver-source"
-          cd "$RUNNER_TEMP/semver-source" || exit 1
-          # The tool reads a 0.x patch (0.8.3 to 0.8.4) and an unchanged version as minor, which
-          # lets a minor-level change through. Main's line ships patches, so a version whose
-          # major.minor equals the baseline's is held to patch; any other move is inferred
-          # by the tool from the version (a 0.x minor bump is semver's major).
-          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bsv-rs") | .version')"
-          release_type=()
-          if [ "$(echo "$version" | cut -d. -f1,2)" = "$(echo "${baseline#v}" | cut -d. -f1,2)" ]; then
-            release_type=(--release-type patch)
-          fi
-          echo "Cargo.toml $version, baseline $baseline: ${release_type[*]:-release type inferred from the version}"
-          "$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features "${release_type[@]}"
-
   test:
     name: Test Suite
     runs-on: ${{ matrix.os }}
+    # pull-requests: read for the label read below (cut 4, docs/lanes/ci-speed-4.md); release.yml's
+    # call grants the same, a nested job asking more than its caller grants never starts
+    permissions:
+      contents: read
+      pull-requests: read
+    # Speed round 1, cut 1 (docs/lanes/ci-speed-1.md): no debuginfo and no incremental state in
+    # the job's builds (env, so a developer's `cargo test` keeps both); a panic keeps its
+    # file:line (std::panic::Location is data, not debuginfo), a backtrace's frames lose theirs.
+    # The linker is rustc's own rust-lld, the default on x86_64-unknown-linux-gnu since 1.90.
+    # Speed loop three (#672, docs/lanes/ci-speed-3.md): the dependencies at opt-level 1 in the
+    # test profile, the crate itself at 0; the level is the step below's, read from this name
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
     strategy:
       fail-fast: false
+      # The fleet's runner cap on a dispatch (#682's second fold; six since the keeper's line of
+      # 10:0xZ 2026-11-03): a literal, the six cells at it (tests/arch_nightly_cap.rs)
+      max-parallel: 6
       # a pull request and a push to a line run the required cell alone, Test Suite
       # (ubuntu-latest, stable); a dispatch and a tag's call (whose event is the tag's push) the
       # six. GitHub names a cell by its values in the keys' order, so no name moves
       matrix:
-        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-latest", "macos-15-intel", "windows-latest"]' || '["ubuntu-latest"]') }}
         rust: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["stable", "beta"]' || '["stable"]') }}
     steps:
+      # two commits deep: a pull request's merge ref and HEAD^1, the base it is tested on
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+
+      # Speed round 1, cut 4 (#667, docs/lanes/ci-speed-4.md): a pull request runs the test
+      # targets its changed files reach (`.github/scripts/affected_tests.py`, the #666 reach
+      # rule read the other way); the whole suite on a push to a line, a dispatch and a tag's
+      # call, when the plan says everything (the manifest, the crate root, this workflow, the
+      # plan's script), and once per landing: the sequencer labels the PR `full-suite` before it
+      # pushes the rebased head, and the label is read live here, never by a `labeled` trigger
+      # (a second run per label, the toolbox's twin runs). The plan's own tests run before it.
+      # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a plan that reaches
+      # nothing (no unit, doc or integration target: `build` false) restores no cache, installs
+      # nothing and builds nothing; every step after this one carries `build` or a flag that
+      # implies it (each condition one of the exact forms tests/arch_ci_docs_only_exit.rs
+      # names; only the checkout runs before this step), and the last step reports the job
+      # green. The keys this step writes are tied to the ones read below
+      # (test_affected_tests.py, the #688 fold).
+      - name: Plan the targets the change reaches
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "a $EVENT run: the whole suite"
+            printf '%s\n' whole=true build=true lib=true doc=true memory=true tracing=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'
+          # the rows' Python reading on the tree, the twin of the Rust guard
+          # tests/arch_tests_claude_rows_name_modules_706.rs, so the two cannot drift unnoticed;
+          # here, before the docs-only exit, on every pull request, before the plan and its docs-only exit, with no build (#708)
+          python3 -B .github/scripts/rows_from_sources.py --check
+          # the writer held to the identity: run without --check on a copy of the tree it
+          # changes no byte (a `|` inside a code span is text; the rows lane, 2026-11-12)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
+          # the public surface's snapshot held to the sources (#843): a parameter, a field or a
+          # return retyped moves a line of docs/public-surface.txt in the same pull request,
+          # which the semver tool has no lint for; the check names the lines and the one
+          # command that writes the file; here, on every pull request, with no build
+          python3 -B .github/scripts/public_surface.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          # the release's changelog section carries every break of its line with a migration
+          # and every advisory its prerelease sections name (line_summary.py's block, held to
+          # its sources and to the Release page's reader); here, a changelog-only pull request
+          # being docs only, before that exit
+          python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          plan="$RUNNER_TEMP/affected.json"
+          echo "file=$plan" >> "$GITHUB_OUTPUT"
+          # read live at the job's start; a failed read fails the job, never a narrower run
+          labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
+          echo "labels: ${labels:-none}"
+          if [[ ",$labels," == *",full-suite,"* ]]; then
+            python3 -B .github/scripts/affected_tests.py plan --whole "the full-suite label: the landing run" --output "$plan"
+          else
+            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          fi
 
       - name: Install Rust
+        if: steps.plan.outputs.build == 'true'
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: ${{ matrix.rust }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # The dependencies are built once per cache key and run in every test, the crate built every
+      # run: opt-level 1 for every package but this one cut the integration run by 38 percent
+      # (81 s to 50 s on one host), the unit and memory steps by 29 and 24, with the crate's
+      # build unchanged (94 s to 90 s after a one-line change); a cache miss builds the
+      # dependencies in 208 s for 137 (speed loop three, #672). Cargo reads a package's profile
+      # from a configuration file, never the environment, so this step writes the cargo home's
+      # from the job's CARGO_DEPENDENCIES_TEST_OPT_LEVEL, a name rust-cache hashes into its key:
+      # another level misses, never an exact hit on dependencies built at the old one.
+      # The macos-26-arm64 image has no cargo home before cargo's first use (#789): the next step's
+      # append needs the directory, so make it here, the same on every runner.
+      - name: Make the cargo home
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        if: steps.plan.outputs.build == 'true'
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      # This library tracks no Cargo.lock, so the job resolves one before the cache step and the
+      # action hashes it: without it the key would hold Cargo.toml alone, and a dependency's
+      # compatible release would be rebuilt on every exact hit (which saves nothing) until
+      # Cargo.toml changed. With it a compatible release moves the key: one miss, a restore by
+      # the restore key, a rebuild of the changed dependencies and a save under the new key.
+      - name: Resolve dependencies when no lock is committed
+        if: steps.plan.outputs.build == 'true'
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # The dependencies' build, keyed by the runner's OS, rustc's version, host and commit hash,
+      # the CARGO*/RUST* environment (RUSTFLAGS and the profile above), Cargo.toml and the
+      # lockfile generated in the step above (no lockfile is tracked); the workspace crate is
+      # rebuilt every run. One shared key for the job's feature sets. A pull request restores
+      # its base line's cache by the action's restore keys and saves one of its own only on a
+      # miss; a dispatch or a tag's call restores and never saves (the repository's 10 GB budget
+      # stays with the required cell). A pull request saves only when its plan is the whole
+      # suite (cut 4; the #680 fold): a plan that builds no library, or a subset that leaves the
+      # memory, tracing or integration build unrun, would save a partial target under the shared
+      # key, every later run's exact hit; the landing run carries `full-suite`, so a complete
+      # cache is still saved once per landing.
+      - name: Cache the dependencies' build
+        if: steps.plan.outputs.build == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ matrix.rust }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ matrix.rust }}-
+          prefix-key: v1-rust
+          shared-key: test-suite
+          cache-bin: "false"
+          cache-on-failure: "true"
+          save-if: ${{ (github.event_name == 'pull_request' && steps.plan.outputs.whole == 'true') || (github.event_name == 'push' && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main')) }}
+
+      - name: Install cargo-nextest
+        if: steps.plan.outputs.build == 'true'
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: nextest@0.9.150
+
+      # The reached set beside the whole: `cargo metadata` lists every integration target
+      # without building one (`cargo nextest list` would build all of them, the cost the
+      # reached run saves); every reached name is a target, and a library change reaches some.
+      - name: Check the reached set within the whole
+        if: github.event_name == 'pull_request' && steps.plan.outputs.build == 'true'
+        shell: bash
+        run: |
+          cargo metadata --no-deps --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          python3 -B .github/scripts/affected_tests.py check --plan "${{ steps.plan.outputs.file }}" --metadata "$RUNNER_TEMP/metadata.json"
 
       - name: Run unit tests
-        run: cargo test --lib --all-features --verbose
+        if: steps.plan.outputs.lib == 'true'
+        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose
+
+      # The unit tests once more on the shipped feature set: --all-features carries the
+      # unstable `a8-read-in-place`, under which every source-bytes script of the
+      # interpreter's unit tests runs the Bytes program (#601 step 3).
+      - name: Run unit tests on the shipped feature set
+        if: steps.plan.outputs.lib == 'true'
+        run: cargo nextest run --lib --features "full,http,websocket" --no-fail-fast --cargo-verbose
 
       # Every integration binary, on the feature set the lanes' gates and
       # CLAUDE.md's numbers use (dhat-profiling stays out: its global
       # allocator is why memory_profiling runs alone below). An enumerated
-      # list of binaries drifted to 34 of 73 files (#146).
+      # list of binaries drifted to 34 of 73 files (#146). nextest runs the
+      # binaries' tests side by side, each test in a process of its own.
+      # `--test '*'`, cargo's glob over every `tests/*.rs`, not `--tests`, which adds the lib's
+      # unit target: the unit step above runs those 1,725 tests on --all-features, and a
+      # second run here cost 24 to 37 s of the step and a 20-second build (speed loop three,
+      # #672, docs/lanes/ci-speed-3.md)
       - name: Run every integration test
-        run: cargo test --features "full,http,websocket" --tests --no-fail-fast --verbose
+        if: steps.plan.outputs.whole == 'true'
+        run: cargo nextest run --features "full,http,websocket" --test '*' --no-fail-fast --cargo-verbose
 
+      # The plan's binaries as `--test` names: cargo builds those alone (an `-E 'binary(..)'`
+      # filter after `--tests` would build every binary and run some); nextest keeps
+      # `--no-fail-fast` and each test's timing either way.
+      - name: Run the integration tests the change reaches
+        if: steps.plan.outputs.whole != 'true' && steps.plan.outputs.reached != '0'
+        env:
+          REACHED_TESTS: ${{ steps.plan.outputs.tests }}
+        run: |
+          # shellcheck disable=SC2086 # the `--test <name>` words split on purpose
+          cargo nextest run --features "full,http,websocket" $REACHED_TESTS --no-fail-fast --cargo-verbose
+
+      # nextest runs each test in a process of its own, so each has dhat's
+      # global allocator and its one profiler to itself: the isolation
+      # `--test-threads=1` gave, without running the thirteen one at a time.
+      # RUST_TEST_THREADS reaches libtest inside each process, not nextest's
+      # own count: with one thread libtest runs the test on its synchronous
+      # path, without the 60-second warning that allocates in the profile
+      # (#372; nextest passes `--exact <name>` and no thread count).
       - name: Run the memory profiling tests
-        run: cargo test --test memory_profiling --all-features --verbose -- --test-threads=1
+        if: steps.plan.outputs.memory == 'true'
+        env:
+          RUST_TEST_THREADS: "1"
+        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features --no-fail-fast --cargo-verbose
 
+      # The `tracing` sink (#212) is outside `full`: its event, and the wire's
+      # frames with the feature on, the same bytes as without it. --all-features, which
+      # carries `tracing`, as the memory and doc steps build: the three share one library build
+      # (16 to 18 s on its own feature set; speed loop three, #672). The same build runs the
+      # differential of #601 step 3 (the interpreter's Bytes program against its Chunks
+      # program), gated on the unstable `a8-read-in-place` and `internal-test-doors`
+      - name: Run the tracing sink tests
+        if: steps.plan.outputs.tracing == 'true'
+        run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
+
+      # nextest runs no doc tests; the log is the next step's evidence (#819)
       - name: Run doc tests
-        run: cargo test --doc --all-features
+        if: steps.plan.outputs.doc == 'true'
+        shell: bash
+        run: cargo test --doc --all-features 2>&1 | tee "$RUNNER_TEMP/doc-suite.log"
 
-  fixtures:
-    name: fixtures
+      # every pinned type's two blocks and the pin macros' own doc tests ran
+      # and passed, read from the doc suite's lines (#819's third fold)
+      - name: Read every pin's lines in the doc suite
+        if: steps.plan.outputs.doc == 'true'
+        shell: bash
+        env:
+          BSV_DOC_SUITE_LOG: ${{ runner.temp }}/doc-suite.log
+        run: cargo test --all-features --test arch_non_exhaustive_pins_819 -- --ignored --exact the_doc_suite_ran_every_pinned_block_819
+
+      # #668: the plan reached nothing; the required context reports green
+      - name: Nothing to build
+        if: steps.plan.outputs.build != 'true'
+        run: |
+          echo "docs-only: nothing to build (the plan reaches no unit, doc or integration target)"
+
+  lint:
+    name: lint
     runs-on: ubuntu-latest
-    env:
-      BSV_FIXTURES_RECORD: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      # The recordings (#76) are beta's: until a cherry-pick brings them to main, say so and stop.
-      - name: Skip loudly without the recordings
-        id: recordings
+      # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
+      # (every changed path a *.md other than README.md, which the ratchet measures, and
+      # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
+      # is never docs only: docs/ratchets.json is the ratchet's record, the #688 fold; no unit
+      # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
+      # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
+      # which carries it; `secrets` still scans its commits. Only a checkout runs before the
+      # plan, and every condition is one of the exact forms tests/arch_ci_docs_only_exit.rs
+      # names; the keys the plan writes are tied to the ones read here (test_affected_tests.py).
+      - name: Plan whether the change is docs only
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ -f tests/fixtures_replay.rs ] && [ -d tests/fixtures ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::fixtures skipped: tests/fixtures/ and tests/fixtures_replay.rs are not on this branch (beta's #76); nothing was replayed"
-            echo "present=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+
+      # ratchet's diagnostics are compiler-version dependent; it keeps the baseline's toolchain.
+      # The stable toolchain is installed after it, so it is the default every other gate runs
+      - name: Install the measurement toolchain
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: "1.95.0"
+          components: clippy, rustfmt
 
       - name: Install Rust
-        if: steps.recordings.outputs.present == 'true'
+        if: steps.plan.outputs.docs_only != 'true'
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
         with:
           toolchain: stable
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
 
-      - name: Keep build output outside the checkout
-        if: steps.recordings.outputs.present == 'true'
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-fixtures-target" >> "$GITHUB_ENV"
-
-      - name: Cache cargo registry and fixture build
-        if: steps.recordings.outputs.present == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # the release binary, checked against the action's manifest, in place of a 2-minute build
+      - name: Install cargo-deny 0.20.2
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ runner.temp }}/bsv-fixtures-target
-          key: ubuntu-fixtures-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
+          tool: cargo-deny@0.20.2
 
-      # This library does not currently commit Cargo.lock. If a later lane
-      # supplies it, use that lock unchanged; otherwise lock this job's resolve.
-      - name: Resolve dependencies when no lock is committed
-        if: steps.recordings.outputs.present == 'true'
-        run: test -f Cargo.lock || cargo generate-lockfile
-
-      - name: Replay the public surface fixtures
-        if: steps.recordings.outputs.present == 'true'
-        run: cargo test --features "full,http" --test fixtures_replay --locked
-
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+      # the cache holds Clippy's --all-targets --all-features build (and each slice's), plus
+      # ratchet's measurement build outside the checkout
+      - name: Cache the Clippy and ratchet builds
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          toolchain: stable
-          components: clippy
+          shared-key: lint
+          cache-directories: ${{ runner.temp }}/bsv-rs-ratchet-target
+          save-if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
 
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ubuntu-clippy-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ubuntu-clippy-
-
-      - name: Run Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      # Each published slice alone (#115): a function dead under one slice fails every consumer
-      # that builds that slice with warnings denied, and --all-features never sees it.
-      - name: Clippy on each slice alone
+      # This library does not commit Cargo.lock. Resolve once, after the cache's key is taken;
+      # Clippy builds on it and deny keeps it unchanged (--locked) for all three graphs
+      - name: Resolve the lockfile
+        id: ready
+        if: steps.plan.outputs.docs_only != 'true'
         run: |
-          for slice in primitives block compat totp script transaction wallet \
+          mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"
+          cargo generate-lockfile
+
+      # The root has no [workspace], so --all stops at the crate: the fuzz
+      # crates are checked by manifest path, as the tools are (#180).
+      - name: Rustfmt
+        id: fmt
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS Rustfmt"; else echo "FAIL Rustfmt"; fi' EXIT
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+          cargo fmt --manifest-path fuzz/corpus-gen/Cargo.toml -- --check
+
+      # Each published slice alone as well (#115): a function dead under one slice fails every
+      # consumer that builds that slice with warnings denied, and --all-features never sees it.
+      # `full` is the one slice that builds storage, registry, kvstore and identity without
+      # `http` (#1121's import, gated on `http` alone, broke it on beta unseen).
+      - name: Clippy
+        id: clippy
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS Clippy"; else echo "FAIL Clippy"; fi' EXIT
+          cargo clippy --all-targets --all-features -- -D warnings
+          for slice in primitives block compat totp script transaction wallet full \
                        "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
                        "transaction,wasm" "overlay,wasm" "auth,socketio,wasm"; do
             echo "::group::$slice"
             cargo clippy --no-default-features --features "$slice" -- -D warnings
             echo "::endgroup::"
           done
+          # Two slices with `http` beside the loop (#98): the transport fault's arms built
+          # under `transaction` without `wallet`, and under `wallet` without the rest.
+          cargo clippy --no-default-features --features "transaction,http" -- -D warnings
+          cargo clippy --no-default-features --features "wallet,http" -- -D warnings
 
-  docs:
-    name: Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # all features, the Cloudflare slice and default features; every graph must pass. The three
+      # checks named are functions of the tree; the fourth, the RustSec database's, follows an
+      # outside clock and is read by its own daily workflow for each line and by release.yml on a
+      # tag before it publishes, never here (#1034; tests/arch_advisories_1034.rs). cargo-deny
+      # warns on a crate held in two versions and passes, so the last two lines refuse one that
+      # docs/duplicate-versions.txt does not hold, in those three graphs and `full,http,websocket`
+      # (#104; tests/arch_duplicate_versions_104.rs pins the list's totals and these lines)
+      - name: deny
+        id: deny
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS deny"; else echo "FAIL deny"; fi' EXIT
+          result=0
+          cargo-deny --locked --all-features check bans licenses sources || result=1
+          cargo-deny --locked --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm" --target wasm32-unknown-unknown check bans licenses sources || result=1
+          cargo-deny --locked check bans licenses sources || result=1
+          python3 -B -m unittest discover -s .github/scripts -p 'test_duplicate_versions.py' || result=1
+          python3 -B .github/scripts/duplicate_versions.py || result=1
+          exit "$result"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: stable
-
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ubuntu-docs-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ubuntu-docs-
-
-      - name: Build docs
-        run: cargo doc --no-deps --all-features
+      - name: ratchet
+        id: ratchet
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
-          RUSTDOCFLAGS: -Dwarnings
-
-  ratchet:
-    name: ratchet
-    runs-on: ubuntu-latest
-    env:
-      RUSTFLAGS: ""
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Keep generated files outside the checkout
+          RUSTFLAGS: ""
+          CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-ratchet-target
+          TMPDIR: ${{ runner.temp }}
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-ratchet-target" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/bsv-rs-ratchet-target"
-
-      # Diagnostics are compiler-version dependent; keep the baseline's toolchain.
-      - name: Install the measurement toolchain
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: "1.95.0"
-          components: clippy, rustfmt
-
-      - name: Cache the measurement build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.CARGO_TARGET_DIR }}
-          key: ${{ runner.os }}-ratchet-1.95.0-${{ hashFiles('tools/ratchet/Cargo.lock', 'tools/ratchet/library.Cargo.lock') }}
-
-      - name: Check the measurement tool
-        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS ratchet"; else echo "FAIL ratchet"; fi' EXIT
+          # the measurement tool itself
           cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check
           cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings
           cargo +1.95.0 test --locked --manifest-path tools/ratchet/Cargo.toml
-
-      - name: Reject code-health increases
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != 0000000000000000000000000000000000000000 ]; then
+          # no code-health increase
+          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != 0000000000000000000000000000000000000000 ] && git rev-parse --verify --quiet --end-of-options "${BASE_REF}^{commit}" >/dev/null 2>&1; then
             tools/ratchet/run --check --against "$BASE_REF"
           else
             tools/ratchet/run --check
           fi
 
-  fmt:
-    name: Rustfmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Every gate passed
+        if: ${{ !cancelled() }}
+        env:
+          DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          VERDICTS: |
+            ${{ steps.fmt.outcome }} Rustfmt
+            ${{ steps.clippy.outcome }} Clippy
+            ${{ steps.deny.outcome }} deny
+            ${{ steps.ratchet.outcome }} ratchet
+        run: |
+          # One line per gate, "<outcome> <gate>", no line skipped: the block's own final
+          # newline is cut, so a blank line, an empty outcome or an empty gate name is a FAIL
+          # naming its position, never a silent pass.
+          failed=()
+          pos=0
+          while IFS= read -r line; do
+            pos=$((pos + 1))
+            outcome=${line%% *}
+            gate=
+            case "$line" in *" "*) gate=${line#* } ;; esac
+            if [ -z "$gate" ]; then
+              echo "FAIL gate $pos (no gate name; outcome '${outcome}')"
+              failed+=("gate $pos (no name)")
+            elif [ "$outcome" = success ]; then
+              echo "PASS $gate"
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ]; then
+              echo "SKIP $gate (docs-only: nothing to build, #668)"
+            else
+              echo "FAIL $gate (gate $pos: ${outcome:-not run})"
+              failed+=("$gate")
+            fi
+          done <<< "${VERDICTS%$'\n'}"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::lint: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: stable
-          components: rustfmt
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-  # the conformance vectors as one named check (a required status on main): the shared JSON under
-  # tests/vectors/ and the ts-stack corpus. The conformance files skip when the corpus is absent
-  # (Calhooon/bsv-rs#31), so the corpus is checked out at the commit the pinned totals were audited
-  # against (5,116 evaluation vectors) and its presence is asserted before the tests run
-  vectors:
-    name: vectors
+  checks:
+    name: checks
     runs-on: ubuntu-latest
     env:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
+      # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
+      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+      # the mutants-entries gate's tool, at the job level so the cache step's key carries it
+      # (rust-cache hashes the job's CARGO* variables into its key and ignores a `key:` input
+      # beside `shared-key:`): a version bump misses once, builds the tool and saves it under
+      # ~/.cargo/bin, every run after restores it (#699; tests/arch_ci_tool_cache_key.rs)
+      CARGO_MUTANTS_VERSION: '27.1.0'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Check out the ts-stack conformance corpus
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: bsv-blockchain/ts-stack
-          ref: edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9
-          path: ts-stack
-          sparse-checkout: conformance
-          persist-credentials: false
-
-      - name: Assert the corpus is present
-        run: test -f "$BSV_CONFORMANCE_DIR/META.json"
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: stable
-
-      - name: Cache cargo registry
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ubuntu-vectors-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ubuntu-vectors-
-
-      - name: Run the chain primitive vectors
-        run: cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
-
-      - name: Run the vector-backed tests
-        run: cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --verbose -- --nocapture
-
-  # the secrets scan (bsv-stack-lean #140): gitleaks over the commits the event brings, the
-  # values redacted, the locations printed; the findings judged not secrets are named by
-  # fingerprint in .gitleaksignore or, for test material that is not a secret, by reason in
-  # .gitleaks.toml. On a pull request the scan covers the PR's own commits (what decides the
-  # merge; gitleaks's default is every ref of the checkout, so a literal on any pushed branch
-  # failed every PR, bsv-rs#272); on a push and on a dispatch the line's full history.
-  # gitleaks is built from its release source, the tarball pinned by sha256 (no third-party action)
-  secrets:
-    name: secrets
-    runs-on: ubuntu-latest
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: e90fb266d75837e75894c778bf594ab8e2787f12dce5a62651f21b893eaf9abb
-    steps:
+      # the full history: secrets scans the line's history on a push and a dispatch
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Build gitleaks from its pinned source
+      # Speed round 2 (#668, docs/lanes/ci-speed-loop2-docs-only.md): a docs-only pull request
+      # (every changed path a *.md other than README.md, which the ratchet measures, and
+      # outside tools/ratchet/, the ratchet's own code; a file under docs/ that is not Markdown
+      # is never docs only: docs/ratchets.json is the ratchet's record, the #688 fold; no unit
+      # or doc test; none of the binaries this workflow runs by `--test` reached) installs and
+      # builds nothing here: every step after the plan carries `docs_only` or waits on `ready`,
+      # which carries it; `secrets` still scans its commits. Only a checkout runs before the
+      # plan, and every condition is one of the exact forms tests/arch_ci_docs_only_exit.rs
+      # names; the keys the plan writes are tied to the ones read here (test_affected_tests.py).
+      - name: Plan whether the change is docs only
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          runs=$(grep -o -- '--test [a-z0-9_]*' .github/workflows/ci.yml | awk '{print $2}' | sort -u | paste -sd, -)
+          python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --runs "$runs" --output "$RUNNER_TEMP/affected.json"
+
+      # vectors: the ts-stack corpus at the commit the pinned totals were audited against
+      # (5,122 evaluation vectors, re-pinned by #1080); the conformance files skip when it is absent
+      # (Calhooon/bsv-rs#31), so the vectors gate asserts its presence before the tests run
+      - name: Check out the ts-stack conformance corpus
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      # the node's script and digest fixtures and the sources of its flag words, at bitcoin-sv
+      # v1.2.3, the commit the node census's pins were audited against (#1059): only the nine
+      # files the census reads, never copied into the tree (the Open BSV licence); the census
+      # fails when BSV_NODE_DIR names no checkout, so it cannot skip here
+      - name: Check out the node's fixtures and flag sources
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/test/data/script_tests.json
+            /src/test/data/sighash.json
+            /src/test/scriptflags.cpp
+            /src/script/opcodes.h
+            /src/script/opcodes.cpp
+            /src/script/script_flags.h
+            /src/script/standard.h
+            /src/policy/policy.h
+            /src/verify_script_flags.cpp
+
+      - name: Install Rust
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: Cache the checks' builds
+        if: steps.plan.outputs.docs_only != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: checks
+          save-if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+
+      # This library does not commit Cargo.lock. If a later lane supplies it, use that lock
+      # unchanged; otherwise lock this job's resolve (after the cache's key is taken)
+      - name: Resolve dependencies when no lock is committed
+        id: ready
+        if: steps.plan.outputs.docs_only != 'true'
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      # every .cargo/mutants.toml equivalence entry names exactly one listed mutant (#663): a
+      # stale entry excludes nothing and its file reads below its true figure in the nightly.
+      # A listing builds nothing (seven files, about six seconds). cargo-mutants is the
+      # nightly's version, installed as the nightly installs it (`cargo install --locked`) into
+      # the cargo home; the cache above keeps ~/.cargo/bin and its key carries the job's
+      # CARGO_MUTANTS_VERSION, so the build (about 1m 08s) runs once per version on a line's
+      # push and the install finds the restored binary after (#699)
+      - name: mutants-entries
+        id: mutants-entries
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS mutants-entries"; else echo "FAIL mutants-entries"; fi' EXIT
+          python3 -B -m unittest discover -s .github/scripts -p 'test_mutants_entries.py'
+          cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
+          python3 .github/scripts/mutants_entries.py
+
+      # the Release page generator and the front pages' reconciler (front_pages.py, run by
+      # release.yml after the publish) on their recorded answers, so a change that breaks them
+      # is red at its pull request, not after a tag published (a markdown-only change, which
+      # cannot reach them, skips it as it skips every gate but secrets); beside them, every
+      # breaking entry of the changelog's [Unreleased] section and of the line in progress's
+      # dated sections carries a migration the notes' reader takes, under a heading that says
+      # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree)
+      - name: front-pages
+        id: front-pages
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS front-pages"; else echo "FAIL front-pages"; fi' EXIT
+          python3 -B -m unittest discover -s .github/scripts -p 'test_front_pages.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+
+      # the node oracle's judge and its harness (#97): sibling_judge.py, which will judge a pull
+      # request's raw sibling output from beta's files, and sibling_harness.py, on hermetic
+      # fixtures (no network; a fake of the one GitHub class; git objects built in a temporary
+      # directory), on every pull request: the `sibling` job runs the harness's tests too, but
+      # no protection names it and no job ran the judge's
+      - name: judge-tests
+        id: judge-tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS judge-tests"; else echo "FAIL judge-tests"; fi' EXIT
+          python3 -B -m unittest discover -s .github/scripts -p 'test_sibling_*.py'
+
+      # the conformance vectors as one named gate: the shared JSON under tests/vectors/, the
+      # ts-stack corpus and the node's own fixtures
+      - name: vectors
+        id: vectors
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS vectors"; else echo "FAIL vectors"; fi' EXIT
+          test -f "$BSV_CONFORMANCE_DIR/META.json"
+          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
+          cargo test --all-features --test chain_primitives --test chain_difficulty --test chain_encoding --test canonical_varint --test hash_stream --test hkdf_wycheproof --verbose
+          cargo test --all-features --test conformance_beef --test conformance_scripts --test script_vectors_tests --test broadcaster_http_tests --test wallet_http_json_busy_tests --test conformance_node_words_1059 --test script_read_in_place_differential_601 --verbose -- --nocapture
+          # the script census and the node's fixtures once more on the shipped feature set:
+          # --all-features carries the unstable `a8-read-in-place`, under which every
+          # source-bytes script of these three files runs the interpreter's Bytes program
+          # (#601 step 3); this line judges them on the chunk path a consumer builds
+          cargo test --features "full,http" --test conformance_scripts --test script_vectors_tests --test conformance_node_words_1059 --verbose -- --nocapture
+
+      - name: fixtures
+        id: fixtures
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          BSV_FIXTURES_RECORD: "0"
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS fixtures"; else echo "FAIL fixtures"; fi' EXIT
+          cargo test --features "full,http" --test fixtures_replay --locked
+          # the fuzz corpus regenerated and compared (#802): fuzz/corpus-gen's own source run
+          # into a temporary directory, every seed it writes checked in byte for byte, every
+          # other checked-in seed of a listed family, the counts per target with the empty
+          # seeds in; named here because a change to fuzz/corpus/, to the generator or to a
+          # vector reaches no module a pull request's Test Suite selects by
+          cargo test --features "full,http" --test fuzz_corpus_regenerates_802 --locked
+
+      # the README's first screen worked out again from its producers in this tree, the install
+      # line, the version-free text before the examples and the front files (the front-page lane,
+      # 2026-11-11): named here so that a change to any file it reads (SECURITY.md included) is
+      # never a docs-only change
+      - name: front page
+        id: front-page
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS front page"; else echo "FAIL front page"; fi' EXIT
+          cargo test --features "full,http" --test front_page --locked
+
+      # the secrets scan (bsv-stack-lean #140): gitleaks over the commits the event brings, the
+      # values redacted, the locations printed; the findings judged not secrets are named by
+      # fingerprint in .gitleaksignore or, for test material that is not a secret, by reason in
+      # .gitleaks.toml. On a pull request the scan covers the PR's own commits (what decides the
+      # merge; gitleaks's default is every ref of the checkout, so a literal on any pushed branch
+      # failed every PR, bsv-rs#272); on a push and on a dispatch the line's full history.
+      # gitleaks is built from its release source, the tarball pinned by sha256 (no third-party action)
+      - name: Scan the commits the event brings
+        id: secrets
+        if: ${{ !cancelled() && (steps.ready.outcome == 'success' || steps.plan.outputs.docs_only == 'true') }}
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: e90fb266d75837e75894c778bf594ab8e2787f12dce5a62651f21b893eaf9abb
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS secrets"; else echo "FAIL secrets"; fi' EXIT
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/archive/refs/tags/v${GITLEAKS_VERSION}.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/gitleaks-${GITLEAKS_VERSION}"
-          go build -o "$RUNNER_TEMP/bin/gitleaks" .
-
-      - name: Scan the commits the event brings
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
+          (cd "$RUNNER_TEMP/gitleaks-${GITLEAKS_VERSION}" && go build -o "$RUNNER_TEMP/bin/gitleaks" .)
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${PR_BASE_SHA}" ]; then
             log_opts="${PR_BASE_SHA}..HEAD"
           else
             log_opts="HEAD"
           fi
           "$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .
+
+      - name: Documentation
+        id: docs
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS Documentation"; else echo "FAIL Documentation"; fi' EXIT
+          cargo doc --no-deps --all-features
+
+      # The combined library slice the Workers consume (the slice CLAUDE.md rule 6 names), on
+      # every event; the other five slices are features.yml's. A step, not a matrix: one consumer
+      # here. Keep dead code in a diagnostic cdylib so the size is not an empty module; #96 will
+      # define the deployment artifact and its size budget. `http` is native-only (#152): the
+      # slice with it stops at build.rs, one message. Then every module `full` names on the same
+      # target (#96): storage, registry, kvstore and identity, with compat and totp, are in no
+      # consumer slice, so no other step of a pull request builds them for wasm32. The combined
+      # slice's dependencies are built already; the line compiles this crate alone once more
+      - name: wasm32 (combined)
+        id: wasm32
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          SLICE_FEATURES: auth,wallet,transaction,overlay,socketio,wasm
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS wasm32 (combined)"; else echo "FAIL wasm32 (combined)"; fi' EXIT
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
+          if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,http" 2> "$RUNNER_TEMP/http.log"; then
+            echo '::error::the wasm32 build with http succeeded; build.rs no longer refuses it (#152)'
+            exit 1
+          fi
+          grep -F 'feature is native-only and does not build for wasm32' "$RUNNER_TEMP/http.log"
+          if grep -E '^error\[E[0-9]+\]|could not compile .bsv-rs. \(lib\)' "$RUNNER_TEMP/http.log"; then
+            echo '::error::the wasm32 build with http failed past the build script (#152)'
+            exit 1
+          fi
+          cargo rustc --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES" -- -C link-dead-code=yes
+          bytes=$(wc -c < target/wasm32-unknown-unknown/debug/bsv_rs.wasm)
+          printf 'combined: %s bytes (debug cdylib, dead code retained)\n' "$bytes"
+
+      - name: Every gate passed
+        if: ${{ !cancelled() }}
+        env:
+          DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          VERDICTS: |
+            ${{ steps.mutants-entries.outcome }} mutants-entries
+            ${{ steps.front-pages.outcome }} front-pages
+            ${{ steps.judge-tests.outcome }} judge-tests
+            ${{ steps.vectors.outcome }} vectors
+            ${{ steps.fixtures.outcome }} fixtures
+            ${{ steps.front-page.outcome }} front page
+            ${{ steps.secrets.outcome }} secrets
+            ${{ steps.docs.outcome }} Documentation
+            ${{ steps.wasm32.outcome }} wasm32 (combined)
+        run: |
+          # One line per gate, "<outcome> <gate>", no line skipped: the block's own final
+          # newline is cut, so a blank line, an empty outcome or an empty gate name is a FAIL
+          # naming its position, never a silent pass.
+          failed=()
+          pos=0
+          while IFS= read -r line; do
+            pos=$((pos + 1))
+            outcome=${line%% *}
+            gate=
+            case "$line" in *" "*) gate=${line#* } ;; esac
+            if [ -z "$gate" ]; then
+              echo "FAIL gate $pos (no gate name; outcome '${outcome}')"
+              failed+=("gate $pos (no name)")
+            elif [ "$outcome" = success ]; then
+              echo "PASS $gate"
+            elif [ "$outcome" = skipped ] && [ "$DOCS_ONLY" = true ] && [ "$gate" != secrets ]; then
+              echo "SKIP $gate (docs-only: nothing to build, #668)"
+            else
+              echo "FAIL $gate (gate $pos: ${outcome:-not run})"
+              failed+=("$gate")
+            fi
+          done <<< "${VERDICTS%$'\n'}"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "::error::checks: ${#failed[@]} gate(s) failed: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+            exit 1
+          fi
+
+  # The node's oracle (#97, S1; the owner's decision of 2026-11-10, the captain's ruling on
+  # Q97.5): the sibling's harness (bsv-script-lean) run against this tree over its nine corpora,
+  # judged in two parts by .github/scripts/sibling_harness.py: VERDICTS, every applicable entry's
+  # verdict the node's specification column's, a divergence the sibling's rules table explains
+  # refused as an unexplained one is (no waiver, no explained row); REASONS, this crate's words
+  # per entry against tests/sibling/column.json, recorded from this tree (a reason changed on
+  # purpose changes the column in the same commit). Beta's line and every dispatch and tag; a
+  # pull request into main and a push to main do not run it (fixes are born on beta). It builds
+  # and judges on every such event, with no reach filter (a path list cannot see a dependency's
+  # release, and no Cargo.lock is tracked): about 1m7s on GitHub, its step 46 s cold.
+  # The manual: tests/sibling/CLAUDE.md.
+  sibling:
+    name: sibling
+    if: >-
+      (github.event_name != 'pull_request' || github.base_ref == 'beta') &&
+      (github.event_name != 'push' || github.ref != 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      # The sibling's public edition (bsv-script-lean's home since 2026-10-27; the private
+      # Calgooon repository is archived): no token is read. THE PIN lives in tests/sibling/PIN
+      # (#97), one line of 40 hex digits, read by the step below: it moves by a pull request of
+      # that file and the column re-recorded at it (tests/sibling/CLAUDE.md's one command with
+      # `--record`, a commit of its own, Q97.6), never by an edit of this job. The script refuses
+      # a column read at another commit (exit 2).
+      SIBLING_REPOSITORY: Calhooon/bsv-script-lean
+      CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # the pin from its file: 40 lower-case hex digits and a newline, nothing else
+      - name: Read the pin
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin="$(cat tests/sibling/PIN)"
+          printf '%s\n' "$pin" | cmp -s - tests/sibling/PIN
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "sibling=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: The command's unit tests
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_sibling_harness.py'
+
+      # the harness, the pins it reads and the nine corpora (`harness/run:32`), nothing else
+      - name: Check out the sibling at the pin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.SIBLING_REPOSITORY }}
+          ref: ${{ steps.pin.outputs.sibling }}
+          path: sibling
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /harness/
+            /docs/PROVENANCE.md
+            /corpus/seed/
+            /corpus/flow/
+            /corpus/arith/
+            /corpus/stack/
+            /corpus/crypto/
+            /corpus/bytes/
+            /corpus/eras/
+            /corpus/gen/
+            /corpus/tx/
+
+      # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: 1.95.0
+
+      - name: Cache the harness's build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: sibling
+          workspaces: sibling/harness -> ../../sibling-target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' }}
+
+      - name: sibling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sibling rev-parse HEAD)" = "${{ steps.pin.outputs.sibling }}"
+          set +e
+          python3 -B .github/scripts/sibling_harness.py run --tree . --sibling sibling \
+            --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
+            --column tests/sibling/column.json 2>&1 | tee "$RUNNER_TEMP/sibling.log"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          {
+            echo '```'
+            grep -E '^(VERDICTS|REASONS|sibling_harness: (GREEN|RED|SETUP))|^  ' "$RUNNER_TEMP/sibling.log" | head -200 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   # nothing sits on main that beta lacks (RELEASING.md, "The direction rule"): every commit of
   # origin/main is on the tree (the PR's merge commit, beta's tip after a push, the sync branch on
@@ -537,10 +1241,26 @@ jobs:
           persist-credentials: false
 
       # the cold review's guard (PR #205); the logs are read into a variable, never piped into
-      # grep -q: under pipefail a grep that stops early fails its writer with SIGPIPE (141)
+      # grep -q: under pipefail a grep that stops early fails its writer with SIGPIPE (141).
+      # .github/scripts/beta_born_admitted_merge.sh carries a copy of these lines as a function
+      # (main_commits_lacking), pinned equal to them by tests/arch_ci_beta_born_front_pages_tag_909.rs
       - name: Every commit of origin/main is on HEAD by sha, patch or cherry-pick link
         run: |
           set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on beta:
+          # on one line beta takes no landing, so the check refuses; a refusal of the reader
+          # fails the check in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::main-in-beta: one line or two could not be read (the reader's words above); the check takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "::error::the line is \`main\` since the 0.9.0 merge: \`beta\` takes no landing; open this change against \`main\`"
+            exit 1
+          fi
+          # the reader's commit is beta's: the tree this check judges carries it while there are
+          # two lines (a commit of no line, or of main alone, could not be brought by the merge)
+          git merge-base --is-ancestor "$ONE_LINE_COMMIT" HEAD \
+            || { echo "::error::main-in-beta: ONE_LINE_COMMIT ($ONE_LINE_COMMIT, .github/scripts/line.sh) is not a commit of this tree's history"; exit 1; }
           git fetch --no-tags origin main
           base="$(git merge-base origin/main HEAD)"
           linked="$(git log --format=%B "$base..HEAD")"
@@ -565,7 +1285,12 @@ jobs:
   # every fix is born on beta (RELEASING.md, "The direction rule"): each commit of a PR into main
   # is on origin/beta by sha, by patch, or by a cherry-pick link in either direction. A release
   # commit (Cargo.toml's version and CHANGELOG.md's headings, nothing else) is main-born by nature
-  # and passes, said in the log
+  # and passes, said in the log. A merge commit of the PR is refused and named unless it is the
+  # one admitted form, the minor release's merge of beta into main, which
+  # .github/scripts/beta_born_admitted_merge.sh states once for both steps (two parents, the
+  # second origin/beta's tip itself, the tree that tip's tree, and main-in-beta's rule held at
+  # the merge: each commit of its first parent on beta's tip by sha, patch or cherry-pick link;
+  # a commit the tip lacks is named beside the merge)
   beta-born:
     name: beta-born
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -582,7 +1307,20 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on this
+          # pull request's own refs: on one line main is the only line and every commit is born
+          # here; on two the rule below; a refusal of the reader fails the job in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::beta-born: one line or two could not be read (the reader's words above); the guard takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; every commit of this pull request is born here"
+            exit 0
+          fi
           git fetch --no-tags origin beta
+          # the admitted merge, stated once for both steps
+          # shellcheck source=/dev/null
+          . .github/scripts/beta_born_admitted_merge.sh
           # a release commit: Cargo.toml and CHANGELOG.md alone, every changed line a package
           # version or a changelog heading, and a version among them
           release_commit() {
@@ -611,89 +1349,120 @@ jobs:
             fi
             missing+=("$sha")
           done < <(git cherry origin/beta "$PR_HEAD" "$base")
+          # git cherry lists no merge commit: each is read here, and only the admitted form passes
+          while read -r sha; do
+            if admitted_merge "$sha"; then
+              echo "the merge of beta's tip, its tree beta's (each commit it brings is judged above): $(git log -1 --oneline "$sha")"
+              continue
+            fi
+            missing+=("$sha")
+            # the merge of beta's tip refused by main-in-beta's rule: each commit of its first
+            # parent that the tip lacks is named beside it
+            if admitted_shape "$sha"; then
+              lacking="$(main_commits_lacking origin/beta "$sha^1")"
+              echo "beta's tip lacks commits of the merge's first parent (main-in-beta's rule): $(git log -1 --oneline "$sha")"
+              while read -r msha; do missing+=("$msha"); done <<< "$lacking"
+            fi
+          done < <(git rev-list --merges "$base..$PR_HEAD")
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "every commit of the PR ($(git rev-parse --short "$base")..$(git rev-parse --short "$PR_HEAD")) is on origin/beta $(git rev-parse --short origin/beta) by sha, patch or cherry-pick link, or a release commit"
             exit 0
           fi
-          echo "The commits of this PR beta lacks (no patch-equivalent, no cherry-pick link, not a release commit):"
+          echo "The commits of this PR beta lacks (no patch-equivalent, no cherry-pick link, not a release commit, not the admitted merge), with each commit of main a refused merge of beta's tip would take away:"
           for sha in "${missing[@]}"; do git log -1 --oneline "$sha"; done
-          echo "::error::${#missing[@]} commit(s) of this PR were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
+          echo "::error::${#missing[@]} commit(s) named above (of this PR, or of main beside a refused merge of beta's tip, which sync-main-into-beta.yml brings to beta) were not born on beta; land each on beta through a PR, then cherry-pick it here with -x"
           exit 1
 
-  # The combined library slice the Workers consume (the required wasm32 (combined), the slice
-  # CLAUDE.md rule 6 names), on every event; the other five slices are features.yml's. The
-  # one-cell matrix keeps the context's name. Keep dead code in a diagnostic cdylib so the size
-  # is not an empty module; #96 will define the deployment artifact and its size budget.
-  wasm32:
-    name: wasm32 (${{ matrix.consumer }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        consumer: [combined]
-    env:
-      SLICE_NAME: ${{ matrix.consumer }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Select the consumer's features
-        run: |
-          case "$SLICE_NAME" in
-            combined) features=auth,wallet,transaction,overlay,socketio,wasm ;;
-            *) echo "::error::no feature slice for consumer $SLICE_NAME"; exit 1 ;;
-          esac
-          echo "SLICE_FEATURES=$features" >> "$GITHUB_ENV"
-
-      - name: Put build output in runner scratch
-        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-wasm32" >> "$GITHUB_ENV"
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-
-      - name: Build the library slice
-        run: cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
-
-      - name: Measure the diagnostic wasm artifact
-        run: |
-          cargo rustc --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES" -- -C link-dead-code=yes
-          artifact="$CARGO_TARGET_DIR/wasm32-unknown-unknown/debug/bsv_rs.wasm"
-          bytes=$(wc -c < "$artifact")
-          printf '%s: %s bytes (debug cdylib, dead code retained)\n' "$SLICE_NAME" "$bytes"
-
-  deny:
-    name: deny
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-
-      - name: Install cargo-deny 0.20.2
+      # The guard on a workflow file of the front pages' class (#909; RELEASING.md, "The
+      # direction rule"): such a file reaches main only after a tag on beta has run it. For
+      # each commit of the pull request that changes front-pages.yml, front_pages.py or the
+      # page or front-pages job of release.yml, the commit names its beta source (its
+      # cherry-pick link, or its own sha on beta) and a v* tag whose commit is on beta holds
+      # that source; any other such commit is named and fails the job. The other jobs of
+      # release.yml are not read; the script's tests and fixtures are, as the page job and
+      # front-pages.yml run them. Of the several cherry-pick links a commit may carry, one
+      # at the least names a commit of beta and each that does is under such a tag. The step
+      # reads the tag, not its run: a tag's run that failed before its page job still counts. A merge
+      # commit of the admitted form (.github/scripts/beta_born_admitted_merge.sh: two parents, the
+      # second beta's tip itself, the tree that tip's, every commit of its first parent on that
+      # tip), the one merge of beta into main at a minor release, is read by its second parent:
+      # it is not judged by its own diff against its first
+      # parent (main), and the commits it brings through that parent are in the range and each
+      # held to the rule as any other. Its second parent is the tip, not an ancestor of it, and
+      # the tip carries main (main-in-beta's rule, held at the merge): an older commit of beta,
+      # or a tip that lacks a commit of main, could take a change of main away when the merge
+      # adopts its tree. Any other merge (an ancestor of the tip as its second parent, a tree of
+      # its own, an octopus, a first parent the tip does not carry) is judged by its own diff
+      # against its first parent (git diff "$sha^1" "$sha"), as every other commit is, and the
+      # job's link step refuses it whatever it changes. And the step
+      # reads the commit's link, not its content: a pick resolved or edited by hand to other
+      # lines than its linked source passes on the source's tag, as the link step of the
+      # job passes it. tests/arch_ci_beta_born_front_pages_tag_909.rs runs these lines in a
+      # repository it builds.
+      - name: A workflow file of the front pages was run by a tag on beta before its pick
         env:
-          RUSTFLAGS: ""
-          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-deny-target
-        run: cargo install cargo-deny --version 0.20.2 --locked --root "$RUNNER_TEMP/tools"
-
-      # This library does not commit Cargo.lock. Resolve once, then keep that
-      # same lockfile for all three graphs; every check must succeed.
-      - name: Resolve the audit lockfile
-        run: cargo generate-lockfile
-
-      - name: Check all features, the Cloudflare slice and default features
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          result=0
-          "$RUNNER_TEMP/tools/bin/cargo-deny" --locked --all-features check || result=1
-          "$RUNNER_TEMP/tools/bin/cargo-deny" --locked --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm" --target wasm32-unknown-unknown check || result=1
-          "$RUNNER_TEMP/tools/bin/cargo-deny" --locked check || result=1
-          exit "$result"
+          set -euo pipefail
+          # one line or two (.github/scripts/line.sh), read on origin's main and never on this
+          # pull request's own refs: on one line main is the only line and every commit is born
+          # here; on two the rule below; a refusal of the reader fails the job in its words
+          # shellcheck source=/dev/null
+          . .github/scripts/line.sh
+          line="$(the_line)" || { echo "::error::beta-born: one line or two could not be read (the reader's words above); the guard takes neither"; exit 1; }
+          if [ "$line" = one ]; then
+            echo "one line: \`main\` is the only line since the 0.9.0 merge; every commit of this pull request is born here"
+            exit 0
+          fi
+          git fetch --no-tags origin beta 'refs/tags/v*:refs/tags/v*'
+          # the admitted merge, stated once for both steps
+          # shellcheck source=/dev/null
+          . .github/scripts/beta_born_admitted_merge.sh
+          # the page and reconciler jobs of release.yml at a commit, their lines alone (empty
+          # where the commit has no release.yml)
+          page_jobs() {
+            git show "$1:.github/workflows/release.yml" 2>/dev/null \
+              | awk '/^  [A-Za-z0-9_-]+: *(#.*)?$/ { inside = ($1 == "page:" || $1 == "front-pages:") } inside' || true
+          }
+          of_the_class() {
+            local files
+            files="$(git diff --name-only "$1^1" "$1")"
+            if grep -qxE '\.github/workflows/front-pages\.yml|\.github/scripts/(test_)?front_pages\.py|\.github/scripts/fixtures/front_pages/.*' <<< "$files"; then
+              return 0
+            fi
+            [ "$(page_jobs "$1^")" != "$(page_jobs "$1")" ]
+          }
+          base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
+          unrun=()
+          while read -r sha; do
+            # the admitted merge of beta's tip; what it brings is read as the range's other commits
+            if admitted_merge "$sha"; then
+              echo "the merge of beta's tip, its tree beta's, read by that parent (each commit it brings is judged): $(git log -1 --oneline "$sha")"
+              continue
+            fi
+            of_the_class "$sha" || continue
+            # every link the commit names (a pick of a pick carries several), else its own sha:
+            # one source on beta at the least, and each source on beta under a v* tag on beta
+            srcs="$(git log -1 --format=%B "$sha" | sed -n 's/.*(cherry picked from commit \([0-9a-f]\{40\}\)).*/\1/p')"
+            [ -n "$srcs" ] || srcs="$sha"
+            on_beta=0
+            untagged=0
+            while read -r src; do
+              git merge-base --is-ancestor "$src" origin/beta || continue
+              on_beta=1
+              [ -n "$(git tag --list 'v*' --merged origin/beta --contains "$src")" ] || untagged=1
+            done <<< "$srcs"
+            if [ "$on_beta" = 1 ] && [ "$untagged" = 0 ]; then
+              echo "run by a tag on beta: $(git log -1 --oneline "$sha")"
+              continue
+            fi
+            unrun+=("$sha")
+          done < <(git rev-list --reverse "$base..$PR_HEAD")
+          if [ "${#unrun[@]}" -eq 0 ]; then
+            echo "no commit of the PR changes a workflow file of the front pages that a v* tag on beta has not run"
+            exit 0
+          fi
+          for sha in "${unrun[@]}"; do echo "not run by a tag on beta: $(git log -1 --oneline "$sha")"; done
+          echo "::error::${#unrun[@]} commit(s) of this PR change a workflow file of the front pages (front-pages.yml, front_pages.py with its tests and fixtures, the page or front-pages job of release.yml) that no v* tag on beta has run; tag beta at or after the commit's beta source, then cherry-pick it here with -x"
+          exit 1

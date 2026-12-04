@@ -17,7 +17,7 @@ use bsv_rs::transaction::{Transaction, TransactionInput, TransactionOutput};
 
 fn a_transaction_bytes() -> Vec<u8> {
     let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     tx.add_output(TransactionOutput::new(
         1000,

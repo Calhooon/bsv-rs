@@ -55,6 +55,8 @@ impl HeaderAncestry for [HeaderLink] {
     }
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::block::DifficultyError;
 /// Why the rule has no answer for a header.
 /// ```
 /// use bsv_rs::block::DifficultyError;
@@ -95,6 +97,7 @@ pub enum DifficultyError {
         /// Height of the last suitable block.
         last: u32,
     },
+}
 }
 
 /// testnet's rule: a header more than twice the spacing after its parent
@@ -187,6 +190,7 @@ pub fn next_work_required<C: HeaderAncestry + ?Sized>(
 
 /// `GetNextEDAWorkRequired` (src/pow.cpp:22-93): the legacy retarget every
 /// interval, testnet's minimum-difficulty rule, and the emergency adjustment.
+#[allow(clippy::cast_possible_truncation, reason = "block height fits u32")]
 fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,
@@ -253,6 +257,7 @@ fn next_eda_work_required<C: HeaderAncestry + ?Sized>(
 /// let prev = HeaderLink { height: 32255, time: 1262152739, bits: 0x1d00ffff };
 /// assert_eq!(calculate_next_work_required(&ChainParams::main(), prev, 1261130161), 0x1d00d86a);
 /// ```
+#[allow(clippy::cast_possible_truncation, reason = "clamped timespan fits u32")]
 pub fn calculate_next_work_required(
     params: &ChainParams,
     prev: HeaderLink,
@@ -302,6 +307,7 @@ fn suitable_block<C: HeaderAncestry + ?Sized>(
 }
 
 /// `ComputeTarget` (src/pow.cpp:177-208).
+#[allow(clippy::cast_possible_truncation, reason = "clamped spacing fits u32")]
 fn compute_target<C: HeaderAncestry + ?Sized>(
     params: &ChainParams,
     chain: &C,

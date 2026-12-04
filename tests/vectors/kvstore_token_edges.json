@@ -1,0 +1,5819 @@
+{
+ "reference": {
+  "pin": "ts-stack@edf6e03dad39bd7bc4fc6e73e64de3a2b6f805c9",
+  "head": "ts-stack@11faa7d16dd2b9567006e7d82d125d634dee128e",
+  "node": "v22.18.0",
+  "reader": "decodeAndVerifyKVStoreToken",
+  "head_note": "a cell carries `head` only where the head answers otherwise than the pin"
+ },
+ "cells": [
+  {
+   "row": "envelope",
+   "name": "envelope.script.all_drops_5_fields",
+   "sha256": "b30315c9e0878a1c8b6ee0c6fd261f21ef5b441314864c06d32fdc5fbbec3ba2",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.all_drops_6_fields",
+   "sha256": "eb927fbeed1a81fc55e308c8067e32d5199b44e343606cc8176146cb597197dd",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.trailing_op_1",
+   "sha256": "17f490fd769e6217feb870bfd822f9134632eb8f8011678492cf28f0d162a5ef",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.trailing_op_drop",
+   "sha256": "e009d1b60589003fc4d8b08a020a5dc2f75288030d212b2445b074768fb13c91",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.trailing_op_checksig",
+   "sha256": "3297ae208d20d348f5fce332b77fc5aa475a9760b4d8429e7cde8beff43ded21",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.key_pushdata1",
+   "sha256": "521d45ab8d297db2c96ed2f1d285b3650a3424c70254a1ab2b25037ac8404b2c",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.value_0x81_direct_push",
+   "sha256": "482a8186823ae0389237f0340db39d67ff9f6e67a0fe3187021e6a46c5be0b0c",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.value_0x05_direct_push",
+   "sha256": "d977ae8162104bf016b4d418909385a42a537ba5042af0d236fb2cd727c12046",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.value_0x81_as_op_1negate",
+   "sha256": "1c28f24803920089177ec2da560e3eee36facfab86a9bd8163494b205d0964c3",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.value_0x05_as_op_5",
+   "sha256": "461cbb729df1edded7b2428c04802c060189f026e99b1c362e1b3c5a16028aea",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "e77b9a9ae9e30b0dbdb6f510a264ef9de781501d7b6b92ae89eb059c5ab743db",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.key_0x00_as_op_0",
+   "sha256": "f6eff7aa3713eddbcbe250a6fc5ff96ac4f9fa08536c77479bbca172d6ecdda2",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "envelope",
+   "name": "envelope.script.key_0x01_as_op_1",
+   "sha256": "523a0a41e91919ed0f4a43603f1f1c09d71724e458b38d59b38814c618ad6433",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.other_parity",
+   "sha256": "14af8b238a8663d7f04258612f819658105c5f819a14e899a00782955ade1770",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_00",
+   "sha256": "ae0d1603483ac51dd7051428176325b7545b68307eca2019c7d305aef73e902c",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_01",
+   "sha256": "512aa1fcafa7b340cef769f2f421530e0c39b6925310f929d2ee7091d7fda2eb",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_04",
+   "sha256": "7abf4f77c1b9f096bb7d20d2770c1d0fdce71025086dd6286fe4fcae3c176c45",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_05",
+   "sha256": "5f811ae16322281c3a746dd171155e579cbeb16430ced196c8e7723406bf6695",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_06",
+   "sha256": "f66f348ab87f18aa42a0a707837b20f4cd845cc5b7bbe4bdf42daf8696ce6fb1",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_07",
+   "sha256": "f6df2609c29e4f6dbf712cfb910a15d5068681d17029570b52bc2eab43acee86",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.tag_08",
+   "sha256": "cba7c24a547fa242d3e7b908edc5811b1206400e1317dc63aa1e6c053de482b5",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.uncompressed",
+   "sha256": "8b715ed5bd42ad2feebc49c1b9f5af89aa30c6e1ba6770e0bc25609c5c189d4c",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.hybrid_06",
+   "sha256": "c113d898bd090210b808d2e19ab26aa1e2800d619361915ff5d78885ef1c4bff",
+   "pin": {
+    "accepted": false,
+    "words": "Point string value is wrong length"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.hybrid_07",
+   "sha256": "c12db8074c30acde0c8cc6537738de320675a0be82f53b71a5cfefe20a8c8188",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_0",
+   "sha256": "546e8b0279ad05509751db2d5f790c9d62553a91903968fa42d39fa10b010b05",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_5",
+   "sha256": "da11b78302a18ac57a30bc84100c4406cdc0150954d080fd4b64c40d2f23a061",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_p",
+   "sha256": "cbdf7d78a68b57e6c2006975d00564cf1e0e6c97141e71f0e87e0e54c9d4e86b",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_p_plus_1",
+   "sha256": "5081968ea65e81cc333d1d15b42dbf81e24f7cbf6c6cb9cebba680b8b91648f4",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_p_plus_2",
+   "sha256": "4d82ba8ac92e59c675df4d19fa54d7156736682ae4228d26fbc9defc80300921",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.lock_key.x_all_ff",
+   "sha256": "d506d05a94879aa1f197f23dcd72b5bc7c194eb7fd7483d009da403ae3c9797d",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token must use the canonical PushDrop envelope"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.other_parity",
+   "sha256": "562cf71ee3211f66498b10405f9de20678ccdc843806b21012a90207d8e296a3",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_00",
+   "sha256": "534c61442e0b71b19aeb9e153ba55be124b8371b064bfe9f7c808587fe245f08",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_01",
+   "sha256": "8023bc53954d4ae1a4545bcccd953423d79c53d054a8854ef3545d5aab95e5cf",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_04",
+   "sha256": "ac72222361e19dc26cae042f9e9c4d2c1d1d3095ea25d28c95324fdeb26d02c3",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_05",
+   "sha256": "08ec00f97762df359b56633be568a6e5eddf60468624db62124c38f75ce9be4f",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_06",
+   "sha256": "42daef309c029a845320bec2d5d772f3b289165035d52e07db6c4cd8a987bf70",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_07",
+   "sha256": "69b9fe40b8296ca8f7e010f61730ad5d5dac99c961fef9d11037421be3f1c164",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.tag_08",
+   "sha256": "3c6a4afe02461cabb3fde3c8232414be4a502e8515c52ddcd5b5befc726b464d",
+   "pin": {
+    "accepted": false,
+    "words": "Unknown point format"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.uncompressed",
+   "sha256": "a47dddcf761be548c35d0cc1c808e9df45304b3804a6854169664fe9c9b2b867",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.hybrid_06",
+   "sha256": "377897cbf127079cd8577e337b1b9f09970e4cfca8130ab129e9b97793deba8e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.hybrid_07",
+   "sha256": "1a8351e615e7b5adf884287668533f66181f483b68f53f4b2bf802dd3a0d3988",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_0",
+   "sha256": "a5b93b4b9331bceff865062fe91ffdfb76bcb47906cbb448c4e5a934b52c8059",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_5",
+   "sha256": "21e1bdcc586e3d6dc2c8f8a738c8bdbbb36c8595e845033e409f8a1f45285d68",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_p",
+   "sha256": "f44869c8529cc485bca0b18650c8e67c4598fc725498a49da7ded5189adda4d5",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_p_plus_1",
+   "sha256": "f86d3d3d285527fa7cc4622446391f550fe9a80937aef48c40c8e0f3d4c6df26",
+   "pin": {
+    "accepted": false,
+    "words": "Invalid point"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_p_plus_2",
+   "sha256": "cc41400004ef9f34013f4ca5800b693514803aa99bf912b9b9897d57ddc7ee18",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "point",
+   "name": "point.controller.x_all_ff",
+   "sha256": "ed7f938ce45384b90df5e687b526ffdeed4310701781a1590e27a4798739a450",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "field_count",
+   "name": "field_count.fields.len_4",
+   "sha256": "cea3dd8495d3fc2df9ceb013553bfbd0c9dc3e1977b62eda98a90b2b13db2965",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected PushDrop token field count"
+   }
+  },
+  {
+   "row": "field_count",
+   "name": "field_count.fields.len_5",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "field_count",
+   "name": "field_count.fields.len_6",
+   "sha256": "7b6aded09643c1c4ffa6e87f220cc447b1f94fc4494c449501adc3c86515f1e3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "field_count",
+   "name": "field_count.fields.len_7",
+   "sha256": "a21f56c56409b59553acb9ebd31831ceb91727a1e66e1a58efd0b0116732cde1",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected PushDrop token field count"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.protocol.len_1048575",
+   "sha256": "b247791fadcb4eb947d387bdadb472034cde14a44be4a22811ce1457cf6c1f6c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.protocol.len_1048576",
+   "sha256": "0937eb8a3b1ad3cc512fd762738a8e03427af8c502f5edbcc13527187701619c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.protocol.len_1048577",
+   "sha256": "d752b0431b1ed198b2bac431833b7a8971dbdfb20ad45bd98acc41c9897b28cf",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.key.len_1048575",
+   "sha256": "5349d10d083741808db73adb2e7470ee58dbdc5ec4d5d52712b634cc4c4dafe8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.key.len_1048576",
+   "sha256": "d70930f9058ad9d64f80bb4e0e6bf3650c8a3321c2a6e09f6e3c78ecda21d8a2",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.key.len_1048577",
+   "sha256": "2ba404eab887fd67d395357dcfd208b3eb489a17ef8a1ef011ed0704693b1ff2",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.value.len_1048575",
+   "sha256": "f2ac0486208a9b62197939cb3eeb545cb76e0381a933d70736be00f47a56d3b7",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "9e833471875b8776d4cd50202f418a547f42a7a6b7bd8b4084914708d73de8a5",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.value.len_1048576",
+   "sha256": "4e82da86daf1005c646cf87ded48e46970a51c0105ef817ff3398b63c7c57fe1",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "847c07ea01306ed99172827c370c2599553fd9907944c56ffe6466afc1aca257",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.value.len_1048577",
+   "sha256": "d43cf739d1c117fccf7fdc180474a88963f9b8f15b60896b3dfb2a22c3053cf5",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.controller.len_1048575",
+   "sha256": "5decaf0f3c38674b8107fa42402bd3d6c9e032730ac6c053dd0d5f2e1645ecd7",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.controller.len_1048576",
+   "sha256": "73d2dfdebcc1b0937c64ed871235d7518477c93b5c8a7cccbe2bc70fdd363ecc",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.controller.len_1048577",
+   "sha256": "46e892e069de77c1f955ec543096d2907780e882800c375540fadb9cbf2a254c",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.tags.len_1048575",
+   "sha256": "54a2cb2d37b14db5dd3313f9eecf0228bdaa239a01f06cc67502bb532b535640",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.tags.len_1048576",
+   "sha256": "7e7e663eb0e675bdcdbc80ca1c2dfa21ddb794fa84daf3bacd0e46b11c54e2b8",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.tags.len_1048577",
+   "sha256": "5fe222641c5defaa2ac01ed0bc558fd932ce2a49e62e389d65746a1eb217f1c2",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.signature.len_1048575",
+   "sha256": "0bd5d7940b8a87a036bf05c1720852084f14468672b729e407d80e21a4ea8442",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be at most 72 bytes"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.signature.len_1048576",
+   "sha256": "9f70a517db70955ad9054f65e0c1c4ed638d3f8efc34176cc8feecd025eaf84f",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be at most 72 bytes"
+   }
+  },
+  {
+   "row": "field_bound",
+   "name": "field_bound.signature.len_1048577",
+   "sha256": "d1ccc42e3ec54d9eb7b1b11af0c4e1e725e14e26cb7a64957cc0cd587d56d156",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.5_fields.len_1114111",
+   "sha256": "296b4c8cb6d453e3052f30ba59663e76ffa400308dd0a8fde7fd2a4b928193f3",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.5_fields.len_1114112",
+   "sha256": "437104f22e6da48cb18dfb918da53c1b1b2a1b3f220611603efcc26d3d65e552",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.5_fields.len_1114113",
+   "sha256": "aecdf0f38a3c9abc5c95dd174d67f5f81a76ca6d52e204ba29f644ecd53b5cf2",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token payload is too large"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.6_fields.len_1114111",
+   "sha256": "a7850806e15dca6cedb1d44a7b4e45d316b4d50afa73942a2a2057abd21f9de4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.6_fields.len_1114112",
+   "sha256": "86f3dcf0ec7497a7a47717403f5a77b94bab29190f3748d70f6d3f28a1d54fba",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "payload",
+   "name": "payload.6_fields.len_1114113",
+   "sha256": "90c2d70dd360bc0a7f223df8af20da0a62a87bbcd3f3a8240e692d85f9b14740",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token payload is too large"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.strip_0",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.strip_1",
+   "sha256": "0fb40220fc12d0d99ecccfddcc85c7e79f93d52a2e59c437b676b714ac01ee09",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.strip_2",
+   "sha256": "f2c2d8917fea4ca97668d771f4da29897132001d43db4f4b076a7c3f0d83008b",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token '﻿', \"﻿[1,\"kvstore\"]\" is not valid JSON"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.mark_alone",
+   "sha256": "e9a04423eec99d0d702697bcafdbdac07d8d1de3cf856b66356decebf889e780",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected end of JSON input"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.mark_not_leading",
+   "sha256": "7603f0f4658e8d0844c6029060008d01b669322d857a2ed93f87ae6f5560ee7a",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected non-whitespace character after JSON at position 13 (line 1 column 14)"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.byte_ff",
+   "sha256": "afc08922c44130cde53951722e6f07189c16791245930ea4140613cf4918bc8f",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.overlong_nul",
+   "sha256": "42914c5c115ae8ac7c6bed349e6211ea807cdd594d34e1b9a03358fcaf56d7cc",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.surrogate_bytes",
+   "sha256": "946a04073def30223c7b3b7526454c57bf960ded3b66f2dfde6e63091dcd2fe5",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.truncated_sequence",
+   "sha256": "e84ac738d6b7602bbb7fa152285b88ca28c4f881ea9bfc6f731aad1d115d0e8d",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.past_10ffff",
+   "sha256": "ac401fc86a4f5cb65e04117052743dce15fcdfba50b3ec22306d5d06f66ad5bb",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.protocol.max_code_point",
+   "sha256": "337d72f3ec56fa30f0101d5251a043a3694093b245da3bdbc31ee86189a94f68",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.strip_0",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.strip_1",
+   "sha256": "dd0e3d1024e40fcabe69587b73f62c95f7e510aee2a771bb7e87756ca2fe4814",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.strip_2",
+   "sha256": "d2e78f55cc48db551d0f36e5cae31bf0b7e1df9d5d71c1327defe2dda1ebdd2a",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "a03894e6b7846364dade7b8627955605b93938dae52b52c665a91f3652eb6618",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.mark_alone",
+   "sha256": "17226ccb7df790d8d870bf5cff6ba2dd56ee250749fa300aa3b8d60854bfce14",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.mark_not_leading",
+   "sha256": "94d885a8f50a84f17bb1af0c5e8cda0b0b5447580de1ffed6202659bfc5e2902",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "475d6e45bb6652ceea80d11970e0d9aae22f3e19abe655a3474b36a585ab844a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.byte_ff",
+   "sha256": "521ad305e67879932be6890b9d5696862962d2b42d149efab4bf0ff7244e8db7",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.overlong_nul",
+   "sha256": "8bda5854c81a8a0106f29551a9df24d9ea2edabe769dd601fb6bb21f0477e739",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.surrogate_bytes",
+   "sha256": "bf9e8d8baf8e7aa9503cfd2be2bfea208636e3e169dcd83a9a549aa9aa57f88a",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.truncated_sequence",
+   "sha256": "e15141028ea9511a2fe535f4d7c68ebd4f1daa052483959dce418377623b435a",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.past_10ffff",
+   "sha256": "10e689231daf0a099cf3c86ebb019597bb925902d49c8bdc54347fd14a0ff8a1",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.key.max_code_point",
+   "sha256": "7e8c8e5d19347c964115550dac176b765a87521ba456ba2073cbaa41657aeca3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "ae51210e4f57ec8fd8778403f2973d455de8d2f029fadb44a5bfa110f078230f",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.strip_0",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.strip_1",
+   "sha256": "d10f69a085fdd8d400187c2f57effc46bac3539d2ee5bb2ab981e087931cac43",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.strip_2",
+   "sha256": "a3db541eaaf01e248419b9bca8217a74f876fd9c33ca35acfd8ef8be475ad25e",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "e444fd57eda1804b1071e4ada0abc06160706e2bc467f87553b9ec2ba40be641",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.mark_alone",
+   "sha256": "08f17163fa596285210566a7bfe9c3193aab3bd65c8390df285c876ebdf2dd3b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore value has an invalid length"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.mark_not_leading",
+   "sha256": "2aa1a38b4f851f50b355685adc210ec6134635a479a2b62724d3aa7606dd2c59",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "fe4b4f4dd9c8f5bf8c282c6152bbd631b39443f02dfa4bdf486e446961be68b3",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.byte_ff",
+   "sha256": "c19e145564b4633ae164d5a1354a26008f3a3db3cedcea360c6c1dbdeaf5709c",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.overlong_nul",
+   "sha256": "b645489cab7acf3cc93a41d492bd6948bf0feafdd50283e23a25fb7ba914766c",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.surrogate_bytes",
+   "sha256": "2814d63ec060aaebecd4efb04fa75b6d0af6ea4c9118bf4e7d537a67e209c436",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.truncated_sequence",
+   "sha256": "631fd6e6fb075d0e688d6b32c96c037acf35cab7b460f8b60385ae068cc6b173",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.past_10ffff",
+   "sha256": "81d1fac237507c88bbeedc82294ae78f763642fc2d240007b0eed6cd7f8a443c",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.value.max_code_point",
+   "sha256": "0e73e0ac9821cef69e479313f329ee10ea22a910906b6016b95ef98ccb5c5ce0",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "03f95c82471ab282b1d160d0e2c9f809563d0e53421bcc30ead677228067bb82",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.strip_0",
+   "sha256": "7b6aded09643c1c4ffa6e87f220cc447b1f94fc4494c449501adc3c86515f1e3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.strip_1",
+   "sha256": "73fe1352e3782b6cf45697cba537a253056fe491186aef54f2de5a8fa959d0fb",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.strip_2",
+   "sha256": "0a3674fd46839b890bf8d00c73479353be90cfccb55858954b2a2018a1507f48",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token '﻿', \"﻿[\"t\"]\" is not valid JSON"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.mark_alone",
+   "sha256": "cb395ceef0ca384f0d3a54e7dd74dae0234ffae15cc5f93c42557a5c80b63f56",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected end of JSON input"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.mark_not_leading",
+   "sha256": "2da868d8b7676467b06f5af4be1d02fa6e4c3b248dacff9aeb7c8782d05c966a",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.byte_ff",
+   "sha256": "b7b4809734d222608c5c1ebb12f920685c5c3039401eb470e164fc69eef805f7",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.overlong_nul",
+   "sha256": "305554075d59da7db02fc8bc5b7da0d43844e0f94415730a0b9b0b37ca5c0c2f",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.surrogate_bytes",
+   "sha256": "0cfd550be9bb826bbee685aa450007448593340d15774432635a12248f73f5cf",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.truncated_sequence",
+   "sha256": "8468f0b6c3e37d1646db305c4710118f6e394c6e6ae8c3d3d2754d40a98f8d61",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.past_10ffff",
+   "sha256": "481dd15c698431738318bdc0e1d027a374bc5ea6824a9c171d95330cdfb86b58",
+   "pin": {
+    "accepted": false,
+    "words": "The encoded data was not valid for encoding utf-8"
+   }
+  },
+  {
+   "row": "utf8",
+   "name": "utf8.tags.max_code_point",
+   "sha256": "ae698dc696e31b582632d1255f1268d72fc90b526a3e43c41d6c6e634e2a825b",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t􏿿"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_0",
+   "sha256": "e8afec2ed11a398335394b91dbfa93f5c93874bd74d2b00b114d352e4f2135ae",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_0",
+   "sha256": "819f6a91f8af01d94114fb61d55f5a127a2640cc992a375520124df417fdd17c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_0",
+   "sha256": "f898509043ef2504bf09c62757cb44d328b04ac66d7c382ddd6f3011c8c57847",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_0",
+   "sha256": "bd2944c7006d2e8a39a6cc5221e5adda30e02b7e43913f432df893500fc15b0d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_0",
+   "sha256": "5ec9563c5f676aaba99750fb120058c0e11af2b5c6d69a902be41aecf08450be",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_1",
+   "sha256": "dfb3c03746339d37d692440b879d5e6bdaefe1051f85e7ab64510a79b1bbfab9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_1",
+   "sha256": "475f211f2d49e021f01d9d22f12a01121a38419813fcc032c1bdeca75db96305",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_1",
+   "sha256": "76f7a4b66d732ab7d7ab0874b68586f845986c7fad4af152467a6a4d85bef6d5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_1",
+   "sha256": "c55e108a90b89dd85cb5ca35089eee01fafd0e099685392571df276962f1d8ec",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_1",
+   "sha256": "f6fe06059075e2788f18df459bd01fb3a7de11bcc6082ee857652fe5dcf8bc74",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_2",
+   "sha256": "85b857c089cb5f89b80dab6e681f972fdb2488872ca3f57ec4bd1d7911243079",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_2",
+   "sha256": "fe49412385a21d34fa20aacc740235288a7d78185e884af69c1fa5fcabd6bc87",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_2",
+   "sha256": "5729f93c419b59fdb611a517ad66c616b4e249e259b78d1a2a50fd854dbc2aa4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_2",
+   "sha256": "ec9a51303a226ab09ad915010de949f8df42824091e9607f2b29e77571367eee",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_2",
+   "sha256": "bac1b1d52c1a5e14116281bf54723f22a5cf6a544b784065f38059feeb33201f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_3",
+   "sha256": "ed5b41aa2cb4f25b61e8ebb5500a2888ce674985f76df1bc6c62587204023309",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_3",
+   "sha256": "f8dd63206afababf6d046e156469532e6bfc4391c6de08bad325158377dbd4e6",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_3",
+   "sha256": "4f41731bf1eca22a146c96226c2bdee0378eb826c195b7585477b3baf3e07fc4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_3",
+   "sha256": "cd1b37ac7525509ec6e3291eda6d93db8e50229eef3eed90dfc32df3ab8c7730",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_3",
+   "sha256": "20f00949e10b09b101956255d17d2515c55bca62521d99049a4dc526e3b6cd88",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_4",
+   "sha256": "6fd61673a2149757821fdae1511aab85f315a376b4c6bf148a92b868d2467815",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_4",
+   "sha256": "6dfb3bb806ec392656f7438be5bd337c153dcc2e3a5b9a725e5382d853d82211",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_4",
+   "sha256": "0855a803f13625d094ba5f1e4209c01d1f96a2f6bbfc7ea4b539143c85345595",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_4",
+   "sha256": "7f7b037ee68cfca60bdc7eef8bad8db45fdd1fa144a245efeac637c9157f0902",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_4",
+   "sha256": "d35f025b06991f00c3dcdf36dfa81291de768b504f036552553ede55d311f728",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.space_at_5",
+   "sha256": "f0b8c33b58ba7dacf995d3a03baffed33cb8bd32eb5032181e175939ba9646b3",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.tab_at_5",
+   "sha256": "a227d1c26621666f33e8d0a38cc722b82b5a5090f05bb7fb3916fa4325476e37",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.lf_at_5",
+   "sha256": "035592b8af908d5ef29a22e2212a2ebf5361218f9df31775e3e3ab114bd6429f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.cr_at_5",
+   "sha256": "0863376901c029066f7ac6d9c5170005e58f69095a72c8cd398c1ad6b2cc5f5d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.two_spaces_at_5",
+   "sha256": "05746ffa762b76b1403c8d82e2d930314b64f34b7c30d17a663da18b785a3851",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.no_json",
+   "sha256": "e3029a8a58c97094db4727869fa47475e7bdb26d895cf1548bebdb7e311fa28d",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token 'k', \"kvstore\" is not valid JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.truncated",
+   "sha256": "035da8dbe7507f26d189ef43f2c4a1fe66d7b111a54e17ce36f067fe088db7ae",
+   "pin": {
+    "accepted": false,
+    "words": "Expected ',' or ']' after array element in JSON at position 12 (line 1 column 13)"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.trailing_comma",
+   "sha256": "8542361da2f6f0180bee8c39e0df4b1c7e0598909f14fbf543d2900ad1f07c0d",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token ']', \"[1,\"kvstore\",]\" is not valid JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.protocol.number_1e400",
+   "sha256": "26669922f199affeddf747209b108ecff4d3ec21220c869ffd01ac7a9b4c6e5e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_0",
+   "sha256": "536372b96bdedd96cd543e0537c0d483a92df1c9a578c6745b201143ac5a3945",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_0",
+   "sha256": "ce758b1a146cf583f19b4747cb00d36ccced70c848776d35ea8a75f680e72d77",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_0",
+   "sha256": "eadc422faedc8ee73a04132d969acd6e3047366e2550bfb5825583b852491c5c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_0",
+   "sha256": "219173529fca354f116a75359f30c42fb649d1e6068feea379552681a2f51554",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_0",
+   "sha256": "ea87272061d1dcb70aaab33f3691d62fc7326ca3aa165dd36d385f8a7a2a0437",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_1",
+   "sha256": "8954d0a3986e4d24987c759950f0d81a074536366f9fa2051759eba82a1bf28e",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_1",
+   "sha256": "0bbb6eb71756388aadbf05e6db4b666f354ff86e6879121f189b2d20744f5b79",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_1",
+   "sha256": "d81eede7b50446384f0e2380f549fc482820a950d41a247b58f7b8cff9fd0e52",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_1",
+   "sha256": "3258dbeccfc8decd4fe9bdfa11bef6b588458a536e9cf31719ea673ac2993ea1",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_1",
+   "sha256": "6158d4b56612fc5b4e984e799da6dc671a390486abee9cfde1b64bcca62b4665",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_2",
+   "sha256": "eff73126da4cba2cc4c295f1bde933933e155e8f109cf9c96ea0c9e38d3f5d92",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_2",
+   "sha256": "8b237665f0c3c596be469d33bf41b019d1093aa836d0c0137b07aa66975bbc8d",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_2",
+   "sha256": "a1538f6b465a762f30fb1e29e4fd1ce4207e07506fae7c9cb3151493731540f2",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_2",
+   "sha256": "9da56bf7d3809aac3d8d0e12bc377eb9b9c0c871f8d9fc1e2977b3193348ec19",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_2",
+   "sha256": "f8261284fbd975ae5d4a68da9b5ea85b516d196aa980d0ec56909bbda8228709",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_3",
+   "sha256": "2153795cd28b69ab5f4be61fec87aa080c7304f85f41e41405eb933cdee6a139",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_3",
+   "sha256": "cebc8752ec4a07d048f368267846f1a2412ae655989127c2d4d2e6fb4298fa3f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_3",
+   "sha256": "126a701a9818562b265d95f152b4cfd431183c94835e50f83c4a9f31db1fa8b6",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_3",
+   "sha256": "a01bba3bfaa70fa218c965ad21863a4e83a746b1e99a0eb0e7903754654abc16",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_3",
+   "sha256": "5294752005015137905c672615cb8a7eb39b8e29f21660d8e38ca8eaf073b67f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_4",
+   "sha256": "0f4fb83de18992b08ab61412ff75f01cd497b93cc4ec9207e91da2f7a6f4c24f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_4",
+   "sha256": "07149dbacd31d9e0ef4c701e12ba41228dd73fe8163d86f154bbce7c7b10f7b2",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_4",
+   "sha256": "990cf84e07609898a7f628e82a241d442007dffed249a8fc5806a7d3cee5c14c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_4",
+   "sha256": "431a3c822103e1a3f3ab8f69dc626d95e558c9bf89c6ef44e7c2e6902bc5d994",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_4",
+   "sha256": "e3237a712d41242c16119316d358bb4c97bca61ba8eb8a6f3073bc2c4a2fbd7e",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.space_at_5",
+   "sha256": "530d0ff4c4dbbd935f030c3488361736fa17f81e5869730b1a66d13ea9aea754",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.tab_at_5",
+   "sha256": "ba903e0d71a4cca2a0985d9e570609a7b234d73ebe6424c35504784beae84a88",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.lf_at_5",
+   "sha256": "39990e4ee8e89f32a36dcc6ccd549937bfe900241869c0fbc39353018f400a23",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.cr_at_5",
+   "sha256": "0b504b9640126c9813a200d5147bf5715d78012e97ccfbc1b1f8cde00fa9752f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.two_spaces_at_5",
+   "sha256": "69a626156193edf61e6047a00cc99838961377eb736c19bcea50942d3c59be58",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "u"
+    ]
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.no_json",
+   "sha256": "8419630fcb175f76654567346fe2f2616e219721806e513e805041d20a92e840",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected end of JSON input"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.truncated",
+   "sha256": "fb9c8c1eea83915476c97e51cd941d68860635a0f7bdb6e709af255b8931a91e",
+   "pin": {
+    "accepted": false,
+    "words": "Expected ',' or ']' after array element in JSON at position 4 (line 1 column 5)"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.trailing_comma",
+   "sha256": "7f7da89676c24184c9c3ff9159718525196f27c3782941375da81a00fcf67f46",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token ']', \"[\"t\",]\" is not valid JSON"
+   }
+  },
+  {
+   "row": "json",
+   "name": "json.tags.number_1e400",
+   "sha256": "3d5a2e68ba173ba38367e709dc6782a091e4315d1321ff47b41f43a08bf9c063",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_0",
+   "sha256": "c7ade89e8fce111f1ffe457b8afb97992f6d1fa3bb12c4e3f42e903463dbb6f4",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token '\u0000', \"\u0000\" is not valid JSON"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_1",
+   "sha256": "aa2c56c44532915a80fca8f0430a84ab4118fa356e1480c2eef8ace3b76fa9d4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_2",
+   "sha256": "a59224a32b6e38ad45314c805163a22faa3620d240596bb5edec03e37cd08575",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_126",
+   "sha256": "d981156e1464dd82db21f72b8d0215aa20596760e6a4d608f232a952f2536e4a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_127",
+   "sha256": "ebd6df3d218dd7af97ec4641103c3b077d66ec136302330065d08013650ff97b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.protocol.len_128",
+   "sha256": "0f3eba421dc9362ee74ec02bb29a1cf8a3a83470e88a3d80f3f4e92dbf2a2895",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_0",
+   "sha256": "6d87deeeac55afa8350299ea6839077edbcabd0158ef1ee98279d27df1a5d0c7",
+   "pin": {
+    "accepted": false,
+    "words": "Unexpected token '\u0000', \"\u0000\" is not valid JSON"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_1",
+   "sha256": "5da8ef3024b30e65405824472e4eb3836d603953406511cf36716dcea1d24773",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": []
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_2",
+   "sha256": "4d56dc1495541a9e1a8f7ef4c0290337f2b6b5c36dc2bba300c47316c7f283d9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_126",
+   "sha256": "346be92b8f65d16bd0e324a110bc60a1190b871db41291cc33141af6ae849786",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_127",
+   "sha256": "6bd403b9c9e96b42bae29516e6858222f78cec6df7618d38447d84fb065a6f88",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "json_depth",
+   "name": "json_depth.tags.len_128",
+   "sha256": "94dffea1d6e0f13426a3a9ad8c565023e28b31b20f2866c0a447970b0e0fa1a6",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.len_1",
+   "sha256": "2706d4a0a58025f4b22c1776b0cb0de7567508bf4a7d140a49ba4be10b34afc9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.len_2",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.len_3",
+   "sha256": "a1c619bdc641687450da410a8190595a841d27ee20c5fee1eb5e91d4dae2ae5d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.object",
+   "sha256": "c9fffe9741b8f0fd4b4b364b94132fa3dc757d31a63188d1541fd4f141618545",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.string",
+   "sha256": "7d646118d34bbc91b0b98361ec0b9d3a36d3ba8079ca729b03603c01c9ea8a6d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.null",
+   "sha256": "a2fbb291c7d40b2681cc77b3cf96974a11324d693cd946581e048a3f142e84eb",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "pair",
+   "name": "pair.protocol.number",
+   "sha256": "e1a81586a04a146f105110f7636ea3b9bd61af8389169a70fd60cbbec035a315",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must contain exactly two fields"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_f64_before",
+   "sha256": "897aa83b7f832b4d092b757664e22fa14a507bf8e02257d3ffdf89ec6b6baf6f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_f64_after",
+   "sha256": "d2e55ea6df39216e47255849db1b91709cd4c7cffb42d2063c5874338c06a0de",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_f32_before",
+   "sha256": "fc62888424c2c8502feac28a1415e2ad7d71d15a7f2c0f180d2129280f966fa8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_f32_after",
+   "sha256": "c26b3e6668fc06724f8920e027c0be7b75ce3639188f1a3c5c963892e7b977b5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_half_before",
+   "sha256": "48957102ba8764c5276c46b4848cae34cdb4bf116255e1657d8d6852fb38db46",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_half_after",
+   "sha256": "28bae1406db501b942305d42708726cc6da27f2c8b14d304dd3d70332e2de9c1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_twentieth_before",
+   "sha256": "db74c02d7308a50ac039dee8573ab2d214760a9c3de10e08221268fc0345e3b9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_twentieth_after",
+   "sha256": "8e5955dfe5ad523490e7bc1e1803893b5ca3bac14dd24f5cdcc76ad1619a59fb",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_int_before",
+   "sha256": "0c2a0a75dfdff620ba95d731a1ef174c9997f6685b31c0ea5777a2fecca658c9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_plain",
+   "sha256": "a2147184caac043215395b17926dc88b6fb91fd5ef76231b3dba80433449ae70",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_point_0",
+   "sha256": "e5ce7b3b462ef6b6b92a83041789e4d08695a9805981ce27d62925a5702f2b86",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_point_00",
+   "sha256": "bbb9a0eb2558520fdfbb7f129b26d6e4dfd34f3cda3716db270adf8c0c10ffa7",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_e0",
+   "sha256": "a1ed7e7220b0cb6372ac4163be7c41f309bfae5dbf6bd0dfafce26c9a7d8fb46",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_upper_e0",
+   "sha256": "9f1b30886d19b16e8c6966d0b52dc7381d24a527207ebcda66f6945d9f39b55a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_e_plus_0",
+   "sha256": "223d54e18342390f456ded25f14be29e02f876597e1d1874dd8e15bb67e9242c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_e_minus_0",
+   "sha256": "d2daf9e7239709aed68fa627bc1de3c3bd2906ccd9fa1116bf2b6a8c2b90a251",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_tens_e_minus_1",
+   "sha256": "e395b1867a8547d2e85fdd458bc6fbb4d54f82fb2d722bc320d842d7d46e1fda",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_tenth_e1",
+   "sha256": "69d10bc62ad6554a462eff75233cbddbbc7791affb908bacd1515394ca12ccd5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_minus",
+   "sha256": "be3533184540a477636d43d1efca726250482d7412146fdf4dc1930aa771eb91",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_minus_point_0",
+   "sha256": "d085c69f788ef4d7d892ed79c4bcd407099fda62a5ed86d25d5b98864f746057",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_minus_e0",
+   "sha256": "e08d20f8f64c965ffa3041081f03decd05823294c200f9e1a5a173bea1a0a30d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_e5",
+   "sha256": "5f6a05846da7f368f1175f56536ee60134e586259b0957427d6928621631f454",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_underflow",
+   "sha256": "44df216740e81f8da57a05e453702b9ff1ed55bdf7a747bbdc98a88cd2ae4f13",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.0_as_minus_underflow",
+   "sha256": "94cb592e94b7db19b3963c018d07cb403b7bfd50eaf4b7a03439151badcef0c7",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_f64_before",
+   "sha256": "3f4368b4c9d8d8433f61a1272ec5082ed8fe86528113fd99280e2a4be155fb96",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_f64_after",
+   "sha256": "e8fcfec73be722619d245ba6450b0e04489099374223d814b1e34521db802eaa",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_f32_before",
+   "sha256": "82036621155dc21067f4afeb35315ef124b7eee183a69ad2c02f0945a3a2908a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_f32_after",
+   "sha256": "e1b736600b6975593444661881162577f58bde589ae2e2f42cc53373d8e9f990",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_half_before",
+   "sha256": "2aeb07789e8a85fd1fda8fd29e4e724e06510665b4ce6c71e203f50d2da01cb8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_half_after",
+   "sha256": "b4c060cf33a7a32b79fee3bd71ec89cd48d0597301126eb343607c8131e1b1f2",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_twentieth_before",
+   "sha256": "bd65c47dd4b645f3b41514c3699aaf669432484059ee824294dd731918872f9a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_twentieth_after",
+   "sha256": "70766122e60898ba9bae660c3474757c6d7ff48678d379e2fabf71f7a0cfbeb8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_plain",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_point_0",
+   "sha256": "ef3d083e3edc69d1b4ff73343fa71089858c0da40adacd22859a4951ccce57c5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_point_00",
+   "sha256": "c9fe3ccad94ddb6fab707fce91d690439814bc187c3e69f888dc87658922e3e0",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_e0",
+   "sha256": "387488b17b5df00d30e30e42f2659558536d5fa61181d7b7b0db2b3c58b9f56f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_upper_e0",
+   "sha256": "8cbd06922325e6d3c4a27e86bddea8d65670170a9f3e8ef206fc361a5bbd8229",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_e_plus_0",
+   "sha256": "4d388f94c8752e94cb8677b3aff8673ef4385756862bcb62e2f05453cf9e8892",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_e_minus_0",
+   "sha256": "857629389165845525ffb277a05bd9ec12bc7e8b47d7d95e52d736f2a58c93ab",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_tens_e_minus_1",
+   "sha256": "662c4f13c2dfc9fcf94efe780b2a56bdc4e4bda186bba63e7a8aadbe5b6430bf",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_tenth_e1",
+   "sha256": "e8efec7622948e83af9f7ce375e644da09fd61f299bd763d5b42ee9ecd3d6ac2",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_rounds_up",
+   "sha256": "2e3f0d1dbabee05391fedc2cca93602c15c3b91298a7086d3ee19807135239e1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.1_as_rounds_down",
+   "sha256": "39b2f30b8a912bbf67663e3f29d35b8b88195b73f2aec8942467ad691e85c6c5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_f64_before",
+   "sha256": "83a76e56de3d47720fd3cdf62e492907358d56671bb2f59369c725dce4510736",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_f64_after",
+   "sha256": "95747ead76a9bca12d72f57b9c1d87ef7385a9a31783c1f2b2e2eae7e8f9e5d8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_f32_before",
+   "sha256": "b6ef8aa1c01afe1f156ce9191cbdfc45d527d17a2ff702d50e1438e22da392af",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_f32_after",
+   "sha256": "d4038e0ac951e2e4588697e65a15775530c060d45ebb21a8825d343b178e7e80",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_half_before",
+   "sha256": "371fee589d99daee4c6c49a586702204ed0f168a8af25d03e7d83ba419877b0d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_half_after",
+   "sha256": "3640e5ffea91134ea45beff5010c477a58a039c05f089b155d948af1cf3e409b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_twentieth_before",
+   "sha256": "b761e19cee6a6a161e14c39462c48fa3c0e8a0fe259ceec6de21cd5de95aab40",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_twentieth_after",
+   "sha256": "5ff7d34b2f8abe66ef9e5b8f7a2142ef4f7b181b7f2ba8f8927cee26338318df",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_int_after",
+   "sha256": "652c7a61a70492a434c09d36f934ab2da767045756c48d08cf85d75ad4e68da9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_plain",
+   "sha256": "e6de67be1f376acd50ad397e5887643a655150814d7f6cf45ede3e27c2fa3440",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_point_0",
+   "sha256": "9d1d2f5cf5f7a2d98d4628bee79726eb8e601f609defdbe6d262b69cabf40a32",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_point_00",
+   "sha256": "502233e90b3e4ecdf5cd43508c8e586f0e74bf4b14d2331ba9503860d73d081b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_e0",
+   "sha256": "c0277cd2b2179bf8c6c80a4cbe434913bdfa44a0edfb1ace71e6dc42e0f0f068",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_upper_e0",
+   "sha256": "3cf9c5592e1fd96e1f8ce216844eed0e14a370fa587b806b6fd7b62b9bc91275",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_e_plus_0",
+   "sha256": "516e3c90c9382c7d3caa6a0a007817f0dc29c3b4d6dc7c322e7129b4b0f8b28e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_e_minus_0",
+   "sha256": "8e540032301a3171b76dc6e662a15600337a255e6468c80e001ba37dd00e3cf9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_tens_e_minus_1",
+   "sha256": "460e961c2ef722ba9554af15881637c57a617d59b19cede06a1b04497d84385c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_tenth_e1",
+   "sha256": "964b245357ddc923320bfb8399a9e60eb79c3601fe89aa3151bba8234e7096e8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_rounds_up",
+   "sha256": "66345e85f58b393a0bebc2f789249a0347d3e8145953ec74629a916b7674bc3b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.2_as_rounds_down",
+   "sha256": "b538863968d0156437beafc869fa3d10890b20de272d50f3ed0b9c0c6a57fbf5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.text",
+   "sha256": "9d500518ce8b671996de1f6486bf3c7325a94a0ae8240994b1662159a66269b0",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.true",
+   "sha256": "4178de60c4332430042338827e8de31877296c00f3e4f127e881e15133016f23",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.false",
+   "sha256": "3bbe567c9ba021631b1033740ba22f54e335cbe4cb13764477970c0091ac0a82",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.null",
+   "sha256": "a876e9fe04e2beb0987d38851da61bbdc5556ecdec996db51b3ba22d0ff96035",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.array",
+   "sha256": "2781d72dc21dd5ac183cf7a1a3c92beb28e0fec10dc24209ca1dd20435c106ba",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.object",
+   "sha256": "dbed3d828c788da0dad60331906d80e8d9d6e68a4b1a6c453a78dd0869e49d58",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "level",
+   "name": "level.level.past_u64",
+   "sha256": "3ca4cac7e3a82adabb16802ebe9566d951faf0cc953efa1aee3571128b3cfb85",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "name_type",
+   "name": "name_type.name.number",
+   "sha256": "426f5c3d597392838f8a6456e2bc56b15263aa3701514cf49e0566619cfb2668",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "name_type",
+   "name": "name_type.name.null",
+   "sha256": "e1cfd57a9e0d3c69ef5f8db9c7e9d5c7fa4b05103af3eb52c649b116099ffdff",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "name_type",
+   "name": "name_type.name.array",
+   "sha256": "67c90d20c2b0dc726e866d5b04126817372e3b9d3f0072b0874dce4c31513a3d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "name_type",
+   "name": "name_type.name.object",
+   "sha256": "1ba51d7a6371e6766a401b6ed2db831c9521dd79ac8ab9f69b220a46125f1c9a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_4",
+   "sha256": "24985b9628f9332e3a620f721614140ff965ecdc443f4b055ab5cead16aec900",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_5",
+   "sha256": "8efa547363d73473a90b37729efe373d3c10038f8d0faefed58d1e248b91ed25",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"nnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_6",
+   "sha256": "94329a392fe7cded668224ce822952a68ebf967ff690392ab033c1e590381d2c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"nnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_3_w2",
+   "sha256": "4e2a6f6a59cfde0087827a76d62fa49ae0fee5c65922deeba3b8298fd9d51624",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_5_w2",
+   "sha256": "4a639e0f62f2d44941ac9061f6dbca8c4daa65848820fb74c48a8d3a5e451b09",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_7_w2",
+   "sha256": "095e0f450be426bc93e4efc54c4fe0dacecc42955ff175f1fce0fef32b6f43e7",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_5_w4",
+   "sha256": "6558ab7a24935b140270f794871df0cfabb49e64760b2c2bf9344176fed33fdb",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_9_w4",
+   "sha256": "ee70b4009e19d6dd75d235a92d7f30160e0a683d64db46c15b04f53b917e540e",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_399",
+   "sha256": "e8733f08227304c4ed1ce357f349c9bda28cd2120bb152c234bb93d2d208a4ee",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_400",
+   "sha256": "84adbd503233f9f7463b37303a998899034c514b8e47ce3b41542627a688c675",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_401",
+   "sha256": "1a7f4b2018d863a198407374d85ef56ce3421cadae7e1cd4dc627c4af4afff2e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_398_w2",
+   "sha256": "dfca632687bec9e1101cdc6c62ee1fedf38355ea10254a6819adf8bb93742975",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_400_w2",
+   "sha256": "e8e83c55d85f57d414027525cc976fdd867dc0c84bbb3b651bdfa0e1464cdc7e",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_402_w2",
+   "sha256": "508cb6c85ca3e34ddd700117722bb081aebd7a0f963937107cb941bff215c32e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_396_w4",
+   "sha256": "bfcc3182bccdbcd98415b36624b7f65e4ed0c8e97e9815fa24d9b27d18851c63",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_400_w4",
+   "sha256": "ef23e6d90143598d83504ae727e1ca9db4f54c2245cd5d513483e5bc326043b3",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@0.len_404_w4",
+   "sha256": "8bf2f71ec41f3adecf536b3e32b498172a536c618b789824bdcefc8f2c0c4ddf",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_4",
+   "sha256": "d0975b2a183077f392a8c90c16a2aca8a9215f63f821fb44959e75e89b166e91",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_5",
+   "sha256": "a96c1cf0baecc17ee58861f8e8c9a451587e1b99b596c14d81e4b3322e9a5039",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"nnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_6",
+   "sha256": "a78ba6b8babca7505511109feb56e08ad283103d13040447059a15589fb2b63a",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"nnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_3_w2",
+   "sha256": "6b992f1e5d6aad7f872e2cc5f10894e4be43c997f7483875f45c04b2652131f5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_5_w2",
+   "sha256": "f21d4adaa3fd9d33d35bb36368fa1afa2453b3d6549f30be4a27dd0caec550a4",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_7_w2",
+   "sha256": "aea2e1b933f39944ee7ddd47e6cc1c0a097359be91ba28c468ee5d7eb65654ba",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_5_w4",
+   "sha256": "a912582a4fbffa8f1ce57c70161a484bcafd7cc3e7b2c14487d8f634fed64228",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_9_w4",
+   "sha256": "ee43009d5dafdae3199b58b04a486aa43746fe375be43a2ce7a880c7b26a7dc3",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_399",
+   "sha256": "7fcd4be65eeda6d380fe17f42067ff7bff957c28938d19cf0d151beb06d7d32f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_400",
+   "sha256": "b4606e49078608932c579ad98106609a07de290b6d22262372b77f1827d96b9f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_401",
+   "sha256": "71f2f81c947f1540e5368d9f60272e288f7a2332f4fbc226204379a9ed2691f9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_398_w2",
+   "sha256": "14bea5f24e33e00516e038fd050593b90e34bf5a15c12beee1181fc87ed2263e",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_400_w2",
+   "sha256": "006ee51779413db4547d18c8fa488ced08e6edec074227072c5a1b1e1e2d6254",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_402_w2",
+   "sha256": "6c737a924a6b81edd65f4266098fbc88c2a1247d36845e6b51df7f99e6380874",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_396_w4",
+   "sha256": "635988369bf1e8e7c8ca24741fa719f86e3aedb0a6b57ed5e430dc8fd23d20be",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_400_w4",
+   "sha256": "24d528a375345184f510ecc6988a5e794af7e0e72661a45f4f34a9c2d5ef8cbb",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@1.len_404_w4",
+   "sha256": "d5b3ab0c7064847987c363b57631999ae1b2000545662da0207a25f07f95cad5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_4",
+   "sha256": "5e5a5bcf30d5ec1b40c34619a4a55f4b831e52d88482e00afe81b32d60c63a5f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_5",
+   "sha256": "5064a26099204ef5cd8c0b881908fba27ecfadd3fc4a89d6493d94801e4832a2",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"nnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_6",
+   "sha256": "1aeda9964df67c9ff3b2c88dd7a83e90734ce0cc358a3b23bb9aa78767b192ff",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"nnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_3_w2",
+   "sha256": "38fb14d4e15e7632ec017ae5fff62103095f01d3ae518ef60e1226893d09aa2e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_5_w2",
+   "sha256": "36d2955fb66a04cf7773548980a9dfb638a2541f9df3182c44af886e4fe5186b",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_7_w2",
+   "sha256": "5ababaa5263ef1474fb98b2e9ac0ff30b8ac0b3c724f7daebd57a99dadbbcbb4",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_5_w4",
+   "sha256": "c0ee933c9a8a724831be9aeee2c4a6f74ef081213d1f46a08480545589a57031",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_9_w4",
+   "sha256": "674216fc7660720c7010ddfc422def336e95cae04ee785075eff91ac907773f8",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_399",
+   "sha256": "545c8130570d711944820fa37611c63145cd7fee6740ad5ae290a944d492671b",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_400",
+   "sha256": "0b3cd02567f5e1e6666d8c834eedad9f6d689081a6f6826973c0cbabe9f1d9f8",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_401",
+   "sha256": "afb60858da9ba40da8b071de872f4ddd47a502fabec21843176bbc474d3d01aa",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_398_w2",
+   "sha256": "6a8749e5a53eb223cb826a681e95b7c4aeb19f4baaf3cee6828c68d42ab90270",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_400_w2",
+   "sha256": "0072d87b496cef6ae7090aff383b23b52578a6bb5a47a031a69be270747464e2",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_402_w2",
+   "sha256": "5a43d0384e598c3cb33525b9ee7b16db28708974bb91599b60a8e92e0262d3cc",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_396_w4",
+   "sha256": "e2ba894497b8c7b3180a5fee7e598e3aa64fd05e0fd8d1a3d477b583a625941d",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_400_w4",
+   "sha256": "92ad4bc93d77d15177275b6ac66b8f28d98fac6489c1ea06be18c7c71afcab79",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "name_len",
+   "name": "name_len.name@2.len_404_w4",
+   "sha256": "71b7e76bc4d79aa7712521fb20273a27a72f1a0a04aa989b8137a9498c013510",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol name is invalid"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_0",
+   "sha256": "6888a961e5ca15b58372da813d181b01800fbd5aa262bf5cdc92ff7fea45ae52",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_0",
+   "sha256": "092d28f5403b382380d396ba366b92e43b27ae3639bf7f30a7538022cb68aec5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_0",
+   "sha256": "292976c9c25ba979eeb5ca000e064378687568a27d76a709b2ab03ad6062dab7",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_0",
+   "sha256": "6fdc236bb671230d130901d305816127b3b9d0de14aca2b2901f68280d708e5a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_0",
+   "sha256": "d47ee84fe0df066336a846c53cc7b273422225e3a83cbbd6412b91fb55e77e3f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_1",
+   "sha256": "afaf78cb7e8065ad3c711939984c8163e1d764dcae5829df062a4e78e2e0eb91",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_1",
+   "sha256": "6c0182bde35ebb5d086f9c4d1e9375b68117fd0de5d21113807196887b8ad09a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_1",
+   "sha256": "e9ae77521b7eb1b0a4603c79c03f08cc9125a211ab422a94613b97e1ba8e70ff",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_1",
+   "sha256": "c31f13cb0d2bebc5990ee971ab969ebef40921a8fb0d594a57e674d9db563010",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_1",
+   "sha256": "2283b875870d2ffb79caad20c8e5e9bac63b3fadd60986d9afbe029b9f86d130",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_2",
+   "sha256": "2eea0ca3a708c79e5c8f2f96588a8510d44394183d054807d90776a71cd3754f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_2",
+   "sha256": "b78347871dbdd868bb4888074f4d99f941842362f6dc87983881647597f2dbac",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_2",
+   "sha256": "55a1c4e26e2636b5020041b4b3c5f5d47796c5e7a88d0caabf6d531e0e7a4a83",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_2",
+   "sha256": "0b2ee4c92a8048c65882418b5024df7752e1620191fb520d8d8020e16ba3624a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_2",
+   "sha256": "87f168900cc2fecc6fe080cbd9f5184f874ae2cbc9521132bfc2fb232eb1b31d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_3",
+   "sha256": "42f79f27cff89fbc9a5fe40c66fa72f15662a7a3c0ccaa24f4d60d839422d792",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_3",
+   "sha256": "458171b0e9bc3158d1ee88c100fab959415f0258c04eae3184a240d7b94ef9ee",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_3",
+   "sha256": "5d6643506796b947bbc0f85600d28dc606d6d17fe20c27a369a044d6f30dd4ac",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_3",
+   "sha256": "670cf93a7bb01245262991dac0e658ab31f3dbf682c482e4ff7a72f735de2a87",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_3",
+   "sha256": "1cf7c6d0e4edb0736f7a7621ce0d03b7326d119c5b119e595feafef74d877856",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_4",
+   "sha256": "c418928cd8a857be39e0345c4056b16632aa5a0e76c4b62ce6691b9100b6f7fe",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_4",
+   "sha256": "f359e6886cd8e6d4029497938e39ead50fd8aab469a329fa6deaefe546af75cd",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_4",
+   "sha256": "a95806b7803f0c47c8f1437f18fbcf329e5c2c621d75ee82ea95dcd1b78dd950",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_4",
+   "sha256": "379600df0610bbe5293794f0a98473541720e2243b36e19849d79e0feae5bf74",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_4",
+   "sha256": "b9d2ba9f13cc58fff4e1cc764b7c3694c55e4c3aa0d00aa40eede8392fd2ae99",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.space_at_5",
+   "sha256": "36f1d9cc5bf05a8a06084f30f4f58dcb776fc7e38e80a1eab266815c9ed04c9e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.tab_at_5",
+   "sha256": "c0c99b2b54fa7b4a88445f80c0b9740dcb8ccaab7783ea334dc7a9041ba74b0c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.lf_at_5",
+   "sha256": "485db2bb1296718b3586afeb60145bcba81f51bdd3ccd3882cf3753b4900fa16",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.cr_at_5",
+   "sha256": "4f09245ba6c7aa04c0316c247bd6c3c4da4523ee72ad6beea72f1e78cdda0307",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@0.two_spaces_at_5",
+   "sha256": "77f5b627228450a6097ebda85374f8d1bf34dbbb700925d9c46d170787a72eeb",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_0",
+   "sha256": "e8afec2ed11a398335394b91dbfa93f5c93874bd74d2b00b114d352e4f2135ae",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_0",
+   "sha256": "819f6a91f8af01d94114fb61d55f5a127a2640cc992a375520124df417fdd17c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_0",
+   "sha256": "f898509043ef2504bf09c62757cb44d328b04ac66d7c382ddd6f3011c8c57847",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_0",
+   "sha256": "bd2944c7006d2e8a39a6cc5221e5adda30e02b7e43913f432df893500fc15b0d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_0",
+   "sha256": "5ec9563c5f676aaba99750fb120058c0e11af2b5c6d69a902be41aecf08450be",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_1",
+   "sha256": "dfb3c03746339d37d692440b879d5e6bdaefe1051f85e7ab64510a79b1bbfab9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_1",
+   "sha256": "475f211f2d49e021f01d9d22f12a01121a38419813fcc032c1bdeca75db96305",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_1",
+   "sha256": "76f7a4b66d732ab7d7ab0874b68586f845986c7fad4af152467a6a4d85bef6d5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_1",
+   "sha256": "c55e108a90b89dd85cb5ca35089eee01fafd0e099685392571df276962f1d8ec",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_1",
+   "sha256": "f6fe06059075e2788f18df459bd01fb3a7de11bcc6082ee857652fe5dcf8bc74",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_2",
+   "sha256": "85b857c089cb5f89b80dab6e681f972fdb2488872ca3f57ec4bd1d7911243079",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_2",
+   "sha256": "fe49412385a21d34fa20aacc740235288a7d78185e884af69c1fa5fcabd6bc87",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_2",
+   "sha256": "5729f93c419b59fdb611a517ad66c616b4e249e259b78d1a2a50fd854dbc2aa4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_2",
+   "sha256": "ec9a51303a226ab09ad915010de949f8df42824091e9607f2b29e77571367eee",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_2",
+   "sha256": "bac1b1d52c1a5e14116281bf54723f22a5cf6a544b784065f38059feeb33201f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_3",
+   "sha256": "ed5b41aa2cb4f25b61e8ebb5500a2888ce674985f76df1bc6c62587204023309",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_3",
+   "sha256": "f8dd63206afababf6d046e156469532e6bfc4391c6de08bad325158377dbd4e6",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_3",
+   "sha256": "4f41731bf1eca22a146c96226c2bdee0378eb826c195b7585477b3baf3e07fc4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_3",
+   "sha256": "cd1b37ac7525509ec6e3291eda6d93db8e50229eef3eed90dfc32df3ab8c7730",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_3",
+   "sha256": "20f00949e10b09b101956255d17d2515c55bca62521d99049a4dc526e3b6cd88",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_4",
+   "sha256": "6fd61673a2149757821fdae1511aab85f315a376b4c6bf148a92b868d2467815",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_4",
+   "sha256": "6dfb3bb806ec392656f7438be5bd337c153dcc2e3a5b9a725e5382d853d82211",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_4",
+   "sha256": "0855a803f13625d094ba5f1e4209c01d1f96a2f6bbfc7ea4b539143c85345595",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_4",
+   "sha256": "7f7b037ee68cfca60bdc7eef8bad8db45fdd1fa144a245efeac637c9157f0902",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_4",
+   "sha256": "d35f025b06991f00c3dcdf36dfa81291de768b504f036552553ede55d311f728",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.space_at_5",
+   "sha256": "f0b8c33b58ba7dacf995d3a03baffed33cb8bd32eb5032181e175939ba9646b3",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.tab_at_5",
+   "sha256": "a227d1c26621666f33e8d0a38cc722b82b5a5090f05bb7fb3916fa4325476e37",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.lf_at_5",
+   "sha256": "035592b8af908d5ef29a22e2212a2ebf5361218f9df31775e3e3ab114bd6429f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.cr_at_5",
+   "sha256": "0863376901c029066f7ac6d9c5170005e58f69095a72c8cd398c1ad6b2cc5f5d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@1.two_spaces_at_5",
+   "sha256": "05746ffa762b76b1403c8d82e2d930314b64f34b7c30d17a663da18b785a3851",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_0",
+   "sha256": "53a0e732c97f4e990fd472a056eac40084380bdd458fdf35e318986f2eb1891c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_0",
+   "sha256": "74398605866659bad314cf2694acbbcc5054604811bbb33c803b9ad07e94e024",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_0",
+   "sha256": "1cf9997b4ba7d15b16763b7f0fc9186786cde64463ef1ad6421a5b78ed9a4d8a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_0",
+   "sha256": "f94c711c483e120df598329ea15482c1fe17220f407368ffc7a1b49f249a244c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_0",
+   "sha256": "d18526a6807f3526e3d3663ad660f3b4aaedbaa550151a73cc7f0bc65371a456",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_1",
+   "sha256": "9369b723b7e02b2ea0e8077a31538cc8524a259899fbcfccc89a55c8f9e3d2f1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_1",
+   "sha256": "86a52315c6efbbd54b463655b140d4aecf2e11063f138af5ef548cf9fa075773",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_1",
+   "sha256": "de1a80e0af224f9b7f32c454a88d9be35a0219e40b63b2697ff9b34ab2193f7e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_1",
+   "sha256": "758fb24b29cc9cbad83b8bd8ef8cdc948183892d324e11ef6a1414ed5c1262d5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_1",
+   "sha256": "3cb2268d8049f166b268b813436153e33f00ea0fe044e0181f7bbdf02ea672bc",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_2",
+   "sha256": "dbd4cba9b1fa000b484d9205ac39088cb2329e7970aba7424a0be6e995d7811f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_2",
+   "sha256": "fe92b72e5c9cfc668f6eacb8d1a53b0bd8438e17a628c2468735948721928ffb",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_2",
+   "sha256": "db0452fa7b963002e5df5266809bcb9c700109f81a001abf585f92052e4ec58b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_2",
+   "sha256": "0fd75b91b46270652e861d8118d53cecc89860ee71200d07ea13f293118b771a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_2",
+   "sha256": "bdfc94df6f60ecacbfb594ac30be13ec6c1bdce0ac79aeba7b0cfc1a190f57de",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_3",
+   "sha256": "c333bbc6eaa330bf2df66c70f2bc5740558525dad855050ac7a223500ff79990",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_3",
+   "sha256": "4e4611703fc66892dfde1abdd583b542bc2f132792dab7c1eab6761657025f8e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_3",
+   "sha256": "a419f109d8abacd336e4520c33b9879e1fbca8acfe9f44bd069bba4f8dd368c7",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_3",
+   "sha256": "5612ed0fed157e72b70144a99d529c710cb7cb3e6ef171e0cde095bb41bdec71",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_3",
+   "sha256": "1ad57173ff8c051d12f548460c6e573d7cb097e924f9beb18bc41d02ab4e519a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_4",
+   "sha256": "1c745fc1478d0df746d1d291a36b0c7569d979d8814c69f6a2a2be4e1df853bd",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_4",
+   "sha256": "2d62616e8f332bf768d69068a24e8bd1eafcfcf65f44eae1307b9553146f4c73",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_4",
+   "sha256": "1affb63c44ce5c5d1af2ffa4a2aba4806b2c2ff55a0f2423a0d7087ee52b571f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_4",
+   "sha256": "38e2308fa7bc14441712eed3d249f51a705899f1e1903bbd3cb556ac988be7a9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_4",
+   "sha256": "0a0d82ff63b3b7c5518d0532ce4e9906e51e95a10a5681b9157cfe91c01eb38f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.space_at_5",
+   "sha256": "36bb8461350bbddbb198ca6c45dcb5cffa6836b6055308c115b568b5426e4b02",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.tab_at_5",
+   "sha256": "31045954a859afe7a551f8083a410bf20db8e83a38d7e1eb12fd34ff048a48ca",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.lf_at_5",
+   "sha256": "1622dc8cb1a219eb66fb22ae4fb38046d02507eb36a449f160849d101c32cfc1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.cr_at_5",
+   "sha256": "ef7db5d309352269a6a02f56ce3130537645aa72716bdba7d38f0121dad3451d",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "canonical",
+   "name": "canonical.protocol@2.two_spaces_at_5",
+   "sha256": "4e9970e00ddae95b0f886cabccf262338828c393e15b345932a62b82550b40c2",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.hyphen",
+   "sha256": "9750c69fe28e2fdc9991e86814f0141b0a6a247402913739c68b8cb52a062e71",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.double_space",
+   "sha256": "1f7a69263d117f47c3f141091cda73b121e405f5cee922ca88c392bac3bfe98e",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names cannot contain multiple consecutive spaces (\"  \")"
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.ends_protocol",
+   "sha256": "1d498c65a17af05058c2abde51f683675899d6f22d5f366f87f39be689d91dfc",
+   "pin": {
+    "accepted": false,
+    "words": "No need to end your protocol name with \" protocol\""
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.three_chars_six_bytes",
+   "sha256": "b93739f7864c36d7f8fbc1be2513587961df6b1e9a10593f5301f9625bca7417",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.short_after_trim",
+   "sha256": "8b3fbc70218186159f66a2d8d1cb95a2a198f8ab561e767d56b3e4ce7720a688",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names must be 5 characters or more"
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.upper_case",
+   "sha256": "6cc081ecb9e2b3787a83fdf4f7560cb2a2c64d0a2e204727f1cec9a2a751bdf6",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"KVSTORE\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.leading_space",
+   "sha256": "b35bf5039bb033a150931fb26e721b11fdca4f1e6a883641679c634931862dfc",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\" kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.trailing_space",
+   "sha256": "12c80a0fcf99df5d3c849d0965e1d648071fdff1cd32915d6476907639aa795c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore \"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "derivation",
+   "name": "derivation.name.kelvin_sign",
+   "sha256": "72053a3f50d3165e4e28effe27a38dd4d1385649ee7624b45a519e6e5b1db35f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"Kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_0",
+   "sha256": "5e68cd7e223f7a54796c126ee48498e74179d4588b5beace6c9bd929f1e09f7c",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_1",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_2",
+   "sha256": "ea1c27c115f27667da52f51bb84379547a4626449b468cc225d8e3973178ad8c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "ad370ed99b189921e7fe26057c40aab9f4fee8385e47606f50f348b9a5530af0",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_799",
+   "sha256": "c63914ddf87fcee1266b7594fe0e411bf6ee34ee0430cc543326ae741e618c51",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "d0dd8d865b2566dc9450da5b9c92a3d9af4f21a49a31c703fd69d83d36548b19",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_800",
+   "sha256": "3ad6c94cd7597c9b13f48d57849a964e2d5ebf495bfe3e1447660dd745ad3831",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "eccdf2123ea0cf0fcd9dfefaa2978c2972f3f64b6cfca2e90b05c5a4af97ee56",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_801",
+   "sha256": "8879cb288741610d1651c7ebe9abd335a236c988d63a632399120b7d1c6c9ce8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_798_w2",
+   "sha256": "6539b6decff7c853469a1dd835ccc4ea0f41fa292db8ec24a10f2c4d673c245d",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "e9c3b380428f8d1ffe237ee613f235cdca01c75121c8b8da38d616d22d53b75d",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_800_w2",
+   "sha256": "54933599bc994d7885bc2053b5a73593d05845caca0070250c499630a978744d",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "fc377241c748e4454a131383f00393cbfaec45de7f7b748f83fce9b865b15abd",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_802_w2",
+   "sha256": "aa2596121953e35dc5b7d55bfad12f476a902d40f8f7fa1110aae284ebeedfeb",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_796_w4",
+   "sha256": "9185f61139b556412125cad2beb4117f89dcb2f7ad3901fb24abe4fc654b25c3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "5c0bf9a7512d7053e405a7c42dc4da7cd830487aecd58a22dfd0be2a60edadab",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_800_w4",
+   "sha256": "42214cdac73f53471bb40dcfdfd32b4d3a98904b54016a6612f4c35f420886ec",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "be0dd5625e999de4a629c08e0d2f7d8005c8fce643c7e469066c249d0bd51978",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "key_len",
+   "name": "key_len.key.len_804_w4",
+   "sha256": "809ec3966ef037469e3b5bb55979eb238a5a971776d6fd135079bdae9fe5df94",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore key has an invalid length"
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_0",
+   "sha256": "bd4137bb359309c046e4d2fb3edb29aa35400843bdd3af7edc16c93cc1b09c51",
+   "pin": {
+    "accepted": false,
+    "words": "Signature is not valid"
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_2",
+   "sha256": "abf38a1bb1a00cf8cbb546564c86d541a187c707a0d984b6494e425efb29a210",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "fc47d240fe0c59b5dd8c70cca993c54596cde2de69a05f81e3828fdc6d1a4cef",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048575",
+   "sha256": "f2ac0486208a9b62197939cb3eeb545cb76e0381a933d70736be00f47a56d3b7",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "9e833471875b8776d4cd50202f418a547f42a7a6b7bd8b4084914708d73de8a5",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048576",
+   "sha256": "4e82da86daf1005c646cf87ded48e46970a51c0105ef817ff3398b63c7c57fe1",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "847c07ea01306ed99172827c370c2599553fd9907944c56ffe6466afc1aca257",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048577",
+   "sha256": "d43cf739d1c117fccf7fdc180474a88963f9b8f15b60896b3dfb2a22c3053cf5",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048574_w2",
+   "sha256": "da91896e329222fc7b36d6f8cf54dbb7c4ad2e7bfaf8eff8979cad98b66df112",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c00ea5cb35c16d83b76d6461f919450ca762d9a6710e1370d796458241f9fc1",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048576_w2",
+   "sha256": "63d2723de224d0d4e62bf3d95aadc85aa37245a686e0a7a34d305d58c81f76b5",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "f09174b501fc23341df3455a669e479aad297a973a25e6a38b57364785611ff4",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048578_w2",
+   "sha256": "24612ac8a5b4154a4e30c86ef5c25440520650bd6705a620bb6bc2480bd16158",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048572_w4",
+   "sha256": "cc37bf6aac685c123c239a54e12fb87b369009aac9d5c18bd56796296adfcc0b",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "329b9d967f3524ad7a12c01b71d7f9526710b25f800671ccc322d443c868e165",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048576_w4",
+   "sha256": "4687c5714b23b8088d1e269239347c8c95a48c03f9b30adb2abe0ecd12cad6e4",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "84ec34b605d28aeb6752c0f3753cefad3378cd459b6e6a060f04d93df8a52019",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "value_len",
+   "name": "value_len.value.len_1048580_w4",
+   "sha256": "16b765f7a6a66a76c2699c91392b19f64bd9a49c7ecee172ba0cdf7e57aef018",
+   "pin": {
+    "accepted": false,
+    "words": "PushDrop token contains an oversized field"
+   }
+  },
+  {
+   "row": "controller_len",
+   "name": "controller_len.controller.len_32",
+   "sha256": "1ea46c56512b4589b3ba62142f11dfc51f3a9666db625cae0a688035a771ccf9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "controller_len",
+   "name": "controller_len.controller.len_33",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "controller_len",
+   "name": "controller_len.controller.len_34",
+   "sha256": "69ff91fe2c81920a1c4c806875f9c4b67fea6c40498e225b251f79c9746d3ce1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore controller is invalid"
+   }
+  },
+  {
+   "row": "tags_array",
+   "name": "tags_array.tags.null",
+   "sha256": "0d803d6b8a34943c27cf42f87801164b2f4c2a6a1fe705d60aa90aa320577737",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   }
+  },
+  {
+   "row": "tags_array",
+   "name": "tags_array.tags.object",
+   "sha256": "ef5bb64b49308df9f2b105bba25f95b2a08aaf48f49c42e58458c0d1c44b5916",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   }
+  },
+  {
+   "row": "tags_array",
+   "name": "tags_array.tags.string",
+   "sha256": "318d495496a8f393edbd3b25453b953f889587ecf07af0d5c1d69cb806ad2e46",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   }
+  },
+  {
+   "row": "tags_array",
+   "name": "tags_array.tags.number",
+   "sha256": "857c74e92dc6d23f22a7125370ea62e75ebe3006ff17906490b2495d795188e1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   }
+  },
+  {
+   "row": "tags_array",
+   "name": "tags_array.tags.true",
+   "sha256": "362b117c1e122a098d56ec0aaf8eacfdd9f83ad696ff5d275fbb862f83c050b1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   }
+  },
+  {
+   "row": "tag_count",
+   "name": "tag_count.tags.len_0",
+   "sha256": "5da8ef3024b30e65405824472e4eb3836d603953406511cf36716dcea1d24773",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": []
+   }
+  },
+  {
+   "row": "tag_count",
+   "name": "tag_count.tags.len_1",
+   "sha256": "b3c8232a3526125b0a566d0ae6184a8676d609099ce11e0df420fc9ee908fdf9",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t0"
+    ]
+   }
+  },
+  {
+   "row": "tag_count",
+   "name": "tag_count.tags.len_31",
+   "sha256": "3d465c73a1c444b241f6448c9111b81478f34c19413a6971b2aa1f46db2db98f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t0",
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11",
+     "t12",
+     "t13",
+     "t14",
+     "t15",
+     "t16",
+     "t17",
+     "t18",
+     "t19",
+     "t20",
+     "t21",
+     "t22",
+     "t23",
+     "t24",
+     "t25",
+     "t26",
+     "t27",
+     "t28",
+     "t29",
+     "t30"
+    ]
+   }
+  },
+  {
+   "row": "tag_count",
+   "name": "tag_count.tags.len_32",
+   "sha256": "d1ad89d720d184fd619eb7309ef2df8afa1e41671d327e5c8ca4f04e12b87683",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t0",
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11",
+     "t12",
+     "t13",
+     "t14",
+     "t15",
+     "t16",
+     "t17",
+     "t18",
+     "t19",
+     "t20",
+     "t21",
+     "t22",
+     "t23",
+     "t24",
+     "t25",
+     "t26",
+     "t27",
+     "t28",
+     "t29",
+     "t30",
+     "t31"
+    ]
+   }
+  },
+  {
+   "row": "tag_count",
+   "name": "tag_count.tags.len_33",
+   "sha256": "e51b556193d1b46190ca203fe5761fe6b74f7879e5e9be7770478da59d9a7a71",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be a bounded array"
+   },
+   "head": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t0",
+     "t1",
+     "t2",
+     "t3",
+     "t4",
+     "t5",
+     "t6",
+     "t7",
+     "t8",
+     "t9",
+     "t10",
+     "t11",
+     "t12",
+     "t13",
+     "t14",
+     "t15",
+     "t16",
+     "t17",
+     "t18",
+     "t19",
+     "t20",
+     "t21",
+     "t22",
+     "t23",
+     "t24",
+     "t25",
+     "t26",
+     "t27",
+     "t28",
+     "t29",
+     "t30",
+     "t31",
+     "t32"
+    ]
+   }
+  },
+  {
+   "row": "tag_type",
+   "name": "tag_type.tag.number",
+   "sha256": "1159843d09d197028aaf288e695ecf0099379f037119b06f4142f67b288a86d5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_type",
+   "name": "tag_type.tag.null",
+   "sha256": "efca0aaee957e5e7876d359daaf280802919bd1ced30e8c57adcf6ebe365c2fc",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_type",
+   "name": "tag_type.tag.array",
+   "sha256": "7c15b9037984bd26873363afbba4060b3f449477009a5a2895bf7c3dd6e0178f",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_type",
+   "name": "tag_type.tag.object",
+   "sha256": "74ec773fae158f5abbc32949d94f395d4d96b4a4b1cf20b45805cae0c683a230",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_type",
+   "name": "tag_type.tag.true",
+   "sha256": "adb6e219fd1eeb40626836e13897690be76f8ced217f5530663806a3d438f7b0",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_0",
+   "sha256": "99eb8a22e5141c149a3f4620926cd7305181b5c8cdc1eb7eb9176999ed7238b1",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_1",
+   "sha256": "7b6aded09643c1c4ffa6e87f220cc447b1f94fc4494c449501adc3c86515f1e3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_2",
+   "sha256": "d1b229e2b25a9f5866ed22221d3ed4347ecb80dad9b318b5829325b2499a50ad",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "tt"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_255",
+   "sha256": "08d426a81b65275e7f7d691eba6a7c932a936350568c764e9f692e96911835de",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_256",
+   "sha256": "3a0d2ee456d70737ec42df181d37ee4e5d5543f6faefa8081ae3410b7d01a499",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_257",
+   "sha256": "259a92d631ca0d7e065ec830e8a498f12817afbc3802243891251a927183d848",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_254_w2",
+   "sha256": "701d6f79f88efedd114702fe90e070f4fda1e98314871ca42af558fc844930a8",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_256_w2",
+   "sha256": "10148436122caeea0e3f1cb2360a3a1cf13e9f66e9e813b88cfa56acd05906a5",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_258_w2",
+   "sha256": "209ce15e14b4e02235a7fab5874c5250adf959b18c363e5c89666222b699440b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_252_w4",
+   "sha256": "806b358568265cbec494ca6669329e5edc6af25047dac0f164e25fba2b26849d",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_256_w4",
+   "sha256": "aee322edf8ce0f6d75c54a2b69d0299e7382f6043ba2a4cd2fbeb6aa8f4e4a39",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    ]
+   }
+  },
+  {
+   "row": "tag_len",
+   "name": "tag_len.tag.len_260_w4",
+   "sha256": "3c6a08b6f423617063fe6fffa93c641464ee95e6b5a0a6b794d7431badda19bd",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tag has an invalid length"
+   }
+  },
+  {
+   "row": "tag_unique",
+   "name": "tag_unique.tags.twice",
+   "sha256": "5c42c4d48a33e42169c15c96f229615da64014cdd8ee61cab2b2925722dea6f9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be unique"
+   }
+  },
+  {
+   "row": "tag_unique",
+   "name": "tag_unique.tags.differ_in_case",
+   "sha256": "975b6a4f4e7960f952e265b2407a7015601ae2635bcfcc4bb6b9b8e6d9fe17fe",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t",
+     "T"
+    ]
+   }
+  },
+  {
+   "row": "tag_unique",
+   "name": "tag_unique.tags.same_value_other_spelling",
+   "sha256": "5c42c4d48a33e42169c15c96f229615da64014cdd8ee61cab2b2925722dea6f9",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore tags must be unique"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.letter_raw",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.letter_long",
+   "sha256": "9268f26c6b50efd55b2f516f101a8bd33d33fce7cb867fa3022024f0b8f8a0c0",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.letter_long_upper",
+   "sha256": "d8c153c07042978be8a2a684919cf447dbf457aba21cb75cb6054e79913c14dd",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.solidus_raw",
+   "sha256": "8ae437170e29ef303dad7f0b6fb8eb60654d6bf0e0a19948e83b115d5e078750",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.solidus_short",
+   "sha256": "603678f89b0a29896459e1061fd537925fa34c67990710f9282a873c927d907a",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.solidus_long",
+   "sha256": "a194cd5a5f8cb1b0a23140c0ead269177a303a5b2d3435cbbbd0d2400575fb6e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.control_raw",
+   "sha256": "42daa9e1a82845bdfe857ff89c6f131a88729c4dda738aa27fe10ab083027d20",
+   "pin": {
+    "accepted": false,
+    "words": "Bad control character in string literal in JSON at position 8 (line 1 column 9)"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.control_short",
+   "sha256": "c773744384d8dfdd6c7bbbd0f619c0d491afecab358a5afade5ac8318a15f64e",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.control_long",
+   "sha256": "52dd9039b60acdbe44c2378814a7b48f230e098e6ff75f6d67e83e161358f6aa",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.bmp_raw",
+   "sha256": "a04d7284b65bfdbbb391693be287795fede61762e257f4a3af5f4ce89ba0b1a8",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.bmp_long",
+   "sha256": "8e9820e610456bf8d9c7e623002bfbd35bbe2000942eaa97a9e62f2dfa760cba",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.bmp_long_upper",
+   "sha256": "9cf3985a48494ea5685b0ee47e3b95ac68ccbcbdc67bf01d433e8527e38ad281",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.astral_raw",
+   "sha256": "332867b572363f5adcdaa086d33671e68ea779cb2e91f0843fd49f35b6dc2b5b",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.astral_pair",
+   "sha256": "adff727c6059f1cf7211e50c91f1d7e2dfac19a3b2ae7fe453083a73aa3ab751",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.astral_pair_upper",
+   "sha256": "5222555a6abef4304cec4b53104452cbda60ca07f7a99158b6414868937283b5",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore protocol ID must use canonical JSON"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.protocol.lone_surrogate",
+   "sha256": "e9388b81b349d19d2e3d3c36331d75fd587d054810c6490e0d23f37b0d9daaf7",
+   "pin": {
+    "accepted": false,
+    "words": "Protocol names can only contain letters, numbers and spaces"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.letter_raw",
+   "sha256": "6cc8942bd54685979b83ce21629dc751c4e3b7e2a07053b90a3cbd1fbac8ba06",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "to"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.letter_long",
+   "sha256": "d840183ec51c39dcd416b183da5ee2163fca99887d5760ddfd660b591530d081",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "to"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.letter_long_upper",
+   "sha256": "0eb8318477b174758f53800c2a102cf7afe000a4dd2ef323c3e8fa26911effa3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "to"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.solidus_raw",
+   "sha256": "63dc3dace618c9edae45733bd451f856c094f1f7c0a82acf5bf433ae653f22c4",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t/"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.solidus_short",
+   "sha256": "fa8f073a8ffe66664f1f8e591ca0fa5038f860c951823623742c35b1db09a5f6",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t/"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.solidus_long",
+   "sha256": "ad024eeb78647f9e5f8a380b9292bf9970f294df5e16e0d694f38f2ccdaa9f04",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t/"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.control_raw",
+   "sha256": "525bca158b20bd71b5ee23cc2da2af146c74417f72fab5bc99a838103cad0bd5",
+   "pin": {
+    "accepted": false,
+    "words": "Bad control character in string literal in JSON at position 3 (line 1 column 4)"
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.control_short",
+   "sha256": "83d59771bfc01098d7bfa8c5106baf8a00db2664592dd3b295928026027ae412",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t\b"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.control_long",
+   "sha256": "845e4cfb5dacbed97be2f5114ea7e61f2f29285dc8dad47fccdc620db640802f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t\b"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.bmp_raw",
+   "sha256": "f57b0fba8bf9c8598dcee58e016b7860e5c65f167caafb959b14207090ce33e6",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "tK"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.bmp_long",
+   "sha256": "ce875348b54e455e34fa80b51030f32ee428870ee836ba597c0db232359f6813",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "tK"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.bmp_long_upper",
+   "sha256": "30f1869d626a7d6b14ff90548971697063f04182f5af8e5ad5932f734fc29a24",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "tK"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.astral_raw",
+   "sha256": "bf813b25a7340870a3988d9345d0ec1e30f25ad2ca9a03e6f9b99bca77c818fe",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t😀"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.astral_pair",
+   "sha256": "163ba9006110859486f09aa7c0cfe75a2f3e17b5248e40f71fde610b09115a11",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t😀"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.astral_pair_upper",
+   "sha256": "faced2c18866593fc63a061611d1744e99a9033a9f7cb9cd54207b0803dfe17a",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t😀"
+    ]
+   }
+  },
+  {
+   "row": "escape",
+   "name": "escape.tags.lone_surrogate",
+   "sha256": "d5ff88b6c1b553b26f7816a59ac0fc5a06c81a0003724ab08ffedb343e06b81c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     {
+      "utf16": [
+       116,
+       55296
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.honest",
+   "sha256": "a2147184caac043215395b17926dc88b6fb91fd5ef76231b3dba80433449ae70",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.honest_6_fields",
+   "sha256": "d0e8b12eac0dc2135643ccc0a7922777172e7e80b5ca66ac1c28f10c9956bf90",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[0,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.other_key_id",
+   "sha256": "2762910fd1a6391c14c97ba720544954e5436f46b363036e740760026caddb1e",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.other_level",
+   "sha256": "4fa3b6445d9b6ef99586b1a8810f4daacdb663f2d7e8035646c943ab61677359",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.not_for_self",
+   "sha256": "d721943d5874f8c1601b77ca11e1bd9ace6cb8a46cfa9cb544a03bab5ce781c3",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@0.other_controller",
+   "sha256": "eb83a87c583c3694b4f8512611496634eccb066188675482c9bddefc4bae77a2",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.honest",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.honest_6_fields",
+   "sha256": "7b6aded09643c1c4ffa6e87f220cc447b1f94fc4494c449501adc3c86515f1e3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.other_key_id",
+   "sha256": "d798cf154905092b11732f80fab6bae5283874aea2003681c8048b32e39f839b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.other_level",
+   "sha256": "d9081b8705c9a797482856bfbc0093b2f53aae91017588fefc2a49fc073bebac",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.not_for_self",
+   "sha256": "29ea757d1e09bfeba427af910e0da8bf4072291c6c4250a1c013c9397f4aefc6",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@1.other_controller",
+   "sha256": "5682a7a2cf73aede5eb175bb898451ee3e7ff33c340fb67cb4c93d3cca53877b",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.honest",
+   "sha256": "e6de67be1f376acd50ad397e5887643a655150814d7f6cf45ede3e27c2fa3440",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.honest_6_fields",
+   "sha256": "14bacb1cf3bd94c19cc456e84c6c63c17cde66473cd95979bddffb5b42a9505c",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[2,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.other_key_id",
+   "sha256": "84abead6e8971e62fbc1f170c0fda394203ae74269c67fd721bff5d95ba5f633",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.other_level",
+   "sha256": "9655f654a060c949b2191aed29993af8a0f88abd173d2987dad225d7057dc633",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.not_for_self",
+   "sha256": "404c196c56d7a81081b46a65ab769f5c74a34da0292ede9523615978426143bc",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "lock_link",
+   "name": "lock_link.lock@2.other_controller",
+   "sha256": "2536bcf33273611564a1c89e8ec034883bb7dec2f57369cc45359d2d4afd56f4",
+   "pin": {
+    "accepted": false,
+    "words": "KVStore token locking key is not linked to its controller"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.honest",
+   "sha256": "f0abeede55451a66942b2262b6772e57842cd2af855d84cbf88ddc70dc9ab190",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.other_signer",
+   "sha256": "34819795a5f4b7bc8a7cd87fa1cfb513182eff4bc16c20f2bb3af2c5b3cf0810",
+   "pin": {
+    "accepted": false,
+    "words": "Signature is not valid"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.other_data",
+   "sha256": "d92754dbc0f5c3c6a636e4fdfc0605bc834c104c46474498c8619c2ce5796d34",
+   "pin": {
+    "accepted": false,
+    "words": "Signature is not valid"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.high_s",
+   "sha256": "b2b1d729d2385f06427767d0ca7d2a56a7b1e6ab8b1f8f0273ebf1e4bbf2532e",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.trailing_byte",
+   "sha256": "2db7b8f0f4e7ca097b49dd190f4ba582f330fd5b2f6cc67f759d8773a196cfba",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.eight_bytes_0x30",
+   "sha256": "93ebc7e4cc6e1418fb101121d347b050a20bce78132e92bea26bf2c86b1bcf9b",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.one_byte_0x01",
+   "sha256": "742c2c2a2b2800129c6ec0217a2f5034e59b63b2e15cb4ae93bb2d5b287a91a9",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.5_fields.ascii_text",
+   "sha256": "4fbd7d68dbc7ceb2706d448e1ed4a425df7f5d3b06f275e1aeb3af68e53639b6",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.honest",
+   "sha256": "7b6aded09643c1c4ffa6e87f220cc447b1f94fc4494c449501adc3c86515f1e3",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.other_signer",
+   "sha256": "2a200f364927552f0613857f9ea016475570f7d20e81e02ccef476bc7ee0e20f",
+   "pin": {
+    "accepted": false,
+    "words": "Signature is not valid"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.other_data",
+   "sha256": "f1209f9344bbeee8297b88e803e8532c194414507175568eaaa00f60f9cf06d2",
+   "pin": {
+    "accepted": false,
+    "words": "Signature is not valid"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.high_s",
+   "sha256": "21f591bbf51bd42fbd143dea594ae9659c1d74cbf6af72c11591b236a92a2a6f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "t"
+    ]
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.trailing_byte",
+   "sha256": "1b0e78647c5843b090405a5845b9cfe4ada4fa9f35598e65e933361b23ae9e74",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.eight_bytes_0x30",
+   "sha256": "fe90dd2c21fbc86a7b9b19fb7c27012c49d7dde862d9bbf50d269acf7e0c63e2",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.one_byte_0x01",
+   "sha256": "e19732c1150be19421fc63a91134d1bb5edbbe5d2f6fa3125fb0f3a7f92e2e3f",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "signature",
+   "name": "signature.6_fields.ascii_text",
+   "sha256": "1cc07689c39f075f82ce797e58fa5f9a2851344311cc9a6dc8a4d98e4dba9d59",
+   "pin": {
+    "accepted": false,
+    "words": "The signature parameter must be a canonical DER-encoded ECDSA signature"
+   }
+  },
+  {
+   "row": "combined",
+   "name": "combined.key.mark_then_800_bytes",
+   "sha256": "b837f10356e7f501d063d309ffeacff0bc86d70b846e89893bd066f71dd97a8b",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "eccdf2123ea0cf0fcd9dfefaa2978c2972f3f64b6cfca2e90b05c5a4af97ee56",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "combined",
+   "name": "combined.value.mark_then_1mib_less_3",
+   "sha256": "23904f7a98de4d29bb1683c84cd9e0a7542067ddf64255eaf692835be57e667f",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "e628e89ae6df309fc7dcb616dabf8ecc42077af617ccc89ea61fb96e012b7093",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": null
+   }
+  },
+  {
+   "row": "combined",
+   "name": "combined.tag.mark_inside",
+   "sha256": "925c3aa63900ffc401e927dab3adada9dfc268bf7e8ceabfba6c5121493094d8",
+   "pin": {
+    "accepted": true,
+    "protocol_id_text": "[1,\"kvstore\"]",
+    "name_sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a",
+    "value_sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+    "controller": "0333f2873948ebb7d6183c950569513afe2d405ba74912bcbc23075b08a72848aa",
+    "tags": [
+     "﻿t"
+    ]
+   }
+  }
+ ]
+}

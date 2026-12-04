@@ -1,0 +1,3395 @@
+{
+  "schema_version": 1,
+  "platforms": {
+    "macos-aarch64 / Apple M1 / 8 cores": {
+      "platform": "macos-aarch64",
+      "machine": {
+        "model": "Apple M1",
+        "cores": 8
+      },
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "source_commit": "d3aec0f0fbb38d6e56d51453aef24835d555f548",
+      "recorded_unix_seconds": 1796275981,
+      "settings": {
+        "sample_size": 100,
+        "warm_up_seconds": 1,
+        "measurement_seconds": 3,
+        "features": "wallet",
+        "percentile": "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch"
+      },
+      "corpus": {
+        "adapter": "bsv-script-lean@8840488:engine::run_input/word_for",
+        "block_words": [
+          4015663
+        ],
+        "inputs": 10000,
+        "rows": 10000,
+        "sha256": "bc0651d0f7f8193aebbd233b258148d81ca553a8f43a01fc2594b51610f554b0"
+      },
+      "memory": [
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 933888,
+          "entries": 1002,
+          "mode": "structure",
+          "peak_rss_bytes": 3031040,
+          "start_rss_bytes": 2097152,
+          "verdict": "Valid",
+          "wall_ns": 1630708
+        },
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 1310720,
+          "entries": 1002,
+          "mode": "scripts",
+          "peak_rss_bytes": 3407872,
+          "start_rss_bytes": 2097152,
+          "verdict": "Valid",
+          "wall_ns": 3122792
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 4177920,
+          "entries": 10002,
+          "mode": "structure",
+          "peak_rss_bytes": 6275072,
+          "start_rss_bytes": 2097152,
+          "verdict": "Valid",
+          "wall_ns": 15339083
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 4620288,
+          "entries": 10002,
+          "mode": "scripts",
+          "peak_rss_bytes": 6717440,
+          "start_rss_bytes": 2097152,
+          "verdict": "Valid",
+          "wall_ns": 26760625
+        }
+      ],
+      "benchmarks": {
+        "Encoding/from_base58 (1KB)": {
+          "p50_ns": 873660.1727761487,
+          "p99_ns": 877944.697368421,
+          "samples": 100
+        },
+        "Encoding/from_hex (1KB)": {
+          "p50_ns": 3292.9770241772912,
+          "p99_ns": 3421.5867640380466,
+          "samples": 100
+        },
+        "Encoding/to_base58 (1KB)": {
+          "p50_ns": 1547208.325,
+          "p99_ns": 1553986.0835,
+          "samples": 100
+        },
+        "Encoding/to_hex (1KB)": {
+          "p50_ns": 3585.7102996704425,
+          "p99_ns": 3635.8632623555445,
+          "samples": 100
+        },
+        "Hashing/hash160 (1KB)": {
+          "p50_ns": 696.2969840904452,
+          "p99_ns": 699.0697440850474,
+          "samples": 100
+        },
+        "Hashing/ripemd160 (1KB)": {
+          "p50_ns": 3544.389223276723,
+          "p99_ns": 3563.7539101144334,
+          "samples": 100
+        },
+        "Hashing/sha1 (1KB)": {
+          "p50_ns": 474.7837435679162,
+          "p99_ns": 477.4642274567443,
+          "samples": 100
+        },
+        "Hashing/sha256 (1KB)": {
+          "p50_ns": 507.13660459879344,
+          "p99_ns": 509.44550461108656,
+          "samples": 100
+        },
+        "Hashing/sha256_hmac (1KB)": {
+          "p50_ns": 575.4696202985931,
+          "p99_ns": 589.5994435875125,
+          "samples": 100
+        },
+        "Hashing/sha256d (1KB)": {
+          "p50_ns": 530.0027306739879,
+          "p99_ns": 532.1681320869742,
+          "samples": 100
+        },
+        "Hashing/sha512 (1KB)": {
+          "p50_ns": 775.6421215135315,
+          "p99_ns": 778.5059085634412,
+          "samples": 100
+        },
+        "Hashing/sha512_hmac (1KB)": {
+          "p50_ns": 1040.3339199882444,
+          "p99_ns": 1056.1512716128004,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_child": {
+          "p50_ns": 40959.84027160494,
+          "p99_ns": 41369.58412956811,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_shared_secret": {
+          "p50_ns": 40337.259446788565,
+          "p99_ns": 40461.888141379306,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::derive_child": {
+          "p50_ns": 81407.13794110015,
+          "p99_ns": 81739.64370265152,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::mul_scalar": {
+          "p50_ns": 40257.74229781772,
+          "p99_ns": 40434.115239040526,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::public_key": {
+          "p50_ns": 1.9643890956516206,
+          "p99_ns": 1.9729300390600577,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::random": {
+          "p50_ns": 53880.155241935485,
+          "p99_ns": 56232.50310945274,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::public_key": {
+          "p50_ns": 20313.205747126434,
+          "p99_ns": 20715.40966666667,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::random": {
+          "p50_ns": 827.5126132304349,
+          "p99_ns": 831.1629200723803,
+          "samples": 100
+        },
+        "Key Generation/SymmetricKey::random": {
+          "p50_ns": 797.6119313944816,
+          "p99_ns": 803.2204133011318,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/1024 bytes": {
+          "p50_ns": 8712.998733713952,
+          "p99_ns": 8747.53876407794,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/16384 bytes": {
+          "p50_ns": 118304.32753235163,
+          "p99_ns": 118714.41606060608,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/64 bytes": {
+          "p50_ns": 1839.366803332287,
+          "p99_ns": 1875.679486138185,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/1024 bytes": {
+          "p50_ns": 9562.944552328418,
+          "p99_ns": 9614.034629851942,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/16384 bytes": {
+          "p50_ns": 119681.42265107212,
+          "p99_ns": 120158.78149131274,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/64 bytes": {
+          "p50_ns": 2646.223818515984,
+          "p99_ns": 2701.5186036082055,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/brc42_derive_child": {
+          "p50_ns": 40902.33404660641,
+          "p99_ns": 41037.00675459771,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/ecdh_shared_secret": {
+          "p50_ns": 40388.1786885246,
+          "p99_ns": 40538.22633536173,
+          "samples": 100
+        },
+        "Memory/Shamir/recover_3_of_5": {
+          "p50_ns": 59905.2075,
+          "p99_ns": 60231.700814814816,
+          "samples": 100
+        },
+        "Memory/Shamir/split_3_of_5": {
+          "p50_ns": 34526.99307764816,
+          "p99_ns": 34731.93773467433,
+          "samples": 100
+        },
+        "Memory/Shamir/split_5_of_10": {
+          "p50_ns": 52584.108348004695,
+          "p99_ns": 52836.2774122807,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_sign": {
+          "p50_ns": 46979.87591575092,
+          "p99_ns": 47169.38186813187,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_verify": {
+          "p50_ns": 51748.702114789005,
+          "p99_ns": 51909.16523476368,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::generate_proof": {
+          "p50_ns": 103202.89223839223,
+          "p99_ns": 104394.88108333334,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::verify_proof": {
+          "p50_ns": 213681.23429951692,
+          "p99_ns": 215930.75716845877,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_asm (P2PKH)": {
+          "p50_ns": 446.3788941377471,
+          "p99_ns": 461.31205878122887,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_binary (P2PKH)": {
+          "p50_ns": 23.11846362239126,
+          "p99_ns": 23.223213058059105,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_hex (P2PKH)": {
+          "p50_ns": 175.02004281605764,
+          "p99_ns": 175.56830504686152,
+          "samples": 100
+        },
+        "Script Serialization/to_asm (P2PKH)": {
+          "p50_ns": 279.07843420328334,
+          "p99_ns": 280.18245392547925,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (P2PKH)": {
+          "p50_ns": 21.243783360510776,
+          "p99_ns": 21.321385536970944,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (PushDrop 10 fields)": {
+          "p50_ns": 20.143905200139066,
+          "p99_ns": 20.3070649384962,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (P2PKH)": {
+          "p50_ns": 20.02382459516334,
+          "p99_ns": 20.294531540935097,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (PushDrop 10 fields)": {
+          "p50_ns": 23.359448732563298,
+          "p99_ns": 23.424797470097577,
+          "samples": 100
+        },
+        "Script Type Detection/is_multisig (2-of-3)": {
+          "p50_ns": 5.00083475372872,
+          "p99_ns": 5.016958851081658,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pk": {
+          "p50_ns": 1.6241899299903917,
+          "p99_ns": 1.627525939740055,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pkh": {
+          "p50_ns": 1.9384965596348813,
+          "p99_ns": 1.9585611595312358,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/from_backup_format": {
+          "p50_ns": 25640.130467098308,
+          "p99_ns": 25801.76456161616,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (10 of 20)": {
+          "p50_ns": 97065.73647186147,
+          "p99_ns": 97549.87480929597,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (2 of 3)": {
+          "p50_ns": 55930.19628099173,
+          "p99_ns": 56163.1390430622,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (255 of 255)": {
+          "p50_ns": 18393406.5,
+          "p99_ns": 18454067.085,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (3 of 5)": {
+          "p50_ns": 59563.83043718434,
+          "p99_ns": 59905.993,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (255 of 255)": {
+          "p50_ns": 10750576.333333332,
+          "p99_ns": 10790733.303333335,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (3 of 5)": {
+          "p50_ns": 14319.979636591479,
+          "p99_ns": 14408.854768622528,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (3 of 5)": {
+          "p50_ns": 34568.054030501095,
+          "p99_ns": 34741.939976147885,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (5 of 10)": {
+          "p50_ns": 52556.972392191135,
+          "p99_ns": 52821.82126441962,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/to_backup_format": {
+          "p50_ns": 54713.98136582518,
+          "p99_ns": 55462.074091340626,
+          "samples": 100
+        },
+        "Sighash/compute_sighash (5 inputs, 5 outputs)": {
+          "p50_ns": 889.8426870732344,
+          "p99_ns": 901.9045656546728,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, SighashCache (midstates once)": {
+          "p50_ns": 9659.86603739003,
+          "p99_ns": 9715.490514888337,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, free fn (no midstate reuse)": {
+          "p50_ns": 97900.75625,
+          "p99_ns": 98438.01000350139,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, from_raw per input (parse + no reuse)": {
+          "p50_ns": 135647.3778584392,
+          "p99_ns": 136375.04439999998,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign": {
+          "p50_ns": 59590.149637681156,
+          "p99_ns": 60281.067,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign_hash": {
+          "p50_ns": 59712.19459011452,
+          "p99_ns": 60348.956858464386,
+          "samples": 100
+        },
+        "Signing/PrivateKey::sign (secp256k1)": {
+          "p50_ns": 47046.77326749827,
+          "p99_ns": 47222.111869230765,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/1024 bytes": {
+          "p50_ns": 8710.781230084434,
+          "p99_ns": 8739.546742253873,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/16384 bytes": {
+          "p50_ns": 118501.5625,
+          "p99_ns": 119620.6551754386,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/256 bytes": {
+          "p50_ns": 3217.4288320929627,
+          "p99_ns": 3229.3536216216216,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/4096 bytes": {
+          "p50_ns": 30644.484287402905,
+          "p99_ns": 30769.78925,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/64 bytes": {
+          "p50_ns": 1833.292568997359,
+          "p99_ns": 1845.4450605793384,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/1024 bytes": {
+          "p50_ns": 9549.043533815642,
+          "p99_ns": 9580.212683203736,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/16384 bytes": {
+          "p50_ns": 119741.72523376624,
+          "p99_ns": 120085.98464864865,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/256 bytes": {
+          "p50_ns": 4041.5817001906325,
+          "p99_ns": 4055.277019669931,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/4096 bytes": {
+          "p50_ns": 31583.333386438026,
+          "p99_ns": 31830.04931752458,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/64 bytes": {
+          "p50_ns": 2640.011337298395,
+          "p99_ns": 2654.6651585545724,
+          "samples": 100
+        },
+        "Template Lock/Multisig::lock_from_keys (2-of-3)": {
+          "p50_ns": 279.38748401907674,
+          "p99_ns": 281.3150940483444,
+          "samples": 100
+        },
+        "Template Lock/P2PK::lock": {
+          "p50_ns": 41.247256914713184,
+          "p99_ns": 41.530830959494196,
+          "samples": 100
+        },
+        "Template Lock/P2PKH::lock": {
+          "p50_ns": 41.01103092539186,
+          "p99_ns": 41.5361381834033,
+          "samples": 100
+        },
+        "Template Lock/PushDrop::lock (3 fields)": {
+          "p50_ns": 229.7955257698793,
+          "p99_ns": 233.78205139691386,
+          "samples": 100
+        },
+        "Template Sign/Multisig::sign_with_sighash (2 sigs)": {
+          "p50_ns": 94802.16805555555,
+          "p99_ns": 95931.00928571429,
+          "samples": 100
+        },
+        "Template Sign/P2PK::sign_with_sighash": {
+          "p50_ns": 47334.67052660601,
+          "p99_ns": 47521.478836870025,
+          "samples": 100
+        },
+        "Template Sign/P2PKH::sign_with_sighash": {
+          "p50_ns": 67902.22096188748,
+          "p99_ns": 68395.81083333334,
+          "samples": 100
+        },
+        "Verification/P256PublicKey::verify": {
+          "p50_ns": 205663.59554334555,
+          "p99_ns": 209685.35965944576,
+          "samples": 100
+        },
+        "Verification/PublicKey::verify (secp256k1)": {
+          "p50_ns": 51517.63650895141,
+          "p99_ns": 51902.148895833336,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::from_wif": {
+          "p50_ns": 1104.4446807808995,
+          "p99_ns": 1137.745919086738,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::to_wif": {
+          "p50_ns": 1842.3838342051884,
+          "p99_ns": 1851.0418447974155,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::hash160": {
+          "p50_ns": 299.49106230122675,
+          "p99_ns": 302.9485971102151,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::to_address": {
+          "p50_ns": 1181.305246843167,
+          "p99_ns": 1186.2064206067942,
+          "samples": 100
+        },
+        "beef_stream/scripts/1000000": {
+          "p50_ns": 2291336.5,
+          "p99_ns": 2318137.7884615385,
+          "samples": 100
+        },
+        "beef_stream/scripts/10000000": {
+          "p50_ns": 23177333.25,
+          "p99_ns": 23389175.165,
+          "samples": 100
+        },
+        "beef_stream/structure/1000000": {
+          "p50_ns": 1377754.75,
+          "p99_ns": 1391559.4736363636,
+          "samples": 100
+        },
+        "beef_stream/structure/10000000": {
+          "p50_ns": 13998187.5,
+          "p99_ns": 14534753.303333336,
+          "samples": 100
+        },
+        "hash160": {
+          "p50_ns": 247.1548157272547,
+          "p99_ns": 249.03585764821977,
+          "samples": 100
+        },
+        "merkle_path/verify_depth20_10000": {
+          "p50_ns": 28347010.5,
+          "p99_ns": 28519047.665,
+          "samples": 100
+        },
+        "script_spend/seed_block": {
+          "p50_ns": 31020437.5,
+          "p99_ns": 31314357.5,
+          "samples": 100
+        },
+        "sha256": {
+          "p50_ns": 28.459648096963356,
+          "p99_ns": 28.616738219113376,
+          "samples": 100
+        },
+        "sha256_hmac": {
+          "p50_ns": 121.87346182206454,
+          "p99_ns": 123.91381892076765,
+          "samples": 100
+        },
+        "sha256d": {
+          "p50_ns": 62.5537464040998,
+          "p99_ns": 63.05771095559027,
+          "samples": 100
+        },
+        "sha512": {
+          "p50_ns": 99.84817064986495,
+          "p99_ns": 100.6932260626154,
+          "samples": 100
+        },
+        "transaction_sign_verify/sign_100_p2pkh": {
+          "p50_ns": 7240927.0,
+          "p99_ns": 7271750.2525,
+          "samples": 100
+        },
+        "transaction_sign_verify/verify_100_p2pkh": {
+          "p50_ns": 5977010.416666666,
+          "p99_ns": 6009326.556666667,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_decode": {
+          "p50_ns": 100.20916090039296,
+          "p99_ns": 101.30906684079584,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_encode": {
+          "p50_ns": 102.74826041948751,
+          "p99_ns": 103.12770337552995,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_decode": {
+          "p50_ns": 43.54768635783684,
+          "p99_ns": 43.89185817939722,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_encode": {
+          "p50_ns": 20.078442506148463,
+          "p99_ns": 20.414360889953333,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_decode": {
+          "p50_ns": 788.0559814241486,
+          "p99_ns": 796.9191573333333,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_encode": {
+          "p50_ns": 310.1152150375017,
+          "p99_ns": 312.62999801121543,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_decode": {
+          "p50_ns": 450.1461272784545,
+          "p99_ns": 454.7612936809705,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_encode": {
+          "p50_ns": 218.25934813153384,
+          "p99_ns": 219.98498302253333,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_decode": {
+          "p50_ns": 1626.2388706393015,
+          "p99_ns": 1657.9187619731802,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_encode": {
+          "p50_ns": 415.6379854464713,
+          "p99_ns": 417.67772678722696,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_decode": {
+          "p50_ns": 526.3743832642589,
+          "p99_ns": 529.0277525959831,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_encode": {
+          "p50_ns": 184.7499748313702,
+          "p99_ns": 186.20057034446583,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_decode": {
+          "p50_ns": 5303.338564044038,
+          "p99_ns": 5355.185295218895,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_encode": {
+          "p50_ns": 263.85433092896653,
+          "p99_ns": 267.24322533976925,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_decode": {
+          "p50_ns": 72.4769895375793,
+          "p99_ns": 72.97904764716068,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_encode": {
+          "p50_ns": 59.146387147109536,
+          "p99_ns": 59.59093522048739,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_decode": {
+          "p50_ns": 5339.4661965638525,
+          "p99_ns": 5383.544053943453,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_encode": {
+          "p50_ns": 264.7508753175346,
+          "p99_ns": 266.75732527718606,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_decode": {
+          "p50_ns": 69.11261805435967,
+          "p99_ns": 69.95733228270923,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_encode": {
+          "p50_ns": 42.32998957173022,
+          "p99_ns": 43.11933729455375,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_decode": {
+          "p50_ns": 5297.117718812877,
+          "p99_ns": 5320.209977422003,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_encode": {
+          "p50_ns": 261.95679905029135,
+          "p99_ns": 265.0926261576456,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_decode": {
+          "p50_ns": 70.19790455771059,
+          "p99_ns": 71.82050030725597,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_encode": {
+          "p50_ns": 24.820710256085192,
+          "p99_ns": 25.055301263992188,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_decode": {
+          "p50_ns": 335.43105314637575,
+          "p99_ns": 337.4921986670737,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_encode": {
+          "p50_ns": 127.00803137005988,
+          "p99_ns": 145.6187876844131,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_decode": {
+          "p50_ns": 1338.6158120727832,
+          "p99_ns": 1355.9362823529414,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_encode": {
+          "p50_ns": 397.5835286059429,
+          "p99_ns": 403.2101655535904,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_decode": {
+          "p50_ns": 202.51350342454637,
+          "p99_ns": 204.8097340250953,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_encode": {
+          "p50_ns": 140.88434440313594,
+          "p99_ns": 142.84309269554998,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_decode": {
+          "p50_ns": 1337.706260429704,
+          "p99_ns": 1345.5186508349916,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_encode": {
+          "p50_ns": 399.42297028711965,
+          "p99_ns": 405.7652454361957,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_decode": {
+          "p50_ns": 5303.0283130267335,
+          "p99_ns": 5482.994637640978,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_encode": {
+          "p50_ns": 263.9223217619641,
+          "p99_ns": 266.4171015096672,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_decode": {
+          "p50_ns": 73.84969461101916,
+          "p99_ns": 74.50663653042163,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_encode": {
+          "p50_ns": 57.364224088367045,
+          "p99_ns": 58.5169274068323,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_decode": {
+          "p50_ns": 90.65981711618588,
+          "p99_ns": 91.79309676434676,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_encode": {
+          "p50_ns": 97.60164200039975,
+          "p99_ns": 99.2294712752678,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_decode": {
+          "p50_ns": 75.28809086496722,
+          "p99_ns": 76.15632480037783,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_encode": {
+          "p50_ns": 56.0791383203257,
+          "p99_ns": 56.792858151012666,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_decode": {
+          "p50_ns": 73.93373946749972,
+          "p99_ns": 74.4580057445381,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_encode": {
+          "p50_ns": 59.754483299437865,
+          "p99_ns": 60.83565082471813,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_decode": {
+          "p50_ns": 57.02660758318122,
+          "p99_ns": 57.83575774358163,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_encode": {
+          "p50_ns": 23.431151141472984,
+          "p99_ns": 23.60204275024254,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_decode": {
+          "p50_ns": 73.94827803708843,
+          "p99_ns": 74.4811108592958,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_encode": {
+          "p50_ns": 59.43386915987976,
+          "p99_ns": 59.9417276059184,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_decode": {
+          "p50_ns": 51.97502646015874,
+          "p99_ns": 52.846801425212746,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_encode": {
+          "p50_ns": 21.77147685639308,
+          "p99_ns": 22.208816500868398,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_decode": {
+          "p50_ns": 5259.892635432194,
+          "p99_ns": 5309.636184009765,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_encode": {
+          "p50_ns": 260.5542957130549,
+          "p99_ns": 262.9316007984658,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_decode": {
+          "p50_ns": 76.90255155231401,
+          "p99_ns": 77.5778051499499,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_encode": {
+          "p50_ns": 59.44904054792426,
+          "p99_ns": 60.179101690011294,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_decode": {
+          "p50_ns": 73.93567063019864,
+          "p99_ns": 74.87944365610403,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_encode": {
+          "p50_ns": 59.47335775643488,
+          "p99_ns": 60.6482236639599,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_decode": {
+          "p50_ns": 70.15811789964525,
+          "p99_ns": 71.06115377932836,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_encode": {
+          "p50_ns": 44.544869985506374,
+          "p99_ns": 45.270220585473886,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_decode": {
+          "p50_ns": 852.3949570856018,
+          "p99_ns": 861.981070015473,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_encode": {
+          "p50_ns": 294.16921606639147,
+          "p99_ns": 296.6395894611333,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_decode": {
+          "p50_ns": 43.47561857306856,
+          "p99_ns": 43.77230037370851,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_encode": {
+          "p50_ns": 20.447132265106944,
+          "p99_ns": 20.88194412616792,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_decode": {
+          "p50_ns": 73.91256574016302,
+          "p99_ns": 75.05774255596154,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_encode": {
+          "p50_ns": 59.68414526862794,
+          "p99_ns": 61.50094933127572,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_decode": {
+          "p50_ns": 51.391081584680656,
+          "p99_ns": 52.037491137254904,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_encode": {
+          "p50_ns": 21.890788252404327,
+          "p99_ns": 22.34573999281054,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_decode": {
+          "p50_ns": 407.37741295673914,
+          "p99_ns": 411.18856478654067,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_encode": {
+          "p50_ns": 173.29148058086463,
+          "p99_ns": 174.99380736415247,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_decode": {
+          "p50_ns": 672.0269834710743,
+          "p99_ns": 679.9506554383116,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_encode": {
+          "p50_ns": 262.5067212757034,
+          "p99_ns": 265.58597130120836,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_decode": {
+          "p50_ns": 440.3242567810836,
+          "p99_ns": 448.8571730337079,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_encode": {
+          "p50_ns": 203.2913169012208,
+          "p99_ns": 205.7835034712037,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_decode": {
+          "p50_ns": 936.4555774278215,
+          "p99_ns": 950.6930514788593,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_encode": {
+          "p50_ns": 346.6339929308954,
+          "p99_ns": 352.0123608708358,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_decode": {
+          "p50_ns": 424.9091075078066,
+          "p99_ns": 428.88095197828045,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_encode": {
+          "p50_ns": 177.94589441198013,
+          "p99_ns": 180.37306877434824,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_decode": {
+          "p50_ns": 365.60356326020076,
+          "p99_ns": 370.640687810044,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_encode": {
+          "p50_ns": 155.60823461817347,
+          "p99_ns": 157.99040959409595,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_decode": {
+          "p50_ns": 715.4623674638185,
+          "p99_ns": 721.7682051000705,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_encode": {
+          "p50_ns": 315.91817697228146,
+          "p99_ns": 324.4126874494522,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_decode": {
+          "p50_ns": 300.96631155791465,
+          "p99_ns": 304.065929029396,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_encode": {
+          "p50_ns": 114.19888319945244,
+          "p99_ns": 115.55140411617619,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_decode": {
+          "p50_ns": 225.59812274704063,
+          "p99_ns": 234.55340943975443,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_encode": {
+          "p50_ns": 177.81631227670306,
+          "p99_ns": 180.31478915480156,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_decode": {
+          "p50_ns": 43.406930167502104,
+          "p99_ns": 43.66781454674351,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_encode": {
+          "p50_ns": 20.434153495039897,
+          "p99_ns": 20.57899074195762,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_decode": {
+          "p50_ns": 135.7586017177374,
+          "p99_ns": 137.56312339191362,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_encode": {
+          "p50_ns": 138.0391374405068,
+          "p99_ns": 139.854036921841,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_decode": {
+          "p50_ns": 43.512281444389956,
+          "p99_ns": 43.80960628902325,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_encode": {
+          "p50_ns": 20.293165089854575,
+          "p99_ns": 20.635961645739194,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_decode": {
+          "p50_ns": 244.37334600389863,
+          "p99_ns": 246.40868327733503,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_encode": {
+          "p50_ns": 197.89102156800453,
+          "p99_ns": 198.83831504144004,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_decode": {
+          "p50_ns": 321.84250196879464,
+          "p99_ns": 326.79859733828897,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_encode": {
+          "p50_ns": 169.09909949856575,
+          "p99_ns": 170.35571875615406,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_decode": {
+          "p50_ns": 5235.3294600136705,
+          "p99_ns": 5304.644595516569,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_encode": {
+          "p50_ns": 258.96397984131033,
+          "p99_ns": 260.7935684821633,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_decode": {
+          "p50_ns": 429.2941235149349,
+          "p99_ns": 436.74570655684755,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_encode": {
+          "p50_ns": 227.0994760644921,
+          "p99_ns": 229.57638223432144,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_decode": {
+          "p50_ns": 472.5656444982269,
+          "p99_ns": 474.2520144632,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_encode": {
+          "p50_ns": 175.25148978674747,
+          "p99_ns": 176.28389732824863,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_decode": {
+          "p50_ns": 252.81686746739604,
+          "p99_ns": 253.81445379901558,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_encode": {
+          "p50_ns": 150.62793291676513,
+          "p99_ns": 152.17247776491985,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_decode": {
+          "p50_ns": 5334.007443449407,
+          "p99_ns": 5391.46640625,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_encode": {
+          "p50_ns": 270.58042018796084,
+          "p99_ns": 272.2856060053752,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_decode": {
+          "p50_ns": 43.44413236916919,
+          "p99_ns": 43.82832979057659,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_encode": {
+          "p50_ns": 20.122401400240285,
+          "p99_ns": 20.501327083517964,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_decode": {
+          "p50_ns": 5384.716387942195,
+          "p99_ns": 5425.657723723724,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_encode": {
+          "p50_ns": 274.0271064600678,
+          "p99_ns": 283.6855342275671,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_decode": {
+          "p50_ns": 43.438820009045386,
+          "p99_ns": 43.83268353241532,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_encode": {
+          "p50_ns": 20.069288219679947,
+          "p99_ns": 20.314583180730875,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_decode": {
+          "p50_ns": 73.9473494295319,
+          "p99_ns": 75.0199341321481,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_encode": {
+          "p50_ns": 59.44681306293073,
+          "p99_ns": 60.32138167880505,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_decode": {
+          "p50_ns": 43.41617261965442,
+          "p99_ns": 43.828267937317605,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_encode": {
+          "p50_ns": 20.338703532343708,
+          "p99_ns": 20.5197686581493,
+          "samples": 100
+        }
+      }
+    },
+    "macos-aarch64 / Apple M1 Max / 10 cores": {
+      "platform": "macos-aarch64",
+      "machine": {
+        "model": "Apple M1 Max",
+        "cores": 10
+      },
+      "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+      "source_commit": "b701c06f2fc4bd1ba8071e8e7dd30cf3b13eaaf2",
+      "recorded_unix_seconds": 1794689498,
+      "settings": {
+        "sample_size": 100,
+        "warm_up_seconds": 1,
+        "measurement_seconds": 3,
+        "features": "wallet",
+        "percentile": "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch"
+      },
+      "corpus": {
+        "adapter": "bsv-script-lean@8840488:engine::run_input/word_for",
+        "block_words": [
+          4015663
+        ],
+        "inputs": 10000,
+        "rows": 10000,
+        "sha256": "bc0651d0f7f8193aebbd233b258148d81ca553a8f43a01fc2594b51610f554b0"
+      },
+      "memory": [
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 917504,
+          "entries": 1002,
+          "mode": "structure",
+          "peak_rss_bytes": 3096576,
+          "start_rss_bytes": 2179072,
+          "verdict": "Valid",
+          "wall_ns": 1610500
+        },
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 1228800,
+          "entries": 1002,
+          "mode": "scripts",
+          "peak_rss_bytes": 3391488,
+          "start_rss_bytes": 2162688,
+          "verdict": "Valid",
+          "wall_ns": 3136625
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 4161536,
+          "entries": 10002,
+          "mode": "structure",
+          "peak_rss_bytes": 6324224,
+          "start_rss_bytes": 2162688,
+          "verdict": "Valid",
+          "wall_ns": 15358750
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 4587520,
+          "entries": 10002,
+          "mode": "scripts",
+          "peak_rss_bytes": 6750208,
+          "start_rss_bytes": 2162688,
+          "verdict": "Valid",
+          "wall_ns": 26612625
+        }
+      ],
+      "benchmarks": {
+        "Encoding/from_base58 (1KB)": {
+          "p50_ns": 870752.575,
+          "p99_ns": 909340.7457408037,
+          "samples": 100
+        },
+        "Encoding/from_hex (1KB)": {
+          "p50_ns": 3275.6624733687213,
+          "p99_ns": 3433.175313988723,
+          "samples": 100
+        },
+        "Encoding/to_base58 (1KB)": {
+          "p50_ns": 1553307.275,
+          "p99_ns": 1645461.9835000003,
+          "samples": 100
+        },
+        "Encoding/to_hex (1KB)": {
+          "p50_ns": 3917.961879227053,
+          "p99_ns": 4232.641777856541,
+          "samples": 100
+        },
+        "Hashing/hash160 (1KB)": {
+          "p50_ns": 697.0120141923337,
+          "p99_ns": 723.6327734502997,
+          "samples": 100
+        },
+        "Hashing/ripemd160 (1KB)": {
+          "p50_ns": 3537.2023546918767,
+          "p99_ns": 3658.6894076114486,
+          "samples": 100
+        },
+        "Hashing/sha1 (1KB)": {
+          "p50_ns": 486.6453823953824,
+          "p99_ns": 556.2212288135594,
+          "samples": 100
+        },
+        "Hashing/sha256 (1KB)": {
+          "p50_ns": 484.2613679615656,
+          "p99_ns": 489.1681509649353,
+          "samples": 100
+        },
+        "Hashing/sha256_hmac (1KB)": {
+          "p50_ns": 579.638186638409,
+          "p99_ns": 605.3410211614173,
+          "samples": 100
+        },
+        "Hashing/sha256d (1KB)": {
+          "p50_ns": 530.0330386581778,
+          "p99_ns": 554.1017357303047,
+          "samples": 100
+        },
+        "Hashing/sha512 (1KB)": {
+          "p50_ns": 838.909916955191,
+          "p99_ns": 867.7694732294168,
+          "samples": 100
+        },
+        "Hashing/sha512_hmac (1KB)": {
+          "p50_ns": 1056.236524320313,
+          "p99_ns": 1097.1395107105475,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_child": {
+          "p50_ns": 42483.506215119225,
+          "p99_ns": 43596.15519400749,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_shared_secret": {
+          "p50_ns": 40401.17603110209,
+          "p99_ns": 47654.191412310705,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::derive_child": {
+          "p50_ns": 83974.14541427203,
+          "p99_ns": 86692.91357142858,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::mul_scalar": {
+          "p50_ns": 40429.99007936508,
+          "p99_ns": 41692.601603864736,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::public_key": {
+          "p50_ns": 4.400629646189998,
+          "p99_ns": 4.620162069761602,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::random": {
+          "p50_ns": 55226.3180059105,
+          "p99_ns": 57531.702207792216,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::public_key": {
+          "p50_ns": 19858.302913784137,
+          "p99_ns": 21055.336109318996,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::random": {
+          "p50_ns": 934.5420514283737,
+          "p99_ns": 978.9967140817616,
+          "samples": 100
+        },
+        "Key Generation/SymmetricKey::random": {
+          "p50_ns": 900.755531093716,
+          "p99_ns": 957.8558659344277,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/1024 bytes": {
+          "p50_ns": 8461.594710307298,
+          "p99_ns": 8566.750022388325,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/16384 bytes": {
+          "p50_ns": 114754.46746017905,
+          "p99_ns": 116263.40583333334,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/64 bytes": {
+          "p50_ns": 1801.8502331002333,
+          "p99_ns": 1823.4356037108053,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/1024 bytes": {
+          "p50_ns": 9450.097793311405,
+          "p99_ns": 9888.996015625,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/16384 bytes": {
+          "p50_ns": 115969.11574074073,
+          "p99_ns": 118890.44887755104,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/64 bytes": {
+          "p50_ns": 2720.815525447759,
+          "p99_ns": 2750.479007115121,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/brc42_derive_child": {
+          "p50_ns": 41014.30312348198,
+          "p99_ns": 43191.62926373628,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/ecdh_shared_secret": {
+          "p50_ns": 40294.777748538014,
+          "p99_ns": 44220.905005769266,
+          "samples": 100
+        },
+        "Memory/Shamir/recover_3_of_5": {
+          "p50_ns": 59737.30214285714,
+          "p99_ns": 62037.14300000001,
+          "samples": 100
+        },
+        "Memory/Shamir/split_3_of_5": {
+          "p50_ns": 34684.220925925925,
+          "p99_ns": 35843.56746646027,
+          "samples": 100
+        },
+        "Memory/Shamir/split_5_of_10": {
+          "p50_ns": 53432.87651613602,
+          "p99_ns": 54427.84372874149,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_sign": {
+          "p50_ns": 45933.55525203963,
+          "p99_ns": 47098.046263736265,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_verify": {
+          "p50_ns": 51313.39360119047,
+          "p99_ns": 54422.36129057724,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::generate_proof": {
+          "p50_ns": 101090.42705882352,
+          "p99_ns": 106878.69688573883,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::verify_proof": {
+          "p50_ns": 219839.99232834677,
+          "p99_ns": 226279.7283423913,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_asm (P2PKH)": {
+          "p50_ns": 402.9793221470908,
+          "p99_ns": 409.8423048203216,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_binary (P2PKH)": {
+          "p50_ns": 23.343758242635992,
+          "p99_ns": 24.551510752888618,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_hex (P2PKH)": {
+          "p50_ns": 187.65121844499438,
+          "p99_ns": 191.99228904201325,
+          "samples": 100
+        },
+        "Script Serialization/to_asm (P2PKH)": {
+          "p50_ns": 286.2334245123769,
+          "p99_ns": 301.21210994858706,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (P2PKH)": {
+          "p50_ns": 22.1033698560554,
+          "p99_ns": 23.428754930324853,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (PushDrop 10 fields)": {
+          "p50_ns": 20.595486753984513,
+          "p99_ns": 20.867841972475556,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (P2PKH)": {
+          "p50_ns": 22.74404137405486,
+          "p99_ns": 24.164198409146515,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (PushDrop 10 fields)": {
+          "p50_ns": 24.25931964967466,
+          "p99_ns": 25.672975203701426,
+          "samples": 100
+        },
+        "Script Type Detection/is_multisig (2-of-3)": {
+          "p50_ns": 93.02122062607344,
+          "p99_ns": 100.72999113617766,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pk": {
+          "p50_ns": 43.42054479850047,
+          "p99_ns": 45.84390180796733,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pkh": {
+          "p50_ns": 48.2479025422999,
+          "p99_ns": 49.561321535751944,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/from_backup_format": {
+          "p50_ns": 25488.792625661375,
+          "p99_ns": 25860.955000000005,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (10 of 20)": {
+          "p50_ns": 95400.35742630386,
+          "p99_ns": 100706.71922619049,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (2 of 3)": {
+          "p50_ns": 51713.05718954248,
+          "p99_ns": 55424.4375296935,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (255 of 255)": {
+          "p50_ns": 18304573.0,
+          "p99_ns": 18562134.080000002,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (3 of 5)": {
+          "p50_ns": 56876.3125,
+          "p99_ns": 59859.36323513986,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (255 of 255)": {
+          "p50_ns": 10616375.166666668,
+          "p99_ns": 11326762.670000006,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (3 of 5)": {
+          "p50_ns": 14302.188588850175,
+          "p99_ns": 15102.377034509092,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (3 of 5)": {
+          "p50_ns": 34760.63705882353,
+          "p99_ns": 36917.10228765213,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (5 of 10)": {
+          "p50_ns": 53520.933014354065,
+          "p99_ns": 57480.68384722224,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/to_backup_format": {
+          "p50_ns": 53732.09472222222,
+          "p99_ns": 55763.08439888301,
+          "samples": 100
+        },
+        "Sighash/compute_sighash (5 inputs, 5 outputs)": {
+          "p50_ns": 896.7071247388081,
+          "p99_ns": 905.0465202867755,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, SighashCache (midstates once)": {
+          "p50_ns": 10180.852306034483,
+          "p99_ns": 10770.14224137931,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, free fn (no midstate reuse)": {
+          "p50_ns": 98951.00731658691,
+          "p99_ns": 104057.72125603865,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, from_raw per input (parse + no reuse)": {
+          "p50_ns": 136404.7668424754,
+          "p99_ns": 145983.01653635787,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign": {
+          "p50_ns": 61126.16315789474,
+          "p99_ns": 64329.75538131651,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign_hash": {
+          "p50_ns": 61587.1411632653,
+          "p99_ns": 111006.1215521981,
+          "samples": 100
+        },
+        "Signing/PrivateKey::sign (secp256k1)": {
+          "p50_ns": 46515.436270590115,
+          "p99_ns": 48774.0556966589,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/1024 bytes": {
+          "p50_ns": 8481.208870744054,
+          "p99_ns": 8903.928216873706,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/16384 bytes": {
+          "p50_ns": 114870.61355820106,
+          "p99_ns": 121613.79195016835,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/256 bytes": {
+          "p50_ns": 3151.678667661568,
+          "p99_ns": 3382.630354885757,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/4096 bytes": {
+          "p50_ns": 29827.63596905324,
+          "p99_ns": 31360.375717809366,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/64 bytes": {
+          "p50_ns": 1809.7459807875373,
+          "p99_ns": 1900.241899136179,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/1024 bytes": {
+          "p50_ns": 9523.668534080298,
+          "p99_ns": 10032.19463980464,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/16384 bytes": {
+          "p50_ns": 116173.32188644688,
+          "p99_ns": 121749.498213459,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/256 bytes": {
+          "p50_ns": 4154.185619778322,
+          "p99_ns": 9357.5643205263,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/4096 bytes": {
+          "p50_ns": 30715.21375921376,
+          "p99_ns": 31191.712039170507,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/64 bytes": {
+          "p50_ns": 2721.602097568727,
+          "p99_ns": 2896.1991093067386,
+          "samples": 100
+        },
+        "Template Lock/Multisig::lock_from_keys (2-of-3)": {
+          "p50_ns": 251.04693985177408,
+          "p99_ns": 260.5935379697822,
+          "samples": 100
+        },
+        "Template Lock/P2PK::lock": {
+          "p50_ns": 41.933497776542524,
+          "p99_ns": 42.69295018396463,
+          "samples": 100
+        },
+        "Template Lock/P2PKH::lock": {
+          "p50_ns": 42.43884810706044,
+          "p99_ns": 44.58980771293206,
+          "samples": 100
+        },
+        "Template Lock/PushDrop::lock (3 fields)": {
+          "p50_ns": 325.921355080538,
+          "p99_ns": 333.51608864486514,
+          "samples": 100
+        },
+        "Template Sign/Multisig::sign_with_sighash (2 sigs)": {
+          "p50_ns": 92974.36992163953,
+          "p99_ns": 95845.40281762547,
+          "samples": 100
+        },
+        "Template Sign/P2PK::sign_with_sighash": {
+          "p50_ns": 45767.20453875626,
+          "p99_ns": 49092.40436530176,
+          "samples": 100
+        },
+        "Template Sign/P2PKH::sign_with_sighash": {
+          "p50_ns": 67350.85555555555,
+          "p99_ns": 69501.30247474747,
+          "samples": 100
+        },
+        "Verification/P256PublicKey::verify": {
+          "p50_ns": 215244.36376306618,
+          "p99_ns": 223785.19633333333,
+          "samples": 100
+        },
+        "Verification/PublicKey::verify (secp256k1)": {
+          "p50_ns": 51062.12424242424,
+          "p99_ns": 52782.33926470589,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::from_wif": {
+          "p50_ns": 1096.9964756643376,
+          "p99_ns": 1181.5533309390798,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::to_wif": {
+          "p50_ns": 1889.4895504344586,
+          "p99_ns": 1993.0553984841524,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::hash160": {
+          "p50_ns": 300.6937976015174,
+          "p99_ns": 306.4395645752869,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::to_address": {
+          "p50_ns": 1185.930010066099,
+          "p99_ns": 1241.920719246032,
+          "samples": 100
+        },
+        "beef_stream/scripts/1000000": {
+          "p50_ns": 2223125.0,
+          "p99_ns": 2317028.8092857148,
+          "samples": 100
+        },
+        "beef_stream/scripts/10000000": {
+          "p50_ns": 22129697.75,
+          "p99_ns": 23884393.835,
+          "samples": 100
+        },
+        "beef_stream/structure/1000000": {
+          "p50_ns": 1326646.7391304348,
+          "p99_ns": 1393464.9095652176,
+          "samples": 100
+        },
+        "beef_stream/structure/10000000": {
+          "p50_ns": 13339139.0,
+          "p99_ns": 14202826.14,
+          "samples": 100
+        },
+        "hash160": {
+          "p50_ns": 248.4957499234772,
+          "p99_ns": 264.2122569010372,
+          "samples": 100
+        },
+        "merkle_path/verify_depth20_10000": {
+          "p50_ns": 183905854.5,
+          "p99_ns": 192484908.24,
+          "samples": 100
+        },
+        "script_spend/seed_block": {
+          "p50_ns": 29611156.25,
+          "p99_ns": 30904569.790000003,
+          "samples": 100
+        },
+        "sha256": {
+          "p50_ns": 31.439426148735635,
+          "p99_ns": 35.445599452967045,
+          "samples": 100
+        },
+        "sha256_hmac": {
+          "p50_ns": 126.83693229033238,
+          "p99_ns": 133.4764972966108,
+          "samples": 100
+        },
+        "sha256d": {
+          "p50_ns": 71.8313871560286,
+          "p99_ns": 77.18034189072134,
+          "samples": 100
+        },
+        "sha512": {
+          "p50_ns": 118.77079078317081,
+          "p99_ns": 126.16982216947305,
+          "samples": 100
+        },
+        "transaction_sign_verify/sign_100_p2pkh": {
+          "p50_ns": 7011484.25,
+          "p99_ns": 7288675.985,
+          "samples": 100
+        },
+        "transaction_sign_verify/verify_100_p2pkh": {
+          "p50_ns": 5945312.5,
+          "p99_ns": 6284359.583333333,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_decode": {
+          "p50_ns": 101.02528487391044,
+          "p99_ns": 101.94540379033634,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_encode": {
+          "p50_ns": 100.7671758216652,
+          "p99_ns": 101.99025185153455,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_decode": {
+          "p50_ns": 45.286380922942925,
+          "p99_ns": 47.00630286115693,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_encode": {
+          "p50_ns": 21.170984104554847,
+          "p99_ns": 21.64912891255163,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_decode": {
+          "p50_ns": 792.2857894769337,
+          "p99_ns": 906.8652925392676,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_encode": {
+          "p50_ns": 302.0758329026701,
+          "p99_ns": 309.5525400516796,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_decode": {
+          "p50_ns": 427.86505372799786,
+          "p99_ns": 448.66506891467253,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_encode": {
+          "p50_ns": 223.5360982088426,
+          "p99_ns": 231.58831597957405,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_decode": {
+          "p50_ns": 1673.0556150234743,
+          "p99_ns": 1701.609878403756,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_encode": {
+          "p50_ns": 408.6756730697557,
+          "p99_ns": 437.9542704917413,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_decode": {
+          "p50_ns": 519.2136649228374,
+          "p99_ns": 525.0985668417981,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_encode": {
+          "p50_ns": 180.78070751865206,
+          "p99_ns": 186.29211036898968,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_decode": {
+          "p50_ns": 5330.555252782931,
+          "p99_ns": 5644.008574695123,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_encode": {
+          "p50_ns": 261.43771719181404,
+          "p99_ns": 281.0938356316726,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_decode": {
+          "p50_ns": 74.80601139782212,
+          "p99_ns": 79.04023515952714,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_encode": {
+          "p50_ns": 60.13531807408667,
+          "p99_ns": 63.153366146379234,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_decode": {
+          "p50_ns": 5358.508905780781,
+          "p99_ns": 5460.552764810264,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_encode": {
+          "p50_ns": 264.3000292761068,
+          "p99_ns": 271.2408227740492,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_decode": {
+          "p50_ns": 70.74278911592216,
+          "p99_ns": 72.70163770537005,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_encode": {
+          "p50_ns": 42.363514123677064,
+          "p99_ns": 43.796293102405606,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_decode": {
+          "p50_ns": 5493.009173920464,
+          "p99_ns": 24105.321455505415,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_encode": {
+          "p50_ns": 260.7638301746755,
+          "p99_ns": 264.5922140020309,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_decode": {
+          "p50_ns": 71.55159835191334,
+          "p99_ns": 73.82252744869095,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_encode": {
+          "p50_ns": 25.991838924410963,
+          "p99_ns": 27.308688052903566,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_decode": {
+          "p50_ns": 340.1041748087948,
+          "p99_ns": 345.507890896921,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_encode": {
+          "p50_ns": 129.6871184185849,
+          "p99_ns": 134.3370058568853,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_decode": {
+          "p50_ns": 1269.0597159413546,
+          "p99_ns": 1335.290881104034,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_encode": {
+          "p50_ns": 384.4314643571467,
+          "p99_ns": 405.21124942689994,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_decode": {
+          "p50_ns": 215.1393709231161,
+          "p99_ns": 218.88628007879362,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_encode": {
+          "p50_ns": 139.75967513456462,
+          "p99_ns": 146.85795855898283,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_decode": {
+          "p50_ns": 1265.1854766127972,
+          "p99_ns": 1288.0493701372075,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_encode": {
+          "p50_ns": 384.8039857831937,
+          "p99_ns": 401.64959044245535,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_decode": {
+          "p50_ns": 5327.295730706075,
+          "p99_ns": 5439.925106946625,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_encode": {
+          "p50_ns": 260.5704493720565,
+          "p99_ns": 267.3697148090005,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_decode": {
+          "p50_ns": 75.68242599921058,
+          "p99_ns": 76.56703519510329,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_encode": {
+          "p50_ns": 58.41637176003344,
+          "p99_ns": 59.27547264932648,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_decode": {
+          "p50_ns": 90.17157397949359,
+          "p99_ns": 92.68700351897186,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_encode": {
+          "p50_ns": 99.18713776546336,
+          "p99_ns": 102.7501026678988,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_decode": {
+          "p50_ns": 76.69592547223442,
+          "p99_ns": 81.87358678705989,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_encode": {
+          "p50_ns": 55.286778156630085,
+          "p99_ns": 57.07663329697719,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_decode": {
+          "p50_ns": 75.00120398726955,
+          "p99_ns": 77.95343679526113,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_encode": {
+          "p50_ns": 59.23934002038357,
+          "p99_ns": 61.48381174381175,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_decode": {
+          "p50_ns": 56.46391773036134,
+          "p99_ns": 58.241674316702635,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_encode": {
+          "p50_ns": 23.704210754003235,
+          "p99_ns": 24.998706254781315,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_decode": {
+          "p50_ns": 75.1200689336867,
+          "p99_ns": 79.54071211127885,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_encode": {
+          "p50_ns": 59.224309690124905,
+          "p99_ns": 61.85600841987039,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_decode": {
+          "p50_ns": 52.53325439434319,
+          "p99_ns": 54.19746432353171,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_encode": {
+          "p50_ns": 22.466426520586275,
+          "p99_ns": 23.19994606656582,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_decode": {
+          "p50_ns": 5285.502011064593,
+          "p99_ns": 5477.524840909091,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_encode": {
+          "p50_ns": 259.9357047237299,
+          "p99_ns": 274.091637831935,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_decode": {
+          "p50_ns": 78.97300765939505,
+          "p99_ns": 83.26250306318673,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_encode": {
+          "p50_ns": 58.84715519906125,
+          "p99_ns": 60.312756133480605,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_decode": {
+          "p50_ns": 74.82346305563732,
+          "p99_ns": 75.92277073715563,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_encode": {
+          "p50_ns": 59.29557897707943,
+          "p99_ns": 62.72021061662939,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_decode": {
+          "p50_ns": 71.46343147159283,
+          "p99_ns": 72.78668212767803,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_encode": {
+          "p50_ns": 43.93648478536679,
+          "p99_ns": 45.26427906138626,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_decode": {
+          "p50_ns": 869.1308033522687,
+          "p99_ns": 895.7506197695573,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_encode": {
+          "p50_ns": 284.6961199573968,
+          "p99_ns": 289.3342622001091,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_decode": {
+          "p50_ns": 45.553391491173315,
+          "p99_ns": 47.37842459545761,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_encode": {
+          "p50_ns": 21.287926891699968,
+          "p99_ns": 22.34383422292307,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_decode": {
+          "p50_ns": 74.85781879584414,
+          "p99_ns": 77.28866437827975,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_encode": {
+          "p50_ns": 59.10983738077281,
+          "p99_ns": 60.05598434849663,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_decode": {
+          "p50_ns": 53.64965644870392,
+          "p99_ns": 56.22436630297366,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_encode": {
+          "p50_ns": 22.616407644469636,
+          "p99_ns": 22.90479209589718,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_decode": {
+          "p50_ns": 422.62434585881107,
+          "p99_ns": 435.0152156472934,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_encode": {
+          "p50_ns": 168.568241166716,
+          "p99_ns": 173.98011709328784,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_decode": {
+          "p50_ns": 692.1880781726395,
+          "p99_ns": 714.2198043263403,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_encode": {
+          "p50_ns": 265.5990537741321,
+          "p99_ns": 268.3621380527259,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_decode": {
+          "p50_ns": 448.84224472404037,
+          "p99_ns": 457.3377289297662,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_encode": {
+          "p50_ns": 202.0480951912138,
+          "p99_ns": 206.8357483849342,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_decode": {
+          "p50_ns": 922.1761220481458,
+          "p99_ns": 977.9154078311515,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_encode": {
+          "p50_ns": 346.87534553295,
+          "p99_ns": 356.82287659907803,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_decode": {
+          "p50_ns": 438.14867579046137,
+          "p99_ns": 453.5643529095749,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_encode": {
+          "p50_ns": 175.66264871361633,
+          "p99_ns": 181.74913942418488,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_decode": {
+          "p50_ns": 364.8365494710641,
+          "p99_ns": 392.1165278158659,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_encode": {
+          "p50_ns": 156.2979403074166,
+          "p99_ns": 160.96794406741358,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_decode": {
+          "p50_ns": 693.9523498762537,
+          "p99_ns": 733.6865658374452,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_encode": {
+          "p50_ns": 300.95323310111,
+          "p99_ns": 327.3220351774155,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_decode": {
+          "p50_ns": 302.9182806128509,
+          "p99_ns": 310.21912084405557,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_encode": {
+          "p50_ns": 113.21291368223054,
+          "p99_ns": 117.68865003644073,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_decode": {
+          "p50_ns": 227.376745619038,
+          "p99_ns": 236.6833782456259,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_encode": {
+          "p50_ns": 177.4667096389088,
+          "p99_ns": 186.01464365179592,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_decode": {
+          "p50_ns": 45.43915921023846,
+          "p99_ns": 48.31683695460327,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_encode": {
+          "p50_ns": 20.71070787179325,
+          "p99_ns": 20.974093059625574,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_decode": {
+          "p50_ns": 134.25996106889949,
+          "p99_ns": 141.4862341518837,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_encode": {
+          "p50_ns": 136.51324196274948,
+          "p99_ns": 154.56777708981318,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_decode": {
+          "p50_ns": 45.32578871744494,
+          "p99_ns": 46.066300457784294,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_encode": {
+          "p50_ns": 21.325732117299655,
+          "p99_ns": 22.167001962060954,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_decode": {
+          "p50_ns": 253.91776043081768,
+          "p99_ns": 270.8976354622242,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_encode": {
+          "p50_ns": 186.09093638245758,
+          "p99_ns": 195.91363890355962,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_decode": {
+          "p50_ns": 323.83558309088994,
+          "p99_ns": 342.9462684904276,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_encode": {
+          "p50_ns": 166.53214673348162,
+          "p99_ns": 171.94163050393192,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_decode": {
+          "p50_ns": 5252.947927927928,
+          "p99_ns": 5501.081441441442,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_encode": {
+          "p50_ns": 253.7556758029216,
+          "p99_ns": 262.92091326620744,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_decode": {
+          "p50_ns": 435.9926340215386,
+          "p99_ns": 461.01746609179384,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_encode": {
+          "p50_ns": 227.4097742788872,
+          "p99_ns": 234.9352202103821,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_decode": {
+          "p50_ns": 489.0628075358733,
+          "p99_ns": 493.81583846766847,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_encode": {
+          "p50_ns": 173.49952207023824,
+          "p99_ns": 180.69402887545715,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_decode": {
+          "p50_ns": 248.62344916887497,
+          "p99_ns": 257.0667256252023,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_encode": {
+          "p50_ns": 151.93429844268368,
+          "p99_ns": 156.27043977399026,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_decode": {
+          "p50_ns": 5363.161353703135,
+          "p99_ns": 5706.229028037383,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_encode": {
+          "p50_ns": 269.7569021716873,
+          "p99_ns": 280.0935810617552,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_decode": {
+          "p50_ns": 45.4054981009931,
+          "p99_ns": 47.028615648304935,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_encode": {
+          "p50_ns": 20.71940180624948,
+          "p99_ns": 21.583715083537577,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_decode": {
+          "p50_ns": 5561.721108490566,
+          "p99_ns": 5669.231763885198,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_encode": {
+          "p50_ns": 273.95306042355355,
+          "p99_ns": 279.85081621971335,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_decode": {
+          "p50_ns": 45.32714155292656,
+          "p99_ns": 46.74549091265524,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_encode": {
+          "p50_ns": 20.705421491795825,
+          "p99_ns": 21.16568481483749,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_decode": {
+          "p50_ns": 74.80782504328246,
+          "p99_ns": 77.27750050958505,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_encode": {
+          "p50_ns": 61.00526391965364,
+          "p99_ns": 65.07790550745067,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_decode": {
+          "p50_ns": 45.69957995048997,
+          "p99_ns": 47.959507073065694,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_encode": {
+          "p50_ns": 20.719425750381156,
+          "p99_ns": 21.238642879386266,
+          "samples": 100
+        }
+      }
+    },
+    "linux-x86_64 / AMD EPYC 7763 64-Core Processor / 4 cores": {
+      "platform": "linux-x86_64",
+      "machine": {
+        "model": "AMD EPYC 7763 64-Core Processor",
+        "cores": 4
+      },
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "source_commit": "d892e206ac5cb4120c78c070775d8a4f8514fa8d",
+      "recorded_unix_seconds": 1794719197,
+      "settings": {
+        "sample_size": 100,
+        "warm_up_seconds": 1,
+        "measurement_seconds": 3,
+        "features": "wallet",
+        "percentile": "linear interpolation of sorted sample time_ns / iterations; batch benches stay per batch"
+      },
+      "corpus": {
+        "adapter": "bsv-script-lean@8840488:engine::run_input/word_for",
+        "block_words": [
+          4015663
+        ],
+        "inputs": 10000,
+        "rows": 10000,
+        "sha256": "bc0651d0f7f8193aebbd233b258148d81ca553a8f43a01fc2594b51610f554b0"
+      },
+      "memory": [
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 675840,
+          "entries": 1002,
+          "mode": "structure",
+          "peak_rss_bytes": 4907008,
+          "start_rss_bytes": 4231168,
+          "verdict": "Valid",
+          "wall_ns": 2209295
+        },
+        {
+          "bytes": 1000000,
+          "delta_rss_bytes": 933888,
+          "entries": 1002,
+          "mode": "scripts",
+          "peak_rss_bytes": 4825088,
+          "start_rss_bytes": 3891200,
+          "verdict": "Valid",
+          "wall_ns": 3239163
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 2404352,
+          "entries": 10002,
+          "mode": "structure",
+          "peak_rss_bytes": 6258688,
+          "start_rss_bytes": 3854336,
+          "verdict": "Valid",
+          "wall_ns": 18828900
+        },
+        {
+          "bytes": 10000000,
+          "delta_rss_bytes": 2199552,
+          "entries": 10002,
+          "mode": "scripts",
+          "peak_rss_bytes": 6418432,
+          "start_rss_bytes": 4218880,
+          "verdict": "Valid",
+          "wall_ns": 29250434
+        }
+      ],
+      "benchmarks": {
+        "Encoding/from_base58 (1KB)": {
+          "p50_ns": 453896.7861111111,
+          "p99_ns": 463964.2603125001,
+          "samples": 100
+        },
+        "Encoding/from_hex (1KB)": {
+          "p50_ns": 4092.590405995632,
+          "p99_ns": 4399.720969951398,
+          "samples": 100
+        },
+        "Encoding/to_base58 (1KB)": {
+          "p50_ns": 1446921.5238095238,
+          "p99_ns": 1456051.7595238094,
+          "samples": 100
+        },
+        "Encoding/to_hex (1KB)": {
+          "p50_ns": 4844.762876344086,
+          "p99_ns": 5357.360411944203,
+          "samples": 100
+        },
+        "Hashing/hash160 (1KB)": {
+          "p50_ns": 935.2023029032464,
+          "p99_ns": 972.7722393913115,
+          "samples": 100
+        },
+        "Hashing/ripemd160 (1KB)": {
+          "p50_ns": 3788.10582415918,
+          "p99_ns": 3923.5971509064216,
+          "samples": 100
+        },
+        "Hashing/sha1 (1KB)": {
+          "p50_ns": 641.0669604074373,
+          "p99_ns": 654.1978563714905,
+          "samples": 100
+        },
+        "Hashing/sha256 (1KB)": {
+          "p50_ns": 694.2876914729329,
+          "p99_ns": 698.3507602339183,
+          "samples": 100
+        },
+        "Hashing/sha256_hmac (1KB)": {
+          "p50_ns": 837.5536897312116,
+          "p99_ns": 851.4555319148936,
+          "samples": 100
+        },
+        "Hashing/sha256d (1KB)": {
+          "p50_ns": 746.2857033542978,
+          "p99_ns": 755.4093202515724,
+          "samples": 100
+        },
+        "Hashing/sha512 (1KB)": {
+          "p50_ns": 2213.01448876606,
+          "p99_ns": 2331.2147955390346,
+          "samples": 100
+        },
+        "Hashing/sha512_hmac (1KB)": {
+          "p50_ns": 2987.435524747457,
+          "p99_ns": 3180.799807528208,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_child": {
+          "p50_ns": 62513.360008322925,
+          "p99_ns": 64295.719126760574,
+          "samples": 100
+        },
+        "Key Derivation/PrivateKey::derive_shared_secret": {
+          "p50_ns": 61880.56726190476,
+          "p99_ns": 67971.36970588235,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::derive_child": {
+          "p50_ns": 124170.61443134755,
+          "p99_ns": 130370.396119403,
+          "samples": 100
+        },
+        "Key Derivation/PublicKey::mul_scalar": {
+          "p50_ns": 61798.496296296296,
+          "p99_ns": 63832.36194736846,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::public_key": {
+          "p50_ns": 3.4138332123614683,
+          "p99_ns": 3.5273793269333398,
+          "samples": 100
+        },
+        "Key Generation/P256PrivateKey::random": {
+          "p50_ns": 93761.01034286909,
+          "p99_ns": 95816.72928571429,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::public_key": {
+          "p50_ns": 30550.291974025975,
+          "p99_ns": 31271.306630434796,
+          "samples": 100
+        },
+        "Key Generation/PrivateKey::random": {
+          "p50_ns": 575.0957100711283,
+          "p99_ns": 581.1983947623667,
+          "samples": 100
+        },
+        "Key Generation/SymmetricKey::random": {
+          "p50_ns": 517.5483144104803,
+          "p99_ns": 530.9798643614653,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/1024 bytes": {
+          "p50_ns": 1191.1597303524954,
+          "p99_ns": 1227.3511601796413,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/16384 bytes": {
+          "p50_ns": 14132.00373744639,
+          "p99_ns": 14639.224589963282,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_decrypt/64 bytes": {
+          "p50_ns": 357.20730806377213,
+          "p99_ns": 380.0807743914127,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/1024 bytes": {
+          "p50_ns": 1795.7119505869505,
+          "p99_ns": 1843.8892219873158,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/16384 bytes": {
+          "p50_ns": 14978.6895980739,
+          "p99_ns": 15623.34769029851,
+          "samples": 100
+        },
+        "Memory/Encryption/aes_gcm_encrypt/64 bytes": {
+          "p50_ns": 895.7309978550566,
+          "p99_ns": 917.2146793054574,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/brc42_derive_child": {
+          "p50_ns": 62869.36681231794,
+          "p99_ns": 65225.163722891644,
+          "samples": 100
+        },
+        "Memory/KeyDerivation/ecdh_shared_secret": {
+          "p50_ns": 61777.369974358975,
+          "p99_ns": 66572.03395,
+          "samples": 100
+        },
+        "Memory/Shamir/recover_3_of_5": {
+          "p50_ns": 71917.77906497786,
+          "p99_ns": 74180.05884057975,
+          "samples": 100
+        },
+        "Memory/Shamir/split_3_of_5": {
+          "p50_ns": 47498.36760249344,
+          "p99_ns": 50598.446354515094,
+          "samples": 100
+        },
+        "Memory/Shamir/split_5_of_10": {
+          "p50_ns": 68348.77369833601,
+          "p99_ns": 75574.58402298855,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_sign": {
+          "p50_ns": 70731.94140211641,
+          "p99_ns": 79461.64145299148,
+          "samples": 100
+        },
+        "Memory/Signing/ecdsa_verify": {
+          "p50_ns": 79609.9839784893,
+          "p99_ns": 84151.2790625,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::generate_proof": {
+          "p50_ns": 155632.0361768018,
+          "p99_ns": 158678.91625000004,
+          "samples": 100
+        },
+        "Schnorr Proofs/Schnorr::verify_proof": {
+          "p50_ns": 324841.82166592823,
+          "p99_ns": 333013.7189893618,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_asm (P2PKH)": {
+          "p50_ns": 577.3208865738077,
+          "p99_ns": 607.1220113068061,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_binary (P2PKH)": {
+          "p50_ns": 23.70096662012102,
+          "p99_ns": 24.65331842270339,
+          "samples": 100
+        },
+        "Script Parsing/Script::from_hex (P2PKH)": {
+          "p50_ns": 246.70213837217767,
+          "p99_ns": 307.20922489539754,
+          "samples": 100
+        },
+        "Script Serialization/to_asm (P2PKH)": {
+          "p50_ns": 322.8956320816309,
+          "p99_ns": 342.4065311689355,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (P2PKH)": {
+          "p50_ns": 18.387431942493844,
+          "p99_ns": 19.306616352575986,
+          "samples": 100
+        },
+        "Script Serialization/to_binary (PushDrop 10 fields)": {
+          "p50_ns": 18.385516820497198,
+          "p99_ns": 19.2083099657782,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (P2PKH)": {
+          "p50_ns": 19.010540897195792,
+          "p99_ns": 19.756839374318883,
+          "samples": 100
+        },
+        "Script Serialization/to_hex (PushDrop 10 fields)": {
+          "p50_ns": 19.639627261555628,
+          "p99_ns": 20.410260384490943,
+          "samples": 100
+        },
+        "Script Type Detection/is_multisig (2-of-3)": {
+          "p50_ns": 77.73426437248911,
+          "p99_ns": 82.16747742854679,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pk": {
+          "p50_ns": 57.74311000259957,
+          "p99_ns": 61.73345797995374,
+          "samples": 100
+        },
+        "Script Type Detection/is_p2pkh": {
+          "p50_ns": 43.37949466539287,
+          "p99_ns": 46.867142775064686,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/from_backup_format": {
+          "p50_ns": 23954.766238630284,
+          "p99_ns": 27713.98226153847,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (10 of 20)": {
+          "p50_ns": 117298.55084451068,
+          "p99_ns": 144407.0323744246,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (2 of 3)": {
+          "p50_ns": 75518.39908008659,
+          "p99_ns": 83106.93630434791,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (255 of 255)": {
+          "p50_ns": 20528063.25,
+          "p99_ns": 21659327.01,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key (3 of 5)": {
+          "p50_ns": 75324.64723011364,
+          "p99_ns": 81967.49054347839,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (255 of 255)": {
+          "p50_ns": 12786333.166666668,
+          "p99_ns": 13083463.546666667,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/recover_private_key_from_legacy_backup (3 of 5)": {
+          "p50_ns": 15290.830734375948,
+          "p99_ns": 16806.041917948733,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (3 of 5)": {
+          "p50_ns": 47702.86511498452,
+          "p99_ns": 48676.65355029588,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/split_private_key (5 of 10)": {
+          "p50_ns": 68742.08156766981,
+          "p99_ns": 74428.39432432433,
+          "samples": 100
+        },
+        "Shamir Secret Sharing/to_backup_format": {
+          "p50_ns": 50467.99274467054,
+          "p99_ns": 51817.247583333345,
+          "samples": 100
+        },
+        "Sighash/compute_sighash (5 inputs, 5 outputs)": {
+          "p50_ns": 1238.062124349081,
+          "p99_ns": 1384.2210550401983,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, SighashCache (midstates once)": {
+          "p50_ns": 15017.195333333333,
+          "p99_ns": 15373.200737804878,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, free fn (no midstate reuse)": {
+          "p50_ns": 139067.27435740514,
+          "p99_ns": 152339.43,
+          "samples": 100
+        },
+        "Sighash/sighash x50 inputs, from_raw per input (parse + no reuse)": {
+          "p50_ns": 181905.74279953918,
+          "p99_ns": 199026.11220588247,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign": {
+          "p50_ns": 102831.45578002244,
+          "p99_ns": 109119.603974359,
+          "samples": 100
+        },
+        "Signing/P256PrivateKey::sign_hash": {
+          "p50_ns": 102594.33841036414,
+          "p99_ns": 105964.347751938,
+          "samples": 100
+        },
+        "Signing/PrivateKey::sign (secp256k1)": {
+          "p50_ns": 70813.23236691102,
+          "p99_ns": 73021.16222222228,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/1024 bytes": {
+          "p50_ns": 1181.7252046854537,
+          "p99_ns": 1218.2260239520965,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/16384 bytes": {
+          "p50_ns": 14125.838971106412,
+          "p99_ns": 14268.42896243292,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/256 bytes": {
+          "p50_ns": 504.67509518626923,
+          "p99_ns": 558.3854095563141,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/4096 bytes": {
+          "p50_ns": 3760.8773286944506,
+          "p99_ns": 3903.8408037974687,
+          "samples": 100
+        },
+        "Symmetric Encryption/decrypt/64 bytes": {
+          "p50_ns": 347.02154713114754,
+          "p99_ns": 357.8370023419204,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/1024 bytes": {
+          "p50_ns": 1786.8504040478472,
+          "p99_ns": 1835.38238670695,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/16384 bytes": {
+          "p50_ns": 20115.981833201164,
+          "p99_ns": 21092.084142857148,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/256 bytes": {
+          "p50_ns": 1057.0627622934,
+          "p99_ns": 1098.8710989504214,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/4096 bytes": {
+          "p50_ns": 5725.5524005074785,
+          "p99_ns": 5817.032067307693,
+          "samples": 100
+        },
+        "Symmetric Encryption/encrypt/64 bytes": {
+          "p50_ns": 894.4967730515323,
+          "p99_ns": 933.6582585427471,
+          "samples": 100
+        },
+        "Template Lock/Multisig::lock_from_keys (2-of-3)": {
+          "p50_ns": 538.9744660508832,
+          "p99_ns": 559.5608689839572,
+          "samples": 100
+        },
+        "Template Lock/P2PK::lock": {
+          "p50_ns": 35.03822560644556,
+          "p99_ns": 37.41602645067853,
+          "samples": 100
+        },
+        "Template Lock/P2PKH::lock": {
+          "p50_ns": 35.90450933064193,
+          "p99_ns": 38.407765306742895,
+          "samples": 100
+        },
+        "Template Lock/PushDrop::lock (3 fields)": {
+          "p50_ns": 458.4786558383013,
+          "p99_ns": 492.23472287480706,
+          "samples": 100
+        },
+        "Template Sign/Multisig::sign_with_sighash (2 sigs)": {
+          "p50_ns": 142193.61863849766,
+          "p99_ns": 145207.01975000006,
+          "samples": 100
+        },
+        "Template Sign/P2PK::sign_with_sighash": {
+          "p50_ns": 71150.2359846185,
+          "p99_ns": 75511.26611111112,
+          "samples": 100
+        },
+        "Template Sign/P2PKH::sign_with_sighash": {
+          "p50_ns": 101872.59453914141,
+          "p99_ns": 103488.44474683549,
+          "samples": 100
+        },
+        "Verification/P256PublicKey::verify": {
+          "p50_ns": 330301.7165517241,
+          "p99_ns": 358014.83955357154,
+          "samples": 100
+        },
+        "Verification/PublicKey::verify (secp256k1)": {
+          "p50_ns": 80205.27333591331,
+          "p99_ns": 84103.1614955358,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::from_wif": {
+          "p50_ns": 942.9268670382165,
+          "p99_ns": 966.8213041401282,
+          "samples": 100
+        },
+        "WIF and Address/PrivateKey::to_wif": {
+          "p50_ns": 1887.3212215320912,
+          "p99_ns": 1924.3234920634934,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::hash160": {
+          "p50_ns": 448.38523100039,
+          "p99_ns": 453.2613512490539,
+          "samples": 100
+        },
+        "WIF and Address/PublicKey::to_address": {
+          "p50_ns": 1297.9979948760388,
+          "p99_ns": 1396.8383881784155,
+          "samples": 100
+        },
+        "beef_stream/scripts/1000000": {
+          "p50_ns": 2733847.0454545454,
+          "p99_ns": 3069972.408181819,
+          "samples": 100
+        },
+        "beef_stream/scripts/10000000": {
+          "p50_ns": 27881464.75,
+          "p99_ns": 29235764.4,
+          "samples": 100
+        },
+        "beef_stream/structure/1000000": {
+          "p50_ns": 1731240.0555555555,
+          "p99_ns": 1960198.1361111114,
+          "samples": 100
+        },
+        "beef_stream/structure/10000000": {
+          "p50_ns": 18090224.75,
+          "p99_ns": 18874513.64,
+          "samples": 100
+        },
+        "hash160": {
+          "p50_ns": 297.4365843793298,
+          "p99_ns": 301.61441220676653,
+          "samples": 100
+        },
+        "merkle_path/verify_depth20_10000": {
+          "p50_ns": 252385547.5,
+          "p99_ns": 263109249.37,
+          "samples": 100
+        },
+        "script_spend/seed_block": {
+          "p50_ns": 64629585.5,
+          "p99_ns": 65559363.13,
+          "samples": 100
+        },
+        "sha256": {
+          "p50_ns": 70.0610689340528,
+          "p99_ns": 71.21629542629933,
+          "samples": 100
+        },
+        "sha256_hmac": {
+          "p50_ns": 213.4022509179549,
+          "p99_ns": 217.7681642599278,
+          "samples": 100
+        },
+        "sha256d": {
+          "p50_ns": 121.71907562451328,
+          "p99_ns": 128.27781111381105,
+          "samples": 100
+        },
+        "sha512": {
+          "p50_ns": 276.9259429017509,
+          "p99_ns": 321.3377658079626,
+          "samples": 100
+        },
+        "transaction_sign_verify/sign_100_p2pkh": {
+          "p50_ns": 10833238.5,
+          "p99_ns": 11295018.046666667,
+          "samples": 100
+        },
+        "transaction_sign_verify/verify_100_p2pkh": {
+          "p50_ns": 9495101.75,
+          "p99_ns": 9638544.502500001,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_decode": {
+          "p50_ns": 146.6881099137363,
+          "p99_ns": 150.69147726990832,
+          "samples": 100
+        },
+        "wire_codec/abortAction/request_encode": {
+          "p50_ns": 74.98664714348516,
+          "p99_ns": 84.55149389883206,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_decode": {
+          "p50_ns": 66.00935030029282,
+          "p99_ns": 66.82605989496037,
+          "samples": 100
+        },
+        "wire_codec/abortAction/result_encode": {
+          "p50_ns": 20.55353302399507,
+          "p99_ns": 22.696328268477792,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_decode": {
+          "p50_ns": 961.0221909786642,
+          "p99_ns": 989.5602733054619,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/request_encode": {
+          "p50_ns": 292.86389675186433,
+          "p99_ns": 349.69295726977873,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_decode": {
+          "p50_ns": 499.60548652459306,
+          "p99_ns": 531.732056528062,
+          "samples": 100
+        },
+        "wire_codec/acquireCertificate/result_encode": {
+          "p50_ns": 211.7446328649339,
+          "p99_ns": 218.39011047754843,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_decode": {
+          "p50_ns": 2115.412651002257,
+          "p99_ns": 2216.4756989247335,
+          "samples": 100
+        },
+        "wire_codec/createAction/request_encode": {
+          "p50_ns": 396.6139714034173,
+          "p99_ns": 409.89600150401145,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_decode": {
+          "p50_ns": 657.3339774589081,
+          "p99_ns": 679.4738592385279,
+          "samples": 100
+        },
+        "wire_codec/createAction/result_encode": {
+          "p50_ns": 207.83744619669136,
+          "p99_ns": 223.02976516898028,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_decode": {
+          "p50_ns": 8165.1349073327965,
+          "p99_ns": 8751.180590094838,
+          "samples": 100
+        },
+        "wire_codec/createHmac/request_encode": {
+          "p50_ns": 353.42780664630993,
+          "p99_ns": 374.534796331762,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_decode": {
+          "p50_ns": 97.87248895519156,
+          "p99_ns": 101.20042516116884,
+          "samples": 100
+        },
+        "wire_codec/createHmac/result_encode": {
+          "p50_ns": 56.43463896559119,
+          "p99_ns": 71.14154308617255,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_decode": {
+          "p50_ns": 8245.616443550722,
+          "p99_ns": 9904.089881535952,
+          "samples": 100
+        },
+        "wire_codec/createSignature/request_encode": {
+          "p50_ns": 351.7541110206624,
+          "p99_ns": 373.2367322493967,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_decode": {
+          "p50_ns": 97.51683527064887,
+          "p99_ns": 101.1909936880564,
+          "samples": 100
+        },
+        "wire_codec/createSignature/result_encode": {
+          "p50_ns": 37.678820753951314,
+          "p99_ns": 40.42254421682149,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_decode": {
+          "p50_ns": 8193.016064553676,
+          "p99_ns": 8728.991722866174,
+          "samples": 100
+        },
+        "wire_codec/decrypt/request_encode": {
+          "p50_ns": 349.77874561038544,
+          "p99_ns": 352.31101585437483,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_decode": {
+          "p50_ns": 97.38484026274946,
+          "p99_ns": 103.3194598662208,
+          "samples": 100
+        },
+        "wire_codec/decrypt/result_encode": {
+          "p50_ns": 28.0102390435495,
+          "p99_ns": 29.93277243286873,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_decode": {
+          "p50_ns": 436.2845184108954,
+          "p99_ns": 456.7923672566376,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/request_encode": {
+          "p50_ns": 105.57422134252707,
+          "p99_ns": 107.33485423124904,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_decode": {
+          "p50_ns": 1579.9317435897437,
+          "p99_ns": 1896.908949333335,
+          "samples": 100
+        },
+        "wire_codec/discoverByAttributes/result_encode": {
+          "p50_ns": 416.15319376610495,
+          "p99_ns": 451.8784144645344,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_decode": {
+          "p50_ns": 283.26850681055635,
+          "p99_ns": 293.9325956232163,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/request_encode": {
+          "p50_ns": 150.75400363495964,
+          "p99_ns": 157.46627749173675,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_decode": {
+          "p50_ns": 1611.9702727595313,
+          "p99_ns": 1665.8440074525765,
+          "samples": 100
+        },
+        "wire_codec/discoverByIdentityKey/result_encode": {
+          "p50_ns": 420.0706629807459,
+          "p99_ns": 437.6277434950775,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_decode": {
+          "p50_ns": 8184.111588110175,
+          "p99_ns": 11372.362953767124,
+          "samples": 100
+        },
+        "wire_codec/encrypt/request_encode": {
+          "p50_ns": 353.3851101564542,
+          "p99_ns": 367.755004583652,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_decode": {
+          "p50_ns": 98.56498259132138,
+          "p99_ns": 103.16596603329413,
+          "samples": 100
+        },
+        "wire_codec/encrypt/result_encode": {
+          "p50_ns": 56.49024056920932,
+          "p99_ns": 61.62045707729507,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_decode": {
+          "p50_ns": 139.0648936081442,
+          "p99_ns": 141.67301261682258,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/request_encode": {
+          "p50_ns": 73.24997441143418,
+          "p99_ns": 78.10634927388953,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_decode": {
+          "p50_ns": 106.03341153228794,
+          "p99_ns": 107.95096486534696,
+          "samples": 100
+        },
+        "wire_codec/getHeaderForHeight/result_encode": {
+          "p50_ns": 65.85310919677754,
+          "p99_ns": 66.72431386819163,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_decode": {
+          "p50_ns": 107.88171333935561,
+          "p99_ns": 113.33601066142529,
+          "samples": 100
+        },
+        "wire_codec/getHeight/request_encode": {
+          "p50_ns": 39.9620273629627,
+          "p99_ns": 44.30599357456886,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_decode": {
+          "p50_ns": 99.41049956344773,
+          "p99_ns": 101.19826493286028,
+          "samples": 100
+        },
+        "wire_codec/getHeight/result_encode": {
+          "p50_ns": 26.47091356374434,
+          "p99_ns": 36.0871120014102,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_decode": {
+          "p50_ns": 107.83355343986909,
+          "p99_ns": 111.02642834984668,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/request_encode": {
+          "p50_ns": 39.96188974197797,
+          "p99_ns": 40.8521035985163,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_decode": {
+          "p50_ns": 91.0092093655204,
+          "p99_ns": 91.93483773344003,
+          "samples": 100
+        },
+        "wire_codec/getNetwork/result_encode": {
+          "p50_ns": 23.959385897495945,
+          "p99_ns": 28.274325548750774,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_decode": {
+          "p50_ns": 8102.124948024948,
+          "p99_ns": 8464.019829729732,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/request_encode": {
+          "p50_ns": 347.39412526573665,
+          "p99_ns": 352.8567226435538,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_decode": {
+          "p50_ns": 106.30595756589713,
+          "p99_ns": 109.62940566149771,
+          "samples": 100
+        },
+        "wire_codec/getPublicKey/result_encode": {
+          "p50_ns": 56.46741360993066,
+          "p99_ns": 59.04932776666001,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_decode": {
+          "p50_ns": 108.0123103505789,
+          "p99_ns": 110.09089155749645,
+          "samples": 100
+        },
+        "wire_codec/getVersion/request_encode": {
+          "p50_ns": 39.96421454778719,
+          "p99_ns": 44.23106663484731,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_decode": {
+          "p50_ns": 97.47013551804693,
+          "p99_ns": 101.96000422444773,
+          "samples": 100
+        },
+        "wire_codec/getVersion/result_encode": {
+          "p50_ns": 37.68559657414157,
+          "p99_ns": 40.14636251681293,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_decode": {
+          "p50_ns": 1163.303188118812,
+          "p99_ns": 1258.0697397081815,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/request_encode": {
+          "p50_ns": 277.1082251361927,
+          "p99_ns": 293.2367878787882,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_decode": {
+          "p50_ns": 69.69043413002014,
+          "p99_ns": 70.3966496705376,
+          "samples": 100
+        },
+        "wire_codec/internalizeAction/result_encode": {
+          "p50_ns": 20.54309073518516,
+          "p99_ns": 22.36581240178331,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_decode": {
+          "p50_ns": 107.78318702802162,
+          "p99_ns": 112.74130180897379,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/request_encode": {
+          "p50_ns": 40.26617268813762,
+          "p99_ns": 44.16068209187147,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_decode": {
+          "p50_ns": 91.57457292126182,
+          "p99_ns": 97.30074953260751,
+          "samples": 100
+        },
+        "wire_codec/isAuthenticated/result_encode": {
+          "p50_ns": 24.91238794475865,
+          "p99_ns": 27.104433517461352,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_decode": {
+          "p50_ns": 570.6542580908358,
+          "p99_ns": 664.7473774038463,
+          "samples": 100
+        },
+        "wire_codec/listActions/request_encode": {
+          "p50_ns": 188.72860930049075,
+          "p99_ns": 196.87078404289923,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_decode": {
+          "p50_ns": 880.9352440828402,
+          "p99_ns": 901.7809715594591,
+          "samples": 100
+        },
+        "wire_codec/listActions/result_encode": {
+          "p50_ns": 262.6862892355483,
+          "p99_ns": 266.77002098983667,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_decode": {
+          "p50_ns": 589.7485756325982,
+          "p99_ns": 631.0569488996164,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/request_encode": {
+          "p50_ns": 190.51431394831647,
+          "p99_ns": 204.14022484390966,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_decode": {
+          "p50_ns": 1140.5366597004527,
+          "p99_ns": 1217.1897030651344,
+          "samples": 100
+        },
+        "wire_codec/listCertificates/result_encode": {
+          "p50_ns": 367.34636897451196,
+          "p99_ns": 493.43242546583934,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_decode": {
+          "p50_ns": 531.6540149642074,
+          "p99_ns": 623.2166692895686,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/request_encode": {
+          "p50_ns": 196.7403472892846,
+          "p99_ns": 208.62674972719105,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_decode": {
+          "p50_ns": 423.4485660366834,
+          "p99_ns": 459.7171241947033,
+          "samples": 100
+        },
+        "wire_codec/listOutputs/result_encode": {
+          "p50_ns": 183.70673863518692,
+          "p99_ns": 234.46319368455679,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_decode": {
+          "p50_ns": 838.0067064964353,
+          "p99_ns": 851.6131715893121,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/request_encode": {
+          "p50_ns": 291.47288224392,
+          "p99_ns": 332.01525712835024,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_decode": {
+          "p50_ns": 390.15045562061346,
+          "p99_ns": 484.1661832564273,
+          "samples": 100
+        },
+        "wire_codec/proveCertificate/result_encode": {
+          "p50_ns": 103.5628335915978,
+          "p99_ns": 105.31296918044083,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_decode": {
+          "p50_ns": 280.515588875242,
+          "p99_ns": 292.38753964515627,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/request_encode": {
+          "p50_ns": 153.82032694782833,
+          "p99_ns": 175.60963726394405,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_decode": {
+          "p50_ns": 65.9498854258937,
+          "p99_ns": 69.29274287789077,
+          "samples": 100
+        },
+        "wire_codec/relinquishCertificate/result_encode": {
+          "p50_ns": 20.55877302861482,
+          "p99_ns": 22.824991241458264,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_decode": {
+          "p50_ns": 181.36629997202624,
+          "p99_ns": 194.04440896614832,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/request_encode": {
+          "p50_ns": 151.22063307134079,
+          "p99_ns": 179.82584690494414,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_decode": {
+          "p50_ns": 69.65631091428754,
+          "p99_ns": 70.49776241215143,
+          "samples": 100
+        },
+        "wire_codec/relinquishOutput/result_encode": {
+          "p50_ns": 20.540567074698096,
+          "p99_ns": 20.9355708748616,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_decode": {
+          "p50_ns": 318.20998327442567,
+          "p99_ns": 330.77056343095217,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/request_encode": {
+          "p50_ns": 168.63679078213613,
+          "p99_ns": 176.89734774985052,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_decode": {
+          "p50_ns": 374.5381717819218,
+          "p99_ns": 406.50535438847953,
+          "samples": 100
+        },
+        "wire_codec/revealCounterpartyKeyLinkage/result_encode": {
+          "p50_ns": 173.50968912155025,
+          "p99_ns": 177.15492022833755,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_decode": {
+          "p50_ns": 8045.656434375552,
+          "p99_ns": 8694.306351351357,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/request_encode": {
+          "p50_ns": 361.88897276009186,
+          "p99_ns": 383.8869406738869,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_decode": {
+          "p50_ns": 491.95897310387465,
+          "p99_ns": 586.4674643446006,
+          "samples": 100
+        },
+        "wire_codec/revealSpecificKeyLinkage/result_encode": {
+          "p50_ns": 212.67411833829524,
+          "p99_ns": 235.68309598525624,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_decode": {
+          "p50_ns": 646.2902174886767,
+          "p99_ns": 656.8924439900434,
+          "samples": 100
+        },
+        "wire_codec/signAction/request_encode": {
+          "p50_ns": 196.76322429641093,
+          "p99_ns": 202.64887240745614,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_decode": {
+          "p50_ns": 318.83260758764345,
+          "p99_ns": 401.6502901495194,
+          "samples": 100
+        },
+        "wire_codec/signAction/result_encode": {
+          "p50_ns": 170.4676777161407,
+          "p99_ns": 172.35663298864225,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_decode": {
+          "p50_ns": 8117.816308956015,
+          "p99_ns": 8616.618682432434,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/request_encode": {
+          "p50_ns": 354.1689138576779,
+          "p99_ns": 365.86562980484933,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_decode": {
+          "p50_ns": 69.68762154012069,
+          "p99_ns": 70.42759597480611,
+          "samples": 100
+        },
+        "wire_codec/verifyHmac/result_encode": {
+          "p50_ns": 20.55403084572769,
+          "p99_ns": 22.15017216997991,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_decode": {
+          "p50_ns": 8307.144255050505,
+          "p99_ns": 8779.038087606841,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/request_encode": {
+          "p50_ns": 367.89239377828153,
+          "p99_ns": 394.11286157666046,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_decode": {
+          "p50_ns": 69.69788092841958,
+          "p99_ns": 71.62415173819502,
+          "samples": 100
+        },
+        "wire_codec/verifySignature/result_encode": {
+          "p50_ns": 20.53729620906176,
+          "p99_ns": 22.091001595117575,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_decode": {
+          "p50_ns": 107.77086852934806,
+          "p99_ns": 115.64018569105691,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/request_encode": {
+          "p50_ns": 39.91560962645337,
+          "p99_ns": 43.1236870390358,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_decode": {
+          "p50_ns": 65.99130195712922,
+          "p99_ns": 68.05204263078471,
+          "samples": 100
+        },
+        "wire_codec/waitForAuthentication/result_encode": {
+          "p50_ns": 20.55031299885949,
+          "p99_ns": 24.591727510569008,
+          "samples": 100
+        }
+      }
+    }
+  }
+}

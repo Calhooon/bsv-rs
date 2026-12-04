@@ -9,6 +9,10 @@ use crate::script::LockingScript;
 /// The opcode a canonical push of `len` bytes opens with
 /// (`identityPushOpcode`, `IdentityClient.ts:123-128`; `pushOpcode`,
 /// `ContactsManager.ts:218-223`).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "push length below opcode bound"
+)]
 fn push_opcode(len: usize) -> u8 {
     match len {
         0..=75 => len as u8,

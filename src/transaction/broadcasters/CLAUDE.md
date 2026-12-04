@@ -5,9 +5,13 @@
 
 This module provides production-ready implementations of the [`Broadcaster`](../broadcaster.rs) trait:
 
-- **`ArcBroadcaster`** - TAAL's ARC (Avalanche Relay Client) service, recommended for production
 - **`TeranodeBroadcaster`** - Teranode transaction processing using Extended Format (EF/BRC-30) binary
 - **`WhatsOnChainBroadcaster`** - WhatsOnChain API, free tier available
+- **`ArcBroadcaster`** - TAAL's ARC (Avalanche Relay Client) service: **deprecated since 0.9.0** and nowhere a default
+
+## ARC is deprecated (#350)
+
+The owner's word of 2026-10-27: "arc is just deprecated, arcade is the standard". `ArcBroadcaster`, `ArcConfig`, `ArcBroadcaster::new` and `ArcBroadcaster::with_config` carry `#[deprecated(since = "0.9.0")]`; `ArcBroadcaster::default()` (`https://arc.taal.com`) and `ArcConfig::default()` are deprecated with their types (rustc refuses `#[deprecated]` on a trait impl block; naming the type warns). The type and its verdict below stay for a caller who names them, and their tests stay (`#[allow(deprecated)]`, ARC's wire). The reference keeps ARC undeprecated and as its default broadcaster (`ts-stack@edf6e03` `DefaultBroadcaster.ts:1-12`); this crate diverges under the owner's word (`CLAUDE.md`'s divergence list). This crate adds no ARCade client: ARCade is a service of the wallet toolbox and the overlay layer, not an SDK broadcaster at `edf6e03`. `tests/arch_arc_deprecated.rs` pins the attributes.
 
 These implementations require the `http` feature flag to enable actual network requests.
 
@@ -16,10 +20,14 @@ These implementations require the `http` feature flag to enable actual network r
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module root; re-exports all broadcasters |
-| `arc.rs` | ARC broadcaster implementation for TAAL's service |
+| `arc.rs` | ARC broadcaster implementation for TAAL's service (deprecated, #350) |
 | `teranode.rs` | Teranode broadcaster using Extended Format binary data |
 | `whatsonchain.rs` | WhatsOnChain API broadcaster implementation |
-| `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict) |
+| `status_word.rs` | The status word of an ARC-style success body (#1065): the reference's `boundedText` and bound, shared by ARC's verdict, `snapshot_competing_txs`, shared too, `teranode_status_members` (the body read once, a bounded JSON object) and `teranode_fields_of`, the Teranode success's `tx_status`, `arc_status` and `competing_txs`; the same members read by `teranode_rejection` (#1161) |
+| `../endpoint_text.rs` | (in `transaction`) The constructors' one reading of an endpoint's text (#1066): `bounded_endpoint_text` (empty, past 2048 UTF-8 bytes or a control character refused in the asking door's words: `Teranode URL must be nonempty bounded text without control characters.`, `ARC URL must be ...`, the reference's `normalizeBroadcasterUrl` and `normalizeArcUrl` at `ts-stack@57c5f13`), `is_http_url` (`LivePolicy`'s); pinned by `tests/endpoint_url_refusals_1066.rs` |
+| `acknowledged.rs` | The id a success answers: the submitted transaction's (`acknowledged_txid`, asked by WhatsOnChain and ARC's verdict), a `Txid` since #843: a name that parses to the submitted id answers it, any other text is `ERR_TXID_MISMATCH` |
+| `fault_class.rs` | The status half of the one transport-fault classifier, with no HTTP client (#98): `status_class` (a 429, and a 503 with `Retry-After`, `RateLimited` with its wait; a 502, 503 or 504 `MayHaveBeenReceived`; any other status the far side's answer) and the `Retry-After` reader (`retry_after_ms`, `delta_seconds_ms`, the HTTP date), moved unchanged from `transport_fault.rs`, which calls them; built under `http` or `websocket`, so the WebSocket transport's upgrade reads a status by the same rule |
+| `http_response.rs` | One bounded reader for a configured party's HTTP response body (#1179), beside `transport_fault.rs` in this transport home: `bounded_body` refuses a body past a cap before it is buffered (an over-declared `Content-Length` before any read, a streamed body at the crossing chunk), the default `DEFAULT_MAX_RESPONSE_BYTES` 8 MiB (the reference's `DEFAULT_HTTP_CLIENT_MAX_RESPONSE_BYTES`, `ts-stack@4d0ea63` `HttpClientResponseUtils.ts:3`, read by `readFetchResponseText`) and `validate_max` (the per-client `with_max_response_bytes` setter's check); the broadcasters, chain trackers, the fee-policy reader and the storage uploader read their answers through it (`tests/transaction_response_bound_1179.rs`, `src/storage/uploader_response_bound_1179_tests.rs`); the reader's own branches (the inclusive boundary, the streaming decline without a declared length, `validate_max`) pinned by the unit `bounded_body_tests` beside it |
 
 ## Feature Requirements
 
@@ -42,13 +50,25 @@ ARC answers `POST /v1/tx` with an HTTP 2xx whenever it processed the request and
 | the failure names another transaction's `txid` | `Err`, `ERR_TXID_MISMATCH` |
 | an accepted word whose `txid` is not the submitted transaction's id (another id, text that is no id) | `Err`, `ERR_TXID_MISMATCH`, the submitted id in `txid` (`acknowledged.rs`) |
 | no `txStatus`, or one outside the reference's accepted set, or a `competingTxs` that is not a list of distinct txids | `Err`, `ERR_INVALID_RESPONSE` |
-| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted id (as ARC wrote it, or the submitted id when ARC names none), `message` the status word, `competing_txs` ARC's, lower-cased |
+| `SUCCESS`, `RECEIVED`, `SENT_TO_NETWORK`, `ANNOUNCED_TO_NETWORK`, `ACCEPTED_BY_NETWORK`, `SEEN_ON_NETWORK`, `STORED`, `MINED`, `IMMUTABLE` | `Ok(BroadcastResponse)`: `txid` the submitted transaction's id, a `Txid` (#843; the text as ARC wrote it until then, so an id named in upper case is answered as the id, no case kept), `message` the status word and its `extraInfo`, trimmed by ECMAScript's `trim` (`ARC.ts:121`; the word alone until #1161), `competing_txs` ARC's, lower-cased, `tx_status` the status word as written, `arc_status` the body's numeric `status` when sent (#1065; the reference head's `txStatus`, `arcStatus`) |
 
 The HTTP code never decides a 2xx. The vector is `tests/vectors/arc_tx_status_verdicts.json`; the parity notes are in `CHANGELOG.md` (0.3.34). Before 0.3.34 every 2xx was a success (bsv-stack-lean #35, P0-2).
 
+Teranode's success carries `tx_status`, `arc_status` and `competing_txs` when its 2xx body is ARC-style JSON (`status_word.rs`, by the reference's rule at `Teranode.ts:100-122` at `ts-stack@57c5f13`): a JSON object of at most 32 members, within 8 MiB, whose `txStatus` is a string of 1 to 128 bytes with no control character gives that word as written, its `status` when that is a safe integer (`200.0` and `2e2` read as 200), and its `competingTxs` when that is a list of distinct txids (lower-cased; a malformed one ignored); any other body, a bare `OK` or nothing, gives none of them; `message` stays the body, where the reference's is `broadcast successful` or `<txStatus> <extraInfo>` (#1065). ARC's `arc_status` is the body's `status` when a safe integer (`ARC.ts:124-125`), and a non-2xx's `code` is its `status` when a bounded word or a safe integer, else `UNKNOWN` (`ARC.ts:135-139`).
+
+Since #1161 a Teranode 2xx body that names a rejection is a `BroadcastFailure`, as the reference's head reads it (`Teranode.ts:100-135` at `ts-stack@57c5f13`; `teranode_rejection` in `teranode.rs`):
+
+| the body says | the verdict |
+|---|---|
+| `txStatus` in the ARC failure set (`DOUBLE_SPEND_ATTEMPTED`, `REJECTED`, `INVALID`, `MALFORMED`, `MINED_IN_STALE_BLOCK`) after ECMAScript's `trim` (U+FEFF included, `crate::util::js_trim`) and upper-casing, or a word naming an orphan (read on the status word alone, where ARC reads `extraInfo` too) | `Err`: `code` the word as written, `description` the word and its `extraInfo` trimmed by the same rule, `more` the word, the numeric `status` and the competing list as they were read |
+| a well-formed echoed `txid` naming another transaction | `Err`, `ERR_TXID_MISMATCH`, read before the failure set |
+| an unknown or accepted word, a missing, empty or unreadable `txStatus`, a malformed `extraInfo`, `competingTxs` or echoed `txid` | the success is kept (`message` the body, the fields as #1065 read them) |
+
+Unlike ARC's verdict, an unknown word stays a success: a plain node may answer anything. The vector is `tests/broadcast_response_status_1065.rs` (the #1161 tests); the parity note is in `CHANGELOG.md` (#1161).
+
 ## Key Exports
 
-### ArcConfig
+### ArcConfig (deprecated since 0.9.0)
 
 Configuration for the ARC broadcaster:
 
@@ -60,7 +80,7 @@ pub struct ArcConfig {
 }
 ```
 
-### ArcBroadcaster
+### ArcBroadcaster (deprecated since 0.9.0)
 
 TAAL's ARC service broadcaster:
 
@@ -71,14 +91,14 @@ pub struct ArcBroadcaster {
 }
 
 impl ArcBroadcaster {
-    pub fn new(url: &str, api_key: Option<String>) -> Self
-    pub fn with_config(config: ArcConfig) -> Self
-    pub fn default() -> Self  // Uses https://arc.taal.com
+    pub fn new(url: &str, api_key: Option<String>) -> Result<Self>   // URL text bounded as the reference's (#1066)
+    pub fn with_config(config: ArcConfig) -> Result<Self>   // then an api_key past 16 KiB or with a control character refused (#1066)
+    // impl Default: https://arc.taal.com, deprecated with the type
     pub fn url(&self) -> &str
     pub fn api_key(&self) -> Option<&str>
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl Broadcaster for ArcBroadcaster {
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult
     // broadcast_many() inherited from Broadcaster default (sequential)
@@ -109,14 +129,14 @@ pub struct TeranodeBroadcaster {
 }
 
 impl TeranodeBroadcaster {
-    pub fn new(url: &str, api_key: Option<String>) -> Self
-    pub fn with_config(config: TeranodeConfig) -> Self
+    pub fn new(url: &str, api_key: Option<String>) -> Result<Self>   // URL text bounded as the reference's (#1066)
+    pub fn with_config(config: TeranodeConfig) -> Result<Self>
     pub fn url(&self) -> &str
     pub fn api_key(&self) -> Option<&str>
     // Note: no Default impl — URL is required
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl Broadcaster for TeranodeBroadcaster {
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult
     // broadcast_many() inherited from Broadcaster default (sequential)
@@ -175,7 +195,7 @@ impl WhatsOnChainBroadcaster {
     pub fn api_key(&self) -> Option<&str>
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl Broadcaster for WhatsOnChainBroadcaster {
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult
     // broadcast_many() inherited from Broadcaster default (sequential)
@@ -225,13 +245,15 @@ impl Broadcaster for WhatsOnChainBroadcaster {
 - `Content-Type: application/octet-stream`
 - `Authorization: Bearer {api_key}` (if configured)
 
-**Success Response** (HTTP 2xx): Body text (or "Success" if empty)
+**Success Response** (HTTP 2xx): Body text (or "Success" if empty) as `message`; an ARC-style JSON body's `txStatus`, `status` and `competingTxs` as `tx_status`, `arc_status` and `competing_txs` (#1065, `status_word.rs`); a body naming a rejection or another transaction is a `BroadcastFailure` (#1161, the table above)
 
 **Error Response** (HTTP 4xx/5xx): Body text with error description
 
 **Key difference from ARC**: Uses `tx.to_ef()` to serialize the transaction as EF binary instead of
 hex-encoded JSON. This is more efficient for large transactions. An `EF_SERIALIZATION_ERROR` is
-returned if the transaction cannot be serialized to EF format (e.g., missing source outputs).
+returned if the transaction cannot be serialized to EF format (e.g., missing source outputs; since
+#843d7 an output amount, or a linked source output's, of 2^53 satoshis or more, which `to_ef` refuses
+in the reference writer's words, `The number is larger than 2 ^ 53 (unsafe)`), before any request.
 
 ### WhatsOnChain API
 
@@ -243,7 +265,7 @@ returned if the transaction cannot be serialized to EF format (e.g., missing sou
 - `Content-Type: application/json`
 - `Authorization: {api_key}` (if configured, no "Bearer" prefix)
 
-**Success Response** (HTTP 2xx): Returns TXID as plain text. The success's `txid` is the submitted transaction's id: the body, trimmed and unquoted, must be that id (either case; it is answered as written) or empty (the submitted id answered); any other body is `ERR_TXID_MISMATCH` with the submitted id in `txid` (`acknowledged.rs`, the one rule ARC's verdict asks too; `tests/broadcaster_acknowledged_txid.rs`)
+**Success Response** (HTTP 2xx): Returns TXID as plain text. The success's `txid` is the submitted transaction's id: the body, trimmed and unquoted, must be that id (either case) or empty; the success's `txid` is the submitted transaction's `Txid` (#843; the body's text as written until then); any other body is `ERR_TXID_MISMATCH` with the submitted id in `txid` (`acknowledged.rs`, the one rule ARC's verdict asks too; `tests/broadcaster_acknowledged_txid.rs`)
 
 **Error Response** (HTTP 4xx/5xx): Returns error description
 
@@ -251,24 +273,38 @@ returned if the transaction cannot be serialized to EF format (e.g., missing sou
 
 | Code | Description |
 |------|-------------|
-| `NETWORK_ERROR` | HTTP request failed (timeout, connection error) |
-| `PARSE_ERROR` | Failed to parse response body |
+| `NEVER_SENT` | No byte of the request left (a connection refused, a request that could not be built): the caller may release its inputs |
+| `MAY_HAVE_BEEN_RECEIVED` | A timeout, a connection lost or a body cut (a decode error whose source is not `serde_json`'s) after the request was written, or a 502, 503 or 504 (`more` `{"status"}`): the caller holds its inputs |
+| `RATE_LIMITED` | A 429, or a 503 with `Retry-After`, whatever the body (`more` `{"status", "retry_after_ms"}`, the wait `null` when absent or unreadable): never a verdict on the transaction |
+| `PARSE_ERROR` | The body of an answer that is not a fault, read whole, is not the expected JSON (a decode error whose source is `serde_json`'s) |
 | `NO_HTTP` | HTTP feature not enabled |
-| `EF_SERIALIZATION_ERROR` | Failed to serialize to EF format (Teranode only) |
-| `ERR_TXID_MISMATCH` | A 2xx that names a transaction other than the submitted one (WhatsOnChain's body, ARC's `txid`): never a success; `txid` the submitted id |
+| `EF_SERIALIZATION_ERROR` | Failed to serialize to EF format (Teranode only): `to_ef`'s refusal, an amount of 2^53 or more among them since #843d7; no request is made |
+| `ERR_TXID_MISMATCH` | A 2xx that names a transaction other than the submitted one (WhatsOnChain's body, ARC's `txid`, since #1161 Teranode's ARC-style `txid`): never a success; `txid` the submitted id (Teranode's `None`, as the reference's) |
+| `{txStatus}` | A 2xx body's status word in ARC's failure set or naming an orphan, as written (ARC; Teranode since #1161, on the word alone) |
 | `{status}` | HTTP status code from service (e.g., "400", "500") |
+
+The three fault words come from the one classifier, `transport_fault.rs`
+(Calhooon/bsv-rs#87; `pub(crate)`, here because a network client lives in a
+transport home and `transaction` is the lowest gate the four homes share):
+it reads the error's kind and the answer's status before the body; every HTTP
+site of the four transport directories and the overlay facilitators (#98) asks
+it, none classifies by text; its status half, `fault_class.rs` (no HTTP client,
+built under `http` or `websocket`), is the WebSocket transport's upgrade's rule
+too (#98).
+`BroadcastFailure::transport_fault()` reads the class back as a
+`TransportFault`. Until #87 every send error was `NETWORK_ERROR` and the body
+was decoded before the status (a 429 read `PARSE_ERROR`; witnesses #65, #66).
 
 ## Usage Examples
 
-### Basic Broadcasting (ARC)
+### Basic Broadcasting
 
 ```rust
-use bsv_rs::transaction::{ArcBroadcaster, Broadcaster, Transaction};
+use bsv_rs::transaction::{Broadcaster, Transaction, WhatsOnChainBroadcaster};
 
 #[tokio::main]
 async fn main() {
-    // Create broadcaster with default TAAL endpoint
-    let broadcaster = ArcBroadcaster::default();
+    let broadcaster = WhatsOnChainBroadcaster::mainnet();
 
     let tx = Transaction::from_hex("0100000001...").unwrap();
 
@@ -295,7 +331,7 @@ use bsv_rs::transaction::{TeranodeBroadcaster, Broadcaster, Transaction};
 let broadcaster = TeranodeBroadcaster::new(
     "https://teranode.example.com",
     Some("your-api-key".to_string())
-);
+)?;
 
 match broadcaster.broadcast(&tx).await {
     Ok(response) => println!("Success: {}", response.txid),
@@ -303,29 +339,17 @@ match broadcaster.broadcast(&tx).await {
 }
 ```
 
-### With API Key Authentication
-
-```rust
-use bsv_rs::transaction::{ArcBroadcaster, Broadcaster};
-
-let broadcaster = ArcBroadcaster::new(
-    "https://arc.taal.com",
-    Some("your-api-key".to_string())
-);
-```
-
 ### Custom Configuration
 
 ```rust
-use bsv_rs::transaction::broadcasters::{ArcBroadcaster, ArcConfig};
+use bsv_rs::transaction::{TeranodeBroadcaster, TeranodeConfig};
 
-let config = ArcConfig {
-    url: "https://arc.gorillapool.io".to_string(),
-    api_key: Some("my-api-key".to_string()),
-    timeout_ms: 60_000,  // 60 second timeout
-};
+// `#[non_exhaustive]` since #843d8c: `new(url)` carries no key and 30,000 ms
+let config = TeranodeConfig::new("https://teranode.example.com")
+    .with_api_key(Some("my-api-key".to_string()))
+    .with_timeout_ms(60_000); // 60 second timeout
 
-let broadcaster = ArcBroadcaster::with_config(config);
+let broadcaster = TeranodeBroadcaster::with_config(config)?;
 ```
 
 ### WhatsOnChain Broadcasting
@@ -369,9 +393,9 @@ let broadcaster = WhatsOnChainBroadcaster::with_base_url(
 ### Broadcasting Multiple Transactions
 
 ```rust
-use bsv_rs::transaction::{ArcBroadcaster, Broadcaster, Transaction};
+use bsv_rs::transaction::{Broadcaster, Transaction, WhatsOnChainBroadcaster};
 
-let broadcaster = ArcBroadcaster::default();
+let broadcaster = WhatsOnChainBroadcaster::mainnet();
 let transactions = vec![tx1, tx2, tx3];
 
 let results = broadcaster.broadcast_many(transactions).await;
@@ -386,23 +410,22 @@ for (i, result) in results.iter().enumerate() {
 
 ## Implementation Notes
 
-- **Async Trait**: Uses `#[async_trait(?Send)]` because `Transaction` contains `RefCell` which is not `Send`
+- **Async Trait**: plain `#[async_trait]` since #843 (the decision of 2026-11-17 recorded on #843): the future of `broadcast` and `broadcast_many` is `Send` on every target, as every public async trait's is, so each of the three broadcasters is spawned on a multi-threaded runtime (`src/send_rule/transaction.rs`, `tests/arch_send_rule_843.rs`). Until then the trait and the three implementations carried `#[async_trait(?Send)]`, written when `Transaction` held `RefCell`s (in `Script`) and was not `Sync` (#843d1 mended that). The three hold `reqwest`'s client and futures, which are `Send` on native, the only target `http` builds for (`build.rs`, #152)
 - **Sequential Batching**: `broadcast_many()` is a default trait method that broadcasts sequentially; none of the three implementations override it
-- **Timeout Handling**: Default 30-second timeout on all broadcasters; increase for slow networks or large transactions
+- **Timeout Handling**: Default 30-second timeout on all broadcasters; increase for slow networks or large transactions. Each default figure lives once, in the configuration: `WhatsOnChainBroadcaster::new` and `with_base_url` build through `with_config` over `WocBroadcastConfig::default()`, `TeranodeBroadcaster::new` through `with_config(TeranodeConfig::new(url).with_api_key(api_key))` (#1044), and `ArcBroadcaster::new` and `default` from `ArcConfig` (#1066); pinned by the `_1044` unit tests in `whatsonchain.rs`, `teranode.rs` and `arc.rs`
 - **TXID Computation**: All broadcasters compute the TXID locally via `tx.id()` before sending
-- **Response Parsing**: ARC parses structured JSON; Teranode and WoC use plain text responses
+- **Response Parsing**: ARC parses structured JSON; Teranode reads an ARC-style JSON 2xx body when it carries one (#1065, #1161), else plain text; WoC uses plain text responses
 - **EF Format**: Teranode uses `tx.to_ef()` for binary serialization; ARC and WoC use `tx.to_hex()` for hex encoding
 - **Auth Header**: ARC and Teranode use `Authorization: Bearer {key}`; WoC uses `Authorization: {key}` (no prefix)
 
 ## Testing
 
-The module includes unit tests for configuration and construction:
+The module includes unit tests for configuration and construction; the HTTP tests are wiremock's (`tests/broadcaster_http_tests.rs`, `tests/transport_fault_broadcasters.rs`), the ARC ones under `#[allow(deprecated)]`:
 
 ```bash
 cargo test broadcasters
 ```
 
-Integration tests with actual endpoints require network access and valid API keys.
 
 ## Related Documentation
 

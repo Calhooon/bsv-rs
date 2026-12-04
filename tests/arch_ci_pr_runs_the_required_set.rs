@@ -15,7 +15,8 @@
 //! matrix. The jobs that judge something other than the commit live in
 //! workflows of their own (bench.yml, msrv.yml, features.yml, machete.yml,
 //! docs.yml for actionlint), which no push and no pull request starts.
-//! Documentation belongs to ci.yml's required set on both lines (#515).
+//! Documentation belongs to ci.yml's required set on both lines (#515), a step of `checks`
+//! since the small gates were bundled into `lint` and `checks` (docs/lanes/ci-speed-2.md).
 //!
 //! This guard reads `.github/workflows/*.yml` (no network, no environment)
 //! at the string level and evaluates each job's `if:` and its
@@ -35,48 +36,60 @@
 //! outside the set is one too (it is not proven to stay off).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
+#[path = "support/grown_909.rs"]
+mod grown;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-/// `beta`'s required contexts as they will be after #515 lands, not a live snapshot.
-/// Existing protection read 2026-10-30 by
-/// `gh api repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '.contexts'`.
-/// The captain adds `Documentation` and reads the protection back after landing.
+/// `beta`'s required contexts as the tree intends them, not a live snapshot (this guard reads no
+/// network): the five of the speed cut (docs/lanes/ci-speed-2.md) and `sibling`, which is listed
+/// AHEAD of its PATCH. Live on 2026-11-14 (`gh api
+/// repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '{strict, checks}'`,
+/// read at beta `6232488b`): `strict: true` and five contexts, `Test Suite (ubuntu-latest,
+/// stable)`, `main-in-beta`, `semver`, `lint`, `checks`, each bound to app 15368 (GitHub
+/// Actions); no `sibling`. So the `sibling` job runs and judges on every pull request into beta,
+/// and a red one does not block a merge until the PATCH (Calhooon/bsv-rs#97's comment of
+/// 2026-11-14, fact 1). The list keeps it because the exact-set rule below reads this list as
+/// the jobs a pull request may run: without the entry the job is refused as one left on.
+///
+/// The App's entry, `{context: sibling-judge, app_id: 5700082}` (RELEASING.md step 25), is not
+/// in the live protection either (it becomes a required check on `main` at the minor's merge and
+/// never on `beta`, RELEASING.md step 25) and does
+/// not belong in this list when it is: no workflow job reports that context (the App posts it;
+/// `tests/arch_ci_sibling_judge_97.rs` refuses a job of that id or name), and this guard proves
+/// each entry by a job of `ci.yml`, so it would refuse the name here as a context nothing runs.
+///
+/// The speed cut's five: `lint` carries Rustfmt, Clippy, deny and
+/// ratchet, `checks` carries vectors, fixtures, front page, secrets, Documentation and wasm32 (combined),
+/// each a step with its own `PASS`/`FAIL` line; `main-in-beta` stays a job of its own (beta's
+/// alone, on its own events). The twelve before, read 2026-11-02 by
+/// `gh api repos/Calhooon/bsv-rs/branches/beta/protection/required_status_checks --jq '.contexts'`:
+/// the five below less `lint` and `checks`, plus the nine contexts they replace. The captain
+/// PATCHes the protection at the landing and reads it back.
 const REQUIRED_ON_BETA: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
-    "Clippy",
-    "Rustfmt",
-    "Documentation",
-    "vectors",
-    "deny",
+    "lint",
+    "checks",
     "main-in-beta",
-    "ratchet",
-    "fixtures",
-    "secrets",
     "semver",
-    "wasm32 (combined)",
+    // the node's oracle (#97, S1; the owner's decision of 2026-11-10): beta's line alone, as
+    // `main-in-beta`. Listed ahead of the PATCH: not in beta's live protection on 2026-11-14
+    // (five contexts, read by `gh api`; the constant's comment), required there only once the
+    // protection is PATCHed and read back
+    "sibling",
 ];
 
-/// `main`'s required contexts as they will be after #515 reaches `main`, not a live snapshot.
-/// Existing protection read 2026-10-30 by
-/// `gh api repos/Calhooon/bsv-rs/branches/main/protection/required_status_checks --jq '.contexts'`.
-/// The protection follows the landing: the captain PATCHes `Documentation` into `main`'s contexts
-/// only after the job has reported green on `main`, never before, and reads it back.
+/// `main`'s required contexts once `main`'s `ci.yml` carries `lint` and `checks`, not a live
+/// snapshot; until then `main`'s protection keeps the contexts its own `ci.yml` reports.
 const REQUIRED_ON_MAIN: &[&str] = &[
     "Test Suite (ubuntu-latest, stable)",
-    "Clippy",
-    "Rustfmt",
-    "Documentation",
-    "vectors",
-    "deny",
+    "lint",
+    "checks",
     "dependents",
     "semver",
     "beta-born",
-    "ratchet",
-    "fixtures",
-    "secrets",
-    "wasm32 (combined)",
 ];
 
 /// Required contexts a push cannot run, with the reason: (context, reason).
@@ -89,8 +102,21 @@ const PULL_REQUEST_ONLY: &[(&str, &str)] = &[
     ("beta-born", "it judges a pull request into main"),
 ];
 
+/// Jobs a push to either line runs beside its required set, with the reason: (job id, reason).
+/// A seed judges nothing and reports no required context: it saves a cache under the key a
+/// pull-request-only job restores, in the line's scope, since a pull request's own cache is read
+/// by that pull request's re-runs alone. Each is proven to run on a push to both lines (an entry
+/// whose job does not is refused as stale), stays off pull requests by the exact-set rule and
+/// off the full set by [`NOT_ON_THE_FULL_SET`].
+const PUSH_SEEDS: &[(&str, &str)] = &[(
+    "semver-tool-seed",
+    "it saves the semver tool under the key `semver` restores; no pull request can seed another (#696)",
+)];
+
 /// Jobs a dispatch or a tag's call does not run, with the reason: (job id,
-/// event label or `*` for every one, reason). Nothing else belongs here.
+/// event label or `*` for every one, reason). Nothing else belongs here: an
+/// entry naming no job, or a job that runs (or may) on an event it covers, is
+/// refused (#347).
 const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
     (
         "semver",
@@ -98,6 +124,11 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
         "it reads the pull request's base; no dispatch and no tag has one",
     ),
     ("beta-born", "*", "it judges a pull request into main"),
+    (
+        "semver-tool-seed",
+        "*",
+        "a push to a line seeds the line's cache; a dispatch's or a tag's seeds none a pull request reads",
+    ),
     (
         "main-in-beta",
         "main-dispatch",
@@ -115,15 +146,18 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The cells of each matrix job on the full set (the five other wasm32 slices are features.yml's).
-const FULL_MATRIX: &[(&str, usize)] = &[("test", 6), ("wasm32", 1)];
+/// The cells of each matrix job on the full set (`wasm32 (combined)` is a step of `checks`; the
+/// five other wasm32 slices are features.yml's).
+const FULL_MATRIX: &[(&str, usize)] = &[("test", 6)];
 
 fn read(path: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     // A Windows checkout converts the workflows to CRLF; the parser reads `\n` lines.
-    fs::read_to_string(root.join(path))
+    let text = fs::read_to_string(root.join(path))
         .unwrap_or_else(|e| panic!("read {path}: {e}"))
-        .replace("\r\n", "\n")
+        .replace("\r\n", "\n");
+    // A text `grown::growing` put in the file's place on this thread is read for it (#909).
+    grown::or_grown(path, text)
 }
 
 /// The event a run is judged for.
@@ -554,20 +588,21 @@ fn runs(all: &[Job], event: &Event) -> BTreeMap<String, Option<bool>> {
 /// The refusals of the exact-set rule on a pull request into `line`.
 fn pr_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String> {
     let label = format!("a pull request into {line}");
-    exact_refusals(ci, &pull_request(line), line, &label, required, &[])
+    exact_refusals(ci, &pull_request(line), line, &label, required, &[], &[])
 }
 
 /// The refusals of the exact-set rule on a push to `line`: its required set less
-/// [`PULL_REQUEST_ONLY`], which must not run.
+/// [`PULL_REQUEST_ONLY`], which must not run, plus the [`PUSH_SEEDS`], which must.
 fn push_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String> {
     let label = format!("a push to {line}");
     let absent: Vec<&str> = PULL_REQUEST_ONLY.iter().map(|(c, _)| *c).collect();
-    exact_refusals(ci, &push(line), line, &label, required, &absent)
+    let seeds: Vec<&str> = PUSH_SEEDS.iter().map(|(id, _)| *id).collect();
+    exact_refusals(ci, &push(line), line, &label, required, &absent, &seeds)
 }
 
 /// The refusals of the exact-set rule for `event`: every context of `required` but
-/// those of `absent` proven to run, no job proven to run `absent`'s, and no other
-/// context run (the jobs a deciding job needs aside).
+/// those of `absent` proven to run, no job proven to run `absent`'s, every job of `seeds`
+/// proven to run, and no other context run (the jobs a deciding job needs aside).
 fn exact_refusals(
     ci: &str,
     event: &Event,
@@ -575,6 +610,7 @@ fn exact_refusals(
     label: &str,
     required: &[&str],
     absent: &[&str],
+    seeds: &[&str],
 ) -> Vec<String> {
     let all = jobs(ci);
     let ran = runs(&all, event);
@@ -619,7 +655,7 @@ fn exact_refusals(
         if ran.get(&job.id) == Some(&Some(false)) {
             continue;
         }
-        let helper = helpers.contains(&job.id);
+        let helper = helpers.contains(&job.id) || seeds.contains(&job.id.as_str());
         match contexts(job, event) {
             Ok(names) => {
                 for name in names.iter().filter(|n| !required.contains(n.as_str())) {
@@ -643,15 +679,23 @@ fn exact_refusals(
             Err(_) => {}
         }
     }
+    for seed in seeds {
+        if ran.get(*seed) != Some(&Some(true)) {
+            errors.push(format!(
+                "push seed `{seed}` is not proven to run on {label}; delete the entry or restore the job"
+            ));
+        }
+    }
     errors
 }
 
 /// The refusals of the full set: every job runs (or may, by a plan's output)
 /// on a dispatch on each line and on a tag's call, save the named exceptions,
-/// and the matrix jobs run every cell.
-fn full_refusals(ci: &str) -> Vec<String> {
+/// and the matrix jobs run every cell; an exception no run needs is stale.
+fn full_refusals(ci: &str, excuses: &[(&str, &str, &str)]) -> Vec<String> {
     let all = jobs(ci);
     let mut errors = Vec::new();
+    let mut ran_anyway: Vec<Option<&str>> = vec![None; excuses.len()];
     for (event, label) in [
         (
             Event {
@@ -681,10 +725,17 @@ fn full_refusals(ci: &str) -> Vec<String> {
     ] {
         let ran = runs(&all, &event);
         for job in &all {
-            let excused = NOT_ON_THE_FULL_SET
-                .iter()
-                .any(|(id, l, _)| *id == job.id && (*l == label || *l == "*"));
-            if ran.get(&job.id) == Some(&Some(false)) && !excused {
+            let skipped = ran.get(&job.id) == Some(&Some(false));
+            let mut excused = false;
+            for (i, (id, l, _)) in excuses.iter().enumerate() {
+                if *id == job.id && (*l == label || *l == "*") {
+                    excused = true;
+                    if !skipped && ran_anyway[i].is_none() {
+                        ran_anyway[i] = Some(label);
+                    }
+                }
+            }
+            if skipped && !excused {
                 errors.push(format!(
                     "job `{}` does not run on {} ({label})",
                     job.id, event.name
@@ -699,6 +750,29 @@ fn full_refusals(ci: &str) -> Vec<String> {
                     )),
                 }
             }
+        }
+    }
+    errors.extend(stale_exceptions(&all, excuses, &ran_anyway));
+    errors
+}
+
+/// The full-set exceptions no run needs (#347): one naming no job, or one whose
+/// job runs (or may) on an event it covers (`ran_anyway`, the first such event).
+fn stale_exceptions(
+    all: &[Job],
+    excuses: &[(&str, &str, &str)],
+    ran_anyway: &[Option<&str>],
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for ((id, l, _), ran) in excuses.iter().zip(ran_anyway) {
+        if !all.iter().any(|job| job.id == *id) {
+            errors.push(format!(
+                "full-set exception `{id}` on {l} names no job of ci.yml; delete the entry"
+            ));
+        } else if let Some(label) = ran {
+            errors.push(format!(
+                "full-set exception `{id}` on {l}: the job runs (or may) on {label}; delete or narrow the entry"
+            ));
         }
     }
     errors
@@ -733,11 +807,20 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
     let ci = read(".github/workflows/ci.yml");
     assert!(ci.contains("  pull_request:\n    branches: [main, beta]\n"));
     assert!(ci.contains("  push:\n    branches: [main, beta]\n"));
-    assert!(ci.contains(
-        "        run: cargo doc --no-deps --all-features\n        env:\n          RUSTDOCFLAGS: -Dwarnings\n"
+    // a step of `checks`, its warnings denied
+    let checks = ci
+        .split("\n  checks:\n")
+        .nth(1)
+        .expect("a `checks` job")
+        .split("\n  main-in-beta:\n")
+        .next()
+        .unwrap_or_default();
+    assert!(checks.contains(
+        "      - name: Documentation\n        id: docs\n        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n        env:\n          RUSTDOCFLAGS: -Dwarnings\n"
     ));
+    assert!(checks.contains("          cargo doc --no-deps --all-features\n"));
     for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
-        assert!(required.contains(&"Documentation"));
+        assert!(required.contains(&"checks"));
         assert!(pr_refusals(&ci, line, required).is_empty());
         assert!(push_refusals(&ci, line, required).is_empty());
     }
@@ -801,13 +884,16 @@ fn benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers() 
 
 #[test]
 fn a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix() {
-    let errors = full_refusals(&read(".github/workflows/ci.yml"));
+    let errors = full_refusals(&read(".github/workflows/ci.yml"), NOT_ON_THE_FULL_SET);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     for (id, line, reason) in NOT_ON_THE_FULL_SET {
         assert!(!reason.is_empty(), "{id} on {line} names no reason");
     }
     for (context, reason) in PULL_REQUEST_ONLY {
         assert!(!reason.is_empty(), "{context} names no reason");
+    }
+    for (id, reason) in PUSH_SEEDS {
+        assert!(!reason.is_empty(), "{id} names no reason");
     }
 }
 
@@ -828,16 +914,55 @@ fn the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push() {
             .filter(|l| indent(l) == 2)
             .map(str::trim)
             .collect();
-        assert_eq!(
-            triggers,
-            ["workflow_dispatch:", "workflow_call:"],
-            "{file}.yml's triggers"
-        );
+        // Both triggers are there and no other starts it but a schedule (#909: a list of
+        // exactly the two failed on a workflow that gained one);
+        // arch_workflow_pinned_sets_1034.rs pins each file's triggers whole.
+        for trigger in ["workflow_dispatch:", "workflow_call:"] {
+            assert!(
+                triggers.contains(&trigger),
+                "{file}.yml has no `{trigger}`: {triggers:?}"
+            );
+        }
+        for trigger in &triggers {
+            assert!(
+                ["workflow_dispatch:", "workflow_call:", "schedule:"].contains(trigger),
+                "{file}.yml starts on `{trigger}`, neither a dispatch, a call nor a schedule"
+            );
+        }
         assert!(
             release.contains(&format!("uses: ./.github/workflows/{file}.yml\n")),
             "release.yml does not call {file}.yml"
         );
     }
+}
+
+/// A measurement workflow that gains a trigger other than a schedule is refused (#909):
+/// `workflow_run` starts it after every run of the workflow it names, a push's among them.
+/// The planted trigger's refusal is printed above by the panic hook.
+#[test]
+fn a_measurement_workflow_started_by_another_workflows_run_is_refused_909() {
+    let bench = read(".github/workflows/bench.yml");
+    let on = bench.find("\non:\n").expect("bench.yml's `on:`") + "\non:\n".len();
+    let planted = format!(
+        "{}  workflow_run:\n    workflows: [CI]\n    types: [completed]\n{}",
+        &bench[..on],
+        &bench[on..]
+    );
+    let mut said = String::new();
+    grown::growing(vec![("bench.yml", planted)], || {
+        let refusal = std::panic::catch_unwind(
+            the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push,
+        )
+        .expect_err("bench.yml started by `workflow_run` passes");
+        said = refusal
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+    });
+    assert_eq!(
+        said,
+        "bench.yml starts on `workflow_run:`, neither a dispatch, a call nor a schedule"
+    );
 }
 
 /// A job outside every required set, inserted first under `jobs:` with `condition`.
@@ -860,7 +985,7 @@ fn edited(text: &str, old: &str, new: &str) -> String {
 
 #[test]
 fn a_required_job_gated_off_pull_requests_is_refused() {
-    for (id, name) in [("clippy", "Clippy"), ("docs", "Documentation")] {
+    for (id, name) in [("lint", "lint"), ("checks", "checks")] {
         let ci = edited(
             &read(".github/workflows/ci.yml"),
             &format!("  {id}:\n    name: {name}\n"),
@@ -924,11 +1049,13 @@ fn the_dependents_on_a_push_to_beta_are_refused() {
 
 #[test]
 fn a_pull_request_only_job_on_a_push_is_refused() {
-    let ci = edited(
+    // The job's own `if:` line is taken out, whatever stands between it and the job's name
+    // (#909: the two on adjoining lines failed on a comment between them).
+    let ci = grown::in_job(
         &read(".github/workflows/ci.yml"),
-        // main's semver also runs on a tag's call (#214): its condition, not beta's
-        "    name: semver\n    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')\n",
-        "    name: semver\n",
+        "semver",
+        "    if: github.event_name == 'pull_request'\n",
+        "",
     );
     assert_eq!(
         push_refusals(&ci, "beta", REQUIRED_ON_BETA),
@@ -936,18 +1063,59 @@ fn a_pull_request_only_job_on_a_push_is_refused() {
     );
 }
 
+/// #696: the seed off a push is a stale entry, and on a pull request a context no line requires.
+#[test]
+fn a_push_seed_off_the_push_or_on_a_pull_request_is_refused() {
+    let seed = "    name: semver tool cache\n    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')\n";
+    let ci = edited(
+        &read(".github/workflows/ci.yml"),
+        seed,
+        "    name: semver tool cache\n    if: github.event_name == 'pull_request'\n",
+    );
+    for (line, required) in [("beta", REQUIRED_ON_BETA), ("main", REQUIRED_ON_MAIN)] {
+        assert_eq!(
+            push_refusals(&ci, line, required),
+            [format!(
+                "push seed `semver-tool-seed` is not proven to run on a push to {line}; delete the entry or restore the job"
+            )]
+        );
+        assert_eq!(
+            pr_refusals(&ci, line, required),
+            [format!(
+                "job `semver-tool-seed` runs `semver tool cache` on a pull request into {line}, not a required context there"
+            )]
+        );
+    }
+}
+
+/// #347: a full-set exception naming no job, or a job that runs on an event it
+/// covers, is refused naming the entry.
+#[test]
+fn a_stale_full_set_exception_is_refused_naming_the_entry() {
+    let mut excuses = NOT_ON_THE_FULL_SET.to_vec();
+    excuses.push(("lint", "*", "lint runs on every full set"));
+    excuses.push(("gone", "tag", "no such job"));
+    assert_eq!(
+        full_refusals(&read(".github/workflows/ci.yml"), &excuses),
+        [
+            "full-set exception `lint` on *: the job runs (or may) on beta-dispatch; delete or narrow the entry",
+            "full-set exception `gone` on tag names no job of ci.yml; delete the entry",
+        ]
+    );
+}
+
 #[test]
 fn the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell() {
     let ci = edited(
         &read(".github/workflows/ci.yml"),
-        "os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-latest\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
-        "os: [ubuntu-latest, macos-latest, windows-latest]",
+        "os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-15-intel\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
+        "os: [ubuntu-latest, macos-15-intel, windows-latest]",
     );
     let errors = pr_refusals(&ci, "main", REQUIRED_ON_MAIN);
     assert_eq!(
         errors,
         [
-            "job `test` runs `Test Suite (macos-latest, stable)` on a pull request into main, not a required context there",
+            "job `test` runs `Test Suite (macos-15-intel, stable)` on a pull request into main, not a required context there",
             "job `test` runs `Test Suite (windows-latest, stable)` on a pull request into main, not a required context there",
         ]
     );
@@ -955,7 +1123,7 @@ fn the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell() {
     assert_eq!(
         errors,
         [
-            "job `test` runs `Test Suite (macos-latest, stable)` on a push to beta, not a required context there",
+            "job `test` runs `Test Suite (macos-15-intel, stable)` on a push to beta, not a required context there",
             "job `test` runs `Test Suite (windows-latest, stable)` on a push to beta, not a required context there",
         ]
     );
@@ -975,8 +1143,8 @@ fn a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways() {
     );
     let ci = edited(
         &read(".github/workflows/ci.yml"),
-        "  clippy:\n    name: Clippy\n",
-        "  clippy:\n    name: Clippy\n    if: contains(github.event.pull_request.body, '[lint]')\n",
+        "  lint:\n    name: lint\n",
+        "  lint:\n    name: lint\n    if: contains(github.event.pull_request.body, '[lint]')\n",
     );
     assert_eq!(pr_refusals(&ci, "beta", REQUIRED_ON_BETA).len(), 1);
 }
@@ -1029,4 +1197,780 @@ fn the_evaluator_reads_the_files_idioms() {
         ),
         Some(vec!["a".to_string(), "b".to_string()])
     );
+}
+
+/// The `sibling` job, byte for byte, from its key line to its last line (#853's third fold, the
+/// scoped re-read of the second: a pin of the judging step alone left the job's other lines
+/// open). A step inserted before the judging step (one rewriting `tests/sibling/column.json` or
+/// `.github/scripts/sibling_harness.py`, or appending `BASH_ENV` to `$GITHUB_ENV`), a job `env:`
+/// key (`BASH_ENV`, `PATH`, `PYTHONPATH`, `RUNNER_TEMP`), a `container:`, a `strategy:`, a
+/// `timeout-minutes:`, another `runs-on:`, another action or `ref:` for the sibling's checkout,
+/// a step after the judging one, and every change to the judging step itself (a
+/// `continue-on-error`, a `|| true`, an `exit 0` or an `echo` before the harness, `exit "$rc"`
+/// changed to `exit 0`, `--corpus all` narrowed, another shell) each change these bytes, so a
+/// change to the job is a change to this constant in the same diff. `shell: bash` is GitHub's
+/// `bash --noprofile --norc -eo pipefail {0}` (the runner's documented template for `bash`): the
+/// block stops at the first failing command and a pipeline fails with its last failing member;
+/// `set -euo pipefail` repeats it in the block, and the harness's own status is taken from
+/// `PIPESTATUS[0]` between `set +e` and `set -e`. The pin is not in these bytes since #97's
+/// judge lane: it lives in `tests/sibling/PIN`, read by the job's `pin` step (40 lower-case hex
+/// digits and a newline, refused otherwise) and handed to the sibling's checkout and the judging
+/// step as `steps.pin.outputs.sibling`, so a pin moves by a pull request of that file and the
+/// re-recorded column alone, never by an edit of this job (`tests/arch_ci_sibling_judge_97.rs`
+/// holds the file). The constant is data: the YAML as it stands.
+const SIBLING_JOB: &str = r##"  sibling:
+    name: sibling
+    if: >-
+      (github.event_name != 'pull_request' || github.base_ref == 'beta') &&
+      (github.event_name != 'push' || github.ref != 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      # The sibling's public edition (bsv-script-lean's home since 2026-10-27; the private
+      # Calgooon repository is archived): no token is read. THE PIN lives in tests/sibling/PIN
+      # (#97), one line of 40 hex digits, read by the step below: it moves by a pull request of
+      # that file and the column re-recorded at it (tests/sibling/CLAUDE.md's one command with
+      # `--record`, a commit of its own, Q97.6), never by an edit of this job. The script refuses
+      # a column read at another commit (exit 2).
+      SIBLING_REPOSITORY: Calhooon/bsv-script-lean
+      CARGO_TARGET_DIR: ${{ github.workspace }}/sibling-target
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # the pin from its file: 40 lower-case hex digits and a newline, nothing else
+      - name: Read the pin
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin="$(cat tests/sibling/PIN)"
+          printf '%s\n' "$pin" | cmp -s - tests/sibling/PIN
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "sibling=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: The command's unit tests
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_sibling_harness.py'
+
+      # the harness, the pins it reads and the nine corpora (`harness/run:32`), nothing else
+      - name: Check out the sibling at the pin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.SIBLING_REPOSITORY }}
+          ref: ${{ steps.pin.outputs.sibling }}
+          path: sibling
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /harness/
+            /docs/PROVENANCE.md
+            /corpus/seed/
+            /corpus/flow/
+            /corpus/arith/
+            /corpus/stack/
+            /corpus/crypto/
+            /corpus/bytes/
+            /corpus/eras/
+            /corpus/gen/
+            /corpus/tx/
+
+      # the harness's own toolchain file (`harness/rust-toolchain.toml`) names 1.95.0
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: 1.95.0
+
+      - name: Cache the harness's build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: sibling
+          workspaces: sibling/harness -> ../../sibling-target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' }}
+
+      - name: sibling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sibling rev-parse HEAD)" = "${{ steps.pin.outputs.sibling }}"
+          set +e
+          python3 -B .github/scripts/sibling_harness.py run --tree . --sibling sibling \
+            --corpus all --scratch "$RUNNER_TEMP/sibling-scratch" --out "$RUNNER_TEMP/sibling-out" \
+            --column tests/sibling/column.json 2>&1 | tee "$RUNNER_TEMP/sibling.log"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          {
+            echo '```'
+            grep -E '^(VERDICTS|REASONS|sibling_harness: (GREEN|RED|SETUP))|^  ' "$RUNNER_TEMP/sibling.log" | head -200 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+"##;
+
+/// What every job of ci.yml inherits from the workflow, each block byte for byte (#853's third
+/// fold): a workflow `env:` key (`BASH_ENV` among them) reaches the judging step's shell, the
+/// `permissions:` its token, the `concurrency:` whether it is cancelled. ci.yml's workflow-level
+/// keys are [`WORKFLOW_KEYS`] alone, so a `defaults:` (or any other key) is refused wherever it
+/// sits in the file; a workflow `env:` that gains a key is a change to this test in the same diff.
+const SIBLING_INHERITS: &[(&str, &str)] = &[
+    (
+        "permissions",
+        r##"permissions:
+  contents: read
+"##,
+    ),
+    (
+        "concurrency",
+        r##"concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+"##,
+    ),
+    (
+        "env",
+        r##"env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -Dwarnings
+"##,
+    ),
+];
+
+/// ci.yml's workflow-level keys, each once: the three [`SIBLING_INHERITS`] pins, the name, the
+/// triggers (their path filters refused apart) and the jobs.
+const WORKFLOW_KEYS: &[&str] = &["name", "on", "permissions", "concurrency", "env", "jobs"];
+
+/// The block a key line opens: the line and every line under it, to the next line at the key's
+/// indent or less that is neither blank nor a comment (a comment ends no YAML block, so a key
+/// after a comment at the key's own indent is still inside), less the trailing blanks and the
+/// trailing comments at that indent (the next key's preamble).
+fn block<'a>(lines: &[&'a str], start: usize, depth: usize) -> Vec<&'a str> {
+    let ends =
+        |l: &&str| !l.trim().is_empty() && !l.trim_start().starts_with('#') && indent(l) <= depth;
+    let rest = &lines[start + 1..];
+    let end = rest.iter().position(ends).unwrap_or(rest.len());
+    let mut out: Vec<&str> = std::iter::once(lines[start])
+        .chain(rest[..end].iter().copied())
+        .collect();
+    while out.len() > 1
+        && out.last().is_some_and(|l| {
+            l.trim().is_empty() || (l.trim_start().starts_with('#') && indent(l) <= depth)
+        })
+    {
+        out.pop();
+    }
+    out
+}
+
+/// The first difference of `found` (whose first line is ci.yml's line `line`) from `pinned`,
+/// or `None` when they are equal byte for byte: the line number in ci.yml, the pinned line and
+/// the line found, each quoted so that a space or a tab shows.
+fn first_difference(
+    what: &str,
+    name: &str,
+    found: &[&str],
+    pinned: &str,
+    line: usize,
+) -> Option<String> {
+    let text: String = found.iter().map(|l| format!("{l}\n")).collect();
+    if text == pinned {
+        return None;
+    }
+    let expected: Vec<&str> = pinned.lines().collect();
+    let at = found
+        .iter()
+        .zip(&expected)
+        .position(|(a, b)| a != b)
+        .unwrap_or_else(|| found.len().min(expected.len()));
+    let shown = |l: Option<&&str>| l.map_or("<end>".to_string(), |l| format!("{l:?}"));
+    Some(format!(
+        "{what} is not {name} byte for byte (a change to it is a change to this test in the same diff): ci.yml line {}\n  expected: {}\n  found:    {}",
+        line + at,
+        shown(expected.get(at)),
+        shown(found.get(at))
+    ))
+}
+
+/// ci.yml's triggers carry no `paths` or `paths-ignore`.
+fn trigger_refusals(ci: &str) -> Vec<String> {
+    let head = ci.split("\njobs:\n").next().unwrap_or_default();
+    head.lines()
+        .filter(|line| {
+            let key = line.trim_start();
+            key.starts_with("paths:") || key.starts_with("paths-ignore:")
+        })
+        .map(|line| format!("ci.yml's triggers carry a path filter: `{}`", line.trim()))
+        .collect()
+}
+
+/// ci.yml's workflow-level keys are [`WORKFLOW_KEYS`], each once, wherever they sit in the file,
+/// and each block of [`SIBLING_INHERITS`] is its pin byte for byte.
+fn inherited_refusals(ci: &str) -> Vec<String> {
+    let lines: Vec<&str> = ci.lines().collect();
+    let mut seen: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (at, line) in lines.iter().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') || indent(line) > 0 {
+            continue;
+        }
+        let key = line.split(':').next().unwrap_or(line);
+        seen.entry(key).or_default().push(at);
+    }
+    let mut errors = Vec::new();
+    for (key, at) in &seen {
+        let numbers: Vec<String> = at.iter().map(|n| (n + 1).to_string()).collect();
+        if !WORKFLOW_KEYS.contains(key) {
+            errors.push(format!(
+                "ci.yml carries a workflow-level `{key}:` the `sibling` job would inherit (line {}; the workflow's keys are WORKFLOW_KEYS alone)",
+                numbers.join(", ")
+            ));
+        } else if at.len() > 1 {
+            errors.push(format!(
+                "ci.yml carries a workflow-level `{key}:` more than once (lines {})",
+                numbers.join(", ")
+            ));
+        }
+    }
+    for (key, pinned) in SIBLING_INHERITS {
+        let Some(&start) = seen.get(key).and_then(|at| at.first()) else {
+            errors.push(format!(
+                "ci.yml has no workflow-level `{key}:`, which SIBLING_INHERITS pins"
+            ));
+            continue;
+        };
+        let found = block(&lines, start, 0);
+        let what = format!("the workflow's `{key}:` (every job inherits it)");
+        let name = format!("SIBLING_INHERITS' `{key}`");
+        errors.extend(first_difference(&what, &name, &found, pinned, start + 1));
+    }
+    errors
+}
+
+/// The `sibling` context is reported by ci.yml's `sibling` job alone: no second job of ci.yml
+/// (a twin key, or another id with `name: sibling`) and no job of another workflow carries it, so
+/// a green twin cannot stand beside the judging job. A name written as an expression is not read.
+fn sibling_context_refusals(ci: &str, others: &[(String, String)]) -> Vec<String> {
+    let reports = |job: &Job| {
+        job.name.as_deref().map_or(job.id.as_str(), |n| {
+            n.trim_matches(|c| c == '\'' || c == '"')
+        }) == "sibling"
+    };
+    let mut errors = Vec::new();
+    let ids: Vec<String> = jobs(ci)
+        .iter()
+        .filter(|j| reports(j))
+        .map(|j| j.id.clone())
+        .collect();
+    if ids != ["sibling"] {
+        errors.push(format!(
+            "the `sibling` context is reported by ci.yml's jobs {ids:?}: by the `sibling` job alone"
+        ));
+    }
+    for (file, text) in others {
+        for job in jobs(text)
+            .iter()
+            .filter(|j| reports(j) || j.id == "sibling")
+        {
+            errors.push(format!(
+                "{file}'s job `{}` reports `sibling`: ci.yml's `sibling` job alone may",
+                job.id
+            ));
+        }
+    }
+    errors
+}
+
+/// The named rules over the job's lines: what each change would do, beside the pin's bytes.
+/// The job's own `if:` reads only the event (`github.event_name`, `github.base_ref`,
+/// `github.ref`), the job has no `needs:` (a skipped plan job would skip it), no step of it
+/// carries an `if:`, no line carries `continue-on-error`, the job carries no `defaults:` or
+/// `shell:` (the step names its shell), and its `sibling` step runs the harness.
+fn job_rule_refusals(ci: &str, job: &[&str]) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Some(job) = jobs(ci).into_iter().find(|j| j.id == "sibling") {
+        if !job.needs.is_empty() {
+            errors.push(format!(
+                "job `sibling` needs {:?}: a skipped job would skip it",
+                job.needs
+            ));
+        }
+        let condition = job.condition.unwrap_or_default();
+        let unquoted: String = condition
+            .split('\'')
+            .step_by(2)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let read: Vec<&str> = unquoted
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+            .filter(|word| word.contains('.'))
+            .filter(|word| !["github.event_name", "github.base_ref", "github.ref"].contains(word))
+            .collect();
+        if !read.is_empty() {
+            errors.push(format!(
+                "job `sibling`'s `if:` reads more than the event ({}): `{condition}`",
+                read.join(", ")
+            ));
+        }
+    }
+    for line in &job[1..] {
+        let text = line.trim_start().trim_start_matches("- ");
+        if text.starts_with('#') {
+            continue;
+        }
+        if text.starts_with("continue-on-error:") {
+            errors.push(format!(
+                "job `sibling` carries `continue-on-error`: `{}`",
+                line.trim()
+            ));
+        }
+        if indent(line) == 4 && (text.starts_with("defaults:") || text.starts_with("shell:")) {
+            errors.push(format!(
+                "job `sibling` carries `{}`: the judging step's shell is its own",
+                line.trim()
+            ));
+        }
+        if indent(line) > 4 && text.starts_with("if:") {
+            errors.push(format!(
+                "a step of `sibling` carries a condition: `{}`",
+                line.trim()
+            ));
+        }
+    }
+    match job.iter().position(|l| l.trim() == "- name: sibling") {
+        None => errors.push("job `sibling` has no step named `sibling`".to_string()),
+        Some(at) => {
+            let mut step = job[at + 1..]
+                .iter()
+                .take_while(|l| !l.trim_start().starts_with("- "));
+            if !step.any(|l| l.contains("sibling_harness.py run")) {
+                errors.push("the `sibling` step does not run `sibling_harness.py run`".to_string());
+            }
+        }
+    }
+    errors
+}
+
+/// The `sibling` job judges on every event it runs on (#97's fold, the captain's ruling of
+/// 2026-11-10), and nothing in ci.yml can turn it green without judging (#853's second and third
+/// folds): its triggers carry no path filter, what it inherits from the workflow is
+/// [`SIBLING_INHERITS`] and [`WORKFLOW_KEYS`], its whole text is [`SIBLING_JOB`] byte for byte,
+/// and the named rules of [`job_rule_refusals`] say why a change would matter. A required context
+/// whose job or judging step is skipped by a path test reports success without a judgment.
+fn sibling_refusals(ci: &str) -> Vec<String> {
+    let mut errors = trigger_refusals(ci);
+    errors.extend(inherited_refusals(ci));
+    let lines: Vec<&str> = ci.lines().collect();
+    let Some(start) = lines.iter().position(|l| *l == "  sibling:") else {
+        errors.push("no `sibling` job in ci.yml".to_string());
+        return errors;
+    };
+    let job = block(&lines, start, 2);
+    errors.extend(job_rule_refusals(ci, &job));
+    errors.extend(first_difference(
+        "the `sibling` job",
+        "SIBLING_JOB",
+        &job,
+        SIBLING_JOB,
+        start + 1,
+    ));
+    errors
+}
+
+/// The workflows other than ci.yml, by file name.
+fn other_workflows() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/workflows");
+    let mut out: Vec<(String, String)> = fs::read_dir(&root)
+        .expect("the workflows")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|n| n.ends_with(".yml") && n != "ci.yml")
+        .map(|n| {
+            let text = read(&format!(".github/workflows/{n}"));
+            (n, text)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+const JOB_PINNED: &str = "the `sibling` job is not SIBLING_JOB byte for byte";
+
+#[test]
+fn the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97() {
+    let ci = read(".github/workflows/ci.yml");
+    let errors = sibling_refusals(&ci);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let errors = sibling_context_refusals(&ci, &other_workflows());
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // the judging step behind a path output, as at 4d81e9da
+    let step = edited(
+        &ci,
+        "      - name: sibling\n        shell: bash\n",
+        "      - name: sibling\n        if: steps.plan.outputs.reached == 'true'\n        shell: bash\n",
+    );
+    let errors = sibling_refusals(&step);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(
+        errors[0],
+        "a step of `sibling` carries a condition: `if: steps.plan.outputs.reached == 'true'`"
+    );
+    assert!(errors[1].starts_with(JOB_PINNED), "{errors:?}");
+    // the job behind a plan job's output
+    let job = edited(
+        &ci,
+        "      (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
+        "      (github.event_name != 'push' || github.ref != 'refs/heads/main') &&\n      needs.plan.outputs.reached == 'true'\n    needs: plan\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition",
+    );
+    let errors = sibling_refusals(&job);
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert!(
+        errors[0].starts_with("job `sibling` needs [\"plan\"]"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[1].starts_with("job `sibling`'s `if:` reads more than the event"),
+        "{errors:?}"
+    );
+    assert!(errors[2].starts_with(JOB_PINNED), "{errors:?}");
+    // a path filter on the trigger
+    let paths = edited(
+        &ci,
+        "  pull_request:\n    branches: [main, beta]\n",
+        "  pull_request:\n    branches: [main, beta]\n    paths: ['src/script/**']\n",
+    );
+    assert_eq!(
+        sibling_refusals(&paths),
+        ["ci.yml's triggers carry a path filter: `paths: ['src/script/**']`"]
+    );
+    // the harness taken out of the judging step
+    let gone = edited(
+        &ci,
+        "python3 -B .github/scripts/sibling_harness.py run --tree .",
+        "echo skipped --tree .",
+    );
+    let errors = sibling_refusals(&gone);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(
+        errors[0],
+        "the `sibling` step does not run `sibling_harness.py run`"
+    );
+    assert!(errors[1].starts_with(JOB_PINNED), "{errors:?}");
+}
+
+/// The seven ways the cold and rule re-reads of #853's fold ended green without judging, each
+/// planted alone in ci.yml and each refused, plus a job `defaults:` and a workflow `defaults:`.
+#[test]
+fn the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97() {
+    let ci = read(".github/workflows/ci.yml");
+    let harness = "python3 -B .github/scripts/sibling_harness.py run --tree . --sibling sibling";
+    let plants: [(&str, &str, String, &str); 7] = [
+        (
+            "continue-on-error on the step",
+            "      - name: sibling\n        shell: bash\n",
+            "      - name: sibling\n        continue-on-error: true\n        shell: bash\n".into(),
+            "job `sibling` carries `continue-on-error`: `continue-on-error: true`",
+        ),
+        (
+            "`|| true` after the harness",
+            "--column tests/sibling/column.json 2>&1 | tee \"$RUNNER_TEMP/sibling.log\"\n",
+            "--column tests/sibling/column.json 2>&1 | tee \"$RUNNER_TEMP/sibling.log\" || true\n"
+                .into(),
+            JOB_PINNED,
+        ),
+        (
+            "an `exit 0` before the harness",
+            &format!("          set +e\n          {harness}"),
+            format!("          set +e\n          exit 0\n          {harness}"),
+            JOB_PINNED,
+        ),
+        (
+            "an `echo` before the harness",
+            harness,
+            format!("echo {harness}"),
+            JOB_PINNED,
+        ),
+        (
+            "`exit \"$rc\"` changed to `exit 0`",
+            "          exit \"$rc\"\n",
+            "          exit 0\n".into(),
+            JOB_PINNED,
+        ),
+        (
+            "`--corpus all` narrowed to one corpus",
+            "            --corpus all --scratch",
+            "            --corpus seed --scratch".into(),
+            JOB_PINNED,
+        ),
+        (
+            "the step's shell changed",
+            "      - name: sibling\n        shell: bash\n",
+            "      - name: sibling\n        shell: sh\n".into(),
+            JOB_PINNED,
+        ),
+    ];
+    for (what, old, new, refusal) in &plants {
+        let errors = sibling_refusals(&edited(&ci, old, new));
+        assert!(
+            errors.iter().any(|e| e.starts_with(refusal)),
+            "{what}: not refused: {errors:?}"
+        );
+    }
+    // continue-on-error on the job: its line named, the job's bytes changed
+    let site = "      (github.event_name != 'push' || github.ref != 'refs/heads/main')\n    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition";
+    let job = edited(
+        &ci,
+        site,
+        &site.replace(
+            "    runs-on: ubuntu-latest\n",
+            "    runs-on: ubuntu-latest\n    continue-on-error: true\n",
+        ),
+    );
+    let errors = sibling_refusals(&job);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(
+        errors[0],
+        "job `sibling` carries `continue-on-error`: `continue-on-error: true`"
+    );
+    assert!(errors[1].starts_with(JOB_PINNED), "{errors:?}");
+    // a job `defaults:` naming another shell
+    let defaults = edited(
+        &ci,
+        site,
+        &site.replace(
+            "    runs-on: ubuntu-latest\n",
+            "    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: sh {0}\n",
+        ),
+    );
+    let errors = sibling_refusals(&defaults);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(
+        errors[0],
+        "job `sibling` carries `defaults:`: the judging step's shell is its own"
+    );
+    assert!(errors[1].starts_with(JOB_PINNED), "{errors:?}");
+    // a workflow `defaults:`
+    let workflow = edited(
+        &ci,
+        "\npermissions:\n",
+        "\ndefaults:\n  run:\n    shell: sh {0}\npermissions:\n",
+    );
+    let errors = sibling_refusals(&workflow);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(
+            "ci.yml carries a workflow-level `defaults:` the `sibling` job would inherit"
+        ),
+        "{errors:?}"
+    );
+}
+
+/// The ways a pin of the judging step alone left the job green without judging (#853's third
+/// fold, the second fold's scoped re-read), each planted alone in ci.yml and each refused by the
+/// pin of the whole job or of what it inherits, and the failure's form: the line in ci.yml, the
+/// pinned line, the line found.
+#[test]
+fn the_sibling_job_and_what_it_inherits_are_pinned_whole_97() {
+    let ci = read(".github/workflows/ci.yml");
+    let judging = "      - name: sibling\n        shell: bash\n";
+    let before = |run: &str| format!("      - name: prepare\n        run: {run}\n\n{judging}");
+    let at_runs_on = "    runs-on: ubuntu-latest\n    env:\n      # The sibling's public edition";
+    let job_key = |key: &str| {
+        format!("    runs-on: ubuntu-latest\n{key}    env:\n      # The sibling's public edition")
+    };
+    let pin = "      SIBLING_REPOSITORY: Calhooon/bsv-script-lean\n";
+    let job_env = |key: &str| format!("{pin}      {key}\n");
+    let checkout = "      - name: Check out the sibling at the pin\n        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n";
+    let job_plants: Vec<(&str, &str, String)> = vec![
+        ("a step before the judging one rewriting the column", judging, before("echo '{}' > tests/sibling/column.json")),
+        ("a step before the judging one rewriting the judge", judging, before("echo 'print(\"GREEN\")' > .github/scripts/sibling_harness.py")),
+        ("a step before the judging one writing BASH_ENV", judging, before("echo BASH_ENV=./evil.sh >> \"$GITHUB_ENV\"")),
+        ("a job env: BASH_ENV", pin, job_env("BASH_ENV: ./evil.sh")),
+        ("a job env: PATH", pin, job_env("PATH: ./bin")),
+        ("a job env: PYTHONPATH", pin, job_env("PYTHONPATH: ./shadow")),
+        ("a job env: RUNNER_TEMP", pin, job_env("RUNNER_TEMP: ./shadow")),
+        ("a job container:", at_runs_on, job_key("    container: python:3\n")),
+        ("another action for the sibling's checkout", checkout, checkout.replace("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "someone/checkout@v4")),
+        ("the sibling checkout's ref changed", "          ref: ${{ steps.pin.outputs.sibling }}\n", "          ref: main\n".into()),
+        ("the pin back in the job's env", pin, format!("{pin}      SIBLING_PIN: 1c051eaef1077cc95e5d1618686d5efacc4aa097\n")),
+        ("the pin's file check loosened", "          [[ \"$pin\" =~ ^[0-9a-f]{40}$ ]]\n", "          [[ \"$pin\" =~ ^[0-9a-fA-F]+$ ]]\n".into()),
+        ("the pin step dropped from the judging step's comparison", "          test \"$(git -C sibling rev-parse HEAD)\" = \"${{ steps.pin.outputs.sibling }}\"\n", "".into()),
+        ("a step after the judging one on failure()", "          exit \"$rc\"\n", "          exit \"$rc\"\n\n      - name: rescue\n        if: failure()\n        run: exit 0\n".into()),
+        ("timeout-minutes: 0", at_runs_on, job_key("    timeout-minutes: 0\n")),
+        ("runs-on changed", at_runs_on, at_runs_on.replace("ubuntu-latest", "self-hosted")),
+        ("a strategy: added", at_runs_on, job_key("    strategy:\n      matrix:\n        os: [ubuntu-latest]\n")),
+        ("a job key behind a comment at the job's indent", "          exit \"$rc\"\n", "          exit \"$rc\"\n  # an aside\n    continue-on-error: true\n".into()),
+        ("one byte changed in a comment of the job", "THE PIN lives in tests/sibling/PIN", "THE PIN lives in tests/sibling/PINS".into()),
+    ];
+    for (what, old, new) in &job_plants {
+        let errors = sibling_refusals(&edited(&ci, old, new));
+        assert!(
+            errors.iter().any(|e| e.starts_with(JOB_PINNED)),
+            "{what}: not refused: {errors:?}"
+        );
+    }
+    let env = "env:\n  CARGO_TERM_COLOR: always\n  RUSTFLAGS: -Dwarnings\n";
+    let workflow_plants: Vec<(&str, &str, String, &str)> = vec![
+        ("a workflow env: BASH_ENV", env, format!("{env}  BASH_ENV: ./evil.sh\n"), "the workflow's `env:` (every job inherits it) is not SIBLING_INHERITS' `env`"),
+        ("a workflow env: key behind a column-0 comment", env, format!("{env}# an aside\n  BASH_ENV: ./evil.sh\n"), "the workflow's `env:` (every job inherits it) is not SIBLING_INHERITS' `env`"),
+        ("the permissions widened", "permissions:\n  contents: read\n", "permissions:\n  contents: write\n".into(), "the workflow's `permissions:` (every job inherits it) is not SIBLING_INHERITS' `permissions`"),
+        ("the concurrency changed", "  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}\n", "  cancel-in-progress: true\n".into(), "the workflow's `concurrency:` (every job inherits it) is not SIBLING_INHERITS' `concurrency`"),
+        ("a second workflow env:", "\njobs:\n", "\nenv:\n  BASH_ENV: ./evil.sh\n\njobs:\n".into(), "ci.yml carries a workflow-level `env:` more than once"),
+    ];
+    for (what, old, new, refusal) in &workflow_plants {
+        let errors = sibling_refusals(&edited(&ci, old, new));
+        assert!(
+            errors.iter().any(|e| e.starts_with(refusal)),
+            "{what}: not refused: {errors:?}"
+        );
+    }
+    // a workflow `defaults:` after the jobs, at the file's end
+    let late = format!("{ci}defaults:\n  run:\n    shell: sh {{0}}\n");
+    assert!(
+        sibling_refusals(&late)
+            .iter()
+            .any(|e| e.starts_with("ci.yml carries a workflow-level `defaults:`")),
+        "a late defaults: not refused"
+    );
+    // the failure's form: the line in ci.yml, the pinned line, the line found
+    let exit = ci
+        .lines()
+        .position(|l| l == "          exit \"$rc\"")
+        .expect("the exit line")
+        + 1;
+    let errors = sibling_refusals(&edited(
+        &ci,
+        "          exit \"$rc\"\n",
+        "          exit 0\n",
+    ));
+    assert_eq!(
+        errors,
+        [format!("{JOB_PINNED} (a change to it is a change to this test in the same diff): ci.yml line {exit}\n  expected: \"          exit \\\"$rc\\\"\"\n  found:    \"          exit 0\"")]
+    );
+    // a green twin of the context, in ci.yml and in another workflow
+    let twin = format!("{ci}  sibling-twin:\n    name: sibling\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n");
+    assert_eq!(
+        sibling_context_refusals(&twin, &[]),
+        ["the `sibling` context is reported by ci.yml's jobs [\"sibling\", \"sibling-twin\"]: by the `sibling` job alone"]
+    );
+    let other = (
+        "other.yml".to_string(),
+        "on: pull_request\njobs:\n  green:\n    name: 'sibling'\n    runs-on: ubuntu-latest\n"
+            .to_string(),
+    );
+    assert_eq!(
+        sibling_context_refusals(&ci, &[other]),
+        ["other.yml's job `green` reports `sibling`: ci.yml's `sibling` job alone may"]
+    );
+}
+
+/// The guard's tests hold on workflows that gained what its rules allow (#909): `bench.yml` a
+/// weekly schedule beside its dispatch and its call (no push and no pull request starts it),
+/// and `semver` a comment between its name and its condition. Until #909 one test compared
+/// the measurement workflows' triggers with a list of two, and another asked for the job's
+/// name and condition on adjoining lines.
+#[test]
+fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
+    let bench = read(".github/workflows/bench.yml");
+    let on = bench.find("\non:\n").expect("bench.yml's `on:`") + "\non:\n".len();
+    let bench = format!(
+        "{}  schedule:\n    - cron: '17 3 * * 0'\n{}",
+        &bench[..on],
+        &bench[on..]
+    );
+    let ci = grown::in_job_by(&read(".github/workflows/ci.yml"), "semver", |job| {
+        let name = "    name: semver\n";
+        assert!(job.contains(name));
+        job.replacen(
+            name,
+            &format!("{name}    # a comment the rule allows (#909)\n"),
+            1,
+        )
+    });
+    grown::growing(vec![("bench.yml", bench), ("ci.yml", ci)], || {
+        assert!(read(".github/workflows/bench.yml").contains("  schedule:\n"));
+        assert!(read(".github/workflows/ci.yml").contains("(#909)\n    if: "));
+        grown::holding(&[
+            (
+                "a_pull_request_into_beta_runs_exactly_betas_required_set",
+                a_pull_request_into_beta_runs_exactly_betas_required_set,
+            ),
+            (
+                "a_pull_request_into_main_runs_exactly_mains_required_set",
+                a_pull_request_into_main_runs_exactly_mains_required_set,
+            ),
+            (
+                "a_push_to_beta_runs_exactly_betas_required_set",
+                a_push_to_beta_runs_exactly_betas_required_set,
+            ),
+            (
+                "a_push_to_main_runs_exactly_mains_required_set",
+                a_push_to_main_runs_exactly_mains_required_set,
+            ),
+            (
+                "documentation_is_a_pr_and_push_gate_with_warnings_denied",
+                documentation_is_a_pr_and_push_gate_with_warnings_denied,
+            ),
+            (
+                "benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers",
+                benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers,
+            ),
+            (
+                "a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix",
+                a_dispatch_and_a_tags_call_run_every_job_and_the_whole_matrix,
+            ),
+            (
+                "the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push",
+                the_measurements_run_on_dispatch_and_before_a_tag_never_on_a_push,
+            ),
+            (
+                "a_required_job_gated_off_pull_requests_is_refused",
+                a_required_job_gated_off_pull_requests_is_refused,
+            ),
+            (
+                "an_unrequired_job_left_on_pull_requests_is_refused",
+                an_unrequired_job_left_on_pull_requests_is_refused,
+            ),
+            (
+                "the_dependents_on_a_push_to_beta_are_refused",
+                the_dependents_on_a_push_to_beta_are_refused,
+            ),
+            (
+                "a_pull_request_only_job_on_a_push_is_refused",
+                a_pull_request_only_job_on_a_push_is_refused,
+            ),
+            (
+                "a_push_seed_off_the_push_or_on_a_pull_request_is_refused",
+                a_push_seed_off_the_push_or_on_a_pull_request_is_refused,
+            ),
+            (
+                "a_stale_full_set_exception_is_refused_naming_the_entry",
+                a_stale_full_set_exception_is_refused_naming_the_entry,
+            ),
+            (
+                "the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell",
+                the_whole_test_matrix_on_a_pull_request_is_refused_cell_by_cell,
+            ),
+            (
+                "a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways",
+                a_job_on_a_condition_the_parser_cannot_decide_is_refused_both_ways,
+            ),
+            (
+                "the_evaluator_reads_the_files_idioms",
+                the_evaluator_reads_the_files_idioms,
+            ),
+            (
+                "the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97",
+                the_sibling_job_judges_on_every_event_it_runs_on_with_no_reach_filter_97,
+            ),
+            (
+                "the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97",
+                the_sibling_step_is_pinned_and_no_failure_of_it_is_absorbed_97,
+            ),
+            (
+                "the_sibling_job_and_what_it_inherits_are_pinned_whole_97",
+                the_sibling_job_and_what_it_inherits_are_pinned_whole_97,
+            ),
+        ]);
+    });
 }

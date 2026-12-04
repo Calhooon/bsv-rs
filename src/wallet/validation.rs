@@ -1,8 +1,7 @@
 //! Validation Helpers for Wallet Operations.
 //!
 //! This module provides comprehensive validation functions for wallet API inputs.
-//! All validation functions follow a consistent pattern of returning
-//! descriptive errors that include the parameter name and requirement.
+//! Errors name the parameter and its requirement.
 //!
 //! # Overview
 //!
@@ -29,11 +28,29 @@
 //! ```
 
 use crate::error::{Error, Result};
-use crate::wallet::types::{Outpoint, Protocol, SecurityLevel, TxId, MAX_SATOSHIS};
+use crate::primitives::{SeededIndexMap, SeededState};
+use crate::transaction::Txid;
+use crate::wallet::types::{Outpoint, Protocol, SecurityLevel, TrustSelf, MAX_SATOSHIS};
+pub(crate) mod client;
+mod create_action_input;
+pub(crate) mod crypto;
+mod internalize;
+mod originator;
+mod raw;
+pub(crate) use internalize::remittance_error;
+pub use internalize::validate_internalize_action_args;
+// The union of its users' gates: `wallet::substrates::origin` and
+// `overlay::facilitators::answer_body` (`http`), `storage::storage_host` (`storage`).
+#[cfg(any(feature = "http", feature = "storage"))]
+pub(crate) use originator::trim_js;
+pub use originator::validate_originator;
+pub use raw::{
+    CreateActionArgsRaw, CreateActionInputRaw, CreateActionOptionsRaw, CreateActionOutputRaw,
+    SignActionSpendRaw,
+};
+pub use {create_action_input::validate_create_action_input, crypto::validate_public_key};
 
-// =============================================================================
-// Basic Validation Functions
-// =============================================================================
+// Basic validation functions.
 
 /// Validates a satoshi amount.
 ///
@@ -404,13 +421,11 @@ pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
         ))
     })?;
 
-    let txid_bytes = crate::primitives::from_hex(&txid)
-        .map_err(|_| Error::WalletError("Invalid txid hex".to_string()))?;
+    // The validator's text, trimmed and lower-cased: 64 hex digits.
+    let txid =
+        Txid::from_hex(&txid).map_err(|_| Error::WalletError("Invalid txid hex".to_string()))?;
 
-    let mut txid_array: TxId = [0u8; 32];
-    txid_array.copy_from_slice(&txid_bytes);
-
-    Ok(Outpoint::new(txid_array, vout))
+    Ok(Outpoint::new(txid, vout))
 }
 
 /// Validates an outpoint string.
@@ -490,26 +505,6 @@ pub fn validate_tag(s: &str) -> Result<String> {
     validate_identifier(s, "tag", Some(1), Some(300))
 }
 
-/// Validates an originator string.
-///
-/// The originator must be 1-250 bytes total, with each dot-separated part
-/// being 1-63 bytes.
-pub fn validate_originator(s: Option<&str>) -> Result<Option<String>> {
-    let s = match s {
-        Some(s) => s,
-        None => return Ok(None),
-    };
-
-    let s = s.trim().to_lowercase();
-    validate_string_length(&s, "originator", Some(1), Some(250))?;
-
-    for part in s.split('.') {
-        validate_string_length(part, "originator part", Some(1), Some(63))?;
-    }
-
-    Ok(Some(s))
-}
-
 // =============================================================================
 // Description Validation
 // =============================================================================
@@ -569,8 +564,10 @@ pub struct ValidCreateActionOptions {
     pub sign_and_process: bool,
     /// Whether to accept delayed broadcast.
     pub accept_delayed_broadcast: bool,
+    /// `trustSelf`, absent or `known` (`validationHelpers.ts:655-657`; #843).
+    pub trust_self: Option<TrustSelf>,
     /// Known transaction IDs.
-    pub known_txids: Vec<TxId>,
+    pub known_txids: Vec<Txid>,
     /// Whether to return only the txid.
     pub return_txid_only: bool,
     /// Whether to skip sending the transaction.
@@ -578,7 +575,7 @@ pub struct ValidCreateActionOptions {
     /// Change outpoints from prior noSend actions.
     pub no_send_change: Vec<Outpoint>,
     /// TXIDs to send with this transaction.
-    pub send_with: Vec<TxId>,
+    pub send_with: Vec<Txid>,
     /// Whether to randomize output order.
     pub randomize_outputs: bool,
 }
@@ -588,6 +585,7 @@ impl Default for ValidCreateActionOptions {
         Self {
             sign_and_process: true,
             accept_delayed_broadcast: true,
+            trust_self: None,
             known_txids: Vec::new(),
             return_txid_only: false,
             no_send: false,
@@ -631,124 +629,6 @@ pub struct ValidCreateActionArgs {
     pub is_sign_action: bool,
 }
 
-/// Raw create action input for validation.
-#[derive(Debug, Clone)]
-pub struct CreateActionInputRaw {
-    /// The outpoint string "txid.vout".
-    pub outpoint: String,
-    /// Description of this input.
-    pub input_description: String,
-    /// Optional unlocking script (hex).
-    pub unlocking_script: Option<String>,
-    /// Optional unlocking script length.
-    pub unlocking_script_length: Option<u32>,
-    /// Optional sequence number.
-    pub sequence_number: Option<u32>,
-}
-
-/// Raw create action output for validation.
-#[derive(Debug, Clone)]
-pub struct CreateActionOutputRaw {
-    /// The locking script (hex).
-    pub locking_script: String,
-    /// The satoshi value.
-    pub satoshis: u64,
-    /// Description of this output.
-    pub output_description: String,
-    /// Optional basket name.
-    pub basket: Option<String>,
-    /// Optional custom instructions.
-    pub custom_instructions: Option<String>,
-    /// Tags for this output.
-    pub tags: Vec<String>,
-}
-
-/// Raw create action options for validation.
-#[derive(Debug, Clone, Default)]
-pub struct CreateActionOptionsRaw {
-    /// Whether to sign and process immediately.
-    pub sign_and_process: Option<bool>,
-    /// Whether to accept delayed broadcast.
-    pub accept_delayed_broadcast: Option<bool>,
-    /// Known transaction IDs (hex).
-    pub known_txids: Vec<String>,
-    /// Whether to return only the txid.
-    pub return_txid_only: Option<bool>,
-    /// Whether to skip sending the transaction.
-    pub no_send: Option<bool>,
-    /// Change outpoints from prior noSend actions.
-    pub no_send_change: Vec<String>,
-    /// TXIDs to send with this transaction (hex).
-    pub send_with: Vec<String>,
-    /// Whether to randomize output order.
-    pub randomize_outputs: Option<bool>,
-}
-
-/// Raw create action arguments for validation.
-#[derive(Debug, Clone)]
-pub struct CreateActionArgsRaw {
-    /// Description of this action.
-    pub description: String,
-    /// Optional input BEEF data.
-    pub input_beef: Option<Vec<u8>>,
-    /// Raw inputs.
-    pub inputs: Vec<CreateActionInputRaw>,
-    /// Raw outputs.
-    pub outputs: Vec<CreateActionOutputRaw>,
-    /// Optional lock time.
-    pub lock_time: Option<u32>,
-    /// Optional version.
-    pub version: Option<u32>,
-    /// Labels for this action.
-    pub labels: Vec<String>,
-    /// Raw options.
-    pub options: Option<CreateActionOptionsRaw>,
-}
-
-/// Validates a create action input.
-pub fn validate_create_action_input(
-    input: &CreateActionInputRaw,
-) -> Result<ValidCreateActionInput> {
-    if input.unlocking_script.is_none() && input.unlocking_script_length.is_none() {
-        return Err(Error::WalletError(
-            "unlockingScript or unlockingScriptLength must be provided".to_string(),
-        ));
-    }
-
-    let unlocking_script = input
-        .unlocking_script
-        .as_ref()
-        .map(|s| validate_hex_string(s, "unlockingScript", None, None))
-        .transpose()?
-        .map(|s| crate::primitives::from_hex(&s))
-        .transpose()?;
-
-    let unlocking_script_length = input
-        .unlocking_script_length
-        .or_else(|| unlocking_script.as_ref().map(|s| s.len() as u32))
-        .unwrap_or(0);
-
-    if let Some(ref script) = unlocking_script {
-        if unlocking_script_length != script.len() as u32 {
-            return Err(Error::WalletError(
-                "unlockingScriptLength must match unlockingScript length if both provided"
-                    .to_string(),
-            ));
-        }
-    }
-
-    Ok(ValidCreateActionInput {
-        outpoint: parse_wallet_outpoint(&input.outpoint)?,
-        input_description: validate_description_5_2000(
-            &input.input_description,
-            "inputDescription",
-        )?,
-        sequence_number: input.sequence_number.unwrap_or(0xffffffff),
-        unlocking_script,
-        unlocking_script_length,
-    })
-}
-
 /// Validates a create action output.
 pub fn validate_create_action_output(
     output: &CreateActionOutputRaw,
@@ -786,16 +666,14 @@ pub fn validate_create_action_options(
     Ok(ValidCreateActionOptions {
         sign_and_process: options.sign_and_process.unwrap_or(true),
         accept_delayed_broadcast: options.accept_delayed_broadcast.unwrap_or(true),
+        trust_self: raw::trust_self(options.trust_self.as_deref())?,
         known_txids: options
             .known_txids
             .iter()
             .map(|t| {
                 let hex = validate_hex_string(t, "knownTxid", Some(64), Some(64))?;
-                let bytes = crate::primitives::from_hex(&hex)
-                    .map_err(|_| Error::WalletError("Invalid knownTxid hex".to_string()))?;
-                let mut arr: TxId = [0u8; 32];
-                arr.copy_from_slice(&bytes);
-                Ok(arr)
+                Txid::from_hex(&hex)
+                    .map_err(|_| Error::WalletError("Invalid knownTxid hex".to_string()))
             })
             .collect::<Result<_>>()?,
         return_txid_only: options.return_txid_only.unwrap_or(false),
@@ -810,11 +688,8 @@ pub fn validate_create_action_options(
             .iter()
             .map(|t| {
                 let hex = validate_hex_string(t, "sendWith", Some(64), Some(64))?;
-                let bytes = crate::primitives::from_hex(&hex)
-                    .map_err(|_| Error::WalletError("Invalid sendWith hex".to_string()))?;
-                let mut arr: TxId = [0u8; 32];
-                arr.copy_from_slice(&bytes);
-                Ok(arr)
+                Txid::from_hex(&hex)
+                    .map_err(|_| Error::WalletError("Invalid sendWith hex".to_string()))
             })
             .collect::<Result<_>>()?,
         randomize_outputs: options.randomize_outputs.unwrap_or(true),
@@ -873,15 +748,6 @@ pub fn validate_create_action_args(args: &CreateActionArgsRaw) -> Result<ValidCr
 // Sign Action Validation
 // =============================================================================
 
-/// Raw sign action spend for validation.
-#[derive(Debug, Clone)]
-pub struct SignActionSpendRaw {
-    /// The unlocking script (hex).
-    pub unlocking_script: String,
-    /// Optional sequence number.
-    pub sequence_number: Option<u32>,
-}
-
 /// Validated sign action spend.
 #[derive(Debug, Clone)]
 pub struct ValidSignActionSpend {
@@ -907,16 +773,16 @@ pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSig
 // List Actions/Outputs Validation
 // =============================================================================
 
-/// Query mode for tag or label queries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QueryMode {
-    /// Match any of the specified items.
-    Any,
-    /// Match all of the specified items.
-    All,
-}
+/// The wallet's query mode for tag or label queries: the one type of
+/// [`crate::wallet::types`], re-exported here, so [`validate_query_mode`]'s
+/// answer and the validated argument records below go into a wallet argument
+/// as they are (#843; a second enum of the same two variants was declared
+/// here until then).
+pub use super::types::QueryMode;
 
-/// Validates a query mode string.
+/// Validates a query mode string: absent or `"any"` is [`QueryMode::Any`],
+/// `"all"` is [`QueryMode::All`], any other text (another case included) is
+/// refused.
 pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode> {
     match mode {
         None | Some("any") => Ok(QueryMode::Any),
@@ -953,8 +819,8 @@ pub struct ValidListOutputsArgs {
     pub offset: i32,
     /// Whether to seek permission.
     pub seek_permission: bool,
-    /// Known transaction IDs.
-    pub known_txids: Vec<String>,
+    /// Known transaction IDs (each a `Txid` since #843, text until then).
+    pub known_txids: Vec<Txid>,
 }
 
 /// Validated list actions arguments.
@@ -988,11 +854,12 @@ pub struct ValidListActionsArgs {
 // Certificate Validation
 // =============================================================================
 
-/// Validates certificate field names (1-50 bytes each).
+/// Validates certificate field names (1-50 bytes each) in the order given (`Object.keys`, #385).
+#[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
 pub fn validate_certificate_fields(
-    fields: &std::collections::HashMap<String, String>,
-) -> Result<std::collections::HashMap<String, String>> {
-    let mut result = std::collections::HashMap::new();
+    fields: &indexmap::IndexMap<String, String>,
+) -> Result<SeededIndexMap<String, String>> {
+    let mut result = SeededIndexMap::with_capacity_and_hasher(fields.len(), SeededState::default());
     for (field_name, value) in fields {
         validate_string_length(field_name, "field name", Some(1), Some(50))?;
         result.insert(field_name.clone(), value.clone());
@@ -1020,8 +887,6 @@ pub fn validate_protocol_tuple(tuple: (u8, &str)) -> Result<Protocol> {
             tuple.0
         ))
     })?;
-
-    // Validate protocol name
     let protocol_name = crate::wallet::types::validate_protocol_name(tuple.1)?;
 
     Ok(Protocol::new(security_level, protocol_name))
@@ -1094,7 +959,7 @@ mod tests {
 
         let outpoint = parse_wallet_outpoint(&outpoint_str).unwrap();
         assert_eq!(outpoint.vout, 5);
-        assert_eq!(outpoint.txid[31], 1);
+        assert_eq!(outpoint.txid.to_display_bytes()[31], 1);
     }
 
     #[test]

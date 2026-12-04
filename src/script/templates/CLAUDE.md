@@ -13,9 +13,14 @@ The implementation maintains cross-SDK compatibility with the TypeScript and Go 
 |------|---------|
 | `mod.rs` | Module root; submodule declarations and public re-exports |
 | `p2pkh.rs` | P2PKH template for the most common Bitcoin transaction type |
-| `p2pk.rs` | P2PK template for direct public key locking (simpler than P2PKH) |
-| `multisig.rs` | Multisig (M-of-N) template using OP_CHECKMULTISIG |
-| `pushdrop.rs` | PushDrop template for data envelopes with embedded fields and P2PK lock |
+| `p2pk.rs` | P2PK template for direct public key locking (simpler than P2PKH); `lock` refuses a hybrid `06`/`07` key, whose spend the node refuses under STRICTENC (#625, `tests/p2pk_hybrid_625.rs`) |
+| `multisig.rs` | Multisig (M-of-N) template using OP_CHECKMULTISIG; `lock` refuses a 33-byte key not tagged `02`/`03` only where every spend reaches it: with `j` the highest bad index, when `n - 1 - j < m`, the walk going from the last pushed key down (#625, `tests/p2pk_hybrid_625.rs`) |
+| `pushdrop.rs` | PushDrop template for data envelopes with embedded fields and P2PK lock; `lock` pushes `locking_public_key` compressed, through the crate-visible `lock_with_key_bytes` (#545) |
+| `pushdrop_key_bytes.rs` | `PushDrop::lock_with_key_bytes`, `pub(crate)` (a port helper: the reference has one `lock`, taking the key as text; its vector tests the unit file `pushdrop_key_bytes_545_tests.rs`): the key pushed as the bytes given, the reference's `lock` pushing a wallet's answer as returned (`PushDrop.ts:158-175`, #545); `read_wallet_key` and `WalletKey::lock` (under `wallet` since #782), the read and the lock at a given position: the answer read by `PublicKey::from_hex`, pushed as the bytes `toArray(_, 'hex')` reads (an odd-length text with a leading `0`); called by `lock_with_wallet` alone, the door the five wallet sites lock through since #816 (the identity reveal, the contacts manager, the registry, the local store and, the last to move, the global store, whose helper `wallet_key_lock` is removed), the key text judged before any signature is asked; `tests/arch_pushdrop_wallet_key_order_816.rs` refuses the removed name, a second caller of the read and a `create_signature` named in a module whose sites lock |
+| `pushdrop_wallet.rs` | Under `wallet` (#782): `PushDrop::lock_with_wallet`, public, the reference's wallet-aware `PushDrop.lock` (`PushDrop.ts:130-202` at `ts-stack@edf6e03`): `get_public_key` for the protocol, key ID, counterparty and `for_self`, then, when `include_signature`, `create_signature` over the fields concatenated (same protocol, key ID and counterparty, no `for_self`), the signature pushed as the last field as the wallet returned it, the key text read (`read_wallet_key`) before the signature is asked, as the reference decodes it ahead of the signature (#782's fold), and pushed as returned, both calls carrying the originator; a wallet error returned as it came, no signature asked after a failed key call. Residues, stated: the key text is read by `PublicKey::from_hex` (the reference refuses a text that is not hex in `Invalid hex string` and pushes a valid-hex one unparsed) and #545's odd-length opcode. The five wallet sites' door since #816 (`src/identity/reveal.rs`, `src/identity/contacts_actions.rs`, `src/registry/token.rs`, `src/kvstore/local_token.rs`, `src/kvstore/global_actions.rs`; `tests/pushdrop_lock_key_order_816.rs`). Witness `tests/script_pushdrop_wallet_lock_782.rs` against `tests/vectors/pushdrop_wallet_lock_782.json` |
+| `pushdrop_wallet_unlock.rs` | Under `wallet` (#803): `PushDrop::unlock_with_wallet`, public, the reference's wallet-aware `PushDrop.unlock` (`PushDrop.ts:205-262` at `ts-stack@edf6e03`), returning `PushDropWalletUnlock` (re-exported from `templates`); since #816 `PushDrop::unlock_with_wallet_defaults`, the same door with the reference's two defaults (`signOutputs = 'all'`, `anyoneCanPay = false`, `PushDrop.ts:219-224` at `ts-stack@57c5f130`, the scope `0x41`; pinned by `the_defaults_door_takes_the_references_unlock_defaults_816`): `sign(SigningContext)` returns a future (the context taken by value and read before the future starts, so the future is `Send` on every target and holds no `Script` borrow, #803's fold; until #843d1 a caller whose own future had to be `Send` held each locking script owned across the await, a `Script` being `Send` and not `Sync` then; since #843d1 a borrowed script may be held: `sign`'s rustdoc keeps the owned form as a compiled `no_run` example, the second fold; a `ScriptTemplateUnlock`'s closure is synchronous and cannot await a wallet, so `Transaction::sign` does not drive this template: the caller signs and sets the input's unlocking script) and asks `create_signature` once, `data` SHA-256 of the BIP143 preimage under `compute_sighash_scope(sign_outputs, anyone_can_pay)` (the reference's `computeSignatureScope`, `SignatureUtils.ts:44-68`), through the one signer `wallet::pushdrop::sign`, the answer read as DER and pushed with the scope byte; `estimate_length` 73. Before the wallet is asked: an input index past the inputs and a source amount past 21e14 refused in the reference's words (`TransactionError`). The amount and locking script are the context's (the reference's two optional arguments and its linked-source comparison have no twin: #848's row), a scriptCode named by `with_script_code` is the one signed. One residue, stated: a wallet's high-S answer is written low-S by `Signature::to_der`, where the reference pushes it as answered. Witness `tests/script_pushdrop_wallet_unlock_803.rs` against `tests/vectors/pushdrop_wallet_unlock_803.json` |
+| `pushdrop_position.rs` | Crate-visible, under `overlay`: `PushDrop::decode_before` (the reference's default lock position alone, #537) and the reference-words helpers; it refuses a key alone and a key without `OP_CHECKSIG` second, which `decode()` reads as the reference does since #618; its vector tests the unit file `pushdrop_position_603_tests.rs`, inside the script surface's mutation selection (#603) |
+| `pushdrop_reference_read.rs` | Private: `decode()`'s reading of a key alone and of a key whose second chunk is not `OP_CHECKSIG`, the reference's `PushDrop.decode` at its default position (`PushDrop.ts:63-121`: the second chunk never read, each field pushed before a *next* DROP ends the read; #618, `tests/script_pushdrop_decode_618.rs`); the canonical path (`decode_before`) still refuses both; `decode_reference_before` is crate-visible since #718, the contacts manager's read; and `reference_fields`, the one field loop of every `decode` path (`:96-115`, #618's fold) |
 | `rpuzzle.rs` | R-Puzzle template for knowledge-based locking using ECDSA K-values |
 
 ## Key Exports
@@ -71,7 +76,7 @@ impl P2PK {
 }
 
 impl ScriptTemplate for P2PK {
-    fn lock(&self, params: &[u8]) -> Result<LockingScript>  // params = 33-byte compressed or 65-byte uncompressed key
+    fn lock(&self, params: &[u8]) -> Result<LockingScript>  // params = 33-byte compressed or 65-byte uncompressed key; a hybrid 06/07 key refused (#625)
 }
 ```
 
@@ -98,7 +103,7 @@ impl Multisig {
 }
 
 impl ScriptTemplate for Multisig {
-    fn lock(&self, params: &[u8]) -> Result<LockingScript>  // params = concatenated 33-byte compressed keys
+    fn lock(&self, params: &[u8]) -> Result<LockingScript>  // params = concatenated 33-byte compressed keys; a tag not 02/03 refused where every spend reaches it (n - 1 - j < m, j the highest bad index; #625)
 }
 ```
 
@@ -165,9 +170,15 @@ pub struct PushDrop {
 impl PushDrop {
     pub fn new(locking_public_key: PublicKey, fields: Vec<Vec<u8>>) -> Self
     pub fn with_position(self, position: LockPosition) -> Self  // builder pattern
-    pub fn lock(&self) -> LockingScript                          // note: no Result, infallible
+    pub fn lock(&self) -> LockingScript                          // note: no Result, infallible; the key compressed
+    // under `wallet` (#782): the reference's wallet-aware lock; the key as the wallet returned it, the signature last
+    pub async fn lock_with_wallet<W: WalletInterface + ?Sized>(wallet: &W, originator: Option<&str>, fields: Vec<Vec<u8>>, protocol_id: Protocol, key_id: &str, counterparty: Counterparty, for_self: bool, include_signature: bool, position: LockPosition) -> Result<LockingScript>
     pub fn decode(script: &LockingScript) -> Result<Self>        // decode existing script
     pub fn unlock(private_key: &PrivateKey, sign_outputs: SignOutputs, anyone_can_pay: bool) -> ScriptTemplateUnlock
+    // under `wallet` (#803): the reference's wallet-aware unlock; `PushDropWalletUnlock::sign(&self, SigningContext<'_>) -> impl Future<Output = Result<UnlockingScript>> + Send + '_`, `estimate_length() -> usize` (73)
+    pub fn unlock_with_wallet<'a, W: WalletInterface + ?Sized>(wallet: &'a W, originator: Option<&'a str>, protocol_id: Protocol, key_id: &str, counterparty: Counterparty, sign_outputs: SignOutputs, anyone_can_pay: bool) -> PushDropWalletUnlock<'a, W>
+    // the same with the reference's two defaults, `SignOutputs::All` and `anyone_can_pay` false (scope 0x41; #816)
+    pub fn unlock_with_wallet_defaults<'a, W: WalletInterface + ?Sized>(wallet: &'a W, originator: Option<&'a str>, protocol_id: Protocol, key_id: &str, counterparty: Counterparty) -> PushDropWalletUnlock<'a, W>
     pub fn sign_with_sighash(private_key: &PrivateKey, sighash: &[u8; 32], sign_outputs: SignOutputs, anyone_can_pay: bool) -> Result<UnlockingScript>
     pub fn estimate_unlocking_length(&self) -> usize             // always 73
 }
@@ -211,8 +222,8 @@ These are worst-case estimates; actual DER signatures may be 1-2 bytes shorter.
 ### R-Puzzle Internals
 
 - **K value security:** Must be non-zero, less than curve order, and kept secret until spending
-- **`compute_r_from_k`:** Computes `R = k * G` using secp256k1, returns x-coordinate as 32 bytes
-- **`sign_with_k` (private):** Raw ECDSA signing with predetermined nonce `k`, computing `s = k^-1 * (z + r * d) mod n`. Bypasses RFC 6979 deterministic nonces. Enforces low-S (BIP 62).
+- **`compute_r_from_k`:** Computes `R = k * G` using secp256k1, returns x-coordinate as 32 bytes; K's 32 bytes are held in `Zeroizing` (#912)
+- **`sign_with_k` (private):** Raw ECDSA signing with predetermined nonce `k`, computing `s = k^-1 * (z + r * d) mod n`; the key read through `PrivateKey::secret_scalar`, K's bytes in `Zeroizing` (#912). Bypasses RFC 6979 deterministic nonces. Enforces low-S (BIP 62).
 - **R-extraction prefix:** The 9-opcode prefix parses a DER signature on the stack to extract the R value for comparison
 
 ### PushDrop Decoding
@@ -221,7 +232,7 @@ These are worst-case estimates; actual DER signatures may be 1-2 bytes shorter.
 - If first chunk is a 33 or 65-byte data push (public key) -> lock-before
 - Otherwise -> lock-after
 
-Minimal-encoded opcodes are converted back to bytes: `OP_0` -> `[0]`, `OP_1`-`OP_16` -> `[1]`-`[16]`, `OP_1NEGATE` -> `[0x81]`
+Minimal-encoded opcodes are converted back to bytes: `OP_0` -> `[0]`, `OP_RESERVED` -> `[0]`, `OP_1`-`OP_16` -> `[1]`-`[16]`, `OP_1NEGATE` -> `[0x81]`. Each chunk is a field until the *next* chunk is a DROP or 2DROP (`PushDrop.ts:96-115`, #618's fold): a trailing DROP alone is one empty field, and lock-after with no DROP reads the key and `OP_CHECKSIG` as fields, as the reference's `'after'` does
 
 ### Multisig Signature Ordering
 

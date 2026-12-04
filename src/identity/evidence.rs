@@ -17,23 +17,99 @@
 //! its txid (`findBump`, `:570-574`), whatever BUMP index its entry names.
 //! It never asks a BUMP index of its leaf (`#verifyBumpIndexLeaves` is
 //! `verifyValid`'s, `:1129-1138`, uncalled there), so neither does this
-//! port.
+//! port: `TxidNotInBump` (`Beef::verify_structure`'s and the streaming
+//! reader's `check_bump_index`) is not this door's refusal.
 //!
-//! Not ported: the coordinator's script and proof verification against a
-//! chain tracker (`TransactionEvidenceCoordinator.ts:317-345`), the
-//! `CLAUDE.md` #553 row's remaining residue; the lookup output's `txid`
-//! hint (`loadEvidenceTransaction` compares it, `TransactionEvidence.ts:123-124`)
-//! which the stable line's `OutputListItem` does not carry (the beta line's
-//! #735 public field, left out of this stable-line port): this door reads
-//! the subject the evidence proves and counts no host contradiction. The
-//! reference's `timeout` code comes from the coordinator's tracker verify,
-//! unported: this check has no timeout path.
+//! The walk is over the BEEF and not over `source_transaction` links:
+//! `Beef::find_atomic_transaction` hands a repeated parent to a later input
+//! as a stub with its own inputs unlinked (the linear linking), so a walk
+//! in the reference's stack order could reach the stub before the full
+//! link. Not ported: the coordinator's script and proof verification
+//! against a chain tracker (`TransactionEvidenceCoordinator.ts:317-345`),
+//! the `CLAUDE.md` #553 row's remaining residue.
+//!
+//! The lookup output's `txid` hint (`OutputListItem::txid` since #735, the
+//! toolbox passing the whole output at `identityUtils.ts:602`) is compared
+//! with the subject as `loadEvidenceTransaction` compares it
+//! (`TransactionEvidence.ts:123-124`, lower-cased), but a disagreement does
+//! not refuse the evidence here: the subject is read and the contradiction
+//! counted as the host's fault ([`HintContradictions`], read by
+//! `IdentityClient::txid_hint_contradictions`), by the owner's word of
+//! 2026-11-04 13:5xZ, where the reference refuses it as `invalid-evidence`
+//! and skips the output (ts-stack #1482). The reference's `timeout` code
+//! comes from the coordinator's tracker verify, unported: this check has no
+//! timeout path.
+//!
+//! Three consequences of reading and counting, stated (#735's fold, the
+//! strength read of 2026-11-04):
+//!
+//! - The limit order. The reference tests the hint inside
+//!   `loadEvidenceTransaction` (`:123-124`), before `assertUnconfirmedGraph`
+//!   (`:187`, the graph's inputs and script-bytes limits, `:168-171`). An
+//!   output with a disagreeing hint whose graph passes one of those limits
+//!   is `invalid-evidence` there, skipped, the discovery going on; here the
+//!   hint refuses nothing, the walk runs, the limit is hit and the whole
+//!   discovery fails (`Transaction evidence: limit`) with nothing counted,
+//!   [`admit`] counting only a subject it admits. The limits ahead of the
+//!   hint on both sides (the bytes, `:101`; the transaction count, `:117`)
+//!   end the same way on both.
+//! - The count is per parse. One output read by both parsers
+//!   (`resolve_by_attributes`' and `discover_certificates`') is counted
+//!   twice, once by each call that reads it.
+//! - The count comes before the record checks. [`admit`] runs ahead of the
+//!   token's and the certificate record's checks (`client_record.rs`,
+//!   `client_token.rs`), so an output those checks then skip is counted too.
+//!
+//! A binary aggregated answer gives no honest host a contradiction: since
+//! the fold each of its outputs carries the Atomic BEEF of its own
+//! outpoint's txid (`overlay::facilitators`, `LookupResolver.ts:905-936`),
+//! whose subject is the hint.
 
 use crate::overlay::OutputListItem;
+use crate::primitives::SeededHashSet;
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
-use crate::transaction::{Beef, BeefTx, Transaction};
+use crate::transaction::{Beef, BeefTx, Transaction, Txid};
+use crate::wallet::WalletInterface;
 use crate::Error;
-use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The admitted outputs whose host's `txid` hint named another transaction
+/// than the BEEF's subject (#735): a counted outcome, the subject read.
+#[derive(Debug, Default)]
+pub(super) struct HintContradictions(AtomicU64);
+
+impl HintContradictions {
+    fn record(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl<W: WalletInterface> super::IdentityClient<W> {
+    /// How many lookup outputs this client read whose host's `txid` hint
+    /// disagreed with the BEEF's subject (#735). The output is read from its
+    /// subject, as the evidence proves it, and the disagreement counted as
+    /// the host's fault, a figure the caller can log or act on; the
+    /// reference skips such an output (`TransactionEvidence.ts:123-124`,
+    /// ts-stack #1482). Outputs the evidence check refuses are not counted,
+    /// an evidence limit hit after the hint included (the discovery fails
+    /// there, where the reference skips the output on its hint before). The
+    /// count is per parse and taken before the token's and the record's
+    /// checks: an output read by two calls is counted by each, and one those
+    /// checks then skip is counted too.
+    ///
+    /// Only the copies the resolver's merge kept are read here. A lying copy
+    /// the merge displaced for an agreeing or hintless copy of the same
+    /// output (#796), or dropped behind a copy it already held, is counted by
+    /// `LookupResolver::txid_hint_contradictions` alone: this count reads 0
+    /// for it, so read the resolver's count beside this one (#818). That
+    /// needs a client built by `IdentityClient::with_resolver` over an
+    /// `Arc<LookupResolver>` the caller keeps: a client built by
+    /// `IdentityClient::new` owns its resolver and has no door to the
+    /// resolver's count.
+    pub fn txid_hint_contradictions(&self) -> u64 {
+        self.hint_contradictions.0.load(Ordering::Relaxed)
+    }
+}
 
 /// `defaultTransactionEvidenceLimits.candidateBytes`
 /// (`TransactionEvidence.ts:62`).
@@ -94,10 +170,20 @@ const fn limit(site: &'static str) -> Refusal {
 /// The parsers' door: the subject, `None` where the toolbox's verifier
 /// skips the output (`invalid-evidence`), and the reference's words,
 /// `Transaction evidence: limit` (`TransactionEvidence.ts:29`), where it
-/// rethrows and the discovery fails (`identityUtils.ts:630-634`).
-pub(super) fn admit(output: &OutputListItem) -> crate::Result<Option<Transaction>> {
+/// rethrows and the discovery fails (`identityUtils.ts:630-634`). A
+/// subject whose output carries a disagreeing hint is admitted and counted
+/// in `contradictions` (#735).
+pub(super) fn admit(
+    output: &OutputListItem,
+    contradictions: &HintContradictions,
+) -> crate::Result<Option<Transaction>> {
     match parse_evidence(&output.beef, output.output_index) {
-        Ok(subject) => Ok(Some(subject)),
+        Ok(subject) => {
+            if hint_disagrees(output.txid.as_deref(), &subject) {
+                contradictions.record();
+            }
+            Ok(Some(subject))
+        }
         Err(refusal) if refusal.code == Code::InvalidEvidence => Ok(None),
         Err(refusal) => Err(Error::IdentityError(format!(
             "Transaction evidence: {}",
@@ -106,8 +192,16 @@ pub(super) fn admit(output: &OutputListItem) -> crate::Result<Option<Transaction
     }
 }
 
+/// `loadEvidenceTransaction`'s hint test (`TransactionEvidence.ts:123-124`):
+/// a hint present that, lower-cased, is not the subject's txid. The
+/// reference refuses the evidence there; [`admit`] counts it (#735).
+pub(super) fn hint_disagrees(hint: Option<&str>, subject: &Transaction) -> bool {
+    hint.is_some_and(|hint| hint.to_ascii_lowercase() != subject.id())
+}
+
 /// `parseEvidence` (`TransactionEvidence.ts:179-201`) on a lookup output's
-/// BEEF and index: the subject, or the refusal.
+/// BEEF and index, the txid hint left to [`admit`] (#735): the subject, or
+/// the refusal.
 pub(super) fn parse_evidence(bytes: &[u8], output_index: u32) -> Result<Transaction, Refusal> {
     // snapshotEvidenceBytes (:93-108): the length before anything else
     if bytes.len() > CANDIDATE_BYTES {
@@ -130,23 +224,23 @@ fn load_evidence_transaction(
     output_index: u32,
 ) -> Result<(Beef, Transaction), Refusal> {
     let beef = Beef::from_binary(bytes).map_err(|_| invalid("TransactionEvidence.ts:116"))?;
-    if beef.txs.len() > TRANSACTIONS {
+    if beef.txs().len() > TRANSACTIONS {
         return Err(limit("TransactionEvidence.ts:117"));
     }
-    let target = match &beef.atomic_txid {
-        Some(atomic) => atomic.clone(),
+    let target = match beef.atomic_txid {
+        Some(atomic) => atomic,
         None => beef
-            .txs
+            .txs()
             .last()
             .map(BeefTx::txid)
             .ok_or(invalid("TransactionEvidence.ts:119"))?,
     };
     let subject = beef
-        .find_txid(&target)
+        .find_txid(target)
         .and_then(BeefTx::tx)
         .cloned()
         .ok_or(invalid("TransactionEvidence.ts:120-121"))?;
-    if output_index as usize >= subject.outputs.len() {
+    if output_index as usize >= subject.outputs().len() {
         return Err(invalid("TransactionEvidence.ts:126"));
     }
     Ok((beef, subject))
@@ -156,12 +250,12 @@ fn load_evidence_transaction(
 /// serialized bytes.
 fn graph_script_bytes(tx: &Transaction) -> usize {
     let locking: usize = tx
-        .outputs
+        .outputs()
         .iter()
         .map(|o| o.locking_script.to_binary().len())
         .sum();
     let unlocking: usize = tx
-        .inputs
+        .inputs()
         .iter()
         .filter_map(|i| i.unlocking_script.as_ref())
         .map(|s| s.to_binary().len())
@@ -170,35 +264,36 @@ fn graph_script_bytes(tx: &Transaction) -> usize {
 }
 
 /// `assertUnconfirmedGraph` (`:155-177`): the whole unconfirmed graph from
-/// `subject`, popped in the reference's stack order. The walk holds
-/// references into the BEEF (and the subject), never a clone of a graph
-/// transaction, so its memory stays O(the input count it bounds).
-fn assert_unconfirmed_graph<'a>(beef: &'a Beef, subject: &'a Transaction) -> Result<(), Refusal> {
-    let mut pending: Vec<&'a Transaction> = vec![subject];
-    let mut visited = HashSet::new();
-    let mut spent = HashSet::new();
+/// `subject`, popped in the reference's stack order.
+fn assert_unconfirmed_graph(beef: &Beef, subject: &Transaction) -> Result<(), Refusal> {
+    let mut pending = vec![subject];
+    let mut visited = SeededHashSet::default();
+    let mut spent = SeededHashSet::default();
     let (mut inputs, mut script_bytes) = (0usize, 0usize);
     while let Some(current) = pending.pop() {
-        let id = current.id();
-        if !visited.insert(id.clone()) {
+        let id = current.txid();
+        if !visited.insert(id) {
             continue;
         }
         script_bytes += graph_script_bytes(current);
-        inputs += current.inputs.len();
+        inputs += current.inputs().len();
         if inputs > INPUTS || script_bytes > SCRIPT_BYTES {
             return Err(limit("TransactionEvidence.ts:170-171"));
         }
-        // CVE-2017-12842: a transaction of the 64-byte length that collides
-        // with a merkle inner node is not taken as confirmed by a BUMP naming
-        // it — the same shared rule the transaction proof doors read. Such an
-        // entry is judged as unproven: its parents are required like any
-        // unconfirmed transaction's, so the walk does not stop at it. (The
-        // 0.9 prerelease carried this guard; on the stable line the first
-        // 64-byte patch did not reach this walk.)
-        if beef.find_bump(&id).is_some() && !is_ambiguous_merkle_leaf(current.to_binary().len()) {
+        // CVE-2017-12842 (the fourth way), at the evidence door: a transaction
+        // whose serialized length equals a merkle inner node's (two
+        // concatenated 32-byte child hashes) has a txid that cannot be told
+        // from one, so a BUMP naming it is not taken as proof here either —
+        // the same shared rule the transaction proof doors read
+        // (`proof_ambiguity::is_ambiguous_merkle_leaf`). Such an entry is
+        // judged as unproven: its parents are required like any unconfirmed
+        // transaction's, so the walk does not stop at it. An honest holder of
+        // a genuine 64-byte confirmed ancestor supplies that ancestor's own
+        // parents in the evidence BEEF, as any unconfirmed transaction's are.
+        if beef.find_bump(id).is_some() && !is_ambiguous_merkle_leaf(current.to_binary().len()) {
             continue;
         }
-        if current.inputs.is_empty() {
+        if current.inputs().is_empty() {
             return Err(invalid("TransactionEvidence.ts:174"));
         }
         enqueue_unconfirmed_parents(beef, current, &mut pending, &mut spent)?;
@@ -213,15 +308,15 @@ fn enqueue_unconfirmed_parents<'a>(
     beef: &'a Beef,
     current: &Transaction,
     pending: &mut Vec<&'a Transaction>,
-    spent: &mut HashSet<(String, u32)>,
+    spent: &mut SeededHashSet<(Txid, u32)>,
 ) -> Result<(), Refusal> {
-    for input in &current.inputs {
-        let named = input.source_txid.as_deref();
+    for input in current.inputs() {
+        let named = input.source_txid;
         let Some(source) = named.and_then(|t| beef.find_txid(t)).and_then(BeefTx::tx) else {
             return Err(invalid("TransactionEvidence.ts:143"));
         };
-        let source_txid = source.id();
-        if named != Some(source_txid.as_str()) {
+        let source_txid = source.txid();
+        if named != Some(source_txid) {
             return Err(invalid("TransactionEvidence.ts:145-146"));
         }
         if !spent.insert((source_txid, input.source_output_index)) {
@@ -233,135 +328,28 @@ fn enqueue_unconfirmed_parents<'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    //! The walk's resource bounds and graph checks, each pinned by a run of
-    //! `admit` on a hand-built BEEF. A `limit` (over a bound) fails the
-    //! discovery with `Err`; an `invalid-evidence` (a bad graph) skips the
-    //! output with `Ok(None)`; a clean graph is admitted with `Ok(Some)`.
-    //! Each test is RED with its one guard removed or loosened (recorded in
-    //! the fold ledger). The redundant guards (an empty BEEF, an output index
-    //! past the outputs, a source txid that disagrees with the entry it keys)
-    //! are subsumed by another check and are not pinned here: an empty BEEF is
-    //! refused by `Beef::from_binary` with the same skip, an out-of-range
-    //! index by the parser's own `outputs.get`, and a keyed entry's id equals
-    //! the txid `find_txid` looked it up by, so the last never disagrees.
+#[path = "evidence_730_tests.rs"]
+mod tests;
 
-    use super::{admit, CANDIDATE_BYTES, INPUTS, SCRIPT_BYTES, TRANSACTIONS};
-    use crate::overlay::OutputListItem;
-    use crate::script::LockingScript;
-    use crate::transaction::{
-        Beef, MerklePath, MerklePathLeaf, Transaction, TransactionInput, TransactionOutput,
-    };
+#[cfg(test)]
+#[path = "evidence_736_tests.rs"]
+mod tests_736;
 
-    fn small_script() -> LockingScript {
-        LockingScript::from_binary(&[0x51]).unwrap()
-    }
+#[cfg(test)]
+#[path = "evidence_741_tests.rs"]
+mod tests_741;
 
-    /// A transaction spending each `(txid, vout)` parent, its one output a
-    /// locking script of `script_len` bytes (a small script when zero).
-    fn tx(parents: &[(String, u32)], script_len: usize) -> Transaction {
-        let mut t = Transaction::new();
-        for (txid, vout) in parents {
-            t.add_input(TransactionInput::new(txid.clone(), *vout))
-                .unwrap();
-        }
-        let script = if script_len == 0 {
-            small_script()
-        } else {
-            LockingScript::from_binary(&vec![0x61u8; script_len]).unwrap()
-        };
-        t.add_output(TransactionOutput::new(1, script)).unwrap();
-        t
-    }
+#[cfg(test)]
+#[path = "evidence_748_tests.rs"]
+mod tests_748;
 
-    fn out(beef: Vec<u8>, output_index: u32) -> OutputListItem {
-        OutputListItem {
-            beef,
-            output_index,
-            context: None,
-        }
-    }
+#[cfg(test)]
+#[path = "evidence_731_tests.rs"]
+mod tests_731;
 
-    /// A BEEF proving `t` by a block of its own (a lone leaf at offset 0).
-    fn proven(t: &Transaction) -> (Beef, usize) {
-        let leaf = MerklePathLeaf::new_txid(0, t.id());
-        let mut beef = Beef::new();
-        let idx = beef.merge_bump(MerklePath::new(900, vec![vec![leaf]]).unwrap());
-        (beef, idx)
-    }
-
-    // e1: bytes over 1 MiB refuse the discovery with `limit` before any parse;
-    // removed, the invalid bytes merely skip.
-    #[test]
-    fn evidence_over_one_mebibyte_is_a_limit_1118e() {
-        let err = admit(&out(vec![7u8; CANDIDATE_BYTES + 1], 0))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("limit"), "{err}");
-    }
-
-    // e3: a BEEF of more than 256 transactions refuses with `limit`; removed,
-    // the no-input last transaction merely skips.
-    #[test]
-    fn evidence_over_256_transactions_is_a_limit_1118e() {
-        let mut beef = Beef::new();
-        for i in 0..=TRANSACTIONS {
-            let mut t = Transaction::new();
-            t.add_output(TransactionOutput::new((i + 1) as u64, small_script()))
-                .unwrap();
-            beef.merge_raw_tx(t.to_binary(), None);
-        }
-        let err = admit(&out(beef.to_binary(), 0)).unwrap_err().to_string();
-        assert!(err.contains("limit"), "{err}");
-    }
-
-    // e6 (inputs): a graph of more than 4096 inputs refuses with `limit`;
-    // removed, the absent parents skip.
-    #[test]
-    fn evidence_over_4096_inputs_is_a_limit_1118e() {
-        let parents: Vec<(String, u32)> = (0..=INPUTS).map(|i| (format!("{i:064x}"), 0)).collect();
-        let mut beef = Beef::new();
-        beef.merge_raw_tx(tx(&parents, 0).to_binary(), None);
-        let err = admit(&out(beef.to_binary(), 0)).unwrap_err().to_string();
-        assert!(err.contains("limit"), "{err}");
-    }
-
-    // e6 (script bytes): a graph of more than 256 KiB of script refuses with
-    // `limit`; removed, the absent parent skips.
-    #[test]
-    fn evidence_over_256_kib_of_script_is_a_limit_1118e() {
-        let mut beef = Beef::new();
-        let subject = tx(&[(format!("{:064x}", 0xdeadu32), 0)], SCRIPT_BYTES + 1);
-        beef.merge_raw_tx(subject.to_binary(), None);
-        let err = admit(&out(beef.to_binary(), 0)).unwrap_err().to_string();
-        assert!(err.contains("limit"), "{err}");
-    }
-
-    // e9: an input whose source is not in the BEEF skips the output; removed,
-    // the output is admitted.
-    #[test]
-    fn evidence_with_an_absent_parent_skips_1118e() {
-        let mut beef = Beef::new();
-        beef.merge_raw_tx(
-            tx(&[(format!("{:064x}", 0xabcdu32), 0)], 0).to_binary(),
-            None,
-        );
-        assert!(admit(&out(beef.to_binary(), 0)).unwrap().is_none());
-    }
-
-    // e11: a graph spending one parent output twice skips the output; removed,
-    // it is admitted.
-    #[test]
-    fn evidence_spending_one_outpoint_twice_skips_1118e() {
-        let parent = tx(&[], 0);
-        let parent_txid = parent.id();
-        let (mut beef, idx) = proven(&parent);
-        beef.merge_raw_tx(parent.to_binary(), Some(idx));
-        let subject = tx(&[(parent_txid.clone(), 0), (parent_txid, 0)], 0);
-        beef.merge_raw_tx(subject.to_binary(), None);
-        assert!(admit(&out(beef.to_binary(), 0)).unwrap().is_none());
-    }
-}
+#[cfg(test)]
+#[path = "evidence_818_tests.rs"]
+mod tests_818;
 
 #[cfg(test)]
 #[path = "evidence_sixty_four_byte_bump_tests.rs"]

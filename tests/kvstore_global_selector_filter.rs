@@ -19,7 +19,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 #![cfg(feature = "kvstore")]
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use bsv_rs::kvstore::{GlobalKVStore, KVStoreConfig, KVStoreQuery};
@@ -43,7 +42,7 @@ struct CannedHost {
     outputs: Vec<OutputListItem>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for CannedHost {
     async fn lookup(
         &self,
@@ -81,10 +80,10 @@ fn signed_token(
     let signature = ProtoWallet::new(Some(controller.clone()))
         .create_signature(CreateSignatureArgs {
             data: Some(fields.concat()),
-            hash_to_directly_sign: None,
             protocol_id: protocol.clone(),
             key_id: key.into(),
             counterparty: Some(Counterparty::Anyone),
+            ..Default::default()
         })
         .unwrap()
         .signature;
@@ -107,30 +106,25 @@ fn one_output(script: LockingScript) -> (Vec<u8>, String) {
 /// BEEF's own subject so the resolver's merge keeps it; isolated here because
 /// the struct's hint field is prerelease-only.
 fn canned_item(beef: Vec<u8>, subject_txid: &str) -> OutputListItem {
-    // The stable line's OutputListItem carries no txid hint field.
-    let _ = subject_txid;
-    OutputListItem {
-        beef,
-        output_index: 0,
-        context: None,
-    }
+    OutputListItem::new(beef, 0).with_txid(subject_txid.to_string())
 }
 
 /// A store whose resolver asks only the canned host, for the kvstore service.
 fn store_with(outputs: Vec<OutputListItem>) -> GlobalKVStore<ProtoWallet> {
     let config = KVStoreConfig::default();
-    let mut host_overrides = HashMap::new();
+    let mut host_overrides = std::collections::HashMap::<String, Vec<String>>::new();
     host_overrides.insert(
         config.service_name.clone(),
         vec!["http://host.invalid".to_string()],
     );
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        network_preset: NetworkPreset::Local,
-        facilitator: Some(Arc::new(CannedHost { outputs })),
-        slap_trackers: Some(Vec::new()),
-        host_overrides: Some(host_overrides),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Local)
+            .with_facilitator(Some(Arc::new(CannedHost { outputs })))
+            .with_slap_trackers(Some(Vec::new()))
+            .with_host_overrides(Some(host_overrides)),
+    )
+    .expect("a resolver");
     // The store's own wallet is the caller (alice); it is unused on the read path.
     let alice = ProtoWallet::new(Some(PrivateKey::from_bytes(&[1u8; 32]).unwrap()));
     GlobalKVStore::with_resolver(alice, config, NetworkPreset::Local, resolver)

@@ -7,8 +7,9 @@
 //! `Transaction::verify` and the streaming reader prove a coin's height (the
 //! parent's merkle path, the BUMP that proves the parent), and until this fix
 //! judged every coin by the post-Genesis rules alone, so a spend that breaks
-//! one of the older rules was answered valid. `Spend` itself, given no
-//! height, is unchanged.
+//! one of the older rules was answered valid. `Spend` and the one-input door
+//! (`verify_input`), given no height, are unchanged; chain parameters decline
+//! a coin from before Genesis, as before.
 //!
 //! The fixtures are this crate's writer's: a parent proven at height 600,000
 //! (below mainnet's Genesis, 620,538) paying the coin, and an unproven child
@@ -20,15 +21,14 @@
 
 use std::io::Cursor;
 
+use bsv_rs::block::ChainParams;
 use bsv_rs::primitives::{hash160, PrivateKey};
-use bsv_rs::script::{
-    LockingScript, ProtocolEra, Script, SigningContext, Spend, TxSpendParams, UnlockingScript,
-};
-use bsv_rs::transaction::beef_stream::{ChainTip, Hash32, Headers, SpendRefusal};
+use bsv_rs::script::{LockingScript, ProtocolEra, Script, SigningContext, UnlockingScript};
+use bsv_rs::transaction::beef_stream::{ChainTip, SpendRefusal};
 use bsv_rs::transaction::{
-    verify_stream, verify_stream_two_pass, AsyncByteSource, AsyncStreamVerifier, ChainTracker,
-    ChainTrackerError, MerklePath, MockChainTracker, StreamVerifier, Transaction, TransactionInput,
-    TransactionOutput, Verdict,
+    verify_input, verify_stream, verify_stream_two_pass, verify_stream_two_pass_with_chain_params,
+    AsyncByteSource, AsyncStreamVerifier, InputRules, MerklePath, MockChainTracker, StreamVerifier,
+    Transaction, TransactionInput, TransactionOutput, Verdict, WorkBudget,
 };
 
 const COIN_HEIGHT: u32 = 600_000;
@@ -121,7 +121,7 @@ fn signed(name: &'static str, lock: Vec<u8>, version: u32, below: Vec<u8>) -> Ce
 
 fn parent(lock: &[u8], height: u32) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new("ab".repeat(32), 0);
+    let mut input = TransactionInput::new("ab".repeat(32).parse().unwrap(), 0);
     // These fixtures need a PROVEN parent coin. The CVE-2017-12842 rule judges
     // a 64-byte proven entry as unproven (its path is not used), so keep the
     // parent off exactly 64 bytes: with an empty input script it serializes to
@@ -139,14 +139,14 @@ fn parent(lock: &[u8], height: u32) -> Transaction {
         LockingScript::from_binary(lock).unwrap(),
     ))
     .unwrap();
-    tx.merkle_path = Some(MerklePath::from_coinbase_txid(&tx.id(), height));
+    tx.merkle_path = Some(MerklePath::from_coinbase_txid(tx.txid(), height));
     tx
 }
 
 fn child(cell: &Cell, parent: Transaction, unlocking: &[u8]) -> Transaction {
     let mut tx = Transaction::new();
-    tx.version = cell.version;
-    tx.lock_time = cell.lock_time;
+    tx.set_version(cell.version);
+    tx.set_lock_time(cell.lock_time);
     let mut input = TransactionInput::with_source_transaction(parent, 0);
     input.sequence = cell.sequence;
     input.set_unlocking_script(UnlockingScript::from_binary(unlocking).unwrap());
@@ -253,7 +253,9 @@ fn refused_by_the_rules_of_the_era() -> Vec<Cell> {
         ),
         cell(
             "OP_VERIF in an unexecuted branch",
-            vec![0x00, 0x63, 0x65, 0x68, 0x51],
+            // The default mode runs the Chronicle opcodes at every version on
+            // this line: an unexecuted OP_VERIF opens a branch of its own.
+            vec![0x00, 0x63, 0x65, 0x68, 0x68, 0x51],
             1,
         ),
         cell("OP_VER executed", vec![0x62, 0x75, 0x51], 2),
@@ -314,7 +316,18 @@ fn accepted_by_the_rules_of_the_era() -> Vec<Cell> {
     wide_result.extend(push(&[0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x3f]));
     wide_result.push(0x87);
     let stack_at_the_bound = vec![0x00; 996];
+    // Two elements of 100 bytes joined: 200 bytes, the sum of the two lengths
+    // judged against the era's 520 (`interpreter.cpp:1691-1694`; their
+    // product is 10,000; the complete mutation run of 2026-12-02, #705).
+    let mut narrow_cat = push(&[7u8; 100]);
+    narrow_cat.extend(push(&[7u8; 100]));
+    narrow_cat.extend([0x7e, 0x75, 0x51]);
     vec![
+        cell(
+            "OP_CAT's result of 200 bytes from two of 100",
+            narrow_cat,
+            2,
+        ),
         signed("a P2PKH spend, version 1", p2pkh(), 1, vec![]),
         signed("a P2PKH spend, version 2", p2pkh(), 2, vec![]),
         signed(
@@ -359,7 +372,6 @@ fn accepted_by_the_rules_of_the_era() -> Vec<Cell> {
             )
         },
         cell("a product of 8 bytes from operands of 4", wide_result, 2),
-        cell("OP_NOP4 at version 1", vec![0x51, 0xb3], 1),
         cell("OP_MUL executed", vec![0x52, 0x53, 0x95, 0x56, 0x87], 2),
         unlocking_of(10_000),
     ]
@@ -391,94 +403,216 @@ fn unlocking_of(size: usize) -> Cell {
     }
 }
 
-/// The tip, its network named by its Genesis height.
-fn tip(genesis_height: u32) -> ChainTip {
-    ChainTip {
-        height: NEXT_BLOCK - 1,
-        median_time_past: 1_700_000_000,
-        genesis_height,
-        csv_height: 419_328,
-        next_block_time: None,
-    }
+/// A coin locked by `<operand> OP_CHECKSEQUENCEVERIFY OP_DROP <key> OP_CHECKSIG`.
+fn csv_of(operand: &[u8]) -> Vec<u8> {
+    let mut lock = push(operand);
+    lock.extend([0xb2, 0x75]);
+    lock.extend(push(&public_key()));
+    lock.push(0xac);
+    lock
 }
 
-/// The parent's proof, and the tip when there is one.
-struct Facts {
-    height: u64,
-    root: Hash32,
-    tip: Option<ChainTip>,
+/// A locking script of exactly `size` bytes (10,000 or 10,001): nineteen
+/// pushes of 497 bytes (500 bytes each), one push that fills the rest, ten
+/// `OP_2DROP` and `OP_1`.
+fn lock_of(size: usize) -> Vec<u8> {
+    let mut lock = Vec::new();
+    for _ in 0..19 {
+        lock.extend(push(&[9u8; 497]));
+    }
+    // 9,500 bytes so far, 11 after the last push, 3 of its own header.
+    lock.extend(push(&vec![9u8; size - 9_500 - 11 - 3]));
+    lock.extend([0x6d; 10]);
+    lock.push(0x51);
+    assert_eq!(lock.len(), size);
+    lock
 }
 
-impl Headers for Facts {
-    fn carries(&self, height: u64, root: &Hash32) -> bool {
-        height == self.height && *root == self.root
+/// Spends at the bounds of the era's rules, each on the side the node
+/// accepts (#705): the bound itself where the rule refuses what is past it,
+/// and the operand values at which a lock-time rule turns.
+fn accepted_at_the_bounds_of_the_era() -> Vec<Cell> {
+    // `OP_16` is no counted opcode (`opcode > OP_16`, `interpreter.cpp:466`):
+    // 500 `OP_NOP` beside it are the 500 the rule allows.
+    let mut ops_at_the_bound = vec![0x60];
+    ops_at_the_bound.extend([0x61; 500]);
+    // The count is each script's own (`EvalScript` starts it at zero,
+    // `interpreter.cpp:432`): 300 in the unlocking script, 300 in the lock.
+    let mut second_script = vec![0x61; 300];
+    second_script.push(0x51);
+    // A 0-of-20 `OP_CHECKMULTISIG`: 20 keys are the most the era allows.
+    let mut twenty_keys = vec![0x00, 0x00];
+    for _ in 0..20 {
+        twenty_keys.extend(push(&public_key()));
     }
-    fn mining_tip(&self) -> Option<ChainTip> {
-        self.tip
-    }
+    twenty_keys.extend([0x01, 20, 0xae]);
+    vec![
+        cell("exactly 500 opcodes beside an OP_16", ops_at_the_bound, 2),
+        Cell {
+            below: vec![0x61; 300],
+            ..cell("300 opcodes in each of the two scripts", second_script, 2)
+        },
+        cell("exactly 20 keys", twenty_keys, 2),
+        cell(
+            "a locking script of exactly 10,000 bytes",
+            lock_of(10_000),
+            2,
+        ),
+        Cell {
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a lock time of zero",
+                cltv(&[]),
+                2,
+                vec![],
+            )
+        },
+        // 500,000,000 (`LOCKTIME_THRESHOLD`) is a time on both sides: the
+        // operand and the transaction's lock time are of one kind and equal.
+        Cell {
+            lock_time: 500_000_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY at the threshold of a time",
+                cltv(&[0x00, 0x65, 0xcd, 0x1d]),
+                2,
+                vec![],
+            )
+        },
+        // Bit 31 of the operand (`SEQUENCE_LOCKTIME_DISABLE_FLAG`) makes the
+        // opcode a no-op (`interpreter.cpp:585-590`), whatever the version
+        // and the sequence.
+        signed(
+            "OP_CHECKSEQUENCEVERIFY with its operand's disable flag",
+            csv_of(&[0x00, 0x00, 0x00, 0x80, 0x00]),
+            1,
+            vec![],
+        ),
+    ]
 }
 
-/// A tracker that names its chain: the way out for a caller on a test chain
-/// (the migration line of the CHANGELOG, compiled here).
-struct NamedChain {
-    roots: MockChainTracker,
-    tip: Option<ChainTip>,
+/// Spends the era's lock-time and size rules refuse, each a cell no other
+/// rule refuses (#705); the default mode's post-Genesis rules accept each.
+fn refused_past_the_bounds_of_the_era() -> Vec<Cell> {
+    let height = [0xa0, 0xbb, 0x0d];
+    vec![
+        cell(
+            "a locking script of exactly 10,001 bytes",
+            lock_of(10_001),
+            2,
+        ),
+        Cell {
+            lock_time: 900_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a negative lock time",
+                cltv(&[0x81]),
+                2,
+                vec![],
+            )
+        },
+        // Six bytes: the lock-time opcodes read at most five
+        // (`interpreter.cpp:546`), the bound `.cargo/mutants.toml`'s
+        // `184:24` entry rests on.
+        Cell {
+            lock_time: 900_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY of a 6-byte operand",
+                cltv(&[0, 0, 0, 0, 0, 1]),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            lock_time: 800_000,
+            sequence: 0xffff_fffe,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY before its lock time on a sequence that is not final",
+                cltv(&height),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            lock_time: 900_000,
+            ..signed(
+                "OP_CHECKLOCKTIMEVERIFY after its lock time on a final sequence",
+                cltv(&height),
+                2,
+                vec![],
+            )
+        },
+        Cell {
+            sequence: 5,
+            ..signed("OP_CHECKSEQUENCEVERIFY before its delay", csv(), 2, vec![])
+        },
+        Cell {
+            sequence: 10,
+            ..signed(
+                "OP_CHECKSEQUENCEVERIFY after its delay at version 1",
+                csv(),
+                1,
+                vec![],
+            )
+        },
+        // Bit 22 (`SEQUENCE_LOCKTIME_TYPE_FLAG`): an operand counted in time
+        // against a sequence counted in blocks.
+        Cell {
+            sequence: 10,
+            ..signed(
+                "OP_CHECKSEQUENCEVERIFY of a time against a sequence in blocks",
+                csv_of(&[0x05, 0x00, 0x40]),
+                2,
+                vec![],
+            )
+        },
+    ]
 }
 
-#[async_trait::async_trait]
-impl ChainTracker for NamedChain {
-    async fn is_valid_root_for_height(
-        &self,
-        root: &str,
-        height: u32,
-    ) -> Result<bool, ChainTrackerError> {
-        self.roots.is_valid_root_for_height(root, height).await
-    }
-    async fn current_height(&self) -> Result<u32, ChainTrackerError> {
-        self.roots.current_height().await
-    }
-    async fn mining_tip(&self) -> Result<Option<ChainTip>, ChainTrackerError> {
-        Ok(self.tip)
-    }
+/// The tip of every door given one: its next block is `NEXT_BLOCK`. Built by
+/// `ChainTip::new`, so its Genesis height is mainnet's; the default doors read
+/// it. A chain names its own with `with_genesis_height`.
+fn tip() -> ChainTip {
+    ChainTip::new(NEXT_BLOCK - 1, 1_700_000_000)
+}
+
+/// A band coin height: above mainnet's Genesis, below `BAND_GENESIS`.
+const BAND_COIN_HEIGHT: u32 = 700_000;
+/// A tip's Genesis height above mainnet's (as a chain whose Genesis is higher
+/// than mainnet's has, e.g. the testnet value 1,344,302). `BAND_COIN_HEIGHT`
+/// sits below it and above mainnet's, so the band coin is before this chain's
+/// Genesis and after mainnet's.
+const BAND_GENESIS: u32 = 800_000;
+
+/// A tip naming a Genesis height above mainnet's.
+fn tip_above_mainnet() -> ChainTip {
+    ChainTip::new(NEXT_BLOCK - 1, 1_700_000_000).with_genesis_height(BAND_GENESIS)
 }
 
 /// The first transaction up the chain of first inputs that carries a proof.
-fn proven(tx: &Transaction) -> &Transaction {
-    let mut parent = tx.inputs[0].source_transaction.as_ref().unwrap();
+fn parent_of(tx: &Transaction) -> &Transaction {
+    let mut parent = tx.inputs()[0].source_transaction.as_ref().unwrap();
     while parent.merkle_path.is_none() {
-        parent = parent.inputs[0].source_transaction.as_ref().unwrap();
+        parent = parent.inputs()[0].source_transaction.as_ref().unwrap();
     }
     parent
 }
 
-fn root_hex(tx: &Transaction) -> String {
-    let parent = proven(tx);
+/// The tracker and headers of every door: the parent's root, and the tip
+/// named (none: no tip). The way out for a caller on a test chain is its
+/// tip's Genesis height (`with_genesis_height`) or its chain parameters at a
+/// door that takes them (the migration line of the CHANGELOG, compiled in
+/// the two `a_test_chain_names_its_genesis_height_*` tests).
+fn tracker(tx: &Transaction, tip: Option<ChainTip>) -> MockChainTracker {
+    let parent = parent_of(tx);
     let proof = parent.merkle_path.as_ref().unwrap();
-    proof.compute_root(Some(&parent.id())).unwrap()
-}
-
-fn facts(tx: &Transaction, tip: Option<ChainTip>) -> Facts {
-    let parent = proven(tx);
-    let mut root: Hash32 = bsv_rs::primitives::from_hex(&root_hex(tx))
-        .unwrap()
-        .try_into()
-        .unwrap();
-    root.reverse();
-    Facts {
-        height: u64::from(parent.merkle_path.as_ref().unwrap().block_height),
-        root,
-        tip,
-    }
-}
-
-fn tracker(tx: &Transaction, tip: Option<ChainTip>) -> NamedChain {
-    let parent = proven(tx);
-    let mut roots = MockChainTracker::new(NEXT_BLOCK - 1);
-    roots.add_root(
-        parent.merkle_path.as_ref().unwrap().block_height,
-        root_hex(tx),
+    let mut tracker = MockChainTracker::new(NEXT_BLOCK - 1).with_mining_tip(tip);
+    tracker.add_root(
+        proof.block_height,
+        proof.compute_root(Some(parent.txid())).unwrap().to_string(),
     );
-    NamedChain { roots, tip }
+    tracker
 }
 
 struct Chunk(Option<Vec<u8>>);
@@ -492,6 +626,8 @@ impl AsyncByteSource for Chunk {
 enum Answer {
     Valid,
     Refused,
+    /// A coin outside the chain parameters' scope (a door given them alone).
+    NotJudged,
     Other(String),
 }
 
@@ -520,18 +656,22 @@ fn whole_answer(result: bsv_rs::Result<bool>) -> Answer {
     }
 }
 
-/// The five default doors of this line.
+/// The seven default doors of this line that prove a coin's height.
 #[derive(Clone, Copy, Debug)]
 enum Door {
     Verify,
+    Budget,
+    Budgets,
     Stream,
     TwoPass,
     Stepping,
     Async,
 }
 
-const DOORS: [Door; 5] = [
+const DOORS: [Door; 7] = [
     Door::Verify,
+    Door::Budget,
+    Door::Budgets,
     Door::Stream,
     Door::TwoPass,
     Door::Stepping,
@@ -540,10 +680,22 @@ const DOORS: [Door; 5] = [
 
 /// `door`'s answer on `tx`, the chain named by `tip` (none: no tip).
 async fn answer(door: Door, tx: &Transaction, tip: Option<ChainTip>) -> Answer {
-    let beef = tx.to_beef(false).unwrap();
-    let headers = facts(tx, tip);
+    answer_on(door, tx, tip, tx.to_beef(false).unwrap()).await
+}
+
+/// `door`'s answer on `tx` read from `beef` (the stream doors read it).
+async fn answer_on(door: Door, tx: &Transaction, tip: Option<ChainTip>, beef: Vec<u8>) -> Answer {
+    let headers = tracker(tx, tip);
     match door {
-        Door::Verify => whole_answer(tx.verify(&tracker(tx, tip), None).await),
+        Door::Verify => whole_answer(tx.verify(&headers, None, None).await),
+        Door::Budget => whole_answer(
+            tx.verify_with_work_budget(&headers, None, None, Some(u64::MAX))
+                .await,
+        ),
+        Door::Budgets => whole_answer(
+            tx.verify_with_work_budgets(&headers, None, None, WorkBudget::new())
+                .await,
+        ),
         Door::Stream => stream_answer(&verify_stream(beef.as_slice(), &headers, None).unwrap(), tx),
         Door::TwoPass => stream_answer(
             &verify_stream_two_pass(Cursor::new(&beef), &headers, None).unwrap(),
@@ -558,7 +710,7 @@ async fn answer(door: Door, tx: &Transaction, tip: Option<ChainTip>) -> Answer {
         Door::Async => {
             let mut verifier = AsyncStreamVerifier::new(None);
             let verdict = verifier
-                .run(&mut Chunk(Some(beef)), &tracker(tx, tip))
+                .run(&mut Chunk(Some(beef)), &headers)
                 .await
                 .unwrap();
             stream_answer(&verdict, tx)
@@ -571,7 +723,7 @@ async fn the_rules_of_the_era_hold_at(door: Door) {
     let mut wrong = Vec::new();
     for cell in refused_by_the_rules_of_the_era() {
         let tx = spend(&cell);
-        let got = answer(door, &tx, Some(tip(MAINNET_GENESIS))).await;
+        let got = answer(door, &tx, Some(tip())).await;
         if got != Answer::Refused {
             wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
         }
@@ -582,6 +734,16 @@ async fn the_rules_of_the_era_hold_at(door: Door) {
 #[tokio::test]
 async fn a_coin_from_before_genesis_is_judged_by_its_eras_rules_at_verify_h4m7() {
     the_rules_of_the_era_hold_at(Door::Verify).await;
+}
+
+#[tokio::test]
+async fn a_coin_from_before_genesis_is_judged_by_its_eras_rules_at_the_budgeted_verify_h4m7() {
+    the_rules_of_the_era_hold_at(Door::Budget).await;
+}
+
+#[tokio::test]
+async fn a_coin_from_before_genesis_is_judged_by_its_eras_rules_at_the_budgets_verify_h4m7() {
+    the_rules_of_the_era_hold_at(Door::Budgets).await;
 }
 
 #[tokio::test]
@@ -604,6 +766,82 @@ async fn a_coin_from_before_genesis_is_judged_by_its_eras_rules_at_the_async_rea
     the_rules_of_the_era_hold_at(Door::Async).await;
 }
 
+/// GHSA-h4m7-c6p8-725m with a tip whose Genesis height is above mainnet's: a
+/// coin proven in the band above mainnet's Genesis and below the tip's own is
+/// judged by the rules of a coin from before Genesis at `door`, as a node of
+/// that chain judges it. A tip-less or mainnet default would read the same
+/// coin as after Genesis; the tip's Genesis height is read, so the door is at
+/// least as strict with a tip as the tip names.
+async fn the_tips_genesis_above_mainnet_holds_at(door: Door) {
+    let mut wrong = Vec::new();
+    for cell in refused_by_the_rules_of_the_era() {
+        let tx = spend_at(&cell, BAND_COIN_HEIGHT);
+        let got = answer(door, &tx, Some(tip_above_mainnet())).await;
+        if got != Answer::Refused {
+            wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_verify_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Verify).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_the_budgeted_verify_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Budget).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_the_budgets_verify_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Budgets).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_verify_stream_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Stream).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_the_two_pass_reader_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::TwoPass).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_the_stepping_reader_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Stepping).await;
+}
+
+#[tokio::test]
+async fn a_band_coin_is_judged_before_genesis_under_a_higher_tip_at_the_async_reader_h4m7() {
+    the_tips_genesis_above_mainnet_holds_at(Door::Async).await;
+}
+
+/// The control: the same band coin under a tip whose Genesis is mainnet's (the
+/// `new` default) keeps the after-Genesis answer at every door, so it is the
+/// tip's Genesis height, not the field's mere presence, that refuses the band coin above. A
+/// P2SH output is refused after Genesis whatever its era, so the P2SH cells
+/// are set aside here, as the after-Genesis test sets them aside.
+#[tokio::test]
+async fn a_band_coin_under_a_mainnet_tip_keeps_the_after_genesis_answer_h4m7() {
+    let mut wrong = Vec::new();
+    for cell in refused_by_the_rules_of_the_era()
+        .into_iter()
+        .filter(|cell| cell.redeem.is_none())
+    {
+        let tx = spend_at(&cell, BAND_COIN_HEIGHT);
+        for door in DOORS {
+            let got = answer(door, &tx, Some(tip())).await;
+            if got != Answer::Valid {
+                wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The same refused cells spending a coin from after Genesis keep the
 /// default mode's answer (valid) at every door: the rules are the coin's era's.
 #[tokio::test]
@@ -617,7 +855,7 @@ async fn a_coin_from_after_genesis_keeps_the_default_answer_at_every_door_h4m7()
     {
         let tx = spend_at(&cell, MAINNET_GENESIS);
         for door in DOORS {
-            let got = answer(door, &tx, Some(tip(MAINNET_GENESIS))).await;
+            let got = answer(door, &tx, Some(tip())).await;
             if got != Answer::Valid {
                 wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
             }
@@ -634,7 +872,7 @@ async fn an_honest_spend_of_a_coin_from_before_genesis_stays_valid_at_every_door
     for cell in accepted_by_the_rules_of_the_era() {
         let tx = spend(&cell);
         for door in DOORS {
-            for named in [Some(tip(MAINNET_GENESIS)), None] {
+            for named in [Some(tip()), None] {
                 // Without a tip a lock time is not judged final: the streaming
                 // doors decline it (`MiningCheck::Finality`), on every line.
                 if named.is_none() && cell.lock_time != 0 {
@@ -673,11 +911,92 @@ async fn without_a_tip_the_doors_take_mainnets_genesis_height_h4m7() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A test chain: a coin proven at a low height that uses a post-Genesis size.
-/// By default (no tip, or a tip naming mainnet) the doors judge it by the
-/// older rules and refuse it; a tip naming the chain's own Genesis height
-/// (here 1, as a regtest run with `-genesisactivationheight=1`) is the way
-/// out, and the coin is judged by the post-Genesis rules again.
+/// The six doors that take chain parameters: the three whole-transaction
+/// forms and the three readers that are built (the one-shot `verify_stream`
+/// takes none).
+const CHAIN_DOORS: [Door; 6] = [
+    Door::Verify,
+    Door::Budget,
+    Door::Budgets,
+    Door::TwoPass,
+    Door::Stepping,
+    Door::Async,
+];
+
+/// A test chain's parameters: Genesis at `genesis`, Chronicle the block
+/// after it.
+fn chain(genesis: u32) -> ChainParams {
+    ChainParams::regtest()
+        .with_activation_heights(genesis, genesis + 1)
+        .unwrap()
+}
+
+fn chain_stream_answer(verdict: &Verdict, tx: &Transaction) -> Answer {
+    match verdict {
+        Verdict::NotJudged { .. } => Answer::NotJudged,
+        other => stream_answer(other, tx),
+    }
+}
+
+/// `door`'s answer on `tx` read from `beef`, under `chain` and the tip.
+async fn chain_answer(door: Door, tx: &Transaction, chain: &ChainParams, beef: Vec<u8>) -> Answer {
+    let headers = tracker(tx, Some(tip()));
+    let whole = |result: bsv_rs::Result<bool>| match result {
+        Err(bsv_rs::Error::TransactionNotJudged { .. }) => Answer::NotJudged,
+        other => whole_answer(other),
+    };
+    match door {
+        Door::Verify => whole(
+            tx.verify_with_chain_params(&headers, None, None, chain)
+                .await,
+        ),
+        Door::Budget => whole(
+            tx.verify_with_chain_params_and_work_budget(
+                &headers,
+                None,
+                None,
+                Some(u64::MAX),
+                chain,
+            )
+            .await,
+        ),
+        Door::Budgets => whole(
+            tx.verify_with_chain_params_and_work_budgets(
+                &headers,
+                None,
+                None,
+                WorkBudget::new(),
+                chain,
+            )
+            .await,
+        ),
+        Door::TwoPass => chain_stream_answer(
+            &verify_stream_two_pass_with_chain_params(Cursor::new(&beef), &headers, None, chain)
+                .unwrap(),
+            tx,
+        ),
+        Door::Stepping => chain_stream_answer(
+            &StreamVerifier::new(beef.as_slice(), &headers, None)
+                .with_chain_params(chain.clone())
+                .run()
+                .unwrap(),
+            tx,
+        ),
+        Door::Async => {
+            let mut verifier = AsyncStreamVerifier::new(None).with_chain_params(chain.clone());
+            let verdict = verifier
+                .run(&mut Chunk(Some(beef)), &headers)
+                .await
+                .unwrap();
+            chain_stream_answer(&verdict, tx)
+        }
+        Door::Stream => unreachable!("the one-shot reader takes no chain parameters"),
+    }
+}
+
+/// A test chain names its Genesis height in its tip: the default doors read
+/// the tip's, so the same coin is refused under mainnet's and valid under a
+/// Genesis at or below it.
 #[tokio::test]
 async fn a_test_chain_names_its_genesis_height_by_its_tip_h4m7() {
     let cell = signed(
@@ -687,18 +1006,62 @@ async fn a_test_chain_names_its_genesis_height_by_its_tip_h4m7() {
         push(&[7u8; 521]),
     );
     let tx = spend_at(&cell, 800);
+    let named = |genesis: u32| tip().with_genesis_height(genesis);
     let mut wrong = Vec::new();
     for door in DOORS {
         for (named, expected) in [
             (None, Answer::Refused),
-            (Some(tip(MAINNET_GENESIS)), Answer::Refused),
-            (Some(tip(1)), Answer::Valid),
-            (Some(tip(800)), Answer::Valid),
-            (Some(tip(801)), Answer::Refused),
+            (Some(named(MAINNET_GENESIS)), Answer::Refused),
+            (Some(named(1)), Answer::Valid),
+            (Some(named(800)), Answer::Valid),
+            (Some(named(801)), Answer::Refused),
         ] {
             let got = answer(door, &tx, named).await;
             if got != expected {
                 wrong.push(format!("{door:?} ({named:?}): {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A test chain: a coin proven at a low height that uses a post-Genesis size.
+/// The default doors judge by the tip's Genesis height, mainnet's with no tip
+/// or with a tip built by `new`, so they judge the coin by the older rules and
+/// refuse its spend. A chain names its own Genesis in its tip
+/// (`a_test_chain_names_its_genesis_height_by_its_tip_h4m7`) or by its
+/// parameters, at a door that takes them: with Genesis at 1 (a regtest run with
+/// `-genesisactivationheight=1`) or at the coin's own height the spend is
+/// judged under the chain's word and valid; with Genesis one block above the
+/// coin the parameters decline it, a coin from before Genesis being outside
+/// their scope.
+#[tokio::test]
+async fn a_test_chain_names_its_genesis_height_by_its_chain_parameters_h4m7() {
+    let cell = signed(
+        "a 521-byte field on a test chain",
+        p2pkh(),
+        2,
+        push(&[7u8; 521]),
+    );
+    let tx = spend_at(&cell, 800);
+    let mut wrong = Vec::new();
+    for door in DOORS {
+        for named in [None, Some(tip())] {
+            let got = answer(door, &tx, named).await;
+            if got != Answer::Refused {
+                wrong.push(format!("{door:?} ({named:?}): {got:?}"));
+            }
+        }
+    }
+    for door in CHAIN_DOORS {
+        for (genesis, expected) in [
+            (1, Answer::Valid),
+            (800, Answer::Valid),
+            (801, Answer::NotJudged),
+        ] {
+            let got = chain_answer(door, &tx, &chain(genesis), tx.to_beef(false).unwrap()).await;
+            if got != expected {
+                wrong.push(format!("{door:?} (Genesis at {genesis}): {got:?}"));
             }
         }
     }
@@ -730,7 +1093,7 @@ async fn a_coin_whose_creating_transaction_is_unproven_is_judged_by_the_post_gen
     let mut wrong = Vec::new();
     for door in DOORS {
         for (tx, expected) in [(&unproven, Answer::Valid), (&proven, Answer::Refused)] {
-            let got = answer(door, tx, Some(tip(MAINNET_GENESIS))).await;
+            let got = answer(door, tx, Some(tip())).await;
             if got != expected {
                 wrong.push(format!("{door:?} (expected {expected:?}): {got:?}"));
             }
@@ -739,66 +1102,143 @@ async fn a_coin_whose_creating_transaction_is_unproven_is_judged_by_the_post_gen
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The doors given no height (`Spend` used directly) still judge every coin by
-/// the post-Genesis rules: a caller who knows the coin's height screens it
-/// first, and `ProtocolEra::at_height` (`None` below the chain's Genesis
-/// height) is the screen: such a coin is not judged by this interpreter.
-#[test]
-fn a_caller_of_spend_screens_a_coin_from_before_genesis_by_protocol_era_h4m7() {
-    let cell = signed("a push above 520 bytes", p2pkh(), 2, push(&[7u8; 521]));
-    let tx = spend(&cell);
-    let coin_height = tx.inputs[0]
-        .source_transaction
-        .as_ref()
-        .unwrap()
-        .merkle_path
-        .as_ref()
-        .unwrap()
-        .block_height;
-    assert_eq!(ProtocolEra::mainnet(coin_height), None);
-    assert_eq!(
-        ProtocolEra::at_height(
-            coin_height,
-            MAINNET_GENESIS,
-            ProtocolEra::MAINNET_CHRONICLE_HEIGHT
-        ),
-        None
-    );
-    assert!(ProtocolEra::mainnet(MAINNET_GENESIS).is_some());
-    // Given no height, the interpreter answers by the post-Genesis rules.
-    let unlocking = tx.inputs[0].unlocking_script.clone().unwrap();
-    let mut spend = Spend::with_transaction(TxSpendParams {
-        transaction: std::sync::Arc::new(sighash_cache(&tx)),
-        input_index: 0,
-        source_satoshis: COIN_VALUE,
-        locking_script: LockingScript::from_binary(&p2pkh()).unwrap(),
-        unlocking_script: unlocking,
-        memory_limit: None,
-        work_limit: None,
-    })
-    .unwrap();
-    assert!(spend.validate().unwrap());
+/// `tx`'s BEEF (V2, this crate's writer) with the child's entry written ahead
+/// of its parent's: the reader holds the child until the parent arrives.
+fn held_order(tx: &Transaction) -> Vec<u8> {
+    let beef = tx.to_beef(false).unwrap();
+    let (parent, child) = (parent_of(tx).to_binary(), tx.to_binary());
+    let at = |raw: &[u8]| beef.windows(raw.len()).position(|w| w == raw).unwrap();
+    let (p, c) = (at(&parent), at(&child));
+    assert_eq!(beef[..4], [0x02, 0x00, 0xbe, 0xef]);
+    // The parent's entry is `01 <bump index 0> <raw>`, the child's `00 <raw>`.
+    assert_eq!((beef[p - 2], beef[p - 1], beef[c - 1]), (1, 0, 0));
+    assert_eq!(c, p + parent.len() + 1);
+    let held = [&beef[..p - 2], &beef[c - 1..], &beef[p - 2..c - 1]].concat();
+    assert_eq!(held.len(), beef.len());
+    held
 }
 
-fn sighash_cache(tx: &Transaction) -> bsv_rs::primitives::bsv::sighash::TxSighashCache {
-    use bsv_rs::primitives::bsv::sighash::{TxInput, TxOutput, TxSighashCache};
-    let inputs = tx
-        .inputs
-        .iter()
-        .map(|input| TxInput {
-            txid: input.get_source_txid_bytes().unwrap(),
-            output_index: input.source_output_index,
-            script: Vec::new(),
-            sequence: input.sequence,
-        })
-        .collect();
-    let outputs = tx
-        .outputs
-        .iter()
-        .map(|output| TxOutput {
-            satoshis: output.satoshis.unwrap(),
-            script: output.locking_script.to_binary(),
-        })
-        .collect();
-    TxSighashCache::new(tx.version as i32, inputs, outputs, tx.lock_time)
+/// A child written ahead of the parent that proves its coin is judged when
+/// the parent arrives, by its coin's era: refused at the four stream doors
+/// with mainnet's tip and with none, valid with a tip naming Genesis at 1.
+/// The chain's parameters reach the held path too: under parameters naming
+/// Genesis at 1, the 521-byte push written the same way is judged under the
+/// chain's word and valid at the three readers that take them.
+#[tokio::test]
+async fn a_child_held_for_its_parent_is_judged_by_its_coins_era_h4m7() {
+    let mut wrong = Vec::new();
+    for cell in refused_by_the_rules_of_the_era()
+        .into_iter()
+        .filter(|cell| cell.redeem.is_none())
+    {
+        let tx = spend(&cell);
+        for door in [Door::Stream, Door::TwoPass, Door::Stepping, Door::Async] {
+            for (named, expected) in [
+                (Some(tip()), Answer::Refused),
+                (None, Answer::Refused),
+                (Some(tip().with_genesis_height(1)), Answer::Valid),
+            ] {
+                let got = answer_on(door, &tx, named, held_order(&tx)).await;
+                if got != expected {
+                    wrong.push(format!(
+                        "{} through {door:?} ({named:?}): {got:?}",
+                        cell.name
+                    ));
+                }
+            }
+        }
+    }
+    let cell = signed("a push above 520 bytes", p2pkh(), 2, push(&[7u8; 521]));
+    let tx = spend(&cell);
+    for door in [Door::TwoPass, Door::Stepping, Door::Async] {
+        let got = chain_answer(door, &tx, &chain(1), held_order(&tx)).await;
+        if got != Answer::Valid {
+            wrong.push(format!(
+                "the held child under Genesis at 1, {door:?}: {got:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The doors given no height (the one-input door, `Spend` used directly)
+/// still judge every coin by the post-Genesis rules: a caller who knows the
+/// coin's height screens it first, and `ProtocolEra::at_height` (`None` below
+/// the chain's Genesis height, `ChainParams::genesis_height`) is the screen:
+/// such a coin is not judged by this interpreter. The whole-transaction door
+/// with chain parameters declines it, as before.
+#[tokio::test]
+async fn a_caller_of_the_doors_given_no_height_screens_a_coin_from_before_genesis_h4m7() {
+    let cell = signed("a push above 520 bytes", p2pkh(), 2, push(&[7u8; 521]));
+    let tx = spend(&cell);
+    let coin_height = parent_of(&tx).merkle_path.as_ref().unwrap().block_height;
+    let main = ChainParams::mainnet();
+    assert_eq!(
+        ProtocolEra::at_height(coin_height, main.genesis_height, main.chronicle_height),
+        None
+    );
+    assert_eq!(ProtocolEra::mainnet(coin_height), None);
+    assert!(ProtocolEra::mainnet(MAINNET_GENESIS).is_some());
+    // Given no height, the one-input door answers by the post-Genesis rules.
+    let output = &parent_of(&tx).outputs()[0];
+    let answered = verify_input(
+        &output.locking_script.to_binary(),
+        output.satoshis.unwrap(),
+        &tx.to_binary(),
+        0,
+        &InputRules::reference_default(),
+    );
+    assert!(answered.is_ok(), "{answered:?}");
+    // Chain parameters decline the coin at the whole-transaction door.
+    let tracker = tracker(&tx, Some(tip()));
+    let declined = tx
+        .verify_with_chain_params(&tracker, None, None, &main)
+        .await;
+    assert!(
+        matches!(declined, Err(bsv_rs::Error::TransactionNotJudged { .. })),
+        "{declined:?}"
+    );
+}
+
+/// The era's rules at their bounds (#705): what the node accepts for a coin
+/// from before Genesis stays valid at every door.
+#[tokio::test]
+async fn a_spend_at_the_bounds_of_the_eras_rules_stays_valid_at_every_door_705() {
+    let mut wrong = Vec::new();
+    for cell in accepted_at_the_bounds_of_the_era() {
+        let tx = spend(&cell);
+        for door in DOORS {
+            let got = answer(door, &tx, Some(tip())).await;
+            if got != Answer::Valid {
+                wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The lock-time and size rules of the era past their bounds (#705): refused
+/// at every door for a coin from before Genesis, and the same spends of a
+/// coin from after Genesis valid, so each refusal is the era's.
+#[tokio::test]
+async fn a_spend_past_the_bounds_of_the_eras_rules_is_refused_at_every_door_705() {
+    let mut wrong = Vec::new();
+    for cell in refused_past_the_bounds_of_the_era() {
+        let before = spend(&cell);
+        let after = spend_at(&cell, MAINNET_GENESIS);
+        for door in DOORS {
+            let got = answer(door, &before, Some(tip())).await;
+            if got != Answer::Refused {
+                wrong.push(format!("{} through {door:?}: {got:?}", cell.name));
+            }
+            let got = answer(door, &after, Some(tip())).await;
+            if got != Answer::Valid {
+                wrong.push(format!(
+                    "{} after Genesis through {door:?}: {got:?}",
+                    cell.name
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

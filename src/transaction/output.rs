@@ -43,6 +43,12 @@ pub struct TransactionOutput {
     pub change: bool,
 }
 
+/// Shared across threads: a `RefCell` added under it fails every build (#843d1).
+const _: () = {
+    const fn shareable<T: Send + Sync>() {}
+    shareable::<TransactionOutput>();
+};
+
 impl TransactionOutput {
     /// Creates a new transaction output with a specified amount.
     ///
@@ -106,21 +112,7 @@ impl TransactionOutput {
     ///
     /// Output format: 8 bytes (satoshis) + varint (script length) + script
     pub fn serialized_size(&self) -> usize {
-        let script_bytes = self.locking_script.to_binary();
-        let script_len = script_bytes.len();
-
-        // 8 bytes for satoshis + varint length + script
-        let varint_size = if script_len < 0xFD {
-            1
-        } else if script_len <= 0xFFFF {
-            3
-        } else if script_len <= 0xFFFFFFFF {
-            5
-        } else {
-            9
-        };
-
-        8 + varint_size + script_len
+        super::transaction_output_size(self.locking_script.to_binary().len())
     }
 }
 

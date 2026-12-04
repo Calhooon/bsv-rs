@@ -4,26 +4,72 @@
 //! Information Protocol).
 
 use crate::overlay::{
-    admin_token_validation,
     facilitators::{HttpsOverlayBroadcastFacilitator, OverlayBroadcastFacilitator},
     host_reputation_tracker::get_overlay_host_reputation_tracker,
-    lookup_resolver::{LookupResolver, LookupResolverConfig},
+    lookup_resolver::LookupResolver,
     types::{
-        HostResponse, LookupAnswer, LookupQuestion, NetworkPreset, Protocol, TaggedBEEF,
-        MAX_SHIP_QUERY_TIMEOUT_MS,
+        HostResponse, LookupQuestion, NetworkPreset, Steak, TaggedBEEF, MAX_SHIP_QUERY_TIMEOUT_MS,
     },
 };
+use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{
     BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
 };
-use crate::{Error, Result};
+use crate::Result;
 use async_trait::async_trait;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod cache; // the interested hosts cached five minutes, one discovery in flight (#815)
+pub(crate) mod discovery; // the discovery's admission and the endpoint's origin (#804)
+mod off_chain; // a transaction's off-chain values, bytes or a refusal (#815)
+mod requirements; // the acknowledgment requirements as the reference has them
+mod steak; // a host's STEAK judged as the reference's `validateSTEAK` (#815)
+
+/// A host's STEAK for a submission to `topics` judged as the broadcaster
+/// judges every facilitator's answer, the reference's public
+/// `validateSTEAK(value, topics)` (`ts-stack@57c5f130`
+/// `packages/sdk/src/overlay-tools/SHIPBroadcaster.ts:239-276`; #1070), for
+/// a caller that uses an [`OverlayBroadcastFacilitator`]
+/// directly and applies the same check to what `send` returns: more than
+/// 64 topics `SHIP response contains too many topics.`, a topic not among
+/// `topics` `SHIP response acknowledged an unexpected topic.`, an index
+/// list of more than 4096 or repeating an index `SHIP <list> is invalid.`,
+/// each [`Error::OverlayError`](crate::Error::OverlayError) in those words.
+/// The empty STEAK passes here, as there (the broadcaster refuses it on its
+/// own, `Steak has no topics.`). The typed [`Steak`] holds no value that is
+/// no record, no instruction field other than the three and no index that
+/// is not a `u32`, the three other refusals of the reference's function:
+/// the HTTPS facilitator judges those on the host's JSON before it builds a
+/// `Steak`.
+///
+/// # Errors
+///
+/// The refusal met earliest, as above; of several bad topics the one named
+/// is the [`Steak`]'s `HashMap` order's, unspecified, where the reference
+/// names the earliest in its object's order (the refusal itself is the same).
+///
+/// ```
+/// use bsv_rs::overlay::{validate_steak, AdmittanceInstructions, Steak};
+///
+/// let mut steak = Steak::default();
+/// steak.insert("tm_a".to_string(), AdmittanceInstructions::default());
+/// assert!(validate_steak(&steak, &["tm_a".to_string()]).is_ok());
+/// assert_eq!(
+///     validate_steak(&steak, &["tm_b".to_string()]).unwrap_err().to_string(),
+///     "overlay error: SHIP response acknowledged an unexpected topic."
+/// );
+/// ```
+pub fn validate_steak(steak: &Steak, topics: &[String]) -> Result<()> {
+    let sent: SeededHashSet<String> = topics.iter().cloned().collect();
+    steak::validate_steak(steak, &sent).map_err(crate::Error::OverlayError)
+}
+
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::overlay::RequireAck;
 /// Acknowledgment requirement for broadcast success.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub enum RequireAck {
     /// No acknowledgment required.
     #[default]
@@ -35,9 +81,43 @@ pub enum RequireAck {
     /// Acknowledgment from all hosts.
     All,
 }
+}
 
 /// Configuration for the topic broadcaster.
+///
+/// A record that grows (the reference's has six optional members,
+/// `SHIPBroadcaster.ts:62-85` at `ts-stack@edf6e03`, and its constructor
+/// takes `config = {}`), so it is `#[non_exhaustive]` (#843d8b): build it
+/// with [`Default`] and the `with_` setters, naming only what differs; the
+/// fields stay public, so assignment on a `default()` compiles too, and a
+/// pattern over it ends in `..`.
+///
+/// ```
+/// use bsv_rs::overlay::{NetworkPreset, RequireAck, TopicBroadcasterConfig};
+///
+/// let config = TopicBroadcasterConfig::default()
+///     .with_network_preset(NetworkPreset::Local)
+///     .with_require_ack_from_any_host(RequireAck::Any);
+/// assert_eq!(config.network_preset, NetworkPreset::Local);
+/// assert!(config.resolver.is_none());
+/// ```
+///
+/// No struct expression builds one outside the crate, a functional update
+/// that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::TopicBroadcasterConfig) -> bsv_rs::overlay::TopicBroadcasterConfig {
+///     bsv_rs::overlay::TopicBroadcasterConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::TopicBroadcasterConfig) -> bsv_rs::overlay::TopicBroadcasterConfig {
+///     value
+/// }
+/// ```
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct TopicBroadcasterConfig {
     /// Network preset.
     pub network_preset: NetworkPreset,
@@ -51,19 +131,36 @@ pub struct TopicBroadcasterConfig {
     /// - `Any`: At least one topic must be acknowledged by each host
     /// - `Some(topics)`: Specified topics must be acknowledged by all hosts
     /// - `None`: No requirement
+    ///
+    /// Every interested host is judged, a host that failed as one that
+    /// acknowledged nothing (`SHIPBroadcaster.ts:511-512`). A list naming a
+    /// topic outside the broadcast's refuses [`TopicBroadcaster::new`]
+    /// (`:182-193`), as it does in the two fields below.
     pub require_ack_from_all_hosts: RequireAck,
     /// Required acknowledgment from any host for these topics.
     ///
-    /// - `All`: All topics must be acknowledged by at least one host
-    /// - `Any`: At least one topic must be acknowledged by at least one host (default)
-    /// - `Some(topics)`: Specified topics must be acknowledged by at least one host
+    /// - `All`: All topics must be acknowledged by at least one host (default,
+    ///   the reference's `'all'`, `SHIPBroadcaster.ts:436`)
+    /// - `Any`: At least one topic must be acknowledged by at least one host
+    /// - `Some(topics)`: One host must acknowledge every specified topic
+    ///   (the reference's list reads `require: 'all'`, `SHIPBroadcaster.ts:584`)
     /// - `None`: No requirement
     pub require_ack_from_any_host: RequireAck,
     /// Specific host requirements.
     ///
-    /// Map of host URL to required acknowledgment for that host.
-    pub require_ack_from_specific_hosts: HashMap<String, RequireAck>,
+    /// Map of host URL to required acknowledgment for that host. At most 32
+    /// entries; each key is read as the reference's `shipEndpoint` reads it
+    /// (`https:`, or `http:` under [`NetworkPreset::Local`], no credentials,
+    /// query, fragment or path) and held as its origin, the form the
+    /// discovery admits a host in; a key that is no such URL, or a second
+    /// key of one origin, refuses [`TopicBroadcaster::new`] (#804).
+    pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    TopicBroadcasterConfig,
+    bsv_rs::overlay::TopicBroadcasterConfig
+);
 
 impl Default for TopicBroadcasterConfig {
     fn default() -> Self {
@@ -73,8 +170,55 @@ impl Default for TopicBroadcasterConfig {
             resolver: None,
             require_ack_from_all_hosts: RequireAck::None,
             require_ack_from_any_host: RequireAck::All,
-            require_ack_from_specific_hosts: HashMap::new(),
+            require_ack_from_specific_hosts: SeededHashMap::default(),
         }
+    }
+}
+
+impl TopicBroadcasterConfig {
+    /// Sets the network preset.
+    #[must_use]
+    pub fn with_network_preset(mut self, value: NetworkPreset) -> Self {
+        self.network_preset = value;
+        self
+    }
+
+    /// Sets the custom broadcast facilitator.
+    #[must_use]
+    pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayBroadcastFacilitator>>) -> Self {
+        self.facilitator = value;
+        self
+    }
+
+    /// Sets the custom lookup resolver.
+    #[must_use]
+    pub fn with_resolver(mut self, value: Option<Arc<LookupResolver>>) -> Self {
+        self.resolver = value;
+        self
+    }
+
+    /// Sets the acknowledgment required from all hosts.
+    #[must_use]
+    pub fn with_require_ack_from_all_hosts(mut self, value: RequireAck) -> Self {
+        self.require_ack_from_all_hosts = value;
+        self
+    }
+
+    /// Sets the acknowledgment required from any host.
+    #[must_use]
+    pub fn with_require_ack_from_any_host(mut self, value: RequireAck) -> Self {
+        self.require_ack_from_any_host = value;
+        self
+    }
+
+    /// Sets the acknowledgment required from specific hosts.
+    #[must_use]
+    pub fn with_require_ack_from_specific_hosts(
+        mut self,
+        value: impl IntoIterator<Item = (String, RequireAck)>,
+    ) -> Self {
+        self.require_ack_from_specific_hosts = value.into_iter().collect();
+        self
     }
 }
 
@@ -88,8 +232,9 @@ pub struct TopicBroadcaster {
     resolver: Arc<LookupResolver>,
     require_ack_from_all_hosts: RequireAck,
     require_ack_from_any_host: RequireAck,
-    require_ack_from_specific_hosts: HashMap<String, RequireAck>,
+    require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
     network_preset: NetworkPreset,
+    interested_hosts: cache::InterestedHostsCache,
 }
 
 impl TopicBroadcaster {
@@ -97,29 +242,62 @@ impl TopicBroadcaster {
     ///
     /// # Arguments
     ///
-    /// * `topics` - List of topics to broadcast to. Each must start with "tm_".
+    /// * `topics` - List of topics to broadcast to: one to 64 unique
+    ///   canonical names, each matching the reference's
+    ///   `^(?=.{1,256}$)tm_[a-z0-9]+(?:_[a-z0-9]+)*$` (`SHIPBroadcaster.ts:156-179`,
+    ///   `:420`, #815; the head's `OverlayNames.ts:16` since #1077, so a
+    ///   BRC-207 per-asset name such as `tm_color_<txid>_<vout>` is taken),
+    ///   else refused in the reference's words.
     /// * `config` - Configuration options
     ///
     /// # Returns
     ///
-    /// A new TopicBroadcaster, or an error if topics are invalid.
+    /// A new TopicBroadcaster, or an error if topics are invalid or the
+    /// specific-host requirements are refused as the reference's
+    /// constructor refuses them (`SHIPBroadcaster.ts:195-219`, #804): more
+    /// than 32 hosts, a host that is no endpoint origin, two hosts of one
+    /// origin; or a requirement's topic list (all hosts, any host, each
+    /// specific host) is refused as `snapshotAcknowledgmentRequirement`
+    /// refuses it (`:182-193`): more than 64 topics, one not a unique
+    /// canonical `tm_` name, or one outside `topics`
+    /// (`<label> may only reference topics included in this broadcast.`).
     pub fn new(topics: Vec<String>, config: TopicBroadcasterConfig) -> Result<Self> {
-        // Validate at least one topic
-        if topics.is_empty() {
-            return Err(Error::OverlayError(
-                "At least one topic is required for broadcast.".into(),
-            ));
-        }
+        // The broadcast topics as the reference reads them
+        // (`canonicalTopics(topics, 'Broadcast topics')`,
+        // `SHIPBroadcaster.ts:420`, `:156-179`, #815): one to 64 unique
+        // canonical `tm_` names, ahead of the requirements.
+        requirements::canonical_topics(&topics, "Broadcast topics", false)?;
 
-        // Validate topic names
-        for topic in &topics {
-            if !topic.starts_with("tm_") {
-                return Err(Error::OverlayError(format!(
-                    "Every topic must start with \"tm_\": {}",
-                    topic
-                )));
-            }
-        }
+        // The all-host and any-host requirements' topic lists, as the
+        // reference snapshots them (`SHIPBroadcaster.ts:430-439`,
+        // `snapshotAcknowledgmentRequirement`, `:182-193`): nothing is sent
+        // under a requirement naming a topic outside the broadcast's.
+        requirements::snapshot(
+            &config.require_ack_from_all_hosts,
+            &topics,
+            "All-host acknowledgment requirement",
+        )?;
+        requirements::snapshot(
+            &config.require_ack_from_any_host,
+            &topics,
+            "Any-host acknowledgment requirement",
+        )?;
+
+        // Each key its endpoint's origin, as the reference snapshots them
+        // (`SHIPBroadcaster.ts:195-219`, under `allowHTTP` for the local
+        // preset alone, `:426`; #804), each requirement's topics checked
+        // after its key (`:212-216`)
+        let require_ack_from_specific_hosts = discovery::specific_hosts(
+            config.require_ack_from_specific_hosts,
+            config.network_preset.allow_http(),
+            |origin, requirement| {
+                requirements::snapshot(
+                    requirement,
+                    &topics,
+                    &format!("Acknowledgment requirement for {origin}"),
+                )
+            },
+        )?;
 
         let facilitator = config.facilitator.unwrap_or_else(|| {
             Arc::new(HttpsOverlayBroadcastFacilitator::new(
@@ -127,12 +305,9 @@ impl TopicBroadcaster {
             ))
         });
 
-        let resolver = config.resolver.unwrap_or_else(|| {
-            Arc::new(LookupResolver::new(LookupResolverConfig {
-                network_preset: config.network_preset,
-                ..Default::default()
-            }))
-        });
+        let resolver = config
+            .resolver
+            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
 
         Ok(Self {
             topics,
@@ -140,30 +315,48 @@ impl TopicBroadcaster {
             resolver,
             require_ack_from_all_hosts: config.require_ack_from_all_hosts,
             require_ack_from_any_host: config.require_ack_from_any_host,
-            require_ack_from_specific_hosts: config.require_ack_from_specific_hosts,
+            require_ack_from_specific_hosts,
             network_preset: config.network_preset,
+            interested_hosts: cache::InterestedHostsCache::new(),
         })
     }
 
     /// Broadcast a transaction to all interested hosts.
+    ///
+    /// The transaction's `metadata["OffChainValues"]`, when present, is an
+    /// array of integers from 0 to 255 and travels with the BEEF; any other
+    /// value fails the broadcast before the BEEF is written and before any
+    /// host is asked, code `ERR_OFF_CHAIN_VALUES`, in the reference's words
+    /// (`Transaction off-chain values must be a dense byte array.`,
+    /// `SHIPBroadcaster.ts:456-463` at `ts-stack@edf6e03`, where it is a
+    /// thrown `TypeError`; #815: such a value was dropped and the
+    /// transaction sent without it until then). A transaction no BEEF writer
+    /// writes fails as `ERR_BEEF_SERIALIZATION`, its description the
+    /// reference's sentence less its full stop, then `: ` and the writer's
+    /// error (stated: the reference's sentence ends at `format.`, `:467-469`).
     pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult {
+        // The off-chain values, judged ahead of the BEEF as the reference
+        // judges them (`SHIPBroadcaster.ts:456-463` before `:464-470`).
+        let off_chain_values =
+            off_chain::read(tx.metadata.get("OffChainValues")).map_err(|()| BroadcastFailure {
+                status: BroadcastStatus::Error,
+                code: off_chain::CODE.into(),
+                txid: Some(tx.txid()),
+                description: off_chain::REFUSAL.into(),
+                more: None,
+            })?;
+
         // Serialize to BEEF
         let beef = tx.to_beef(true).map_err(|e| BroadcastFailure {
             status: BroadcastStatus::Error,
             code: "ERR_BEEF_SERIALIZATION".into(),
-            txid: Some(tx.id()),
+            txid: Some(tx.txid()),
             description: format!(
                 "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {}",
                 e
             ),
             more: None,
         })?;
-
-        // Get off-chain values from metadata if present
-        let off_chain_values = tx
-            .metadata
-            .get("OffChainValues")
-            .and_then(|v| serde_json::from_value::<Vec<u8>>(v.clone()).ok());
 
         let tagged = TaggedBEEF {
             beef,
@@ -178,7 +371,7 @@ impl TopicBroadcaster {
                 .map_err(|e| BroadcastFailure {
                     status: BroadcastStatus::Error,
                     code: "ERR_HOST_DISCOVERY".into(),
-                    txid: Some(tx.id()),
+                    txid: Some(tx.txid()),
                     description: e.to_string(),
                     more: None,
                 })?;
@@ -187,7 +380,7 @@ impl TopicBroadcaster {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: "ERR_NO_HOSTS_INTERESTED".into(),
-                txid: Some(tx.id()),
+                txid: Some(tx.txid()),
                 description: format!(
                     "No {} hosts are interested in receiving this transaction.",
                     self.network_preset_str()
@@ -210,11 +403,13 @@ impl TopicBroadcaster {
                     off_chain_values: tagged.off_chain_values.clone(),
                 };
 
+                let sent = host_topics.clone();
                 async move {
                     let start = Instant::now();
                     let result = facilitator.send(&host, &tagged).await;
+                    #[allow(clippy::cast_possible_truncation, reason = "elapsed millis fit u64")]
                     let elapsed = start.elapsed().as_millis() as u64;
-                    (host, result, elapsed)
+                    (host, sent, result, elapsed)
                 }
             })
             .collect();
@@ -223,30 +418,24 @@ impl TopicBroadcaster {
 
         // Collect responses
         let mut host_responses: Vec<HostResponse> = Vec::new();
-        let mut host_acks: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut host_acks: SeededHashMap<String, SeededHashSet<String>> = SeededHashMap::default();
 
-        for (host, result, elapsed) in results {
+        for (host, sent, result, elapsed) in results {
             match result {
                 Ok(steak) => {
                     reputation_tracker.record_success(&host, elapsed);
 
-                    // Track which topics this host acknowledged
-                    let mut acknowledged_topics = HashSet::new();
-                    for (topic, instructions) in &steak {
-                        if instructions.has_activity() {
-                            acknowledged_topics.insert(topic.clone());
+                    // The STEAK judged as the reference judges it, over the
+                    // topics sent to this host (`SHIPBroadcaster.ts:486-496`,
+                    // `validateSTEAK`, `:240-269`, #815): the empty one or a
+                    // refused one fails the host. Its acknowledgments and
+                    // its success are read from the judged value alone
+                    match steak::judge(steak, &sent) {
+                        Ok(taken) => {
+                            host_acks.insert(host.clone(), taken.acknowledged());
+                            host_responses.push(HostResponse::success(host, taken.into_steak()));
                         }
-                    }
-
-                    // Only count as success if steak has topics
-                    if !steak.is_empty() {
-                        host_acks.insert(host.clone(), acknowledged_topics);
-                        host_responses.push(HostResponse::success(host, steak));
-                    } else {
-                        host_responses.push(HostResponse::failure(
-                            host.clone(),
-                            "Steak has no topics".into(),
-                        ));
+                        Err(words) => host_responses.push(HostResponse::failure(host, words)),
                     }
                 }
                 Err(e) => {
@@ -262,7 +451,7 @@ impl TopicBroadcaster {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
                 code: "ERR_ALL_HOSTS_REJECTED".into(),
-                txid: Some(tx.id()),
+                txid: Some(tx.txid()),
                 description: format!(
                     "All {} topical hosts have rejected the transaction.",
                     self.network_preset_str()
@@ -271,39 +460,60 @@ impl TopicBroadcaster {
             });
         }
 
-        // Check acknowledgment requirements
-        if let Err(e) = self.check_acknowledgments(&host_acks) {
+        // Every interested host seeded with an empty set, so a host that
+        // failed acknowledged nothing (`SHIPBroadcaster.ts:511-512`); then
+        // the three checks in the reference's order and codes (`:538-546`)
+        let host_acks = requirements::seeded(interested_hosts.keys(), host_acks);
+        if let Err(failure) = self.check_acknowledgments(&host_acks) {
             return Err(BroadcastFailure {
                 status: BroadcastStatus::Error,
-                code: "ERR_REQUIRE_ACK_FAILED".into(),
-                txid: Some(tx.id()),
-                description: e.to_string(),
+                code: failure.code().into(),
+                txid: Some(tx.txid()),
+                description: failure.description().into(),
                 more: None,
             });
         }
 
         Ok(BroadcastResponse {
             status: BroadcastStatus::Success,
-            txid: tx.id(),
+            txid: tx.txid(),
             message: format!(
                 "Sent to {} Overlay Services {}.",
                 success_count,
                 if success_count == 1 { "host" } else { "hosts" }
             ),
             competing_txs: None,
+            tx_status: None,
+            arc_status: None,
         })
     }
 
     /// Find hosts interested in the configured topics.
     ///
     /// Returns a map of host URL to the set of topics that host is interested in.
-    /// A host is admitted only from a SHIP advertisement its identity's linked
-    /// key signed and locks, as `create_signed_overlay_admin_token` writes it;
-    /// any other advertisement is skipped.
-    pub async fn find_interested_hosts(&self) -> Result<HashMap<String, HashSet<String>>> {
+    ///
+    /// The `ls_ship` answer is read as the reference's `#fetchInterestedHosts`
+    /// reads it (`ts-stack@edf6e03` `SHIPBroadcaster.ts:725-789`, #804): an
+    /// answer that is no output list, or carries more than 256 outputs, is
+    /// refused (`SHIP answer is not a bounded output list.`); an output is
+    /// skipped when its BEEF is empty or over 16 MiB, its `txid` hint is not
+    /// 64 hex digits or, lower-cased, not its BEEF's subject, the answer's
+    /// BEEF passes 64 MiB at or before it, its selected output does not carry
+    /// exactly 1 satoshi, its advertisement does not authenticate as SHIP for
+    /// one of our topics, or the advertised domain is no `https:` origin; a
+    /// host is keyed by that origin, and at most 32 are admitted.
+    ///
+    /// The answer is kept five minutes and one discovery runs at a time, as
+    /// the reference's `findInterestedHosts` keeps it (`:700-718`, #815): a
+    /// broadcaster reused within five minutes of a discovery does not see a
+    /// host advertised since. A failed discovery is not kept; a caller
+    /// waiting on it then asks for itself.
+    pub async fn find_interested_hosts(
+        &self,
+    ) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
         // Handle local preset
         if self.network_preset == NetworkPreset::Local {
-            let mut result = HashMap::new();
+            let mut result = SeededHashMap::default();
             result.insert(
                 "http://localhost:8080".to_string(),
                 self.topics.iter().cloned().collect(),
@@ -311,6 +521,17 @@ impl TopicBroadcaster {
             return Ok(result);
         }
 
+        // The answer kept five minutes and one discovery in flight, as the
+        // reference's `findInterestedHosts` keeps it
+        // (`SHIPBroadcaster.ts:700-718`, #815)
+        self.interested_hosts
+            .get_or_fetch(|| self.fetch_interested_hosts())
+            .await
+    }
+
+    /// `#fetchInterestedHosts` (`SHIPBroadcaster.ts:725-789`): the `ls_ship`
+    /// lookup, read by `discovery::interested_hosts`.
+    async fn fetch_interested_hosts(&self) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
         // Query for hosts interested in our topics via SHIP lookup
         let question = LookupQuestion::new("ls_ship", serde_json::json!({ "topics": self.topics }));
 
@@ -319,177 +540,10 @@ impl TopicBroadcaster {
             .query(&question, Some(MAX_SHIP_QUERY_TIMEOUT_MS))
             .await?;
 
-        let mut results: HashMap<String, HashSet<String>> = HashMap::new();
-
-        if let LookupAnswer::OutputList { outputs } = answer {
-            for output in outputs {
-                // Only this output's own locking script is read below; the
-                // input ancestry is never used, so link nothing (#749 fold2,
-                // ruling 1).
-                if let Ok(tx) =
-                    crate::transaction::Transaction::from_beef_subject(&output.beef, None)
-                {
-                    if let Some(script) = tx
-                        .outputs
-                        .get(output.output_index as usize)
-                        .map(|o| &o.locking_script)
-                    {
-                        // Decoded and authenticated: the identity's linked
-                        // key signed the advertisement and locks it (#544's
-                        // discovery site)
-                        if let Ok(token) =
-                            admin_token_validation::decode_and_verify(script, Protocol::Ship)
-                        {
-                            // Only include SHIP tokens for our topics
-                            if token.protocol == Protocol::Ship
-                                && self.topics.contains(&token.topic_or_service)
-                            {
-                                results
-                                    .entry(token.domain.clone())
-                                    .or_default()
-                                    .insert(token.topic_or_service);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(results)
-    }
-
-    /// Check acknowledgment requirements.
-    fn check_acknowledgments(&self, host_acks: &HashMap<String, HashSet<String>>) -> Result<()> {
-        // Check require_ack_from_all_hosts
-        self.check_all_hosts_requirement(host_acks)?;
-
-        // Check require_ack_from_any_host
-        self.check_any_host_requirement(host_acks)?;
-
-        // Check require_ack_from_specific_hosts
-        self.check_specific_hosts_requirement(host_acks)?;
-
-        Ok(())
-    }
-
-    fn check_all_hosts_requirement(
-        &self,
-        host_acks: &HashMap<String, HashSet<String>>,
-    ) -> Result<()> {
-        let required_topics = match &self.require_ack_from_all_hosts {
-            RequireAck::None => return Ok(()),
-            RequireAck::All => self.topics.clone(),
-            RequireAck::Any => self.topics.clone(),
-            RequireAck::Some(topics) => topics.clone(),
-        };
-
-        let require_all = !matches!(self.require_ack_from_all_hosts, RequireAck::Any);
-
-        for acked_topics in host_acks.values() {
-            if require_all {
-                // All required topics must be acknowledged by this host
-                for topic in &required_topics {
-                    if !acked_topics.contains(topic) {
-                        return Err(Error::OverlayError(
-                            "Not all hosts acknowledged the required topics.".into(),
-                        ));
-                    }
-                }
-            } else {
-                // At least one required topic must be acknowledged by this host
-                let any_acked = required_topics.iter().any(|t| acked_topics.contains(t));
-                if !any_acked {
-                    return Err(Error::OverlayError(
-                        "Not all hosts acknowledged at least one required topic.".into(),
-                    ));
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    fn check_any_host_requirement(
-        &self,
-        host_acks: &HashMap<String, HashSet<String>>,
-    ) -> Result<()> {
-        let required_topics = match &self.require_ack_from_any_host {
-            RequireAck::None => return Ok(()),
-            RequireAck::All => self.topics.clone(),
-            RequireAck::Any => self.topics.clone(),
-            RequireAck::Some(topics) => topics.clone(),
-        };
-
-        let require_all = matches!(self.require_ack_from_any_host, RequireAck::All);
-
-        if require_all {
-            // All required topics must be acknowledged by at least one host
-            for acked_topics in host_acks.values() {
-                let acks_all = required_topics.iter().all(|t| acked_topics.contains(t));
-                if acks_all {
-                    return Ok(());
-                }
-            }
-            Err(Error::OverlayError(
-                "No host acknowledged all required topics.".into(),
-            ))
-        } else {
-            // At least one required topic must be acknowledged by at least one host
-            for acked_topics in host_acks.values() {
-                let any_acked = required_topics.iter().any(|t| acked_topics.contains(t));
-                if any_acked {
-                    return Ok(());
-                }
-            }
-            Err(Error::OverlayError(
-                "No host acknowledged the required topics.".into(),
-            ))
-        }
-    }
-
-    fn check_specific_hosts_requirement(
-        &self,
-        host_acks: &HashMap<String, HashSet<String>>,
-    ) -> Result<()> {
-        for (host, requirement) in &self.require_ack_from_specific_hosts {
-            let acked_topics = match host_acks.get(host) {
-                Some(topics) => topics,
-                None => {
-                    return Err(Error::OverlayError(format!(
-                        "Required host {} did not respond successfully.",
-                        host
-                    )));
-                }
-            };
-
-            let (required_topics, require_all) = match requirement {
-                RequireAck::None => continue,
-                RequireAck::All => (self.topics.clone(), true),
-                RequireAck::Any => (self.topics.clone(), false),
-                RequireAck::Some(topics) => (topics.clone(), true),
-            };
-
-            if require_all {
-                for topic in &required_topics {
-                    if !acked_topics.contains(topic) {
-                        return Err(Error::OverlayError(format!(
-                            "Host {} did not acknowledge required topic {}.",
-                            host, topic
-                        )));
-                    }
-                }
-            } else {
-                let any_acked = required_topics.iter().any(|t| acked_topics.contains(t));
-                if !any_acked {
-                    return Err(Error::OverlayError(format!(
-                        "Host {} did not acknowledge any required topic.",
-                        host
-                    )));
-                }
-            }
-        }
-
-        Ok(())
+        // Admitted as the reference's `#fetchInterestedHosts` admits them
+        // (`SHIPBroadcaster.ts:737-786`, #804; the authentication, `:775`,
+        // since #544)
+        discovery::interested_hosts(&self.topics, answer)
     }
 
     fn network_preset_str(&self) -> &'static str {
@@ -501,7 +555,7 @@ impl TopicBroadcaster {
     }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl Broadcaster for TopicBroadcaster {
     async fn broadcast(&self, tx: &Transaction) -> BroadcastResult {
         self.broadcast_tx(tx).await
@@ -547,7 +601,10 @@ mod tests {
     fn test_empty_topics_rejected() {
         let result = TopicBroadcaster::new(vec![], TopicBroadcasterConfig::default());
         match result {
-            Err(e) => assert!(e.to_string().contains("At least one topic")),
+            Err(e) => assert_eq!(
+                e.to_string(),
+                "overlay error: Broadcast topics must be a bounded array of canonical topic names."
+            ),
             Ok(_) => panic!("Expected error for empty topics"),
         }
     }
@@ -574,7 +631,7 @@ mod tests {
         .unwrap();
 
         // All hosts acknowledge
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
@@ -587,12 +644,12 @@ mod tests {
         assert!(broadcaster.check_all_hosts_requirement(&host_acks).is_ok());
 
         // One host doesn't acknowledge
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
         );
-        host_acks.insert("host2".to_string(), HashSet::new());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_all_hosts_requirement(&host_acks).is_err());
     }
@@ -609,21 +666,27 @@ mod tests {
         .unwrap();
 
         // At least one host acknowledges
-        let mut host_acks = HashMap::new();
+        let mut host_acks = SeededHashMap::default();
         host_acks.insert(
             "host1".to_string(),
             vec!["tm_test".to_string()].into_iter().collect(),
         );
-        host_acks.insert("host2".to_string(), HashSet::new());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_any_host_requirement(&host_acks).is_ok());
 
         // No host acknowledges
-        let mut host_acks = HashMap::new();
-        host_acks.insert("host1".to_string(), HashSet::new());
-        host_acks.insert("host2".to_string(), HashSet::new());
+        let mut host_acks = SeededHashMap::default();
+        host_acks.insert("host1".to_string(), SeededHashSet::default());
+        host_acks.insert("host2".to_string(), SeededHashSet::default());
 
         assert!(broadcaster.check_any_host_requirement(&host_acks).is_err());
+    }
+
+    #[test]
+    fn the_broadcaster_stays_send_and_sync_815() {
+        fn send_sync<T: Send + Sync>() {}
+        send_sync::<TopicBroadcaster>();
     }
 
     #[test]

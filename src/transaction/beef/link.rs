@@ -1,37 +1,30 @@
-//! Linking a BEEF's input ancestry, and the #749 bound on how many bytes it
-//! may re-materialize for a shared parent.
+//! Linking a BEEF's input ancestry, and the #749 bound on how far it may
+//! re-materialize a shared parent (bsv-rs #749): a child module of `beef`, so
+//! the linker and its bound live outside `beef.rs`.
 //!
-//! `add_input_proof` links each distinct parent once and hands every later
-//! input that spends the same parent a clone of its stub — the parent without
-//! its ancestry but with all of its outputs. A child whose M inputs each spend
-//! one output of a single parent of N outputs therefore holds M copies of all N
-//! outputs: the cost grows with the PRODUCT M×N, not the sum. An untrusted
-//! answer within a resolver's byte bound could force multi-gigabyte heap before
-//! any evidence check (an out-of-memory kill, a wasm32 abort). So linking meters
-//! the BYTES the repeats re-materialize — the wire size of each stub clone,
-//! which is also its heap weight — and refuses a BEEF past [`BeefLinkLimits`]
-//! BEFORE the clone that would cross it. The full links (one per distinct
-//! parent) are the BEEF's own bytes and are not counted; only the repeats, the
-//! bytes materialized beyond the answer's own, are.
-//!
-//! The meter also charges the proof (`MerklePath`) cloned into every proven
-//! transaction and every stub (bsv-rs #749 fold): a transaction's `to_binary`
-//! leaves the attached path out, so a BEEF of K parents sharing one K-leaf BUMP
-//! would otherwise hold ~2K deep copies of that O(K) path, uncounted — the DoS
-//! sibling of the shared-parent output amplification. See [`bump_bytes`].
+//! The bound charges the bytes each repeat re-materializes AND the proof
+//! (`MerklePath`) cloned into every proven transaction and every stub (bsv-rs
+//! #749 fold): a transaction's `to_binary` leaves the attached path out, so a
+//! BEEF of K parents sharing one K-leaf BUMP would otherwise hold ~2K deep
+//! copies of that O(K) path, uncounted — the DoS sibling of the shared-parent
+//! output amplification. See [`bump_bytes`].
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::transaction::merkle_path::MerklePath;
+use crate::transaction::beef_tx::BeefTx;
+use crate::transaction::merkle_path::{MerkleHash, MerklePath};
 use crate::transaction::proof_ambiguity::is_ambiguous_merkle_leaf;
-use crate::transaction::Transaction;
+use crate::transaction::{Transaction, Txid};
 use crate::Result;
 
+use super::link_budget::{LinkMeter, SharedReservation};
 use super::link_limits::BeefLinkLimits;
+use super::link_weight::{bump_heap, node_form_heap, stub_struct_heap};
 use super::Beef;
+use crate::primitives::SeededHashMap;
 
 /// A link budget in one of three forms, for a caller that links a BEEF through
 /// [`Transaction::from_beef_with_budget`](crate::transaction::Transaction::from_beef_with_budget)
@@ -68,16 +61,34 @@ use super::Beef;
 /// with the number of concurrent links (measured k = 2/3/5 retained links at
 /// 41/59/95 MiB on the test harness, versus 41/57/57 MiB flat under a 24 MiB
 /// shared pool).
+///
+/// A form ceiling set with [`with_max_linked_form_heap_bytes`](Self::with_max_linked_form_heap_bytes)
+/// is counted for EACH link on its own, not drawn from the shared pool, so k
+/// links sharing one handle can each reach the ceiling at once: with a ceiling
+/// `form` the worst-case peak is `≈ 2 × pool + k × form + baseline`. Size the
+/// ceiling with that in mind when several links share one pool concurrently.
 #[derive(Debug, Clone)]
 pub struct BeefLinkBudget(BudgetRepr);
 
 #[derive(Debug, Clone)]
 enum BudgetRepr {
-    /// Each link independent; `None` disables the bound (unbounded).
-    PerLink(Option<u64>),
+    /// Each link independent; `wire` `None` disables the wire bound (unbounded).
+    /// `form` is the opt-in whole-form heap ceiling, `None` by default so a
+    /// per-link budget bounds the form only when the caller sets it (bsv-rs
+    /// #749).
+    PerLink {
+        wire: Option<u64>,
+        form: Option<u64>,
+    },
     /// A pool shared by every clone of the handle: `pool` is the bytes still
     /// available, `capacity` the size it was built with (for the error text).
-    Shared { pool: Arc<AtomicU64>, capacity: u64 },
+    /// `form` is the opt-in whole-form heap ceiling applied per link beside the
+    /// pool, `None` by default (bsv-rs #749).
+    Shared {
+        pool: Arc<AtomicU64>,
+        capacity: u64,
+        form: Option<u64>,
+    },
 }
 
 impl Default for BeefLinkBudget {
@@ -93,16 +104,20 @@ impl BeefLinkBudget {
     /// applies, and the form a caller gets by passing nothing.
     #[must_use]
     pub fn per_link() -> Self {
-        Self(BudgetRepr::PerLink(Some(
-            BeefLinkLimits::DEFAULT_MAX_LINK_BYTES,
-        )))
+        Self(BudgetRepr::PerLink {
+            wire: Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES),
+            form: None,
+        })
     }
 
     /// Each link gets its own budget of `max_link_bytes` (`None` disables the
     /// bound for every link).
     #[must_use]
     pub fn per_link_bytes(max_link_bytes: Option<u64>) -> Self {
-        Self(BudgetRepr::PerLink(max_link_bytes))
+        Self(BudgetRepr::PerLink {
+            wire: max_link_bytes,
+            form: None,
+        })
     }
 
     /// A pool of `total_bytes` shared by every link given THIS handle or a
@@ -120,6 +135,7 @@ impl BeefLinkBudget {
         Self(BudgetRepr::Shared {
             pool: Arc::new(AtomicU64::new(total_bytes)),
             capacity: total_bytes,
+            form: None,
         })
     }
 
@@ -127,7 +143,28 @@ impl BeefLinkBudget {
     /// caller trusts.
     #[must_use]
     pub fn unbounded() -> Self {
-        Self(BudgetRepr::PerLink(None))
+        Self(BudgetRepr::PerLink {
+            wire: None,
+            form: None,
+        })
+    }
+
+    /// Sets the opt-in whole-form heap ceiling
+    /// ([`BeefLinkLimits::max_linked_form_heap_bytes`]) on this budget, so a
+    /// link through [`Transaction::from_beef_with_budget`](crate::transaction::Transaction::from_beef_with_budget)
+    /// or [`Beef::find_atomic_transaction_with_budget`] is also refused if the
+    /// heap the WHOLE linked form holds (every link counted, a distinct
+    /// parent's full link included) would pass `max`, which the per-link wire
+    /// and shared-pool bounds leave uncounted (bsv-rs #749). `None` (the
+    /// default) disables it, leaving the budget exactly as before. On a
+    /// [`shared`](Self::shared) pool it is a per-link ceiling beside the pool,
+    /// as the per-link wire and heap caps are.
+    #[must_use]
+    pub fn with_max_linked_form_heap_bytes(mut self, max: Option<u64>) -> Self {
+        match &mut self.0 {
+            BudgetRepr::PerLink { form, .. } | BudgetRepr::Shared { form, .. } => *form = max,
+        }
+        self
     }
 
     /// The bytes still available in a shared pool, or `None` for a per-link or
@@ -137,238 +174,10 @@ impl BeefLinkBudget {
     pub fn remaining(&self) -> Option<u64> {
         match &self.0 {
             BudgetRepr::Shared { pool, .. } => Some(pool.load(Ordering::Acquire)),
-            BudgetRepr::PerLink(_) => None,
+            BudgetRepr::PerLink { .. } => None,
         }
     }
 }
-
-/// A caller's claim on a shared [`BeefLinkBudget`] pool: the bytes one link
-/// reserved, returned to the pool when this is dropped. Reserving is atomic, so
-/// concurrent links on clones of the handle cannot together overdraw the pool;
-/// dropping always returns exactly what was reserved, once, so a pool can
-/// neither leak nor double-count across any sequence of links and releases.
-#[derive(Debug)]
-struct SharedReservation {
-    pool: Arc<AtomicU64>,
-    capacity: u64,
-    reserved: u64,
-}
-
-impl SharedReservation {
-    /// Atomically take `bytes` from the pool, or refuse before any allocation
-    /// if the pool cannot cover it.
-    fn charge(&mut self, bytes: u64) -> Result<()> {
-        let mut available = self.pool.load(Ordering::Acquire);
-        loop {
-            let Some(remaining) = available.checked_sub(bytes) else {
-                return Err(crate::Error::BeefResourceLimit(format!(
-                    "linking would hold more than the shared link budget's remaining heap bytes \
-                     ({available} of {capacity}) in re-materialized shared-parent stubs and proofs \
-                     (bsv-rs #749). Drop a linked transaction to return its share, raise the pool, \
-                     or link the source you trust unbounded.",
-                    capacity = self.capacity
-                )));
-            };
-            match self.pool.compare_exchange_weak(
-                available,
-                remaining,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => {
-                    self.reserved = self.reserved.saturating_add(bytes);
-                    return Ok(());
-                }
-                Err(actual) => available = actual,
-            }
-        }
-    }
-}
-
-impl Drop for SharedReservation {
-    fn drop(&mut self) {
-        // Return exactly the bytes this link reserved. Runs on both the error
-        // path (a refused link returns the partial reservation it had taken)
-        // and the success path (when the LinkedTransaction is dropped, freeing
-        // the re-materialized bytes this reservation accounted for).
-        self.pool.fetch_add(self.reserved, Ordering::Release);
-    }
-}
-
-/// How one `add_input_proof` walk meters the bytes its repeat inputs
-/// re-materialize: against a per-link budget, or against a shared pool (plus
-/// the per-link cap).
-enum LinkMeter<'r> {
-    /// A budget local to this one link; `None` on a dimension is unbounded.
-    /// `wire` is the published `max_link_bytes` (the stub wire bytes each repeat
-    /// re-materializes); `heap` is `max_link_heap_bytes` (the heap each clone
-    /// holds — the struct backings and proof leaves the wire count does not see).
-    PerLink {
-        wire_budget: Option<u64>,
-        heap_budget: Option<u64>,
-        wire_used: u64,
-        heap_used: u64,
-    },
-    /// A shared pool bounding the TOTAL heap of every concurrent link, with
-    /// per-link wire and heap caps on this one link besides.
-    Shared {
-        per_link_wire: Option<u64>,
-        per_link_heap: Option<u64>,
-        wire_used: u64,
-        heap_used: u64,
-        reservation: &'r mut SharedReservation,
-    },
-}
-
-impl LinkMeter<'_> {
-    fn per_link(wire_budget: Option<u64>, heap_budget: Option<u64>) -> Self {
-        LinkMeter::PerLink {
-            wire_budget,
-            heap_budget,
-            wire_used: 0,
-            heap_used: 0,
-        }
-    }
-
-    /// Charge one clone's `wire` bytes (the stub's `to_binary` length) and `heap`
-    /// bytes (the heap the clone holds) to this meter, refusing BEFORE the clone
-    /// that would allocate past either bound (or overdraw the shared heap pool).
-    /// The two dimensions accumulate independently; a link is refused the moment
-    /// EITHER crosses its bound. The wire dimension keeps the published
-    /// `max_link_bytes` meaning (so no honest onset moves); the heap dimension
-    /// bounds the memory held, the shape the wire count alone did not catch
-    /// (bsv-rs #749 fold-c).
-    fn charge(&mut self, wire: u64, heap: u64) -> Result<()> {
-        match self {
-            LinkMeter::PerLink {
-                wire_budget,
-                heap_budget,
-                wire_used,
-                heap_used,
-            } => {
-                *wire_used = wire_used.saturating_add(wire);
-                if let Some(b) = wire_budget {
-                    if *wire_used > *b {
-                        return Err(wire_limit_error(*b));
-                    }
-                }
-                *heap_used = heap_used.saturating_add(heap);
-                if let Some(b) = heap_budget {
-                    if *heap_used > *b {
-                        return Err(heap_limit_error(*b));
-                    }
-                }
-                Ok(())
-            }
-            LinkMeter::Shared {
-                per_link_wire,
-                per_link_heap,
-                wire_used,
-                heap_used,
-                reservation,
-            } => {
-                *wire_used = wire_used.saturating_add(wire);
-                if let Some(cap) = per_link_wire {
-                    if *wire_used > *cap {
-                        return Err(wire_limit_error(*cap));
-                    }
-                }
-                *heap_used = heap_used.saturating_add(heap);
-                if let Some(cap) = per_link_heap {
-                    if *heap_used > *cap {
-                        return Err(heap_limit_error(*cap));
-                    }
-                }
-                // The pool bounds the TOTAL heap of every link sharing it, so a
-                // service linking many untrusted answers at once caps its peak
-                // heap against one handle, not each link alone.
-                reservation.charge(heap)
-            }
-        }
-    }
-}
-
-fn wire_limit_error(budget: u64) -> crate::Error {
-    crate::Error::BeefResourceLimit(format!(
-        "linking would re-materialize more than {budget} wire bytes for a shared parent spent by \
-         many inputs (bsv-rs #749). Raise or disable the bound with \
-         Transaction::from_beef_with_limits / BeefLinkLimits::with_max_link_bytes / \
-         BeefLinkLimits::unbounded."
-    ))
-}
-
-fn heap_limit_error(budget: u64) -> crate::Error {
-    crate::Error::BeefResourceLimit(format!(
-        "linking would hold more than {budget} heap bytes of re-materialized shared-parent stubs \
-         and proofs at once (bsv-rs #749). Raise or disable the bound with \
-         Transaction::from_beef_with_limits / BeefLinkLimits::with_max_link_heap_bytes / \
-         BeefLinkLimits::unbounded."
-    ))
-}
-
-/// The HEAP a cloned `MerklePath` holds: the leaf structs its level `Vec`s carry
-/// plus the hash each leaf owns.
-///
-/// Linking clones the proof (`MerklePath`) into every proven transaction it
-/// links and into every stub a repeat input spends, but [`Transaction`]'s
-/// `to_binary` serializes only its four fields, never the attached path, so the
-/// stub byte-meter did not weigh the BUMP: a BEEF of K parents sharing one
-/// K-leaf BUMP holds ~2K copies of that O(K) path, uncounted, the DoS sibling
-/// of the shared-parent output amplification (bsv-rs #749 fold). A
-/// `MerklePathLeaf` holds far more heap than the ~34 wire bytes it serializes to
-/// — its struct, and a hash kept as a 64-character hex `String` whose buffer
-/// `size_of` does not see — so the charge is the struct size plus that buffer
-/// per leaf, an upper bound (a duplicate leaf owns no hash) that brings the
-/// proof's clone within the budget the heap it costs on native and wasm32 alike
-/// (bsv-rs #749 fold-c). Charging this at each BUMP clone brings the proof under
-/// the [`max_link_heap_bytes`](BeefLinkLimits::max_link_heap_bytes) bound.
-fn bump_heap(mp: &MerklePath) -> u64 {
-    // The hex hash a hash-bearing leaf owns on the heap, beyond its struct: 32
-    // bytes rendered as 64 hex characters.
-    const LEAF_HASH_HEAP: u64 = 64;
-    let per_leaf = core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() as u64
-        + LEAF_HASH_HEAP;
-    let leaves: u64 = mp.path.iter().map(|level| level.len() as u64).sum();
-    leaves.saturating_mul(per_leaf)
-}
-
-/// The HEAP a cloned stub re-materializes beyond its wire bytes: the `Vec`
-/// backings of its inputs and outputs, and the box each repeat input holds it
-/// in. A transaction's `to_binary` is a flat byte count — a one-byte-locked
-/// output is ~10 wire bytes but holds ~150 heap bytes once cloned (its struct in
-/// the output `Vec`, its script's own container) — so the stub byte-meter
-/// under-weighed each repeat clone, letting a 16 MiB budget admit hundreds of MB
-/// of heap, past the 128 MB Worker isolate. Adding the struct backings brings
-/// the charge within a small factor of the heap the clone holds, so the budget
-/// bounds the heap the default link re-materializes, on native and on wasm32
-/// alike (bsv-rs #749 fold-c — the declined-late / accepted sibling of the
-/// shared-proof fold).
-fn stub_struct_heap(tx: &Transaction) -> u64 {
-    use core::mem::size_of;
-    (size_of::<Transaction>() as u64)
-        .saturating_add(
-            (tx.inputs.len() as u64)
-                .saturating_mul(size_of::<crate::transaction::TransactionInput>() as u64),
-        )
-        .saturating_add(
-            (tx.outputs.len() as u64)
-                .saturating_mul(size_of::<crate::transaction::TransactionOutput>() as u64),
-        )
-}
-
-// The struct backings a clone re-materializes are target-sized: wasm32's
-// pointers and `usize` are 4 bytes where native's are 8, so every `size_of`
-// above only SHRINKS on wasm32 — the native-sized charge over-weighs the wasm32
-// clone, and the same budget bounds the (smaller) wasm32 heap too. These
-// assertions are recompiled on every target the crate builds (the CI wasm32
-// slice among them), so a struct that grew past these native-side bounds —
-// which would make the heap accounting above stale — fails the build rather than
-// silently loosening the bound.
-const _: () = assert!(core::mem::size_of::<Transaction>() <= 1024);
-const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionInput>() <= 512);
-const _: () = assert!(core::mem::size_of::<crate::transaction::TransactionOutput>() <= 512);
-const _: () =
-    assert!(core::mem::size_of::<crate::transaction::merkle_path::MerklePathLeaf>() <= 256);
 
 /// A transaction linked under a [`BeefLinkBudget`], holding its claim on the
 /// budget's shared pool (when it has one) until it is dropped.
@@ -414,26 +223,48 @@ impl Deref for LinkedTransaction {
 
 impl Beef {
     /// Builds the proof tree rooted at a specific transaction, under the
-    /// [default](BeefLinkLimits::default) link bound: a BEEF whose linking
-    /// would re-materialize a shared parent past the byte budget (bsv-rs #749)
-    /// yields `None`, as a BEEF whose `txid` is absent does. Use
-    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited),
-    /// which returns `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
-    /// on a refusal, to tell the two apart or to raise the bound.
-    // No `#[must_use]`: a public attribute added to this pre-existing method is a
-    // semver MINOR (`inherent_method_must_use_added`), which the stable line
-    // cannot carry as a patch (bsv-rs #749 fold, ruling 1); the local allow
-    // silences the pedantic lint without touching the public API.
-    #[allow(clippy::must_use_candidate)]
-    pub fn find_atomic_transaction(&self, txid: &str) -> Option<Transaction> {
+    /// [default](BeefLinkLimits::default) link bound: `Ok(None)` when this
+    /// BEEF holds no transaction for `txid` (absent, or a txid-only entry),
+    /// `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)` when
+    /// linking would re-materialize a shared parent far beyond the BEEF's own
+    /// size (bsv-rs #749), and `Ok(Some(_))` with the linked transaction
+    /// otherwise. A refusal by the bound is never read as absence (#101).
+    /// [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited)
+    /// takes the caller's [`BeefLinkLimits`] in place of the default; a caller
+    /// that reads only the subject's own outputs needs no link at all
+    /// ([`find_txid`](Self::find_txid), or
+    /// [`Transaction::from_beef_subject`](crate::transaction::Transaction::from_beef_subject)
+    /// on bytes).
+    ///
+    /// An entry held as raw bytes (a proven transaction merged by
+    /// [`Beef::merge_raw_tx`] with a BUMP index) is parsed for the call, as is
+    /// a source it links; the entry keeps no parse (#817).
+    ///
+    /// ```
+    /// use bsv_rs::transaction::{Beef, Txid};
+    /// # fn main() -> bsv_rs::Result<()> {
+    /// let beef = Beef::new();
+    /// let txid = Txid::from_hex(&"00".repeat(32))?;
+    /// // Absence is `Ok(None)`; a refusal by the link bound is an `Err`.
+    /// assert!(beef.find_atomic_transaction(txid)?.is_none());
+    /// // The 0.8 form, which reads a refusal as absence:
+    /// assert!(beef.find_atomic_transaction(txid).ok().flatten().is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when
+    /// linking `txid`'s ancestry would re-materialize more than the
+    /// [default](BeefLinkLimits::default) limits allow (bsv-rs #749).
+    pub fn find_atomic_transaction(&self, txid: Txid) -> Result<Option<Transaction>> {
         self.find_atomic_transaction_limited(txid, &BeefLinkLimits::default())
-            .ok()
-            .flatten()
     }
 
     /// As [`find_atomic_transaction`](Self::find_atomic_transaction), but with
-    /// an explicit [`BeefLinkLimits`]: `Ok(None)` when `txid` is not in this
-    /// BEEF, `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// the caller's [`BeefLinkLimits`]: `Ok(None)` when this BEEF holds no
+    /// transaction for `txid` (the same two cases), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would re-materialize more bytes than the limits allow
     /// (bsv-rs #749) — a resource decline of its own class, told apart from an
     /// absent txid and from a malformed BEEF — and `Ok(Some(_))` with the
@@ -446,24 +277,29 @@ impl Beef {
     /// allow (bsv-rs #749).
     pub fn find_atomic_transaction_limited(
         &self,
-        txid: &str,
+        txid: Txid,
         limits: &BeefLinkLimits,
     ) -> Result<Option<Transaction>> {
         let Some(beef_tx) = self.find_txid(txid) else {
             return Ok(None);
         };
-        let Some(mut tx) = beef_tx.tx().cloned() else {
+        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
             return Ok(None);
         };
-        let mut meter = LinkMeter::per_link(limits.max_link_bytes, limits.max_link_heap_bytes);
+        let mut meter = LinkMeter::per_link(
+            limits.max_link_bytes,
+            limits.max_link_heap_bytes,
+            limits.max_linked_form_heap_bytes,
+        );
         self.add_input_proof(&mut tx, &mut meter)?;
         Ok(Some(tx))
     }
 
     /// As [`find_atomic_transaction_limited`](Self::find_atomic_transaction_limited),
     /// but under a [`BeefLinkBudget`], which can be a budget SHARED across every
-    /// link given the same handle (bsv-rs #749 fold2, ruling 2). Returns
-    /// `Ok(None)` when `txid` is absent, `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
+    /// link given the same handle (bsv-rs #749). Returns `Ok(None)` when this
+    /// BEEF holds no transaction for `txid` (the same two cases as
+    /// [`find_atomic_transaction`](Self::find_atomic_transaction)), `Err(`[`BeefResourceLimit`](crate::Error::BeefResourceLimit)`)`
     /// when linking would overdraw the budget, and otherwise a
     /// [`LinkedTransaction`] that holds its share of a shared pool until it is
     /// dropped.
@@ -475,29 +311,36 @@ impl Beef {
     /// (per link, or across the shared pool) allows (bsv-rs #749).
     pub fn find_atomic_transaction_with_budget(
         &self,
-        txid: &str,
+        txid: Txid,
         budget: &BeefLinkBudget,
     ) -> Result<Option<LinkedTransaction>> {
         let Some(beef_tx) = self.find_txid(txid) else {
             return Ok(None);
         };
-        let Some(mut tx) = beef_tx.tx().cloned() else {
+        let Some(mut tx) = beef_tx.parsed().map(Cow::into_owned) else {
             return Ok(None);
         };
         match &budget.0 {
-            BudgetRepr::PerLink(max) => {
+            BudgetRepr::PerLink { wire, form } => {
                 // A per-link budget caps the wire dimension at the caller's
                 // number (`None` unbounded); the heap dimension takes the default
                 // heap bound when the budget is bounded, and is lifted with it.
-                let heap = max.map(|_| BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES);
-                let mut meter = LinkMeter::per_link(*max, heap);
+                let heap = wire.map(|_| BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES);
+                // The opt-in whole-form ceiling the caller set on the budget
+                // (`None` unless set), so a deep distinct-parent chain is bounded
+                // through this door too (bsv-rs #749).
+                let mut meter = LinkMeter::per_link(*wire, heap, *form);
                 self.add_input_proof(&mut tx, &mut meter)?;
                 Ok(Some(LinkedTransaction {
                     tx,
                     _reservation: None,
                 }))
             }
-            BudgetRepr::Shared { pool, capacity } => {
+            BudgetRepr::Shared {
+                pool,
+                capacity,
+                form,
+            } => {
                 let mut reservation = SharedReservation {
                     pool: Arc::clone(pool),
                     capacity: *capacity,
@@ -510,8 +353,10 @@ impl Beef {
                     let mut meter = LinkMeter::Shared {
                         per_link_wire: Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES),
                         per_link_heap: Some(BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES),
+                        per_link_form: *form,
                         wire_used: 0,
                         heap_used: 0,
+                        form_used: 0,
                         reservation: &mut reservation,
                     };
                     self.add_input_proof(&mut tx, &mut meter)?;
@@ -587,95 +432,136 @@ impl Beef {
             next_input: usize,
         }
 
-        // `find_bump`'s answer for every hash at level 0: the FIRST bump whose
-        // leaf level carries it, as `find_bump`'s scan returns.
-        let mut bump_by_txid: HashMap<&str, &MerklePath> = HashMap::new();
-        for bump in &self.bumps {
+        // `find_bump`'s answer for every hash at level 0: the LAST bump whose
+        // leaf level carries it, as the reference's index keeps it
+        // (`Beef.ts:576-585` at `ts-stack@edf6e03`, `Map.set` over the bumps
+        // in order; the earliest until #732).
+        let mut bump_by_txid: SeededHashMap<MerkleHash, &MerklePath> = SeededHashMap::default();
+        for bump in self.bumps() {
             for leaf in bump.path.first().into_iter().flatten() {
-                if let Some(hash) = leaf.hash.as_deref() {
-                    bump_by_txid.entry(hash).or_insert(bump);
+                if let Some(hash) = leaf.hash() {
+                    bump_by_txid.insert(hash, bump);
                 }
             }
         }
-        let find_bump = |txid: &str| bump_by_txid.get(txid).copied();
+        let find_bump = |txid: Txid| bump_by_txid.get(&MerkleHash::of_txid(txid)).copied();
 
-        // Attach a transaction's own proof; a proven transaction is not
-        // descended (its frame starts with no input left to link). A
-        // transaction of the 64-byte length whose txid collides with a merkle
-        // inner node (CVE-2017-12842) is NEVER linked as proven: its BUMP is
-        // not attached and its inputs are descended, exactly as an unproven
-        // entry's, so `merkle_path` comes out `Some` only where the proof
-        // vouches (`proof_ambiguity::is_ambiguous_merkle_leaf`, the one rule
-        // every proof door shares). This crate declines the path for the
-        // colliding length alone (the link-door half).
+        // This BEEF's proof replaces any path the transaction carries, and a
+        // transaction it proves is not descended; one it does not prove is,
+        // a caller's path kept (`Beef.ts:658-666` at `ts-stack@edf6e03`;
+        // until #757 a caller's path was kept and ended the walk). A 64-byte
+        // transaction (CVE-2017-12842) is never linked as proven: no BUMP is
+        // attached and its inputs descended (`is_ambiguous_merkle_leaf`).
         let enter = |mut tx: Transaction, meter: &mut LinkMeter| -> Result<Frame> {
-            if tx.merkle_path.is_none() {
-                if let Some(mp) = find_bump(&tx.id()) {
-                    if !is_ambiguous_merkle_leaf(tx.to_binary().len()) {
-                        // The BUMP is cloned into this proven transaction, one
-                        // deep copy per distinct proven txid. One copy is in the
-                        // BEEF's own bytes, so it does not count toward the wire
-                        // bound (the first full link is free); but a BEEF of K
-                        // parents sharing one K-leaf BUMP holds K heap copies of
-                        // that O(K) path, the shared-proof amplification, which
-                        // the heap bound must see (bsv-rs #749 fold / fold-c).
-                        meter.charge(0, bump_heap(mp))?;
-                        tx.merkle_path = Some(mp.clone());
-                    }
-                }
-            }
-            let next_input = if tx.merkle_path.is_some() {
-                tx.inputs.len()
+            let proven = match find_bump(tx.txid()) {
+                Some(mp) if !is_ambiguous_merkle_leaf(tx.to_binary().len()) => Some(mp),
+                _ => None,
+            };
+            // This node (the subject, or a distinct parent linked in full) joins
+            // the linked form, so its whole-node heap is charged to the opt-in
+            // form dimension: the full links the wire and heap bounds leave
+            // uncounted. Computed only when that bound is set, so the default path
+            // does no extra work (bsv-rs #749). The proof it carries (this BEEF's
+            // BUMP when proven, else its own path) is part of that heap.
+            let form_heap = if meter.form_bounded() {
+                let proof_heap = proven
+                    .map(bump_heap)
+                    .or_else(|| tx.merkle_path.as_ref().map(bump_heap))
+                    .unwrap_or(0);
+                node_form_heap(&tx, proof_heap)
             } else {
                 0
+            };
+            let next_input = match proven {
+                Some(mp) => {
+                    // The BUMP is cloned into this proven transaction, one deep
+                    // copy per distinct proven txid. One copy is in the BEEF's
+                    // own bytes, so it does not count toward the wire bound (the
+                    // first full link is free); but a BEEF of K parents sharing
+                    // one K-leaf BUMP holds K heap copies of that O(K) path, the
+                    // shared-proof amplification, which the heap bound must see
+                    // (bsv-rs #749 fold / fold-c).
+                    meter.charge(0, bump_heap(mp), form_heap)?;
+                    tx.merkle_path = Some(mp.clone());
+                    tx.inputs().len()
+                }
+                None => {
+                    // Unproven: nothing to the wire or shared-parent heap bounds
+                    // (unchanged), its whole-node heap to the form dimension.
+                    meter.charge(0, 0, form_heap)?;
+                    0
+                }
             };
             Ok(Frame { tx, next_input })
         };
 
         // Keyed by txid, the value being the stub handed to later inputs and its
-        // (wire, heap) weight (computed once, the cost each repeat clone adds):
-        // the wire bytes the published `max_link_bytes` meters, and the heap the
-        // clone holds that `max_link_heap_bytes` meters. Presence also means
-        // "this txid has been linked in full once".
-        let mut stubs: HashMap<String, (Transaction, u64, u64)> = HashMap::new();
+        // (wire, heap, form) weight (computed once, the cost each repeat clone
+        // adds): the wire bytes the published `max_link_bytes` meters, the heap
+        // the clone holds that `max_link_heap_bytes` meters, and the whole-node
+        // heap the opt-in `max_linked_form_heap_bytes` meters (zero when that
+        // bound is unset). Presence also means "this txid has been linked in full
+        // once".
+        let mut stubs: SeededHashMap<Txid, (Transaction, u64, u64, u64)> = SeededHashMap::default();
         let mut stack: Vec<Frame> = vec![enter(std::mem::take(tx), meter)?];
 
         while let Some(top) = stack.last_mut() {
-            if top.next_input == top.tx.inputs.len() {
+            if top.next_input == top.tx.inputs().len() {
                 // Every input of this transaction is linked: hand it to the
                 // input of its parent that it sources, or back to the caller.
                 let Some(Frame { tx: done, .. }) = stack.pop() else {
                     break;
                 };
+                // Every link goes through the linking door, which keeps the
+                // caches where the input names its txid (#869's second fold:
+                // `inputs_mut` emptied them, and `verify` re-serialized).
                 match stack.last_mut() {
                     Some(parent) => {
-                        parent.tx.inputs[parent.next_input - 1].source_transaction =
-                            Some(Box::new(done));
+                        parent
+                            .tx
+                            .replace_source(parent.next_input - 1, Some(Box::new(done)));
                     }
                     None => *tx = done,
                 }
                 continue;
             }
-            let input = &mut top.tx.inputs[top.next_input];
+            let i = top.next_input;
             top.next_input += 1;
-            let Some(src_txid) = input.source_txid.clone() else {
-                continue;
+            let input = &top.tx.inputs()[i];
+            // Keyed by what the input links, its own source's id, named or not (#869's
+            // fourth fold), else its `source_txid` (`Beef.ts:649-679` at
+            // `ts-stack@edf6e03`).
+            let src_txid = match (&input.source_transaction, input.source_txid) {
+                (Some(own), _) => own.txid(),
+                (None, Some(txid)) => txid,
+                (None, None) => continue, // links and names nothing: left as it is
             };
-            if let Some((stub, stub_wire, stub_heap)) = stubs.get(&src_txid) {
+            if let Some((stub, stub_wire, stub_heap, stub_form)) = stubs.get(&src_txid) {
                 // Already linked in full once: this input gets the stub, which
                 // carries the output being spent (and the proof when there is
-                // one) without repeating the ancestry underneath it. Meter the
-                // stub's wire weight (the published bound) and the heap it holds,
-                // and refuse BEFORE the clone that would allocate past either
-                // bound (per link, or across a shared heap pool).
-                meter.charge(*stub_wire, *stub_heap)?;
-                input.source_transaction = Some(Box::new(stub.clone()));
+                // one) without repeating the ancestry underneath it. This stub
+                // clone joins the linked form, so its wire weight (the published
+                // bound), the heap it holds, and its whole-node heap (the opt-in
+                // form bound) are metered, and the link refused BEFORE the clone
+                // that would allocate past any bound (per link, or across a shared
+                // heap pool).
+                meter.charge(*stub_wire, *stub_heap, *stub_form)?;
+                top.tx.replace_source(i, Some(Box::new(stub.clone())));
                 continue;
             }
             // Take the caller's own source when it carries one, else this BEEF's.
-            let mut src = match input.source_transaction.take() {
+            let own = if top.tx.inputs()[i].source_transaction.is_some() {
+                top.tx.replace_source(i, None)
+            } else {
+                None
+            };
+            let src = match own {
                 Some(own) => *own,
-                None => match self.find_txid(&src_txid).and_then(|b| b.tx().cloned()) {
+                None => match self
+                    .find_txid(src_txid)
+                    .and_then(BeefTx::parsed)
+                    .map(Cow::into_owned)
+                {
                     Some(found) => found,
                     None => continue, // not in this BEEF: left unlinked, as before
                 },
@@ -685,68 +571,71 @@ impl Beef {
             // the honest DAG case the order makes no difference (a transaction
             // is never reachable from inside its own ancestry). Its wire size,
             // computed once here, is the byte weight each later repeat adds.
-            //
             // CVE-2017-12842: a 64-byte source is never linked as proven — no
-            // BUMP is attached to its stub and its inputs are descended, exactly
-            // as for any unproven entry (the same rule `enter` applies to a full
-            // link; `proof_ambiguity::is_ambiguous_merkle_leaf`). For an honest
-            // bundle (no 64-byte entry) the guard never fires, so `path_weight`
-            // and every metered figure are unchanged.
-            let bump = match find_bump(&src_txid) {
+            // BUMP goes on its stub and its inputs are descended, as for any
+            // unproven entry (honest bundles never fire the guard; `path_weight`
+            // unchanged).
+            let bump = match find_bump(src_txid) {
                 Some(mp) if !is_ambiguous_merkle_leaf(src.to_binary().len()) => Some(mp),
                 _ => None,
             };
-            // The stub carries a proof — the source's own path when it has one,
-            // else this BEEF's BUMP (as `bare_stub` attaches it) — which
-            // `to_binary` leaves out. One deep copy goes into the map-held stub
-            // here and one into every repeat input that spends it; the first copy
-            // is the BEEF's own bytes, so it is heap-only (wire 0). Charge its
-            // heap once for the map-held copy (refuse BEFORE the clone) and fold
-            // it into `stub_heap`, so each later repeat is charged the proof too
-            // (bsv-rs #749 fold / fold-c).
-            let path_weight = src
-                .merkle_path
-                .as_ref()
+            // The stub carries a proof — this BEEF's BUMP when it proves the
+            // parent, else the source's own path — which `to_binary` leaves
+            // out. That path is cloned into the map-held stub here and again
+            // into every repeat input that spends it, re-materialized heap the
+            // #749 bound must see. Charge it once for the map-held copy (refuse
+            // BEFORE the clone) and fold its bytes into `stub_bytes`, so each
+            // later repeat is charged the proof too (bsv-rs #749 fold).
+            // The proof this stub carries is one deep copy into the map-held
+            // stub here; `to_binary` leaves it out, and the first copy is the
+            // BEEF's own bytes, so it is heap-only (wire 0), as the per-parent
+            // BUMP in `enter` is.
+            let path_weight = bump
                 .map(bump_heap)
-                .or_else(|| bump.map(bump_heap))
+                .or_else(|| src.merkle_path.as_ref().map(bump_heap))
                 .unwrap_or(0);
-            meter.charge(0, path_weight)?;
-            let stub = Self::bare_stub(&mut src, bump);
+            // The map-held stub is a template, not a node of the output form, so
+            // its proof heap goes to the shared-parent heap bound (as before) and
+            // nothing to the form dimension (form 0); the form dimension counts
+            // the full link entered below and each repeat clone, not this
+            // template.
+            meter.charge(0, path_weight, 0)?;
+            let stub = Self::bare_stub(&src, bump);
             // Each repeat input re-materializes this stub in full. Its WIRE weight
             // (the published `max_link_bytes`) is its `to_binary` length, exactly
             // as 0.8.11 metered — so no honest onset moves. Its HEAP weight (the
             // new `max_link_heap_bytes`) is that wire plus the proof it carries
             // plus the struct backings of its inputs and outputs the wire count
             // does not see — a one-byte-locked output is ~10 wire bytes but holds
-            // ~150 heap bytes (bsv-rs #749 fold-c).
+            // ~150 heap bytes (bsv-rs #749 fold-c). Its FORM weight (the opt-in
+            // `max_linked_form_heap_bytes`, computed only when that bound is set)
+            // is the whole-node heap each repeat clone of it holds in the form.
             let stub_wire = stub.to_binary().len() as u64;
             let stub_heap = stub_wire
                 .saturating_add(path_weight)
                 .saturating_add(stub_struct_heap(&stub));
-            stubs.insert(src_txid, (stub, stub_wire, stub_heap));
+            let stub_form = if meter.form_bounded() {
+                node_form_heap(&stub, path_weight)
+            } else {
+                0
+            };
+            stubs.insert(src_txid, (stub, stub_wire, stub_heap, stub_form));
             stack.push(enter(src, meter)?);
         }
         Ok(())
     }
 
-    /// A bare copy of `tx`: the transaction with its BUMP when the BEEF proves
-    /// it, and with every input's `source_transaction` dropped, so no ancestry
-    /// is duplicated. The ancestry is lifted out before the clone and put back
-    /// after, so building a stub never copies a subtree.
-    pub(super) fn bare_stub(tx: &mut Transaction, bump: Option<&MerklePath>) -> Transaction {
-        let ancestry: Vec<Option<Box<Transaction>>> = tx
-            .inputs
-            .iter_mut()
-            .map(|input| input.source_transaction.take())
-            .collect();
-        let mut stub = tx.clone();
-        for (input, source) in tx.inputs.iter_mut().zip(ancestry) {
-            input.source_transaction = source;
-        }
-        if stub.merkle_path.is_none() {
-            if let Some(mp) = bump {
-                stub.merkle_path = Some(mp.clone());
-            }
+    /// A bare copy of `tx`: the transaction with this BEEF's BUMP in place of
+    /// its own path when the BEEF proves it (#757), and with every input's `source_transaction` dropped, so no ancestry
+    /// is duplicated; building a stub never copies a subtree.
+    pub(super) fn bare_stub(tx: &Transaction, bump: Option<&MerklePath>) -> Transaction {
+        // `clone_for_beef` copies the transaction without its sources, each
+        // unnamed source's txid written in its place, so the stub's bytes and
+        // id are the transaction's (#843: until then the stub's inputs held
+        // neither, and a copied cache stood in for what its fields wrote).
+        let mut stub = tx.clone_for_beef();
+        if let Some(mp) = bump {
+            stub.merkle_path = Some(mp.clone());
         }
         stub
     }
@@ -769,25 +658,21 @@ impl Transaction {
     /// [`from_beef`](Transaction::from_beef) does.
     pub fn from_beef_with_budget(
         beef: &[u8],
-        txid: Option<&str>,
+        txid: Option<Txid>,
         budget: &BeefLinkBudget,
     ) -> Result<LinkedTransaction> {
         let parsed = Beef::from_binary(beef)?;
         let target = match txid {
-            Some(id) => id.to_string(),
-            None => match parsed.atomic_txid.clone() {
+            Some(id) => id,
+            None => match parsed.atomic_txid {
                 Some(atomic) => atomic,
-                None => parsed
-                    .txs
-                    .last()
-                    .map(crate::transaction::beef_tx::BeefTx::txid)
-                    .ok_or_else(|| {
-                        crate::Error::TransactionError("No transactions in BEEF".to_string())
-                    })?,
+                None => parsed.txs().last().map(BeefTx::txid).ok_or_else(|| {
+                    crate::Error::TransactionError("No transactions in BEEF".to_string())
+                })?,
             },
         };
         parsed
-            .find_atomic_transaction_with_budget(&target, budget)?
+            .find_atomic_transaction_with_budget(target, budget)?
             .ok_or_else(|| {
                 crate::Error::TransactionError(format!("Transaction {target} not found in BEEF"))
             })

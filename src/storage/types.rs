@@ -101,7 +101,24 @@ pub struct FindFileData {
 }
 
 /// Metadata for an uploaded file in a list response.
+///
+/// A record this crate produces from a storage server's answer, so it is
+/// `#[non_exhaustive]` (#843): read the fields, end a pattern over it in
+/// `..`, and build one (a test double's) with [`UploadMetadata::new`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::storage::UploadMetadata) -> bsv_rs::storage::UploadMetadata {
+///     bsv_rs::storage::UploadMetadata { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::storage::UploadMetadata) -> bsv_rs::storage::UploadMetadata {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UploadMetadata {
     /// UHRP URL of the file.
     #[serde(rename = "uhrpUrl")]
@@ -109,6 +126,19 @@ pub struct UploadMetadata {
     /// Expiration timestamp (Unix seconds).
     #[serde(rename = "expiryTime")]
     pub expiry_time: i64,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(UploadMetadata, bsv_rs::storage::UploadMetadata);
+
+impl UploadMetadata {
+    /// The file at `uhrp_url`, kept until `expiry_time` (Unix seconds).
+    #[must_use]
+    pub fn new(uhrp_url: impl Into<String>, expiry_time: i64) -> Self {
+        Self {
+            uhrp_url: uhrp_url.into(),
+            expiry_time,
+        }
+    }
 }
 
 /// Result of a file renewal operation.
@@ -135,19 +165,68 @@ impl RenewFileResult {
 
 /// Response from upload info endpoint.
 #[cfg(feature = "http")]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Deserialize)] // Debug redacts the URL and headers (below)
 pub(crate) struct UploadInfo {
     /// Status of the request.
     pub status: String,
     /// URL to upload the file to.
     #[serde(rename = "uploadURL")]
     pub upload_url: String,
-    /// Required headers for the upload request.
+    /// Required headers for the upload request, as written: judged by
+    /// `upload_headers::validate` before any is sent.
     #[serde(rename = "requiredHeaders", default)]
-    pub required_headers: std::collections::HashMap<String, String>,
+    pub required_headers: super::upload_headers::RequiredHeaders,
     /// Amount charged (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amount: Option<i64>,
+}
+
+/// A presigned upload's URL carries its credential in its query and its
+/// required headers may carry another (the second fold of the secret Debug
+/// lane): the URL through `debug_redact::Url`, every header value redacted
+/// save the public names.
+#[cfg(feature = "http")]
+impl std::fmt::Debug for UploadInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::util::debug_redact::Url;
+        f.debug_struct("UploadInfo")
+            .field("status", &self.status)
+            .field("upload_url", &Url(&self.upload_url))
+            .field("required_headers", &self.required_headers)
+            .field("amount", &self.amount)
+            .finish()
+    }
+}
+
+#[cfg(all(test, feature = "http"))]
+mod upload_info_debug_tests {
+    use super::UploadInfo;
+
+    #[test]
+    fn an_upload_info_debug_prints_no_signature_and_no_header_value() {
+        let info = UploadInfo {
+            status: "success".into(),
+            upload_url: "https://bucket.invalid/obj?X-Amz-Signature=sig0123&X-Amz-Credential=cred"
+                .into(),
+            required_headers: serde_json::from_str(
+                r#"{"x-amz-security-token":"tok4567","Content-Type":"application/octet-stream"}"#,
+            )
+            .unwrap(),
+            amount: Some(5),
+        };
+        for out in [format!("{info:?}"), format!("{info:#?}")] {
+            for secret in ["sig0123", "cred", "tok4567", "X-Amz-Signature"] {
+                assert!(!out.contains(secret), "{out}");
+            }
+            assert!(
+                out.contains("https://bucket.invalid/obj?<redacted>"),
+                "{out}"
+            );
+            assert!(out.contains("x-amz-security-token"), "{out}");
+            assert!(out.contains("application/octet-stream"), "{out}");
+            assert!(out.starts_with("UploadInfo"), "{out}");
+        }
+    }
 }
 
 /// API response status constants.

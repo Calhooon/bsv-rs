@@ -46,12 +46,12 @@ fn filler_script(bytes: usize) -> LockingScript {
 fn spend(spends: &[(String, u32)], outputs: usize, script: &LockingScript) -> Transaction {
     let mut tx = Transaction::new();
     for (txid, vout) in spends {
-        let mut input = TransactionInput::new(txid.clone(), *vout);
+        let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
         input.unlocking_script = Some(UnlockingScript::new());
-        tx.inputs.push(input);
+        tx.inputs_mut().push(input);
     }
     for _ in 0..outputs {
-        tx.outputs
+        tx.outputs_mut()
             .push(TransactionOutput::new(SATS, script.clone()));
     }
     tx
@@ -85,20 +85,29 @@ fn shared_parent_beef_wire(
     let parent_txid = parent.id();
     let parent_wire = parent.to_binary().len() as u64;
     let mut beef = Beef::new();
-    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
-    beef.merge_raw_tx(parent.to_binary(), Some(bump));
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(parent.to_binary(), Some(bump))
+        .expect("the parent is one transaction");
     let outpoints: Vec<(String, u32)> = (0..spends)
         .map(|i| (parent_txid.clone(), i as u32))
         .collect();
     let child = spend(&outpoints, 1, &op_true());
     let child_txid = child.id();
-    beef.merge_raw_tx(child.to_binary(), None);
-    (beef.to_binary(), child_txid, parent_wire)
+    beef.merge_raw_tx(child.to_binary(), None)
+        .expect("the child is one transaction");
+    (
+        beef.to_binary().expect("the BEEF is writable"),
+        child_txid,
+        parent_wire,
+    )
 }
 
 /// How many of the subject's inputs linked to a source transaction.
 fn linked_inputs(tx: &Transaction) -> usize {
-    tx.inputs
+    tx.inputs()
         .iter()
         .filter(|i| i.source_transaction.is_some())
         .count()
@@ -137,7 +146,7 @@ fn the_refusal_is_a_resource_limit_not_an_absent_or_invalid_beef() {
 
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let trip = beef
-        .find_atomic_transaction_limited(&child, &small)
+        .find_atomic_transaction_limited(child.parse().unwrap(), &small)
         .unwrap_err();
     assert!(
         matches!(trip, Error::BeefResourceLimit(_)),
@@ -145,7 +154,7 @@ fn the_refusal_is_a_resource_limit_not_an_absent_or_invalid_beef() {
     );
     // An absent txid is a told-apart Ok(None), never the resource error.
     assert!(beef
-        .find_atomic_transaction_limited("ab".repeat(32).as_str(), &small)
+        .find_atomic_transaction_limited("ab".repeat(32).parse().unwrap(), &small)
         .expect("an absent txid is Ok(None), not an error")
         .is_none());
 }
@@ -277,14 +286,35 @@ fn the_default_headroom_is_stated_per_output_size() {
     // count). With both default bounds active, the data-carrying onsets (251,
     // 127; 354, 180 at 32 MiB wire) are WIRE-bound and unchanged, and only the
     // plain-payment onset — the lowest heap density, so the highest wire reach —
-    // is capped by the heap bound (702 → 586; the memory a 586-output sweep holds
-    // is the 56 MiB envelope). No real dependent builds a sweep this wide (the
+    // is capped by the heap bound (702 → 616; the memory a 616-output sweep holds
+    // is the 56 MiB envelope; 586 while an input and an output each held a
+    // script of four `RefCell`s, 16 bytes more than the three `OnceLock`s of
+    // #843d1, the heap charge being each struct's own size). No real dependent builds a sweep this wide (the
     // largest shared-parent fan any dependent BEEF carries is 20). These cells
     // are measured by this crate's own writer and pinned EXACTLY; the link.rs
     // doc, the CHANGELOG and the advisory state the same numbers.
-    let cells: &[(usize, usize, usize)] = &[(25, 586, 586), (256, 251, 354), (1024, 127, 180)];
+    //
+    // The heap charge is in this target's struct sizes, so the plain-payment onsets
+    // are stated per width: 616 and 616 where pointers are 64 bits wide; where they
+    // are 32 the heap bound is reached later, so at the 16 MiB default the wire's
+    // 702 binds, and at 32 MiB of wire the heap's 772. Every figure is also the one
+    // the meter's arithmetic gives over this target's `size_of`s ([`modeled_onset`]).
+    let wide = cfg!(target_pointer_width = "64");
+    let plain = if wide { (616, 616) } else { (702, 772) };
+    let cells: &[(usize, usize, usize)] =
+        &[(25, plain.0, plain.1), (256, 251, 354), (1024, 127, 180)];
     for &(script_bytes, onset_default, onset32) in cells {
         let script = filler_script(script_bytes);
+        assert_eq!(
+            modeled_onset(&script, 16 * 1024 * 1024),
+            onset_default,
+            "{script_bytes}"
+        );
+        assert_eq!(
+            modeled_onset(&script, 32 * 1024 * 1024),
+            onset32,
+            "{script_bytes}"
+        );
         // The shipped default (16 MiB wire + 56 MiB heap) admits exactly
         // `onset_default` and refuses one more.
         assert_onset(&script, None, onset_default);
@@ -292,6 +322,44 @@ fn the_default_headroom_is_stated_per_output_size() {
         // `onset32` and refuses one more.
         assert_onset(&script, Some(32 * 1024 * 1024), onset32);
     }
+}
+
+/// The largest `n` for which the meter admits `shared_parent_beef(n, n, script)`
+/// under `wire` bytes of wire and the default 56 MiB of heap, by the meter's own
+/// arithmetic over this target's struct sizes: the parent's BUMP is charged twice
+/// (the stub's copy and the linked parent's), then each of the `n - 1` repeat
+/// inputs is charged the stub's wire bytes to the wire bound, and those bytes, the
+/// BUMP's leaves and the stub's struct backings (one `Transaction`, its input and
+/// its `n` outputs, each at its `size_of`) to the heap bound.
+fn modeled_onset(script: &LockingScript, wire: u64) -> usize {
+    use core::mem::size_of;
+    let heap = BeefLinkLimits::DEFAULT_MAX_LINK_HEAP_BYTES;
+    let admits = |n: usize| {
+        let parent = spend(&[("aa".repeat(32), 0)], n, script);
+        let stub_wire = parent.to_binary().len() as u64;
+        let bump = MerklePath::from_coinbase_txid(parent.id().parse().unwrap(), 800_000);
+        let leaves: usize = bump.path.iter().map(Vec::len).sum();
+        let proof = (leaves * size_of::<bsv_rs::transaction::MerklePathLeaf>()) as u64;
+        let structs = size_of::<Transaction>()
+            // An input is charged less its held `source_output` (#1180), as the meter charges it.
+            + size_of::<TransactionInput>()
+            - size_of::<Option<TransactionOutput>>()
+            + n * size_of::<TransactionOutput>();
+        let repeats = n as u64 - 1;
+        repeats * stub_wire <= wire
+            && 2 * proof + repeats * (stub_wire + proof + structs as u64) <= heap
+    };
+    // The charges grow with `n`, so the admitted counts are one run from 1.
+    let (mut admitted, mut refused) = (1, 1 << 16);
+    while refused - admitted > 1 {
+        let mid = (admitted + refused) / 2;
+        if admits(mid) {
+            admitted = mid;
+        } else {
+            refused = mid;
+        }
+    }
+    admitted
 }
 
 #[test]
@@ -475,4 +543,126 @@ fn a_shared_budget_caps_the_total_across_concurrent_links_and_refills_on_release
     let second = Transaction::from_beef_with_budget(&bytes, None, &pool)
         .expect("after the first is dropped, the next link is admitted");
     assert_eq!(second.id(), subject);
+}
+
+/// `BeefLinkBudget::per_link_bytes` gives each link the budget it names, not
+/// the default's: the honest two-input shape the default links is refused
+/// under a budget of one byte (its repeat input's stub is larger), as a
+/// resource limit, and linked under the default's own figure named by hand
+/// (#817's complete run: the constructor answering the default survived).
+#[test]
+fn a_per_link_budget_of_named_bytes_bounds_each_link_by_them_817() {
+    let (honest, child) = shared_parent_beef(2, 2, &op_true());
+    let link = |budget: &BeefLinkBudget| Transaction::from_beef_with_budget(&honest, None, budget);
+    assert_eq!(link(&BeefLinkBudget::per_link()).unwrap().id(), child);
+    let err = link(&BeefLinkBudget::per_link_bytes(Some(1)))
+        .expect_err("a one-byte budget does not hold the repeat input's stub");
+    assert!(matches!(err, Error::BeefResourceLimit(_)), "not {err:?}");
+    let named = BeefLinkBudget::per_link_bytes(Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES));
+    assert_eq!(link(&named).unwrap().id(), child);
+    assert!(named.remaining().is_none(), "a per-link budget is no pool");
+}
+
+/// `LinkedTransaction::into_transaction` hands over the linked transaction
+/// itself, its inputs linked, and returns its share of a shared pool at once
+/// (#817's complete run: the door answering an empty transaction survived).
+#[test]
+fn a_linked_transaction_taken_out_is_the_subject_with_its_links_817() {
+    let (bytes, child) = shared_parent_beef(2, 2, &op_true());
+    let pool = BeefLinkBudget::shared(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES);
+    let linked = Transaction::from_beef_with_budget(&bytes, None, &pool).unwrap();
+    assert_eq!(linked.transaction().id(), child);
+    let drawn = pool.remaining().unwrap();
+    assert!(drawn < BeefLinkLimits::DEFAULT_MAX_LINK_BYTES);
+    let taken: Transaction = linked.into_transaction();
+    assert_eq!(taken.id(), child);
+    assert_eq!(linked_inputs(&taken), 2);
+    assert_eq!(
+        pool.remaining(),
+        Some(BeefLinkLimits::DEFAULT_MAX_LINK_BYTES),
+        "the share is back once the transaction is taken out"
+    );
+}
+
+// --- The wire bound's edge at both meters (#705: the complete mutation run's
+// survivors at `link_budget.rs`'s wire comparisons, per link and shared) ---
+
+/// A BEEF of one proven parent whose wire length is exactly `wire` bytes (one
+/// filler output sized to it, one `OP_TRUE` output) and a child spending both
+/// outputs: the second spend re-materializes the parent once, so the link's
+/// wire charge is `wire` and nothing else.
+fn one_repeat_beef(wire: u64) -> (Vec<u8>, String) {
+    let parent_of = |filler: usize| {
+        let mut parent = spend(&[("aa".repeat(32), 0)], 1, &filler_script(filler));
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(SATS, op_true()));
+        parent
+    };
+    // The filler's length prefix is five bytes from 65,536 up, so one byte of
+    // filler is one byte of wire across the probe and the sized parent.
+    let probe: usize = 100_000;
+    let probed = parent_of(probe).to_binary().len() as u64;
+    assert!(wire > probed, "the edge sits above the probe");
+    let parent = parent_of(probe + usize::try_from(wire - probed).expect("a test size"));
+    assert_eq!(parent.to_binary().len() as u64, wire, "the parent's wire");
+    let parent_txid = parent.id();
+    let mut beef = Beef::new();
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(parent.to_binary(), Some(bump))
+        .expect("the parent is one transaction");
+    let child = spend(&[(parent_txid.clone(), 0), (parent_txid, 1)], 1, &op_true());
+    let child_txid = child.id();
+    beef.merge_raw_tx(child.to_binary(), None)
+        .expect("the child is one transaction");
+    (beef.to_binary().expect("the BEEF is writable"), child_txid)
+}
+
+#[test]
+fn a_per_link_wire_bound_admits_a_link_at_the_bound_and_refuses_a_byte_past_it_705() {
+    let wire = 200_000;
+    let (bytes, subject) = one_repeat_beef(wire);
+    let at = BeefLinkLimits::default().with_max_link_bytes(Some(wire));
+    let linked = Transaction::from_beef_with_limits(&bytes, None, &at)
+        .expect("a link whose repeats re-materialize exactly the bound is admitted");
+    assert_eq!(linked.id(), subject);
+    assert_eq!(linked_inputs(&linked), 2);
+    let below = BeefLinkLimits::default().with_max_link_bytes(Some(wire - 1));
+    let err = Transaction::from_beef_with_limits(&bytes, None, &below)
+        .expect_err("one byte past the bound is refused");
+    assert!(
+        matches!(&err, Error::BeefResourceLimit(m) if m.contains(" wire bytes ")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn a_shared_budget_admits_a_link_at_its_per_link_wire_cap_and_refuses_a_byte_past_it_705() {
+    // The shared budget caps each link's wire at the default beside its pool;
+    // the pool is ample here, so the wire cap alone decides.
+    let cap = BeefLinkLimits::DEFAULT_MAX_LINK_BYTES;
+    let ample = || BeefLinkBudget::shared(u64::MAX);
+    let (bytes, subject) = one_repeat_beef(cap);
+    let linked = Transaction::from_beef_with_budget(&bytes, None, &ample())
+        .expect("a link whose repeats re-materialize exactly the cap is admitted");
+    assert_eq!(linked.id(), subject);
+    assert_eq!(linked_inputs(&linked), 2);
+    drop(linked);
+
+    let (bytes, _) = one_repeat_beef(cap + 1);
+    let budget = ample();
+    let err = Transaction::from_beef_with_budget(&bytes, None, &budget)
+        .expect_err("one byte past the per-link wire cap is refused");
+    assert!(
+        matches!(&err, Error::BeefResourceLimit(m) if m.contains(&format!("{cap} wire bytes "))),
+        "the wire cap is the bound named: {err:?}"
+    );
+    assert_eq!(
+        budget.remaining(),
+        Some(u64::MAX),
+        "a link refused by its wire cap holds no share of the pool"
+    );
 }

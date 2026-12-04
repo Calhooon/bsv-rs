@@ -10,8 +10,16 @@ This module provides transport layer implementations for sending and receiving a
 | File | Purpose | Lines |
 |------|---------|-------|
 | `mod.rs` | Module root with exports and usage examples | ~49 |
-| `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | ~1229 |
-| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature) | ~599 |
+| `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering; the default client bounds its connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`; after a body's last chunk until the answer's first byte, the gap plus `min(body length, 16 MiB) / 8,000 B/s` for the buffered bytes to drain), no total, a caller's client (`AuthFetch::with_client`) under its own bounds alone (#1162); its tests `fetch_client_tests.rs` | 132 |
+| `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | 1061 |
+| `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` | 85 |
+| `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) | 92 |
+| `http/body.rs` | #416: streaming caps, Content-Length check, 1 MiB handshake / 16 MiB application defaults, configurable through positive-safe-integer builders | 99 |
+| `http/response_bounds.rs` | #416: bounded hex signature; optional canonical 32-byte request ID; signed headers: 512, name 1–1,024 bytes, value ≤32,768 bytes, total ≤262,144 bytes; fetch's joined UTF-8 text | 130 |
+| `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) | 138 |
+| `http/json_syntax.rs` | Node 22 JSON syntax diagnostics after serde refuses; iterative, input-bounded states, no fixed depth cutoff, 20-unit context (#410) | ~310 |
+| `http/unauthenticated.rs` | A general answer's authentication (`http` feature, #354): `head` (the status, the status line's own reason phrase from hyper's `ext::ReasonPhrase`, the headers), `refuse_unauthenticated`, `sender` (the answer's identity key), the reference's `#validateResponseAuthentication` and `#createUnauthenticatedResponseError` with its body preview, an unsigned 429, 502, 503 or 504 a transport fault by `status_fault` | ~226 |
+| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature); `WebSocketTransportOptions` and `WebSocketTransport` print `base_url` through `crate::util::debug_redact::Url` (the secret Debug lane's second fold) | ~599 |
 
 ## Key Exports
 
@@ -53,11 +61,18 @@ pub struct SimplifiedFetchTransport {
     base_url: String,
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    // Private response limits behind the http feature (1 MiB / 16 MiB).
     callback: Arc<StdRwLock<Option<Box<TransportCallback>>>>,
 }
 
 impl SimplifiedFetchTransport {
     pub fn new(base_url: &str) -> Self
+    #[cfg(feature = "http")]
+    pub fn with_client(base_url: &str, client: reqwest::Client) -> Self   // #320
+    #[cfg(feature = "http")]
+    pub fn with_max_response_bytes(self, bytes: usize) -> Result<Self>
+    #[cfg(feature = "http")]
+    pub fn with_max_handshake_response_bytes(self, bytes: usize) -> Result<Self>
     pub fn base_url(&self) -> &str
     pub fn message_to_headers(&self, message: &AuthMessage) -> Vec<(String, String)>
     pub fn headers_to_message_fields(&self, header_map: &[(String, String)])
@@ -67,9 +82,12 @@ impl SimplifiedFetchTransport {
 
 Features:
 - Sends handshake messages (InitialRequest, InitialResponse, CertificateRequest, CertificateResponse) as JSON POST to `/.well-known/auth`
-- Sends General messages via BRC-104: deserializes payload as `HttpRequest`, makes actual HTTP request with auth headers, wraps response in `HttpResponse` payload
+- An empty 2xx answer to any handshake message but an InitialRequest completes the send with nothing handed to the callback, as both references complete it; a non-empty body is parsed, a non-2xx answer refused, and an empty answer to an InitialRequest stays `Unexpected end of JSON input` (#1071, `tests/auth_http_empty_reply_1071.rs`)
+- Sends General messages via BRC-104: deserializes payload as `HttpRequest`, makes actual HTTP request with auth headers, writes the response payload (the request ID omitted when its header is absent)
 - Automatically strips trailing slashes from base URL
-- Uses `reqwest` client (requires `http` feature)
+- Uses `reqwest` client (requires `http` feature): `new` builds one with a 30 s request timeout (`REQUEST_TIMEOUT` in `http/client.rs`, pinned by its unit tests through `default_client_with`, #676) and a 10 s connect timeout, `pool_max_idle_per_host(0)` and `redirect(Policy::none())`; `with_client` takes the caller's, used as given (its timeouts, proxy, resolution and redirect policy the caller's), the reference's `fetchClient` (`ts-stack@edf6e03` `SimplifiedFetchTransport.ts:64-67`; #320)
+- Refuses an answer with a redirect status (301, 302, 303, 307, 308) on both paths before its body, whatever the client, as the reference's `redirect: 'error'` (`:128`, `:212`) does; a client that follows redirects has followed them before the transport sees the answer
+- Refuses a general answer missing any of `x-bsv-auth-version`, `x-bsv-auth-identity-key`, `x-bsv-auth-signature` (absent, or white space alone) after its body is read and before a message is built, in the reference's words (`SimplifiedFetchTransport.ts:220-232`, `:464-494`, the body preview `:512-579`; #354), the reason phrase the status line's own (the canonical one when the line carries that one), an unsigned 429, 502, 503 or 504 a `TransportFault` of #87's class with those words its detail; a successful handshake's answer has no header check, as in the reference; a non-2xx handshake uses the same formatter with `response lacked required BSV auth headers` (#410)
 - Uses `std::sync::RwLock` for callback storage (synchronous access, no tokio::spawn needed)
 - Invokes registered callback with response messages
 - Implements `Debug` trait with redacted internal fields
@@ -95,24 +113,31 @@ impl WebSocketTransport {
 
 Configuration:
 
+`#[non_exhaustive]` since #843d8a (`WebSocketTransportOptions::new(base_url)` and `with_read_deadline_secs`; the fields stay readable):
+
 ```rust
+#[non_exhaustive]
 pub struct WebSocketTransportOptions {
     pub base_url: String,           // Must start with ws:// or wss://
     pub read_deadline_secs: Option<u64>,  // Defaults to 30 if None or 0
 }
 ```
 
+The connect handshake (`connect_async`) is wrapped in a time bound set on the transport (`DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS`, 30 s default; raised with `WebSocketTransport::with_connect_timeout_ms` and read with `WebSocketTransport::connect_timeout_ms`), so the connect resolves as a bounded transport error once a server is this slow to complete the upgrade (the outward-request class). The bound lives on the transport, not on the options record.
+
 Features:
 - Lazy connection: WebSocket connection established on first `send()` call
 - Background receive loop: spawns a tokio task that reads incoming messages and dispatches to all registered callbacks
-- JSON-serialized `AuthMessage` payloads over WebSocket text frames (also accepts binary frames)
-- Connection dropped on send/receive errors (matches Go SDK behavior)
+- JSON-serialized `AuthMessage` payloads over WebSocket text frames (also accepts binary frames); written with `to_string` and read with `from_str`, so the signed certificate texts pass through as transmitted (#280)
+- Connection dropped on send/receive errors (matches Go SDK behavior); a receive loop clears the stored sink only while it is still its own connection's, so an earlier connection's loop, ending at its deadline, its close or its error, leaves a later connection's sink in place (#1162)
+- Read deadline (`read_deadline_secs`, 30 s by default, Go's figure): the receive loop drops the connection once no frame arrives for it, the timer reset by each inbound frame, where Go's deadline is set at each send (#1162)
+- The Socket.IO dispatch (`socketio/mod.rs`, `run_dispatch`): an idle read bound, `DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS` (45 s) by default and `run_dispatch_with_idle_timeout_secs` to change it, reset by each frame, through `crate::auth::peer::wait_with_timeout` (a Tokio timer on native, so it runs inside a Tokio runtime with time enabled; `futures_timer` under `wasm`, a bound past 2^31 - 1 ms no bound there) (#1162)
 - Requires at least one callback registered before sending (returns `TransportError` otherwise)
 - URL validation: rejects non-`ws://`/`wss://` schemes and empty hosts
 - Supports multiple callbacks (unlike HTTP transport which stores a single callback)
 - Ping/Pong handled automatically by tungstenite
 - Malformed incoming JSON messages silently skipped (matches Go SDK behavior)
-- Implements `Debug` trait with base_url and read_deadline_secs
+- Implements `Debug` trait with base_url and read_deadline_secs (the transport's Debug also shows connect_timeout_ms)
 
 ### MockTransport
 
@@ -186,6 +211,8 @@ impl HttpResponse {
 
 Payload format: `[request_id: 32][status: varint][headers: varint+pairs][body: varint+bytes]`
 
+`from_payload`, the transport payload decoder, reads the status varint into the `u16` status field through a checked conversion, refusing a value past `u16` with an `authenticated response status out of range` `AuthError` rather than folding it to its low 16 bits (#1244). It reads the field width alone; the HTTP status range 200 to 599 is the authenticated-response reader's (`HttpResponse::from_authenticated_payload`, `src/auth/clients/response.rs`), which matches the reference's `AuthFetch` bound.
+
 ### BRC-104 HTTP Headers
 
 The `headers` module defines constants for authenticated HTTP communication:
@@ -209,7 +236,7 @@ pub mod headers {
 | `x-bsv-auth-identity-key` | Sender's public key | hex |
 | `x-bsv-auth-nonce` | Sender's nonce | base64 |
 | `x-bsv-auth-your-nonce` | Peer's previous nonce | base64 |
-| `x-bsv-auth-signature` | Message signature | base64 or hex |
+| `x-bsv-auth-signature` | Response signature | nonempty even-length hex, at most 2,048 characters |
 | `x-bsv-auth-message-type` | Message type | string |
 | `x-bsv-auth-request-id` | Request correlation ID | base64 |
 | `x-bsv-auth-requested-certificates` | Certificate requirements | JSON |
@@ -230,10 +257,10 @@ assert_eq!(transport.base_url(), "https://example.com");
 ```rust
 use bsv_rs::auth::transports::{WebSocketTransport, WebSocketTransportOptions};
 
-let transport = WebSocketTransport::new(WebSocketTransportOptions {
-    base_url: "wss://example.com/ws".to_string(),
-    read_deadline_secs: Some(60),
-}).unwrap();
+let transport = WebSocketTransport::new(
+    WebSocketTransportOptions::new("wss://example.com/ws").with_read_deadline_secs(Some(60)),
+)
+.unwrap();
 assert_eq!(transport.base_url(), "wss://example.com/ws");
 assert_eq!(transport.read_deadline_secs(), 60);
 ```
@@ -307,6 +334,7 @@ async fn test_auth_flow() {
 | Method | Purpose |
 |--------|---------|
 | `connect()` | Establishes WebSocket connection, spawns background receive loop |
+| `upgrade_answer_for_test(answer)` | The connect's reading of an upgrade answer held in memory (`#[doc(hidden)]`, `internal-test-doors` and the unit tests alone; #1215): the request `connect()` forms, the same handshake on a stream that swallows the request and reads `answer` to its end, a failure classed by `connect_error`; `Ok` an upgrade completed, `None` a handshake that waited (an in-memory stream makes none); no socket, no task, no time bound. The fuzz target `fuzz_websocket_upgrade` drives it; `websocket_upgrade_door_1215_tests.rs` holds it to `send` over a loopback socket on the fuzz seeds |
 
 ### Varint Encoding (Internal)
 
@@ -345,11 +373,11 @@ Varint sizes (Bitcoin-style):
 3. Add auth headers (version, identity_key, nonce, your_nonce, signature, request_id)
 4. Include original headers (`x-bsv-*`, `authorization`, `content-type`) excluding `x-bsv-auth-*`
 5. Send request with body from payload
-6. Parse response: extract request ID from headers (falls back to original if absent)
-7. Filter response headers: include `x-bsv-*` (excluding `x-bsv-auth-*`) and `authorization`, sorted alphabetically
-8. Build `HttpResponse` payload with status, filtered headers, body
-9. Create response `AuthMessage`: identity key from response header if present, otherwise uses request's identity key (auth headers on response are optional)
-10. Extract optional nonce, your_nonce, signature from response headers; check for certificate request in response message type header
+6. Read the bounded body, then refuse the answer unless it carries `x-bsv-auth-version`, `x-bsv-auth-identity-key` and `x-bsv-auth-signature` (#354)
+7. Check the signature's hex shape; create the `AuthMessage`, preserving `certificateRequest` and using the answer's identity key as its sender (until 0.9.0-beta.1 the request's own key when the header was absent)
+8. Bound and retain the certificate header's text before its typed parse, then the Peer verifies its JSON.stringify form, preserving property order and extra properties (#416, #426)
+9. Build the response payload: optional request ID (since #416, absent means no ID bytes, previously the outgoing ID), status, bounded and sorted signed headers (`x-bsv-*` except `x-bsv-auth*`, plus `authorization`), body
+10. Extract the nonce and your_nonce from response headers
 11. Invoke callback with response message
 
 ## Feature Flags
@@ -388,29 +416,76 @@ The `websocket` feature is opt-in and not included in `full`. It gates:
 | Error | Cause |
 |-------|-------|
 | `AuthError("HTTP transport requires the 'http' feature")` | Sending without `http` feature |
-| `AuthError("HTTP request failed: {}")` | Network error from reqwest |
-| `AuthError("Auth endpoint returned {status}: {body}")` | Non-2xx handshake HTTP response |
-| `AuthError("Failed to read auth response: {}")` | Failed to read handshake response body |
-| `AuthError("Failed to parse auth response: {} - body: {}")` | Invalid JSON in handshake response |
+| `TransportFault { fault, status: None, detail: "HTTP request failed: {}" }` | A connection error (`NeverSent`) or a timeout, reset or other send failure (`MayHaveBeenReceived`), both paths (#87); a request that could not be built stays `AuthError` with the same text |
+| `TransportFault { fault, status: Some(s), detail: "Received HTTP {status} {reason} from {url} without valid BSV authentication (response lacked required BSV auth headers)" }` | With ` - body preview: {preview}` for a nonempty body (#410). A handshake answered 429, or 503 with `Retry-After` (`RateLimited` with its wait), or 502, 503, 504 (`MayHaveBeenReceived`); the status read before the body (#87) |
+| `AuthError("Network error while sending authenticated request to {url}: fetch failed")` | An answer with a redirect status (301, 302, 303, 307, 308) on either path, read before the body; the named host's answer, not a `TransportFault` (#320); Node 22's outer wrapper matched, its `TypeError: fetch failed` → `Error: unexpected redirect` cause chain absent here (#410) |
+| `AuthError("Received HTTP {status} {reason} from {url} without valid BSV authentication (response lacked required BSV auth headers)")` | Any other non-2xx handshake HTTP response, with the same optional body preview (#410) |
+| `TransportFault`, else `AuthError("Failed to read auth response: {}")` | Failed to read handshake response body |
+| `AuthError("Unexpected token ...")`, `AuthError("Unexpected end of JSON input")`, or Node 22's positioned syntax diagnostic | Invalid JSON in a handshake response, with no header wrapper (#410); syntactically valid JSON that Rust's `AuthMessage` cannot represent keeps `Failed to parse auth response: {serde error} - body: {body}` |
+| `AuthError("Failed to parse x-bsv-auth-requested-certificates returned by {url}: {value}. {cause}")` | Malformed certificate-request header on any general response; `{cause}` is Node 22's syntax diagnostic (#410); typed shape errors retain serde's words |
 | `AuthError("General message must have payload")` | General message missing payload |
-| `AuthError("Failed to read response: {}")` | Failed to read General message HTTP response body |
+| `TransportFault`, else `AuthError("Failed to read response: {}")` | Failed to read General message HTTP response body (a signed General answer of any status but a redirect is passed to the caller as its `HttpResponse`, unchanged) |
+| `TransportFault { fault, status: Some(s), detail: "Received HTTP {status} {reason} from {url} without valid BSV authentication (missing headers: {names})" }`, then ` - body preview: {preview}` for a body | A General answer missing any of the three auth headers with status 429, or 503 with `Retry-After` (`RateLimited` with its wait), or 502, 503, 504 (`MayHaveBeenReceived`): a gateway's or a limiter's answer, not the named host's (#354, #87) |
+| `AuthError("Received HTTP {status} {reason} from {url} without valid BSV authentication (missing headers: {names})")`, then ` - body preview: {preview}` for a body | The same answer with any other status, the named host's answer; the missing names in the reference's order, `{reason}` the status line's own phrase, the canonical one when the line carries that one, none when it is blank or carries a byte above `0x7e` (#354) |
+| `TransportFault { fault: MayHaveBeenReceived, status: None, detail: "SocketIoTransport::send: ws: {e}" }` | The Socket.IO sink failed (it cannot say how much of the frame it wrote; was `AuthError`, #87) |
 | `AuthError("Payload too short for ...")` | Malformed payload during deserialization |
 | `AuthError("Invalid ... UTF-8: {}")` | Non-UTF8 string in payload |
 | `AuthError("Empty varint")` | Empty bytes when reading varint |
 | `AuthError("Incomplete varint (fd/fe/ff)")` | Truncated varint encoding |
 | `AuthError("Response payload too short for request ID")` | HttpResponse payload < 32 bytes |
-| `AuthError("Invalid request ID length")` | Response request ID not 32 bytes |
+| `AuthError("Authenticated response request ID must encode exactly 32 bytes")` | Response request ID has the wrong decoded length or padding bits (#416) |
+| `AuthError("Authenticated response request ID must be canonical base64")` | Response request ID has malformed base64 framing (#416) |
 | `AuthError("Failed to acquire callback lock")` | Poisoned std::sync::RwLock on callback |
 | `TransportError("base_url is required...")` | WebSocket created with empty URL |
 | `TransportError("WebSocket URL must start with ws://...")` | Invalid WebSocket URL scheme |
+| `TransportFault { fault: NeverSent, status, detail: "failed to connect to WebSocket: {}" }`, or `"WebSocket connect timed out after N ms"` | The WebSocket transport's failed connect (#98): the message is written after the upgrade, so none of it left; a refused connection, a stalled upgrade, an upgrade answered with no HTTP or with a status below 100 (no status), an upgrade answered 502, 503 or 504 (its status kept) |
+| `TransportFault { fault: RateLimited { retry_after_ms }, status: Some(s), .. }` | An upgrade answered 429, or 503 with `Retry-After`, read by the one status rule (`transaction/broadcasters/fault_class.rs`, #98) |
+| `TransportError("failed to connect to WebSocket: HTTP error: {status}")` | An upgrade a host refuses with any other status (404, 401, 500): its own refusal, never a fault (#98) |
+| `TransportFault { fault, status: None, detail: "failed to send WebSocket message: {}" }` | A failed frame write (#98), through `write_frame`, the send's tail: `NeverSent` where the library refused the write before any byte left (a connection already closed, a write after this side closed, a full write buffer, a frame past its size), `MayHaveBeenReceived` otherwise (as the Socket.IO sink's) |
+| `TransportError("failed to connect to WebSocket: HTTP format error: ..")` or `TransportError("failed to connect to WebSocket: URL error: ..")` | A URL the library cannot request, or a request it cannot build, refused before the connect: no fault of the way (#98), as a request reqwest cannot build is none at the HTTP doors; an HTTP format error met during the connect (an upgrade answered with a status below 100) is `NeverSent` |
 | `TransportError("WebSocket URL must include a host")` | WebSocket URL has no host component |
 | `TransportError("no handler registered")` | WebSocket send before setting callback |
-| `TransportError("failed to connect to WebSocket: {}")` | WebSocket connection failure |
 | `TransportError("failed to marshal auth message: {}")` | JSON serialization error |
-| `TransportError("failed to send WebSocket message: {}")` | WebSocket write error |
-| `TransportError("WebSocket connection not available")` | Connection dropped after error |
+| `TransportFault { fault: NeverSent, status: None, detail: "WebSocket connection not available" }` | Connection dropped after error, before the frame was written (#98) |
+
+The #410 entry names the handshake, malformed JSON, malformed certificate
+header and redirect changes. Its 12 tests still replay the original 75
+cases per reference; the final three now require #416's conforming header,
+signature and certificateRequest outcomes. The new six-test suite and its
+66-case-per-reference vector cover the full response bound set; two more
+tests cover configured body limits, chunked reads and option validation.
+
+The #416 header wrappers are `Failed to parse {header} returned by {url}: `
+followed by `[oversized]. header exceeds its byte limit` or
+`[invalid]. signature must be bounded even-length hexadecimal`. Bodies use
+`Authenticated response from {url} exceeds {maximum} bytes`; their limits
+are configurable even for a caller-supplied client. A response request ID
+is optional and omitted when absent; when present it must be canonical
+base64 (`Authenticated response request ID must be canonical base64`) of
+exactly 32 bytes (`Authenticated response request ID must encode exactly
+32 bytes`), without comparison to the outgoing ID. Signed-header limits
+use `Authenticated response contains an oversized signed header` for a
+name/value and `Authenticated response signed headers exceed their limit`
+for count/total. See the changelog's #416 entry for all six old/new pairs.
+
+The syntax scanner has no fixed depth cutoff; its states grow with input
+depth. Node 22 accepts arrays and objects at 127, 128, 200, 1,000, 10,000 and
+100,000 levels, up to its handshake-body default of 1 MiB and beyond in
+`JSON.parse` alone. Rust applies the same configurable body cap since #416. Valid-JSON
+typed refusals remain serde's, including out-of-range numbers: nine inputs
+in the saved 80,096-case probe, all finite-double overflows (`86e427` reads
+as `Infinity` in V8).
 
 ## Testing
+
+`transport_handshake_refusal_366` replays 16 responses recorded by #354's
+recorder on Node 22.18.0: #410's non-2xx words and #87's fault classes,
+successful handshakes without authentication headers, and fetch's redirect
+refusal. `transport_header_collation_369` pins #416's existing sort with
+three actual reference payloads: lowercased letter/digit/dash names have
+the same byte and locale order, but accepted HTTP token punctuation can
+differ. Its 1,407-name Node/ICU measurement is in the vector. Both tests use
+wiremock ephemeral ports; neither runtime path changed for #366/#369.
 
 Run transport tests:
 

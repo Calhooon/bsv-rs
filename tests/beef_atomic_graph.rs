@@ -28,6 +28,9 @@ use bsv_rs::transaction::{
     TransactionOutput, ATOMIC_BEEF, BEEF_V1,
 };
 
+#[path = "support/cursor_downgrade.rs"]
+mod cursor_downgrade;
+
 /// A transaction of the graph: its name, its raw bytes, its txid (display
 /// hex), and its BUMP's index when it is proven.
 #[derive(Clone)]
@@ -45,12 +48,12 @@ struct Node {
 fn tx(inputs: &[(&str, u32)], amounts: &[u64]) -> Transaction {
     let mut t = Transaction::new();
     for (txid, vout) in inputs {
-        let mut input = TransactionInput::new(txid.to_string(), *vout);
+        let mut input = TransactionInput::new(txid.parse().unwrap(), *vout);
         input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
-        t.inputs.push(input);
+        t.inputs_mut().push(input);
     }
     for amount in amounts {
-        t.outputs.push(TransactionOutput::new(
+        t.outputs_mut().push(TransactionOutput::new(
             *amount,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
@@ -91,7 +94,7 @@ impl Graph {
                 // A block of one transaction: the lone leaf at offset 0, one
                 // block height per proven transaction.
                 bumps.push(MerklePath::from_coinbase_txid(
-                    &txid,
+                    txid.parse().unwrap(),
                     900_000 + bumps.len() as u32,
                 ));
                 bumps.len() - 1
@@ -140,7 +143,7 @@ impl Graph {
             .map(|b| {
                 (
                     u64::from(b.block_height),
-                    internal(&b.compute_root(None).unwrap()),
+                    internal(&b.compute_root(None).unwrap().to_string()),
                 )
             })
             .collect()
@@ -168,7 +171,11 @@ fn write(subject: &Hash32, bumps: &[MerklePath], entries: &[Entry]) -> Vec<u8> {
     });
     w.write_var_int(bumps.len() as u64);
     for bump in bumps {
-        w.write_bytes(&bump.to_binary());
+        w.write_bytes(
+            &bump
+                .to_binary()
+                .expect("the path holds only states a BUMP writes (#817)"),
+        );
     }
     w.write_var_int(entries.len() as u64);
     for entry in entries {
@@ -318,7 +325,7 @@ fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
                 .map(|b| {
                     (
                         u64::from(b.block_height),
-                        internal(&b.compute_root(None).unwrap()),
+                        internal(&b.compute_root(None).unwrap().to_string()),
                     )
                 })
                 .collect()
@@ -331,8 +338,8 @@ fn a_raw_unproven_ancestor_after_its_proven_descendant_is_accepted() {
 #[test]
 fn a_cursor_carries_the_edges_the_walk_needs() {
     // The stream walks the subject's graph at the end over the edges it kept
-    // (BSC3): a cursor between the proven `P` and its raw ancestor `A` holds
-    // `P`'s edge to `A`, and the resumed reading accepts, at every `k`.
+    // (BSC6 carries them): a cursor between the proven `P` and its raw ancestor
+    // `A` holds `P`'s edge to `A`, and the resumed reading accepts, at every `k`.
     let graph = Graph::build();
     let roots = graph.roots();
     let order: Vec<&Node> = ["Z", "V", "P", "W", "A", "C", "S"]
@@ -359,7 +366,7 @@ fn a_cursor_carries_the_edges_the_walk_needs() {
                 assert!(matches!(reader.step().unwrap(), Progress::Stepped));
             }
             let stored = reader.cursor().to_binary();
-            assert_eq!(&stored[..4], b"BSC3");
+            assert_eq!(&stored[..4], b"BSC6");
             let cursor = Cursor::from_binary(&stored).unwrap();
             assert_eq!(cursor.to_binary(), stored);
             let rest = &bytes[cursor.offset() as usize..];
@@ -381,7 +388,7 @@ fn an_unrelated_entry_is_refused_by_both_readers_in_every_order() {
     let mut bumps = graph.bumps.clone();
     let proven_stranger = tx(&[(&"2c".repeat(32), 0)], &[5]);
     bumps.push(MerklePath::from_coinbase_txid(
-        &proven_stranger.id(),
+        proven_stranger.txid(),
         950_000,
     ));
     let proven_stranger = Node {
@@ -401,13 +408,16 @@ fn an_unrelated_entry_is_refused_by_both_readers_in_every_order() {
         spends: vec!["Z"],
     };
     let stub = tx(&[(&"2d".repeat(32), 0)], &[5]).id();
-    bumps.push(MerklePath::from_coinbase_txid(&stub, 960_000));
+    bumps.push(MerklePath::from_coinbase_txid(
+        stub.parse().unwrap(),
+        960_000,
+    ));
     let roots: HashMap<u64, Hash32> = bumps
         .iter()
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect();
@@ -498,18 +508,19 @@ fn what_this_crates_writer_writes_its_own_two_readers_accept() {
             beef.merge_bump(bump.clone());
         }
         for node in order {
-            beef.merge_raw_tx(node.raw.clone(), node.bump);
+            beef.merge_raw_tx(node.raw.clone(), node.bump)
+                .expect("the bytes are one transaction");
         }
-        let bytes = beef.to_binary_atomic(&subject).unwrap();
+        let bytes = beef.to_binary_atomic(subject.parse().unwrap()).unwrap();
         let written = Beef::from_binary(&bytes).unwrap();
-        let txids: HashSet<String> = written.txs.iter().map(|t| t.txid()).collect();
+        let txids: HashSet<String> = written.txs().iter().map(|t| t.id()).collect();
         let expected: HashSet<String> = ["S", "P", "C", "Z", "W"]
             .iter()
             .map(|n| graph.node(n).txid.clone())
             .collect();
         assert_eq!(txids, expected, "merged {}", names(order));
-        assert_eq!(written.txs.last().unwrap().txid(), subject);
-        assert_eq!(written.bumps.len(), 3);
+        assert_eq!(written.txs().last().unwrap().txid(), subject);
+        assert_eq!(written.bumps().len(), 3);
         assert_eq!(
             verdicts(&bytes, &roots),
             [Ok(()), Ok(()), Ok(()), Ok(())],
@@ -528,16 +539,16 @@ fn what_this_crates_writer_writes_its_own_two_readers_accept() {
 /// and of no txid-only entry; atomic when that closure is every entry.
 fn ts3_accepts(bytes: &[u8]) -> bool {
     let beef = Beef::from_binary(bytes).unwrap();
-    let Some(subject) = beef.atomic_txid.clone() else {
+    let Some(subject) = beef.atomic_txid.map(|t| t.to_string()) else {
         return false;
     };
     let at: HashMap<String, usize> = beef
-        .txs
+        .txs()
         .iter()
         .enumerate()
-        .map(|(i, t)| (t.txid(), i))
+        .map(|(i, t)| (t.id(), i))
         .collect();
-    if at.len() != beef.txs.len() {
+    if at.len() != beef.txs().len() {
         return false;
     }
     let Some(&root) = at.get(&subject) else {
@@ -549,11 +560,11 @@ fn ts3_accepts(bytes: &[u8]) -> bool {
         if !included.insert(i) {
             continue;
         }
-        let entry = &beef.txs[i];
+        let entry = &beef.txs()[i];
         let proven = entry
             .bump_index()
-            .and_then(|b| beef.bumps.get(b))
-            .is_some_and(|b| b.contains(&entry.txid()));
+            .and_then(|b| beef.bumps().get(b))
+            .is_some_and(|b| b.contains(entry.txid()));
         if proven || entry.is_txid_only() {
             continue;
         }
@@ -561,13 +572,13 @@ fn ts3_accepts(bytes: &[u8]) -> bool {
             Some(t) => t.clone(),
             None => Transaction::from_binary(entry.raw_tx().unwrap()).unwrap(),
         };
-        for input in &t.inputs {
-            if let Some(&j) = at.get(&input.get_source_txid().unwrap()) {
+        for input in t.inputs() {
+            if let Some(&j) = at.get(&input.get_source_txid().unwrap().to_string()) {
                 stack.push(j);
             }
         }
     }
-    included.len() == beef.txs.len()
+    included.len() == beef.txs().len()
 }
 
 #[test]
@@ -581,25 +592,31 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
     let x = tx(&[(&"2f".repeat(32), 0)], &[50]);
     let y = tx(&[(&x.id(), 0)], &[40]);
     let mut bumps = graph.bumps.clone();
-    bumps.insert(0, MerklePath::from_coinbase_txid(&x.id(), 990_000));
+    bumps.insert(0, MerklePath::from_coinbase_txid(x.txid(), 990_000));
     let mut roots = graph.roots();
-    roots.insert(990_000, internal(&bumps[0].compute_root(None).unwrap()));
+    roots.insert(
+        990_000,
+        internal(&bumps[0].compute_root(None).unwrap().to_string()),
+    );
 
     let mut beef = Beef::new();
     for bump in &bumps {
         beef.merge_bump(bump.clone());
     }
-    beef.merge_raw_tx(x.to_binary(), Some(0));
-    beef.merge_raw_tx(y.to_binary(), None);
+    beef.merge_raw_tx(x.to_binary(), Some(0))
+        .expect("the bytes are one transaction");
+    beef.merge_raw_tx(y.to_binary(), None)
+        .expect("the bytes are one transaction");
     for node in &graph.nodes {
-        beef.merge_raw_tx(node.raw.clone(), node.bump.map(|b| b + 1));
+        beef.merge_raw_tx(node.raw.clone(), node.bump.map(|b| b + 1))
+            .expect("the bytes are one transaction");
     }
-    let all = beef.clone().to_binary();
+    let all = beef.clone().to_binary().expect("the BEEF is writable");
     let subject = graph.node("S").txid.clone();
-    let bytes = beef.to_binary_atomic(&subject).unwrap();
+    let bytes = beef.to_binary_atomic(subject.parse().unwrap()).unwrap();
 
     let written = Beef::from_binary(&bytes).unwrap();
-    let txids: Vec<String> = written.txs.iter().map(|t| t.txid()).collect();
+    let txids: Vec<String> = written.txs().iter().map(|t| t.id()).collect();
     for absent in [
         x.id(),
         y.id(),
@@ -611,10 +628,10 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
     assert_eq!(txids.len(), 5);
     assert_eq!(txids.last(), Some(&subject));
     // The BUMPs of `P`, `Z`, `W`, renumbered from 0; each proves its entry.
-    assert_eq!(written.bumps.len(), 3);
-    for entry in &written.txs {
+    assert_eq!(written.bumps().len(), 3);
+    for entry in written.txs() {
         if let Some(b) = entry.bump_index() {
-            assert!(written.bumps[b].contains(&entry.txid()));
+            assert!(written.bumps()[b].contains(entry.txid()));
         }
     }
     assert_eq!(verdicts(&bytes, &roots), [Ok(()), Ok(()), Ok(()), Ok(())]);
@@ -629,7 +646,7 @@ fn the_atomic_writer_emits_the_brc95_closure_and_drops_the_rest() {
         [Err(Kind::UnrelatedTransaction); 4]
     );
     // The non-atomic writer is unchanged: all nine.
-    assert_eq!(Beef::from_binary(&all).unwrap().txs.len(), 9);
+    assert_eq!(Beef::from_binary(&all).unwrap().txs().len(), 9);
 }
 
 #[test]
@@ -656,7 +673,7 @@ fn every_accepted_vector_round_trips_through_the_atomic_writer() {
             .collect();
         let subject = vector["expected"]["subject_txid"].as_str().unwrap();
         let mut beef = Beef::from_binary(&bytes).unwrap();
-        let again = beef.to_binary_atomic(subject).unwrap();
+        let again = beef.to_binary_atomic(subject.parse().unwrap()).unwrap();
         assert_eq!(
             verdicts(&again, &roots),
             [Ok(()), Ok(()), Ok(()), Ok(())],
@@ -669,7 +686,7 @@ fn every_accepted_vector_round_trips_through_the_atomic_writer() {
             "{id}: the TS 3 model's verdict on the vector"
         );
         let written = Beef::from_binary(&again).unwrap();
-        assert_eq!(written.txs.last().unwrap().txid(), subject, "{id}");
+        assert_eq!(written.txs().last().unwrap().txid(), subject, "{id}");
         accepted += 1;
     }
     assert_eq!(accepted, 4);
@@ -711,7 +728,7 @@ fn the_leans_w4_bytes_are_refused_under_the_graph_rule() {
     for (name, offset, named, scripted) in rows {
         let bytes = std::fs::read(dir.join(format!("{name}.bin"))).unwrap();
         let beef = Beef::from_binary(&bytes).unwrap();
-        let txid = internal(named.unwrap_or(&beef.txs.last().unwrap().txid()));
+        let txid = internal(named.unwrap_or(&beef.txs().last().unwrap().id()));
         let expected = Verdict::Invalid {
             offset,
             kind: Kind::UnrelatedTransaction,
@@ -748,7 +765,7 @@ fn proven_with_inputs(inputs: usize, atomic: bool) -> (Vec<u8>, HashMap<u64, Has
         .collect();
     let parents: Vec<(&str, u32)> = parents.iter().map(|(t, v)| (t.as_str(), *v)).collect();
     let t = tx(&parents, &[1]);
-    let bump = MerklePath::from_coinbase_txid(&t.id(), 970_000);
+    let bump = MerklePath::from_coinbase_txid(t.txid(), 970_000);
     let node = Node {
         name: "M",
         raw: t.to_binary(),
@@ -756,7 +773,10 @@ fn proven_with_inputs(inputs: usize, atomic: bool) -> (Vec<u8>, HashMap<u64, Has
         bump: Some(0),
         spends: vec![],
     };
-    let roots = HashMap::from([(970_000u64, internal(&bump.compute_root(None).unwrap()))]);
+    let roots = HashMap::from([(
+        970_000u64,
+        internal(&bump.compute_root(None).unwrap().to_string()),
+    )]);
     let bytes = write(&internal(&node.txid), &[bump], &[Entry::Raw(&node)]);
     // Without the prefix: the plain BEEF behind its 36 bytes.
     let bytes = if atomic { bytes } else { bytes[36..].to_vec() };
@@ -776,7 +796,7 @@ fn the_edges_are_kept_only_under_a_subject() {
             let (bytes, roots) = proven_with_inputs(INPUTS, atomic);
             let subject = named.then(|| {
                 let beef = Beef::from_binary(&bytes).unwrap();
-                internal(&beef.txs[0].txid())
+                internal(&beef.txs()[0].id())
             });
             let mut reader = if scripts {
                 StreamVerifier::new(bytes.as_slice(), &roots, subject)
@@ -816,7 +836,7 @@ fn ts_order(graph: &Graph) -> (Vec<u8>, Vec<&Node>) {
 
 /// The inputs of a node's transaction.
 fn inputs_of(node: &Node) -> usize {
-    Transaction::from_binary(&node.raw).unwrap().inputs.len()
+    Transaction::from_binary(&node.raw).unwrap().inputs().len()
 }
 
 #[test]
@@ -845,16 +865,20 @@ fn a_bsc2_cursor_reads_as_bsc3_with_no_edges() {
         // then the `wanted` byte, 0 (no pending transaction follows).
         let read: Vec<&Node> = (bumps..k).map(|i| order[(i - bumps) as usize]).collect();
         let edges: usize = read.iter().map(|n| inputs_of(n)).sum();
-        let tail = 8 + 1 + read.len() * (32 + 1) + 32 * edges + 1;
+        // The input count (8), the edges (one entry per raw transaction read:
+        // txid, count, the txids), the wanted byte and BSC6's two trailing
+        // presence bytes (the held set and the metered work, both 0 here).
+        let tail = 8 + 1 + read.len() * (32 + 1) + 32 * edges + 1 + 2;
         assert_eq!(
             stored[stored.len() - tail..][..8],
             (edges as u64).to_le_bytes(),
             "k = {k}"
         );
         assert_eq!(stored[stored.len() - tail + 8], read.len() as u8, "k = {k}");
-        let mut bsc2 = b"BSC2".to_vec();
-        bsc2.extend_from_slice(&stored[4..stored.len() - tail]);
-        bsc2.push(0);
+        // The BSC2 an earlier version wrote for the same state: the BSC6 only
+        // additions (the last raw entry's length and proof word, the subject
+        // entry, the two trailing presence bytes) stripped and the edges cut.
+        let bsc2 = cursor_downgrade::to_bsc2(&stored, tail);
         let cursor = Cursor::from_binary(&bsc2).unwrap();
         let rest = &bytes[cursor.offset() as usize..];
         if read.is_empty() {
@@ -888,7 +912,9 @@ fn a_cursor_whose_edges_are_not_strictly_ascending_is_refused() {
         assert!(matches!(reader.step().unwrap(), Progress::Stepped));
     }
     let stored = reader.cursor().to_binary();
-    let at = stored.len() - 1 - 3 * (32 + 1 + 32) - 1;
+    // From the end: the wanted byte and BSC6's two trailing presence bytes (3),
+    // the three edges (txid, count, one prev each), the edges count byte.
+    let at = stored.len() - 3 - 3 * (32 + 1 + 32) - 1;
     assert_eq!(stored[at], 3);
     assert_eq!(stored[at - 8..at], 3u64.to_le_bytes());
     let first = stored[at + 1..at + 1 + 65].to_vec();
@@ -934,8 +960,8 @@ fn xy_pair(parent_earlier: bool) -> (Vec<u8>, HashMap<u64, Hash32>, Node, Node) 
         .find(|(y, x)| (trie_order(&y.id()) < trie_order(&x.id())) == parent_earlier)
         .unwrap();
     let bumps = vec![
-        MerklePath::from_coinbase_txid(&s.id(), 980_000),
-        MerklePath::from_coinbase_txid(&y.id(), 980_001),
+        MerklePath::from_coinbase_txid(s.txid(), 980_000),
+        MerklePath::from_coinbase_txid(y.txid(), 980_001),
     ];
     let node = |name, t: &Transaction, bump, spends| Node {
         name,
@@ -959,7 +985,7 @@ fn xy_pair(parent_earlier: bool) -> (Vec<u8>, HashMap<u64, Hash32>, Node, Node) 
         .map(|b| {
             (
                 u64::from(b.block_height),
-                internal(&b.compute_root(None).unwrap()),
+                internal(&b.compute_root(None).unwrap().to_string()),
             )
         })
         .collect();

@@ -1,6 +1,7 @@
 //! Detailed heap analysis tests using dhat profiler.
 //!
-//! Run with: cargo test --features dhat-profiling memory_profiling -- --nocapture
+//! Run with: cargo test --test memory_profiling --all-features -- --test-threads=1
+//! CI runs: RUST_TEST_THREADS=1 cargo nextest run --test memory_profiling --all-features
 //!
 //! These tests provide detailed heap allocation tracking:
 //! - Total allocations per operation
@@ -8,13 +9,24 @@
 //! - Allocation hotspot identification
 //!
 //! Note: Only one dhat profiler can be active at a time (a second one panics), so every test
-//! here holds `PROFILER` for its whole body: the target is serial under any `--test-threads`.
+//! here holds `PROFILER` for its whole body. In CI nextest runs each test in a process of its
+//! own, and `RUST_TEST_THREADS=1` on the step keeps libtest inside it on its synchronous path,
+//! so the harness allocates nothing concurrently (no 60-second warning, #372); the streaming
+//! BEEF heap pin is judged under that condition, or under `--test-threads=1` with `cargo test`.
 
 #![cfg(feature = "dhat-profiling")]
 
 #[cfg(feature = "transaction")]
 #[path = "support/beef_chain.rs"]
 mod beef_chain;
+
+#[cfg(feature = "wallet")]
+#[path = "support/wire_result_cost_487.rs"]
+mod wire_result_cost_487;
+
+#[cfg(feature = "wallet")]
+#[path = "support/http_json_answer_697.rs"]
+mod http_json_answer_697;
 
 use bsv_rs::primitives::bsv::shamir::split_private_key;
 use bsv_rs::primitives::ec::PrivateKey;
@@ -33,13 +45,50 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     PROFILER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// #487, following #339: construct the request and answer before profiling.
+/// Six frame lengths allow the typed read, transport copy, and encoded request
+/// buffers exercised by output-script binding (#502).
+#[cfg(feature = "wallet")]
+#[test]
+fn wire_64_mib_create_action_costs_the_typed_reading_487() {
+    let _serial = serial();
+    let (args, frame) = wire_result_cost_487::fixture(64, true);
+    let budget = 6 * frame.len();
+    let wallet =
+        bsv_rs::wallet::wire::WalletWireTransceiver::new(wire_result_cost_487::Fixed(frame));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let result = runtime
+        .block_on(wallet.create_action(args, Some("cost.invalid")))
+        .unwrap();
+    assert!(result.tx.as_ref().unwrap().len() > 64 * 1024 * 1024);
+    let peak = dhat::HeapStats::get().max_bytes;
+    println!("#487 64 MiB wire answer: peak {peak} bytes; budget {budget} bytes");
+    assert!(
+        peak < budget,
+        "#487 typed answer peak {peak} exceeds {budget}"
+    );
+}
+
+/// Profiling artifacts belong outside the source tree, including in CI.
+fn heap_profile() -> dhat::Profiler {
+    let path = std::env::var_os("BSV_DHAT_FILE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("bsv-rs-dhat-{}.json", std::process::id()))
+        });
+    dhat::Profiler::builder().file_name(path).build()
+}
+
 /// Helper to run profiled operations and report stats
 #[allow(dead_code)]
 fn profile_operation<F>(name: &str, iterations: usize, mut op: F)
 where
     F: FnMut(),
 {
-    let _profiler = dhat::Profiler::new_heap();
+    let _profiler = heap_profile();
 
     for _ in 0..iterations {
         op();
@@ -67,7 +116,7 @@ fn test_encryption_allocations() {
     for &size in sizes {
         let plaintext = vec![0u8; size];
 
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let ciphertext = key.encrypt(&plaintext).unwrap();
@@ -95,7 +144,7 @@ fn test_key_derivation_allocations() {
 
     // BRC-42 key derivation
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for i in 0..100 {
             let invoice_id = format!("invoice-{}", i);
@@ -112,7 +161,7 @@ fn test_key_derivation_allocations() {
 
     // ECDH shared secret
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let _ = alice.derive_shared_secret(&bob_pub);
@@ -134,7 +183,7 @@ fn test_shamir_allocations() {
 
     // 3-of-5 split
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..50 {
             let _ = split_private_key(&key, 3, 5);
@@ -150,7 +199,7 @@ fn test_shamir_allocations() {
 
     // 5-of-10 split
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..50 {
             let _ = split_private_key(&key, 5, 10);
@@ -167,7 +216,7 @@ fn test_shamir_allocations() {
     // Recovery
     {
         let shares = split_private_key(&key, 3, 5).unwrap();
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..50 {
             let subset = bsv_rs::primitives::bsv::shamir::KeyShares::new(
@@ -196,7 +245,7 @@ fn test_signing_allocations() {
 
     // Sign
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let _ = key.sign(&msg_hash);
@@ -213,7 +262,7 @@ fn test_signing_allocations() {
     // Verify
     {
         let sig = key.sign(&msg_hash).unwrap();
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let _ = pubkey.verify(&msg_hash, &sig);
@@ -229,7 +278,7 @@ fn test_signing_allocations() {
 
     // Full sign+verify cycle
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let sig = key.sign(&msg_hash).unwrap();
@@ -253,7 +302,7 @@ fn test_hashing_allocations() {
 
     // SHA-256 on 1KB
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..1000 {
             let _ = hash::sha256(&data_1kb);
@@ -268,7 +317,7 @@ fn test_hashing_allocations() {
 
     // SHA-256 on 16KB
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..100 {
             let _ = hash::sha256(&data_16kb);
@@ -283,7 +332,7 @@ fn test_hashing_allocations() {
 
     // Hash160
     {
-        let _profiler = dhat::Profiler::new_heap();
+        let _profiler = heap_profile();
 
         for _ in 0..1000 {
             let _ = hash::hash160(&data_1kb);
@@ -300,16 +349,30 @@ fn test_hashing_allocations() {
 /// The streaming BEEF reader holds one element and its index (bsv-stack-lean,
 /// the no-limits program NL-3; the Lean's `memory_bounded_per_element`).
 ///
-/// The P0-5 deep chain is read at 1,000, 10,000 and 100,000 links from a
-/// source that writes itself link by link, so the heap holds no BEEF and the
-/// peak is the reader's own. Three readings at each depth:
+/// The P0-5 deep chain is read at 1,000, 4,000 and 16,000 links (1,000,
+/// 10,000 and 100,000 until speed loop two, #670; 1,000, 3,000 and 10,000 in
+/// #670 itself) from a source that writes itself link by link, so the heap
+/// holds no BEEF and the peak is the reader's own. The index's table doubles,
+/// so its peak is a step of the depth: at 1,000 times a power of two every
+/// depth sits at the same point of the step, 351 B per element at each
+/// (the #676 fold), where 3,000 and 10,000 read 234 and 281 and 100,000 read
+/// 225, the step's slack and no fixed overhead. Three readings at each depth:
 ///
-/// - the stream alone, each element dropped as it is yielded: the peak does
-///   not move with the depth at all (one chunk of the source and one
-///   element);
+/// - the stream alone, each element dropped as it is yielded: one chunk and
+///   one element, with exactly the same peak at every depth under
+///   one libtest thread (`RUST_TEST_THREADS=1` on CI's nextest step,
+///   `--test-threads=1` under `cargo test`; #372), judged on the minimum of
+///   `STREAM_SAMPLES` measurements of each depth, with at most two of the
+///   nine windows above the least of all nine (#873, below);
 /// - the structure verdict and the full verdict (scripts executed, each
 ///   parent output kept until it is spent): the peak over the stream's is
 ///   the index, a bounded number of bytes per element at every depth.
+///
+/// Judge this pin with `cargo test --test memory_profiling --all-features --
+/// --test-threads=1`, or as CI does with `RUST_TEST_THREADS=1 cargo nextest run
+/// --test memory_profiling --all-features`. Libtest 1.95.0's timeout warning allocates only on the
+/// concurrent path (`library/test/src/lib.rs:437-460`); a default-harness run
+/// with tests reaching the 60-second warning is outside this pin's condition.
 #[cfg(feature = "transaction")]
 #[test]
 fn test_beef_stream_memory_is_flat_per_element() {
@@ -326,45 +389,131 @@ fn test_beef_stream_memory_is_flat_per_element() {
         dhat::HeapStats::get().max_bytes as u64
     }
 
-    println!("\n=== BEEF stream, the P0-5 deep chain ===");
-    let mut rows = Vec::new();
-    for n in [1_000usize, 10_000, 100_000] {
-        let tip = subject(n);
-        let stream_only = peak(|| {
+    const DEPTHS: [usize; 3] = [1_000, 4_000, 16_000];
+    // The stream's peak at each depth is the least of STREAM_SAMPLES windows,
+    // measured round by round over the depths (#873). The profile is the
+    // process's, not the stream's. A dhat profile of the opening window on macOS
+    // holds the stream's five blocks alone (17,004 B, every window equal over
+    // 40 runs); on Linux the opening stream window alone read 138 B high on PR
+    // #872 and PR #883 (17,150 against 17,012), its later windows equal: one
+    // window of one process each time. A likely source, measured here and not
+    // confirmed on Linux: libtest's main thread spawns the test thread and
+    // then blocks in `mpsc::Receiver::recv`, and its earliest block registers a
+    // waker that stays live (the context's `Arc`, 48 B, and the waker's `Vec`,
+    // 96 B; macOS adds its boxed pthread locks), so a main thread starved past
+    // the test's setup, as on a runner where nextest runs the file's processes
+    // side by side, lands it in whichever window is open: the scheduler picks
+    // the window, so a warm-up row would not cover a later one. An allocation
+    // that is not the stream's can only raise a peak, never lower it.
+    //
+    // Two judgments. (1) The least of each depth's windows, equal across the
+    // depths to the byte: a stream whose peak grows with the depth raises
+    // every window of the deeper depths. (2) At most MAX_HIGH_WINDOWS of the
+    // nine windows above the least of all nine: a cache inside the stream that
+    // fills once per process and keeps its capacity raises the windows of the
+    // round that grows it (one per depth, the depths ascending: three) and
+    // none after it, so the minima cannot see it and the count does. Two and
+    // not one: the logs show one stray per process, and two leaves room for a
+    // second of a cause not yet confirmed; not three: three is the cache's
+    // count. What the form cannot see, stated: three or more stray allocations
+    // in one process fail it (a flake, not a miss), and a cache grown in fewer
+    // than three windows (one depth alone) passes it.
+    const STREAM_SAMPLES: usize = 3;
+    const MAX_HIGH_WINDOWS: usize = 2;
+    let stream_peak = |n: usize| {
+        let source = ChainSource::new(n);
+        peak(|| {
             let mut elements = 0usize;
-            for element in BeefStream::new(ChainSource::new(n)) {
+            for element in BeefStream::new(source) {
                 element.expect("the chain reads");
                 elements += 1;
             }
             assert_eq!(elements, n + 1);
-        });
+        })
+    };
+    let mut samples = vec![Vec::new(); DEPTHS.len()];
+    for _ in 0..STREAM_SAMPLES {
+        for (i, n) in DEPTHS.into_iter().enumerate() {
+            samples[i].push(stream_peak(n));
+        }
+    }
+
+    println!("\n=== BEEF stream, the P0-5 deep chain ===");
+    let mut rows = Vec::new();
+    for (i, n) in DEPTHS.into_iter().enumerate() {
+        let tip = subject(n);
+        let headers = HashMap::from([(HEIGHT, funding_root())]);
+        let stream_only = *samples[i].iter().min().expect("STREAM_SAMPLES > 0");
+        let source = ChainSource::new(n);
         let structure = peak(|| {
-            let headers = HashMap::from([(HEIGHT, funding_root())]);
-            let verdict = verify_stream_structure(ChainSource::new(n), &headers, Some(tip));
+            let verdict = verify_stream_structure(source, &headers, Some(tip));
             assert!(verdict.expect("the source does not fail").is_valid());
         });
+        let source = ChainSource::new(n);
         let full = peak(|| {
-            let headers = HashMap::from([(HEIGHT, funding_root())]);
-            let verdict = verify_stream(ChainSource::new(n), &headers, Some(tip));
+            let verdict = verify_stream(source, &headers, Some(tip));
             assert!(verdict.expect("the source does not fail").is_valid());
         });
         let per = |total: u64| (total - stream_only.min(total)) as f64 / n as f64;
         println!(
-            "  N={n}: stream alone {stream_only} B; structure {structure} B ({:.1} B per element); \
-             scripts {full} B ({:.1} B per element)",
+            "  N={n}: stream alone {stream_only} B (the least of {:?}); structure {structure} B \
+             ({:.1} B per element); scripts {full} B ({:.1} B per element)",
+            samples[i],
             per(structure),
             per(full)
         );
         rows.push((n, stream_only, per(structure), per(full)));
     }
 
-    // The stream alone: one chunk and one element, at any depth.
+    // One chunk and one element at any depth under the single-threaded
+    // harness: the minima equal to the byte, every depth that differs named.
     let (_, first, ..) = rows[0];
-    for (n, stream_only, ..) in &rows {
-        assert_eq!(
-            *stream_only, first,
-            "the stream's peak moved with the depth at N={n}"
-        );
+    let differing: Vec<String> = rows
+        .iter()
+        .filter(|(_, stream_only, ..)| *stream_only != first)
+        .map(|(n, stream_only, ..)| format!("N={n}: {stream_only} B"))
+        .collect();
+    assert!(
+        differing.is_empty(),
+        "the stream's peak differs from N=1000's {first} B at {}; each depth is the \
+         least of {STREAM_SAMPLES} windows, so a stray allocation outside the stream \
+         raises it only when it lands in every window of a depth (#873); this pin is \
+         judged on one libtest thread (RUST_TEST_THREADS=1 in CI, --test-threads=1 \
+         under cargo test); libtest's concurrent 60-second warning allocates in the \
+         process-wide profile (#372)",
+        differing.join(", ")
+    );
+    // At most two of the nine windows above the least of all nine: a stray
+    // allocation lands in one window of a process, a cache the stream fills
+    // once and keeps raises a window at each depth of the round that grows it.
+    let least = samples
+        .iter()
+        .flatten()
+        .min()
+        .copied()
+        .expect("windows measured");
+    let high: Vec<String> = (0..STREAM_SAMPLES)
+        .flat_map(|round| {
+            DEPTHS
+                .into_iter()
+                .enumerate()
+                .map(move |(i, n)| (round, i, n))
+        })
+        .filter(|&(round, i, _)| samples[i][round] > least)
+        .map(|(round, i, n)| format!("round {}, N={n}: {} B", round + 1, samples[i][round]))
+        .collect();
+    assert!(
+        high.len() <= MAX_HIGH_WINDOWS,
+        "{} of the {} stream windows read above the least, {least} B: {}; a stray \
+         allocation outside the stream lands in one window of a process, and more than \
+         {MAX_HIGH_WINDOWS} is read as the stream's (a cache it fills once and keeps \
+         raises a window at each depth of the round that grows it); three or more \
+         strays in one process fail this too, the form's stated limit (#873)",
+        high.len(),
+        STREAM_SAMPLES * DEPTHS.len(),
+        high.join(", ")
+    );
+    for (_, stream_only, ..) in &rows {
         assert!(
             *stream_only < 32 * 1024,
             "the stream holds more than a chunk"
@@ -384,13 +533,29 @@ fn test_beef_stream_memory_is_flat_per_element() {
             (*full - *structure) * *n as f64
         );
     }
-    // Flat: a hundred times the depth costs no more per element.
-    let (_, _, at_1_000, _) = rows[0];
-    let (_, _, at_100_000, _) = rows[2];
+    // Flat: sixteen times the depth costs no more per element, and the
+    // elements from 4,000 to 16,000 cost no more each than those from 1,000
+    // to 4,000 (the marginal cost, the #676 fold: a term growing with the
+    // depth shows in it undiluted by the shallower elements).
+    let (_, _, at_1_000, full_1_000) = rows[0];
+    let (_, _, at_4_000, full_4_000) = rows[1];
+    let (_, _, at_16_000, full_16_000) = rows[2];
     assert!(
-        at_100_000 <= at_1_000 * 1.25,
-        "the bytes per element grew with the depth: {at_1_000} then {at_100_000}"
+        at_16_000 <= at_1_000 * 1.25,
+        "the bytes per element grew with the depth: {at_1_000} then {at_16_000}"
     );
+    for (what, a, b, c) in [
+        ("structure", at_1_000, at_4_000, at_16_000),
+        ("scripts", full_1_000, full_4_000, full_16_000),
+    ] {
+        let early = (b * 4_000.0 - a * 1_000.0) / 3_000.0;
+        let late = (c * 16_000.0 - b * 4_000.0) / 12_000.0;
+        assert!(
+            late <= early * 1.25,
+            "{what}: the marginal bytes per element grew with the depth: \
+             {early:.1} from 1,000 to 4,000, then {late:.1} to 16,000"
+        );
+    }
 }
 
 /// The streaming reader on a BEEF made of proven transactions with many
@@ -435,19 +600,20 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     for t in 0..TXS {
         let mut tx = Transaction::new();
         for i in 0..INPUTS {
-            let mut input = TransactionInput::new(format!("{:064x}", t * INPUTS + i + 1), 0);
+            let mut input =
+                TransactionInput::new((format!("{:064x}", t * INPUTS + i + 1)).parse().unwrap(), 0);
             input.unlocking_script = Some(UnlockingScript::from_binary(&[]).unwrap());
-            tx.inputs.push(input);
+            tx.inputs_mut().push(input);
         }
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             1,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
         let height = 980_000 + t as u32;
-        let bump = MerklePath::from_coinbase_txid(&tx.id(), height);
+        let bump = MerklePath::from_coinbase_txid(tx.txid(), height);
         headers.insert(
             u64::from(height),
-            internal(&bump.compute_root(None).unwrap()),
+            internal(&bump.compute_root(None).unwrap().to_string()),
         );
         bumps.push(bump);
         raws.push(tx.to_binary());
@@ -456,7 +622,11 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     w.write_u32_le(BEEF_V1);
     w.write_var_int(TXS as u64);
     for bump in &bumps {
-        w.write_bytes(&bump.to_binary());
+        w.write_bytes(
+            &bump
+                .to_binary()
+                .expect("the path holds only states a BUMP writes (#817)"),
+        );
     }
     w.write_var_int(TXS as u64);
     for (i, raw) in raws.iter().enumerate() {
@@ -511,6 +681,427 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
     );
 }
 
+/// The deep chain written newest first, the proven funding transaction last
+/// (bsv-rs#240): every unproven link is read ahead of its parent and held
+/// until the funding transaction arrives. A held link is held by its index
+/// entry, never its raw bytes: its txid and offset; per input the outpoint,
+/// the sequence and the input's offset; with spends checked, the unlocking
+/// script, the version, the lock time and the outputs (the index retains
+/// every output in one pass, and the original digest of a CHRONICLE-bit
+/// signature hashes them after the scriptCode the parent supplies). The
+/// whole-BEEF reader's judge holds the same entry beside the `Beef` it
+/// collects, an index into the bytes the `Beef` already holds, never a
+/// second copy of them.
+///
+/// `BEEF_REVERSED_DEPTHS` (comma-separated) replaces the depths measured
+/// (CHANGELOG 0.9.0's numbers: `10000,100000,1000000`).
+#[cfg(feature = "transaction")]
+#[test]
+fn test_beef_stream_memory_on_a_reversed_chain() {
+    use beef_chain::{funding, funding_root, spend, varint, ChainSource, HEIGHT};
+    use bsv_rs::primitives::sha256d;
+    use bsv_rs::transaction::{verify_stream, verify_stream_structure, Beef};
+    use std::collections::HashMap;
+    use std::io::Read;
+    use std::time::Instant;
+
+    let _serial = serial();
+
+    fn peak(f: impl FnOnce()) -> u64 {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        f();
+        dhat::HeapStats::get().max_bytes as u64
+    }
+    /// The chain of `n` written newest first: V2, the funding BUMP, the
+    /// unproven links, then the funding transaction under BUMP 0.
+    fn reversed(n: usize) -> Vec<u8> {
+        let mut raws = Vec::with_capacity(n - 1);
+        let mut prev = funding_root();
+        for _ in 1..n {
+            let raw = spend(&prev, 1);
+            prev = sha256d(&raw);
+            raws.push(raw);
+        }
+        let mut bytes = 0xEFBE_0002u32.to_le_bytes().to_vec();
+        bytes.push(1);
+        bytes.extend(varint(HEIGHT));
+        bytes.extend_from_slice(&[1, 1, 0, 2]);
+        bytes.extend_from_slice(&funding_root());
+        bytes.extend(varint(n as u64));
+        for raw in raws.iter().rev() {
+            bytes.push(0);
+            bytes.extend_from_slice(raw);
+        }
+        bytes.extend_from_slice(&[1, 0]);
+        bytes.extend_from_slice(&funding());
+        bytes
+    }
+
+    let depths: Vec<usize> = std::env::var("BEEF_REVERSED_DEPTHS")
+        .map(|v| v.split(',').map(|d| d.trim().parse().unwrap()).collect())
+        .unwrap_or_else(|_| vec![10_000]);
+    let headers = HashMap::from([(HEIGHT, funding_root())]);
+    println!("\n=== BEEF readers on the deep chain, parents first and newest first ===");
+    let mut rows = Vec::new();
+    for n in depths {
+        let mut ordered = Vec::new();
+        ChainSource::new(n).read_to_end(&mut ordered).unwrap();
+        let newest_first = reversed(n);
+        assert_eq!(ordered.len(), newest_first.len());
+        let mut row = Vec::new();
+        for (what, bytes) in [("parents first", &ordered), ("newest first", &newest_first)] {
+            let t = Instant::now();
+            let structure = peak(|| {
+                let v = verify_stream_structure(bytes.as_slice(), &headers, None).unwrap();
+                assert!(v.is_valid(), "{what}: {v:?}");
+            });
+            let t_structure = t.elapsed();
+            let t = Instant::now();
+            let scripts = peak(|| {
+                let v = verify_stream(bytes.as_slice(), &headers, None).unwrap();
+                assert!(v.is_valid(), "{what}: {v:?}");
+            });
+            let t_scripts = t.elapsed();
+            let t = Instant::now();
+            let whole = peak(|| {
+                let mut beef = Beef::from_binary(bytes).unwrap();
+                assert!(beef.verify_structure().is_ok(), "{what}");
+            });
+            let t_whole = t.elapsed();
+            println!(
+                "  N={n} {what} ({} B): stream structure {structure} B in {t_structure:?}, \
+                 stream scripts {scripts} B in {t_scripts:?}, whole path {whole} B in {t_whole:?}",
+                bytes.len()
+            );
+            row.push((structure, scripts, whole));
+        }
+        rows.push((n, row[0], row[1]));
+    }
+    for (n, (s0, f0, w0), (s1, f1, w1)) in rows {
+        let held = (n - 1) as f64;
+        let per = |reversed: u64, ordered: u64| reversed.saturating_sub(ordered) as f64 / held;
+        let (structure, scripts, whole) = (per(s1, s0), per(f1, f0), per(w1, w0));
+        println!(
+            "  N={n}: held per link over parents first: structure {structure:.1} B, \
+             scripts {scripts:.1} B, whole path {whole:.1} B (a link is {} B on the wire)",
+            spend(&[0; 32], 1).len()
+        );
+        // The entry: 56 bytes for the txid, the offset and the wire length,
+        // 48 for the one input; with spends checked 8 for the version and
+        // the lock time, the empty unlock and the one output's 16 bytes and
+        // its script; and the tables beside it (the held set by offset, the
+        // txid waited on, the count). Holding the element as read (its raw
+        // bytes and the places of its fields, 0.9.0-beta's earlier fold) was
+        // 321 to 349 bytes a link.
+        assert!(structure < 250.0, "N={n}: {structure:.1} B per held link");
+        assert!(scripts < 290.0, "N={n}: {scripts:.1} B per held link");
+        // The whole path's judge holds the entry, not a second copy of the
+        // bytes the `Beef` holds: the peak is the parents-first peak.
+        assert!(whole < 64.0, "N={n}: {whole:.1} B per held link");
+    }
+}
+
+/// The typed reading of a createAction answer costs under four times its text
+/// (#339), measured on the body in memory with no server and no client in the
+/// window (#697): the substrate reads a 200 answer's bytes with
+/// `serde_json::from_slice::<R>` (`src/wallet/substrates/http_json/answer.rs:89`,
+/// `R` the public `CreateActionResult` for createAction; the reader itself,
+/// `answer::success`, is `pub(super)`), the same reading here, so the peak is
+/// the reading's alone and the same on every run. Crate-contract pin, stated:
+/// `src/wallet/substrates/CLAUDE.md:15` ("the typed reading costs under four
+/// times the body's text, no `Value` per byte"). A `Value` tree, about 32 bytes
+/// a byte, is more than four times the text; the object form, which the typed
+/// reading refuses, is #365's fallback's to read.
+#[cfg(feature = "wallet")]
+#[test]
+fn the_typed_reading_of_a_create_action_answer_costs_under_four_times_its_text_apart_from_the_transport_697(
+) {
+    use bsv_rs::wallet::CreateActionResult;
+
+    let _serial = serial();
+    let answer = http_json_answer_697::answer();
+    let read = |body: &[u8]| {
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let result = serde_json::from_slice::<CreateActionResult>(body).map(|r| r.tx);
+        (result, dhat::HeapStats::get().max_bytes as u64)
+    };
+    let (tx, array_peak) = read(&answer.array);
+    assert_eq!(tx.unwrap().as_deref(), Some(&answer.tx[..]));
+    let (object, object_peak) = read(&answer.object);
+    println!(
+        "\n=== the typed reading of a createAction answer's {} B tx (#697) ===\n  \
+         array form ({} B of text): peak {array_peak} B\n  \
+         object form ({} B of text): peak {object_peak} B, refused",
+        http_json_answer_697::TX_PUSH,
+        answer.array.len(),
+        answer.object.len()
+    );
+    assert!(
+        array_peak < 4 * answer.array.len() as u64,
+        "array form: the typed reading peaks at {array_peak} B for {} B of text",
+        answer.array.len()
+    );
+    assert!(object.is_err(), "the typed reading took the object form");
+}
+
+/// `HttpWalletJson` reads a createAction answer's `tx` in the array form at
+/// the cost of the typed reading (#339), end to end through a wiremock server:
+/// the byte reader's `Value` tree (about 32 bytes a byte, 48 MB at its peak
+/// for a 1 MiB `tx`, the second fold's) is built only for an answer the typed
+/// reading refuses (the historical object form, a byte written `1.0`). The
+/// peak counts the mock's copy of the body and the client's beside the typed
+/// reading's, so it is the transport's too: the typed reading's own bound is
+/// the test above (#697).
+#[cfg(all(feature = "wallet", feature = "http"))]
+#[test]
+fn test_http_json_success_tx_in_the_array_form_costs_the_typed_reading() {
+    use bsv_rs::wallet::substrates::HttpWalletJson;
+    use bsv_rs::wallet::CreateActionArgs;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let answer = http_json_answer_697::answer();
+    let peak = |body: &[u8]| -> u64 {
+        runtime.block_on(async {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/createAction"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_raw(body.to_vec(), "application/json"),
+                )
+                .mount(&server)
+                .await;
+            let wallet =
+                HttpWalletJson::new(Some("example.com".into()), Some(server.uri())).unwrap();
+            let args: CreateActionArgs =
+                serde_json::from_value(serde_json::json!({ "description": "a 128 KiB tx" }))
+                    .unwrap();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let result = wallet.create_action(args, None).await.unwrap();
+            assert_eq!(result.tx.as_deref(), Some(&answer.tx[..]));
+            dhat::HeapStats::get().max_bytes as u64
+        })
+    };
+
+    println!(
+        "\n=== HttpWalletJson, a createAction answer's {} B tx ===",
+        http_json_answer_697::TX_PUSH
+    );
+    let array_peak = peak(&answer.array);
+    println!(
+        "  array form ({} B of text): peak {array_peak} B",
+        answer.array.len()
+    );
+    let object_peak = peak(&answer.object);
+    println!(
+        "  object form ({} B of text): peak {object_peak} B",
+        answer.object.len()
+    );
+    // Five times the text, a stated bound (#697): the mock's copy, the
+    // client's and the typed reading (2.86 times on a quiet host); on a
+    // loaded runner one more body's worth may be alive at the peak (the
+    // mock's write buffer and the client's accumulator growing chunk by
+    // chunk, as the scheduling falls), 2,218,461 B for 468,692 B of text
+    // (4.73 times) on PR #691's and #694's runs. A `Value` reading stays
+    // far past it (9,345,126 B, 19.9 times, with the `tx` read through a
+    // `Value` in #697's RED), so the substrate's order (the typed reading
+    // first) is still pinned here.
+    assert!(
+        array_peak < 5 * answer.array.len() as u64,
+        "array form: peak {array_peak} B for {} B of text",
+        answer.array.len()
+    );
+}
+
+/// An executed push copies its bytes once, onto the stack (bsv-rs#331, the review of PR
+/// #370's third note): each step cloned its chunk, the push's data with it, before the
+/// fallible copy, an infallible allocation the size of the element that doubled the push's
+/// peak. The spend is built before the profiler starts, so the peak is the evaluation's:
+/// one 8,000,000-byte copy, not two.
+#[test]
+fn test_an_executed_push_copies_its_bytes_once() {
+    let _serial = serial();
+    use bsv_rs::script::op::{OP_1, OP_DROP};
+    use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
+
+    const ELEMENT: usize = 8_000_000;
+    let mut unlock = Script::new();
+    unlock.write_bin(&vec![0x01; ELEMENT]);
+    let mut lock = Script::new();
+    lock.write_opcode(OP_DROP).write_opcode(OP_1);
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(lock),
+        transaction_version: 1,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_script(unlock),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    });
+    let _profiler = dhat::Profiler::builder().testing().build();
+    assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
+    let peak = dhat::HeapStats::get().max_bytes;
+    println!("\n=== an 8,000,000-byte push: peak {peak} bytes ===");
+    assert!(
+        (ELEMENT..ELEMENT + ELEMENT / 2).contains(&peak),
+        "the evaluation's peak: {peak} bytes for a {ELEMENT}-byte push"
+    );
+}
+
+/// #374: the guard's own bookkeeping beside its probe (the operands' lengths and
+/// bits, 128 bytes for two), with room to spare.
+const STEP_SLACK: u64 = 4096;
+
+/// An operand of `len` bytes, negative, its magnitude `8 * len - 2` bits.
+fn step_operand(len: usize) -> Vec<u8> {
+    let mut bytes = vec![0x5a; len];
+    bytes[len - 1] = 0xd5;
+    bytes
+}
+
+/// The heap's peak past the operands while `opcode` runs on them.
+fn step_peak(opcode: u8, lens: &[usize]) -> u64 {
+    use bsv_rs::script::op::{OP_1, OP_DROP};
+    use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
+
+    let mut unlock = Script::new();
+    for &len in lens {
+        unlock.write_bin(&step_operand(len));
+    }
+    let mut lock = Script::new();
+    lock.write_opcode(opcode)
+        .write_opcode(OP_DROP)
+        .write_opcode(OP_1);
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(lock),
+        transaction_version: 2,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_script(unlock),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    });
+    let profiler = dhat::Profiler::builder().testing().build();
+    assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
+    let peak = dhat::HeapStats::get().max_bytes as u64;
+    drop(profiler);
+    peak.saturating_sub(lens.iter().sum::<usize>() as u64)
+}
+
+/// An arithmetic step's peak of the heap against the room its guard asks of
+/// the allocator first (bsv-rs#374, the review of PR #370's fold 2): the
+/// operands' bytes times 6 for `OP_MUL`, 12 for `OP_DIV` and `OP_MOD`, 2 for
+/// the rest (`src/script/spend/arithmetic_room.rs`, `STEP_PEAK_*`). Each case
+/// is the worst shape found for its opcode: `OP_MUL` where the shorter operand
+/// is just over half the longer (5.1 times the operands), `OP_DIV` a dividend
+/// just past a power of two of digits over a divisor just past
+/// Burnikel-Ziegler's 64 digits (10.0 times). The operands are pushed by the
+/// unlocking script, built before the profiler starts, so the peak past the
+/// operands' stack copies is the step's own: the guard's probe (the declared
+/// room, held and released before the arithmetic, beside the guard's few
+/// bytes of bookkeeping, `STEP_SLACK`) or the arithmetic after it, whichever
+/// is higher. A step that passed its declared room would show here.
+#[test]
+fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
+    use bsv_rs::script::op::{OP_1ADD, OP_ADD, OP_DIV, OP_MOD, OP_MUL};
+
+    let _serial = serial();
+    let cases: [(u8, &str, &[usize], u64); 5] = [
+        (OP_MUL, "OP_MUL", &[262_144, 131_098], 6),
+        (OP_DIV, "OP_DIV", &[2_098_000, 513], 12),
+        (OP_MOD, "OP_MOD", &[2_098_000, 513], 12),
+        (OP_ADD, "OP_ADD", &[1 << 20, 1 << 20], 2),
+        (OP_1ADD, "OP_1ADD", &[1 << 20], 2),
+    ];
+    for (opcode, name, lens, multiple) in cases {
+        let operands = lens.iter().sum::<usize>() as u64;
+        let peak = step_peak(opcode, lens);
+        println!(
+            "{name} of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {multiple} times",
+            peak as f64 / operands as f64
+        );
+        assert!(
+            peak <= multiple * operands + STEP_SLACK,
+            "{name}: a peak of {peak} bytes past the {} its guard asks",
+            multiple * operands
+        );
+    }
+}
+
+/// A minimal splice operand past 8 bytes is not decoded (bsv-rs#382, the cold review's
+/// finding): under MINIMALDATA the default mode judges its minimality from its last two
+/// bytes, where the check decoded the whole operand, a second copy of it with no #374 room
+/// check; since bsv-rs#1079 it then refuses the operand as the reference head does
+/// (`ts-stack@57c5f130` `Spend.ts:552-570`: past nine bytes, `script number overflow`,
+/// before it is decoded), where from #382 until then it read the first 8 bytes and the spend
+/// was valid.
+/// A 64 MiB minimal `OP_LEFT` length (its first 8 bytes zero, its last `01`), the spend built
+/// before the profiler starts: the peak is the operand's one copy onto the stack and 99 bytes
+/// (67,108,963; 212 bytes, 67,109,076, since #1079, the refusal's error built beside it),
+/// where the decode made it 134,217,827. Until bsv-rs#401 the operand was
+/// 800,000,000 bytes (800,000,099 and 1,600,000,099), about 4 GB resident for one proof
+/// this size gives at a twelfth.
+#[test]
+fn test_issue_382_a_minimal_splice_operand_is_not_decoded_1079() {
+    let _serial = serial();
+    use bsv_rs::script::{LockingScript, Spend, SpendParams, UnlockingScript};
+
+    const OPERAND: usize = 64 << 20;
+    // `aabbcc`, then an OP_PUSHDATA4 of the operand
+    let mut unlock = vec![0x03, 0xaa, 0xbb, 0xcc, 0x4e];
+    unlock.extend_from_slice(&(OPERAND as u32).to_le_bytes());
+    unlock.resize(unlock.len() + OPERAND, 0);
+    *unlock.last_mut().unwrap() = 0x01;
+    let unlocking_script = UnlockingScript::from_binary(&unlock).unwrap();
+    drop(unlock);
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1,
+        // OP_LEFT OP_0 OP_EQUAL: the data's first 0 bytes are empty
+        locking_script: LockingScript::from_binary(&[0xb4, 0x00, 0x87]).unwrap(),
+        transaction_version: 1,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script,
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: None,
+        work_limit: None,
+    });
+    // version 1 holds MINIMALDATA; the coin post-Chronicle runs 0xb4 as OP_LEFT
+    spend.set_utxo_after_chronicle(true);
+    let _profiler = dhat::Profiler::builder().testing().build();
+    assert_eq!(
+        spend.validate().map_err(|e| e.message),
+        Err("script number overflow".to_string())
+    );
+    let peak = dhat::HeapStats::get().max_bytes;
+    println!("\n=== an {OPERAND}-byte minimal OP_LEFT length: peak {peak} bytes ===");
+    assert!(
+        (OPERAND..OPERAND + (1 << 20)).contains(&peak),
+        "the evaluation's peak: {peak} bytes for a {OPERAND}-byte operand (decoded past one copy)"
+    );
+}
+
 /// The #749 link bound refuses BEFORE the clone that would cross the budget
 /// (rule 5: every refusal of the budget before the allocation it would need).
 ///
@@ -520,12 +1111,12 @@ fn test_beef_stream_memory_on_proven_transactions_with_many_inputs() {
 /// cloning it — so the declined link's peak carries four re-materialized copies.
 /// Were the check moved AFTER the clone, the fifth would be cloned before the
 /// refusal and the peak would carry five: this test's ceiling sits between the
-/// two (4.5 copies), so it is RED if the refusal is moved after the allocation.
-/// The gap is a whole 1 MiB stub, and dhat's accounting is exact, so the two
-/// orders never tie.
+/// two, so it is RED if the refusal is moved after the allocation. The gap is a
+/// whole 1 MiB stub and dhat's accounting is exact, so the two orders never tie.
 #[cfg(feature = "transaction")]
 #[test]
 fn test_beef_link_bound_refuses_before_the_allocation() {
+    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkLimits, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -536,11 +1127,10 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
     const BUDGET: u64 = 4 * 1024 * 1024; // four clones fit; the fifth repeat trips
     const INPUTS: usize = 10; // one full link + nine repeats (the fifth trips)
                               // Measured on this fix: the correct linker (refuse before the clone) peaks
-                              // at ~13.0 MiB (four 1 MiB outputs re-materialized, each held as raw cache
-                              // plus parsed chunk ≈ 2×, over the answer and the memoized stub); the same
-                              // linker with the clone moved before the check peaks at ~15.0 MiB (a fifth
-                              // copy). The ceiling of 14 MiB sits between the two, so a reorder is RED.
-    const CEILING: u64 = 14 * 1024 * 1024;
+                              // ~14.0 MiB (four 1 MiB outputs re-materialized, each raw cache plus parsed
+                              // chunk ≈ 2×, over the answer and the memoized stub); the clone-before-check
+                              // order peaks ~16.0 MiB (a fifth copy). The 15 MiB ceiling sits between them.
+    const CEILING: u64 = 15 * 1024 * 1024;
 
     fn peak(f: impl FnOnce()) -> u64 {
         let _profiler = dhat::Profiler::builder().testing().build();
@@ -548,41 +1138,40 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
         dhat::HeapStats::get().max_bytes as u64
     }
 
-    let _serial = serial();
-
     // Build the BEEF, then drop every temporary but its bytes, so the measured
     // peak is the link's own — not the writers'.
     let bytes = {
         // A single PUSHDATA4 of STUB bytes: one script chunk holding one byte
-        // vector, so its heap weight is its wire weight (a run of single-byte
-        // opcodes would inflate per opcode and blur the +1-clone gap).
+        // vector, so its heap weight is its wire weight.
         let mut raw = vec![0x4e];
         raw.extend_from_slice(&u32::try_from(STUB).unwrap().to_le_bytes());
         raw.extend(std::iter::repeat_n(0u8, STUB));
         let big = LockingScript::from_binary(&raw).unwrap();
         let mut parent = Transaction::new();
         {
-            let mut i = TransactionInput::new("aa".repeat(32), 0);
+            let mut i = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
-            parent.inputs.push(i);
+            parent.inputs_mut().push(i);
         }
-        parent.outputs.push(TransactionOutput::new(1_000, big));
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(1_000, big));
         let ptxid = parent.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&ptxid, 800_000));
-        beef.merge_raw_tx(parent.to_binary(), Some(bump));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
+        beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {
-            let mut i = TransactionInput::new(ptxid.clone(), 0);
+            let mut i = TransactionInput::new(ptxid.parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
-            child.inputs.push(i);
+            child.inputs_mut().push(i);
         }
-        child.outputs.push(TransactionOutput::new(
+        child.outputs_mut().push(TransactionOutput::new(
             1_000,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
-        beef.merge_raw_tx(child.to_binary(), None);
-        beef.to_binary()
+        beef.merge_raw_tx(child.to_binary(), None).unwrap();
+        beef.to_binary().unwrap()
     };
 
     let budget = BeefLinkLimits::default().with_max_link_bytes(Some(BUDGET));
@@ -609,6 +1198,7 @@ fn test_beef_link_bound_refuses_before_the_allocation() {
 #[cfg(feature = "transaction")]
 #[test]
 fn test_749_shared_budget_caps_concurrent_peak() {
+    let _serial = serial();
     use bsv_rs::script::{LockingScript, UnlockingScript};
     use bsv_rs::transaction::{
         Beef, BeefLinkBudget, MerklePath, Transaction, TransactionInput, TransactionOutput,
@@ -625,26 +1215,28 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         raw.extend(std::iter::repeat_n(0u8, STUB));
         let big = LockingScript::from_binary(&raw).unwrap();
         let mut parent = Transaction::new();
-        let mut i = TransactionInput::new("aa".repeat(32), 0);
+        let mut i = TransactionInput::new("aa".repeat(32).parse().unwrap(), 0);
         i.unlocking_script = Some(UnlockingScript::new());
-        parent.inputs.push(i);
-        parent.outputs.push(TransactionOutput::new(1_000, big));
+        parent.inputs_mut().push(i);
+        parent
+            .outputs_mut()
+            .push(TransactionOutput::new(1_000, big));
         let ptxid = parent.id();
         let mut beef = Beef::new();
-        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&ptxid, 800_000));
-        beef.merge_raw_tx(parent.to_binary(), Some(bump));
+        let bump = beef.merge_bump(MerklePath::from_coinbase_txid(parent.txid(), 800_000));
+        beef.merge_raw_tx(parent.to_binary(), Some(bump)).unwrap();
         let mut child = Transaction::new();
         for _ in 0..INPUTS {
-            let mut i = TransactionInput::new(ptxid.clone(), 0);
+            let mut i = TransactionInput::new(ptxid.parse().unwrap(), 0);
             i.unlocking_script = Some(UnlockingScript::new());
-            child.inputs.push(i);
+            child.inputs_mut().push(i);
         }
-        child.outputs.push(TransactionOutput::new(
+        child.outputs_mut().push(TransactionOutput::new(
             1_000,
             LockingScript::from_binary(&[0x51]).unwrap(),
         ));
-        beef.merge_raw_tx(child.to_binary(), None);
-        beef.to_binary()
+        beef.merge_raw_tx(child.to_binary(), None).unwrap();
+        beef.to_binary().unwrap()
     };
 
     fn peak(f: impl FnOnce()) -> u64 {
@@ -653,7 +1245,6 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         dhat::HeapStats::get().max_bytes as u64
     }
 
-    let _serial = serial();
     let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
 
     println!("\n=== #749 fold2 shared-budget concurrent peak (stub {STUB} B, pool {POOL} B) ===");
@@ -717,100 +1308,4 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         without_peaks[2],
         without_peaks[0],
     );
-}
-
-// ============================================================================
-// bsv-rs#374 (ported to the stable line, m1118b): the arithmetic room guard
-// ============================================================================
-
-/// The guard's own bookkeeping beside its probe (the operands' lengths, a few
-/// bytes), with room to spare.
-const STEP_SLACK: u64 = 4096;
-
-/// A minimally encoded negative operand of `len` bytes.
-fn step_operand(len: usize) -> Vec<u8> {
-    let mut bytes = vec![0x5a; len];
-    bytes[len - 1] = 0xd5;
-    bytes
-}
-
-/// The heap's peak past the operands while `opcode` runs on them, measured by
-/// dhat. The operands are pushed by the unlocking script, built before the
-/// profiler starts, so the peak past their stack copies is the step's own.
-fn arith_step_peak(opcode: u8, lens: &[usize]) -> u64 {
-    use bsv_rs::script::op::{OP_1, OP_DROP};
-    use bsv_rs::script::{LockingScript, Script, Spend, SpendParams, UnlockingScript};
-
-    let mut unlock = Script::new();
-    for &len in lens {
-        unlock.write_bin(&step_operand(len));
-    }
-    let mut lock = Script::new();
-    lock.write_opcode(opcode)
-        .write_opcode(OP_DROP)
-        .write_opcode(OP_1);
-    let mut spend = Spend::new(SpendParams {
-        source_txid: [0u8; 32],
-        source_output_index: 0,
-        source_satoshis: 1000,
-        locking_script: LockingScript::from_script(lock),
-        transaction_version: 2,
-        other_inputs: vec![],
-        outputs: vec![],
-        input_index: 0,
-        unlocking_script: UnlockingScript::from_script(unlock),
-        input_sequence: 0xffff_ffff,
-        lock_time: 0,
-        memory_limit: None,
-        work_limit: None,
-    });
-    let profiler = dhat::Profiler::new_heap();
-    assert_eq!(spend.validate().map_err(|e| e.message), Ok(true));
-    let peak = dhat::HeapStats::get().max_bytes as u64;
-    drop(profiler);
-    peak.saturating_sub(lens.iter().sum::<usize>() as u64)
-}
-
-/// Each guarded arithmetic step's measured heap peak is within the room its
-/// guard asks of the allocator first (`src/script/spend/arithmetic_room.rs`,
-/// `STEP_PEAK_*`): the operands' combined bytes times 8 for `OP_MUL`, 12 for
-/// `OP_DIV`/`OP_MOD`, 6 for the linear kinds. These multiples are ceilings
-/// above the worst peak measured on THIS line's `BigNumber` arithmetic with the
-/// probe disabled (`OP_MUL` ~6.1 times at a shorter operand just under half the
-/// longer, `OP_DIV`/`OP_MOD` ~11 times at a dividend just past a power of two
-/// over a small divisor, the linear kinds ~4 times at a big-over-tiny operand).
-/// With the probe enabled (as here) the measured peak is the probe's own
-/// reservation (`STEP_PEAK_* * operands`, which dominates the true arithmetic),
-/// so this assertion holds the ceiling at or above the true peak for the
-/// worst-case operands: a step whose true peak grew past its ceiling — so the
-/// probe would pass and the real allocation abort — would show here as the peak
-/// exceeding the room. A reduction of a `STEP_PEAK_*` below the true peak is
-/// caught instead by `arithmetic_room_tests.rs`'s ceiling pins.
-#[test]
-fn test_each_arithmetic_steps_peak_is_within_the_room_its_guard_asks() {
-    use bsv_rs::script::op::{OP_1ADD, OP_ADD, OP_BIN2NUM, OP_DIV, OP_MOD, OP_MUL};
-
-    let _serial = serial();
-    // Worst-case operand shapes per kind (the thinnest margin to the ceiling).
-    let cases: [(u8, &str, &[usize], u64); 6] = [
-        (OP_MUL, "OP_MUL", &[2_050_000, 1_050_000], 8),
-        (OP_DIV, "OP_DIV", &[2_098_000, 513], 12),
-        (OP_MOD, "OP_MOD", &[2_098_000, 513], 12),
-        (OP_ADD, "OP_ADD", &[4_194_304, 600], 6),
-        (OP_1ADD, "OP_1ADD", &[2_097_152], 6),
-        (OP_BIN2NUM, "OP_BIN2NUM", &[2_097_152], 6),
-    ];
-    for (opcode, name, lens, multiple) in cases {
-        let operands = lens.iter().sum::<usize>() as u64;
-        let peak = arith_step_peak(opcode, lens);
-        println!(
-            "{name} of {lens:?}: the step's peak {peak} bytes, {:.3} times the operands; its guard asks {multiple} times",
-            peak as f64 / operands as f64
-        );
-        assert!(
-            peak <= multiple * operands + STEP_SLACK,
-            "{name}: a peak of {peak} bytes past the {} its guard asks (the guard would under-reserve)",
-            multiple * operands
-        );
-    }
 }

@@ -1,19 +1,61 @@
 # bsv-rs dependents
 
-Snapshot: 2026-10-23. `[X]` means read from the named remote commit or run;
+Snapshot: 2026-10-23 for the features, targets, production cells and app trees; the Rust consumers' pin table refreshed on 2026-11-14 from the public dependents' live branch tips (15:02Z to 15:03Z; the table's date line below); the ledger from crates.io's reverse-dependency list is 2026-11-10's, read after 0.8.5 was published, and read again on 2026-11-14 (below). `[X]` means read from the named remote commit or run;
 `[D]` means reported, including historical production records. A manifest
 version is not evidence of the version running in production. The source of
 the build matrix is [dependents.lock](dependents.lock); all its revisions were
-default-branch heads when read. Consumer captains refresh the lock in each
+default-branch heads when read (on 2026-11-14 since the lock's move of that day, the section before the last). Consumer captains refresh the lock in each
 pin-move PR. The map and scope come from [#83](https://github.com/Calhooon/bsv-rs/issues/83)
 and [#101](https://github.com/Calhooon/bsv-rs/issues/101).
+
+## The ledger on crates.io (2026-11-10)
+
+Read on 2026-11-10 after 0.8.5 was on crates.io (20:51:59Z), with
+`curl -s -A <client> "https://crates.io/api/v1/crates/bsv-rs/reverse_dependencies?per_page=50"`
+(13 crates, `meta.total` 13), each crate's newest version from
+`https://crates.io/api/v1/crates/<crate>` (`max_version`, `max_stable_version`)
+and a prerelease's requirement from
+`https://crates.io/api/v1/crates/<crate>/<version>/dependencies`. These are the
+published crates' requirements, not their branch tips (the table after this one).
+Pins and actions only. `RELEASING.md` step 23 (g) makes this list, read that
+day, the list of who is told.
+
+| Crate on crates.io | Newest stable: requirement | Does 0.8.5 satisfy it? | Newest prerelease: requirement | Action |
+|---|---|---|---|---|
+| bsv-wallet-toolbox-rs | 0.13.1: `^0.8.0` | yes | 0.14.0-beta.6: `=0.9.0-beta.6` (inside the advisory's prerelease range) | stable: `cargo update -p bsv-rs`; beta: a pin edit to the bsv-rs prerelease that carries the fix, when published |
+| bsv-tracker | 0.8.0: `^0.8.0` | yes | 0.9.0-beta.7: `=0.9.0-beta.7` (inside the advisory's prerelease range) | stable: `cargo update -p bsv-rs`; beta: a pin edit, as above |
+| bsv-wallet-cli | 0.18.2: `=0.8.3` | no: an exact pin | 0.19.0-beta.7: `=0.9.0-beta.6` (inside the advisory's prerelease range) | stable: a pin edit to `=0.8.5`; beta: a pin edit, as above |
+| bsv-middleware-cloudflare | 0.7.2: `^0.8` | yes | none | `cargo update -p bsv-rs` |
+| bsv-middleware-core | 0.4.1: `^0.8` | yes | none | `cargo update -p bsv-rs` |
+| bsv-middleware-rs | 0.6.2: `^0.8.0` | yes | none | `cargo update -p bsv-rs` |
+| bsv-messagebox-cloudflare | 0.8.4: `^0.8.2` | yes | none | `cargo update -p bsv-rs` |
+| bsv-chaintracks-cloudflare | 0.7.3: `^0.8.1` | yes | none | `cargo update -p bsv-rs` |
+| bsv-wallet-infra-cloudflare | 0.6.0: `^0.8.1` | yes | none | `cargo update -p bsv-rs` |
+| bsv-overlay-engine | 0.3.1: `=0.7.0` | no: an exact pin on the 0.7 line | none | a port onto the 0.8 line (no 0.7 patch is published); its repository's `main` pins `=0.7.2` (the table below) |
+| bsv-overlay-discovery | 0.3.1: `=0.7.0` | no, as above | none | as above |
+| bsv-overlay-cloudflare | 0.3.1: `=0.7.0` | no, as above | none | as above |
+| bsv-storage-cloudflare | 0.2.3: `=0.4.5` | no: an exact pin on the 0.4 line | none | a port onto the 0.8 line (no 0.4 patch is published) |
+
+Eight of the thirteen take 0.8.5 on `cargo update -p bsv-rs`; five need a pin
+edit or a port; three prereleases pin a `=0.9.0-beta.N` inside the advisory's prerelease range. Two rows of
+the table below are not on crates.io's list that day (rust-message-box and
+bsv-agent-template): they keep their earlier cells.
+
+Read again on 2026-11-14 at 15:03Z by the same three calls: the same thirteen
+crates (`meta.total` 13) at the same newest versions and requirements as the
+table above, and bsv-rs's newest stable there 0.8.9 (published 2026-11-13;
+0.8.6, 0.8.7 and 0.8.8 between). The column's answer for 0.8.5 is the answer
+for 0.8.9: the eight caret rows take it on `cargo update -p bsv-rs`, the CLI's
+`=0.8.3` takes no patch without a pin edit, and the four crates pinned on the
+0.7 and 0.4 lines sit on lines whose newest published versions are 0.7.2
+(2026-10-19) and 0.4.5 (2026-10-12), which no 0.8 patch reaches.
 
 ## Rust consumers
 
 Features below are bsv-rs features. `default` means the dependency also enables
 `primitives,script`. Slices name the actual feature sets, for the architecture
 lane's wasm matrix ([#80](https://github.com/Calhooon/bsv-rs/issues/80)). In
-this 0.8.2 tree, enabling `transaction` also enables `block,script,primitives`.
+this tree (0.9.0-beta.7, as in 0.8.2), enabling `transaction` also enables `block,script,primitives`.
 Worker checks compile the library on `wasm32-unknown-unknown`; their hermetic
 tests run natively.
 
@@ -24,19 +66,44 @@ the wasm tracker matches the monitor, `block` is chaintracks, and
 `auth,socketio,wasm` relay slice. Each dependent here takes its own manifest's
 features; the current messagebox manifest requests auth/wallet/transaction/wasm.
 
-| Consumer and remote manifest `[X]` | bsv-rs requirement `[X]` | Features and slice `[X]` | Target; hermetic test selection | Production bsv-rs | Captain `[D]` |
-|---|---|---|---|---|---|
-| [bsv-wallet-cli](https://github.com/Calhooon/bsv-wallet-cli/blob/9358665d1aed14147f9aa31e0a9eb001ec4ca372/Cargo.toml), alias `bsv-sdk` | `=0.8.13` | default + `full` | Native, CLI and MCP workspace; excluded at 0.8.14 by the exact pin | [D] Unknown | CLI captain |
-| [bsv-wallet-toolbox-rs](https://github.com/Calhooon/bsv-wallet-toolbox-rs/blob/baaf7c90cb4ea974f7695f481a28b5e44362b171/Cargo.toml) | `0.8.13` (no `Cargo.lock` committed) | default + `full,http` | Native, `sqlite`; library and integration tests | [D] Unknown | Toolbox captain, stack keeper |
-| [bsv-tracker](https://github.com/Calhooon/bsv-tracker/blob/96a55b5be5af5b2eecc88d3ac2cf36edcb8ddd06/Cargo.toml) | `0.8.0` | `transaction`, no defaults; wasm adds `wasm` | Native and wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
-| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/7f430ccd3e1a7cb861ac4b5ced7987c91578a64c/Cargo.toml), alias `bsv-sdk` | `0.8.11` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
-| [chaintracks-cloudflare](https://github.com/Calhooon/chaintracks-cloudflare/blob/54336437beab04f6878fe71cbbe338130cf96e78/Cargo.toml), crate `bsv-chaintracks-cloudflare` | `0.8.12` (2026-11-27; `Cargo.lock` committed) | `block`, no defaults | wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
-| [bsv-messagebox-cloudflare](https://github.com/Calhooon/bsv-messagebox-cloudflare/blob/9e9082e40171efe7a98e8effdc57aa2a7f4aaa1c/Cargo.toml) | `0.8.12` | default + `auth,wallet,transaction,wasm` | wasm32; native library tests; the integration suite's version guard asserts the resolved bsv-rs is 0.8.12 and is excluded, as any later patch fails it; `tests/load_gen` is a separate live client, excluded | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs/blob/97d003bbfd327838ff7ef06ddee567d2b8f831eb/Cargo.toml) | `0.8.12` (no `Cargo.lock` committed) | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests but `payment_core::tests::the_door_verifies_against_the_sdks_dispatched_signing_digest` (below) | [D] Unknown | Stack keeper until named |
-| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/751e4877205663ce272f11896a916bff29cc9f98/Cargo.toml), alias `bsv-sdk` | `0.8.12` in the root and in `core/` (no `Cargo.lock` committed) | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
-| [bsv-overlay-cloudflare](https://github.com/Calhooon/bsv-overlay-cloudflare/blob/a2f8c7bcae969f4b28c279604f2986513eac9001/Cargo.toml) | `0.8.12` in both workspaces (a caret requirement since 2026-11-17; `=0.7.2` before) | default + `overlay`; overlay worker adds `wasm`, app-layer tests add `auth` | Native engine workspace and wasm32 worker workspace | `[D]` 0.5.0 with worker 0.1.3 on 2026-10-13; current unknown | Stack keeper until named |
-| [bsv-agent-template](https://github.com/Calhooon/bsv-agent-template/blob/b1dcbdbfa9d8beab6783dc515789f5690968f462/Cargo.toml), alias `bsv-sdk` | `0.6.0` | default + `auth,wallet,transaction,wasm` | wasm32; excluded at 0.8.14 | [D] Unknown | Stack keeper until named |
-| [bsv-storage-cloudflare](https://github.com/Calhooon/bsv-storage-cloudflare/blob/b5f569449b2cfaf975bfd49c85164d7805e87cfd/Cargo.toml) | `0.8.13` in the root and in `tests/parity/` | default + `auth,wallet,transaction,script,overlay,wasm`; parity member `auth,http,overlay` | wasm32 worker; native parity client is live and excluded | `[D]` 0.4.5 with worker 0.2.1 on 2026-10-13; current unknown | Stack keeper until named |
+The pin table's rows for the lock's consumers were read again on 2026-11-28,
+at 01:0xZ, each at its branch's live tip on GitHub with `gh api`
+(the tip from `repos/<owner>/<repo>/commits/<branch>`, the manifests the lock's
+row names and the `Cargo.lock` at that tip from `contents/<path>?ref=<sha>`; no
+local clone); the section "The lock at the dependents' lines of 2026-11-28"
+below says what moved. The three beta-line rows and the relay's row
+(rust-message-box) were not read on 2026-11-28 and keep their 2026-11-14 (the
+relay's 2026-11-12, but its features and target cells, read at the same
+commit on 2026-11-29) cells whole, and crates.io's reverse-dependency list was last
+read on 2026-11-14 at 15:03Z (13 crates, `meta.total` 13; bsv-rs's newest stable
+there was 0.8.9): every crate on it lives in a repository with a row here (the
+overlay's row names its three crates, the middleware worker's its two), and the
+two rows it lacks say so. The requirement is the manifest's own text (a bare
+`0.8.0` is cargo's caret, `^0.8.0`), the resolved version is what a lockfile
+committed at that tip holds, and the date beside a sha is its commit's committer
+date (UTC). This table is refreshed before every release, by a pull request
+of its own ahead of the release pull request (`RELEASING.md`, the step "A
+release is a PR like any other"). The features, targets, test selections,
+production cells and captains are the 2026-10-23 snapshot's unless a cell says
+otherwise.
+
+| Consumer and remote manifest | Ref read | bsv-rs requirement | Resolved version | Features and slice (2026-10-23 `[X]`) | Target; hermetic test selection | Production bsv-rs | Captain `[D]` |
+|---|---|---|---|---|---|---|---|
+| [bsv-wallet-cli](https://github.com/Calhooon/bsv-wallet-cli), alias `bsv-sdk` | `main` `9358665d` (2026-11-18), read 2026-11-28 `[X]` | `=0.8.13` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | default + `full` | Native, CLI and MCP workspace; an exact pin admits no patch without a pin edit | [D] Unknown | CLI captain |
+| bsv-wallet-cli, beta line | `beta` `6dc14ef5` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.6` in the root and in `fuzz/` `[X]` | 0.9.0-beta.6 (`Cargo.lock` and `fuzz/Cargo.lock`) `[X]` | as above | as above | [D] Unknown | CLI captain |
+| [bsv-wallet-toolbox-rs](https://github.com/Calhooon/bsv-wallet-toolbox-rs) | `main` `baaf7c90` (2026-11-28), read 2026-11-28 `[X]` | `0.8.13` `[X]` | no lock committed `[X]` | default + `full,http` | Native, `sqlite`; library and integration tests, the whole selection since 2026-11-28 | [D] Unknown | Toolbox captain, stack keeper |
+| bsv-wallet-toolbox-rs, beta line | `beta` `184c4182` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` in the root and in `fuzz/` `[X]` | no lock committed `[X]` | as above | as above | [D] Unknown | Toolbox captain, stack keeper |
+| [bsv-overlay-cloudflare](https://github.com/Calhooon/bsv-overlay-cloudflare), crates `bsv-overlay-engine`, `bsv-overlay-discovery` and `bsv-overlay-cloudflare` | `main` `a2f8c7bc` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` in the root and in `workers/` (a caret requirement since `2c626f7c`, 2026-11-17; `=0.7.2` before) `[X]` | 0.8.13 (`Cargo.lock` and `workers/Cargo.lock`) `[X]` | default + `overlay`; overlay worker adds `wasm`, app-layer tests add `auth` | Native engine workspace and wasm32 worker workspace (`workers/Cargo.toml`, which `crates/overlay-cloudflare` and `crates/low-app-layer` name by `package.workspace`) | `[D]` 0.5.0 with worker 0.1.3 on 2026-10-13; current unknown | Stack keeper until named |
+| rust-message-box (the relay); not on crates.io's reverse-dependency list on 2026-11-12 | `main` `44a63204` (2026-10-21), read 2026-11-12 `[X]` | `=0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` (read at `44a63204` on 2026-11-29 `[X]`; not read on 2026-10-23 or 2026-11-10); `tests/load_gen/`, a native binary, asks default + `auth,wallet,http,primitives` `[X]` | wasm32 (`crate-type` `cdylib`, `rlib`) `[X]`; test selection not read | [D] Unknown | Stack keeper until named |
+| [bsv-middleware-rs](https://github.com/Calhooon/bsv-middleware-rs) | `main` `4a99c088` (2026-11-28), read 2026-11-28 `[X]` | `0.8.12` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction` | Native with consumer feature `axum`; library and integration tests, the whole selection since `4a99c088` (below) | [D] Unknown | Stack keeper until named |
+| [chaintracks-cloudflare](https://github.com/Calhooon/chaintracks-cloudflare), crate `bsv-chaintracks-cloudflare` | `main` `54336437` (2026-11-27), read 2026-11-27 `[X]` | `0.8.12` `[X]` | 0.8.12 (`Cargo.lock`, committed since `413f9eec`, 2026-11-17) `[X]` | `block`, no defaults `[X]` | wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
+| [bsv-tracker](https://github.com/Calhooon/bsv-tracker/blob/96a55b5be5af5b2eecc88d3ac2cf36edcb8ddd06/Cargo.toml) | `main` `96a55b5b` (2026-11-18), read 2026-11-28 `[X]` | `0.8.0` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | `transaction`, no defaults; wasm adds `wasm` | Native and wasm32; native library and integration tests | [D] Unknown | Stack keeper until named |
+| bsv-tracker, beta line | `beta` `3cfba165` (2026-11-04), read 2026-11-14 `[X]` | `=0.9.0-beta.7` `[X]` | 0.9.0-beta.7 (`Cargo.lock`) `[X]` | `transaction`, no defaults (read 2026-11-14 `[X]`) | not read | [D] Unknown | Stack keeper until named |
+| [bsv-wallet-infra-cloudflare](https://github.com/Calhooon/bsv-wallet-infra-cloudflare/blob/7f430ccd3e1a7cb861ac4b5ced7987c91578a64c/Cargo.toml), alias `bsv-sdk` | `main` `7f430ccd` (2026-11-28), read 2026-11-28 `[X]` | `0.8.11` `[X]` | 0.8.11 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library and integration tests but three tests of one hand-built BEEF fixture (below) | [D] Unknown | Stack keeper until named |
+| [bsv-messagebox-cloudflare](https://github.com/Calhooon/bsv-messagebox-cloudflare/blob/9e9082e40171efe7a98e8effdc57aa2a7f4aaa1c/Cargo.toml) | `main` `9e9082e4` (2026-11-27), read 2026-11-28 `[X]` | `0.8.12` in the root, `0.8.1` in `tests/load_gen/` `[X]` | 0.8.12 (`Cargo.lock`, committed since 2026-11-17) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32; native library tests; the integration suite's version guard asserts the resolved bsv-rs is 0.8.12 (0.8.3 at the revision locked until 2026-11-28) and is excluded, as any later patch fails it; `tests/load_gen` is a separate live client, excluded | [D] Unknown | Stack keeper until named |
+| [bsv-middleware-cloudflare](https://github.com/Calhooon/bsv-middleware-cloudflare/blob/751e4877205663ce272f11896a916bff29cc9f98/Cargo.toml), alias `bsv-sdk`; crates `bsv-middleware-cloudflare` and `bsv-middleware-core` (the `core/` member) | `main` `751e4877` (2026-11-18), read 2026-11-28 `[X]` | `0.8.12` in the root and in `core/` `[X]` | no lock committed `[X]` | default + `auth,wallet,transaction,wasm`; workspace `core` takes the same slice without `wasm` | wasm32 with consumer features `refund,d1-claims`; native workspace library and integration tests | [D] Unknown; see Zanaadu's historical embedded worker below | Stack keeper until named |
+| [bsv-agent-template](https://github.com/Calhooon/bsv-agent-template/blob/b1dcbdbfa9d8beab6783dc515789f5690968f462/Cargo.toml), alias `bsv-sdk`; not on crates.io's reverse-dependency list on 2026-11-14 | `main` `b1dcbdbf` (2026-10-13; the linked commit, still the tip), read 2026-11-28 `[X]` | `0.6.0` `[X]` | 0.6.0 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,wasm` | wasm32 | [D] Unknown | Stack keeper until named |
+| [bsv-storage-cloudflare](https://github.com/Calhooon/bsv-storage-cloudflare/blob/b5f569449b2cfaf975bfd49c85164d7805e87cfd/Cargo.toml) | `main` `b5f56944` (2026-11-18), read 2026-11-28 `[X]` | `0.8.13` in the root and in `tests/parity/` `[X]` | 0.8.13 (`Cargo.lock`) `[X]` | default + `auth,wallet,transaction,script,overlay,wasm` (`overlay` new since 2026-11-14); parity member `auth,http,overlay` | wasm32 worker; native parity client is live and excluded | `[D]` 0.4.5 with worker 0.2.1 on 2026-10-13; current unknown | Stack keeper until named |
 
 The selected native suites use in-memory data, local databases or local mocks;
 their existing ignored live tests remain ignored. No `--ignored`, load
@@ -44,14 +111,20 @@ generator, wallet, broadcaster example or deployment command is run. The
 toolbox's test rules identify its ignored network tests explicitly. The wasm
 checks exclude host-only dev dependencies such as SQLite.
 
-The CLI's exact pin does **not** admit 0.8.14 (it is `=0.8.13` on 2026-11-28).
-It is recorded and reported as skipped, rather than silently compiled against
-its registry copy. At 0.8.14 the lock admits twelve rows of nine public Rust
-repositories. A stable caret does not admit a
+The CLI's exact pin does **not** admit a patch (on 2026-10-23 it was `=0.8.1`
+and did not admit 0.8.2; on 2026-11-10 it is `=0.8.3` and does not admit
+0.8.4 or 0.8.5; 0.8.4 was tagged and never published; on 2026-11-14 it is
+still `=0.8.3` and admits none of 0.8.5 to 0.8.9; on 2026-11-28 it is `=0.8.13` and does not admit 0.8.14). It is recorded and reported as skipped, rather than silently compiled
+against its registry copy. On 2026-10-23 seven public Rust repositories
+admitted that tree. A stable caret does not admit a
 beta prerelease either. The planner prints every exclusion and builds all
 admitted rows without a best-effort or continue-on-error path.
 
 ## App trees
+
+Not measured on 2026-11-10: every row of this section is the 2026-10-23
+snapshot's, and the pins below (Zanaadu's `=0.4.5` among them) are not reached
+by a 0.8 patch.
 
 These private remote manifests were read with the available read credential,
 not from local app checkouts. The epic's older app pins are superseded by this
@@ -70,16 +143,19 @@ Twelve agent crates are admitted at this snapshot. The matrix checks all thirtee
 Historical production cells above are reports from the keeper's
 `bsv-stack-lean/docs/p0/versions-2026-10-10.md`, read 2026-10-23. That page's
 later dated entries are history, not a fresh deployment inventory. No service
-was contacted to infer its current version. Captains owe a fresh production
-version and named owner before the proposed re-pin date.
+was contacted to infer its current version. The proposed re-pin dates have
+passed (the next section); no fresh production version and no newly named owner
+is recorded here.
 
-## Proposed re-pin train
+## The re-pin train proposed on 2026-10-23, and where the pins stand
 
-Dates are proposed review targets, subject to each captain's acceptance and
-the CLI gate. They do not authorize pin moves or deployments. The keeper
-owns unnamed worker rows until a captain is recorded.
+The table below is the proposal as written on 2026-10-23, kept as the record
+of what was proposed. Its dates were review targets, subject to each captain's
+acceptance and the CLI gate; they authorized no pin move and no deployment.
+All eight have passed, no acceptance is recorded here, and this page sets no
+new date. The keeper owns unnamed worker rows until a captain is recorded.
 
-| Proposed date | Captain | Re-pin scope and gate |
+| Proposed date (passed) | Captain | Re-pin scope and gate |
 |---|---|---|
 | 2026-10-24 | CLI and toolbox captains | CLI exact `=0.8.1` to the approved stable pin, then both beta lines explicitly take the chosen bsv-rs beta prerelease; refresh lock revisions and run the CLI gate |
 | 2026-10-24 | Stack keeper, overlay captain when named | Overlay's two workspaces and worker members off `=0.7.2`; align its tracker/middleware pins in its own PR, run engine and worker fixtures |
@@ -90,72 +166,214 @@ owns unnamed worker rows until a captain is recorded.
 | 2026-10-27 | Teragun captain via keeper | Move the `0.7` workspace and `=0.4.5` identity resolver with the embedded overlay dependencies; review both TS SDK lines and worker contracts |
 | 2026-10-27 | Composer captain via keeper | Review the worker API/recorded exchanges against the CLI canary; no Cargo pin to change |
 
+What the public dependents' own lines read on 2026-11-14 (the pin table above;
+the newest published version of each bsv-rs line from crates.io at 15:04Z:
+0.8.9 of 2026-11-13, 0.7.2 of 2026-10-19, 0.6.1 of 2026-10-15, 0.4.5 of
+2026-10-12, and the prerelease 0.9.0-beta.7 of 2026-11-04):
+
+| The line a dependent asks for | Dependents (requirement at the tip read) | What reaches it |
+|---|---|---|
+| A caret on 0.8 | bsv-wallet-toolbox-rs `main` (`0.8.0`), bsv-middleware-rs (`0.8.0`), chaintracks-cloudflare (`0.8.1`), bsv-tracker `main` (`0.8.0`), bsv-wallet-infra-cloudflare (`0.8.1`), bsv-messagebox-cloudflare (`0.8.2`; `0.8.1` in `tests/load_gen/`), bsv-middleware-cloudflare and its `core/` (`0.8`) | Every stable 0.8 patch, on `cargo update -p bsv-rs`. A committed lock holds its version until that update: the tracker's holds 0.8.9, the wallet infra's and the message box's `tests/load_gen/` hold 0.8.1; the other four, and the message box's root, commit no lock |
+| An exact pin on 0.8 | bsv-wallet-cli `main` (`=0.8.3`) | No patch without a pin edit |
+| An exact prerelease | bsv-wallet-cli `beta` (`=0.9.0-beta.6`), bsv-wallet-toolbox-rs `beta` and bsv-tracker `beta` (`=0.9.0-beta.7`) | That prerelease alone; no stable patch |
+| The 0.7 line | bsv-overlay-cloudflare (`=0.7.2`; its three published crates `=0.7.0`) | No 0.8 patch; 0.7.2 is the newest 0.7 |
+| The 0.6 line | bsv-agent-template (`0.6.0`, a caret; its lock 0.6.0) | No 0.8 patch; 0.6.1 on `cargo update -p bsv-rs` |
+| The 0.4 line | bsv-storage-cloudflare (`=0.4.5`, root and `tests/parity/`) | No 0.8 patch; 0.4.5 is the newest 0.4 |
+
+Against the proposal's rows that name a public repository: the CLI's `main`
+reads `=0.8.3` where the proposal read `=0.8.1`, an exact pin still, and the
+three beta lines each pin a published prerelease; the overlay (`=0.7.2`), the
+template (`0.6.0`) and the storage worker (`=0.4.5`) read as the proposal found
+them. The relay's row and the four private app rows were not read on
+2026-11-14: nothing here says whether they moved.
+
 Other admitted workers and LOW re-pin by their captains after the CLI gate,
 as [RELEASING.md](../RELEASING.md) describes. Re-pin PRs update the exact remote
 revision, requirement, manifests, features, targets and test selection in the
 lock; new feature/target shapes also update the architecture lane's matrix.
 
-## The lock at the dependents' lines of 2026-11-28
+## The lock against the table (2026-11-14)
 
-[dependents.lock](dependents.lock) was the snapshot of 2026-10-23 but for the
-chaintracks row (the section below). On 2026-11-28 every row was read at its
-consumer's `main` tip with `gh api` (the tip, the row's manifests and the
-`Cargo.lock` at it), and twelve rows of nine repositories moved to it; the
-chaintracks and template rows were already there. Every row's requirement and
-features are its tip's manifest's, as the job's reader (`declared_dependency`)
-finds them, all fourteen rows. Two facts asked for it: 0.8.14 was held by two
-consumers' unit tests at their old revisions that asserted verdicts it corrects
-(left out by name since #1086), and at `=0.7.2` the plan skipped the overlay's
-three rows, where both of its workspaces have required `0.8.12` by caret since
-2026-11-17, so this check had not built the overlay since then.
+[dependents.lock](dependents.lock) was the 2026-10-23 snapshot until
+2026-11-14, when the read above found nine of its fourteen rows (seven
+repositories) behind their branches' tips, two of them with an older
+requirement, and the lock was moved to the tips the same day (each tip read
+again with `gh api` at 18:48Z: the eleven repositories public, none archived,
+the eleven shas the table's). The lock names the revisions the `dependents` job
+checks out and builds, and at each the requirement, features and manifests it
+declares are that revision's manifest's (the job verifies it; every moved row
+was read at its new revision by the job's own reader, `declared_dependency`).
 
-| Lock rows | Revision until 2026-11-28 | Revision since (the tip of `main`) | Lock at the tip |
+| Lock rows | Revision until 2026-11-14 | Revision since (the tip of `main`) | What moved |
 |---|---|---|---|
-| `bsv-wallet-cli` | `5e0dbb06`, `=0.8.1` | `9358665d`, `=0.8.13` | 0.8.13 |
-| `bsv-wallet-toolbox-rs` | `e9857b8b`, `0.8.0` | `baaf7c90`, `0.8.13` | none |
-| `bsv-tracker` | `c127bccd`, `0.8.0` | `96a55b5b`, `0.8.0` | 0.8.13 |
-| `bsv-wallet-infra-cloudflare` | `d0dba8d2`, `0.8.1` | `7f430ccd`, `0.8.11` | 0.8.11 |
-| `chaintracks-cloudflare` | `54336437`, `0.8.12` | the same | 0.8.12 |
-| `bsv-messagebox-cloudflare` | `190a8a78`, `0.8.1` | `9e9082e4`, `0.8.12` | 0.8.12 |
-| `bsv-middleware-rs` | `5a1fd275`, `0.8.0` | `97d003bb`, `0.8.12` | none |
-| `bsv-middleware-cloudflare` | `d7ccb6c1`, `0.8` | `751e4877`, `0.8.12` | none |
-| `bsv-overlay-cloudflare`, `bsv-overlay-worker`, `bsv-overlay-app-layer` | `a10ada00`, `=0.7.2` | `a2f8c7bc`, `0.8.12` | 0.8.13 (both workspaces) |
-| `bsv-agent-template` | `b1dcbdbf`, `0.6.0` | the same | 0.6.0 |
-| `bsv-storage-cloudflare`, `bsv-storage-parity` | `25632935`, `=0.4.5` | `b5f56944`, `0.8.13` | 0.8.13 |
+| `bsv-wallet-cli` | `5e0dbb06`, `=0.8.1` | `2cc76c9d`, `=0.8.3` | revision and requirement |
+| `bsv-wallet-toolbox-rs` | `e9857b8b`, `0.8.0` | `3ddf48db`, `0.8.0` | revision |
+| `bsv-tracker` | `c127bccd`, `0.8.0` | `fdc88960`, `0.8.0` | revision |
+| `bsv-wallet-infra-cloudflare` | `d0dba8d2`, `0.8.1` | `2025fcde`, `0.8.1` | revision |
+| `chaintracks-cloudflare` | `dcfa491a`, `0.8.1` | `eff96cbc`, `0.8.1` | revision |
+| `bsv-messagebox-cloudflare` | `190a8a78`, `0.8.1` | `32afeeed`, `0.8.2` | revision, requirement and the test selection's comment |
+| `bsv-overlay-cloudflare`, `bsv-overlay-worker`, `bsv-overlay-app-layer` | `a10ada00`, `=0.7.2` | `2abcd748`, `=0.7.2` | revision |
+| `bsv-middleware-rs` | `5a1fd275`, `0.8.0` | the same | nothing: at the tip |
+| `bsv-middleware-cloudflare` | `d7ccb6c1`, `0.8` | the same | nothing: at the tip |
+| `bsv-agent-template` | `b1dcbdbf`, `0.6.0` | the same | nothing: at the tip |
+| `bsv-storage-cloudflare`, `bsv-storage-parity` | `25632935`, `=0.4.5` | the same | nothing: at the tip |
 
-The toolbox's test left out by #1086 (`tsc_proof::tests::test_hex_roundtrip`)
-runs again: at `baaf7c90` its fixture's index lies inside its tree (the
-consumer's pull request #873), and `sqlite` is the row's `features` again.
-`bsv-middleware-rs` keeps its one test left out
-(`payment_core::tests::the_door_verifies_against_the_sdks_dispatched_signing_digest`,
-a `SIGHASH_CHRONICLE` spend at transaction version 1 that 0.8.14 refuses in the
-default mode): its mend is the consumer's pull request #36, open and not on its
-`main` on 2026-11-28. The storage worker's features add `overlay`, as its
-manifest does; the message box's version guard now asserts 0.8.12, and its row
-keeps its library tests alone. Three tips commit no `Cargo.lock` (the toolbox,
-`bsv-middleware-rs`, `bsv-middleware-cloudflare`): those rows are resolved
-afresh on every run, as the section below describes.
+No row's features, targets, manifests or test selection moved. The message
+box's selection stays its library tests: at `32afeeed` its integration suite's
+version guard (`tests/middleware_version_guard.rs`) asserts that the resolved
+bsv-rs is 0.8.3, which any later patch fails, where at `190a8a78` it pinned
+0.8.1; the row's comment says so. The three beta lines are not rows of the lock.
 
-At 0.8.14 the plan (`dependents.py plan`) admits twelve rows, the overlay's
-three and the storage worker's two among them, and skips two (the CLI's
-`=0.8.13`, the template's `0.6.0`). No consumer's build was run for this move:
-the pull request that carries it is the witness.
+What the plan admits (`dependents.py plan`, run on 2026-11-14 with the moved
+lock). On the stable line's tree (0.8.9): seven rows, the seven caret
+repositories (`bsv-wallet-toolbox-rs`, `bsv-tracker`,
+`bsv-wallet-infra-cloudflare`, `chaintracks-cloudflare`,
+`bsv-messagebox-cloudflare`, `bsv-middleware-rs`, `bsv-middleware-cloudflare`),
+and seven `SKIP` lines (the CLI's `=0.8.3`, the overlay's three rows at
+`=0.7.2`, the template's `0.6.0`, the storage worker's two at `=0.4.5`); the
+same seven as with the lock before the move, five of them at a newer revision.
+On this tree (0.9.0-beta.7): no row, fourteen `SKIP` lines and
+`{"include":[]}`, before the move and after it. That is by design: `admits`
+does not guess a prerelease's ordering and admits one only to an exact
+requirement equal to it (`.github/scripts/dependents.py`, the branch under
+"Pre-release ordering is deliberately not guessed";
+`test_caret_pins_admit_only_their_compatible_line` and
+`test_beta_requires_an_explicit_exact_pin` pin it), no row of the lock carries
+such a requirement, and with a count of 0 the `dependents` status passes on no
+check; [#100](https://github.com/Calhooon/bsv-rs/issues/100) owns the beta
+lines' rows.
+
+The five moved rows the stable tree admits were run on 2026-11-14 at their new
+revisions against `origin/main` (`f569499a`, 0.8.9) with the moved lock, by
+`dependents.py run` (macOS arm64, rustc 1.98.1, `RUSTFLAGS=-Dwarnings` as the
+workflow sets it), each resolving to the path override (`VERIFIED ... -> bsv-rs
+0.8.9 at PR tree`):
+
+| Row | Checks | Tests: passed / failed / ignored |
+|---|---|---|
+| `bsv-wallet-toolbox-rs` at `3ddf48db` | native, passed | 1,305 / 0 / 14 (27 binaries) |
+| `bsv-tracker` at `fdc88960` | native and wasm32, passed | 61 / 0 / 0 (10 binaries) |
+| `bsv-wallet-infra-cloudflare` at `2025fcde` | wasm32, passed | 876 / 0 / 1 (8 binaries) |
+| `chaintracks-cloudflare` at `eff96cbc` | wasm32, passed | 340 / 0 / 2 |
+| `bsv-messagebox-cloudflare` at `32afeeed` | wasm32: not run to an answer on that host (below) | 608 / 0 / 1, the row's test command run by hand |
+
+The message box's wasm32 check builds `ring`'s C sources, and that host's
+`clang` has no wasm32 backend (`No available targets are compatible with triple
+"wasm32-unknown-unknown"`); the same command stops at the same line at the old
+revision `190a8a78`, where `ring` is the same direct dependency, so the stop is
+the host's and says nothing of either revision. That check is CI's to witness,
+on the `dependents` job's Linux runner. The four moved rows the stable tree
+does not admit (the CLI's and the overlay's three) were read, not built.
 
 ## The chaintracks row's move of 2026-11-27
 
 The `chaintracks-cloudflare` row moved to `54336437` (the tip of its `main` on
 2026-11-27), its requirement to `0.8.12` as the manifest at that revision states
 it; no feature, target, manifest or test selection moved. The reason is the
-lock, not the code: the revision this row named before (`dcfa491a`) commits no
-`Cargo.lock`, so the `dependents` job resolved the consumer's graph afresh from
-the registry on every run. On 2026-11-27 a dispatch of `ci.yml` on `main`'s tip
-(run 46060791591) was red at that one cell with no change of this crate or of
-the consumer: between that run and the green one of 2026-11-18 (run
-44211319788) a release in the registry moved one proc-macro crate of the graph,
-and another crate of it stopped compiling. The consumer has committed its lock
-since `413f9eec` (2026-11-17), so at the new revision the job builds what the
-consumer ships. A row pinned at a revision with no committed lock can turn red
-the same way on any day.
+lock, not the code: the revisions this row named before (`dcfa491a` on the
+stable line, `eff96cbc` here) commit no `Cargo.lock`, so the `dependents` job
+resolved the consumer's graph afresh from the registry on every run. On
+2026-11-27 a dispatch of `ci.yml` on `main`'s tip (run 46060791591) was red at
+that one cell with no change of this crate or of the consumer: between that run
+and the green one of 2026-11-18 (run 44211319788) a release in the registry
+moved one proc-macro crate of the graph, and another crate of it stopped
+compiling. The consumer has committed its lock since `413f9eec` (2026-11-17),
+so at the new revision the job builds what the consumer ships. A row pinned at a
+revision with no committed lock can turn red the same way on any day; the table
+above says which rows those are (`no lock committed`).
+
+## The lock at the dependents' lines of 2026-11-28
+
+[dependents.lock](dependents.lock) was moved on 2026-11-28 to the tips of the
+consumers' `main` branches, every row read at 01:0xZ as the table above says.
+Two facts asked for it. The stable release 0.8.14 (2026-11-28) was held for
+half an hour by two consumers' unit tests at revisions of October and early
+November that asserted verdicts the release corrects, and the lock left them
+out by name (`-- --skip <name>`, [#1085](https://github.com/Calhooon/bsv-rs/pull/1085)
+here, #1086 on `main`) until the rows moved. And the overlay's three rows still
+said `=0.7.2`, so the plan skipped them, where both of the overlay's workspaces
+have required `0.8.12` by caret since 2026-11-17 and both its locks hold 0.8.13:
+the `dependents` check on `main` had not built the overlay since then. Every
+moved row was read at its new revision by the job's own reader
+(`declared_dependency`, run over the tip's manifests as `gh api` serves them):
+the requirement, features and default features it finds are the row's, all
+fourteen rows.
+
+| Lock rows | Revision until 2026-11-28 | Revision since (the tip of `main`) | Lock at the tip | What moved |
+|---|---|---|---|---|
+| `bsv-wallet-cli` | `2cc76c9d`, `=0.8.3` | `9358665d`, `=0.8.13` | 0.8.13 | revision and requirement |
+| `bsv-wallet-toolbox-rs` | `3ddf48db`, `0.8.0` | `baaf7c90`, `0.8.13` | none | revision, requirement and the test selection: `tsc_proof::tests::test_hex_roundtrip` is run again, its fixture's index inside its tree since `baaf7c90` (the consumer's pull request #873), and `sqlite` is the row's `features` again |
+| `bsv-tracker` | `fdc88960`, `0.8.0` | `96a55b5b`, `0.8.0` | 0.8.13 | revision |
+| `bsv-wallet-infra-cloudflare` | `2025fcde`, `0.8.1` | `7f430ccd`, `0.8.11` | 0.8.11 | revision and requirement |
+| `chaintracks-cloudflare` | `54336437`, `0.8.12` | the same | 0.8.12 | nothing: at the tip since 2026-11-27 |
+| `bsv-messagebox-cloudflare` | `32afeeed`, `0.8.2` | `9e9082e4`, `0.8.12` | 0.8.12 | revision, requirement and the test selection's comment (its version guard now asserts 0.8.12) |
+| `bsv-middleware-rs` | `5a1fd275`, `0.8.0` | `97d003bb`, `0.8.12` | none | revision and requirement; the excluded test stays excluded (below) |
+| `bsv-middleware-cloudflare` | `d7ccb6c1`, `0.8` | `751e4877`, `0.8.12` | none | revision and requirement |
+| `bsv-overlay-cloudflare`, `bsv-overlay-worker`, `bsv-overlay-app-layer` | `2abcd748`, `=0.7.2` | `a2f8c7bc`, `0.8.12` | 0.8.13 (`Cargo.lock` and `workers/Cargo.lock`) | revision and requirement |
+| `bsv-agent-template` | `b1dcbdbf`, `0.6.0` | the same | 0.6.0 | nothing: at the tip |
+| `bsv-storage-cloudflare`, `bsv-storage-parity` | `25632935`, `=0.4.5` | `b5f56944`, `0.8.13` | 0.8.13 | revision and requirement; the worker's features add `overlay`, as its manifest does |
+
+Twelve rows of nine repositories moved. Three tips commit no `Cargo.lock`
+(the toolbox, `bsv-middleware-rs` and `bsv-middleware-cloudflare`), and none of
+the three branches committed one in the thirty days before the read, so those
+rows stay resolved afresh on every run, as "The chaintracks row's move of
+2026-11-27" describes; the lock is the consumer's to commit. No manifest,
+target or argument list moved but the toolbox's.
+
+`bsv-middleware-rs` keeps its exclusion: its test
+`payment_core::tests::the_door_verifies_against_the_sdks_dispatched_signing_digest`
+spends at transaction version 1 with a `SIGHASH_CHRONICLE` signature and expects
+it verified, which 0.8.14 refuses in the default mode, and on 2026-11-28 the
+mend (the spend built at version 2) is the consumer's pull request #36, open and
+not on its `main`. The row's skip goes when a revision of that `main` carries it.
+
+What the plan admits (`dependents.py plan`, run on 2026-11-28 with the moved
+lock). On the stable line's tree (0.8.14): twelve rows (`bsv-wallet-toolbox-rs`,
+`bsv-tracker`, `bsv-wallet-infra-cloudflare`, `chaintracks-cloudflare`,
+`bsv-messagebox-cloudflare`, `bsv-middleware-rs`, `bsv-middleware-cloudflare`,
+the overlay's three and the storage worker's two) and two `SKIP` lines (the
+CLI's `=0.8.13`, the template's `0.6.0`). On this tree (0.9.0-beta.10): no row,
+fourteen `SKIP` lines and `{"include":[]}`, by design (the section of
+2026-11-14 above). The check has not built the overlay's or the storage
+worker's rows on the 0.8 line before; no consumer's build was run for this
+move, so the pull request into `main` that carries it is the witness.
+
+## The rows' moves after 2026-11-28
+
+Two rows changed after the move of 2026-11-28, each by a pull request of its
+own, and the pin table above is theirs since.
+
+- `bsv-middleware-rs` moved to `4a99c088` (the tip of its `main` from
+  2026-11-28 03:22Z, the consumer's pull request #36): the test the section
+  above left out builds its `SIGHASH_CHRONICLE` spend at transaction version 2
+  there, so the exclusion went and the row runs its library and integration
+  tests whole; its requirement stays `0.8.12`.
+- `bsv-wallet-infra-cloudflare` leaves out three tests at `7f430ccd`, by name:
+  the unit test `door::beef_measure::tests::the_counts_are_the_parses` and, in
+  `tests/beef_measure.rs`, `the_estimate_bounds_the_parse` and
+  `the_inline_door_holds_its_request_under_the_ceiling`. Each builds a BEEF by
+  hand whose BUMP places leaves outside its one-level tree and expects it
+  parsed, which 0.8.14's reader refuses; the three go when the row moves to a
+  revision whose fixture holds on both sides of 0.8.14.
+
+## How the consumers name this crate
+
+Every requirement of [dependents.lock](dependents.lock) is a version on
+crates.io: a caret (`0.8.12`, `0.6.0`) or an exact version (`=0.8.13`); the
+pin table's rows for a consumer's own prerelease line, which the lock does not
+hold, name an exact prerelease (`=0.9.0-beta.N`). No row names a git source, a
+branch or a tag of this repository; a row's `branch` is the consumer's own
+branch, the one its `rev` was read on. For every row the plan admits, the
+`dependents` job reads each manifest of the row at the row's revision and
+refuses, before it builds that manifest, a requirement or features other than
+the row's or a `git` or `path` source (`.github/scripts/dependents.py`, `run`).
+
+A consumer moves to 0.9.0 by its own pull request: the move from the newest
+0.8 release is [MIGRATION-0.9.md](MIGRATION-0.9.md), every break with its fix.
+Until a consumer's requirement admits 0.9.0, the plan skips its row on a 0.9
+tree (on 0.9.0-beta.13, 0.9.0 and 0.9.1 alike, every row today: `0.8.12
+excludes 0.9.0`), and the row's requirement and revision move here when its
+pin does.
 
 ## How the checks work
 
@@ -172,6 +390,8 @@ Unrelated older SDK lines in the same graph are not widened or replaced.
 The stable `dependents` status fails if planning or any selected matrix entry
 fails or is cancelled, so branch protection does not need a changing list of
 consumer check names.
+
+A consumer that fails at its pin without the PR tree too (the same command run once more without the override, after it failed with it) is reported as not judged and never counted against the tree: an issue is filed on that consumer's tracker the same day and its pin moves by a pull request once the consumer is mended ([RELEASING.md](../RELEASING.md) step 2); `dependents` fails when every eligible consumer came back not judged.
 
 The lock supports exact and caret requirements. Beta entries use an explicit
 exact prerelease; unsupported requirement syntax fails closed for review.
@@ -192,21 +412,33 @@ when the secret is missing; it neither prints nor persists the credential.
 The release caller forwards this one named secret to CI. Fork PRs without
 that secret cannot complete those private checks.
 
-`semver` uses `cargo-semver-checks 0.51.0` and Rust `1.95.0`; its pinned
-compiler avoids drift in rustdoc JSON formats. The
+`semver` runs on every pull request that changes code, using
+`cargo-semver-checks 0.51.0` and Rust `1.95.0` (the pinned compiler avoids drift
+in rustdoc JSON formats), with `--all-features`. The
 [tool's baseline-rev mode](https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.51.0#does-the-crate-im-checking-have-to-be-published-on-cratesio)
-reads the tagged tree. On `main` it runs on every PR, against the last
-release tag reachable from the immutable PR base commit, and on every
-release tag (release.yml's call), against the release tag before it, never
-the tag itself; a `-beta.N` tag is never main's baseline. The tool reads a
-0.x patch (0.8.3 to 0.8.4) and an unchanged version as minor, so a version
-whose major.minor equals the baseline's is held to `--release-type patch`
-(the [release-type override](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/src/main.rs));
-any other version move is inferred from the version. The patch lints catch
-a minor-level change (a `#[must_use]` added: exit 100 under patch, a pass
-under the inferred minor, measured 2026-10-25); no lint flags a plain new
-public item, so "a patch adds no public surface" stays the reviewer's.
-Baseline today: `v0.8.3` (`092c9a6`) for a PR, `v0.8.2` for the `v0.8.3` tag.
+reads the baseline's tree, and the tool documents its
+[release-type override](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/src/main.rs).
+One step serves every base, its rule chosen by the pull request's base
+(`.github/scripts/semver_rule.sh`). The label rule, when the base branch is
+`beta` or the base commit's manifest reads a prerelease version (#886): the
+baseline is the commit the pull request is tested on (`HEAD^1` of the merge
+ref) and the release type is named, `--release-type minor`, since the tool,
+left to infer the type, reads any prerelease step as a major one and runs no
+check; a lint failure passes only under the `api-break` label, read live
+before the check (`RELEASING.md` step 2,
+`tests/arch_ci_semver_holds_beta_886.rs`). The stable rule, for any other
+base: the baseline is the newest stable tag behind the base commit (a
+prerelease's tag is never one), and a version whose `major.minor` is the
+baseline's is held to `--release-type patch`, any other move inferred by the
+tool. What the tool has no lint for it passes under either rule: a changed
+return type (beyond a value gained or lost) and a changed parameter type among
+them, so a green `semver` is no evidence for such a change: `docs/public-surface.txt`
+(every item the sources declare `pub`, with its whole signature) is, since a
+pull request that retypes a door must carry the moved line
+(`python3 -B .github/scripts/public_surface.py`, checked by the Test Suite's
+plan step, #843). The `api-break` label excuses a lint failure only while the
+base's version is a 0.9.0 prerelease, and the check also runs on wasm32 with
+the Workers' feature slice.
 
 Design alignment: the bounded, pinned consumer matrix serves T1 (work scales
 with the consumers) and T3 (targeted checks); exact revisions and resolution

@@ -22,72 +22,177 @@
 //! assert!(beef.is_valid(false));
 //!
 //! // Find a transaction
-//! if let Some(tx) = beef.find_txid("abc123...") {
+//! if let Some(tx) = beef.find_txid("abc123...".parse()?) {
 //!     println!("Found transaction");
 //! }
 //!
 //! // Serialize back
-//! let hex = beef.to_hex();
+//! let hex = beef.to_hex()?;
 //! ```
 
-use std::collections::{HashMap, HashSet};
-
-use crate::primitives::encoding::bounded_capacity;
-use crate::primitives::{from_hex, to_hex, Reader, Writer};
+use crate::primitives::{from_hex, Reader};
 use crate::Result;
 
-use super::beef_stream::{
-    atomic_unreached, display_hex, merkle_path_root, AtomicNode, Hash32, Kind, Reason, Refusal,
-};
-use super::beef_tx::{BeefTx, ATOMIC_BEEF, BEEF_V1, BEEF_V2};
-use super::merkle_path::MerklePath;
+use super::beef_stream::{atomic_unreached, display_hex, Kind};
+use super::beef_tx::{BeefTx, BEEF_V2};
 use super::proof_ambiguity::{classify_proof_claim, ProofClaim};
-use super::transaction::Transaction;
+use super::txid::Txid;
 
+// The Atomic BEEF writer (#798's closure; the transaction door's subject-last form, 0.8.8's fold).
+#[path = "beef_atomic.rs"]
+mod atomic;
+mod collect;
+// The writers' check and `merge_beef`'s verdict (#817), in the same selection.
+mod in_memory;
+mod index;
 mod link;
+mod link_budget;
 mod link_limits;
+mod link_weight;
+mod merge_entry;
+// The opt-in parse-side heap bound, the read sibling of the link bound (#1244).
+mod merge_graph;
+mod parse_budget;
+// The one-pass fold of a block's proofs and its exactness test (#1165).
+mod proof_fold;
+// Which BUMP proves an entry, and the doors that attach it (#101).
+mod proof_link;
+// The rows and the doors to them, held by the compiler (#843b).
+mod rows;
+mod signing;
+#[path = "beef_writable.rs"]
+mod writable;
+use super::merkle_path::{MerkleHash, MerklePath};
+use super::transaction::Transaction;
+use crate::primitives::{SeededHashMap, SeededHashSet};
+use collect::AfterFrame;
 pub use link::{BeefLinkBudget, LinkedTransaction};
 pub use link_limits::BeefLinkLimits;
+pub use parse_budget::BeefParseBudget;
 
-/// Result of sorting transactions in a BEEF.
+/// Result of sorting transactions in a BEEF; each list holds [`Txid`]s
+/// since #843b (their display text until then).
+///
+/// An answer this crate produces, so it is `#[non_exhaustive]` (#843): read
+/// the fields, end a pattern over it in `..`, and build one (a test double's)
+/// with [`SortResult::new`] and the `with_` setters.
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::SortResult) -> bsv_rs::transaction::SortResult {
+///     bsv_rs::transaction::SortResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::SortResult) -> bsv_rs::transaction::SortResult {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct SortResult {
     /// TXIDs of inputs that are missing from the BEEF.
-    pub missing_inputs: Vec<String>,
+    pub missing_inputs: Vec<Txid>,
     /// TXIDs of transactions that are not valid (no proof and don't chain to proofs).
-    pub not_valid: Vec<String>,
+    pub not_valid: Vec<Txid>,
     /// TXIDs of valid transactions.
-    pub valid: Vec<String>,
+    pub valid: Vec<Txid>,
     /// TXIDs of transactions that have missing inputs.
-    pub with_missing_inputs: Vec<String>,
+    pub with_missing_inputs: Vec<Txid>,
     /// TXIDs of txid-only transactions.
-    pub txid_only: Vec<String>,
+    pub txid_only: Vec<Txid>,
+}
+
+crate::util::non_exhaustive::assert_no_drop!(SortResult, bsv_rs::transaction::SortResult);
+
+impl SortResult {
+    /// An empty result: no list holds a txid.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the txids of the inputs missing from the BEEF.
+    #[must_use]
+    pub fn with_missing_inputs(mut self, txids: Vec<Txid>) -> Self {
+        self.missing_inputs = txids;
+        self
+    }
+
+    /// Sets the txids of the transactions that are not valid.
+    #[must_use]
+    pub fn with_not_valid(mut self, txids: Vec<Txid>) -> Self {
+        self.not_valid = txids;
+        self
+    }
+
+    /// Sets the txids of the valid transactions.
+    #[must_use]
+    pub fn with_valid(mut self, txids: Vec<Txid>) -> Self {
+        self.valid = txids;
+        self
+    }
+
+    /// Sets the txids of the transactions that have missing inputs.
+    #[must_use]
+    pub fn with_with_missing_inputs(mut self, txids: Vec<Txid>) -> Self {
+        self.with_missing_inputs = txids;
+        self
+    }
+
+    /// Sets the txids of the txid-only entries.
+    #[must_use]
+    pub fn with_txid_only(mut self, txids: Vec<Txid>) -> Self {
+        self.txid_only = txids;
+        self
+    }
 }
 
 /// Result of BEEF validation.
+///
+/// An answer this crate produces, so it is `#[non_exhaustive]` (#843): read
+/// the fields, end a pattern over it in `..`, and build one (a test double's)
+/// with [`BeefValidationResult::new`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::transaction::BeefValidationResult) -> bsv_rs::transaction::BeefValidationResult {
+///     bsv_rs::transaction::BeefValidationResult { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::transaction::BeefValidationResult) -> bsv_rs::transaction::BeefValidationResult {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BeefValidationResult {
     /// Whether the BEEF is structurally valid.
     pub valid: bool,
     /// Merkle roots keyed by block height (to be verified by chain tracker).
-    pub roots: HashMap<u32, String>,
+    pub roots: RootsByHeight,
 }
 
-/// Memory hints for [`Beef::from_binary_with_limits`]: how many entries of
-/// each kind the in-memory parse may reserve room for ahead of reading them.
-///
-/// These are not limits on what is accepted. Since 0.4.0 a valid BEEF is
-/// never refused for its size or its counts: a BEEF with more transactions
-/// or BUMPs than the hints is read all the same, and the vectors grow as the
-/// entries arrive. A door that reads a stranger's BEEF reads it with
-/// [`verify_stream`](super::beef_stream::verify_stream), which holds one
-/// element at a time and ignores these hints.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BeefLimits {
-    /// The most transactions (full or txid-only) to reserve room for.
-    pub max_txs: usize,
-    /// The most BUMPs (merkle paths) to reserve room for.
-    pub max_bumps: usize,
+crate::util::non_exhaustive::assert_no_drop!(
+    BeefValidationResult,
+    bsv_rs::transaction::BeefValidationResult
+);
+
+/// The released shape of [`BeefValidationResult::roots`], named once so the
+/// field carries no attribute of its own (#1166).
+#[allow(
+    clippy::disallowed_types,
+    reason = "a public shape released on the standard hasher"
+)]
+pub(crate) type RootsByHeight = std::collections::HashMap<u32, String>;
+
+impl BeefValidationResult {
+    /// The verdict and the merkle roots it rests on, keyed by block height.
+    #[must_use]
+    pub fn new(valid: bool, roots: RootsByHeight) -> Self {
+        Self { valid, roots }
+    }
 }
 
 /// BEEF (Background Evaluation Extended Format) for SPV proofs.
@@ -97,20 +202,21 @@ pub struct BeefLimits {
 /// - A list of transactions (full or txid-only)
 ///
 /// Transactions must be sorted in dependency order (oldest first).
-#[derive(Debug, Clone)]
+///
+/// The entries and the BUMPs are read through [`txs`](Self::txs) and
+/// [`bumps`](Self::bumps) and changed through the doors alone (#843b): the
+/// txid index, the sort and wire marks and every entry's BUMP position are
+/// always those of the rows held (`beef/rows.rs`). `Clone` and `Debug` are
+/// written there.
 pub struct Beef {
-    /// Merkle paths (BUMPs) for proving transactions.
-    pub bumps: Vec<MerklePath>,
-    /// Transactions in the BEEF.
-    pub txs: Vec<BeefTx>,
     /// BEEF format version (V1 or V2).
     pub version: u32,
-    /// For Atomic BEEF, the target transaction ID.
-    pub atomic_txid: Option<String>,
-    /// Index of txids to BeefTx for fast lookup.
-    txid_index: HashMap<String, usize>,
-    /// Whether the transactions need sorting.
-    needs_sort: bool,
+    /// For Atomic BEEF, the target transaction ID: a [`Txid`] since #843b,
+    /// so a text that is no txid cannot be held.
+    pub atomic_txid: Option<Txid>,
+    /// The entries, the BUMPs and what is derived from them, every field
+    /// private to `rows.rs`' `sealed` module.
+    rows: rows::Rows,
 }
 
 impl Beef {
@@ -121,167 +227,134 @@ impl Beef {
 
     /// Creates a new empty BEEF with the specified version.
     pub fn with_version(version: u32) -> Self {
-        Self {
-            bumps: Vec::new(),
-            txs: Vec::new(),
-            version,
-            atomic_txid: None,
-            txid_index: HashMap::new(),
-            needs_sort: true,
-        }
+        Self::of_rows(version, Vec::new(), Vec::new(), false)
     }
 
-    /// Marks the BEEF as needing re-sort.
-    fn mark_mutated(&mut self) {
-        self.needs_sort = true;
+    /// Finds a MerklePath that contains the given txid at level 0: the LAST
+    /// such BUMP when several hold it, as the reference's `findBump` answers
+    /// from its index (`Beef.ts:570-585` at `ts-stack@edf6e03`, a `Map.set`
+    /// over the BUMPs in order). Until #732 the earliest. A leaf holds
+    /// its 32 bytes since #843 and is compared with the txid's, flagged as a
+    /// txid or not (a text compared as held until then).
+    ///
+    /// The BUMP at [`find_bump_index`](Self::find_bump_index), the one rule
+    /// for both (#101).
+    pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath> {
+        self.bump_proving(txid)
     }
 
-    /// Holds the entries as they stand for writing, without the dependency
-    /// sort [`to_binary`](Self::to_binary) runs when a BEEF needs one.
-    pub(crate) fn hold_order(&mut self) {
-        self.needs_sort = false;
-    }
-
-    /// Rebuilds the txid index.
-    fn rebuild_index(&mut self) {
-        self.txid_index.clear();
-        for (i, tx) in self.txs.iter().enumerate() {
-            self.txid_index.insert(tx.txid(), i);
-        }
-    }
-
-    /// Finds a BeefTx by txid.
-    pub fn find_txid(&self, txid: &str) -> Option<&BeefTx> {
-        self.txid_index.get(txid).map(|&i| &self.txs[i])
-    }
-
-    /// Finds a BeefTx by txid (mutable).
-    pub fn find_txid_mut(&mut self, txid: &str) -> Option<&mut BeefTx> {
-        self.txid_index.get(txid).map(|&i| &mut self.txs[i])
-    }
-
-    /// Finds a MerklePath that contains the given txid.
-    pub fn find_bump(&self, txid: &str) -> Option<&MerklePath> {
-        // CVE-2017-12842: an entry the ambiguous-length rule sets aside answers
-        // as one with no proof, so a caller reading this word to decide
-        // "proven" is right with no change of its own.
-        if self
-            .find_txid(txid)
-            .is_some_and(BeefTx::is_ambiguous_merkle_leaf_entry)
-        {
-            return None;
-        }
-        self.bumps.iter().find(|b| b.contains(txid))
-    }
-
-    /// Finds a transaction and populates its input source transactions from this BEEF.
-    pub fn find_transaction_for_signing(&self, txid: &str) -> Option<Transaction> {
-        // On the 0.8.x line this convenience clones the found transaction
-        // WITHOUT linking its inputs' source transactions (the #603 source
-        // linking is the 0.9 line's), so the #749 fold-c signing-door
-        // re-materialization (row 6) is not reachable here — nothing to meter.
-        let beef_tx = self.find_txid(txid)?;
-        let tx = beef_tx.tx()?.clone();
-        Some(tx)
-    }
-
-    /// Merges a MerklePath into this BEEF, combining it with a path of the
-    /// same block height and root, and returns the merged bump's index.
+    /// Merges a MerklePath into this BEEF.
+    ///
+    /// If a path with the same block height and root already exists, combines them.
+    ///
+    /// This door judges nothing: a path whose root does not compute is
+    /// appended as given, and no tracker is asked whether its root is a
+    /// block's. The merge does change what the BEEF says is proven: every held
+    /// entry with no index whose txid the path holds at level 0 takes this
+    /// path's index, so a path merged unchecked makes those entries read as
+    /// proven until [`Beef::verify_valid`] judges them. A caller that takes the
+    /// path from outside checks it before the merge, with
+    /// [`MerklePath::verify`] (the root computed for the txid it claims, then
+    /// asked of the chain tracker at the path's height, an offset-0 proof
+    /// under 100 blocks deep not proven); the BEEF's own verdict on what it
+    /// holds is [`Beef::verify_valid`]'s.
+    ///
+    /// # Returns
+    ///
+    /// The index of the merged bump.
     pub fn merge_bump(&mut self, bump: MerklePath) -> usize {
-        // Check for existing bump with same block height and root
-        for (i, existing) in self.bumps.iter_mut().enumerate() {
-            if existing.block_height == bump.block_height {
-                if let (Ok(root1), Ok(root2)) =
-                    (existing.compute_root(None), bump.compute_root(None))
-                {
-                    if root1 == root2 {
-                        // Combine the bumps
-                        let _ = existing.combine(&bump);
-                        self.update_bump_indices(i);
-                        return i;
-                    }
-                }
+        // `#markMutated(false)` (`Beef.ts:690`): the bytes read are stale,
+        // no sort is asked for (`push_bump`, `bump_mut` and `point_entry`
+        // clear the wire mark and leave the sort mark).
+        // An existing bump of the same block height and root is combined:
+        // both roots are computed here, so the combine cannot fail
+        // (`combine_verified`; until #817 `combine`'s result was dropped
+        // after the same checks). Where the new BUMP's root does not compute
+        // it is appended, where the reference's `#findOrInsertBump` throws
+        // `computeRoot`'s error when a BUMP of its height is held
+        // (`Beef.ts:793-799`): a stated row, the readers and `verify` judging
+        // the BUMP (#817).
+        let root = bump.compute_root(None).ok();
+        let same = |existing: &MerklePath| {
+            existing.block_height == bump.block_height
+                && root.is_some()
+                && existing.compute_root(None).ok() == root
+        };
+        if let Some(i) = self.bumps().iter().position(same) {
+            if let Some(held) = self.bump_mut(i) {
+                held.combine_verified(&bump);
             }
+            self.update_bump_indices(i);
+            return i;
         }
 
         // Add as new bump
-        let index = self.bumps.len();
-        self.bumps.push(bump);
+        let index = self.push_bump(bump);
         self.update_bump_indices(index);
         index
     }
 
-    /// Updates bump indices for transactions proven by a bump, assigning one
-    /// only when the txid appears as a flagged leaf, not a sibling hash, as
-    /// the TS SDK checks the flag during bump index assignment.
+    /// Gives each entry without an index the merged BUMP when its level 0
+    /// holds the txid as any leaf, flagging the leaf `txid`, as the
+    /// reference's `#mergeBumpEntry` and `#tryMarkTxProvenByBump` do
+    /// (`ts-stack@edf6e03` `Beef.ts:774-786`, `:813-822`); see
+    /// `try_to_validate_bump_index` for the strict match this was until #765.
     fn update_bump_indices(&mut self, bump_index: usize) {
-        let bump = &self.bumps[bump_index];
-        for tx in &mut self.txs {
-            if tx.bump_index_as_written().is_none() {
-                let txid = tx.txid();
-                // Only assign if the leaf has txid=true (a proper proven tx,
-                // not just a sibling hash used for proof computation)
-                let is_txid_leaf = bump.path[0]
-                    .iter()
-                    .any(|l| l.txid && l.hash.as_deref() == Some(&txid));
-                if is_txid_leaf {
-                    tx.set_bump_index(Some(bump_index));
-                }
-            }
+        // The entries without an index as written, then each whose txid the
+        // BUMP holds.
+        let unproven: Vec<(usize, Txid)> = self
+            .txs()
+            .iter()
+            .enumerate()
+            .filter(|(_, tx)| tx.bump_index_as_written().is_none())
+            .map(|(position, tx)| (position, tx.txid()))
+            .collect();
+        let Some(bump) = self.bump_mut(bump_index) else {
+            return;
+        };
+        let proven: Vec<usize> = unproven
+            .into_iter()
+            .filter(|(_, txid)| bump.contains_and_mark(*txid))
+            .map(|(position, _)| position)
+            .collect();
+        for position in proven {
+            self.point_entry(position, Some(bump_index));
         }
     }
 
-    /// Merges a transaction into this BEEF, replacing any existing
-    /// transaction with the same txid. If the transaction has a merkle
-    /// path, it's also merged.
-    pub fn merge_transaction(&mut self, tx: Transaction) -> &BeefTx {
-        let txid = tx.id();
-        self.remove_existing_txid(&txid);
-
-        let bump_index = None; // Could be set if tx has merklePath
-
-        let new_tx = BeefTx::from_tx(tx, bump_index);
-        self.txs.push(new_tx);
-
-        let idx = self.txs.len() - 1;
-        self.txid_index.insert(txid.clone(), idx);
+    /// Stores `tx` under `txid` with `bump_index`, else the last BUMP holding
+    /// it, in the place of an entry of the txid: one entry, no walk
+    /// (`merge_graph.rs`; `to_beef`'s collected ancestors).
+    pub(super) fn push_transaction(
+        &mut self,
+        txid: Txid,
+        tx: Transaction,
+        bump: Option<usize>,
+    ) -> usize {
+        let idx = self.replace_or_append(BeefTx::from_tx(tx, bump).with_txid(txid));
         self.try_to_validate_bump_index(idx);
         self.mark_mutated();
-
-        &self.txs[idx]
+        idx
     }
 
-    /// Merges raw transaction bytes into this BEEF.
-    pub fn merge_raw_tx(&mut self, raw_tx: Vec<u8>, bump_index: Option<usize>) -> &BeefTx {
-        let new_tx = BeefTx::from_raw_tx(raw_tx, bump_index);
-        let txid = new_tx.txid();
-        self.remove_existing_txid(&txid);
-
-        self.txs.push(new_tx);
-
-        let idx = self.txs.len() - 1;
-        self.txid_index.insert(txid, idx);
-        self.try_to_validate_bump_index(idx);
-        self.mark_mutated();
-
-        &self.txs[idx]
-    }
-
-    /// Merges a txid-only entry into this BEEF.
-    pub fn merge_txid_only(&mut self, txid: String) -> &BeefTx {
-        if let Some(&idx) = self.txid_index.get(&txid) {
-            return &self.txs[idx];
+    /// Merges a txid-only entry into this BEEF; an entry already held under
+    /// the txid is kept.
+    ///
+    /// The txid is a [`Txid`] since #843b (`beef.merge_txid_only(text.parse()?)`).
+    /// Until then it was a text nothing checked, held as given: one that was
+    /// not 64 hex digits was refused only when the BEEF was written, and one
+    /// in upper case was a second entry beside the same transaction merged
+    /// raw.
+    pub fn merge_txid_only(&mut self, txid: Txid) -> &BeefTx {
+        if let Some(idx) = self.position(&txid) {
+            return &self.txs()[idx];
         }
 
-        let new_tx = BeefTx::from_txid(txid.clone());
-        self.txs.push(new_tx);
-
-        let idx = self.txs.len() - 1;
-        self.txid_index.insert(txid, idx);
+        let idx = self.append_entry(BeefTx::from_txid(txid));
         self.try_to_validate_bump_index(idx);
         self.mark_mutated();
 
-        &self.txs[idx]
+        &self.txs()[idx]
     }
 
     /// Converts an existing transaction to txid-only format.
@@ -290,207 +363,164 @@ impl Beef {
     /// reducing the BEEF size when the recipient already has the full transaction.
     ///
     /// Returns the modified BeefTx if found, None if txid not in BEEF.
-    pub fn make_txid_only(&mut self, txid: &str) -> Option<&BeefTx> {
-        let idx = *self.txid_index.get(txid)?;
+    pub fn make_txid_only(&mut self, txid: Txid) -> Option<&BeefTx> {
+        let idx = self.position(&txid)?;
 
         // If already txid-only, just return it
-        if self.txs[idx].is_txid_only() {
-            return Some(&self.txs[idx]);
+        if self.txs()[idx].is_txid_only() {
+            return Some(&self.txs()[idx]);
         }
 
         // Replace with txid-only version
-        let new_tx = BeefTx::from_txid(txid.to_string());
-        self.txs[idx] = new_tx;
+        self.replace_entry(idx, BeefTx::from_txid(txid));
+        // The BUMP index again, as the reference's `makeTxidOnly` (`Beef.ts:550-565`).
+        self.try_to_validate_bump_index(idx);
         self.mark_mutated();
 
-        Some(&self.txs[idx])
+        Some(&self.txs()[idx])
     }
 
-    /// Removes an existing transaction by txid.
-    fn remove_existing_txid(&mut self, txid: &str) {
-        if let Some(&idx) = self.txid_index.get(txid) {
-            self.txs.remove(idx);
-            self.rebuild_index();
-            self.mark_mutated();
-        }
-    }
-
-    /// Tries to validate a bump index for a new transaction.
+    /// Gives a new entry without an index the LAST BUMP whose level 0 holds
+    /// its txid as any leaf, flagging that leaf `txid` (its flag byte written
+    /// `02` for `00`), as the reference's `#tryToValidateBumpIndex` does
+    /// (`ts-stack@edf6e03` `Beef.ts:1329-1340`, the index a `Map.set` over
+    /// every level-0 hash, `:576-585`, the leaf flagged at `:1334-1338`) and
+    /// go-sdk@2ca481c's `bumpProves` reads (`beef.go:67-83`). A level-0 leaf
+    /// is a txid of the BUMP's block whose path computes the same root, so
+    /// the match claims no proof that is not there; BRC-74's `00` says no
+    /// client txid, not unproven (`transactions/0074.md:75`). From v0.3.5
+    /// (`ef98e246`) to #765 the match was strict (a flagged leaf only) on a
+    /// `verify_valid` failure that left no shape; reversed on the keeper's
+    /// word (2026-11-04) with the p25 sibling shape the witness, the strict
+    /// rule's one recorded effect a refusal of a BEEF the reference links
+    /// (`tests/beef_sibling_leaf_765.rs`).
     ///
-    /// STRICT MATCHING ONLY: assigns `bump_index` if-and-only-if some bump's
-    /// level-0 leaf has `txid=true` AND `hash == tx.txid()`. If no such leaf
-    /// exists, `bump_index` remains `None`.
-    ///
-    /// A previous iteration of this function included a permissive second
-    /// pass that matched ANY leaf hash at level 0 (including sibling hashes
-    /// used only for merkle computation) and mutated the leaf's `txid` flag
-    /// to `true`. That was incorrect: a tx's txid can legitimately appear as
-    /// a sibling hash in an unrelated bump, and marking it as a txid-leaf
-    /// there would claim a proof that does not belong to it.
-    ///
-    /// The Go SDK (`go-sdk/transaction/beef.go:tryToValidateBumpIndex`) only
-    /// validates/discards already-assigned paths and does not auto-discover
-    /// from siblings. This matches that strict semantics. The TS SDK still
-    /// has the permissive variant; fixing it there is a separate effort.
-    fn try_to_validate_bump_index(&mut self, tx_idx: usize) {
-        if self.txs[tx_idx].bump_index_as_written().is_some() {
-            return;
+    /// Answers whether it gave the entry an index (#101's `link_proof`).
+    fn try_to_validate_bump_index(&mut self, tx_idx: usize) -> bool {
+        if self.txs()[tx_idx].bump_index_as_written().is_some() {
+            return false;
         }
-
-        let txid = self.txs[tx_idx].txid();
-
-        // Strict match: leaf has txid=true AND hash == tx.txid().
-        for (i, bump) in self.bumps.iter().enumerate() {
-            let is_txid_leaf = bump
-                .path
-                .first()
-                .map(|level0| {
-                    level0
-                        .iter()
-                        .any(|l| l.txid && l.hash.as_deref() == Some(&txid))
-                })
-                .unwrap_or(false);
-            if is_txid_leaf {
-                self.txs[tx_idx].set_bump_index(Some(i));
-                return;
-            }
-        }
-    }
-
-    /// Merges another BEEF into this one.
-    ///
-    /// Bumps are merged first and may receive new indices in self. Transactions
-    /// are then merged WITHOUT passing bump indices from the source — instead,
-    /// `try_to_validate_bump_index` discovers the correct index by scanning
-    /// self.bumps. This matches the TypeScript SDK's `mergeBeefTx` behavior.
-    pub fn merge_beef(&mut self, other: &Beef) {
-        for bump in &other.bumps {
-            self.merge_bump(bump.clone());
-        }
-
-        for tx in &other.txs {
-            if tx.is_txid_only() {
-                self.merge_txid_only(tx.txid());
-            } else if let Some(raw) = tx.raw_tx() {
-                // Do NOT pass tx.bump_index() — it's the old index from
-                // `other` which is invalid after bumps were re-indexed.
-                // merge_raw_tx calls try_to_validate_bump_index to discover
-                // the correct index by scanning self.bumps.
-                self.merge_raw_tx(raw.to_vec(), None);
-            } else if let Some(t) = tx.tx() {
-                self.merge_transaction(t.clone());
-            }
-        }
+        let txid = self.txs()[tx_idx].txid();
+        // Found through the shared BUMPs (`contains` reads the leaf predicate
+        // `contains_and_mark` reads) before any BUMP is lent: `bump_mut`
+        // clears the as-read mark, so a search that finds none lends no BUMP
+        // and leaves a BEEF read from bytes as read (#101's `link_proof`).
+        let Some(i) = self.bumps().iter().rposition(|b| b.contains(txid)) else {
+            return false;
+        };
+        let marked = self
+            .bump_mut(i)
+            .is_some_and(|bump| bump.contains_and_mark(txid));
+        debug_assert!(marked, "contains and contains_and_mark read one predicate");
+        self.point_entry(tx_idx, Some(i));
+        true
     }
 
     /// Trims ancestor transactions that are no longer needed because their
     /// dependents now have merkle proofs (BUMPs).
     ///
-    /// In BEEF, a transaction with a BUMP is self-proving via its merkle path
-    /// and does not require its ancestor transactions to also be present.
-    /// This method walks the dependency graph from tip transactions (those not
-    /// spent by any other tx in the BEEF) and removes any transaction that is
-    /// only reachable through proven (bumped) transactions.
+    /// In BEEF, a transaction whose proof vouches (`BeefTx::proof_vouches`)
+    /// is self-proving via its merkle path and does not require its ancestor
+    /// transactions to also be present; a transaction of the length that
+    /// collides with a merkle inner node (CVE-2017-12842) is judged unproven
+    /// and keeps its sources. This method walks the dependency graph from tip
+    /// transactions (those not spent by any other tx in the BEEF) and removes
+    /// any transaction that is only reachable through vouching transactions.
     ///
     /// This is useful after upgrading previously-unproven transactions with
     /// newly-available merkle proofs, allowing their deep ancestor chains to
     /// be removed.
     pub fn trim_known_proven(&mut self) {
-        use std::collections::{HashSet, VecDeque};
+        use std::collections::VecDeque;
 
-        let all_txids: HashSet<String> = self.txs.iter().map(|tx| tx.txid()).collect();
+        let all_txids: SeededHashSet<Txid> = self.txs().iter().map(BeefTx::txid).collect();
+
+        // An entry held raw with no input list (a proven one) is parsed here
+        // and keeps its parse (a keeping parse of its own until #843b;
+        // `BeefTx::parsed` since #817 is a reading that keeps nothing), so
+        // `tx()` answers for it after a trim; the lookups that hand a
+        // transaction back answer for it before a trim too (#817); the same
+        // bytes, so nothing else moves.
+        for position in 0..self.txs().len() {
+            let entry = &self.txs()[position];
+            if entry.input_txids().is_empty() && entry.tx().is_none() {
+                if let Some(Ok(tx)) = entry.raw_tx().map(Transaction::from_binary) {
+                    let _ = self.swap_parse(position, tx);
+                }
+            }
+        }
 
         // Find which txids are referenced as inputs by other txs in the BEEF.
         // Note: proven txs have empty input_txids (cleared by set_bump_index),
         // so we also parse their raw tx bytes to recover the full reference graph.
-        let mut referenced_as_input: HashSet<String> = HashSet::new();
-        for tx in &mut self.txs {
-            let input_refs: Vec<String> = if !tx.input_txids.is_empty() {
-                tx.input_txids.clone()
-            } else if let Some(parsed) = tx.tx_mut() {
-                parsed
-                    .inputs
-                    .iter()
-                    .filter_map(|inp| inp.get_source_txid().ok())
-                    .collect::<Vec<String>>()
+        let mut referenced_as_input: SeededHashSet<Txid> = SeededHashSet::default();
+        for tx in self.txs() {
+            let input_refs: Vec<Txid> = if !tx.input_txids().is_empty() {
+                tx.input_txids().to_vec()
             } else {
-                Vec::new()
+                in_memory::spent_txids(tx)
             };
             for input_txid in &input_refs {
                 if all_txids.contains(input_txid) {
-                    referenced_as_input.insert(input_txid.clone());
+                    referenced_as_input.insert(*input_txid);
                 }
             }
         }
 
         // Tip transactions: not referenced as an input by any other tx in the BEEF
-        let tips: Vec<String> = all_txids
+        let tips: Vec<Txid> = all_txids
             .iter()
             .filter(|txid| !referenced_as_input.contains(*txid))
-            .cloned()
+            .copied()
             .collect();
 
         // BFS from tips: mark needed txids, stop at proven txs
-        let mut needed: HashSet<String> = HashSet::new();
-        let mut queue: VecDeque<String> = VecDeque::from(tips);
+        let mut needed: SeededHashSet<Txid> = SeededHashSet::default();
+        let mut queue: VecDeque<Txid> = VecDeque::from(tips);
 
         while let Some(txid) = queue.pop_front() {
-            if needed.contains(&txid) {
+            if !needed.insert(txid) {
                 continue;
             }
-            needed.insert(txid.clone());
 
-            if let Some(tx) = self.find_txid(&txid) {
-                // Proven tx is self-sufficient — don't need its ancestors
-                if tx.bump_index_as_written().is_some() {
+            if let Some(tx) = self.find_txid(txid) {
+                // A tx whose proof vouches is self-sufficient: its ancestors
+                // are not needed. A 64-byte entry's proof does not vouch
+                // (CVE-2017-12842, `proof_vouches`): it is judged as an
+                // unproven transaction, so its input txids stay needed, like
+                // any unproven tx's, and its source is not trimmed.
+                if tx.proof_vouches() {
                     continue;
                 }
                 // Unproven — need its input txids too
-                for input_txid in tx.input_txids.clone() {
-                    if all_txids.contains(&input_txid) && !needed.contains(&input_txid) {
-                        queue.push_back(input_txid);
+                for input_txid in tx.input_txids() {
+                    if all_txids.contains(input_txid) && !needed.contains(input_txid) {
+                        queue.push_back(*input_txid);
                     }
                 }
             }
         }
 
         // Nothing to trim
-        if needed.len() == self.txs.len() {
+        if needed.len() == self.txs().len() {
             return;
         }
 
-        // Remove unneeded transactions
-        self.txs.retain(|tx| needed.contains(&tx.txid()));
-        self.rebuild_index();
+        // Remove unneeded transactions (the entries' door: order kept).
+        self.retain_txs(|tx| needed.contains(&tx.txid()));
 
-        // Clean up unused BUMPs and remap indices
-        let used_bump_indices: HashSet<usize> = self
-            .txs
+        // Clean up unused BUMPs; the rows re-point every entry (#843b: a
+        // hand remap here until then). The index as written: a 64-byte
+        // entry the ambiguous-length rule sets aside keeps its BUMP
+        // (CVE-2017-12842).
+        let used_bump_indices: SeededHashSet<usize> = self
+            .txs()
             .iter()
-            .filter_map(|tx| tx.bump_index_as_written())
+            .filter_map(BeefTx::bump_index_as_written)
             .collect();
 
-        if used_bump_indices.len() < self.bumps.len() {
-            let mut new_bumps = Vec::new();
-            let mut index_map: HashMap<usize, usize> = HashMap::new();
-
-            for (old_idx, bump) in self.bumps.iter().enumerate() {
-                if used_bump_indices.contains(&old_idx) {
-                    let new_idx = new_bumps.len();
-                    index_map.insert(old_idx, new_idx);
-                    new_bumps.push(bump.clone());
-                }
-            }
-
-            self.bumps = new_bumps;
-
-            for tx in &mut self.txs {
-                if let Some(old_idx) = tx.bump_index_as_written() {
-                    if let Some(&new_idx) = index_map.get(&old_idx) {
-                        tx.set_bump_index(Some(new_idx));
-                    }
-                }
-            }
+        if used_bump_indices.len() < self.bumps().len() {
+            self.retain_bumps(|old_idx, _| used_bump_indices.contains(&old_idx));
         }
 
         self.mark_mutated();
@@ -517,13 +547,17 @@ impl Beef {
     /// false; the streaming reader, and this, read each entry: valid when a
     /// BUMP of this BEEF proves its txid, [`Kind::StubNotProven`] otherwise
     /// (bsv-stack-lean NL-8 W5).
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
     pub fn verify_valid(&mut self, allow_txid_only: bool) -> BeefValidationResult {
         let _ = allow_txid_only;
         match self.verify_structure() {
             Ok(roots) => BeefValidationResult { valid: true, roots },
             Err(_) => BeefValidationResult {
                 valid: false,
-                roots: HashMap::new(),
+                roots: std::collections::HashMap::new(),
             },
         }
     }
@@ -538,18 +572,28 @@ impl Beef {
     ///   0; at any other offset it is [`Kind::MissingSibling`] (NL-8 W2). Two
     ///   BUMPs at one height with different roots: [`Kind::RootNotCarried`]
     ///   (the headers carry one root per height).
-    /// - No input: [`Kind::NoInputs`] (0.4.1); raw bytes not one transaction,
-    ///   proven or not: the reader's kind (`TrailingBytes`, `Truncated`,
-    ///   `BadVarint`; #852); an input and no output: [`Kind::NoOutputs`] (0.4.3).
-    ///   The earliest in the order held when this is called, as the reader meets it.
-    /// - A txid-only entry no BUMP of this BEEF proves: [`Kind::StubNotProven`]
-    ///   (NL-8 W5).
-    /// - A BUMP index that names no BUMP, or a BUMP that does not carry the
-    ///   txid: [`Kind::BumpIndexNamesNoBump`], [`Kind::TxidNotInBump`].
-    /// - An input of an unproven transaction that names no transaction of
-    ///   this BEEF, or one that never becomes valid: [`Kind::InputNamesNoElement`].
-    ///   The transactions are sorted first ([`sort_txs`](Self::sort_txs)), as
-    ///   the reference sorts them; the stream reads its order as written.
+    /// - Then the entries in the order held when this is called, each judged
+    ///   as the reader's fold judges an element, so the entry refused is the
+    ///   one the reader refuses on the same bytes (bsv-rs#86): a raw
+    ///   transaction with no input, [`Kind::NoInputs`] (0.4.1), or with an
+    ///   input and no output, [`Kind::NoOutputs`] (0.4.3), which the parse
+    ///   refuses and a BEEF built in memory can hold; a txid-only entry no
+    ///   BUMP of this BEEF proves, [`Kind::StubNotProven`] (NL-8 W5); a BUMP
+    ///   index that names no BUMP, or a BUMP that does not carry the txid,
+    ///   [`Kind::BumpIndexNamesNoBump`], [`Kind::TxidNotInBump`].
+    /// - Then the sort ([`sort_txs`](Self::sort_txs)), whose result decides
+    ///   as `@bsv/sdk`'s `Beef.verifyValid` reads `sortTxs`' (`ts-stack@edf6e03`
+    ///   `packages/sdk/src/transaction/Beef.ts:1065-1073`): an unproven
+    ///   transaction an input of which names no entry of this BEEF
+    ///   (`missing_inputs`, `with_missing_inputs`), or one whose inputs do
+    ///   not reach proven entries (`not_valid`: a ring, or a parent that
+    ///   does not), is [`Kind::InputNamesNoElement`]. Whatever the order on
+    ///   the wire (bsv-rs#240): a child held ahead of its parent is valid, as
+    ///   the reference reads it and as the stream reads it, holding the child
+    ///   until the parent is in. From bsv-rs#86 to #240 an input that named an
+    ///   entry held after it was refused here before the sort. The entries
+    ///   are left sorted, proven ones leading, as they always were after this
+    ///   call.
     /// - Atomic (NL-8 W4, BRC-95): the subject is a raw transaction of this
     ///   BEEF, else [`Kind::SubjectMissing`]; every other transaction or
     ///   txid-only entry is in the subject's dependency graph (reached from
@@ -559,26 +603,50 @@ impl Beef {
     ///
     /// A byte after the frame (NL-8 W3) is refused by [`from_binary`](Self::from_binary)
     /// before this runs.
-    pub fn verify_structure(&mut self) -> std::result::Result<HashMap<u32, String>, Kind> {
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    pub fn verify_structure(
+        &mut self,
+    ) -> std::result::Result<std::collections::HashMap<u32, String>, Kind> {
         // The atomic rule is answered after the rest, where the reader's
         // `finish` answers it.
-        let atomic = match self.atomic_txid.clone() {
-            Some(subject) => self.atomic_rule(&subject),
+        let atomic = match self.atomic_txid {
+            Some(subject) => self.atomic_rule(subject),
             None => Ok(()),
         };
-        // The earliest entry that is no transaction, before the sort moves it.
-        let (kinds, held): (Vec<_>, Vec<_>) = self.txs.iter().map(BeefTx::structure_kind).unzip();
-        let no_transaction = kinds.into_iter().flatten().next();
-        let sr = self.sort_held(&held);
+        let roots = self.bump_roots()?;
+        self.entries_as_folded()?;
 
-        // Each BUMP's root, by the streaming reader's walk: once per BUMP,
-        // linear in its leaves (0.4.2). At 0.4.1 each flagged leaf computed
-        // the root afresh, rebuilding every node it needed from level 0: a
-        // BUMP of 8,192 leaves gave no answer in 120 s (bsv-stack-lean NL-8
-        // W1, #61).
-        let mut roots: HashMap<u32, String> = HashMap::new();
-        for bump in &self.bumps {
-            let root = display_hex(&merkle_path_root(bump).map_err(|r| r.kind())?);
+        // The sort decides where the inputs lead, whatever the order held
+        // (`Beef.ts:1065-1073` at `edf6e03`; bsv-rs#240).
+        let sr = self.sort_txs();
+        if !sr.missing_inputs.is_empty()
+            || !sr.not_valid.is_empty()
+            || !sr.with_missing_inputs.is_empty()
+        {
+            return Err(Kind::InputNamesNoElement);
+        }
+
+        atomic?;
+        Ok(roots)
+    }
+
+    /// Each BUMP's root, by the streaming reader's walk: once per BUMP,
+    /// linear in its leaves (0.4.2). At 0.4.1 each flagged leaf computed
+    /// the root afresh, rebuilding every node it needed from level 0: a BUMP
+    /// of 8,192 leaves gave no answer in 120 s (bsv-stack-lean NL-8 W1, #61).
+    /// The leading BUMP's root at a height is the one the headers carry
+    /// there; another root at that height is [`Kind::RootNotCarried`].
+    #[allow(
+        clippy::disallowed_types,
+        reason = "a public shape released on the standard hasher"
+    )]
+    fn bump_roots(&self) -> std::result::Result<std::collections::HashMap<u32, String>, Kind> {
+        let mut roots = std::collections::HashMap::new();
+        for bump in self.bumps() {
+            let root = display_hex(&in_memory::merkle_path_root(bump).map_err(|r| r.kind())?);
             match roots.get(&bump.block_height) {
                 Some(existing) if *existing != root => return Err(Kind::RootNotCarried),
                 Some(_) => {}
@@ -587,10 +655,23 @@ impl Beef {
                 }
             }
         }
+        Ok(roots)
+    }
+
+    /// The entries in the order held, each judged as the streaming reader's
+    /// decoder and fold judge it, so the entry refused is the one the stream
+    /// refuses earliest: a raw entry's content (the stream's
+    /// `check_transaction`: an unproven coinbase, no input, no output, a
+    /// value outside `MoneyRange`, a null or repeated outpoint), a txid-only
+    /// entry no BUMP proves, a BUMP index that names no BUMP or a BUMP that
+    /// does not carry the txid. Where an unproven transaction's inputs lead
+    /// is the sort's to answer, after this pass, as the stream answers it
+    /// for a transaction it holds at the end (bsv-rs#240).
+    fn entries_as_folded(&self) -> std::result::Result<(), Kind> {
         // Every hash of each BUMP's level 0 is a txid that BUMP proves,
         // indexed once.
-        let carried: HashSet<(usize, &str)> = self
-            .bumps
+        let carried: SeededHashSet<(usize, MerkleHash)> = self
+            .bumps()
             .iter()
             .enumerate()
             .flat_map(|(i, bump)| {
@@ -598,98 +679,56 @@ impl Beef {
                     .first()
                     .into_iter()
                     .flatten()
-                    .filter_map(move |l| l.hash.as_deref().map(|h| (i, h)))
+                    .filter_map(move |l| l.hash().map(|h| (i, h)))
             })
             .collect();
-        let proven: HashSet<&str> = carried.iter().map(|(_, h)| *h).collect();
-
-        if let Some(kind) = no_transaction {
-            return Err(kind);
-        }
-
-        let mut valid_txids: HashSet<String> = HashSet::new();
-        for tx in &self.txs {
-            if tx.is_txid_only() {
-                let txid = tx.txid();
-                if !proven.contains(txid.as_str()) {
-                    return Err(Kind::StubNotProven);
-                }
-                valid_txids.insert(txid);
-            }
-        }
-
-        for tx in &self.txs {
-            if let Some(bump_idx) = tx.bump_index_as_written() {
-                // CVE-2017-12842: the claim's consistency is judged through the
-                // one shared order (`classify_proof_claim`): the as-written
-                // index, WHATEVER the entry's length, so a 64-byte entry's
-                // false claim is refused here as any entry's is, BEFORE the
-                // ambiguous-length rule sets a consistent 64-byte entry aside.
-                // A set-aside entry is judged as unproven — not marked valid
-                // here — so the dependency-order check below requires its
-                // inputs, like any unproven transaction's.
-                let txid = tx.txid();
-                match classify_proof_claim(
-                    Some(bump_idx),
-                    self.bumps.len(),
+        let proven: SeededHashSet<MerkleHash> = carried.iter().map(|(_, h)| *h).collect();
+        for tx in self.txs() {
+            // A raw entry's txid is a hash of its bytes: computed once, and
+            // compared with a leaf's 32 bytes, flagged or not.
+            let txid = MerkleHash::of_txid(tx.txid());
+            let refused = if tx.is_txid_only() {
+                (!proven.contains(&txid)).then_some(Kind::StubNotProven)
+            } else {
+                let claim = classify_proof_claim(
+                    tx.bump_index_as_written(),
+                    self.bumps().len(),
                     tx.serialized_len().unwrap_or(0),
-                    |index| carried.contains(&(index, txid.as_str())),
-                ) {
-                    ProofClaim::IndexOutOfRange => return Err(Kind::BumpIndexNamesNoBump),
-                    ProofClaim::NotCarried => return Err(Kind::TxidNotInBump),
-                    ProofClaim::Unclaimed | ProofClaim::SetAside => {}
-                    ProofClaim::Proven => {
-                        valid_txids.insert(txid);
-                    }
-                }
+                    |index| carried.contains(&(index, txid)),
+                );
+                // The content check reads the index the one shared rule gives:
+                // a consistent claim of the colliding length is set aside
+                // (CVE-2017-12842) and judged with no bump index, so a
+                // coinbase-shaped set-aside entry is refused as an unproven
+                // coinbase, exactly as the stream folds it; every other entry
+                // keeps the as-written index the content check read before. The
+                // content check stays ahead of the claim's consistency, as the
+                // stream refuses a content fault ahead of the bump-index check.
+                let content_index = match claim {
+                    ProofClaim::SetAside => None,
+                    _ => tx.bump_index_as_written().map(|i| i as u64),
+                };
+                let consistency = match claim {
+                    ProofClaim::IndexOutOfRange => Some(Kind::BumpIndexNamesNoBump),
+                    ProofClaim::NotCarried => Some(Kind::TxidNotInBump),
+                    ProofClaim::Proven | ProofClaim::SetAside | ProofClaim::Unclaimed => None,
+                };
+                in_memory::content_refused(tx, content_index).or(consistency)
+            };
+            if let Some(kind) = refused {
+                return Err(kind);
             }
         }
-
-        if !sr.missing_inputs.is_empty()
-            || !sr.not_valid.is_empty()
-            || !sr.with_missing_inputs.is_empty()
-        {
-            return Err(Kind::InputNamesNoElement);
-        }
-
-        // Verify dependency order
-        for tx in &self.txs {
-            for input_txid in &tx.input_txids {
-                if !valid_txids.contains(input_txid) {
-                    return Err(Kind::InputNamesNoElement);
-                }
-            }
-            valid_txids.insert(tx.txid());
-        }
-
-        atomic?;
-        Ok(roots)
+        Ok(())
     }
 
     /// The atomic rule on the subject's graph: the streaming reader's walk
     /// ([`atomic_unreached`]) over this BEEF's entries, whatever order they
     /// hold.
-    fn atomic_rule(&self, subject: &str) -> std::result::Result<(), Kind> {
-        let Some(subject) = internal_txid(subject) else {
-            return Err(Kind::SubjectMissing);
-        };
-        // By txid: raw when any of its entries is, with the txids a raw
-        // entry's inputs name.
-        let mut table: HashMap<Hash32, AtomicEntry> = HashMap::new();
-        for tx in &self.txs {
-            let Some(txid) = internal_txid(&tx.txid()) else {
-                continue;
-            };
-            let entry = table.entry(txid).or_default();
-            if !tx.is_txid_only() && !entry.raw {
-                entry.raw = true;
-                entry.prevs = spent_txids(tx)
-                    .iter()
-                    .filter_map(|t| internal_txid(t))
-                    .collect();
-            }
-        }
-        match atomic_unreached(&subject, &mut table)? {
+    fn atomic_rule(&self, subject: Txid) -> std::result::Result<(), Kind> {
+        // The stream's tables key a txid by its wire bytes.
+        let mut table = in_memory::atomic_table(self.txs());
+        match atomic_unreached(subject.as_wire_bytes(), &mut table)? {
             Some(_) => Err(Kind::UnrelatedTransaction),
             None => Ok(()),
         }
@@ -705,143 +744,43 @@ impl Beef {
     /// links (0.3.35, bsv-stack-lean #57). The reference sorts the same way
     /// (`@bsv/sdk` `Beef.#topoSort`, "preserve the legacy repeated-scan
     /// ordering without repeating scans").
-    /// Raw bytes not one transaction are `not_valid`, proven or not (#852).
     pub fn sort_txs(&mut self) -> SortResult {
-        let held: Vec<_> = self.txs.iter().map(|t| t.strict_read().is_err()).collect();
-        self.sort_held(&held)
-    }
-
-    fn sort_held(&mut self, held: &[bool]) -> SortResult {
-        use std::{cmp::Reverse, collections::BinaryHeap};
-
-        let mut result = SortResult::default();
-        let mut valid_txids: HashMap<String, bool> = HashMap::new();
-        let txids: Vec<String> = self.txs.iter().map(|tx| tx.txid()).collect();
-        let known: HashSet<&str> = txids.iter().map(String::as_str).collect();
-
-        // Separate transactions by type
-        let mut with_proof: Vec<usize> = Vec::new();
-        let mut txid_only: Vec<usize> = Vec::new();
-        let mut queue: Vec<usize> = Vec::new();
-        let mut not_valid: Vec<usize> = Vec::new();
-
-        for (i, tx) in self.txs.iter_mut().enumerate() {
-            // CVE-2017-12842 (the fourth way): a 64-byte proven entry's proof
-            // does not vouch (`proof_vouches`); it is judged as an unproven
-            // transaction, so it joins the `queue` and its inputs are required
-            // below like any unproven entry's (its `input_txids` is populated).
-            tx.is_valid = Some(tx.proof_vouches() && !held[i]);
-            if held[i] {
-                not_valid.push(i);
-            } else if tx.proof_vouches() {
-                valid_txids.insert(txids[i].clone(), true);
-                with_proof.push(i);
-            } else if tx.is_txid_only() && tx.input_txids.is_empty() {
-                valid_txids.insert(txids[i].clone(), true);
-                txid_only.push(i);
-                result.txid_only.push(txids[i].clone());
-            } else {
-                queue.push(i);
-            }
-        }
-
-        // Check for missing inputs
-        let mut with_missing: Vec<usize> = Vec::new();
-        let mut pending: Vec<usize> = Vec::new();
-
-        for &i in &queue {
-            let mut has_missing = false;
-            for input_txid in &self.txs[i].input_txids {
-                if !known.contains(input_txid.as_str()) {
-                    result.missing_inputs.push(input_txid.clone());
-                    has_missing = true;
-                }
-            }
-            if has_missing {
-                with_missing.push(i);
-                result.with_missing_inputs.push(txids[i].clone());
-            } else {
-                pending.push(i);
-            }
-        }
-
-        // Each pending transaction waits on its inputs that are not valid
-        // yet; `dependents` lists the waiters of each such txid.
-        let n = self.txs.len();
-        let mut waiting_on = vec![0usize; n];
-        let mut dependents: HashMap<&str, Vec<usize>> = HashMap::new();
-        for &i in &pending {
-            for input_txid in &self.txs[i].input_txids {
-                if !valid_txids.contains_key(input_txid) {
-                    waiting_on[i] += 1;
-                    dependents.entry(input_txid.as_str()).or_default().push(i);
-                }
-            }
-        }
-
-        // Accept in (scan, position) order. A transaction's scan is the first
-        // in which every input it waits on was valid before its position: an
-        // input made valid at (scan s, position p) counts from scan s for a
-        // waiter after p, and from scan s + 1 for a waiter before p. A txid is
-        // valid from its first accepted entry.
-        let mut scan = vec![0usize; n];
-        let mut accepted = vec![false; n];
-        let mut ready: BinaryHeap<Reverse<(usize, usize)>> = pending
-            .iter()
-            .filter(|&&i| waiting_on[i] == 0)
-            .map(|&i| Reverse((0, i)))
-            .collect();
-        let mut sorted_pending: Vec<usize> = Vec::new();
-        while let Some(Reverse((s, i))) = ready.pop() {
-            accepted[i] = true;
-            sorted_pending.push(i);
-            if valid_txids.insert(txids[i].clone(), true).is_some() {
-                continue; // a repeated txid: its waiters were released already
-            }
-            for j in dependents.remove(txids[i].as_str()).unwrap_or_default() {
-                let from = if i < j { s } else { s + 1 };
-                scan[j] = scan[j].max(from);
-                waiting_on[j] -= 1;
-                if waiting_on[j] == 0 {
-                    ready.push(Reverse((scan[j], j)));
-                }
-            }
-        }
-
-        // Remaining are not valid
-        not_valid.extend(pending.into_iter().filter(|&i| !accepted[i]));
-        for &i in &not_valid {
-            result.not_valid.push(txids[i].clone());
-        }
-
-        // Collect valid txids
-        result.valid = valid_txids.keys().cloned().collect();
-
-        // Reorder transactions - build new order indices
-        let mut new_order: Vec<usize> = Vec::with_capacity(n);
-        new_order.extend(&with_missing);
-        new_order.extend(&not_valid);
-        new_order.extend(&txid_only);
-        new_order.extend(&with_proof);
-        new_order.extend(&sorted_pending);
+        let (new_order, result) = {
+            let inputs: Vec<&[Txid]> = self.txs().iter().map(BeefTx::input_txids).collect();
+            dependency_order(self.txs(), &inputs)
+        };
 
         // Move the transactions into the new order (every index is in exactly
         // one of the five lists; anything left over keeps its relative order
-        // at the end, as before).
-        let mut old: Vec<Option<BeefTx>> = std::mem::take(&mut self.txs)
+        // at the end, as before), through the rows' general door: the index
+        // is emptied before the entries are lent and filled from the sorted
+        // rows on the next lookup.
+        let (txs, _) = self.rows_mut();
+        let mut old: Vec<Option<BeefTx>> = std::mem::take(txs)
             .into_iter()
-            .map(Some)
+            .map(|mut tx| {
+                // A 64-byte proven entry's proof does not vouch
+                // (CVE-2017-12842, `proof_vouches`): it is judged as unproven.
+                tx.set_valid(Some(tx.proof_vouches()));
+                Some(tx)
+            })
             .collect();
-        self.txs = new_order.iter().filter_map(|&i| old[i].take()).collect();
-        self.txs.extend(old.into_iter().flatten());
+        *txs = new_order.iter().filter_map(|&i| old[i].take()).collect();
+        txs.extend(old.into_iter().flatten());
 
-        self.needs_sort = false;
-        self.rebuild_index();
+        // Sorted: written as held until a door changes a row.
+        self.hold_order();
 
         result
     }
 
-    /// Parses a BEEF from binary data.
+    /// Parses a BEEF from binary data: the streaming reader's decoder,
+    /// collecting (`collect`, bsv-rs#86). One parser for both entry points:
+    /// the bytes [`verify_stream`](super::beef_stream::verify_stream)
+    /// refuses as a frame or as an element, this refuses, with the stream's
+    /// refusal in its words (`invalid BEEF at byte N: Reason`), the earliest
+    /// of the reading. A BEEF whose bytes parse is returned whatever its
+    /// structure; [`verify_structure`](Self::verify_structure) judges that.
     ///
     /// No count is bounded beyond what the bytes hold. The whole BEEF is
     /// held in memory: this is the reader for small bodies and for building.
@@ -854,243 +793,20 @@ impl Beef {
     /// (bsv-stack-lean NL-8 W3). [`from_reader`](Self::from_reader) reads a
     /// BEEF out of a longer stream and leaves what follows to its caller.
     pub fn from_binary(bin: &[u8]) -> Result<Self> {
-        let mut reader = Reader::new(bin);
-        let beef = Self::from_reader(&mut reader)?;
-        no_trailing_bytes(&reader)?;
-        Ok(beef)
-    }
-
-    /// Parses a BEEF from binary data, reserving room for at most
-    /// `limits.max_bumps` BUMPs and `limits.max_txs` transactions ahead of
-    /// reading them.
-    ///
-    /// Deprecated in 0.4.0. Through 0.3 this refused a BEEF over a byte
-    /// length, a BUMP count or a transaction count; it refuses none of them
-    /// now and reads exactly what [`Beef::from_binary`] reads. A valid BEEF
-    /// is never refused for its size or its counts, and a count the bytes
-    /// cannot honor is refused where the bytes run out. The streaming reader
-    /// is [`verify_stream`](super::beef_stream::verify_stream).
-    #[deprecated(
-        since = "0.4.0",
-        note = "the limits no longer refuse anything; use `Beef::from_binary` for a small body \
-                and `beef_stream::verify_stream` for a stranger's"
-    )]
-    pub fn from_binary_with_limits(bin: &[u8], limits: &BeefLimits) -> Result<Self> {
-        let mut reader = Reader::new(bin);
-        let beef = Self::read(&mut reader, Some(limits))?;
-        no_trailing_bytes(&reader)?;
-        Ok(beef)
+        Ok(Self::collect(bin, AfterFrame::Refuse)?.0)
     }
 
     /// Parses a BEEF from a hex string.
     pub fn from_hex(hex: &str) -> Result<Self> {
-        let bin = from_hex(hex)?;
-        Self::from_binary(&bin)
+        Self::from_binary(&from_hex(hex)?)
     }
 
-    /// Parses a BEEF from a Reader.
+    /// Parses a BEEF from a Reader: [`from_binary`](Self::from_binary) on
+    /// the frame at the reader's position, the reader left after it. A
+    /// refusal's offset counts from the frame's leading byte.
     pub fn from_reader(reader: &mut Reader) -> Result<Self> {
-        Self::read(reader, None)
-    }
-
-    /// The parse, with the memory hints when a caller gave them. A hint
-    /// reserves room, never more than the bytes left could fill (a BUMP is at
-    /// least 3 bytes, a transaction entry at least 10); it refuses nothing.
-    fn read(reader: &mut Reader, hints: Option<&BeefLimits>) -> Result<Self> {
-        let mut version = reader.read_u32_le()?;
-        let mut atomic_txid = None;
-
-        // Check for Atomic BEEF prefix
-        if version == ATOMIC_BEEF {
-            let txid_slice = reader.read_bytes(32)?;
-            let mut txid_bytes = txid_slice.to_vec();
-            txid_bytes.reverse();
-            atomic_txid = Some(to_hex(&txid_bytes));
-            version = reader.read_u32_le()?;
-        }
-
-        if version != BEEF_V1 && version != BEEF_V2 {
-            return Err(crate::Error::BeefError(format!(
-                "Invalid BEEF version: 0x{:08X}",
-                version
-            )));
-        }
-
-        let mut beef = Self::with_version(version);
-        beef.atomic_txid = atomic_txid;
-
-        // Read bumps
-        let bump_count = reader.read_var_int_num()?;
-        if let Some(hints) = hints {
-            beef.bumps.reserve(bounded_capacity(
-                bump_count.min(hints.max_bumps),
-                reader.remaining(),
-                3,
-            ));
-        }
-        for _ in 0..bump_count {
-            let bump = MerklePath::from_reader(reader)?;
-            beef.bumps.push(bump);
-        }
-
-        // Read transactions
-        let tx_count = reader.read_var_int_num()?;
-        if let Some(hints) = hints {
-            beef.txs.reserve(bounded_capacity(
-                tx_count.min(hints.max_txs),
-                reader.remaining(),
-                10,
-            ));
-        }
-        for _ in 0..tx_count {
-            let tx = BeefTx::from_reader(reader, version)?;
-            let txid = tx.txid();
-            beef.txs.push(tx);
-            let idx = beef.txs.len() - 1;
-            beef.txid_index.insert(txid, idx);
-        }
-
-        beef.needs_sort = true;
-        Ok(beef)
-    }
-
-    /// Serializes this BEEF to binary.
-    pub fn to_binary(&mut self) -> Vec<u8> {
-        if self.needs_sort {
-            self.sort_txs();
-        }
-
-        let mut writer = Writer::new();
-        self.to_writer(&mut writer);
-        writer.into_bytes()
-    }
-
-    /// Serializes this BEEF to a hex string.
-    pub fn to_hex(&mut self) -> String {
-        to_hex(&self.to_binary())
-    }
-
-    /// Writes this BEEF to a Writer.
-    pub fn to_writer(&self, writer: &mut Writer) {
-        writer.write_u32_le(self.version);
-
-        writer.write_var_int(self.bumps.len() as u64);
-        for bump in &self.bumps {
-            bump.to_writer(writer);
-        }
-
-        writer.write_var_int(self.txs.len() as u64);
-        for tx in &self.txs {
-            tx.to_writer(writer, self.version);
-        }
-    }
-
-    /// Serializes this BEEF as Atomic BEEF for a specific transaction.
-    ///
-    /// The BEEF written is the subject's BRC-95 closure, not every entry this
-    /// one holds (0.8.1): from the subject, the inputs of each raw entry are
-    /// followed, stopping at a transaction a BUMP of this BEEF proves and at
-    /// a txid-only entry; every other entry is dropped, with the BUMPs that
-    /// no kept entry needs, and the kept BUMPs are renumbered. The order is
-    /// the reference's sort, the subject last. This is what `@bsv/sdk` 3
-    /// (`Beef.#collectAtomicTransactions`) and go-sdk (`selectAtomicBeef`)
-    /// write, and every reader accepts it: the readers of this crate, of
-    /// 0.8.0, of TS 2, TS 3 and Go. [`to_binary`](Self::to_binary) still
-    /// writes every entry.
-    pub fn to_binary_atomic(&mut self, txid: &str) -> Result<Vec<u8>> {
-        if self.needs_sort {
-            self.sort_txs();
-        }
-
-        if self.find_txid(txid).is_none() {
-            return Err(crate::Error::BeefError(format!(
-                "{} does not exist in this Beef",
-                txid
-            )));
-        }
-        let closure = self.atomic_closure(txid)?;
-
-        let mut writer = Writer::new();
-        writer.write_u32_le(ATOMIC_BEEF);
-
-        // Write txid (reversed)
-        let txid_bytes = from_hex(txid)?;
-        let mut reversed = txid_bytes;
-        reversed.reverse();
-        writer.write_bytes(&reversed);
-
-        closure.to_writer(&mut writer);
-        Ok(writer.into_bytes())
-    }
-
-    /// A BUMP of this BEEF proves `tx`: its BUMP index names a BUMP whose
-    /// level 0 carries the txid (the reference's `#hasMatchingBump`).
-    fn proves(&self, tx: &BeefTx) -> bool {
-        tx.bump_index_as_written()
-            .and_then(|i| self.bumps.get(i))
-            .is_some_and(|bump| bump.contains(&tx.txid()))
-    }
-
-    /// The BEEF of `subject`'s BRC-95 closure ([`to_binary_atomic`](Self::to_binary_atomic)).
-    fn atomic_closure(&self, subject: &str) -> Result<Beef> {
-        let at: HashMap<String, usize> = self
-            .txs
-            .iter()
-            .enumerate()
-            .map(|(i, tx)| (tx.txid(), i))
-            .collect();
-        let mut included: HashSet<usize> = HashSet::new();
-        let mut stack: Vec<usize> = at.get(subject).copied().into_iter().collect();
-        while let Some(i) = stack.pop() {
-            if !included.insert(i) {
-                continue;
-            }
-            let tx = &self.txs[i];
-            if tx.is_txid_only() || self.proves(tx) {
-                continue;
-            }
-            stack.extend(spent_txids(tx).iter().filter_map(|t| at.get(t)));
-        }
-
-        let mut beef = Beef::with_version(self.version);
-        let mut renumbered: HashMap<usize, usize> = HashMap::new();
-        let mut keep = |index: usize, beef: &mut Beef| {
-            *renumbered.entry(index).or_insert_with(|| {
-                beef.bumps.push(self.bumps[index].clone());
-                beef.bumps.len() - 1
-            })
-        };
-        for (i, tx) in self.txs.iter().enumerate() {
-            if !included.contains(&i) {
-                continue;
-            }
-            let mut copy = tx.clone();
-            let txid = tx.txid();
-            if tx.is_txid_only() {
-                // A txid-only entry is valid when a BUMP of the BEEF proves
-                // it: keep the first that carries it.
-                if let Some(index) = self.bumps.iter().position(|b| b.contains(&txid)) {
-                    keep(index, &mut beef);
-                }
-            } else if let Some(index) = tx.bump_index_as_written() {
-                if index >= self.bumps.len() {
-                    return Err(crate::Error::BeefError(format!(
-                        "{txid} names BUMP {index} of {}",
-                        self.bumps.len()
-                    )));
-                }
-                copy.set_bump_index(Some(keep(index, &mut beef)));
-            }
-            beef.txs.push(copy);
-        }
-        beef.sort_txs();
-        // Every other entry is an ancestor of the subject: last is in
-        // dependency order whatever the sort did with it.
-        if let Some(i) = beef.txs.iter().position(|tx| tx.txid() == subject) {
-            let tx = beef.txs.remove(i);
-            beef.txs.push(tx);
-            beef.rebuild_index();
-        }
+        let (beef, used) = Self::collect(reader.clone().read_remaining(), AfterFrame::Leave)?;
+        reader.read_bytes(used)?;
         Ok(beef)
     }
 
@@ -1101,61 +817,47 @@ impl Beef {
 
     /// Returns a shallow clone of this BEEF.
     pub fn clone_shallow(&self) -> Self {
-        Self {
-            bumps: self.bumps.clone(),
-            txs: self.txs.clone(),
-            version: self.version,
-            atomic_txid: self.atomic_txid.clone(),
-            txid_index: self.txid_index.clone(),
-            needs_sort: self.needs_sort,
-        }
+        // Every row and field, as `Clone` copies them (`beef/rows.rs`).
+        self.clone()
     }
 
-    /// Returns a summary string of this BEEF.
+    /// A summary of this BEEF in `Beef.toLogString`'s text (`Beef.ts:1698-1733`
+    /// at `ts-stack@edf6e03`; until #603 `BUMPs`, no list separators and no
+    /// txids list for a BUMP that flags none).
     pub fn to_log_string(&mut self) -> String {
+        let valid = self.is_valid(false);
         let mut log = format!(
-            "BEEF with {} BUMPs and {} Transactions, isValid {}\n",
-            self.bumps.len(),
-            self.txs.len(),
-            self.is_valid(false)
+            "BEEF with {} BUMPS and {} Transactions, isValid {}\n",
+            self.bumps().len(),
+            self.txs().len(),
+            valid
         );
-
-        for (i, bump) in self.bumps.iter().enumerate() {
-            log.push_str(&format!("  BUMP {}\n", i));
-            log.push_str(&format!("    block: {}\n", bump.block_height));
-            let txids: Vec<String> = bump.txids();
-            if !txids.is_empty() {
-                log.push_str("    txids: [\n");
-                for txid in txids {
-                    log.push_str(&format!("      '{}'\n", txid));
-                }
-                log.push_str("    ]\n");
-            }
+        let listed = |txids: &[Txid]| {
+            let lines: Vec<String> = txids.iter().map(|t| format!("      '{t}'")).collect();
+            lines.join(",\n")
+        };
+        for (i, bump) in self.bumps().iter().enumerate() {
+            log.push_str(&format!("  BUMP {i}\n    block: {}\n", bump.block_height));
+            log.push_str(&format!("    txids: [\n{}\n    ]\n", listed(&bump.txids())));
         }
-
-        for (i, tx) in self.txs.iter().enumerate() {
-            log.push_str(&format!("  TX {}\n", i));
-            log.push_str(&format!("    txid: {}\n", tx.txid()));
+        for (i, tx) in self.txs().iter().enumerate() {
+            log.push_str(&format!("  TX {}\n    txid: {}\n", i, tx.txid()));
             if let Some(bump_idx) = tx.bump_index_as_written() {
                 log.push_str(&format!("    bumpIndex: {}\n", bump_idx));
             }
             if tx.is_txid_only() {
                 log.push_str("    txidOnly\n");
             } else {
+                let length = tx.raw_tx().map(|r| r.len()).unwrap_or(0);
+                log.push_str(&format!("    rawTx length={length}\n"));
+            }
+            if !tx.input_txids().is_empty() {
                 log.push_str(&format!(
-                    "    rawTx length={}\n",
-                    tx.raw_tx().map(|r| r.len()).unwrap_or(0)
+                    "    inputs: [\n{}\n    ]\n",
+                    listed(tx.input_txids())
                 ));
             }
-            if !tx.input_txids.is_empty() {
-                log.push_str("    inputs: [\n");
-                for input_txid in &tx.input_txids {
-                    log.push_str(&format!("      '{}'\n", input_txid));
-                }
-                log.push_str("    ]\n");
-            }
         }
-
         log
     }
 }
@@ -1166,76 +868,152 @@ impl Default for Beef {
     }
 }
 
-/// A byte after the frame's end: the streaming reader's refusal, in its words.
-fn no_trailing_bytes(reader: &Reader) -> Result<()> {
-    if reader.remaining() == 0 {
-        return Ok(());
-    }
-    let refusal = Refusal {
-        offset: reader.position() as u64,
-        reason: Reason::TrailingBytes,
-    };
-    Err(crate::Error::BeefError(refusal.to_string()))
-}
+/// [`Beef::sort_txs`]'s order of `txs` (every position once) and result,
+/// from the entries alone: `merge_beef` walks an unsorted source by it
+/// (#621's second fold, `Beef.ts:360-373`); `inputs[i]` the txids entry `i`
+/// waits on (its `input_txids`, or its mutated transaction's).
+fn dependency_order(txs: &[BeefTx], inputs: &[&[Txid]]) -> (Vec<usize>, SortResult) {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
 
-/// An entry of a BEEF as the atomic walk reads it.
-#[derive(Default)]
-struct AtomicEntry {
-    raw: bool,
-    prevs: Vec<Hash32>,
-    reached: bool,
-}
+    let mut result = SortResult::default();
+    let mut valid_txids: SeededHashMap<Txid, bool> = SeededHashMap::default();
+    let txids: Vec<Txid> = txs.iter().map(BeefTx::txid).collect();
+    let known: SeededHashSet<Txid> = txids.iter().copied().collect();
 
-impl AtomicNode for AtomicEntry {
-    fn raw(&self) -> bool {
-        self.raw
-    }
-    fn prevs(&self) -> &[Hash32] {
-        &self.prevs
-    }
-    fn reached(&mut self) -> &mut bool {
-        &mut self.reached
-    }
-}
+    // Separate transactions by type
+    let mut with_proof: Vec<usize> = Vec::new();
+    let mut txid_only: Vec<usize> = Vec::new();
+    let mut queue: Vec<usize> = Vec::new();
 
-/// A display-hex txid in internal byte order, the key of the stream's
-/// tables; `None` for a string that is not 32 bytes of hex.
-fn internal_txid(txid: &str) -> Option<Hash32> {
-    let mut h: Hash32 = from_hex(txid).ok()?.try_into().ok()?;
-    h.reverse();
-    Some(h)
-}
+    for (i, tx) in txs.iter().enumerate() {
+        // CVE-2017-12842 (the fourth way): a 64-byte proven entry's proof does
+        // not vouch (`proof_vouches`); it is judged as an unproven transaction,
+        // so it joins the `queue` and its inputs (its populated `input_txids`)
+        // are required below like any unproven entry's.
+        if tx.proof_vouches() {
+            valid_txids.insert(txids[i], true);
+            with_proof.push(i);
+        } else if tx.is_txid_only() && inputs[i].is_empty() {
+            valid_txids.insert(txids[i], true);
+            txid_only.push(i);
+            result.txid_only.push(txids[i]);
+        } else {
+            queue.push(i);
+        }
+    }
 
-/// The txids a raw transaction's inputs spend (display hex), proven or not.
-fn spent_txids(tx: &BeefTx) -> Vec<String> {
-    let parsed;
-    let t = match tx.tx() {
-        Some(t) => t,
-        None => match tx.raw_tx().map(Transaction::from_binary) {
-            Some(Ok(t)) => {
-                parsed = t;
-                &parsed
+    // Check for missing inputs
+    let mut with_missing: Vec<usize> = Vec::new();
+    let mut pending: Vec<usize> = Vec::new();
+
+    for &i in &queue {
+        let mut has_missing = false;
+        for input_txid in inputs[i] {
+            if !known.contains(input_txid) {
+                result.missing_inputs.push(*input_txid);
+                has_missing = true;
             }
-            _ => return Vec::new(),
-        },
-    };
-    t.inputs
+        }
+        if has_missing {
+            with_missing.push(i);
+            result.with_missing_inputs.push(txids[i]);
+        } else {
+            pending.push(i);
+        }
+    }
+
+    // Each pending transaction waits on its inputs that are not valid
+    // yet; `dependents` lists the waiters of each such txid.
+    let n = txs.len();
+    let mut waiting_on = vec![0usize; n];
+    let mut dependents: SeededHashMap<Txid, Vec<usize>> = SeededHashMap::default();
+    for &i in &pending {
+        for input_txid in inputs[i] {
+            if !valid_txids.contains_key(input_txid) {
+                waiting_on[i] += 1;
+                dependents.entry(*input_txid).or_default().push(i);
+            }
+        }
+    }
+
+    // Accept in (scan, position) order. A transaction's scan is the first
+    // in which every input it waits on was valid before its position: an
+    // input made valid at (scan s, position p) counts from scan s for a
+    // waiter after p, and from scan s + 1 for a waiter before p. A txid is
+    // valid from its first accepted entry.
+    let mut scan = vec![0usize; n];
+    let mut accepted = vec![false; n];
+    let mut ready: BinaryHeap<Reverse<(usize, usize)>> = pending
         .iter()
-        .filter_map(|i| i.get_source_txid().ok())
-        .collect()
+        .filter(|&&i| waiting_on[i] == 0)
+        .map(|&i| Reverse((0, i)))
+        .collect();
+    let mut sorted_pending: Vec<usize> = Vec::new();
+    while let Some(Reverse((s, i))) = ready.pop() {
+        accepted[i] = true;
+        sorted_pending.push(i);
+        if valid_txids.insert(txids[i], true).is_some() {
+            continue; // a repeated txid: its waiters were released already
+        }
+        for j in dependents.remove(&txids[i]).unwrap_or_default() {
+            let from = if i < j { s } else { s + 1 };
+            scan[j] = scan[j].max(from);
+            waiting_on[j] -= 1;
+            if waiting_on[j] == 0 {
+                ready.push(Reverse((scan[j], j)));
+            }
+        }
+    }
+
+    // Remaining are not valid
+    let not_valid: Vec<usize> = pending.into_iter().filter(|&i| !accepted[i]).collect();
+    for &i in &not_valid {
+        result.not_valid.push(txids[i]);
+    }
+
+    // Collect valid txids
+    result.valid = valid_txids.keys().copied().collect();
+
+    // Reorder transactions - build new order indices
+    let mut new_order: Vec<usize> = Vec::with_capacity(n);
+    new_order.extend(&with_missing);
+    new_order.extend(&not_valid);
+    new_order.extend(&txid_only);
+    new_order.extend(&with_proof);
+    new_order.extend(&sorted_pending);
+
+    (new_order, result)
 }
+
+#[cfg(test)]
+mod index_817_tests;
+#[cfg(test)]
+mod merge_entry_621_tests;
+#[cfg(test)]
+mod prepass_621_tests;
+#[cfg(test)]
+mod proof_fold_tests;
+#[cfg(test)]
+mod proof_fold_trim_tests;
+#[cfg(test)]
+pub(crate) mod proof_merge_tests;
+#[cfg(test)]
+mod reference_603_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::Writer;
+    use crate::transaction::beef_tx::BEEF_V1;
     use crate::transaction::MerklePathLeaf;
 
     #[test]
     fn test_new_beef() {
         let beef = Beef::new();
         assert_eq!(beef.version, BEEF_V2);
-        assert!(beef.bumps.is_empty());
-        assert!(beef.txs.is_empty());
+        assert!(beef.bumps().is_empty());
+        assert!(beef.txs().is_empty());
     }
 
     #[test]
@@ -1248,10 +1026,10 @@ mod tests {
     fn test_merge_txid_only() {
         let mut beef = Beef::new();
         let txid = "a".repeat(64);
-        beef.merge_txid_only(txid.clone());
-        assert_eq!(beef.txs.len(), 1);
-        assert!(beef.txs[0].is_txid_only());
-        assert!(beef.find_txid(&txid).is_some());
+        beef.merge_txid_only(txid.parse().unwrap());
+        assert_eq!(beef.txs().len(), 1);
+        assert!(beef.txs()[0].is_txid_only());
+        assert!(beef.find_txid(txid.parse().unwrap()).is_some());
     }
 
     #[test]
@@ -1275,36 +1053,38 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, // locktime
         ];
 
-        let beef_tx = beef.merge_raw_tx(raw_tx, None);
+        let beef_tx = beef
+            .merge_raw_tx(raw_tx, None)
+            .expect("the bytes are one transaction");
         let txid = beef_tx.txid();
 
         // Verify it's not txid-only
-        assert!(!beef.txs[0].is_txid_only());
+        assert!(!beef.txs()[0].is_txid_only());
 
         // Convert to txid-only
-        let result = beef.make_txid_only(&txid);
+        let result = beef.make_txid_only(txid);
         assert!(result.is_some());
-        assert!(beef.txs[0].is_txid_only());
+        assert!(beef.txs()[0].is_txid_only());
 
         // Verify the txid is still findable
-        assert!(beef.find_txid(&txid).is_some());
+        assert!(beef.find_txid(txid).is_some());
 
         // Converting again should succeed (already txid-only)
-        let result2 = beef.make_txid_only(&txid);
+        let result2 = beef.make_txid_only(txid);
         assert!(result2.is_some());
 
         // Non-existent txid should return None
         let fake_txid = "b".repeat(64);
-        assert!(beef.make_txid_only(&fake_txid).is_none());
+        assert!(beef.make_txid_only(fake_txid.parse().unwrap()).is_none());
     }
 
     #[test]
     fn test_merge_bump() {
         let mut beef = Beef::new();
-        let bump = MerklePath::from_coinbase_txid(&"a".repeat(64), 100);
+        let bump = MerklePath::from_coinbase_txid("a".repeat(64).parse().unwrap(), 100);
         let idx = beef.merge_bump(bump);
         assert_eq!(idx, 0);
-        assert_eq!(beef.bumps.len(), 1);
+        assert_eq!(beef.bumps().len(), 1);
     }
 
     #[test]
@@ -1342,19 +1122,19 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, // locktime
         ];
         let tx_a_id = {
-            let btx = beef.merge_raw_tx(tx_a_raw.clone(), None);
+            let btx = beef
+                .merge_raw_tx(tx_a_raw.clone(), None)
+                .expect("the bytes are one transaction");
             btx.txid()
         };
 
         // Give TX_A a proof (BUMP)
-        let bump_a = MerklePath::from_coinbase_txid(&tx_a_id, 100);
+        let bump_a = MerklePath::from_coinbase_txid(tx_a_id.to_string().parse().unwrap(), 100);
         let bump_idx_a = beef.merge_bump(bump_a);
-        beef.find_txid_mut(&tx_a_id)
-            .unwrap()
-            .set_bump_index(Some(bump_idx_a));
+        beef.set_bump_index(tx_a_id, Some(bump_idx_a)).unwrap();
 
         // TX_B: spends TX_A (input references tx_a_id)
-        let tx_a_id_bytes = from_hex(&tx_a_id).unwrap();
+        let tx_a_id_bytes = from_hex(&tx_a_id.to_string()).unwrap();
         let mut tx_b_raw = vec![0x01, 0x00, 0x00, 0x00, 0x01]; // version + 1 input
                                                                // prev txid (reversed tx_a_id)
         let mut prev_txid = tx_a_id_bytes.clone();
@@ -1368,12 +1148,14 @@ mod tests {
         tx_b_raw.push(0x00); // script length
         tx_b_raw.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // locktime
         let tx_b_id = {
-            let btx = beef.merge_raw_tx(tx_b_raw, None);
+            let btx = beef
+                .merge_raw_tx(tx_b_raw, None)
+                .expect("the bytes are one transaction");
             btx.txid()
         };
 
         // TX_C: spends TX_B (tip, unproven)
-        let tx_b_id_bytes = from_hex(&tx_b_id).unwrap();
+        let tx_b_id_bytes = from_hex(&tx_b_id.to_string()).unwrap();
         let mut tx_c_raw = vec![0x01, 0x00, 0x00, 0x00, 0x01];
         let mut prev_txid_b = tx_b_id_bytes.clone();
         prev_txid_b.reverse();
@@ -1386,31 +1168,31 @@ mod tests {
         tx_c_raw.push(0x00);
         tx_c_raw.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
         let _tx_c_id = {
-            let btx = beef.merge_raw_tx(tx_c_raw, None);
+            let btx = beef
+                .merge_raw_tx(tx_c_raw, None)
+                .expect("the bytes are one transaction");
             btx.txid()
         };
 
         // Before trim: 3 txs (A proven, B unproven, C unproven)
-        assert_eq!(beef.txs.len(), 3);
+        assert_eq!(beef.txs().len(), 3);
 
         // Now "prove" TX_B
-        let bump_b = MerklePath::from_coinbase_txid(&tx_b_id, 101);
+        let bump_b = MerklePath::from_coinbase_txid(tx_b_id.to_string().parse().unwrap(), 101);
         let bump_idx_b = beef.merge_bump(bump_b);
-        beef.find_txid_mut(&tx_b_id)
-            .unwrap()
-            .set_bump_index(Some(bump_idx_b));
+        beef.set_bump_index(tx_b_id, Some(bump_idx_b)).unwrap();
 
         // Trim: TX_A should be removed (only ancestor of now-proven TX_B)
         beef.trim_known_proven();
 
-        assert_eq!(beef.txs.len(), 2); // TX_B and TX_C remain
-        assert!(beef.find_txid(&tx_b_id).is_some()); // TX_B kept (proven, needed by TX_C)
-        assert!(beef.find_txid(&_tx_c_id).is_some()); // TX_C kept (tip)
-        assert!(beef.find_txid(&tx_a_id).is_none()); // TX_A removed (unnecessary)
+        assert_eq!(beef.txs().len(), 2); // TX_B and TX_C remain
+        assert!(beef.find_txid(tx_b_id).is_some()); // TX_B kept (proven, needed by TX_C)
+        assert!(beef.find_txid(_tx_c_id).is_some()); // TX_C kept (tip)
+        assert!(beef.find_txid(tx_a_id).is_none()); // TX_A removed (unnecessary)
 
         // BUMP for TX_A's block should be removed, BUMP for TX_B's block kept
-        assert_eq!(beef.bumps.len(), 1);
-        assert_eq!(beef.bumps[0].block_height, 101);
+        assert_eq!(beef.bumps().len(), 1);
+        assert_eq!(beef.bumps()[0].block_height, 101);
     }
 
     #[test]
@@ -1431,7 +1213,7 @@ mod tests {
 
         // Round-trip
         let mut beef = Beef::from_binary(&original).unwrap();
-        let reserialized = beef.to_binary();
+        let reserialized = beef.to_binary().expect("the BEEF is writable");
 
         assert_eq!(
             original, reserialized,
@@ -1456,7 +1238,7 @@ mod tests {
         let original = writer.into_bytes();
 
         let mut beef = Beef::from_binary(&original).unwrap();
-        let reserialized = beef.to_binary();
+        let reserialized = beef.to_binary().expect("the BEEF is writable");
 
         assert_eq!(
             original, reserialized,
@@ -1520,16 +1302,19 @@ mod tests {
 
     /// Helper: adds a raw tx to a beef and returns its txid.
     fn add_raw_tx(beef: &mut Beef, raw: Vec<u8>, bump_index: Option<usize>) -> String {
-        beef.merge_raw_tx(raw, bump_index).txid()
+        beef.merge_raw_tx(raw, bump_index)
+            .expect("the bytes are one transaction")
+            .id()
     }
 
     /// Helper: adds a raw tx to a beef, creates a coinbase-style BUMP for it, and
     /// sets the bump index. Returns the txid.
     fn add_proven_tx(beef: &mut Beef, raw: Vec<u8>, block_height: u32) -> String {
         let txid = add_raw_tx(beef, raw, None);
-        let bump = MerklePath::from_coinbase_txid(&txid, block_height);
+        let bump = MerklePath::from_coinbase_txid(txid.parse().unwrap(), block_height);
         let bi = beef.merge_bump(bump);
-        beef.find_txid_mut(&txid).unwrap().set_bump_index(Some(bi));
+        beef.set_bump_index(txid.parse().unwrap(), Some(bi))
+            .unwrap();
         txid
     }
 
@@ -1549,21 +1334,23 @@ mod tests {
         let txid_b = add_proven_tx(&mut beef_b, raw_b.clone(), 101);
 
         // Merge B into A.
-        beef_a.merge_beef(&beef_b);
+        beef_a
+            .merge_beef(&beef_b)
+            .expect("the source BEEF writes and reads back");
 
         // Serialize, parse back.
-        let bin = beef_a.to_binary();
+        let bin = beef_a.to_binary().expect("the BEEF is writable");
         let parsed = Beef::from_binary(&bin).unwrap();
 
         // Verify raw bytes of both txs survived the round-trip.
-        let found_a = parsed.find_txid(&txid_a).unwrap();
+        let found_a = parsed.find_txid(txid_a.parse().unwrap()).unwrap();
         assert_eq!(
             found_a.raw_tx().unwrap(),
             &raw_a,
             "TX A raw bytes differ after merge round-trip"
         );
 
-        let found_b = parsed.find_txid(&txid_b).unwrap();
+        let found_b = parsed.find_txid(txid_b.parse().unwrap()).unwrap();
         assert_eq!(
             found_b.raw_tx().unwrap(),
             &raw_b,
@@ -1595,26 +1382,37 @@ mod tests {
         let raw_d = make_raw_tx(Some(&txid_c), 6000, None);
         let txid_d = add_raw_tx(&mut beef, raw_d, None);
 
-        assert_eq!(beef.txs.len(), 5);
+        assert_eq!(beef.txs().len(), 5);
 
         // Now prove B.
-        let bump_b = MerklePath::from_coinbase_txid(&txid_b, 200);
+        let bump_b = MerklePath::from_coinbase_txid(txid_b.parse().unwrap(), 200);
         let bi = beef.merge_bump(bump_b);
-        beef.find_txid_mut(&txid_b)
-            .unwrap()
-            .set_bump_index(Some(bi));
+        beef.set_bump_index(txid_b.parse().unwrap(), Some(bi))
+            .unwrap();
 
         beef.trim_known_proven();
 
-        assert_eq!(beef.txs.len(), 3, "Should keep B, C, D only");
-        assert!(beef.find_txid(&txid_a0).is_none(), "A0 should be trimmed");
-        assert!(beef.find_txid(&txid_a1).is_none(), "A1 should be trimmed");
+        assert_eq!(beef.txs().len(), 3, "Should keep B, C, D only");
         assert!(
-            beef.find_txid(&txid_b).is_some(),
+            beef.find_txid(txid_a0.parse().unwrap()).is_none(),
+            "A0 should be trimmed"
+        );
+        assert!(
+            beef.find_txid(txid_a1.parse().unwrap()).is_none(),
+            "A1 should be trimmed"
+        );
+        assert!(
+            beef.find_txid(txid_b.parse().unwrap()).is_some(),
             "B should remain (proven)"
         );
-        assert!(beef.find_txid(&txid_c).is_some(), "C should remain");
-        assert!(beef.find_txid(&txid_d).is_some(), "D should remain (tip)");
+        assert!(
+            beef.find_txid(txid_c.parse().unwrap()).is_some(),
+            "C should remain"
+        );
+        assert!(
+            beef.find_txid(txid_d.parse().unwrap()).is_some(),
+            "D should remain (tip)"
+        );
     }
 
     // ── Test 3: V1 <-> V2 round-trip preserving data ────────────────────
@@ -1629,28 +1427,28 @@ mod tests {
         let txid_2 = add_raw_tx(&mut beef_v2, raw_2.clone(), None);
 
         // Serialize as V2, parse back.
-        let v2_bin = beef_v2.to_binary();
+        let v2_bin = beef_v2.to_binary().expect("the BEEF is writable");
         let mut parsed_v2 = Beef::from_binary(&v2_bin).unwrap();
         assert_eq!(parsed_v2.version, BEEF_V2);
-        assert_eq!(parsed_v2.txs.len(), 2);
+        assert_eq!(parsed_v2.txs().len(), 2);
 
         // Switch to V1, serialize, parse back.
         parsed_v2.version = BEEF_V1;
-        let v1_bin = parsed_v2.to_binary();
+        let v1_bin = parsed_v2.to_binary().expect("the BEEF is writable");
         let parsed_v1 = Beef::from_binary(&v1_bin).unwrap();
 
         assert_eq!(parsed_v1.version, BEEF_V1);
-        assert_eq!(parsed_v1.txs.len(), 2);
+        assert_eq!(parsed_v1.txs().len(), 2);
 
         // Verify both txids present and raw bytes preserved.
-        let found_1 = parsed_v1.find_txid(&txid_1).unwrap();
+        let found_1 = parsed_v1.find_txid(txid_1.parse().unwrap()).unwrap();
         assert_eq!(found_1.raw_tx().unwrap(), &raw_1);
-        let found_2 = parsed_v1.find_txid(&txid_2).unwrap();
+        let found_2 = parsed_v1.find_txid(txid_2.parse().unwrap()).unwrap();
         assert_eq!(found_2.raw_tx().unwrap(), &raw_2);
 
         // Verify bump is preserved.
-        assert_eq!(parsed_v1.bumps.len(), 1);
-        assert!(parsed_v1.bumps[0].contains(&txid_1));
+        assert_eq!(parsed_v1.bumps().len(), 1);
+        assert!(parsed_v1.bumps()[0].contains(txid_1.parse().unwrap()));
     }
 
     // ── Test 4: V1 serialization format (raw_tx BEFORE has_bump) ────────
@@ -1662,7 +1460,7 @@ mod tests {
         let txid = add_proven_tx(&mut beef, raw_tx.clone(), 300);
         let _ = txid; // used indirectly via the bump
 
-        let bin = beef.to_binary();
+        let bin = beef.to_binary().expect("the BEEF is writable");
 
         // V1 format:
         //   4 bytes: version (0x0100BEEF LE -> 01 00 BE EF)
@@ -1705,10 +1503,10 @@ mod tests {
         let txid = add_raw_tx(&mut beef, raw_tx.clone(), None);
 
         // Round-trip through serialization.
-        let bin = beef.to_binary();
+        let bin = beef.to_binary().expect("the BEEF is writable");
         let parsed = Beef::from_binary(&bin).unwrap();
 
-        let found = parsed.find_txid(&txid).unwrap();
+        let found = parsed.find_txid(txid.parse().unwrap()).unwrap();
         let recovered_raw = found.raw_tx().unwrap();
         assert_eq!(
             recovered_raw, &raw_tx,
@@ -1741,26 +1539,40 @@ mod tests {
         let txid_b = add_proven_tx(&mut beef_b, raw_b, 200);
 
         // Before merge, both have bump index 0 in their respective BEEFs.
-        assert_eq!(beef_a.find_txid(&txid_a).unwrap().bump_index(), Some(0));
-        assert_eq!(beef_b.find_txid(&txid_b).unwrap().bump_index(), Some(0));
+        assert_eq!(
+            beef_a
+                .find_txid(txid_a.parse().unwrap())
+                .unwrap()
+                .bump_index(),
+            Some(0)
+        );
+        assert_eq!(
+            beef_b
+                .find_txid(txid_b.parse().unwrap())
+                .unwrap()
+                .bump_index(),
+            Some(0)
+        );
 
         // Merge B into A.
-        beef_a.merge_beef(&beef_b);
+        beef_a
+            .merge_beef(&beef_b)
+            .expect("the source BEEF writes and reads back");
 
         // After merge, A should have 2 bumps.
-        assert_eq!(beef_a.bumps.len(), 2);
+        assert_eq!(beef_a.bumps().len(), 2);
 
         // tx_a should still reference the bump at block 100.
-        let btx_a = beef_a.find_txid(&txid_a).unwrap();
+        let btx_a = beef_a.find_txid(txid_a.parse().unwrap()).unwrap();
         let bump_a = btx_a.bump_index().unwrap();
-        assert_eq!(beef_a.bumps[bump_a].block_height, 100);
-        assert!(beef_a.bumps[bump_a].contains(&txid_a));
+        assert_eq!(beef_a.bumps()[bump_a].block_height, 100);
+        assert!(beef_a.bumps()[bump_a].contains(txid_a.parse().unwrap()));
 
         // tx_b should reference the bump at block 200 (remapped index).
-        let btx_b = beef_a.find_txid(&txid_b).unwrap();
+        let btx_b = beef_a.find_txid(txid_b.parse().unwrap()).unwrap();
         let bump_b = btx_b.bump_index().unwrap();
-        assert_eq!(beef_a.bumps[bump_b].block_height, 200);
-        assert!(beef_a.bumps[bump_b].contains(&txid_b));
+        assert_eq!(beef_a.bumps()[bump_b].block_height, 200);
+        assert!(beef_a.bumps()[bump_b].contains(txid_b.parse().unwrap()));
 
         // The bump indices should be different.
         assert_ne!(bump_a, bump_b, "Bump indices should differ after merge");
@@ -1798,28 +1610,30 @@ mod tests {
         let raw_e = make_raw_tx(None, 15_000, None);
         let txid_e = add_proven_tx(&mut beef, raw_e, 13);
 
-        assert_eq!(beef.txs.len(), 5);
+        assert_eq!(beef.txs().len(), 5);
 
-        let size_before = beef.to_binary().len();
+        let size_before = beef.to_binary().expect("the BEEF is writable").len();
 
         // Prove A1.
-        let bump_a1 = MerklePath::from_coinbase_txid(&txid_a1, 11);
+        let bump_a1 = MerklePath::from_coinbase_txid(txid_a1.parse().unwrap(), 11);
         let bi = beef.merge_bump(bump_a1);
-        beef.find_txid_mut(&txid_a1)
-            .unwrap()
-            .set_bump_index(Some(bi));
+        beef.set_bump_index(txid_a1.parse().unwrap(), Some(bi))
+            .unwrap();
 
         beef.trim_known_proven();
 
-        let size_after = beef.to_binary().len();
+        let size_after = beef.to_binary().expect("the BEEF is writable").len();
 
         // A0 removed, bump for block 10 removed.
-        assert!(beef.find_txid(&txid_a0).is_none(), "A0 should be trimmed");
-        assert!(beef.find_txid(&txid_a1).is_some());
-        assert!(beef.find_txid(&txid_a2).is_some());
-        assert!(beef.find_txid(&txid_d).is_some());
-        assert!(beef.find_txid(&txid_e).is_some());
-        assert_eq!(beef.txs.len(), 4);
+        assert!(
+            beef.find_txid(txid_a0.parse().unwrap()).is_none(),
+            "A0 should be trimmed"
+        );
+        assert!(beef.find_txid(txid_a1.parse().unwrap()).is_some());
+        assert!(beef.find_txid(txid_a2.parse().unwrap()).is_some());
+        assert!(beef.find_txid(txid_d.parse().unwrap()).is_some());
+        assert!(beef.find_txid(txid_e.parse().unwrap()).is_some());
+        assert_eq!(beef.txs().len(), 4);
         assert!(
             size_after < size_before,
             "Trimmed BEEF ({} bytes) should be smaller than original ({} bytes)",
@@ -1880,10 +1694,10 @@ mod tests {
 
         // Parse the parent from raw bytes and attach as source_transaction
         let parent_tx = Transaction::from_binary(&parent_raw).unwrap();
-        new_tx.inputs[0].source_transaction = Some(Box::new(parent_tx));
+        new_tx.inputs_mut()[0].source_transaction = Some(Box::new(parent_tx));
 
         // Set an empty unlocking script (required by to_ef)
-        new_tx.inputs[0].unlocking_script = Some(UnlockingScript::new());
+        new_tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::new());
 
         // Call to_ef()
         let ef_bytes = new_tx.to_ef().unwrap();
@@ -1905,7 +1719,7 @@ mod tests {
         assert_eq!(parsed.id(), new_txid, "EF round-trip should preserve txid");
 
         // Verify the source satoshis are embedded
-        let source_sats = parsed.inputs[0].source_satoshis().unwrap();
+        let source_sats = parsed.inputs()[0].source_satoshis().unwrap();
         assert_eq!(
             source_sats, 10_000,
             "source satoshis should be from parent output"
@@ -1931,16 +1745,16 @@ mod tests {
 
         // Parse and attach source_transactions
         let mut new_tx = Transaction::from_binary(&new_raw).unwrap();
-        assert_eq!(new_tx.inputs.len(), 2);
+        assert_eq!(new_tx.inputs().len(), 2);
 
         let parent_a_tx = Transaction::from_binary(&parent_a_raw).unwrap();
         let parent_b_tx = Transaction::from_binary(&parent_b_raw).unwrap();
 
-        new_tx.inputs[0].source_transaction = Some(Box::new(parent_a_tx));
-        new_tx.inputs[0].unlocking_script = Some(UnlockingScript::new());
+        new_tx.inputs_mut()[0].source_transaction = Some(Box::new(parent_a_tx));
+        new_tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::new());
 
-        new_tx.inputs[1].source_transaction = Some(Box::new(parent_b_tx));
-        new_tx.inputs[1].unlocking_script = Some(UnlockingScript::new());
+        new_tx.inputs_mut()[1].source_transaction = Some(Box::new(parent_b_tx));
+        new_tx.inputs_mut()[1].unlocking_script = Some(UnlockingScript::new());
 
         // Call to_ef() — should succeed with both inputs
         let ef_bytes = new_tx.to_ef().unwrap();
@@ -1951,16 +1765,16 @@ mod tests {
         // Round-trip through from_ef()
         let parsed = Transaction::from_ef(&ef_bytes).unwrap();
         assert_eq!(parsed.id(), new_txid, "EF round-trip txid mismatch");
-        assert_eq!(parsed.inputs.len(), 2, "should have 2 inputs");
+        assert_eq!(parsed.inputs().len(), 2, "should have 2 inputs");
 
         // Verify both parent outputs are embedded
         assert_eq!(
-            parsed.inputs[0].source_satoshis().unwrap(),
+            parsed.inputs()[0].source_satoshis().unwrap(),
             5000,
             "input 0 should embed parent A's 5000 sats"
         );
         assert_eq!(
-            parsed.inputs[1].source_satoshis().unwrap(),
+            parsed.inputs()[1].source_satoshis().unwrap(),
             7000,
             "input 1 should embed parent B's 7000 sats"
         );
@@ -1984,17 +1798,17 @@ mod tests {
         let parent_tx = Transaction::from_binary(&parent_raw).unwrap();
 
         // Verify parent has the big script in its output
-        let parent_script_bytes = parent_tx.outputs[0].locking_script.to_binary();
+        let parent_script_bytes = parent_tx.outputs()[0].locking_script.to_binary();
         assert_eq!(parent_script_bytes.len(), big_script.len());
 
-        new_tx.inputs[0].source_transaction = Some(Box::new(parent_tx));
-        new_tx.inputs[0].unlocking_script = Some(UnlockingScript::new());
+        new_tx.inputs_mut()[0].source_transaction = Some(Box::new(parent_tx));
+        new_tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::new());
 
         let ef_bytes = new_tx.to_ef().unwrap();
 
         // Round-trip and verify the full script is preserved
         let parsed = Transaction::from_ef(&ef_bytes).unwrap();
-        let embedded_script = parsed.inputs[0]
+        let embedded_script = parsed.inputs()[0]
             .source_locking_script()
             .unwrap()
             .to_binary();
@@ -2018,7 +1832,7 @@ mod tests {
         // Parse the new tx but do NOT attach source_transaction
         let mut new_tx = Transaction::from_binary(&new_raw).unwrap();
         // Set unlocking script so we get past that check
-        new_tx.inputs[0].unlocking_script = Some(crate::script::UnlockingScript::new());
+        new_tx.inputs_mut()[0].unlocking_script = Some(crate::script::UnlockingScript::new());
 
         // to_ef() should fail because source_transaction is missing
         let result = new_tx.to_ef();
@@ -2046,13 +1860,16 @@ mod tests {
             0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00,
         ];
-        let txid = beef.merge_raw_tx(raw, None).txid();
-        let bump = MerklePath::from_coinbase_txid(&txid, 100);
+        let txid = beef
+            .merge_raw_tx(raw, None)
+            .expect("the bytes are one transaction")
+            .txid();
+        let bump = MerklePath::from_coinbase_txid(txid.to_string().parse().unwrap(), 100);
         let bi = beef.merge_bump(bump);
-        beef.find_txid_mut(&txid).unwrap().set_bump_index(Some(bi));
+        beef.set_bump_index(txid, Some(bi)).unwrap();
 
         beef.trim_known_proven();
-        assert_eq!(beef.txs.len(), 1); // Still there
+        assert_eq!(beef.txs().len(), 1); // Still there
     }
 
     #[test]
@@ -2067,8 +1884,12 @@ mod tests {
         let tx_a_raw = make_raw_tx(None, 1000, None);
         let tx_b_raw = make_raw_tx(None, 2000, Some(&[0x01])); // different script → different txid
 
-        let tx_a_id = BeefTx::from_raw_tx(tx_a_raw.clone(), None).txid();
-        let tx_b_id = BeefTx::from_raw_tx(tx_b_raw.clone(), None).txid();
+        let tx_a_id = BeefTx::from_raw_tx(tx_a_raw.clone(), None)
+            .expect("the bytes are one transaction")
+            .txid();
+        let tx_b_id = BeefTx::from_raw_tx(tx_b_raw.clone(), None)
+            .expect("the bytes are one transaction")
+            .txid();
 
         // Build BEEF 1 with TX_A proven. Its merkle path has TX_B's txid as a sibling.
         let mut beef1 = Beef::new();
@@ -2077,49 +1898,36 @@ mod tests {
         let bump_a = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(tx_a_id.clone()),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_b_id.clone()), // TX_B appears as sibling!
-                    txid: false,                 // NOT a txid — just a sibling hash
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, tx_a_id),
+                // TX_B appears as sibling: NOT a txid, just a sibling hash.
+                MerklePathLeaf::new(1, MerkleHash::of_txid(tx_b_id)),
             ]],
         };
         let bi_a = beef1.merge_bump(bump_a);
-        beef1
-            .find_txid_mut(&tx_a_id)
-            .unwrap()
-            .set_bump_index(Some(bi_a));
+        beef1.set_bump_index(tx_a_id, Some(bi_a)).unwrap();
 
         // Build BEEF 2 with TX_B proven in a different block.
         let mut beef2 = Beef::new();
         add_raw_tx(&mut beef2, tx_b_raw, None);
 
-        let bump_b = MerklePath::from_coinbase_txid(&tx_b_id, 200);
+        let bump_b = MerklePath::from_coinbase_txid(tx_b_id.to_string().parse().unwrap(), 200);
         let bi_b = beef2.merge_bump(bump_b);
-        beef2
-            .find_txid_mut(&tx_b_id)
-            .unwrap()
-            .set_bump_index(Some(bi_b));
+        beef2.set_bump_index(tx_b_id, Some(bi_b)).unwrap();
 
         // Merge BEEF 2 into BEEF 1.
-        beef1.merge_beef(&beef2);
+        beef1
+            .merge_beef(&beef2)
+            .expect("the source BEEF writes and reads back");
 
         // TX_A should still point to bump[0] (height=100)
-        let tx_a = beef1.find_txid(&tx_a_id).unwrap();
+        let tx_a = beef1.find_txid(tx_a_id).unwrap();
         assert_eq!(tx_a.bump_index(), Some(0), "TX_A should keep bump[0]");
 
         // TX_B must point to its OWN bump (height=200), NOT bump[0].
-        let tx_b = beef1.find_txid(&tx_b_id).unwrap();
+        let tx_b = beef1.find_txid(tx_b_id).unwrap();
         let tx_b_bump_idx = tx_b.bump_index().expect("TX_B should have a bump index");
         assert_eq!(
-            beef1.bumps[tx_b_bump_idx].block_height, 200,
+            beef1.bumps()[tx_b_bump_idx].block_height, 200,
             "TX_B's bump must be at height 200 (its own proof), not height 100 (where it's a sibling)"
         );
 
@@ -2128,60 +1936,50 @@ mod tests {
     }
 
     #[test]
-    fn test_try_to_validate_bump_index_strict_no_sibling_fallback() {
-        // When a tx's txid only appears as a SIBLING hash (txid=false) in an
-        // unrelated bump, `try_to_validate_bump_index` must leave the tx's
-        // bump_index as None — not fall back to the sibling match.
-        //
-        // Regression test for: consolidation failing with "BEEF structure is
-        // invalid" because a tx's bump_index was being set to a bump that
-        // contained its hash only as a sibling (used only for merkle
-        // computation of some OTHER tx's proof). Go SDK reference:
-        // `go-sdk/transaction/beef.go:tryToValidateBumpIndex` — strict only.
+    fn test_try_to_validate_bump_index_takes_a_sibling_leaf_and_flags_it_765() {
+        // A tx's txid held at level 0 only as a leaf flagged `00` beside
+        // another tx's: the BUMP proves it (same block, same root), so
+        // `try_to_validate_bump_index` takes it and flags the leaf, as the
+        // reference's `#tryToValidateBumpIndex` does (`Beef.ts:1334-1338`).
+        // From v0.3.5 (`ef98e246`) to #765 this pinned `None`.
         let mut beef = Beef::new();
 
-        // Build a bump that proves SOME OTHER tx (txid=true for it) and
-        // happens to include `tx_id` as a sibling hash (txid=false).
+        // A bump that proves SOME OTHER tx (txid=true for it) and holds
+        // `tx_id` beside it (txid=false).
         let tx_raw = make_raw_tx(None, 1234, None);
-        let tx_id = BeefTx::from_raw_tx(tx_raw.clone(), None).txid();
+        let tx_id = BeefTx::from_raw_tx(tx_raw.clone(), None)
+            .expect("the bytes are one transaction")
+            .txid();
         let other_txid = "d".repeat(64);
 
         let bump = MerklePath {
             block_height: 500,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(other_txid),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_id.clone()), // our tx appears here as SIBLING
-                    txid: false,
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, other_txid.parse().unwrap()),
+                // our tx, flagged `00`
+                MerklePathLeaf::new(1, MerkleHash::of_txid(tx_id)),
             ]],
         };
         beef.merge_bump(bump);
 
-        // Now add our tx via merge_raw_tx (bump_index=None, forcing
-        // try_to_validate_bump_index to run). Before the fix this would
-        // fall back to the sibling match and set bump_index=Some(0).
-        beef.merge_raw_tx(tx_raw, None);
+        // merge_raw_tx (bump_index=None) runs try_to_validate_bump_index.
+        beef.merge_raw_tx(tx_raw, None)
+            .expect("the bytes are one transaction");
 
-        let tx = beef.find_txid(&tx_id).unwrap();
-        assert_eq!(
-            tx.bump_index(),
-            None,
-            "tx must not be assigned to a bump where it appears only as a sibling hash"
+        let tx = beef.find_txid(tx_id).unwrap();
+        assert_eq!(tx.bump_index(), Some(0), "the sibling leaf's BUMP");
+        assert!(
+            beef.bumps()[0].path[0][1].is_txid(),
+            "the leaf flagged on the way"
         );
     }
 
     #[test]
-    fn test_update_bump_indices_ignores_siblings() {
-        // Verify that update_bump_indices (called by merge_bump) does not
-        // assign bump indices based on sibling hashes.
+    fn test_update_bump_indices_takes_a_sibling_leaf_and_flags_it_765() {
+        // update_bump_indices (called by merge_bump) gives an entry the BUMP
+        // holding its txid as a leaf flagged `00` and flags the leaf, as the
+        // reference's `#tryMarkTxProvenByBump` does (`Beef.ts:813-822`).
+        // From v0.3.5 (`ef98e246`) to #765 this pinned `None`.
         let mut beef = Beef::new();
 
         let tx_raw = make_raw_tx(None, 1000, None);
@@ -2192,29 +1990,19 @@ mod tests {
         let bump = MerklePath {
             block_height: 100,
             path: vec![vec![
-                MerklePathLeaf {
-                    offset: 0,
-                    hash: Some(other_txid),
-                    txid: true,
-                    duplicate: false,
-                },
-                MerklePathLeaf {
-                    offset: 1,
-                    hash: Some(tx_id.clone()),
-                    txid: false, // Our tx appears as sibling only
-                    duplicate: false,
-                },
+                MerklePathLeaf::new_txid(0, other_txid.parse().unwrap()),
+                // our tx, flagged `00`
+                MerklePathLeaf::new(1, tx_id.parse().unwrap()),
             ]],
         };
 
         beef.merge_bump(bump);
 
-        // The tx should NOT have been assigned this bump
-        let tx = beef.find_txid(&tx_id).unwrap();
-        assert_eq!(
-            tx.bump_index(),
-            None,
-            "Transaction must not be assigned a bump where it appears only as a sibling"
+        let tx = beef.find_txid(tx_id.parse().unwrap()).unwrap();
+        assert_eq!(tx.bump_index(), Some(0), "the sibling leaf's BUMP");
+        assert!(
+            beef.bumps()[0].path[0][1].is_txid(),
+            "the leaf flagged on the way"
         );
     }
 }
@@ -2230,7 +2018,7 @@ mod merkle_path_reattach_tests {
     //! and dropped the proof, because bumps live in `Beef::bumps` and are
     //! referenced by `BeefTx::bump_index` rather than being stored inside the
     //! transaction. Every caller asking "is this mined?" got "no" forever.
-    use crate::transaction::Transaction;
+    use crate::transaction::{MockChainTracker, Transaction};
 
     /// A BEEF carrying one proven transaction, produced by this crate's own
     /// writer so the test cannot drift from the wire format.
@@ -2247,12 +2035,12 @@ mod merkle_path_reattach_tests {
         // Attach a real single-leaf merkle path for this txid.
         let mp = crate::transaction::MerklePath {
             block_height: 800_000,
-            path: vec![vec![crate::transaction::merkle_path::MerklePathLeaf {
-                offset: 0,
-                hash: Some(txid.clone()),
-                txid: true,
-                duplicate: false,
-            }]],
+            path: vec![vec![
+                crate::transaction::merkle_path::MerklePathLeaf::new_txid(
+                    0,
+                    txid.clone().parse().unwrap(),
+                ),
+            ]],
         };
         tx.merkle_path = Some(mp);
         let beef = tx.to_beef(true).expect("fixture must serialize to BEEF");
@@ -2263,7 +2051,7 @@ mod merkle_path_reattach_tests {
     #[test]
     fn from_beef_reattaches_the_merkle_path() {
         let (beef, txid) = proven_beef();
-        let parsed = match Transaction::from_beef(&beef, Some(&txid)) {
+        let parsed = match Transaction::from_beef(&beef, Some(txid.parse().unwrap())) {
             Ok(t) => t,
             Err(e) => panic!("from_beef failed: {e}"),
         };
@@ -2307,8 +2095,8 @@ mod merkle_path_reattach_tests {
         let lock = P2PKH::new().lock(&key.public_key().hash160()).unwrap();
         // F (proven) -> M (unproven, two outputs) -> R spending M:0 AND M:1.
         let mut funding = Transaction::new();
-        funding.inputs.push(TransactionInput {
-            source_txid: Some("aa".repeat(32)),
+        funding.inputs_mut().push(TransactionInput {
+            source_txid: Some("aa".repeat(32).parse().unwrap()),
             source_output_index: 0,
             unlocking_script: Some(crate::script::UnlockingScript::from_script(
                 crate::script::Script::new(),
@@ -2316,27 +2104,27 @@ mod merkle_path_reattach_tests {
             ..Default::default()
         });
         funding
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(100_000, lock.clone()));
         let funding_txid = funding.id();
         funding.merkle_path = Some(crate::transaction::MerklePath {
             block_height: 800_000,
-            path: vec![vec![crate::transaction::merkle_path::MerklePathLeaf {
-                offset: 0,
-                hash: Some(funding_txid.clone()),
-                txid: true,
-                duplicate: false,
-            }]],
+            path: vec![vec![
+                crate::transaction::merkle_path::MerklePathLeaf::new_txid(
+                    0,
+                    funding_txid.clone().parse().unwrap(),
+                ),
+            ]],
         });
         let mut middle = Transaction::new();
         middle
             .add_input_from_tx(funding, 0, P2PKH::unlock(&key, SignOutputs::All, false))
             .unwrap();
         middle
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(40_000, lock.clone()));
         middle
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(50_000, lock.clone()));
         middle.sign().await.unwrap();
         let mut subject = Transaction::new();
@@ -2354,15 +2142,17 @@ mod merkle_path_reattach_tests {
                 P2PKH::unlock(&key, SignOutputs::All, false),
             )
             .unwrap();
-        subject.outputs.push(TransactionOutput::new(80_000, lock));
+        subject
+            .outputs_mut()
+            .push(TransactionOutput::new(80_000, lock));
         subject.sign().await.unwrap();
         let beef = subject.to_beef(false).unwrap();
         let subject_txid = subject.id();
 
-        let parsed = Transaction::from_beef(&beef, Some(&subject_txid)).unwrap();
+        let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap())).unwrap();
         // Every input carries the parent it spends, so its output (satoshis and
         // locking script) is right there...
-        for (vin, input) in parsed.inputs.iter().enumerate() {
+        for (vin, input) in parsed.inputs().iter().enumerate() {
             let src = input
                 .source_transaction
                 .as_ref()
@@ -2373,15 +2163,15 @@ mod merkle_path_reattach_tests {
                 "input {vin} must carry the parent it names"
             );
             assert!(
-                src.outputs.len() > input.source_output_index as usize,
+                src.outputs().len() > input.source_output_index as usize,
                 "input {vin}: the parent must carry the output being spent"
             );
         }
         // ...but the ancestry BELOW that parent is linked exactly once: input 0
         // gets the fully linked copy, input 1 a bare stub. Linking both in full
         // is what made 0.3.21 exponential on a chain of such spends.
-        let first = parsed.inputs[0].source_transaction.as_ref().unwrap();
-        let grand = first.inputs[0]
+        let first = parsed.inputs()[0].source_transaction.as_ref().unwrap();
+        let grand = first.inputs()[0]
             .source_transaction
             .as_ref()
             .expect("input 0: the first copy of the unproven parent is linked in full");
@@ -2389,19 +2179,16 @@ mod merkle_path_reattach_tests {
             grand.merkle_path.is_some(),
             "input 0: the proven grandparent must carry its merkle path"
         );
-        let second = parsed.inputs[1].source_transaction.as_ref().unwrap();
+        let second = parsed.inputs()[1].source_transaction.as_ref().unwrap();
         assert!(
-            second.inputs[0].source_transaction.is_none(),
+            second.inputs()[0].source_transaction.is_none(),
             "input 1 must get a BARE STUB of the parent, not a second full copy"
         );
         // Neither `verify` nor anything else may care which copy it reaches.
         assert!(
             matches!(
                 parsed
-                    .verify(
-                        &crate::transaction::MockChainTracker::always_valid(800_100),
-                        None
-                    )
+                    .verify(&MockChainTracker::always_valid(800_100), None, None)
                     .await,
                 Ok(true)
             ),
@@ -2426,13 +2213,10 @@ mod merkle_path_reattach_tests {
         let (beef, subject_txid) = diamond_chain_beef(LEVELS, None).await;
 
         let started = std::time::Instant::now();
-        let parsed = Transaction::from_beef(&beef, Some(&subject_txid))
+        let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap()))
             .expect("a 24-deep diamond of unproven spends must parse and link");
         let verified = parsed
-            .verify(
-                &crate::transaction::MockChainTracker::always_valid(800_100),
-                None,
-            )
+            .verify(&MockChainTracker::always_valid(800_100), None, None)
             .await;
         let elapsed = started.elapsed();
 
@@ -2466,13 +2250,13 @@ mod merkle_path_reattach_tests {
     #[tokio::test]
     async fn a_corrupted_signature_in_the_middle_of_the_chain_is_refused() {
         let (beef, subject_txid) = diamond_chain_beef(12, Some(6)).await;
-        let parsed = Transaction::from_beef(&beef, Some(&subject_txid))
+        let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap()))
             .expect("the corrupted chain still parses and links");
+        // The tip 100 blocks over the proofs' height (#817): the depth rule
+        // of #734 is no second reason for the refusal, whatever the walk's
+        // order.
         match parsed
-            .verify(
-                &crate::transaction::MockChainTracker::always_valid(800_100),
-                None,
-            )
+            .verify(&MockChainTracker::always_valid(800_100), None, None)
             .await
         {
             Err(e) => assert!(
@@ -2501,34 +2285,37 @@ mod merkle_path_reattach_tests {
         let key = PrivateKey::random();
         let lock = P2PKH::new().lock(&key.public_key().hash160()).unwrap();
         let mut funding = Transaction::new();
-        funding.inputs.push(TransactionInput {
-            source_txid: Some("aa".repeat(32)),
+        funding.inputs_mut().push(TransactionInput {
+            source_txid: Some("aa".repeat(32).parse().unwrap()),
             source_output_index: 0,
             unlocking_script: Some(UnlockingScript::from_script(Script::new())),
             ..Default::default()
         });
         funding
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(10_000, lock.clone()));
         let funding_txid = funding.id();
-        funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+        funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+            funding_txid.parse().unwrap(),
+            800_000,
+        ));
 
         let mut spend = Transaction::new();
         spend
             .add_input_from_tx(funding, 0, P2PKH::unlock(&key, SignOutputs::All, false))
             .unwrap();
         // 10,000 sats in, 11,000 out: the signature is valid over exactly this.
-        spend.outputs.push(TransactionOutput::new(11_000, lock));
+        spend
+            .outputs_mut()
+            .push(TransactionOutput::new(11_000, lock));
         spend.sign().await.unwrap();
         let beef = spend.to_beef(false).unwrap();
         let subject_txid = spend.id();
 
-        let parsed = Transaction::from_beef(&beef, Some(&subject_txid)).unwrap();
+        let parsed = Transaction::from_beef(&beef, Some(subject_txid.parse().unwrap())).unwrap();
+        // The tip 100 blocks over the proof's height (#817), as above.
         let verified = parsed
-            .verify(
-                &crate::transaction::MockChainTracker::always_valid(800_100),
-                None,
-            )
+            .verify(&MockChainTracker::always_valid(800_100), None, None)
             .await;
         assert!(
             matches!(verified, Ok(false)),
@@ -2538,7 +2325,7 @@ mod merkle_path_reattach_tests {
 
     /// Number of `source_transaction` objects reachable from `tx`.
     fn count_linked_sources(tx: &Transaction) -> usize {
-        tx.inputs
+        tx.inputs()
             .iter()
             .filter_map(|input| input.source_transaction.as_deref())
             .map(|src| 1 + count_linked_sources(src))
@@ -2560,11 +2347,16 @@ mod merkle_path_reattach_tests {
         use crate::script::{Script, ScriptTemplate, UnlockingScript};
         use crate::transaction::{Beef, MerklePath, TransactionInput, TransactionOutput};
 
-        /// A copy carrying no ancestry, so the fixture never materializes one.
+        /// A copy carrying no ancestry, so the fixture never materializes
+        /// one; each dropped source named by its txid, so the copy's bytes
+        /// are the transaction's (#843: until then a copied cache stood in
+        /// for inputs whose fields wrote 32 zero bytes).
         fn shallow(tx: &Transaction) -> Transaction {
             let mut copy = tx.clone();
-            for input in copy.inputs.iter_mut() {
-                input.source_transaction = None;
+            for input in copy.inputs_mut().iter_mut() {
+                if let Some(source) = input.source_transaction.take() {
+                    input.source_txid.get_or_insert_with(|| source.txid());
+                }
             }
             copy
         }
@@ -2573,22 +2365,26 @@ mod merkle_path_reattach_tests {
         let lock = P2PKH::new().lock(&key.public_key().hash160()).unwrap();
 
         let mut funding = Transaction::new();
-        funding.inputs.push(TransactionInput {
-            source_txid: Some("aa".repeat(32)),
+        funding.inputs_mut().push(TransactionInput {
+            source_txid: Some("aa".repeat(32).parse().unwrap()),
             source_output_index: 0,
             unlocking_script: Some(UnlockingScript::from_script(Script::new())),
             ..Default::default()
         });
         let mut sats: u64 = 4_000_000;
         funding
-            .outputs
+            .outputs_mut()
             .push(TransactionOutput::new(sats, lock.clone()));
         let funding_txid = funding.id();
-        funding.merkle_path = Some(MerklePath::from_coinbase_txid(&funding_txid, 800_000));
+        funding.merkle_path = Some(MerklePath::from_coinbase_txid(
+            funding_txid.parse().unwrap(),
+            800_000,
+        ));
 
         let mut beef = Beef::new();
         let bump_index = beef.merge_bump(funding.merkle_path.clone().unwrap());
-        beef.merge_raw_tx(funding.to_binary(), Some(bump_index));
+        beef.merge_raw_tx(funding.to_binary(), Some(bump_index))
+            .expect("the bytes are one transaction");
 
         let mut prev = shallow(&funding);
         for level in 0..levels {
@@ -2608,30 +2404,38 @@ mod merkle_path_reattach_tests {
                 .unwrap();
             }
             sats -= 1_000; // a little less out than in: the value rule
-            tx.outputs
+            tx.outputs_mut()
                 .push(TransactionOutput::new(sats / 2, lock.clone()));
-            tx.outputs
+            tx.outputs_mut()
                 .push(TransactionOutput::new(sats - sats / 2, lock.clone()));
             tx.sign().await.unwrap();
             if corrupt_level == Some(level) {
                 // [0x47/0x48 push][0x30 len][0x02 rlen][r...]: byte 10 is in r.
-                let mut raw = tx.inputs[0].unlocking_script.as_ref().unwrap().to_binary();
+                let mut raw = tx.inputs()[0]
+                    .unlocking_script
+                    .as_ref()
+                    .unwrap()
+                    .to_binary();
                 raw[10] ^= 0x01;
-                tx.inputs[0].unlocking_script = Some(UnlockingScript::from_script(
+                tx.inputs_mut()[0].unlocking_script = Some(UnlockingScript::from_script(
                     Script::from_binary(&raw).unwrap(),
                 ));
             }
-            beef.merge_raw_tx(tx.to_binary(), None);
+            beef.merge_raw_tx(tx.to_binary(), None)
+                .expect("the bytes are one transaction");
             prev = shallow(&tx);
         }
 
         let subject_txid = prev.id();
         assert_eq!(
-            beef.txs.len(),
+            beef.txs().len(),
             levels as usize + 1,
             "the fixture BEEF holds the funding plus every level, each once"
         );
-        (beef.to_binary(), subject_txid)
+        (
+            beef.to_binary().expect("the BEEF is writable"),
+            subject_txid,
+        )
     }
 }
 
@@ -2639,35 +2443,36 @@ mod merkle_path_reattach_tests {
 /// 0.3.34 recursive and rescanning forms, kept here as the reference, on
 /// seeded random BEEFs: a DAG of spends with proven roots, inputs missing
 /// from the BEEF, txid-only entries, repeated entries and a shuffled wire
-/// order. Same link shape, same order since 0.8.8, same bytes.
+/// order. Same link shape, same order (the collected order held since
+/// 0.8.8, `hold_order` carried into the recursive form alike), same bytes.
 #[cfg(test)]
 mod iterative_equivalence_tests {
     use super::*;
+    use crate::primitives::to_hex;
     use crate::script::{LockingScript, UnlockingScript};
     use crate::transaction::{TransactionInput, TransactionOutput};
     use rand::rngs::StdRng;
     use rand::seq::SliceRandom;
     use rand::{Rng, SeedableRng};
-    use std::collections::HashSet;
 
     // ---- the 0.3.34 forms, verbatim but for being free functions ----
 
     fn legacy_attach_proof_memoized(
         beef: &Beef,
         tx: &mut Transaction,
-        stubs: &mut HashMap<String, Transaction>,
+        stubs: &mut SeededHashMap<String, Transaction>,
     ) {
         let txid = tx.id();
         if tx.merkle_path.is_none() {
-            if let Some(mp) = beef.find_bump(&txid) {
+            if let Some(mp) = beef.find_bump(txid.parse().unwrap()) {
                 tx.merkle_path = Some(mp.clone());
             }
         }
         if tx.merkle_path.is_some() {
             return; // proven: no ancestry needed
         }
-        for input in tx.inputs.iter_mut() {
-            let Some(src_txid) = input.source_txid.clone() else {
+        for input in tx.inputs_mut().iter_mut() {
+            let Some(src_txid) = input.source_txid.map(|t| t.to_string()) else {
                 continue;
             };
             if let Some(stub) = stubs.get(&src_txid) {
@@ -2676,12 +2481,19 @@ mod iterative_equivalence_tests {
             }
             let mut src = match input.source_transaction.take() {
                 Some(own) => *own,
-                None => match beef.find_txid(&src_txid).and_then(|b| b.tx().cloned()) {
+                // An entry read as the linker reads it since #817, a raw one
+                // parsed for the call: the oracle is the recursive shape,
+                // over the same reading of an entry.
+                None => match beef
+                    .find_txid(src_txid.parse().unwrap())
+                    .and_then(BeefTx::parsed)
+                    .map(std::borrow::Cow::into_owned)
+                {
                     Some(found) => found,
                     None => continue,
                 },
             };
-            let stub = Beef::bare_stub(&mut src, beef.find_bump(&src_txid));
+            let stub = Beef::bare_stub(&src, beef.find_bump(src_txid.parse().unwrap()));
             stubs.insert(src_txid, stub);
             legacy_attach_proof_memoized(beef, &mut src, stubs);
             input.source_transaction = Some(Box::new(src));
@@ -2689,18 +2501,21 @@ mod iterative_equivalence_tests {
     }
 
     fn legacy_find_atomic_transaction(beef: &Beef, txid: &str) -> Option<Transaction> {
-        let mut tx = beef.find_txid(txid)?.tx().cloned()?;
-        let mut stubs: HashMap<String, Transaction> = HashMap::new();
+        let mut tx = beef
+            .find_txid(txid.parse().unwrap())?
+            .parsed()?
+            .into_owned();
+        let mut stubs: SeededHashMap<String, Transaction> = SeededHashMap::default();
         legacy_attach_proof_memoized(beef, &mut tx, &mut stubs);
         Some(tx)
     }
 
     fn legacy_sort_txs(beef: &mut Beef) -> SortResult {
         let mut result = SortResult::default();
-        let mut valid_txids: HashMap<String, bool> = HashMap::new();
-        let mut txid_to_idx: HashMap<String, usize> = HashMap::new();
+        let mut valid_txids: SeededHashMap<Txid, bool> = SeededHashMap::default();
+        let mut txid_to_idx: SeededHashMap<Txid, usize> = SeededHashMap::default();
 
-        for (i, tx) in beef.txs.iter().enumerate() {
+        for (i, tx) in beef.txs().iter().enumerate() {
             txid_to_idx.insert(tx.txid(), i);
         }
 
@@ -2708,12 +2523,12 @@ mod iterative_equivalence_tests {
         let mut txid_only: Vec<usize> = Vec::new();
         let mut queue: Vec<usize> = Vec::new();
 
-        for (i, tx) in beef.txs.iter_mut().enumerate() {
-            tx.is_valid = Some(tx.has_proof());
+        for (i, tx) in beef.rows_mut().0.iter_mut().enumerate() {
+            tx.set_valid(Some(tx.has_proof()));
             if tx.has_proof() {
                 valid_txids.insert(tx.txid(), true);
                 with_proof.push(i);
-            } else if tx.is_txid_only() && tx.input_txids.is_empty() {
+            } else if tx.is_txid_only() && tx.input_txids().is_empty() {
                 valid_txids.insert(tx.txid(), true);
                 txid_only.push(i);
                 result.txid_only.push(tx.txid());
@@ -2727,15 +2542,15 @@ mod iterative_equivalence_tests {
 
         for &i in &queue {
             let mut has_missing = false;
-            for input_txid in &beef.txs[i].input_txids {
+            for input_txid in beef.txs()[i].input_txids() {
                 if !txid_to_idx.contains_key(input_txid) {
-                    result.missing_inputs.push(input_txid.clone());
+                    result.missing_inputs.push(*input_txid);
                     has_missing = true;
                 }
             }
             if has_missing {
                 with_missing.push(i);
-                result.with_missing_inputs.push(beef.txs[i].txid());
+                result.with_missing_inputs.push(beef.txs()[i].txid());
             } else {
                 pending.push(i);
             }
@@ -2745,12 +2560,12 @@ mod iterative_equivalence_tests {
         while !pending.is_empty() {
             let old_len = pending.len();
             pending.retain(|&i| {
-                let all_inputs_valid = beef.txs[i]
-                    .input_txids
+                let all_inputs_valid = beef.txs()[i]
+                    .input_txids()
                     .iter()
                     .all(|txid| valid_txids.contains_key(txid));
                 if all_inputs_valid {
-                    valid_txids.insert(beef.txs[i].txid(), true);
+                    valid_txids.insert(beef.txs()[i].txid(), true);
                     sorted_pending.push(i);
                     false
                 } else {
@@ -2763,10 +2578,10 @@ mod iterative_equivalence_tests {
         }
 
         for &i in &pending {
-            result.not_valid.push(beef.txs[i].txid());
+            result.not_valid.push(beef.txs()[i].txid());
         }
 
-        result.valid = valid_txids.keys().cloned().collect();
+        result.valid = valid_txids.keys().copied().collect();
 
         let mut new_order: Vec<usize> = Vec::new();
         new_order.extend(&with_missing);
@@ -2775,24 +2590,25 @@ mod iterative_equivalence_tests {
         new_order.extend(&with_proof);
         new_order.extend(&sorted_pending);
 
-        let old_txs = std::mem::take(&mut beef.txs);
-        let old_len = old_txs.len();
-        let old_vec: Vec<BeefTx> = old_txs;
+        // Through the rows' general door (#843b: the fields by hand until
+        // then), the order held as the sort leaves it.
+        let (txs, _) = beef.rows_mut();
+        let old_vec: Vec<BeefTx> = std::mem::take(txs);
+        let old_len = old_vec.len();
         for &i in &new_order {
             if i < old_len {
-                beef.txs.push(old_vec[i].clone());
+                txs.push(old_vec[i].clone());
             }
         }
-        if beef.txs.len() < old_len {
+        if txs.len() < old_len {
             for (i, tx) in old_vec.into_iter().enumerate() {
                 if !new_order.contains(&i) {
-                    beef.txs.push(tx);
+                    txs.push(tx);
                 }
             }
         }
 
-        beef.needs_sort = false;
-        beef.rebuild_index();
+        beef.hold_order();
 
         result
     }
@@ -2800,17 +2616,20 @@ mod iterative_equivalence_tests {
     fn legacy_collect_ancestors(
         tx: &Transaction,
         allow_partial: bool,
-        seen_txids: &mut HashSet<String>,
+        seen_txids: &mut SeededHashSet<String>,
         ancestors: &mut Vec<Transaction>,
         bumps: &mut Vec<MerklePath>,
-        bump_index_by_root: &mut HashMap<String, usize>,
+        bump_index_by_root: &mut SeededHashMap<String, usize>,
     ) -> Result<()> {
         let txid = tx.id();
         if seen_txids.contains(&txid) {
             return Ok(());
         }
         if let Some(ref merkle_path) = tx.merkle_path {
-            let root = merkle_path.compute_root(Some(&txid)).unwrap_or_default();
+            let root = merkle_path
+                .compute_root(Some(tx.txid()))
+                .map(|root| root.to_string())
+                .unwrap_or_default();
             let key = format!("{}:{}", merkle_path.block_height, root);
             if let Some(&existing_idx) = bump_index_by_root.get(&key) {
                 if bumps[existing_idx].combine(merkle_path).is_err() {
@@ -2827,8 +2646,8 @@ mod iterative_equivalence_tests {
             ancestors.push(tx.clone());
             return Ok(());
         }
-        for i in (0..tx.inputs.len()).rev() {
-            let input = &tx.inputs[i];
+        for i in (0..tx.inputs().len()).rev() {
+            let input = &tx.inputs()[i];
             if let Some(ref source_tx) = input.source_transaction {
                 legacy_collect_ancestors(
                     source_tx,
@@ -2839,7 +2658,9 @@ mod iterative_equivalence_tests {
                     bump_index_by_root,
                 )?;
             } else if !allow_partial {
-                let source_txid = input.source_txid.as_deref().unwrap_or("unknown");
+                let source_txid = input
+                    .get_source_txid()
+                    .map_or_else(|_| "unknown".into(), |txid| txid.to_string());
                 return Err(crate::Error::TransactionError(format!(
                     "Missing source transaction for input {} (txid: {}). \
                      Set allow_partial=true to skip missing source transactions.",
@@ -2853,13 +2674,20 @@ mod iterative_equivalence_tests {
     }
 
     /// 0.3.34's `to_beef` (V2) and `to_atomic_beef`, over the recursive walk,
-    /// the collected order held since 0.8.8 like the iterative door's.
-    fn legacy_to_beef(tx: &Transaction, allow_partial: bool, atomic: bool) -> Result<Vec<u8>> {
+    /// with 0.8.8's order hold carried into it: the recursive door writes the
+    /// collected order like the iterative one does — its atomic leg through
+    /// the transaction door's form (`to_binary_atomic_subject_last`), the
+    /// closure sorted and its subject moved last.
+    pub(super) fn legacy_to_beef(
+        tx: &Transaction,
+        allow_partial: bool,
+        atomic: bool,
+    ) -> Result<Vec<u8>> {
         let mut beef = Beef::with_version(BEEF_V2);
-        let mut seen_txids: HashSet<String> = HashSet::new();
+        let mut seen_txids: SeededHashSet<String> = SeededHashSet::default();
         let mut ancestors: Vec<Transaction> = Vec::new();
         let mut bumps: Vec<MerklePath> = Vec::new();
-        let mut bump_index_by_root: HashMap<String, usize> = HashMap::new();
+        let mut bump_index_by_root: SeededHashMap<String, usize> = SeededHashMap::default();
         legacy_collect_ancestors(
             tx,
             allow_partial,
@@ -2872,13 +2700,14 @@ mod iterative_equivalence_tests {
             beef.merge_bump(bump);
         }
         for ancestor in ancestors {
-            beef.merge_transaction(ancestor);
+            // 0.3.34's merge: the entry alone, no path or source walk (#764).
+            beef.push_transaction(ancestor.txid(), ancestor, None);
         }
         beef.hold_order();
         if atomic {
-            beef.to_binary_atomic(&tx.id())
+            beef.to_binary_atomic_subject_last(tx.txid())
         } else {
-            Ok(beef.to_binary())
+            beef.to_binary()
         }
     }
 
@@ -2907,35 +2736,39 @@ mod iterative_equivalence_tests {
                     let (txid, outputs) = &made[rng.gen_range(0..made.len())];
                     (txid.clone(), rng.gen_range(0..*outputs))
                 };
-                let mut input = TransactionInput::new(txid, vout);
+                let mut input = TransactionInput::new(txid.parse().unwrap(), vout);
                 input.unlocking_script = Some(UnlockingScript::new());
-                tx.inputs.push(input);
+                tx.inputs_mut().push(input);
             }
             let outputs = rng.gen_range(1..=3);
             for _ in 0..outputs {
-                tx.outputs.push(TransactionOutput::new(
+                tx.outputs_mut().push(TransactionOutput::new(
                     rng.gen_range(1..10_000),
                     lock.clone(),
                 ));
             }
             let txid = tx.id();
             if rng.gen_bool(0.05) {
-                beef.merge_txid_only(txid.clone());
+                beef.merge_txid_only(txid.parse().unwrap());
             } else if rng.gen_bool(0.2) {
                 let height = rng.gen_range(800_000..800_003);
-                let bump = beef.merge_bump(MerklePath::from_coinbase_txid(&txid, height));
-                beef.merge_raw_tx(tx.to_binary(), Some(bump));
+                let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+                    txid.parse().unwrap(),
+                    height,
+                ));
+                beef.merge_raw_tx(tx.to_binary(), Some(bump))
+                    .expect("the bytes are one transaction");
             } else {
-                beef.merge_raw_tx(tx.to_binary(), None);
+                beef.merge_raw_tx(tx.to_binary(), None)
+                    .expect("the bytes are one transaction");
             }
             made.push((txid, outputs as u32));
         }
         for _ in 0..rng.gen_range(0..3) {
-            let repeat = beef.txs[rng.gen_range(0..beef.txs.len())].clone();
-            beef.txs.push(repeat);
+            let repeat = beef.txs()[rng.gen_range(0..beef.txs().len())].clone();
+            beef.rows_mut().0.push(repeat);
         }
-        beef.txs.shuffle(rng);
-        beef.rebuild_index();
+        beef.rows_mut().0.shuffle(rng);
         beef
     }
 
@@ -2948,12 +2781,12 @@ mod iterative_equivalence_tests {
             out.push((
                 t.id(),
                 t.merkle_path.is_some(),
-                t.inputs
+                t.inputs()
                     .iter()
                     .map(|i| i.source_transaction.is_some())
                     .collect(),
             ));
-            for input in t.inputs.iter().rev() {
+            for input in t.inputs().iter().rev() {
                 if let Some(src) = input.source_transaction.as_deref() {
                     stack.push(src);
                 }
@@ -2963,10 +2796,11 @@ mod iterative_equivalence_tests {
     }
 
     fn txids(beef: &Beef) -> Vec<String> {
-        beef.txs.iter().map(|t| t.txid()).collect()
+        beef.txs().iter().map(|t| t.id()).collect()
     }
 
-    fn sorted(mut v: Vec<String>) -> Vec<String> {
+    fn sorted(v: Vec<Txid>) -> Vec<String> {
+        let mut v: Vec<String> = v.iter().map(Txid::to_string).collect();
         v.sort();
         v
     }
@@ -2974,8 +2808,7 @@ mod iterative_equivalence_tests {
     /// Strips every `source_txid` that has a linked source: the shape
     /// `add_input_from_tx` builds.
     fn strip_source_txids(tx: &mut Transaction) {
-        tx.invalidate_caches();
-        for input in tx.inputs.iter_mut() {
+        for input in tx.inputs_mut().iter_mut() {
             if let Some(src) = input.source_transaction.as_deref_mut() {
                 strip_source_txids(src);
                 input.source_txid = None;
@@ -3017,7 +2850,7 @@ mod iterative_equivalence_tests {
                 beef.sort_txs();
             }
             for txid in txids(&beef) {
-                let new = beef.find_atomic_transaction(&txid);
+                let new = beef.find_atomic_transaction(txid.parse().unwrap()).unwrap();
                 let old = legacy_find_atomic_transaction(&beef, &txid);
                 assert_eq!(
                     new.as_ref().map(shape),
@@ -3038,7 +2871,7 @@ mod iterative_equivalence_tests {
             let n = rng.gen_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
-                let Some(mut tx) = beef.find_atomic_transaction(&txid) else {
+                let Ok(Some(mut tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
                     continue;
                 };
                 if rng.gen_bool(0.3) {
@@ -3075,7 +2908,7 @@ mod iterative_equivalence_tests {
             let n = rng.gen_range(1..30);
             let beef = random_beef(&mut rng, n);
             for txid in txids(&beef) {
-                let Some(tx) = beef.find_atomic_transaction(&txid) else {
+                let Ok(Some(tx)) = beef.find_atomic_transaction(txid.parse().unwrap()) else {
                     continue;
                 };
                 let copy = tx.clone();

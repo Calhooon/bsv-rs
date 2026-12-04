@@ -3,17 +3,32 @@
 //! Provides traits and implementations for communicating with overlay services
 //! over HTTP(S).
 
+use crate::overlay::lookup_limits::LookupRequestOptions;
+#[cfg(feature = "http")]
+use crate::overlay::lookup_limits::{normalized_output_count, resource_limit};
 #[cfg(feature = "http")]
 use crate::overlay::types::OutputListItem;
 use crate::overlay::types::{LookupAnswer, LookupQuestion, Steak, TaggedBEEF};
+#[cfg(feature = "http")]
+use crate::transaction::broadcasters::transport_fault as fault;
 use crate::{Error, Result};
 use async_trait::async_trait;
+use serde_json::value::RawValue;
+
+#[cfg(feature = "http")]
+mod answer_body; // the body read as the reference reads it: type, length, BOM, count (#815)
+#[cfg(feature = "http")]
+mod binary_answer;
+#[cfg(feature = "http")]
+pub(crate) mod steak_body; // a `/submit` answer read as the reference reads it: size, UTF-8, JSON, `validateSTEAK` (#815's fold)
 
 /// Facilitator for overlay lookup operations.
 ///
 /// Implementations send lookup queries to overlay service hosts and
 /// parse the responses.
-#[async_trait(?Send)]
+///
+/// Each method's future is `Send` on every target (#843).
+#[async_trait]
 pub trait OverlayLookupFacilitator: Send + Sync {
     /// Execute a lookup query against a host.
     ///
@@ -32,13 +47,54 @@ pub trait OverlayLookupFacilitator: Send + Sync {
         question: &LookupQuestion,
         timeout_ms: Option<u64>,
     ) -> Result<LookupAnswer>;
+
+    /// Execute a lookup query whose query is sent as `query_text` when given:
+    /// `question.query` with its objects' keys in the order they were built,
+    /// where the `serde_json::Value` sorts them (#394). The default ignores
+    /// the text and calls `lookup`, so a facilitator that keeps it, or a wrapper
+    /// that delegates to another facilitator's `lookup`, sends the attributes
+    /// sorted; an implementation overrides this method to send `query_text`.
+    async fn lookup_ordered(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        query_text: Option<&RawValue>,
+        timeout_ms: Option<u64>,
+    ) -> Result<LookupAnswer> {
+        let _ = query_text;
+        self.lookup(url, question, timeout_ms).await
+    }
+
+    /// Execute a lookup query under the bounds of `options` (#775), the
+    /// reference's `options?: LookupRequestOptions` (`ts-stack@edf6e03`
+    /// `LookupResolver.ts:740-746`): the resolver calls this method with its
+    /// limits and its query's byte budget. The default ignores the options
+    /// and calls `lookup_ordered`, so a facilitator that keeps it is bounded
+    /// only by the resolver's check of the answer it returns, after that
+    /// answer is in memory; an implementation that reads a response
+    /// overrides this method, refuses a body above
+    /// `options.max_response_bytes` and an output list above
+    /// `options.max_outputs` as [`Error::OverlayResourceLimit`], and charges
+    /// the bytes it reads with `options.consume`.
+    async fn lookup_bounded(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        query_text: Option<&RawValue>,
+        timeout_ms: Option<u64>,
+        options: &LookupRequestOptions,
+    ) -> Result<LookupAnswer> {
+        let _ = options;
+        self.lookup_ordered(url, question, query_text, timeout_ms)
+            .await
+    }
 }
 
 /// Facilitator for overlay broadcast operations.
 ///
 /// Implementations send tagged BEEF transactions to overlay service hosts
 /// and parse the STEAK responses.
-#[async_trait(?Send)]
+#[async_trait]
 pub trait OverlayBroadcastFacilitator: Send + Sync {
     /// Send a tagged BEEF to a host.
     ///
@@ -69,11 +125,25 @@ impl HttpsOverlayLookupFacilitator {
     ///
     /// # Arguments
     ///
-    /// * `allow_http` - Whether to allow plain HTTP (not HTTPS) connections
+    /// * `allow_http` - Reach a host on an internal network: with it set, the
+    ///   facilitator uses the plain client and makes no fetch-time
+    ///   public-address check (it also allows a plain `http` URL); off by
+    ///   default, so a discovered host that is, or resolves to, a non-public
+    ///   address is refused before the request.
     pub fn new(allow_http: bool) -> Self {
         Self {
+            // The secure default resolves and checks every address of a
+            // discovered host and pins the approved answer, as the reference's
+            // `createPublicNetworkFetch` does; `allow_http` (the `local`
+            // preset) is the escape to a plain client that makes no address
+            // check, as the reference's `allowHTTP` path uses `defaultFetch`
+            // (`ts-stack@edf6e03` `LookupResolver.ts:729`; bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: if allow_http {
+                crate::outward_client::outward_client()
+            } else {
+                crate::outward_client::public_outward_client()
+            },
             allow_http,
         }
     }
@@ -85,7 +155,7 @@ impl Default for HttpsOverlayLookupFacilitator {
     }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
     async fn lookup(
         &self,
@@ -93,9 +163,41 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
         question: &LookupQuestion,
         timeout_ms: Option<u64>,
     ) -> Result<LookupAnswer> {
+        self.lookup_ordered(url, question, None, timeout_ms).await
+    }
+
+    async fn lookup_ordered(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        query_text: Option<&RawValue>,
+        timeout_ms: Option<u64>,
+    ) -> Result<LookupAnswer> {
+        let options = LookupRequestOptions::default();
+        self.lookup_bounded(url, question, query_text, timeout_ms, &options)
+            .await
+    }
+
+    /// The reference's bounded read (`ts-stack@edf6e03`
+    /// `LookupResolver.ts:829-866`, `LookupResponseReader.ts:150-214`; #775):
+    /// a declared `Content-Length` above `options.max_response_bytes` is
+    /// refused before the body is read, a body is read chunk by chunk and
+    /// refused at the chunk that passes the bound, each chunk charged to the
+    /// options' budget; an output list above `options.max_outputs` is
+    /// refused at the parse, on the JSON path (`:859-860`) and on the binary
+    /// path's outpoint count (`:878-883`). Each is
+    /// [`Error::OverlayResourceLimit`].
+    async fn lookup_bounded(
+        &self,
+        url: &str,
+        question: &LookupQuestion,
+        query_text: Option<&RawValue>,
+        timeout_ms: Option<u64>,
+        options: &LookupRequestOptions,
+    ) -> Result<LookupAnswer> {
         #[cfg(not(feature = "http"))]
         {
-            let _ = (url, question, timeout_ms);
+            let _ = (url, question, query_text, timeout_ms, options);
             return Err(Error::OverlayError(
                 "HTTP feature not enabled. Enable the 'http' feature to use HTTP facilitators."
                     .into(),
@@ -110,59 +212,117 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
                     "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
                 ));
             }
+            // The secure default refuses a non-public IP literal before the
+            // request; a named host is checked when `client` resolves it
+            // (bsv-rs#1244).
+            if !self.allow_http {
+                crate::public_address::refuse_non_public_literal(url)?;
+            }
 
             let lookup_url = format!("{}/lookup", url.trim_end_matches('/'));
             let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(5000));
 
-            let request = self
-                .client
-                .post(&lookup_url)
-                .header("Content-Type", "application/json")
-                .header("X-Aggregation", "yes")
-                .json(&serde_json::json!({
-                    "service": question.service,
-                    "query": question.query,
-                }))
-                .timeout(timeout);
+            // `query` before `service`, the order the body always had (a
+            // `Value` sorts its keys); the query's own keys as built (#394).
+            #[derive(serde::Serialize)]
+            struct LookupBody<'a> {
+                query: Box<serde_json::value::RawValue>,
+                service: &'a str,
+            }
+            let body = LookupBody {
+                query: match query_text {
+                    Some(text) => text.to_owned(),
+                    None => serde_json::value::to_raw_value(&question.query)
+                        .map_err(|e| Error::OverlayError(e.to_string()))?,
+                },
+                service: &question.service,
+            };
 
-            let response = request
+            let mut request = self.client.post(&lookup_url);
+            for (name, value) in answer_body::request_headers(options) {
+                request = request.header(name, value); // no aggregation for a whole BEEF (#1070)
+            }
+            let request = request.json(&body).timeout(timeout);
+
+            let mut response = request
                 .send()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Request failed: {}", e)))?;
+                .map_err(|e| fault::overlay_error(&e, "Request failed"))?;
 
             if !response.status().is_success() {
-                return Err(Error::OverlayError(format!(
-                    "Lookup failed with HTTP status: {}",
-                    response.status()
-                )));
+                let detail = format!("Lookup failed with HTTP status: {}", response.status());
+                return Err(fault::overlay_status_error(&response, detail));
             }
 
-            // Check content type for binary vs JSON response
-            let content_type = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
+            // The binary path for `application/octet-stream` alone, as the
+            // reference's `isOctetStream` reads the type
+            // (`LookupResolver.ts:512-516`, #815)
+            let binary = answer_body::is_octet_stream(
+                response
+                    .headers()
+                    .get("content-type")
+                    .map(|v| answer_body::header_text(v.as_bytes()))
+                    .as_deref(),
+            );
+            let status = response.status().as_u16();
+            answer_body::refuse_binary_for_whole_beef(binary, status, options)?;
+            let payload = read_bounded_body(&mut response, options).await?;
 
-            if content_type.contains("octet-stream") {
+            if binary {
                 // Binary response - parse as output list with outpoints and BEEF
-                let bytes = response
-                    .bytes()
-                    .await
-                    .map_err(|e| Error::OverlayError(format!("Failed to read response: {}", e)))?;
-
-                parse_binary_lookup_response(&bytes)
+                parse_binary_lookup_response(&payload, options)
             } else {
-                // JSON response
-                let json: serde_json::Value = response
-                    .json()
-                    .await
-                    .map_err(|e| Error::OverlayError(format!("Failed to parse JSON: {}", e)))?;
-
-                parse_json_lookup_answer(json)
+                // JSON: strict UTF-8 less one leading BOM, the count judged
+                // before the tree (`:847-866`, #815)
+                answer_body::read_json_answer(&payload, options.max_outputs)
             }
         }
     }
+}
+
+/// Read a lookup response's body under `options.max_response_bytes`, the
+/// reference's `readLookupResponseBytes` (`ts-stack@edf6e03`
+/// `LookupResponseReader.ts:150-214`): a declared length above the bound is
+/// refused before any read (`assertDeclaredLengthIsWithinLimit`), and a body
+/// with no length, or a longer one than declared, at the chunk that passes
+/// the bound, the bytes read until then dropped. Each chunk is charged to
+/// the options' budget (`consumeBytes`). Never `reqwest`'s `.bytes()` or
+/// `.json()`, which buffer the whole body before a limit can apply (#775).
+#[cfg(feature = "http")]
+async fn read_bounded_body(
+    response: &mut reqwest::Response,
+    options: &LookupRequestOptions,
+) -> Result<Vec<u8>> {
+    let max = options.max_response_bytes;
+    // The header's text by the reference's rule (`LookupResponseReader.ts:
+    // 23-36`, #815), the length hyper read beside it
+    answer_body::assert_declared_length(
+        response
+            .headers()
+            .get(reqwest::header::CONTENT_LENGTH)
+            .map(|v| answer_body::header_text(v.as_bytes()))
+            .as_deref(),
+        max,
+    )?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > max as u64)
+    {
+        return Err(resource_limit("maxResponseBytes"));
+    }
+    let mut payload: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| fault::overlay_error(&e, "Failed to read response"))?
+    {
+        if chunk.len() > max - payload.len() {
+            return Err(resource_limit("maxResponseBytes"));
+        }
+        options.consume(chunk.len())?;
+        payload.extend_from_slice(&chunk);
+    }
+    Ok(payload)
 }
 
 /// HTTPS implementation of broadcast facilitator.
@@ -174,20 +334,58 @@ pub struct HttpsOverlayBroadcastFacilitator {
     client: reqwest::Client,
     #[allow(dead_code)]
     allow_http: bool,
+    /// Per-request timeout, in milliseconds, for the `/submit` request.
+    timeout_ms: u64,
 }
 
 impl HttpsOverlayBroadcastFacilitator {
     /// Create a new facilitator.
     ///
+    /// Every `/submit` request it makes is bounded by
+    /// [`DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS`](super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS);
+    /// change the bound with [`Self::with_timeout_ms`].
+    ///
     /// # Arguments
     ///
-    /// * `allow_http` - Whether to allow plain HTTP connections
+    /// * `allow_http` - Reach a host on an internal network: with it set, the
+    ///   facilitator uses the plain client and makes no fetch-time
+    ///   public-address check (it also allows a plain `http` URL); off by
+    ///   default, so a discovered host that is, or resolves to, a non-public
+    ///   address is refused before the request.
     pub fn new(allow_http: bool) -> Self {
         Self {
+            // The secure default checks and pins the resolved address of a
+            // discovered host; `allow_http` (the `local` preset) is the escape
+            // to a plain client, as the reference's SHIP broadcaster uses
+            // `createPublicNetworkFetch` on its secure path and `fetch` on its
+            // `allowHTTP` path (`ts-stack@edf6e03` `SHIPBroadcaster.ts:330`;
+            // bsv-rs#1244).
             #[cfg(feature = "http")]
-            client: reqwest::Client::new(),
+            client: if allow_http {
+                crate::outward_client::outward_client()
+            } else {
+                crate::outward_client::public_outward_client()
+            },
             allow_http,
+            timeout_ms: super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS,
         }
+    }
+
+    /// Sets the per-request timeout, in milliseconds, for the `/submit`
+    /// request.
+    ///
+    /// `0` is the timer's next tick (never "no bound"); `u64::MAX` is in effect
+    /// unbounded. The default is
+    /// [`DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS`](super::DEFAULT_OVERLAY_BROADCAST_TIMEOUT_MS).
+    #[must_use]
+    pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Returns the per-request timeout in milliseconds.
+    pub fn timeout_ms(&self) -> u64 {
+        self.timeout_ms
     }
 }
 
@@ -197,7 +395,7 @@ impl Default for HttpsOverlayBroadcastFacilitator {
     }
 }
 
-#[async_trait(?Send)]
+#[async_trait]
 impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
     async fn send(&self, url: &str, tagged_beef: &TaggedBEEF) -> Result<Steak> {
         #[cfg(not(feature = "http"))]
@@ -216,6 +414,12 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
                 return Err(Error::OverlayError(
                     "HTTPS facilitator can only use URLs that start with \"https:\"".into(),
                 ));
+            }
+            // The secure default refuses a non-public IP literal before the
+            // request; a named host is checked when `client` resolves it
+            // (bsv-rs#1244).
+            if !self.allow_http {
+                crate::public_address::refuse_non_public_literal(url)?;
             }
 
             let submit_url = format!("{}/submit", url.trim_end_matches('/'));
@@ -239,107 +443,122 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
                 .client
                 .post(&submit_url)
                 .header("Content-Type", "application/octet-stream")
-                .header("X-Topics", topics_header);
+                .header("X-Topics", topics_header)
+                .timeout(std::time::Duration::from_millis(self.timeout_ms));
 
             if has_off_chain {
                 request = request.header("x-includes-off-chain-values", "true");
             }
 
-            let response = request
+            let mut response = request
                 .body(body)
                 .send()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Request failed: {}", e)))?;
+                .map_err(|e| fault::overlay_error(&e, "Request failed"))?;
 
             if !response.status().is_success() {
-                return Err(Error::OverlayError(format!(
-                    "Broadcast failed with HTTP status: {}",
-                    response.status()
-                )));
+                let detail = format!("Broadcast failed with HTTP status: {}", response.status());
+                return Err(fault::overlay_status_error(&response, detail));
             }
 
-            let steak: Steak = response
-                .json()
+            // The answer read as the reference reads it, never `.json()`
+            // (#815's fold; `tests/arch_steak_door_815.rs`)
+            let declared = response.headers().get(reqwest::header::CONTENT_LENGTH);
+            let mut answer = steak_body::Answer::declared(declared.map(|v| v.as_bytes()))?;
+            while let Some(chunk) = response
+                .chunk()
                 .await
-                .map_err(|e| Error::OverlayError(format!("Failed to parse STEAK: {}", e)))?;
-
-            Ok(steak)
+                .map_err(|e| fault::overlay_error(&e, "Failed to read response"))?
+            {
+                answer.push(&chunk)?;
+            }
+            answer.steak(&tagged_beef.topics)
         }
     }
 }
 
-/// Parse a JSON lookup answer into our enum type.
+/// The reference's bounds on an output-list item (`ts-stack@edf6e03`
+/// `packages/sdk/src/overlay-tools/LookupResolver.ts:252-256`): a BEEF at
+/// most the 32 MiB response bound, a context at most 1 MiB
+/// (`MAX_LOOKUP_CONTEXT_BYTES`, `:255`; the JSON reader's item bound and the
+/// binary reader's context bound, `:889-891`).
 #[cfg(feature = "http")]
-fn parse_json_lookup_answer(json: serde_json::Value) -> Result<LookupAnswer> {
+const MAX_LOOKUP_BEEF_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(feature = "http")]
+const MAX_LOOKUP_CONTEXT_BYTES: usize = 1024 * 1024;
+
+/// The reference's facilitator's refusal of what its normalizer cannot read
+/// (`LookupResolver.ts:865-866`), the member named after the colon.
+#[cfg(feature = "http")]
+fn malformed(what: std::fmt::Arguments<'_>) -> Error {
+    Error::OverlayError(format!("Malformed lookup response: {what}"))
+}
+
+/// Parse a JSON lookup answer as the reference's normalizer reads it
+/// (`ts-stack@edf6e03` `LookupResolver.ts:389-448`, `normalizeLookupAnswer`,
+/// run by its HTTPS facilitator, which throws `Malformed lookup response` on
+/// what it refuses, `:865-866`; #768). Refused, each an `Err` the resolver
+/// records as the host's failure: a body that is not a JSON object (`[]`,
+/// `"x"`, `null`, `5`; `dataRecord`, `:305-307`), a missing or non-string
+/// `type`, an `output-list` answer whose `outputs` is missing or not an array
+/// (`:390-397`), and any item the normalizer refuses, the whole answer with
+/// it, where until #768 a missing `type` read as `output-list`, a missing
+/// `outputs` as empty and a malformed item was dropped. An item
+/// (`normalizeLookupOutput`, `:327-357`) is an object whose `beef` is an array
+/// of 1 to 32 MiB bytes, `outputIndex` an integer from 0 to 4294967295, an
+/// optional `context` an array of at most 1 MiB bytes and an optional `txid`
+/// 64 hex digits; `beef` and `context` may be the historical object form
+/// `{"0": 1, ..}` and `context` `{}`, as `normalizeBRC100ByteFields` repairs
+/// them first (`:858-863`), and a hex or base64 text is no byte array. A
+/// well-formed empty list is an answer. An unknown string `type` stays this
+/// crate's `Unknown answer type`.
+#[cfg(feature = "http")]
+fn parse_json_lookup_answer(json: serde_json::Value, max_outputs: usize) -> Result<LookupAnswer> {
+    let json = json
+        .as_object()
+        .ok_or_else(|| malformed(format_args!("the answer is not a JSON object")))?;
     let answer_type = json
         .get("type")
         .and_then(|v| v.as_str())
-        .unwrap_or("output-list");
+        .ok_or_else(|| malformed(format_args!("the answer has no string type member")))?;
 
     match answer_type {
         "output-list" => {
-            let outputs = json
+            let items = json
                 .get("outputs")
                 .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|item| {
-                            let beef = item.get("beef").and_then(|v| {
-                                // Handle both array of numbers and base64/hex strings
-                                if let Some(arr) = v.as_array() {
-                                    Some(
-                                        arr.iter()
-                                            .filter_map(|n| n.as_u64().map(|n| n as u8))
-                                            .collect(),
-                                    )
-                                } else if let Some(s) = v.as_str() {
-                                    // Try hex first, then base64
-                                    hex::decode(s).ok().or_else(|| {
-                                        base64::Engine::decode(
-                                            &base64::engine::general_purpose::STANDARD,
-                                            s,
-                                        )
-                                        .ok()
-                                    })
-                                } else {
-                                    None
-                                }
-                            })?;
-
-                            // outputIndex above u32::MAX drops the item rather
-                            // than casting to its low 32 bits
-                            let output_index = item
-                                .get("outputIndex")
-                                .and_then(|v| v.as_u64())
-                                .and_then(|n| u32::try_from(n).ok())?;
-
-                            let context = item.get("context").and_then(|v| {
-                                v.as_array().map(|arr| {
-                                    arr.iter()
-                                        .filter_map(|n| n.as_u64().map(|n| n as u8))
-                                        .collect()
-                                })
-                            });
-
-                            Some(OutputListItem {
-                                beef,
-                                output_index,
-                                context,
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-
+                .ok_or_else(|| {
+                    malformed(format_args!(
+                        "an output-list answer without an outputs array"
+                    ))
+                })?;
+            // The facilitator's count check, before any item is read
+            // (`LookupResolver.ts:859-860`, #775).
+            if items.len() > max_outputs {
+                return Err(resource_limit("maxOutputs"));
+            }
+            // Then the normalizer's constant (`:395`, `:865-866`): past 4096
+            // `Malformed lookup response` whatever `max_outputs` is (#775's
+            // fold)
+            normalized_output_count(items.len())?;
+            let outputs = items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| parse_lookup_output(index, item))
+                .collect::<Result<_>>()?;
             Ok(LookupAnswer::OutputList { outputs })
         }
-        "freeform" => {
-            let result = json
-                .get("result")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            Ok(LookupAnswer::Freeform { result })
-        }
+        // Presence, not non-null: `"result": null` is an answer, a missing
+        // member the reference's normalizer's refusal (`ts-stack@edf6e03`
+        // `LookupResolver.ts:430-433`, `Object.hasOwn`; #762).
+        "freeform" => match json.get("result") {
+            Some(result) => Ok(LookupAnswer::Freeform {
+                result: result.clone(),
+            }),
+            None => Err(Error::OverlayError(
+                "Malformed lookup response: a freeform answer without a result member".into(),
+            )),
+        },
         "formula" => {
             let formulas = json
                 .get("formulas")
@@ -354,18 +573,128 @@ fn parse_json_lookup_answer(json: serde_json::Value) -> Result<LookupAnswer> {
     }
 }
 
-/// Parse binary lookup response (compact outpoints + BEEF format).
+/// One output-list item as `normalizeLookupOutput` reads it
+/// (`LookupResolver.ts:327-357`), after `normalizeBRC100ByteFields` repaired
+/// its `beef` and `context` (`:858-863`).
 #[cfg(feature = "http")]
-fn parse_binary_lookup_response(data: &[u8]) -> Result<LookupAnswer> {
-    use crate::primitives::{bounded_capacity, to_hex, Reader};
+fn parse_lookup_output(index: usize, item: &serde_json::Value) -> Result<OutputListItem> {
+    let item = item
+        .as_object()
+        .ok_or_else(|| malformed(format_args!("output {index} is not a JSON object")))?;
+    let beef = item
+        .get("beef")
+        .and_then(lookup_byte_field)
+        .filter(|beef| !beef.is_empty() && beef.len() <= MAX_LOOKUP_BEEF_BYTES)
+        .ok_or_else(|| {
+            malformed(format_args!(
+                "output {index} beef is not an array of 1 to {MAX_LOOKUP_BEEF_BYTES} bytes"
+            ))
+        })?;
+    let output_index = item
+        .get("outputIndex")
+        .and_then(lookup_output_index)
+        .ok_or_else(|| {
+            malformed(format_args!(
+                "output {index} outputIndex is not an integer from 0 to 4294967295"
+            ))
+        })?;
+    let context = match item.get("context") {
+        None => None,
+        Some(value) => Some(
+            lookup_byte_field(value)
+                .filter(|context| context.len() <= MAX_LOOKUP_CONTEXT_BYTES)
+                .ok_or_else(|| {
+                    malformed(format_args!(
+                        "output {index} context is not an array of at most \
+                         {MAX_LOOKUP_CONTEXT_BYTES} bytes"
+                    ))
+                })?,
+        ),
+    };
+    // A present `txid` kept as given (`:356`, #735); not 64 hex digits, the
+    // whole answer refused, as `normalizeLookupOutput` refuses it (`:347-350`)
+    let txid_ok = |t: &str| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit());
+    let txid = match item.get("txid") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .filter(|t| txid_ok(t))
+                .ok_or_else(|| malformed(format_args!("output {index} txid is not 64 hex digits")))?
+                .to_string(),
+        ),
+    };
+    Ok(OutputListItem {
+        beef,
+        output_index,
+        context,
+        txid,
+    })
+}
+
+/// A schema-owned byte field (`normalizeBRC100ByteFields`,
+/// `BRC100ByteEncoding.ts:126-146`): `{}` the empty array, else
+/// `normalizeBRC100ByteArray`'s reading, an array of bytes or the historical
+/// object form.
+#[cfg(feature = "http")]
+fn lookup_byte_field(value: &serde_json::Value) -> Option<Vec<u8>> {
+    match value.as_object() {
+        Some(object) if object.is_empty() => Some(Vec::new()),
+        _ => crate::wallet::substrates::byte_fields::byte_array(value),
+    }
+}
+
+/// `Number.isInteger` from 0 to `0xffffffff` (`LookupResolver.ts:336-340`):
+/// an integral float such as `1.0` is an index, as `JSON.parse` reads it.
+#[cfg(feature = "http")]
+#[allow(clippy::cast_possible_truncation, reason = "output index fits u32")]
+fn lookup_output_index(value: &serde_json::Value) -> Option<u32> {
+    if let Some(n) = value.as_u64() {
+        return u32::try_from(n).ok();
+    }
+    let n = value
+        .as_f64()
+        .filter(|n| (0.0..=f64::from(u32::MAX)).contains(n) && n.fract() == 0.0)?;
+    Some(n as u32)
+}
+
+/// Parse binary lookup response (compact outpoints + BEEF format): the
+/// outpoints, then one BEEF, each output carrying the Atomic BEEF of its
+/// outpoint's txid and that txid as its hint
+/// ([`binary_answer::atomic_outputs`], `LookupResolver.ts:876-936`).
+///
+/// An outpoint count above `options.max_outputs` is refused before any
+/// outpoint is read (`ts-stack@edf6e03` `LookupResolver.ts:877-883`), and
+/// each outpoint's Atomic BEEF and context bytes, summed over the outputs,
+/// once they pass `options.max_response_bytes` (`:929-932`); each
+/// [`Error::OverlayResourceLimit`] (#775), the reference's
+/// reputation-neutral `LookupResourceLimitError`, and the only two neutral
+/// refusals of this path. Every other refusal is an
+/// [`Error::OverlayError`] the resolver records against the host, as the
+/// reference's plain `Error`s are (`throwTrackedLookupFailure`,
+/// `:2408-2419`): an output index past `0xffffffff` (`:888`, `Overlay output
+/// index is out of range.`), a context past 1 MiB (`:889-891`, `Overlay
+/// output context exceeds the maximum permitted size.`, checked before the
+/// context is read), a BEEF that does not parse (`:900`), an outpoint whose
+/// txid the BEEF lacks, and the 64 MiB of generated Atomic BEEF (`:926`).
+#[cfg(feature = "http")]
+fn parse_binary_lookup_response(
+    data: &[u8],
+    options: &LookupRequestOptions,
+) -> Result<LookupAnswer> {
+    use crate::primitives::{bounded_capacity, Reader};
 
     let mut reader = Reader::new(data);
 
     // Read number of outpoints
     let n_outpoints = reader
         .read_var_int()
-        .map_err(|e| Error::OverlayError(format!("Failed to read outpoint count: {}", e)))?
-        as usize;
+        .map_err(|e| Error::OverlayError(format!("Failed to read outpoint count: {}", e)))?;
+    // Compared before the cast: on wasm32 a `usize` is 32 bits
+    if n_outpoints > options.max_outputs as u64 {
+        return Err(resource_limit("maxOutputs"));
+    }
+    let n_outpoints = crate::primitives::saturating_usize(n_outpoints);
 
     // Each outpoint is >= 34 bytes (txid 32 + vout varint 1 + context len 1);
     // bound the pre-allocation so a bogus count cannot OOM-abort before any read.
@@ -376,21 +705,32 @@ fn parse_binary_lookup_response(data: &[u8]) -> Result<LookupAnswer> {
         let txid_bytes = reader
             .read_bytes(32)
             .map_err(|e| Error::OverlayError(format!("Failed to read txid: {}", e)))?;
-        let txid = to_hex(txid_bytes);
+        // Display order: the txid as its hex text reads (the reference's `toHex`).
+        let txid = crate::wallet::wire::read_txid(txid_bytes)
+            .ok_or_else(|| Error::OverlayError("Failed to read txid".into()))?;
 
-        // Read output index: a value above u32::MAX is refused, not cast to
-        // its low 32 bits
+        // Read output index: past `0xffffffff` the whole answer refused in
+        // the reference's words (`:888`, a plain `Error`, a host failure),
+        // never cut to its low 32 bits
         let output_index = reader
             .read_var_int()
             .map_err(|e| Error::OverlayError(format!("Failed to read output index: {}", e)))?;
         let output_index = u32::try_from(output_index)
             .map_err(|_| Error::OverlayError("Overlay output index is out of range.".into()))?;
 
-        // Read context length and data
+        // Read context length and data: past 1 MiB the whole answer refused
+        // in the reference's words before the context is read or held
+        // (`:889-891`, a plain `Error`, a host failure), the JSON reader's
+        // bound
         let context_len = reader
             .read_var_int()
-            .map_err(|e| Error::OverlayError(format!("Failed to read context length: {}", e)))?
-            as usize;
+            .map_err(|e| Error::OverlayError(format!("Failed to read context length: {}", e)))?;
+        if context_len > MAX_LOOKUP_CONTEXT_BYTES as u64 {
+            return Err(Error::OverlayError(
+                "Overlay output context exceeds the maximum permitted size.".into(),
+            ));
+        }
+        let context_len = crate::primitives::saturating_usize(context_len);
 
         let context = if context_len > 0 {
             Some(
@@ -406,31 +746,24 @@ fn parse_binary_lookup_response(data: &[u8]) -> Result<LookupAnswer> {
         outpoints.push((txid, output_index, context));
     }
 
-    // Remaining bytes are BEEF
-    let beef_data = reader.read_remaining().to_vec();
-
-    // Parse BEEF and create OutputListItems for each outpoint
-    let outputs = outpoints
-        .into_iter()
-        .map(|(_txid, output_index, context)| {
-            // For each outpoint, we need to extract the relevant tx from BEEF
-            // and create a standalone BEEF for it
-            // For now, we return the full BEEF for each output
-            // A more efficient implementation would parse the BEEF once
-            // and extract individual transaction BEEFs
-            OutputListItem {
-                beef: beef_data.clone(),
-                output_index,
-                context,
-            }
-        })
-        .collect();
+    // The rest is the BEEF: parsed once, each output carrying the Atomic
+    // BEEF of its own outpoint's txid (`:900-936`; #735's fold), the
+    // extracted bytes bounded by `options.max_response_bytes` (#775)
+    let outputs = binary_answer::atomic_outputs(
+        outpoints,
+        reader.read_remaining(),
+        options.max_response_bytes,
+    )?;
 
     Ok(LookupAnswer::OutputList { outputs })
 }
 
 /// Encode a u64 as a Bitcoin-style varint.
 #[cfg(feature = "http")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "writer narrows by chosen prefix"
+)]
 fn varint_encode(n: u64) -> Vec<u8> {
     if n < 0xfd {
         vec![n as u8]
@@ -450,153 +783,5 @@ fn varint_encode(n: u64) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_output_list() {
-        let json = serde_json::json!({
-            "type": "output-list",
-            "outputs": [
-                {
-                    "beef": [1, 2, 3, 4],
-                    "outputIndex": 0,
-                }
-            ]
-        });
-
-        let answer = parse_json_lookup_answer(json).unwrap();
-        match answer {
-            LookupAnswer::OutputList { outputs } => {
-                assert_eq!(outputs.len(), 1);
-                assert_eq!(outputs[0].beef, vec![1, 2, 3, 4]);
-                assert_eq!(outputs[0].output_index, 0);
-            }
-            _ => panic!("Expected OutputList"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn an_output_list_item_output_index_above_u32_max_is_dropped_not_truncated() {
-        // outputIndex 2^32 (one past u32::MAX): the pre-fix cast reduced it to
-        // 0 and kept the item; the bound drops the item instead of admitting a
-        // wrong index.
-        let json = serde_json::json!({
-            "type": "output-list",
-            "outputs": [
-                { "beef": [1, 2, 3, 4], "outputIndex": 4_294_967_296u64 }
-            ]
-        });
-        let answer = parse_json_lookup_answer(json).unwrap();
-        match answer {
-            LookupAnswer::OutputList { outputs } => assert!(
-                outputs.is_empty(),
-                "an out-of-range outputIndex must drop the item, not truncate it"
-            ),
-            _ => panic!("Expected OutputList"),
-        }
-
-        // u32::MAX is in range and kept with its exact value (the bound is not
-        // over-tight).
-        let json = serde_json::json!({
-            "type": "output-list",
-            "outputs": [
-                { "beef": [1, 2, 3, 4], "outputIndex": 4_294_967_295u64 }
-            ]
-        });
-        let answer = parse_json_lookup_answer(json).unwrap();
-        match answer {
-            LookupAnswer::OutputList { outputs } => {
-                assert_eq!(outputs.len(), 1);
-                assert_eq!(outputs[0].output_index, u32::MAX);
-            }
-            _ => panic!("Expected OutputList"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn a_binary_lookup_output_index_above_u32_max_is_refused_not_truncated() {
-        // One outpoint whose output index is 2^32 (one past u32::MAX): the
-        // pre-fix cast reduced it to 0; the bound refuses the whole answer.
-        let mut frame = varint_encode(1); // one outpoint
-        frame.extend_from_slice(&[0xAAu8; 32]); // txid
-        frame.extend_from_slice(&varint_encode(0x1_0000_0000)); // output index > u32::MAX
-        frame.extend_from_slice(&varint_encode(0)); // context length 0
-        let err = parse_binary_lookup_response(&frame).unwrap_err();
-        assert!(
-            matches!(&err, Error::OverlayError(m) if m == "Overlay output index is out of range."),
-            "expected an out-of-range refusal, got {err:?}"
-        );
-
-        // u32::MAX is in range and read back exactly (the bound is not
-        // over-tight).
-        let mut ok_frame = varint_encode(1);
-        ok_frame.extend_from_slice(&[0xAAu8; 32]);
-        ok_frame.extend_from_slice(&varint_encode(u32::MAX as u64));
-        ok_frame.extend_from_slice(&varint_encode(0));
-        let answer = parse_binary_lookup_response(&ok_frame).unwrap();
-        match answer {
-            LookupAnswer::OutputList { outputs } => {
-                assert_eq!(outputs.len(), 1);
-                assert_eq!(outputs[0].output_index, u32::MAX);
-            }
-            _ => panic!("Expected OutputList"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_freeform() {
-        let json = serde_json::json!({
-            "type": "freeform",
-            "result": {"key": "value"}
-        });
-
-        let answer = parse_json_lookup_answer(json).unwrap();
-        match answer {
-            LookupAnswer::Freeform { result } => {
-                assert_eq!(result["key"], "value");
-            }
-            _ => panic!("Expected Freeform"),
-        }
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_parse_json_default_type() {
-        let json = serde_json::json!({
-            "outputs": []
-        });
-
-        let answer = parse_json_lookup_answer(json).unwrap();
-        assert!(matches!(answer, LookupAnswer::OutputList { .. }));
-    }
-
-    #[cfg(feature = "http")]
-    #[test]
-    fn test_varint_encode() {
-        assert_eq!(varint_encode(0), vec![0]);
-        assert_eq!(varint_encode(252), vec![252]);
-        assert_eq!(varint_encode(253), vec![0xfd, 253, 0]);
-        assert_eq!(varint_encode(0x1234), vec![0xfd, 0x34, 0x12]);
-        assert_eq!(
-            varint_encode(0x12345678),
-            vec![0xfe, 0x78, 0x56, 0x34, 0x12]
-        );
-    }
-
-    #[test]
-    fn test_https_lookup_facilitator_rejects_http() {
-        let facilitator = HttpsOverlayLookupFacilitator::new(false);
-        assert!(!facilitator.allow_http);
-    }
-
-    #[test]
-    fn test_https_lookup_facilitator_allows_http_when_configured() {
-        let facilitator = HttpsOverlayLookupFacilitator::new(true);
-        assert!(facilitator.allow_http);
-    }
-}
+#[path = "facilitators_tests.rs"]
+mod tests;

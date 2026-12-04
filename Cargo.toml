@@ -1,25 +1,31 @@
 [package]
 name = "bsv-rs"
-version = "0.8.17"
+version = "0.9.0"
 edition = "2021"
 # the lowest toolchain the library builds on (1.87 refuses slice::as_chunks); the gate's msrv job (bsv-stack-lean #139)
 rust-version = "1.88"
-description = "BSV SDK for Rust: primitives, the script interpreter, transactions and BEEF/SPV, BRC-42 wallets, BRC-103 auth, the overlay network. Reference parity with the TypeScript SDK, native and wasm32."
+description = "BSV SDK for Rust: primitives, the script interpreter, transactions and BEEF/SPV, BRC-42 wallets, BRC-103 auth, the overlay network. Ported from the TypeScript SDK, for native targets and wasm32."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Calhooon/bsv-rs"
-homepage = "https://github.com/Calhooon/bsv-rs"
+documentation = "https://docs.rs/bsv-rs"
+readme = "README.md"
 keywords = ["bitcoin", "bsv", "blockchain", "cryptocurrency", "sdk"]
-categories = ["cryptography", "encoding", "parser-implementations"]
-# the workflows and the repository process files are not part of the crate
-exclude = ["/.github/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore"]
+# slugs crates.io lists (https://crates.io/api/v1/category_slugs, read 2026-11-11), at most five
+categories = ["cryptography::cryptocurrencies", "cryptography", "encoding", "parser-implementations", "wasm"]
+# the workflows and the repository process files are not part of the crate (`HANDOFF.md` a
+# session record, never a user's). No `homepage`: it repeated `repository` (cargo warns), and
+# the About rule reads `documentation` (front_pages.py's `about`)
+exclude = ["/.github/", "/RELEASING.md", "/CLAUDE.md", "/.gitleaksignore", "/HANDOFF.md"]
 
-# docs.rs builds the default features unless told otherwise: it showed three of the modules for 0.8.6
+# docs.rs builds every module, each item labelled with the feature that enables it
+# (`doc_cfg` under `--cfg docsrs`, src/lib.rs); the default features alone showed three modules
 [package.metadata.docs.rs]
 all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
-# primeorder is named for a feature, never imported (the k256 and p256 lines' comment below)
+# primeorder and crypto-bigint are named for a feature and a floor, never imported (the comments below)
 [package.metadata.cargo-machete]
-ignored = ["primeorder"]
+ignored = ["primeorder", "crypto-bigint"]
 
 [dependencies]
 # Hashing
@@ -38,6 +44,9 @@ p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa
 # Named only for its `std` feature: the curves' `precomputed-tables` (the basepoint table) need
 # `std` or `critical-section` in it, and the curves' own `std` is the one that brings `getrandom`.
 primeorder = { version = "0.14", default-features = false, features = ["std"] }
+# Named only for its floor: 0.7.6 to 0.7.9 run P-256's Montgomery multiplication about twice
+# as slow as 0.7.10 does (crypto-bigint#1376, #1377); a lock left on them keeps the slow one (#126).
+crypto-bigint = { version = "0.7.10", default-features = false }
 
 # Symmetric Encryption (for later phases)
 aes-gcm = "0.10"
@@ -57,8 +66,15 @@ getrandom = { version = "0.2", features = ["js"] }
 subtle = "2.5"
 
 # Serialization
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde = { version = "1.0", features = ["derive", "rc"] }
+# `float_roundtrip`: a JSON number reads to the correctly rounded double, as
+# `JSON.parse` does; the default reader can land a bit off (bsv-rs#285).
+# 1.0.125: the first to read a lone surrogate escape into a byte string
+# whatever follows it (`\ud800\u0041`, `\ud800\ud800\udc00`), as the
+# identity record's lenient reader needs; 1.0.124 refuses them (#566).
+serde_json = { version = "1.0.125", features = ["float_roundtrip", "raw_value"] }
+# ECMAScript number formatting for the certificate-request signature (#426).
+ryu-js = { version = "1.0", optional = true }
 hex = "0.4"
 bs58 = "0.5"
 base64 = "0.22"
@@ -74,9 +90,29 @@ lazy_static = "1.4"
 
 # BIP-39's NFKD form of a mnemonic, a passphrase and a wordlist (optional, for compat)
 unicode-normalization = { version = "0.1", optional = true }
+# The shared wallet result identity grammar and NFD folding (#432, #495).
+regex = { version = "1", default-features = false, features = ["std", "unicode-bool", "unicode-gencat"], optional = true }
+# The HTTP(S) URL predicate shared by native and wasm wallet results (#495).
+# Already transitive through reqwest; direct so wallet does not need native HTTP.
+url = { version = "2.5", optional = true }
+
+# Insertion-ordered map (optional, for wallet): a requested certificate set's `types`, the
+# reference's `Record` order on the wire and in the signed text (bsv-rs#288), and the wallet
+# types' certificate field and keyring maps, walked in the reference's `Object.keys` order (#385),
+# and the auth and identity certificate maps the same (#394)
+indexmap = { version = "2", features = ["serde"], optional = true }
 
 # HTTP client (optional, for broadcasters and chain trackers)
 reqwest = { version = "0.12", features = ["json"], optional = true }
+# The status line's own reason phrase, which reqwest keeps in its answer's
+# extensions as hyper's `ext::ReasonPhrase` when it is not the canonical one
+# (bsv-rs#354); the hyper reqwest already builds on, no new crate in the tree.
+hyper = { version = "1.1", default-features = false, features = ["http1"], optional = true }
+# A request body handed to the connection in chunks, each chunk taken moving an
+# exchange's idle clock (`src/util/idle_gap.rs`, #1162): `StreamBody` and
+# `map_frame`, which reqwest's `Body::wrap` takes; already in the tree through
+# reqwest, no new crate.
+http-body-util = { version = "0.1", optional = true }
 
 # Async runtime (optional, for auth module)
 tokio = { version = "1", features = ["sync", "time", "rt"], optional = true }
@@ -98,6 +134,11 @@ js-sys = { version = "0.3", optional = true }
 # URL encoding (for storage module)
 urlencoding = "2.1"
 
+# Diagnostics sink (optional, off by default, not in `full`): one `warn` event
+# at the wallet wire processor's wrapper carrying the call and the wallet's
+# words of an error the frame replaces (bsv-rs#212). No `std`, no attributes.
+tracing = { version = "0.1", default-features = false, optional = true }
+
 # The lint bar (bsv-stack-lean #134, #135): the levels the gate holds on every target. unwrap,
 # expect and panic are denied where money moves, the library; a test function takes them
 # by clippy.toml, a test, bench or example file by its own allow naming #134, and a
@@ -105,6 +146,8 @@ urlencoding = "2.1"
 [lints.rust]
 # no `unsafe` in the crate (#135)
 unsafe_code = "forbid"
+# `cfg(fuzzing)`, cargo-fuzz's: `Beef::merge_snapshot_oracle` for `fuzz_beef_parser` (#621)
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 # every public item says what it is (#135)
 missing_docs = "deny"
 
@@ -115,20 +158,20 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
+# the default-hasher collections are refused in the library alone (`#![deny]` in `src/lib.rs`,
+# the list in `clippy.toml`, #1166); a test, a bench or an example keeps its own collections
+disallowed_types = "allow"
 
 [dev-dependencies]
 criterion = "0.5"
-tokio = { version = "1", features = ["rt", "macros", "net"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "test-util"] }
 memory-stats = "1.2"
-# `dhat` as a plain dev-dep (the crate already depends on it, optionally, for the
-# `dhat-profiling` feature) arms a counting global allocator for the #749
-# refuse-before-the-allocation order test (`tests/beef_link_refuse_order.rs`),
-# which the normal gate runs WITHOUT the `dhat-profiling` feature. The crate
-# forbids `unsafe_code`, so the test cannot roll its own allocator; `dhat::Alloc`
-# is the established pattern (the beta line's `script_budget_before_allocation`
-# uses it too). This adds no new crate to the dependency graph.
-dhat = "0.3"
 wiremock = "=0.6.2"
+# `tests/script_budget_before_allocation_348.rs` counts the interpreter's heap
+# under its budget (the crate forbids `unsafe`, so no allocator of its own).
+dhat = "0.3"
+# `tests/wire_tracing_sink.rs` scopes its collector with `with_default` (`std`).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [dependencies.dhat]
 version = "0.3"
@@ -139,12 +182,12 @@ default = ["primitives", "script"]
 primitives = []
 script = ["primitives"]
 block = ["primitives"]
-transaction = ["script", "block"]
-wallet = ["transaction"]
+transaction = ["script", "block", "dep:url"]
+wallet = ["transaction", "dep:indexmap", "dep:regex", "dep:unicode-normalization", "dep:url"]
 messages = ["wallet"]
 compat = ["primitives", "dep:unicode-normalization"]
 totp = ["primitives"]
-auth = ["wallet", "messages", "dep:tokio"]
+auth = ["wallet", "messages", "dep:tokio", "dep:ryu-js"]
 overlay = ["wallet", "dep:tokio"]
 storage = ["overlay"]
 registry = ["overlay"]
@@ -158,14 +201,35 @@ identity = ["auth", "overlay"]
 # `futures-timer` to its `gloo-timers`/`setTimeout` backend, which works there.
 wasm = ["getrandom/js", "dep:futures-timer", "futures-timer/wasm-bindgen", "dep:js-sys"]
 full = ["primitives", "block", "script", "transaction", "wallet", "messages", "compat", "totp", "auth", "overlay", "storage", "registry", "kvstore", "identity", "socketio"]
-http = ["dep:reqwest"]
+# Native-only (#152): reqwest's futures are not `Send` on wasm32 and its wasm
+# backend has no `ClientBuilder::timeout`, so `build.rs` refuses `http` on a
+# wasm32 target with one message. No Worker asks for it (docs/DEPENDENTS.md).
+http = ["dep:reqwest", "dep:hyper", "dep:http-body-util", "dep:regex", "dep:unicode-normalization"]
 websocket = ["auth", "dep:tokio-tungstenite", "dep:futures-util"]
 # Socket.IO 5 / Engine.IO 4 + BRC-103 transport. Substrate-agnostic:
 # pulls in no new dependency (uses serde_json + async-trait + futures,
 # all already required by `auth`), so enabling it cannot break a wasm32
 # `auth` build.
 socketio = ["auth"]
+# UNSTABLE, off by default and NOT in `full` (#601): the interpreter's in-place
+# script cursor, built one step at a time behind its own flag. With the feature
+# off nothing it adds is compiled into the default build; with it on the
+# cursor and its equivalence property are built but nothing live reads them yet
+# (the interpreter is wired onto the cursor in a later step). It carries no
+# semver guarantee and may change or be removed until the interpreter's default
+# changes, which is a separate, measured decision.
+a8-read-in-place = ["script"]
 dhat-profiling = ["dep:dhat"]
+# A diagnostics sink, not a module, so not in `full`: `full` builds are unchanged.
+tracing = ["dep:tracing"]
+# NO PART OF THE API: never enable it. It exposes the crate's test doors
+# (`Transaction::with_cached_bytes_for_test`, which plants a cache the doors
+# of #843 make unbuildable, `Beef::merge_snapshot_oracle`, #869's
+# second fold, and `Beef::merge_beefs_for_fuzz`, #1165) to this
+# repository's own fuzz crate, which turns it on (`fuzz/Cargo.toml`); not
+# in `full`, never in a release note's features, and free to change or
+# vanish in any release (#869's fold).
+internal-test-doors = ["transaction"]
 
 [[bench]]
 name = "hash_bench"
@@ -183,6 +247,31 @@ harness = false
 name = "script_bench"
 harness = false
 
+[[bench]]
+name = "beef_stream"
+harness = false
+required-features = ["transaction"]
+
+[[bench]]
+name = "merkle_path"
+harness = false
+required-features = ["transaction"]
+
+[[bench]]
+name = "transaction_sign_verify"
+harness = false
+required-features = ["transaction"]
+
+[[bench]]
+name = "wire_codec"
+harness = false
+required-features = ["wallet"]
+
+[[bench]]
+name = "script_spend"
+harness = false
+required-features = ["transaction"]
+
 # The README's code blocks ARE these files (tests/readme_examples.rs pins the
 # bytes); `cargo build --examples --all-features` compiles every one.
 [[example]]
@@ -193,6 +282,10 @@ name = "script"
 
 [[example]]
 name = "transaction"
+required-features = ["transaction"]
+
+[[example]]
+name = "verify_input"
 required-features = ["transaction"]
 
 [[example]]

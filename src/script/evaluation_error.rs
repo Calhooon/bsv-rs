@@ -24,6 +24,8 @@ impl fmt::Display for ExecutionContext {
     }
 }
 
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::script::ScriptResource;
 /// A rich error type for script evaluation failures.
 ///
 /// Contains the full execution state at the time of failure, enabling
@@ -34,6 +36,7 @@ impl fmt::Display for ExecutionContext {
 /// EVALUATOR's budget, never about the script's validity on the network, and
 /// a caller (an overlay door, a wallet) must be able to tell the two apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScriptResource {
     /// The main stack's memory budget (`memory_limit`); under a flag word the
     /// one budget of both stacks on the node's count (`Spend::memory_limit`),
@@ -47,6 +50,7 @@ pub enum ScriptResource {
     ElementSize,
     /// A LOCAL bound on opcode steps and bytes hashed, never a script verdict.
     Work,
+}
 }
 
 impl fmt::Display for ScriptResource {
@@ -62,7 +66,25 @@ impl fmt::Display for ScriptResource {
 
 /// The resource a [`ScriptEvaluationError`] ran out of, with the limit and
 /// the attempted usage (the reference's `ScriptResourceLimitError` fields).
+///
+/// A record the interpreter produces and one that has grown (`work_spent`),
+/// so it is `#[non_exhaustive]` (#843): read the fields, end a pattern over
+/// it in `..`, and build one with [`ScriptResourceLimit::new`] and
+/// [`ScriptResourceLimit::with_work_spent`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::script::ScriptResourceLimit) -> bsv_rs::script::ScriptResourceLimit {
+///     bsv_rs::script::ScriptResourceLimit { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::script::ScriptResourceLimit) -> bsv_rs::script::ScriptResourceLimit {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ScriptResourceLimit {
     /// The resource the refused operation would exceed.
     pub resource: ScriptResource,
@@ -74,9 +96,85 @@ pub struct ScriptResourceLimit {
     pub work_spent: Option<u64>,
 }
 
+crate::util::non_exhaustive::assert_no_drop!(
+    ScriptResourceLimit,
+    bsv_rs::script::ScriptResourceLimit
+);
+
+impl ScriptResourceLimit {
+    /// The limit of `resource` (bytes for a memory resource, units for work)
+    /// and the usage the refused operation would require; no work recorded.
+    #[must_use]
+    pub const fn new(resource: ScriptResource, limit: u64, attempted: u64) -> Self {
+        Self {
+            resource,
+            limit,
+            attempted,
+            work_spent: None,
+        }
+    }
+
+    /// Sets the work already charged (read for `Work` alone).
+    #[must_use]
+    pub const fn with_work_spent(mut self, work_spent: u64) -> Self {
+        self.work_spent = Some(work_spent);
+        self
+    }
+}
+
+/// The interpreter's sentence for the limit (#228), the one place its words
+/// live: the interpreter's message (`src/script/spend/limits.rs`,
+/// `resource_error` and `work_error`) and `SpendRefusal::Resource` both print
+/// it. A memory resource prints `<label> has exceeded <limit> bytes` (the
+/// reference's `ScriptResourceLimitError` shape); `Work` prints `Work budget
+/// exhausted: spent <work_spent> units, budget <limit>`, or `Work budget
+/// exhausted: budget <limit>` for a limit with no work recorded (the
+/// interpreter always records it; a hand-built one is not said to have spent
+/// 0). Pinned in `tests/resource_limits.rs`.
+impl fmt::Display for ScriptResourceLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let limit = self.limit;
+        match self.resource {
+            ScriptResource::Stack => write!(f, "Stack memory usage has exceeded {limit} bytes"),
+            ScriptResource::AltStack => {
+                write!(f, "Alt stack memory usage has exceeded {limit} bytes")
+            }
+            ScriptResource::ElementSize => {
+                write!(f, "Script element allocation has exceeded {limit} bytes")
+            }
+            ScriptResource::Work => match self.work_spent {
+                Some(spent) => write!(
+                    f,
+                    "Work budget exhausted: spent {spent} units, budget {limit}"
+                ),
+                None => write!(f, "Work budget exhausted: budget {limit}"),
+            },
+        }
+    }
+}
+
 /// A script evaluation that failed: the message, the spend it was evaluating
 /// and the interpreter's state at the failure.
+///
+/// A record the interpreter produces and one that has grown
+/// (`resource_limit`, 0.3.23), so it is `#[non_exhaustive]` (#843): read the
+/// fields, end a pattern over it in `..`, and build one with
+/// [`ScriptEvaluationError::new`] and
+/// [`ScriptEvaluationError::with_resource_limit`].
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::script::ScriptEvaluationError) -> bsv_rs::script::ScriptEvaluationError {
+///     bsv_rs::script::ScriptEvaluationError { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::script::ScriptEvaluationError) -> bsv_rs::script::ScriptEvaluationError {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ScriptEvaluationError {
     /// The error message describing what went wrong.
     pub message: String,
@@ -107,6 +205,11 @@ pub struct ScriptEvaluationError {
     /// error as invalid.
     pub resource_limit: Option<ScriptResourceLimit>,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    ScriptEvaluationError,
+    bsv_rs::script::ScriptEvaluationError
+);
 
 impl ScriptEvaluationError {
     /// Creates a new script evaluation error with the given context.

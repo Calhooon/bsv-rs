@@ -7,8 +7,10 @@
 //! name answers the submitted id, and any other name (another transaction's
 //! id, or text that is no id) is `ERR_TXID_MISMATCH` carrying the submitted
 //! id, never a success. Until this fix both answered the service's text as the
-//! success's `txid`. `TeranodeBroadcaster` reads no name and answers the
-//! submitted id; its cell is here as the third door of the shape.
+//! success's `txid`. `TeranodeBroadcaster` answers the submitted id for every
+//! body here (none ARC-style JSON with a bounded `txStatus`; such a body naming
+//! another id is `ERR_TXID_MISMATCH` since #1161,
+//! `tests/broadcast_response_status_1065.rs`); its cell is here as the third door of the shape.
 //!
 //! The cells: the other names through each door (RED before the fix); the
 //! honest answers (unchanged); 20,000 honest answers through both doors, the
@@ -68,7 +70,7 @@ async fn doors() -> Doors {
         .mount(&server)
         .await;
     #[allow(deprecated)]
-    let arc = ArcBroadcaster::new(&server.uri(), None);
+    let arc = ArcBroadcaster::new(&server.uri(), None).unwrap();
     Doors {
         woc: WhatsOnChainBroadcaster::with_base_url(
             &server.uri(),
@@ -76,7 +78,7 @@ async fn doors() -> Doors {
             None,
         ),
         arc,
-        teranode: TeranodeBroadcaster::new(&server.uri(), None),
+        teranode: TeranodeBroadcaster::new(&server.uri(), None).unwrap(),
         service,
         _server: server,
     }
@@ -104,7 +106,7 @@ impl Rng {
 /// (built through `add_input`/`add_output`, doors both lines carry).
 fn transaction(r: &mut Rng) -> Transaction {
     let mut tx = Transaction::new();
-    let mut input = TransactionInput::new(r.hex(32), r.below(4) as u32);
+    let mut input = TransactionInput::new(r.hex(32).parse().unwrap(), r.below(4) as u32);
     input.unlocking_script = Some(UnlockingScript::from_binary(&[0x51]).unwrap());
     tx.add_input(input).unwrap();
     let mut lock = vec![0x76, 0xa9, 0x14];
@@ -147,7 +149,8 @@ fn arc_body(txid: Option<&str>, status: &str) -> String {
 fn verdict(result: &BroadcastResult) -> String {
     match result {
         Ok(r) => format!("ok {:?} {}", r.status, r.txid),
-        Err(f) => format!("err {} {:?}", f.code, f.txid),
+        // The id as its text, as the field held it until #843 made it a `Txid`.
+        Err(f) => format!("err {} {:?}", f.code, f.txid.map(|id| id.to_string())),
     }
 }
 
@@ -218,7 +221,9 @@ async fn the_honest_answers_still_succeed_with_the_submitted_id() {
         (format!("\"{expected}\""), expected.clone()),
         (format!("\"{expected}\"\n"), expected.clone()),
         (format!("  {expected}  "), expected.clone()),
-        (upper.clone(), upper.clone()),
+        // The id in upper case names the same transaction: answered as the
+        // id (a `Txid` since #843; as the service wrote it until then).
+        (upper.clone(), expected.clone()),
         (String::new(), expected.clone()),
         ("\"\"".to_string(), expected.clone()),
     ] {
@@ -229,7 +234,7 @@ async fn the_honest_answers_still_succeed_with_the_submitted_id() {
 
     for (named, txid) in [
         (Some(expected.as_str()), expected.clone()),
-        (Some(upper.as_str()), upper.clone()),
+        (Some(upper.as_str()), expected.clone()),
         (None, expected.clone()),
     ] {
         d.service.set(200, arc_body(named, "SEEN_ON_NETWORK"), true);
@@ -239,7 +244,7 @@ async fn the_honest_answers_still_succeed_with_the_submitted_id() {
 }
 
 #[tokio::test]
-async fn teranode_answers_the_submitted_id_whatever_the_body_names() {
+async fn teranode_answers_the_submitted_id_for_a_body_without_a_status_word() {
     let d = doors().await;
     let tx = fixed_ef_transaction();
     let expected = tx.id();
@@ -316,6 +321,12 @@ async fn twenty_thousand_honest_answers_are_answered_as_before() {
         let txid = tx.id();
         for arc in [false, true] {
             let (status, body) = honest_answer(&mut r, &txid, arc);
+            // Until #843 a success carried the id as the service wrote it; a
+            // `Txid` has no case. The digest is the one read then: where the
+            // service wrote the id in upper case, the text it then answered
+            // is written here from the body, so nothing but that case moved.
+            let upper = txid.to_ascii_uppercase();
+            let wrote_upper = upper != txid && body.contains(&upper);
             d.service.set(status, body, arc);
             let result = if arc {
                 d.arc.broadcast(&tx).await
@@ -324,13 +335,25 @@ async fn twenty_thousand_honest_answers_are_answered_as_before() {
             };
             successes[usize::from(arc)] += usize::from(result.is_ok());
             match &result {
-                Ok(ok) => all.push_str(&format!(
-                    "ok {:?} {} {} {:?}\n",
-                    ok.status, ok.txid, ok.message, ok.competing_txs
-                )),
+                Ok(ok) => {
+                    assert_eq!(ok.txid, tx.txid());
+                    let written = if wrote_upper {
+                        upper.clone()
+                    } else {
+                        ok.txid.to_string()
+                    };
+                    all.push_str(&format!(
+                        "ok {:?} {} {} {:?}\n",
+                        ok.status, written, ok.message, ok.competing_txs
+                    ))
+                }
                 Err(e) => all.push_str(&format!(
                     "err {:?} {} {:?} {} {:?}\n",
-                    e.status, e.code, e.txid, e.description, e.more
+                    e.status,
+                    e.code,
+                    e.txid.map(|id| id.to_string()),
+                    e.description,
+                    e.more
                 )),
             }
         }

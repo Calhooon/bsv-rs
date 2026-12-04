@@ -14,9 +14,12 @@ These utilities are used internally by the `Peer` implementation but are also ex
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `mod.rs` | Module root with re-exports | ~16 |
+| `mod.rs` | Module root with re-exports and a runtime-independent certificate continuation turn; preserves Promise await boundaries for Peer validation and wallet decryption (#445) | 41 |
 | `nonce.rs` | Cryptographic nonce creation and verification | ~201 |
-| `validation.rs` | Certificate validation, encoding checks, and retrieval | ~972 |
+| `validation.rs` | Public certificate validation and encoding checks (the batch bounded at the reference's figure); Peer uses its own shared validator | 891 |
+| `verifiable.rs` | `get_verifiable_certificates`, the reference's `getVerifiableCertificates`: the subject (#582), the certifier's and type's requested-set membership before proveCertificate, the call refused outside it (#587) | 133 |
+| `requested_set.rs` | Requested-policy validation and canonical-base64 text/length checks | 292 |
+| `received_message.rs` | #445: received certificate bound and every required nonce, checked before handlers | 76 |
 
 ## Key Exports
 
@@ -49,14 +52,21 @@ pub use validation::{
 
 ### Nonce Format
 
-Nonces are 32 bytes encoded as base64:
-- **First 16 bytes**: Cryptographically secure random data
-- **Last 16 bytes**: HMAC of the random data (truncated from 32-byte HMAC)
+Session nonces are 48 bytes encoded as base64: 16 random bytes and the full
+32-byte HMAC. The public `verify_nonce` and `validate_nonce_format` helpers,
+and Peer intake, read this 48-byte form alone, as the reference's `verifyNonce`
+reads it (`verifyNonce.ts:58` at `ts-stack@57c5f13`, `buffer.length !== 48`);
+Peer intake has read it alone since #445, the standalone helpers since #1244.
+Later message nonces contain 32 random bytes. `received_message.rs` checks all
+required nonce fields, their canonical text and decoded lengths in
+`AuthMessageValidation.ts:355-389` order.
 
 The HMAC is computed using BRC-42 key derivation with:
 - **Protocol**: `"server hmac"` (exported as `NONCE_PROTOCOL`)
-- **Security Level**: App
-- **Key ID**: base64-encoded random portion
+- **Security Level**: 2 (Counterparty), the TypeScript reference's (`createNonce.ts:29-37` at `ts-stack@57c5f13`), since #1098
+- **Key ID**: the random portion read as text by `TextDecoder` (a leading byte-order mark dropped, an ill-formed sequence one U+FFFD), the reference's `toUTF8`, since #1098
+
+`verify_nonce` accepts that form and, failing it, the older one this crate issued before #1098 (security level 1, the key id the random portion's base64), through the whole 0.9 line (its removal a later minor's); a miss under the reference's inputs asks the wallet a second HMAC, and a wallet error under them is returned as it came, the older inputs not then asked. The recomputed tag is compared with `subtle::ConstantTimeEq` (#1244). Pinned by `tests/auth_nonce_hmac_inputs_1098.rs` against `tests/vectors/nonce_hmac_inputs_1098.json`, and `tests/auth_nonce_legacy_window_1244.rs`.
 
 ### create_nonce
 
@@ -64,7 +74,7 @@ The HMAC is computed using BRC-42 key derivation with:
 pub async fn create_nonce<W: WalletInterface>(
     wallet: &W,
     counterparty: Option<&PublicKey>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<String>
 ```
 
@@ -75,7 +85,7 @@ Creates a cryptographic nonce for authentication sessions.
 - `counterparty` - Optional counterparty public key (None = self-authentication)
 - `originator` - Application originator string (e.g., `"myapp.com"`)
 
-**Returns:** Base64-encoded nonce string (44 characters for 32 bytes)
+**Returns:** Base64-encoded nonce string (64 characters for 48 bytes)
 
 **Example:**
 ```rust
@@ -92,7 +102,7 @@ pub async fn verify_nonce<W: WalletInterface>(
     nonce: &str,
     wallet: &W,
     counterparty: Option<&PublicKey>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<bool>
 ```
 
@@ -106,7 +116,7 @@ Verifies that a nonce was created by the expected party.
 
 **Returns:** `true` if valid, `false` if HMAC doesn't match
 
-**Errors:** Returns `Error::InvalidNonce` if nonce is too short (< 32 bytes)
+**Errors:** Returns `Error::InvalidNonce` if the nonce is not 48 bytes (#1244)
 
 **Example:**
 ```rust
@@ -126,7 +136,7 @@ pub fn validate_nonce_format(nonce: &str) -> Result<()>
 
 Quick format check without cryptographic verification. Validates:
 - Valid base64 encoding
-- At least 32 bytes when decoded
+- At least 48 bytes when decoded (#1244)
 
 **Example:**
 ```rust
@@ -169,19 +179,18 @@ pub async fn validate_certificates<W: WalletInterface>(
     verifier_wallet: &W,
     message: &AuthMessage,
     certificates_requested: Option<&RequestedCertificateSet>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<()>
 ```
 
 Validates all certificates in an authentication message.
 
-**Validation Steps:**
+**Validation Steps (the reference's per-certificate checks, `ts-stack@edf6e03` `validateCertificates.ts:82-134`):**
 1. Certificate subject matches message sender (`identity_key`)
 2. Certificate signature is valid (cryptographic verification)
-3. Certifiers are in the trusted set (if `certificates_requested` specifies certifiers)
-4. Certificate types match requested types (if specified)
-5. Required fields are present in keyring
-6. Field decryption succeeds with verifier's wallet
+3. Under a requested set, the certifier is requested and the type is requested
+4. The verifier's wallet decrypts the disclosed fields (an empty keyring is refused)
+5. Under a requested set, the disclosed fields are a non-empty subset of the requested fields
 
 **Parameters:**
 - `verifier_wallet` - Wallet for field decryption attempts
@@ -191,11 +200,12 @@ Validates all certificates in an authentication message.
 
 **Errors:**
 - `Error::AuthError("Required certificates not provided")` - Certificates requested but none in message
-- `Error::AuthError("Certificate subject does not match message sender")` - Subject mismatch
-- `Error::AuthError("Certificate signature invalid")` - Signature verification failed
-- `Error::AuthError("Certificate from untrusted certifier: {hex}")` - Certifier not in trusted list
-- `Error::AuthError("Certificate type not in requested set: {type}")` - Type not requested
-- `Error::AuthError("Required field '{name}' not revealed in certificate")` - Missing keyring entry
+- `Error::AuthError("The subject of one of your certificates (\"<subject>\") is not the same as the request sender (\"<sender>\").")` - Subject mismatch, in the reference's words (`validateCertificates.ts:82-86`)
+- `Error::AuthError("The signature for the certificate with serial number <serial base64> is invalid!")` - `verify` answered `false` (any failure under it, #299), the reference's words (`validateCertificates.ts:99-104`)
+- `Error::AuthError("Certificate with serial number <serial> has an unrequested certifier: <hex>")` - Certifier not in the requested set (`validateCertificates.ts:112-117`)
+- `Error::AuthError("Certificate with type <type> was not requested")` - Type not in the requested set (`:119-122`)
+- `Error::CertificateValidationError("A keyring is required to decrypt certificate fields for the verifier.")` - An empty keyring reaches the decrypt step
+- `Error::AuthError("Certificate <serial> did not reveal a non-empty requested field set")` - The disclosed fields are empty or not a subset of the requested fields (`:11-43`, `:132-134`)
 
 **Example:**
 ```rust
@@ -217,7 +227,7 @@ pub async fn validate_certificate<W: WalletInterface>(
     cert: &VerifiableCertificate,
     sender_key: &PublicKey,
     certificates_requested: Option<&RequestedCertificateSet>,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<()>
 ```
 
@@ -245,7 +255,7 @@ pub async fn get_verifiable_certificates<W: WalletInterface>(
     wallet: &W,
     requested: &RequestedCertificateSet,
     verifier_identity_key: &PublicKey,
-    originator: &str,
+    originator: Option<&str>,
 ) -> Result<Vec<VerifiableCertificate>>
 ```
 
@@ -253,9 +263,9 @@ Retrieves certificates from wallet matching a request and creates verifiable ver
 
 **Process:**
 1. Queries wallet via `list_certificates()` with certifiers and types from request
-2. For each matching certificate, calls `prove_certificate()` to create keyring
-3. Converts wallet certificate format to `VerifiableCertificate` with keyring
-4. Skips malformed certificates (invalid type/serial length, invalid keys)
+2. For each listed certificate: skips a subject the listCertificates result validator refuses (#582); refuses the whole call with `Error::AuthError("Wallet returned a certificate outside the requested certifier/type set")` when its certifier text is none of the set's or its type is not requested, before `prove_certificate()` (`getVerifiableCertificates.ts:76-81`, #587)
+3. Calls `prove_certificate()` to create the keyring and converts the wallet certificate to a `VerifiableCertificate`
+4. Skips malformed certificates (invalid type/serial length, a certifier `assert_auth_identity_key` refuses in a caller's non-canonical set)
 
 **Parameters:**
 - `wallet` - Wallet containing certificates to retrieve
@@ -320,7 +330,7 @@ pub fn validate_certificate_encoding(
 Validates the structural encoding of a certificate without cryptographic verification. Analogous to the TypeScript SDK's `validationHelpers.ts`.
 
 **Checks:**
-- Certificate type is exactly 32 bytes (always valid by construction)
+- Certificate type is exactly 32 bytes (a check since #843, `Certificate type must be 32 bytes, got N`: a `CertificateType` holds an existing certificate's 1 to 128; true by construction until then)
 - Serial number is exactly 32 bytes (always valid by construction)
 - Subject and certifier are valid compressed public keys (33 bytes, round-trip parse)
 - All field names are non-empty and at most 50 bytes (UTF-8)
@@ -432,7 +442,7 @@ peer.send_certificate_response(&peer_key_hex, certs).await?;
 |----------|-------|-------------|
 | `NONCE_PROTOCOL` | `"server hmac"` | BRC-42 protocol for HMAC |
 | `NONCE_RANDOM_SIZE` | `16` | Random bytes in nonce |
-| `NONCE_TOTAL_SIZE` | `32` | Total nonce size (random + HMAC) |
+| `NONCE_TOTAL_SIZE` | `48` | Total nonce size (random + full HMAC) |
 
 ## Error Handling
 

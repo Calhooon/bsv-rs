@@ -13,8 +13,13 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `primitives_bench.rs` | Comprehensive benchmarks for all primitives (11 groups) |
 | `script_bench.rs` | Script parsing, templates, signing, and serialization benchmarks (5 groups) |
 | `memory_bench.rs` | Performance benchmarks with RSS memory tracking (4 groups) |
+| `beef_stream.rs` | 1 MB and 10 MB file-backed streams, script/structure timing and fresh-process RSS; `BSV_BEEF_REVERSED=1` adds `beef_stream_reversed`, the same chains written newest first (#240), outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it) |
+| `merkle_path.rs` | 10,000 depth-20 proofs into one synthetic block |
+| `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
+| `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
+| `script_spend.rs` | External seed corpus through Spend under the block word |
 
-All four are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main).
+All nine are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main).
 
 ## Benchmark Groups
 
@@ -79,6 +84,8 @@ Throughput benchmarks on 1KB payloads:
 - `split_private_key (3 of 5)` - Split key into 5 shares, 3 required
 - `split_private_key (5 of 10)` - Split key into 10 shares, 5 required
 - `recover_private_key (3 of 5)` - Recover key from 3 shares
+- `recover_private_key (2 of 3)`, `(10 of 20)`, `(255 of 255)` - Recover from exactly the threshold's shares of a larger set (#880: one modular inverse for the set)
+- `recover_private_key_from_legacy_backup (3 of 5)`, `(255 of 255)` - The legacy reader on a backup in the form bsv-rs 0.8.5 wrote (x = 1..n, built by the bench's `legacy_backup`), read and recovered (#880)
 - `to_backup_format` - Serialize shares to backup format
 - `from_backup_format` - Deserialize shares from backup
 
@@ -169,33 +176,46 @@ cargo bench -- --baseline main
 
 ## CI Benchmark Regression Detection
 
-`bench.yml`'s `Benchmark Regression Check` compares the commit with the last release tag before it. It runs on no pull request and no push, only on a dispatch and before every tag (2026-10-27):
+`tools/bench-compare` runs all nine benches with `--locked --features wallet`
+and reads Criterion samples. The gate (#1107) is an A/B on one runner: the
+base's tree (`--measure --repo`) and the head's (`--measure`) measured back to
+back and their medians compared (`--ab`); a median increase greater than 5%
+in attempt 1 exits 4, the job measures again, the head before the base, and a row
+fails only when its median is over +5% and over 50 ns in both attempts. A row
+over +5% in both and not over 50 ns in both is `UNRESOLVED` (exit 5, never a
+pass): on the check's run 46375297132 two builds of one source moved
+a 550 ns row by +29.2 then +35.4 ns while each build repeated itself to 1%, and
+counted as independent the rows expect 0.69 such false reds a run at +5% alone,
+0 at the floor (the largest unchanged change under a microsecond was 42.3 ns in
+one attempt, 29.2 ns in both). An unresolved row is printed with its two
+changes in percent and nanoseconds, the job warns with the count and lists the
+rows in the run's summary, and the `A/B every row resolved` job is skipped,
+never green (it runs only where the gate succeeded), and the two dispatchers
+(`weekly.yml`, `nightly.yml`) warn on such a run; measure that row's two commits on the quiet host to read it. Without `--ab` the tool compares
+a run's p99 with `benches/baseline.json` on matching hardware, the record the
+scoreboard reads (the workflow's `baseline` job, informational). It refuses
+missing samples, missing corpus input, changed workload inventory and
+different hardware.
+`--record` is an explicit baseline update for a run that requests it (a dispatch of `bench.yml` with `bench_baseline_record`; the job runs on no pull request and no push, only on a dispatch and before every tag, 2026-10-27).
+`--skip <bench>` leaves one of the five added benches unmeasured and reports
+it as skipped, never as a pass or a regression; the job uses it for
+`script_spend`, with a warning, when `BSV_SCRIPT_CORPUS_TOKEN` is absent.
+A runner whose platform/CPU/cores key has no baseline entry exits 3 against
+the record: nothing was compared, so the `baseline` job is skipped, its name
+carrying the key, never green (#1107); the A/B gate does not depend on it.
 
-1. Checks out the last release tag and runs benchmarks
-2. Checks out the commit and runs benchmarks
-3. Compares results using `critcmp`
-
-This approach cancels out VM noise since both measurements happen on the same machine.
-
-### Local Comparison
-
-To compare benchmarks locally (e.g., before/after a change):
-
-```bash
-# Save baseline before changes
-cargo bench -- --save-baseline before
-
-# Make changes, then benchmark again
-cargo bench -- --save-baseline after
-
-# Compare results
-cargo install critcmp
-critcmp before after
-```
+See [README.md](README.md) for the percentile definition, fixture scope,
+external output paths, corpus access, the recording procedure (an entry is
+recorded whole, in one run, by the captain) and what the tests hold of the
+entries (each entry read as a saved run, no number of any), and the three
+entries: CI's Linux one is the record a dispatch of `bench.yml` compares
+with, the Apple M1 one is the quiet local measure, the M1 Max one a
+reference kept as recorded.
+The `benchmarks` CI job replaces the old `critcmp` comparison.
 
 ## Output
 
-Criterion generates detailed HTML reports in `target/criterion/`. Each benchmark group has its own report showing:
+Criterion writes its reports under `CRITERION_HOME`, or `$CARGO_TARGET_DIR/criterion/`. Set the target directory outside the checkout. The comparison tool uses a fresh external directory per run. Each benchmark group has its own report showing:
 - Execution time statistics (mean, median, std dev)
 - Throughput (for sized operations)
 - Historical comparison graphs

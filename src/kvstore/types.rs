@@ -4,6 +4,7 @@
 //! including configuration, entries, tokens, queries, and operation options.
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
+use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -13,7 +14,23 @@ use serde::{Deserialize, Serialize};
 /// Configuration for KVStore.
 ///
 /// Controls protocol ID, service names, token amounts, topics, and encryption settings.
+///
+/// `#[non_exhaustive]` (#843d8c): no struct expression builds one outside the
+/// crate, a functional update that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::kvstore::KVStoreConfig) -> bsv_rs::kvstore::KVStoreConfig {
+///     bsv_rs::kvstore::KVStoreConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::kvstore::KVStoreConfig) -> bsv_rs::kvstore::KVStoreConfig {
+///     value
+/// }
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KVStoreConfig {
     /// Protocol ID for key derivation (default: "kvstore").
     pub protocol_id: String,
@@ -28,6 +45,8 @@ pub struct KVStoreConfig {
     /// Whether to encrypt values (LocalKVStore only).
     pub encrypt: bool,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(KVStoreConfig, bsv_rs::kvstore::KVStoreConfig);
 
 impl Default for KVStoreConfig {
     fn default() -> Self {
@@ -95,8 +114,11 @@ impl KVStoreConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KVStoreToken {
-    /// Transaction ID (hex string).
-    pub txid: String,
+    /// The transaction's id: a [`Txid`] since #843 (text until then), written
+    /// and read in JSON as the same 64 hex digits (lower case; either case
+    /// read, any other text refused).
+    #[serde(with = "crate::wallet::types::hex_txid")]
+    pub txid: Txid,
     /// Output index within the transaction.
     pub output_index: u32,
     /// Satoshi value of the output.
@@ -108,9 +130,9 @@ pub struct KVStoreToken {
 
 impl KVStoreToken {
     /// Creates a new token.
-    pub fn new(txid: impl Into<String>, output_index: u32, satoshis: u64) -> Self {
+    pub fn new(txid: Txid, output_index: u32, satoshis: u64) -> Self {
         Self {
-            txid: txid.into(),
+            txid,
             output_index,
             satoshis,
             beef: None,
@@ -137,6 +159,11 @@ impl KVStoreToken {
 ///
 /// Represents a stored key-value pair along with controller info, protocol,
 /// tags, and optional token data.
+///
+/// A `value` read from the overlay is authenticated as its controller's own
+/// content (the controller's signature over the token's fields), not validated
+/// as safe input. Parse, bound and escape it before use, as you would any other
+/// external input.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KVStoreEntry {
@@ -148,7 +175,7 @@ pub struct KVStoreEntry {
     pub controller: String,
     /// Protocol ID used.
     pub protocol_id: String,
-    /// Tags for filtering.
+    /// Tags for filtering: unique, each 1 to 256 UTF-8 bytes; no count cap (#1076).
     #[serde(default)]
     pub tags: Vec<String>,
     /// Associated token (if available).
@@ -206,8 +233,8 @@ impl KVStoreEntry {
 /// Contains raw output data from an overlay query.
 #[derive(Debug, Clone)]
 pub struct KVStoreLookupResult {
-    /// Transaction ID (hex).
-    pub txid: String,
+    /// The transaction's id (a [`Txid`] since #843, text until then).
+    pub txid: Txid,
     /// Output index within the transaction.
     pub output_index: u32,
     /// Output script (hex).
@@ -221,13 +248,13 @@ pub struct KVStoreLookupResult {
 impl KVStoreLookupResult {
     /// Creates a new lookup result.
     pub fn new(
-        txid: impl Into<String>,
+        txid: Txid,
         output_index: u32,
         output_script: impl Into<String>,
         satoshis: u64,
     ) -> Self {
         Self {
-            txid: txid.into(),
+            txid,
             output_index,
             output_script: output_script.into(),
             satoshis,
@@ -250,6 +277,18 @@ impl KVStoreLookupResult {
 ///
 /// Supports filtering by key, controller, protocol ID, and tags with
 /// pagination and sorting options.
+///
+/// `limit`, `skip` and `sort_order` are hints sent to the overlay lookup
+/// service, which orders, limits and pages the matching entries on its side.
+/// Treat the returned entries as unordered, and apply your own ordering or cap
+/// when you depend on one.
+///
+/// Its JSON is the type's serde (`serde_json::to_value(&query)`); `to_json`
+/// is the store's own door since #843dforeign:
+///
+/// ```compile_fail,E0624
+/// let _ = bsv_rs::kvstore::KVStoreQuery::default().to_json();
+/// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KVStoreQuery {
@@ -333,133 +372,14 @@ impl KVStoreQuery {
         self
     }
 
-    /// Converts the query to a JSON Value for overlay lookup.
-    pub fn to_json(&self) -> serde_json::Value {
+    /// Converts the query to a JSON Value for overlay lookup; the store's own
+    /// door since #843dforeign (a caller writes `serde_json::to_value(&query)`).
+    pub(crate) fn to_json(&self) -> serde_json::Value {
         serde_json::to_value(self).unwrap_or(serde_json::Value::Object(Default::default()))
     }
 }
 
-// =============================================================================
-// Operation Options
-// =============================================================================
-
-/// Options for get operations.
-#[derive(Debug, Clone, Default)]
-pub struct KVStoreGetOptions {
-    /// Include full history chain.
-    pub history: bool,
-    /// Include token data in result.
-    pub include_token: bool,
-    /// Override service name.
-    pub service_name: Option<String>,
-}
-
-impl KVStoreGetOptions {
-    /// Creates default options.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Include history.
-    pub fn with_history(mut self, history: bool) -> Self {
-        self.history = history;
-        self
-    }
-
-    /// Include token data.
-    pub fn with_include_token(mut self, include: bool) -> Self {
-        self.include_token = include;
-        self
-    }
-
-    /// Override service name.
-    pub fn with_service_name(mut self, name: impl Into<String>) -> Self {
-        self.service_name = Some(name.into());
-        self
-    }
-}
-
-/// Options for set operations.
-#[derive(Debug, Clone, Default)]
-pub struct KVStoreSetOptions {
-    /// Override protocol ID.
-    pub protocol_id: Option<String>,
-    /// Description for the operation.
-    pub description: Option<String>,
-    /// Token amount override.
-    pub token_amount: Option<u64>,
-    /// Tags to attach.
-    pub tags: Option<Vec<String>>,
-    /// Optional time-to-live duration. When set, the entry will be treated as
-    /// expired after this duration elapses. Expiration is enforced client-side
-    /// on `get()` — the on-chain data remains immutable.
-    pub ttl: Option<std::time::Duration>,
-}
-
-impl KVStoreSetOptions {
-    /// Creates default options.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Override protocol ID.
-    pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
-        self.protocol_id = Some(protocol_id.into());
-        self
-    }
-
-    /// Set description.
-    pub fn with_description(mut self, desc: impl Into<String>) -> Self {
-        self.description = Some(desc.into());
-        self
-    }
-
-    /// Override token amount.
-    pub fn with_token_amount(mut self, amount: u64) -> Self {
-        self.token_amount = Some(amount);
-        self
-    }
-
-    /// Set tags.
-    pub fn with_tags(mut self, tags: Vec<String>) -> Self {
-        self.tags = Some(tags);
-        self
-    }
-
-    /// Set time-to-live. The entry will be treated as expired after this duration.
-    pub fn with_ttl(mut self, ttl: std::time::Duration) -> Self {
-        self.ttl = Some(ttl);
-        self
-    }
-}
-
-/// Options for remove operations.
-#[derive(Debug, Clone, Default)]
-pub struct KVStoreRemoveOptions {
-    /// Override protocol ID.
-    pub protocol_id: Option<String>,
-    /// Description for the operation.
-    pub description: Option<String>,
-}
-
-impl KVStoreRemoveOptions {
-    /// Creates default options.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Override protocol ID.
-    pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self {
-        self.protocol_id = Some(protocol_id.into());
-        self
-    }
-
-    /// Set description.
-    pub fn with_description(mut self, desc: impl Into<String>) -> Self {
-        self.description = Some(desc.into());
-        self
-    }
-}
+pub use super::options::{KVStoreGetOptions, KVStoreRemoveOptions, KVStoreSetOptions};
 
 // =============================================================================
 // TTL Value Encoding
@@ -510,63 +430,8 @@ pub(crate) fn decode_value_with_ttl(stored: &str) -> (String, bool) {
 // Internal Types
 // =============================================================================
 
-/// Internal result from looking up a value in LocalKVStore.
-#[derive(Debug, Clone)]
-pub(crate) struct LookupValueResult {
-    /// The decrypted/raw value.
-    pub value: String,
-    /// Outpoints for all outputs holding this key.
-    pub outpoints: Vec<String>,
-    /// Input BEEF data for spending.
-    pub input_beef: Option<Vec<u8>>,
-    /// The list outputs result.
-    pub outputs: Vec<WalletOutput>,
-    /// Whether the value exists.
-    pub value_exists: bool,
-}
-
-impl LookupValueResult {
-    /// Creates a result indicating the value doesn't exist.
-    pub fn not_found(default_value: String) -> Self {
-        Self {
-            value: default_value,
-            outpoints: Vec::new(),
-            input_beef: None,
-            outputs: Vec::new(),
-            value_exists: false,
-        }
-    }
-
-    /// Creates a result with a found value.
-    pub fn found(
-        value: String,
-        outpoints: Vec<String>,
-        input_beef: Option<Vec<u8>>,
-        outputs: Vec<WalletOutput>,
-    ) -> Self {
-        Self {
-            value,
-            outpoints,
-            input_beef,
-            outputs,
-            value_exists: true,
-        }
-    }
-}
-
-/// Simplified wallet output for internal use.
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub(crate) struct WalletOutput {
-    /// Outpoint string (txid.vout).
-    pub outpoint: String,
-    /// Satoshi value.
-    pub satoshis: u64,
-    /// Locking script (raw bytes).
-    pub locking_script: Vec<u8>,
-    /// Tags associated with the output.
-    pub tags: Vec<String>,
-}
+#[cfg(test)]
+use super::local::lookup::LookupValueResult;
 
 // =============================================================================
 // PushDrop Token Fields
@@ -642,28 +507,30 @@ mod tests {
 
     #[test]
     fn test_kvstore_token_serialization() {
-        let token = KVStoreToken::new("abc123def456", 0, 1);
+        let id = "abc123def456".repeat(6)[..64].to_string();
+        let token = KVStoreToken::new(id.parse().unwrap(), 0, 1);
 
         let json = serde_json::to_string(&token).unwrap();
-        assert!(json.contains("abc123def456"));
+        assert!(json.contains(&format!("\"txid\":\"{id}\"")));
         assert!(json.contains("outputIndex"));
 
         let decoded: KVStoreToken = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.txid, "abc123def456");
+        assert_eq!(decoded.txid, id);
         assert_eq!(decoded.output_index, 0);
         assert_eq!(decoded.satoshis, 1);
     }
 
     #[test]
     fn test_kvstore_token_with_beef() {
-        let token = KVStoreToken::new("abc123", 0, 1).with_beef(vec![1, 2, 3, 4]);
+        let token =
+            KVStoreToken::new("ab".repeat(32).parse().unwrap(), 0, 1).with_beef(vec![1, 2, 3, 4]);
         assert_eq!(token.beef, Some(vec![1, 2, 3, 4]));
     }
 
     #[test]
     fn test_kvstore_token_outpoint_string() {
-        let token = KVStoreToken::new("abc123", 5, 1);
-        assert_eq!(token.outpoint_string(), "abc123.5");
+        let token = KVStoreToken::new("ab".repeat(32).parse().unwrap(), 5, 1);
+        assert_eq!(token.outpoint_string(), format!("{}.5", "ab".repeat(32)));
     }
 
     #[test]

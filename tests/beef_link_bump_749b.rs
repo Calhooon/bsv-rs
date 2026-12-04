@@ -22,7 +22,7 @@
 #![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed expect is the test failing
 
-use bsv_rs::script::LockingScript;
+use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{
     Beef, BeefLinkLimits, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
     TransactionOutput,
@@ -46,13 +46,16 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
         parents.is_power_of_two(),
         "the BUMP's tree height is log2(parents)"
     );
+    // One tiny transaction per parent, each with a distinct txid (a distinct
+    // prevout) and one spendable OP_TRUE output.
     let parents: Vec<Transaction> = (0..parents)
         .map(|i| {
             let mut p = Transaction::new();
-            p.add_input(TransactionInput::new(format!("{:064x}", i + 1), 0))
-                .unwrap();
-            p.add_output(TransactionOutput::new(SATS, op_true()))
-                .unwrap();
+            let mut input = TransactionInput::new(format!("{:064x}", i + 1).parse().unwrap(), 0);
+            input.unlocking_script = Some(UnlockingScript::new());
+            p.inputs_mut().push(input);
+            p.outputs_mut()
+                .push(TransactionOutput::new(SATS, op_true()));
             p
         })
         .collect();
@@ -62,7 +65,7 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
     let leaves: Vec<MerklePathLeaf> = parents
         .iter()
         .enumerate()
-        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.id()))
+        .map(|(i, p)| MerklePathLeaf::new_txid(i as u64, p.txid()))
         .collect();
     let height = parents.len().trailing_zeros() as usize;
     let mut path = vec![leaves];
@@ -74,39 +77,47 @@ fn shared_bump_beef(parents: usize) -> (Vec<u8>, String) {
     let mut beef = Beef::new();
     let bump_index = beef.merge_bump(bump);
     for p in &parents {
-        beef.merge_raw_tx(p.to_binary(), Some(bump_index));
+        beef.merge_raw_tx(p.to_binary(), Some(bump_index))
+            .expect("each parent is one transaction");
     }
 
     // The subject spends output 0 of every parent: one input per parent, all
     // distinct, so every parent is linked exactly once (no repeat inputs).
     let mut subject = Transaction::new();
     for p in &parents {
-        subject.add_input(TransactionInput::new(p.id(), 0)).unwrap();
+        let mut input = TransactionInput::new(p.txid(), 0);
+        input.unlocking_script = Some(UnlockingScript::new());
+        subject.inputs_mut().push(input);
     }
     subject
-        .add_output(TransactionOutput::new(SATS, op_true()))
-        .unwrap();
+        .outputs_mut()
+        .push(TransactionOutput::new(SATS, op_true()));
     let subject_txid = subject.id();
-    beef.merge_raw_tx(subject.to_binary(), None);
+    beef.merge_raw_tx(subject.to_binary(), None)
+        .expect("the subject is one transaction");
 
-    (beef.to_binary(), subject_txid)
+    (
+        beef.to_binary().expect("the BEEF is writable"),
+        subject_txid,
+    )
 }
 
 #[test]
 fn a_shared_bump_cloned_per_proven_parent_is_refused_by_the_byte_bound_749b() {
     // 64 proven parents sharing one 64-leaf BUMP. The fix charges the BUMP's
-    // HEAP at each clone (the leaf structs and their hashes, ~64*64 leaf-heaps
-    // far past this explicit 128 KiB HEAP budget). The shared proof is a HEAP
+    // HEAP at each clone (the leaf structs, ~64*64 of them, far past this
+    // explicit 128 KiB HEAP budget; until #843 each leaf's hash text too).
+    // The shared proof is a HEAP
     // amplification (one copy in the wire, K copies in memory), so the #749
     // fold-c charges it to `max_link_heap_bytes`, not the wire `max_link_bytes`;
     // the wire bound stays at its default here. BEFORE the fix the stub meter
-    // weighs only the four transaction fields — never the attached path — and
+    // weighs only the four transaction fields, never the attached path, and
     // these inputs never repeat a parent, so NOTHING is charged and the BEEF
     // links with `Ok`.
     let budget = BeefLinkLimits::default().with_max_link_heap_bytes(Some(128 * 1024));
     let (bytes, subject) = shared_bump_beef(64);
 
-    let err = Transaction::from_beef_with_limits(&bytes, Some(&subject), &budget)
+    let err = Transaction::from_beef_with_limits(&bytes, Some(subject.parse().unwrap()), &budget)
         .expect_err("the BUMP cloned once per proven parent re-materializes past the byte budget");
     assert!(
         matches!(err, Error::BeefResourceLimit(_)),
@@ -117,14 +128,14 @@ fn a_shared_bump_cloned_per_proven_parent_is_refused_by_the_byte_bound_749b() {
     // Beef door too.
     let beef = Beef::from_binary(&bytes).expect("the BEEF parses");
     let trip = beef
-        .find_atomic_transaction_limited(&subject, &budget)
+        .find_atomic_transaction_limited(subject.parse().unwrap(), &budget)
         .expect_err("the Beef door refuses the same amplified BUMP");
     assert!(
         matches!(trip, Error::BeefResourceLimit(_)),
         "named resource class, not {trip:?}"
     );
     assert!(
-        beef.find_atomic_transaction_limited("ab".repeat(32).as_str(), &budget)
+        beef.find_atomic_transaction_limited("ab".repeat(32).parse().unwrap(), &budget)
             .expect("an absent txid is Ok(None), not the resource error")
             .is_none(),
         "an absent txid stays a told-apart Ok(None)"
@@ -137,12 +148,15 @@ fn the_refused_shared_bump_links_when_the_bound_is_lifted_749b() {
     // opts out: the bound is a default, not a wall. (Every parent linked;
     // the subject's inputs each carry their source.)
     let (bytes, subject) = shared_bump_beef(64);
-    let tx =
-        Transaction::from_beef_with_limits(&bytes, Some(&subject), &BeefLinkLimits::unbounded())
-            .expect("an unbounded link accepts the shared BUMP");
+    let tx = Transaction::from_beef_with_limits(
+        &bytes,
+        Some(subject.parse().unwrap()),
+        &BeefLinkLimits::unbounded(),
+    )
+    .expect("an unbounded link accepts the shared BUMP");
     assert_eq!(tx.id(), subject);
     assert_eq!(
-        tx.inputs
+        tx.inputs()
             .iter()
             .filter(|i| i.source_transaction.is_some())
             .count(),
@@ -155,33 +169,38 @@ fn the_refused_shared_bump_links_when_the_bound_is_lifted_749b() {
 fn an_honest_single_proven_parent_links_under_the_default_bound_749b() {
     // The ordinary SPV shape — one proven ancestor under a small BUMP — carries
     // a few dozen proof bytes, far under the default 16 MiB, so charging the
-    // BUMP refuses none of it. One parent, one single-leaf BUMP, the subject
+    // BUMP refuses none of it. One parent, one two-leaf-shaped BUMP, the subject
     // spends its single output.
     let mut parent = Transaction::new();
+    let mut pin = TransactionInput::new("11".repeat(32).parse().unwrap(), 0);
+    pin.unlocking_script = Some(UnlockingScript::new());
+    parent.inputs_mut().push(pin);
     parent
-        .add_input(TransactionInput::new("11".repeat(32), 0))
-        .unwrap();
-    parent
-        .add_output(TransactionOutput::new(SATS, op_true()))
-        .unwrap();
+        .outputs_mut()
+        .push(TransactionOutput::new(SATS, op_true()));
     let parent_txid = parent.id();
 
     let mut beef = Beef::new();
-    let bump_index = beef.merge_bump(MerklePath::from_coinbase_txid(&parent_txid, 800_000));
-    beef.merge_raw_tx(parent.to_binary(), Some(bump_index));
+    let bump_index = beef.merge_bump(MerklePath::from_coinbase_txid(
+        parent_txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(parent.to_binary(), Some(bump_index))
+        .expect("the parent is one transaction");
 
     let mut subject = Transaction::new();
+    let mut sin = TransactionInput::new(parent_txid.parse().unwrap(), 0);
+    sin.unlocking_script = Some(UnlockingScript::new());
+    subject.inputs_mut().push(sin);
     subject
-        .add_input(TransactionInput::new(parent_txid.clone(), 0))
-        .unwrap();
-    subject
-        .add_output(TransactionOutput::new(SATS, op_true()))
-        .unwrap();
+        .outputs_mut()
+        .push(TransactionOutput::new(SATS, op_true()));
     let subject_txid = subject.id();
-    beef.merge_raw_tx(subject.to_binary(), None);
-    let bytes = beef.to_binary();
+    beef.merge_raw_tx(subject.to_binary(), None)
+        .expect("the subject is one transaction");
+    let bytes = beef.to_binary().expect("the BEEF is writable");
 
-    let tx = Transaction::from_beef(&bytes, Some(&subject_txid))
+    let tx = Transaction::from_beef(&bytes, Some(subject_txid.parse().unwrap()))
         .expect("an honest single-proof BEEF links under the default bound");
     assert_eq!(tx.id(), subject_txid);
 }

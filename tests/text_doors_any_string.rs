@@ -83,8 +83,7 @@ fn a_bip276_string_answered_before_is_answered_the_same() {
 
 #[cfg(feature = "identity")]
 mod identity {
-    use super::contact_of;
-    use bsv_rs::identity::DisplayableIdentity;
+    use bsv_rs::identity::{Contact, DisplayableIdentity};
 
     #[test]
     fn an_identity_key_not_ascii_is_abbreviated_at_a_character_edge() {
@@ -104,7 +103,7 @@ mod identity {
 
     #[test]
     fn a_contact_whose_key_is_not_ascii_displays_at_a_character_edge() {
-        let contact = contact_of("\u{20ac}".repeat(4));
+        let contact = Contact::new("n", "\u{20ac}".repeat(4));
         assert_eq!(
             contact.to_displayable_identity().abbreviated_key,
             "\u{20ac}\u{20ac}...\u{20ac}"
@@ -123,13 +122,13 @@ mod identity {
             "012345...789a"
         );
         assert_eq!(
-            contact_of("0123456789")
+            Contact::new("n", "0123456789")
                 .to_displayable_identity()
                 .abbreviated_key,
             "0123456789"
         );
         assert_eq!(
-            contact_of("0123456789a")
+            Contact::new("n", "0123456789a")
                 .to_displayable_identity()
                 .abbreviated_key,
             "012345...789a"
@@ -155,20 +154,12 @@ mod identity {
             "\u{e9}\u{e9}\u{e9}...\u{e9}\u{e9}"
         );
         assert_eq!(
-            contact_of(key).to_displayable_identity().abbreviated_key,
+            Contact::new("n", key)
+                .to_displayable_identity()
+                .abbreviated_key,
             "\u{e9}\u{e9}\u{e9}...\u{e9}\u{e9}"
         );
     }
-}
-
-/// A contact holding `key` (this line's `Contact` has no `new`).
-#[cfg(feature = "identity")]
-fn contact_of(key: impl Into<String>) -> bsv_rs::identity::Contact {
-    use bsv_rs::identity::{Contact, DisplayableIdentity};
-    Contact::from_identity(DisplayableIdentity {
-        identity_key: key.into(),
-        ..DisplayableIdentity::from_key("x")
-    })
 }
 
 /// A deterministic xorshift, so the differential's digest is one constant.
@@ -231,11 +222,11 @@ fn twenty_thousand_honest_texts_answer_as_before() {
         transcript.push_str(&format!("{i}:{:?};", decode_bip276(&text)));
         #[cfg(feature = "identity")]
         {
-            use bsv_rs::identity::DisplayableIdentity;
+            use bsv_rs::identity::{Contact, DisplayableIdentity};
             transcript.push_str(&DisplayableIdentity::from_key(&text).abbreviated_key);
             transcript.push('|');
             transcript.push_str(
-                &contact_of(text.clone())
+                &Contact::new("n", text.clone())
                     .to_displayable_identity()
                     .abbreviated_key,
             );
@@ -344,10 +335,6 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     let key = &key;
     let public = key.public_key();
     let public = &public;
-    let beef = transaction::Beef::new();
-    let beef = &beef;
-    let path = transaction::MerklePath::from_coinbase_txid(&"11".repeat(32), 1);
-    let path = &path;
     type Door<'a> = (&'static str, Box<dyn Fn(&str) + 'a>);
     macro_rules! door {
         ($name:expr, $f:expr) => {
@@ -364,7 +351,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             s
         )),
         door!("script/script.rs from_hex", |s| script::Script::from_hex(s)),
-        door!("script/script.rs from_asm", |s| {
+        door!("script/script_asm.rs from_asm", |s| {
             script::Script::from_asm(s)
         }),
         door!("script/locking_script.rs from_asm", |s| {
@@ -400,31 +387,23 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/transaction.rs from_hex_ef", |s| {
             transaction::Transaction::from_hex_ef(s)
         }),
-        door!(
-            "transaction/transaction/ef_reader.rs from_hex_ef_bounded",
-            |s| { transaction::Transaction::from_hex_ef_bounded(s, 1) }
-        ),
         door!("transaction/transaction.rs add_p2pkh_output", |s| {
             transaction::Transaction::new().add_p2pkh_output(s, Some(1))
         }),
         door!("transaction/tx_json.rs from_json", |s| {
             transaction::Transaction::from_json(s)
         }),
+        door!("transaction/txid.rs from_hex", |s| {
+            transaction::Txid::from_hex(s)
+        }),
         door!("transaction/merkle_path.rs from_hex", |s| {
             transaction::MerklePath::from_hex(s)
         }),
-        door!("transaction/merkle_path.rs from_coinbase_txid", |s| {
-            transaction::MerklePath::from_coinbase_txid(s, 1)
+        door!("transaction/merkle_node.rs from_hex", |s| {
+            transaction::MerkleHash::from_hex(s)
         }),
-        door!("transaction/merkle_path.rs contains", |s| path.contains(s)),
         door!("transaction/beef.rs from_hex", |s| {
             transaction::Beef::from_hex(s)
-        }),
-        door!("transaction/beef.rs find_bump", |s| beef
-            .find_bump(s)
-            .is_some()),
-        door!("transaction/beef.rs find_txid", |s| {
-            beef.find_txid(s).is_some()
         }),
         door!("primitives/encoding.rs from_hex", |s| primitives::from_hex(
             s
@@ -460,6 +439,15 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("primitives/bsv/shamir.rs from_backup_format", |s: &str| {
             primitives::bsv::KeyShares::from_backup_format(&[s.to_string(), s.to_string()])
         }),
+        door!(
+            "primitives/bsv/shamir_legacy.rs recover_private_key_from_legacy_backup",
+            |s: &str| {
+                primitives::bsv::recover_private_key_from_legacy_backup(&[
+                    s.to_string(),
+                    s.to_string(),
+                ])
+            }
+        ),
         door!("compat/base58.rs decode", |s| compat::base58::decode(s)),
         door!("compat/bip32.rs from_string", |s| {
             compat::bip32::ExtendedKey::from_string(s)
@@ -526,7 +514,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/validation.rs validate_keyring_revealer", |s| {
             wallet::validation::validate_keyring_revealer(s, "k")
         }),
-        door!("wallet/validation.rs validate_originator", |s| {
+        door!("wallet/validation/originator.rs validate_originator", |s| {
             wallet::validation::validate_originator(Some(s))
         }),
         door!("wallet/types.rs from_string", |s| {
@@ -610,8 +598,14 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("overlay/host_reputation_tracker.rs from_json", |s| {
             overlay::HostReputationTracker::new().from_json(s)
         }),
+        door!("error/wallet_refusal.rs from_name", |s| {
+            WalletRefusalClass::from_name(s)
+        }),
         door!("registry/types.rs try_from_str", |s| {
             registry::DefinitionType::try_from_str(s)
+        }),
+        door!("wallet/validation/crypto.rs validate_public_key", |s| {
+            wallet::validation::validate_public_key(s, "k")
         }),
         door!("primitives/p256.rs public_key_from_private", |s| {
             primitives::p256::public_key_from_private(s)
@@ -619,11 +613,18 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("primitives/p256.rs sign", |s| primitives::p256::sign(
             b"m", s
         )),
+        door!(
+            "auth/certificates/to_binary_key.rs certificate_key_bytes",
+            |s| { auth::certificates::certificate_key_bytes(s, "f") }
+        ),
+        door!("auth/utils/identity_key.rs assert_auth_identity_key", |s| {
+            auth::utils::assert_auth_identity_key(s)
+        }),
+        door!("auth/certificates/certificate_type.rs from_base64", |s| {
+            auth::CertificateType::from_base64(s)
+        }),
         door!("compat/ecies.rs decrypt_shared_base64", |s| {
             compat::ecies::decrypt_shared_base64(s, key, public)
-        }),
-        door!("transaction/merkle_path.rs compute_root", |s| {
-            path.compute_root(Some(s))
         }),
         door!("transaction/transaction.rs add_hash_puzzle_output", |s| {
             transaction::Transaction::new().add_hash_puzzle_output(s, s, 1)
@@ -653,6 +654,12 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             "auth/certificates/certificate.rs get_field_encryption_key_id_master",
             |s| auth::certificates::Certificate::get_field_encryption_key_id_master(s)
         ),
+        door!("auth/clients/payment.rs parse_known_txids_header", |s| {
+            auth::clients::parse_known_txids_header(Some(s))
+        }),
+        door!("auth/clients/payment.rs payment_transports_header", |s| {
+            auth::clients::payment_transports_header(Some(s))
+        }),
         door!("auth/transports/socketio/codec.rs decode", |s| {
             auth::transports::socketio::codec::EngineIoPacket::decode(s)
         }),
@@ -662,6 +669,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!(
             "auth/transports/socketio/codec.rs decode_polling_batch",
             |s| { auth::transports::socketio::codec::decode_polling_batch(s) }
+        ),
+        door!(
+            "auth/transports/socketio/codec.rs decode_event_args_text",
+            |s| auth::transports::socketio::codec::decode_event_args_text(s)
         ),
         door!(
             "block/header.rs from_hex",
@@ -677,7 +688,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             identity::KnownCertificateType::from_type_id(s)
         }),
         door!("identity/types.rs to_displayable_identity", |s: &str| {
-            contact_of(s).to_displayable_identity()
+            identity::Contact::new("n", s).to_displayable_identity()
         }),
     ];
     assert_eq!(doors.len(), DOORS);
@@ -716,4 +727,4 @@ fn every_public_text_door_answers_every_string_of_the_family() {
     feature = "socketio",
     feature = "totp"
 ))]
-const DOORS: usize = 104;
+const DOORS: usize = 109;

@@ -1,0 +1,487 @@
+{
+  "pin": "ts-stack@edf6e03 packages/sdk, bundled by bun 1.4.2",
+  "head": "ts-stack@57c5f13055b555b83c1ef368fff3650abd21b6ef packages/sdk, bundled by bun 1.4.2",
+  "runtime": "Node v22.18.0",
+  "note": "Spend without verifyFlags (the default mode) on each cell",
+  "cases": [
+    {
+      "name": "left_nine_bytes_two_pow_64_plus_2",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "020000000000000001"
+      ],
+      "lock": "b402aabb87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_nine_bytes_two_pow_64",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "000000000000000001"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: The top stack element must be truthy after script evaluation."
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_nine_bytes_high_first_eight",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "feffffffffffffff01"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (-2) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_nine_bytes_non_minimal_minus_2_v2",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "020000000000000080"
+      ],
+      "lock": "b4",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (-2) must be in range [0, 3]"
+      }
+    },
+    {
+      "name": "left_nine_bytes_non_minimal_minus_2_v1",
+      "version": 1,
+      "pushes": [
+        "aabbcc",
+        "020000000000000080"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: non-minimally encoded script number"
+      },
+      "head": {
+        "error": "Script evaluation error: non-minimally encoded script number"
+      }
+    },
+    {
+      "name": "left_nine_bytes_int64_min",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "000000000000008080"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      }
+    },
+    {
+      "name": "left_nine_bytes_int64_min_v1",
+      "version": 1,
+      "pushes": [
+        "aabbcc",
+        "000000000000008080"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      }
+    },
+    {
+      "name": "left_nine_bytes_two_pow_63",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "000000000000008000"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_nine_bytes_minus_int64_max",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "ffffffffffffff7f80"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (2147483647) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (-2147483648) must be in range [0, 3]"
+      }
+    },
+    {
+      "name": "left_nine_bytes_minus_two_pow_64_minus_1",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "ffffffffffffffff80"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (-1) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_ten_bytes_minimal",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "01000000000000000001"
+      ],
+      "lock": "b4",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_ten_bytes_non_minimal_v1",
+      "version": 1,
+      "pushes": [
+        "aabbcc",
+        "01000000000000000000"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: non-minimally encoded script number"
+      },
+      "head": {
+        "error": "Script evaluation error: non-minimally encoded script number"
+      }
+    },
+    {
+      "name": "left_ten_bytes_non_minimal_v2",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "01000000000000000000"
+      ],
+      "lock": "b4",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "left_eight_bytes_clamped",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "0200000000000001"
+      ],
+      "lock": "b4",
+      "pin": {
+        "error": "Script evaluation error: OP_LEFT length (2147483647) must be in range [0, 3]"
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (2147483647) must be in range [0, 3]"
+      }
+    },
+    {
+      "name": "right_nine_bytes_two_pow_64_plus_1",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "010000000000000001"
+      ],
+      "lock": "b501cc87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "right_nine_bytes_one_non_minimal_v2",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "010000000000000000"
+      ],
+      "lock": "b501cc87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "valid": true
+      }
+    },
+    {
+      "name": "right_hundred_bytes",
+      "version": 2,
+      "pushes": [
+        "aabbcc"
+      ],
+      "lock": "4c640100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007fb501cc87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "substr_nine_byte_length",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "01",
+        "010000000000000001"
+      ],
+      "lock": "b3",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "substr_nine_byte_offset",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "010000000000000001",
+        "01"
+      ],
+      "lock": "b3",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "substr_nine_byte_operands_in_int64",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "010000000000000000",
+        "010000000000000000"
+      ],
+      "lock": "b301bb87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "valid": true
+      }
+    },
+    {
+      "name": "split_nine_bytes",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "010000000000000001"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_eight_bytes",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "0100000000000001"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_two_pow_31",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "0000008000"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_int32_max",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "ffffff7f"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_past_the_data",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "04"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_negative",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "81"
+      ],
+      "lock": "7f",
+      "pin": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number less than or equal to the size of the second-from-top stack item."
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SPLIT requires the first stack item to be a non-negative number no greater than INT32_MAX and less than or equal to the size of the second-from-top stack item."
+      }
+    },
+    {
+      "name": "split_non_minimal_eight_byte_one",
+      "version": 2,
+      "pushes": [
+        "aabbcc",
+        "0100000000000000"
+      ],
+      "lock": "7f02bbcc8801aa87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "valid": true
+      }
+    },
+    {
+      "name": "witness_substr_nine_byte_minus_4",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f0904000000000000008054b3040405060787",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: OP_SUBSTR offset (-4) must be in range [0, 16) and length (4) must be in range [0, 20]"
+      }
+    },
+    {
+      "name": "witness_substr_ten_byte_4",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f0a0400000000000000000054b3040405060787",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "witness_left_nine_byte_minus_4",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f09040000000000000080b4040001020387",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: OP_LEFT length (-4) must be in range [0, 16]"
+      }
+    },
+    {
+      "name": "witness_right_nine_byte_minus_4",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f09040000000000000080b5040c0d0e0f87",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: OP_RIGHT length (-4) must be in range [0, 16]"
+      }
+    },
+    {
+      "name": "witness_fold_ten_byte_past_int64",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f0a000000000000000000040154b3040405060787",
+      "pin": {
+        "error": "Script evaluation error: OP_SUBSTR offset (0) must be in range [0, 16) and length (84) must be in range [0, 16]"
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    },
+    {
+      "name": "witness_fold_ten_byte_4",
+      "version": 2,
+      "pushes": [],
+      "lock": "10000102030405060708090a0b0c0d0e0f0a0400000000000000000054b3040405060787",
+      "pin": {
+        "valid": true
+      },
+      "head": {
+        "error": "Script evaluation error: script number overflow"
+      }
+    }
+  ]
+}

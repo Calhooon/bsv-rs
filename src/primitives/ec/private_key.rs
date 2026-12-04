@@ -10,7 +10,7 @@ use crate::primitives::BigNumber;
 use k256::ecdsa::signature::hazmat::PrehashSigner;
 use k256::ecdsa::SigningKey;
 use k256::elliptic_curve::zeroize::Zeroizing;
-use k256::SecretKey;
+use k256::{NonZeroScalar, SecretKey};
 use rand::rngs::OsRng;
 use rand::RngCore;
 
@@ -218,6 +218,9 @@ impl PrivateKey {
     }
 
     /// Exports the private key as raw 32 bytes.
+    ///
+    /// Reveals the secret scalar: `Debug` prints only the public key, and this
+    /// is the explicit conversion to the secret.
     pub fn to_bytes(&self) -> [u8; 32] {
         let bytes = self.inner.to_bytes();
         let mut result = [0u8; 32];
@@ -226,6 +229,8 @@ impl PrivateKey {
     }
 
     /// Exports the private key as a hex string.
+    ///
+    /// Reveals the secret scalar, as [`to_bytes`](Self::to_bytes) does.
     pub fn to_hex(&self) -> String {
         to_hex(&self.to_bytes())
     }
@@ -233,11 +238,13 @@ impl PrivateKey {
     /// Exports the private key as WIF (mainnet, compressed).
     ///
     /// Uses version byte 0x80 and includes the compression flag 0x01.
+    /// Reveals the secret scalar, as [`to_bytes`](Self::to_bytes) does.
     pub fn to_wif(&self) -> String {
         self.to_wif_with_prefix(0x80)
     }
 
     /// Exports the private key as WIF with a custom version prefix.
+    /// Reveals the secret scalar, as [`to_bytes`](Self::to_bytes) does.
     ///
     /// Common prefixes:
     /// - `0x80` - Mainnet
@@ -264,7 +271,9 @@ impl PrivateKey {
     ///
     /// # Returns
     ///
-    /// The shared secret as a public key (representing the resulting point)
+    /// The shared secret, a [`SharedSecret`](super::SharedSecret): its
+    /// `Debug` prints no secret, and it is revealed only through
+    /// `to_compressed`, `x` and `to_point`.
     ///
     /// # Example
     ///
@@ -280,8 +289,18 @@ impl PrivateKey {
     ///
     /// assert_eq!(alice_shared.to_compressed(), bob_shared.to_compressed());
     /// ```
-    pub fn derive_shared_secret(&self, other_pubkey: &PublicKey) -> Result<PublicKey> {
-        other_pubkey.mul_scalar(&self.to_bytes())
+    pub fn derive_shared_secret(&self, other_pubkey: &PublicKey) -> Result<super::SharedSecret> {
+        other_pubkey
+            .mul_secret(self)
+            .map(super::SharedSecret::from_point)
+    }
+
+    /// The secret scalar for the crate's own point arithmetic, in a wrapper
+    /// that wipes it when dropped (#912): a multiplication by this key reads
+    /// the scalar here and exports no byte copy of it through
+    /// [`to_bytes`](Self::to_bytes).
+    pub(crate) fn secret_scalar(&self) -> Zeroizing<NonZeroScalar> {
+        Zeroizing::new(self.inner.to_nonzero_scalar())
     }
 
     /// Derives a child private key using BRC-42 key derivation.

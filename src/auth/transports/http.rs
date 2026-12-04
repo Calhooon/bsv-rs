@@ -9,6 +9,11 @@
 //!   are sent as JSON POST to `/.well-known/auth`
 //! - General messages deserialize the payload into HTTP request components (method, URL, headers, body),
 //!   add auth headers, and make actual HTTP requests
+//!
+//! ## Payload Format for General Messages
+//!
+//! Request payload: `[request_id: 32][method: varint+str][url: varint+str][headers: varint+pairs][body: varint+bytes]`
+//! Response payload: `[request_id: 32, if present][status: varint][headers: varint+pairs][body: varint+bytes]`
 
 use crate::auth::types::AuthMessage;
 
@@ -20,6 +25,21 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use std::sync::RwLock as StdRwLock;
 use tokio::sync::RwLock;
+
+#[cfg(feature = "http")]
+mod body;
+#[cfg(feature = "http")]
+mod client;
+#[cfg(feature = "http")]
+mod general;
+#[cfg(feature = "http")]
+mod handshake;
+#[cfg(feature = "http")]
+mod json_syntax;
+#[cfg(feature = "http")]
+mod response_bounds;
+#[cfg(feature = "http")]
+mod unauthenticated;
 
 /// Transport trait for sending/receiving auth messages.
 #[async_trait]
@@ -51,7 +71,7 @@ pub mod headers {
     pub const NONCE: &str = "x-bsv-auth-nonce";
     /// Recipient's nonce from previous message (base64).
     pub const YOUR_NONCE: &str = "x-bsv-auth-your-nonce";
-    /// Message signature (base64 or hex).
+    /// Response signature (nonempty, even-length hex, at most 2048 characters).
     pub const SIGNATURE: &str = "x-bsv-auth-signature";
     /// Message type.
     pub const MESSAGE_TYPE: &str = "x-bsv-auth-message-type";
@@ -62,7 +82,7 @@ pub mod headers {
 }
 
 /// Deserialized HTTP request from General message payload.
-#[derive(Debug, Clone)]
+#[derive(Clone)] // Debug redacts every header value but the public names (auth/header_debug.rs)
 pub struct HttpRequest {
     /// Request ID (32 bytes, for correlation).
     pub request_id: [u8; 32],
@@ -88,9 +108,11 @@ impl HttpRequest {
 impl HttpRequest {
     /// Deserializes an HTTP request from payload bytes.
     ///
+    /// Format: `[request_id: 32][method: varint+str][path: varint+str][search: varint+str][headers: varint+pairs][body: varint+bytes]`
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         let mut cursor = 0;
 
+        // Read request ID (32 bytes)
         if payload.len() < 32 {
             return Err(Error::AuthError("Payload too short for request ID".into()));
         }
@@ -98,6 +120,7 @@ impl HttpRequest {
         request_id.copy_from_slice(&payload[..32]);
         cursor += 32;
 
+        // Read method (varint length + string)
         let (method_len, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let method = if method_len > 0 {
@@ -112,6 +135,7 @@ impl HttpRequest {
             "GET".to_string()
         };
 
+        // Read path (varint length + string, -1 means empty)
         let (path_len, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let path = if path_len > 0 {
@@ -126,6 +150,7 @@ impl HttpRequest {
             String::new()
         };
 
+        // Read search (varint length + string, -1 means empty)
         let (search_len, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let search = if search_len > 0 {
@@ -140,21 +165,24 @@ impl HttpRequest {
             String::new()
         };
 
+        // Read headers (varint count, then pairs of varint+string)
         let (header_count, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let count = if header_count > 0 {
             // Saturated, never truncated: a count past `usize` runs out of bytes.
-            usize::try_from(header_count).unwrap_or(usize::MAX)
+            crate::primitives::saturating_usize(header_count.unsigned_abs())
         } else {
             0
         };
-        // Bound the pre-allocation so a bogus count cannot OOM-abort before a read.
+        // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
+        // value len varint), so a bogus count cannot OOM-abort before any read.
         let mut headers = Vec::with_capacity(bounded_capacity(
             count,
             payload.len().saturating_sub(cursor),
             2,
         ));
         for _ in 0..count {
+            // Read key
             let (key_len, bytes_read) = read_varint(&payload[cursor..])?;
             cursor += bytes_read;
             let field = take(payload, cursor, key_len.max(0))
@@ -164,6 +192,7 @@ impl HttpRequest {
                 .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {}", e)))?;
             cursor += klen;
 
+            // Read value
             let (val_len, bytes_read) = read_varint(&payload[cursor..])?;
             cursor += bytes_read;
             let field = take(payload, cursor, val_len.max(0))
@@ -176,6 +205,7 @@ impl HttpRequest {
             headers.push((key, value));
         }
 
+        // Read body (varint length + bytes, -1 means empty)
         let (body_len, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let body = if body_len > 0 {
@@ -187,7 +217,8 @@ impl HttpRequest {
             Vec::new()
         };
 
-        // Refuse trailing bytes after the body (bsv-rs #843; the reference does too).
+        // Refuse any trailing bytes after the body: the reference does too
+        // (SimplifiedFetchTransport.ts:682; bsv-rs #843).
         if cursor != payload.len() {
             return Err(Error::AuthError(
                 "Authenticated request contains trailing bytes".into(),
@@ -261,7 +292,7 @@ impl HttpRequest {
 }
 
 /// HTTP response to be serialized as General message payload.
-#[derive(Debug, Clone)]
+#[derive(Clone)] // Debug redacts every header value but the public names (auth/header_debug.rs)
 pub struct HttpResponse {
     /// Request ID (32 bytes, from response header).
     pub request_id: [u8; 32],
@@ -312,6 +343,7 @@ impl HttpResponse {
     pub fn from_payload(payload: &[u8]) -> Result<Self> {
         let mut cursor = 0;
 
+        // Read request ID (32 bytes)
         if payload.len() < 32 {
             return Err(Error::AuthError(
                 "Response payload too short for request ID".into(),
@@ -321,19 +353,27 @@ impl HttpResponse {
         request_id.copy_from_slice(&payload[..32]);
         cursor += 32;
 
+        // Read status (varint): judged at full width, a value past the u16
+        // status field refused rather than folded to its low 16 bits.
         let (status, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
-        let status = status as u16;
+        let status = u16::try_from(status).map_err(|_| {
+            Error::AuthError(format!(
+                "authenticated response status out of range: {status}"
+            ))
+        })?;
 
+        // Read headers (varint count, then pairs)
         let (header_count, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let count = if header_count > 0 {
             // Saturated, never truncated: a count past `usize` runs out of bytes.
-            usize::try_from(header_count).unwrap_or(usize::MAX)
+            crate::primitives::saturating_usize(header_count.unsigned_abs())
         } else {
             0
         };
-        // Bound the pre-allocation so a bogus count cannot OOM-abort before a read.
+        // Bound the pre-allocation: each header is >= 2 bytes (key len varint +
+        // value len varint), so a bogus count cannot OOM-abort before any read.
         let mut headers = Vec::with_capacity(bounded_capacity(
             count,
             payload.len().saturating_sub(cursor),
@@ -363,10 +403,13 @@ impl HttpResponse {
             headers.push((key, value));
         }
 
+        // Read body (varint length + bytes, -1 means empty)
         let (body_len, bytes_read) = read_varint(&payload[cursor..])?;
         cursor += bytes_read;
         let body = if body_len > 0 {
-            // Strict (bsv-rs #843): refuse a body shorter than its length prefix.
+            // Strict (bsv-rs #843): refuse a body shorter than its length prefix,
+            // as the request reader and the reference's StrictResponseReader do; a
+            // lenient short body let an over-claim swallow a suffix past this check.
             let field = take(payload, cursor, body_len)
                 .ok_or_else(|| Error::AuthError("Response payload too short for body".into()))?;
             cursor += field.len();
@@ -375,7 +418,8 @@ impl HttpResponse {
             Vec::new()
         };
 
-        // Refuse trailing bytes after the body (bsv-rs #843; the reference does too).
+        // Refuse any trailing bytes after the body: the reference does too
+        // (AuthFetch.ts StrictResponseReader.assertFinished; bsv-rs #843).
         if cursor != payload.len() {
             return Err(Error::AuthError(
                 "Authenticated response contains trailing bytes.".into(),
@@ -449,6 +493,10 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
 
 /// Writes a value as a Bitcoin-style varint.
 /// Use value = -1 for "empty/missing" convention (writes 0xFF followed by 8 bytes of 0xFF).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "writer narrows by chosen prefix"
+)]
 fn write_varint(value: i64) -> Vec<u8> {
     if value < 0 {
         // -1 means "empty/missing" - write as 0xFF followed by 8 bytes of 0xFF
@@ -475,13 +523,19 @@ fn write_varint(value: i64) -> Vec<u8> {
 /// HTTP-based transport for authentication.
 ///
 /// Sends auth messages to `.well-known/auth` endpoint for handshake,
-/// and general messages as HTTP requests with auth headers.
+/// and general messages as HTTP requests with auth headers. A general answer without
+/// `x-bsv-auth-version`, `x-bsv-auth-identity-key` or `x-bsv-auth-signature` is refused in the
+/// reference's words before its body becomes a message (#354): an unsigned 429, 502, 503 or
+/// 504 is a transport fault of #73's and #87's classes (a gateway or a limiter answered), any
+/// other status `Error::AuthError`, the named host's own answer.
 pub struct SimplifiedFetchTransport {
     /// Base URL of the remote server.
     base_url: String,
     /// HTTP client (only available with `http` feature).
     #[cfg(feature = "http")]
     client: reqwest::Client,
+    #[cfg(feature = "http")]
+    limits: body::ResponseLimits,
     /// Callback for incoming messages (uses std RwLock for synchronous access).
     callback: Arc<StdRwLock<Option<Box<TransportCallback>>>>,
 }
@@ -495,28 +549,21 @@ impl std::fmt::Debug for SimplifiedFetchTransport {
 }
 
 impl SimplifiedFetchTransport {
-    /// Creates a new HTTP transport.
+    /// Creates a new HTTP transport with this crate's client: a 30 s request
+    /// timeout (`REQUEST_TIMEOUT`) and a 10 s connect timeout, no idle
+    /// connection reuse, and no redirect followed (a redirect status is
+    /// refused, bsv-rs#320). To set the client's policy, use
+    /// [`SimplifiedFetchTransport::with_client`].
     ///
     /// # Arguments
     /// * `base_url` - Base URL of the remote server (e.g., `https://example.com`)
     pub fn new(base_url: &str) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
-            // Egress-NAT'd hosts (e.g. Cloudflare Containers) silently drop idle
-            // keep-alive sockets. reqwest's default pool then reuses a half-dead
-            // connection and the next request HANGS INDEFINITELY — `Client::new()`
-            // sets no timeout, so there is nothing to break the hang. This wedged
-            // the BRC-104 General POST (`/sendMessage`) from the deployed MPC
-            // cosigner. Bound every request (overall + connect) and disable
-            // idle-socket reuse so a dropped keep-alive forces a fresh connection
-            // instead of a hang.
             #[cfg(feature = "http")]
-            client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
-                .connect_timeout(std::time::Duration::from_secs(10))
-                .pool_max_idle_per_host(0)
-                .build()
-                .unwrap_or_else(|_| reqwest::Client::new()),
+            client: client::default_client(),
+            #[cfg(feature = "http")]
+            limits: body::ResponseLimits::default(),
             callback: Arc::new(StdRwLock::new(None)),
         }
     }
@@ -636,216 +683,10 @@ impl Transport for SimplifiedFetchTransport {
                 | MessageType::InitialResponse
                 | MessageType::CertificateRequest
                 | MessageType::CertificateResponse => {
-                    // Send as JSON POST to .well-known/auth
-                    let response = self
-                        .client
-                        .post(self.auth_url())
-                        .json(message)
-                        .send()
-                        .await
-                        .map_err(|e| Error::AuthError(format!("HTTP request failed: {}", e)))?;
-
-                    if !response.status().is_success() {
-                        let status = response.status();
-                        let body = response.text().await.unwrap_or_default();
-                        return Err(Error::AuthError(format!(
-                            "Auth endpoint returned {}: {}",
-                            status, body
-                        )));
-                    }
-
-                    // Parse response as AuthMessage
-                    let response_text = response.text().await.map_err(|e| {
-                        Error::AuthError(format!("Failed to read auth response: {}", e))
-                    })?;
-
-                    let response_message: AuthMessage = serde_json::from_str(&response_text)
-                        .map_err(|e| {
-                            Error::AuthError(format!(
-                                "Failed to parse auth response: {} - body: {}",
-                                e, response_text
-                            ))
-                        })?;
-
-                    // Invoke callback with response
-                    self.invoke_callback(response_message).await?;
+                    self.send_auth_message(message).await?;
                 }
                 MessageType::General => {
-                    // BRC-104: For General messages, deserialize payload as HTTP request,
-                    // add auth headers, and make actual HTTP request
-
-                    let payload = message.payload.as_ref().ok_or_else(|| {
-                        Error::AuthError("General message must have payload".into())
-                    })?;
-
-                    // Parse the HTTP request from payload
-                    let http_request = HttpRequest::from_payload(payload)?;
-
-                    // Build URL
-                    let url = format!("{}{}", self.base_url, http_request.url_postfix());
-
-                    // Build request with auth headers
-                    let mut request_builder = match http_request.method.to_uppercase().as_str() {
-                        "GET" => self.client.get(&url),
-                        "POST" => self.client.post(&url),
-                        "PUT" => self.client.put(&url),
-                        "DELETE" => self.client.delete(&url),
-                        "PATCH" => self.client.patch(&url),
-                        "HEAD" => self.client.head(&url),
-                        _ => self.client.request(
-                            reqwest::Method::from_bytes(http_request.method.as_bytes())
-                                .unwrap_or(reqwest::Method::GET),
-                            &url,
-                        ),
-                    };
-
-                    // Add auth headers
-                    request_builder = request_builder
-                        .header(headers::VERSION, &message.version)
-                        .header(headers::IDENTITY_KEY, message.identity_key.to_hex());
-
-                    if let Some(ref nonce) = message.nonce {
-                        request_builder = request_builder.header(headers::NONCE, nonce);
-                    }
-
-                    if let Some(ref your_nonce) = message.your_nonce {
-                        request_builder = request_builder.header(headers::YOUR_NONCE, your_nonce);
-                    }
-
-                    if let Some(ref sig) = message.signature {
-                        request_builder = request_builder
-                            .header(headers::SIGNATURE, crate::primitives::to_hex(sig));
-                    }
-
-                    // Add request ID header
-                    request_builder = request_builder.header(
-                        headers::REQUEST_ID,
-                        crate::primitives::to_base64(&http_request.request_id),
-                    );
-
-                    // Add original headers from payload (x-bsv-*, authorization, content-type)
-                    for (key, value) in &http_request.headers {
-                        let lower_key = key.to_lowercase();
-                        if lower_key.starts_with("x-bsv-")
-                            || lower_key == "authorization"
-                            || lower_key == "content-type"
-                        {
-                            // Skip x-bsv-auth-* headers (we add our own)
-                            if !lower_key.starts_with("x-bsv-auth") {
-                                request_builder =
-                                    request_builder.header(key.as_str(), value.as_str());
-                            }
-                        }
-                    }
-
-                    // Add body if present
-                    if !http_request.body.is_empty() {
-                        request_builder = request_builder.body(http_request.body.clone());
-                    }
-
-                    // Send request
-                    let response = request_builder
-                        .send()
-                        .await
-                        .map_err(|e| Error::AuthError(format!("HTTP request failed: {}", e)))?;
-
-                    // Extract response headers and body
-                    let response_status = response.status().as_u16();
-                    let response_headers = response.headers().clone();
-                    let response_body = response
-                        .bytes()
-                        .await
-                        .map_err(|e| Error::AuthError(format!("Failed to read response: {}", e)))?
-                        .to_vec();
-
-                    // Note: Auth headers on response are optional - not all servers return them.
-                    // The Peer verifies the delivered message before a listener sees it (`Peer::start`); a forged response is refused there.
-
-                    // Extract request ID from response
-                    let response_request_id: [u8; 32] =
-                        if let Some(rid) = response_headers.get(headers::REQUEST_ID) {
-                            let rid_str = rid.to_str().unwrap_or_default();
-                            crate::primitives::from_base64(rid_str)?
-                                .try_into()
-                                .map_err(|_| Error::AuthError("Invalid request ID length".into()))?
-                        } else {
-                            http_request.request_id // Use original if not provided
-                        };
-
-                    // Extract non-auth headers (x-bsv-* except x-bsv-auth-*, authorization)
-                    let mut included_headers: Vec<(String, String)> = Vec::new();
-                    for (key, value) in response_headers.iter() {
-                        let key_str = key.as_str().to_lowercase();
-                        if (key_str.starts_with("x-bsv-") || key_str == "authorization")
-                            && !key_str.starts_with("x-bsv-auth")
-                        {
-                            if let Ok(v) = value.to_str() {
-                                included_headers.push((key_str, v.to_string()));
-                            }
-                        }
-                    }
-                    // Sort headers for consistent ordering
-                    included_headers.sort_by(|a, b| a.0.cmp(&b.0));
-
-                    // Build response payload
-                    let http_response = HttpResponse {
-                        request_id: response_request_id,
-                        status: response_status,
-                        headers: included_headers,
-                        body: response_body,
-                    };
-
-                    // Build response AuthMessage
-                    // Note: Identity key header is optional - server may not return it
-                    let response_identity = if let Some(resp_identity_key) = response_headers
-                        .get(headers::IDENTITY_KEY)
-                        .and_then(|v| v.to_str().ok())
-                    {
-                        crate::primitives::PublicKey::from_hex(resp_identity_key)?
-                    } else {
-                        // Use the identity key from the original request message
-                        message.identity_key.clone()
-                    };
-
-                    let mut response_message =
-                        AuthMessage::new(MessageType::General, response_identity);
-                    response_message.payload = Some(http_response.to_payload());
-
-                    // Extract nonces from response headers
-                    if let Some(nonce) = response_headers.get(headers::NONCE) {
-                        response_message.nonce = nonce.to_str().ok().map(String::from);
-                    }
-                    if let Some(your_nonce) = response_headers.get(headers::YOUR_NONCE) {
-                        response_message.your_nonce = your_nonce.to_str().ok().map(String::from);
-                    }
-
-                    // Extract signature
-                    if let Some(sig) = response_headers.get(headers::SIGNATURE) {
-                        let sig_str = sig.to_str().unwrap_or_default();
-                        // Try hex first, then base64
-                        response_message.signature = crate::primitives::from_hex(sig_str)
-                            .or_else(|_| crate::primitives::from_base64(sig_str))
-                            .ok();
-                    }
-
-                    // Check for certificate request in response
-                    if let Some(msg_type) = response_headers.get(headers::MESSAGE_TYPE) {
-                        if msg_type.to_str().ok() == Some("certificateRequest") {
-                            // Handle certificate request in response
-                            if let Some(req_certs) =
-                                response_headers.get(headers::REQUESTED_CERTIFICATES)
-                            {
-                                if let Ok(requested) =
-                                    serde_json::from_str(req_certs.to_str().unwrap_or("{}"))
-                                {
-                                    response_message.requested_certificates = Some(requested);
-                                }
-                            }
-                        }
-                    }
-
-                    // Invoke callback with response
-                    self.invoke_callback(response_message).await?;
+                    self.send_general_message(message).await?;
                 }
             }
 

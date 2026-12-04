@@ -38,10 +38,15 @@
 //! let version = wallet.get_version("myapp.example.com").await?;
 //! ```
 
+pub(crate) mod byte_fields;
+pub(crate) mod result_values;
+
 #[cfg(feature = "http")]
 mod http_json;
 #[cfg(feature = "http")]
 mod http_wire;
+#[cfg(feature = "http")]
+mod origin;
 
 #[cfg(feature = "http")]
 pub use http_json::HttpWalletJson;

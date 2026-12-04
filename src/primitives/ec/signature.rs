@@ -152,6 +152,10 @@ impl Signature {
     /// # Returns
     ///
     /// The DER-encoded signature bytes
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "DER component lengths fit u8"
+    )]
     pub fn to_der(&self) -> Vec<u8> {
         // Ensure we use low-S form for DER encoding
         let sig = self.to_low_s();

@@ -14,8 +14,12 @@ Registry entries are stored as PushDrop tokens on-chain, allowing decentralized 
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module root; re-exports and constants |
-| `types.rs` | Definition types, queries, tokens, result types |
-| `client.rs` | RegistryClient implementation; the three resolves ask the lookup service and return only the definitions they can authenticate as their named operator's (`authenticated`): this line reads no operator-signed definition token, so none (`tests/registry_resolve_authenticated.rs`); `list_own_registry_entries` lists the caller's own outputs as before |
+| `types.rs` | Definition types, queries, tokens, result types; its unit tests in `types_tests.rs` since #843d9 |
+| `client.rs` | RegistryClient implementation; the three resolvers read the lookup's answer through one reader (`read_definitions`): each output's definition token through `token::data_fields` (lock-before alone since #537, `tests/registry_lock_position_537.rs`; signed and verified since #543), a refused token skipped as `RegistryClient.ts:392,445` skip it, then the registry reader's checks (`definition_checks.rs`), a definition that fails them skipped; `list_own_registry_entries` re-derives each listed output from the listing's BEEF (`authenticate::ListedBeef`, #1075), its definition through `token::data_fields` alone, no definition check; `register_definition` and `update_definition` write it through `token::lock_definition` |
+| `definition_checks.rs` | The registry reader's checks on a resolved definition (crate-private): its fields as the reference's client checks a definition (`ts-stack@edf6e03` `RegistryClient.ts:36-198`, `validateDefinitionData`, applied on read at `:737-776`; text lengths in UTF-8 bytes without control bytes, a URL with a scheme `http` or `https` and no credentials or fragment, a canonical protocol ID, a certificate's fields a JSON object of at most 64 descriptors), and the query re-applied to each answered definition as the lookup services apply it (`overlays/topics/src/{basketmap,protomap,certmap}/*LookupService.ts`, `*StorageManager.ts`: the operators, then the ID, else the name; a protocol's name before its ID, exactly; a basket's or certificate's name as the services' fuzzy expression, case-insensitive). It judges a URL naming `http` or `https` by its scheme, user name, password, fragment and length alone, and admits what it cannot judge; it rewrites no field, a URL among them. Witness `tests/registry_definition_checks.rs`; vector `tests/vectors/registry_definition_checks.json` (recorder `tests/support/registry_definition_checks.mjs`) |
+| `token.rs` | The reference's definition token (#543; `ts-stack@edf6e03` `registryTokenValidation.ts:13-64`, `RegistryClient.ts:308-342,688-722`, `PushDrop.ts:146-202`): `decode_and_verify_registry_token` (public, re-exported at `registry::`): the canonical lock-before envelope of 7/7/8 fields, 16 KiB a field and 64 KiB in all, strict UTF-8, a `05` locking key refused in `Point.fromDER`'s words, the operator text read as a key by `PublicKey::from_hex` (the reference's `PublicKey.fromString`, lenient since #498) for the linkage, the locking key `anyone` derives for the operator, the operator text then judged as `verifySignature`'s counterparty (`wallet::validation::crypto::public_key_hex`, `validatePublicKey` at `validationHelpers.ts:185-196,522-534`: 66 hex characters, either case, a compressed valid point; an uncompressed, odd-length, hybrid or `02 || (p+1)` operator refused), the signature verified by `ProtoWallet::anyone()`, refused as `Error::RegistryError` in the reference's words; `lock_definition`: the wallet's key for `anyone` with `for_self`, its signature over the data fields for `anyone`, appended last (through `PushDrop::lock_with_wallet` since #816: the key text judged before the signature is asked, `tests/pushdrop_lock_key_order_816.rs`). Witnesses `tests/registry_token_fields_543.rs`, `tests/registry_token_words_543.rs`; vector `tests/vectors/registry_token_fields_543.json` (recorder `tests/support/registry_token_fields_543.mjs`); #544 states it complete against `registryTokenValidation.ts:19-64` (nothing missing; `tests/registry_envelope_544.rs`, green on the base) |
+| `authenticate.rs` | A held record re-derived from its own BEEF before revoke and update spend it (#1075; `ts-stack@edf6e03` `RegistryClient.ts:453-513`, `authenticateRegistryRecord`, called at `:524` and `:594`): `authenticate_record` (crate-private) checks the txid (64 hex digits, held lower case), the BEEF (present, non-empty, at most 256 MiB), the transaction of that txid in it (its subject alone, no ancestry linked), the output at the index (present, 1 satoshi), the record's satoshis and locking script against it, and parses the definition from that output's script through `token::data_fields`; then the wallet is asked for its identity key and `owned_by` judges the operator by it (the reference's order, `:496-499`); a disagreement is `Error::RegistryError` in the reference's words before createAction, and both doors then read the re-derived record alone. `ListedBeef` reads a listing's BEEF once into one immutable buffer (`Arc<[u8]>`) and gives every record it re-derives a handle to that one buffer, as `go-sdk@2ca481c` gives every record the one `listResult.BEEF` slice (`registry/methods.go:333`); the reference's `listOwnRegistryEntries` copies the BEEF into each record (`:443`, a fresh `Array.from(beef)` per output), the records' serialized form unchanged; an output that fails is skipped, the listing's first 1000 outputs alone read (`MAX_REGISTRY_RESULTS`, `:31,415`). Stated: the definition checks (`definition_checks.rs`) are not applied to it, where the reference's `#parseLockingScript` applies `validateDefinitionData` (`RegistryClient.ts:728-776`) at both doors and in its listing, as this crate's `list_own_registry_entries` does not apply them either; the empty-field and ownership refusals keep this crate's words. Witness `tests/registry_authenticate_record_1075.rs` |
+| `unlock.rs` | The token's spend on revoke and update (#548; `ts-stack@edf6e03` `RegistryClient.ts:540-548`, `:630-639`, `PushDrop.ts:217-262`): `token_spends` finds the token's input in the wallet's signable transaction by its outpoint and signs it through `wallet::pushdrop::sign` (the type's protocol, key ID `1`, counterparty `anyone`, SIGHASH_ALL \| FORKID over the record's satoshis and locking script), the spend keyed by that input index; an empty script at the output index before #548; the client's signAction carries the signable reference as base64 (`to_base64`, the UTF-8 reading of its bytes until #548's review). `completeBoundAction`'s bindings, abort and signAction options are not ported here (stated); the record it signs is the one `authenticate.rs` re-derived (#1075). Witness `tests/registry_unlocking_548.rs`; vector `tests/vectors/registry_unlocking_548.json` (recorder `tests/support/registry_unlocking_548.mjs`) |
 
 ## Key Exports
 
@@ -32,14 +36,8 @@ pub use types::{
     RegistryRecord,              // Definition + token combined
 };
 
-// Result types (matching Go SDK transaction types)
-pub use types::{
-    RegisterDefinitionResult,    // Result from register_definition()
-    RevokeDefinitionResult,      // Result from revoke_own_registry_entry()
-    UpdateDefinitionResult,      // Result from update_definition()
-    BroadcastSuccess,            // Success info with txid and message
-    BroadcastFailure,            // Failure info with code and description
-};
+// No result type of this module since #843: the three doors return
+// `Result<transaction::BroadcastResult>` (the section "The broadcast answer")
 
 // Query types
 pub use types::{
@@ -80,17 +78,17 @@ pub enum DefinitionType {
 
 impl DefinitionType {
     pub fn as_str(&self) -> &'static str
-    pub fn try_from_str(s: &str) -> Option<Self>
+    pub fn try_from_str(s: &str) -> Option<Self>  // "basket", "protocol", "certificate" case for case, as serde (#819)
     pub fn lookup_service(&self) -> &'static str    // ls_basketmap, etc.
     pub fn broadcast_topic(&self) -> &'static str   // tm_basketmap, etc.
     pub fn wallet_basket(&self) -> &'static str     // basketmap, etc.
     pub fn wallet_protocol(&self) -> (u8, &'static str)
-    pub fn expected_field_count(&self) -> usize     // 6 for basket/protocol, 7 for cert
+    pub fn expected_field_count(&self) -> usize     // the script's: 7 for basket/protocol, 8 for cert (the signature last; 6/6/7 before #543)
 }
 
 // Also implements Display and FromStr traits
 impl std::fmt::Display for DefinitionType { ... }
-impl std::str::FromStr for DefinitionType { ... }  // Returns crate::Error on failure
+impl std::str::FromStr for DefinitionType { ... }  // Returns crate::Error on failure; another case is a failure (#819)
 ```
 
 ### DefinitionData (Go SDK Compatible)
@@ -204,7 +202,7 @@ pub struct CertificateDefinitionData {
     pub description: String,
     #[serde(rename = "documentationURL")]
     pub documentation_url: String,
-    pub fields: HashMap<String, CertificateFieldDescriptor>,
+    pub fields: SeededHashMap<String, CertificateFieldDescriptor>,
     #[serde(rename = "registryOperator")]
     pub registry_operator: String,   // Operator pubkey (auto-set)
 }
@@ -227,25 +225,13 @@ impl CertificateDefinitionData {
 
 Schema descriptor for certificate fields with `friendly_name`, `description`, `field_type` ("text", "imageURL", "other"), and `field_icon`. Builder methods: `text()`, `image_url()`, `new()`, `with_description()`, `with_icon()`.
 
-### Result Types
+### The broadcast answer (#843)
 
-All operation results (`RegisterDefinitionResult`, `RevokeDefinitionResult`, `UpdateDefinitionResult`) share the same structure:
-
-```rust
-pub struct RegisterDefinitionResult {
-    pub success: Option<BroadcastSuccess>,  // txid, message
-    pub failure: Option<BroadcastFailure>,  // code, description
-}
-
-impl RegisterDefinitionResult {
-    pub fn is_success(&self) -> bool
-    pub fn is_failure(&self) -> bool
-}
-```
+`register_definition`, `revoke_own_registry_entry` and `update_definition` return `Result<transaction::BroadcastResult>`: the overlay broadcaster's own answer, as the reference's three doors return `await broadcaster.broadcast(transaction)` (`RegistryClient.ts:308,343-352`, `:521-523,570-579`, `:589-592,669-677` at `ts-stack@edf6e03`) and go-sdk@2ca481c answers the transaction package's success and failure (`registry/interfaces.go:147-157`, `registry/methods.go:118-122,486`). `Ok(Ok(response))` is a broadcast the overlay took (`response.txid` the transaction's `Txid`), `Ok(Err(failure))` one it refused, a returned value carrying the broadcaster's own `code` and `description` (until #843 the code was `BROADCAST_ERROR` and the broadcaster's words were dropped), `Err` a call that did not reach its broadcast. The three share one private tail, `broadcast_definition`: the wallet's transaction read from its BEEF (bytes that are no transaction an `Err(RegistryError)`, as the reference's `Transaction.fromAtomicBEEF` throws; until #843 answered as a success naming the txid `signed`, a text no `Txid` holds), a `TopicBroadcaster` of the type's topic over this client's resolver (as the reference passes `resolver: this.resolver`, `:346-349`; a default resolver of the preset until #843), its answer returned. `RegisterDefinitionResult`, `RevokeDefinitionResult`, `UpdateDefinitionResult` and this module's `BroadcastSuccess` and `BroadcastFailure` are removed, not re-pointed: `result.is_success()` is `result.is_ok()`, `result.success` is `result.ok()`, `result.failure` is `result.err()`. Pinned by `tests/broadcast_answer_one_type_843.rs`, the unit module `broadcast_843` of `client_tests.rs` and `tests/arch_txid_text_holders_843.rs`.
 
 ### TokenData
 
-On-chain UTXO reference with `txid`, `output_index`, `satoshis`, `locking_script`, and optional `beef` for SPV. Constructors: `new()`, `with_beef()`. Method: `outpoint()` returns "txid.outputIndex".
+On-chain UTXO reference with `txid` (a `Txid` since #843, text until then; its JSON the same 64 lower-case hex digits through `wallet::types::hex_txid`, either case read and any other text refused at the read, so the reference's refusal of a record whose txid is not 64 hex digits is the type's), `output_index`, `satoshis`, `locking_script`, and optional `beef` for SPV. `beef` is an `Option<Arc<[u8]>>` (a shared, immutable buffer): a listing's records hold handles to one buffer rather than a copy each, and the field serializes byte for byte as the former `Option<Vec<u8>>` did. Constructors: `new()`, `with_beef()` (its `beef` is `Arc<[u8]>`; a caller with a `Vec<u8>` passes `bytes.into()`). Method: `outpoint()` returns "txid.outputIndex".
 
 ### RegistryRecord
 
@@ -268,7 +254,7 @@ impl RegistryRecord {
     pub fn get_definition_type(&self) -> DefinitionType
     pub fn get_registry_operator(&self) -> &str
     pub fn identifier(&self) -> String
-    pub fn txid(&self) -> &str
+    pub fn txid(&self) -> Txid                 // `&str` until #843
     pub fn output_index(&self) -> u32
     pub fn outpoint(&self) -> String
 
@@ -295,20 +281,19 @@ impl<W: WalletInterface> RegistryClient<W> {
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self
 
     // Single registration method (Go SDK: RegisterDefinition)
-    pub async fn register_definition(&self, data: DefinitionData) -> Result<RegisterDefinitionResult>
+    pub async fn register_definition(&self, data: DefinitionData) -> Result<BroadcastResult>   // transaction::BroadcastResult (#843)
 
-    // Resolution methods (typed returns): a definition only when authenticated as its
-    // named operator's; this line reads no operator-signed token, so none
+    // Resolution methods (typed returns)
     pub async fn resolve_basket(&self, query: BasketQuery) -> Result<Vec<BasketDefinitionData>>
     pub async fn resolve_protocol(&self, query: ProtocolQuery) -> Result<Vec<ProtocolDefinitionData>>
     pub async fn resolve_certificate(&self, query: CertificateQuery) -> Result<Vec<CertificateDefinitionData>>
 
     // Management methods (Go SDK compatible signatures)
     pub async fn list_own_registry_entries(&self, definition_type: DefinitionType) -> Result<Vec<RegistryRecord>>
-    pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<RevokeDefinitionResult>
+    pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<BroadcastResult>
 
     // Update method (TypeScript SDK compatible)
-    pub async fn update_definition(&self, record: &RegistryRecord, updated_data: DefinitionData) -> Result<UpdateDefinitionResult>
+    pub async fn update_definition(&self, record: &RegistryRecord, updated_data: DefinitionData) -> Result<BroadcastResult>
 
     // Network configuration
     pub fn set_network(&mut self, network: NetworkPreset)
@@ -318,10 +303,11 @@ impl<W: WalletInterface> RegistryClient<W> {
 ### RegistryClientConfig
 
 ```rust
+#[non_exhaustive] // #843d8c
 pub struct RegistryClientConfig {
     pub network_preset: NetworkPreset,    // Mainnet, Testnet, Local
     pub resolver: Option<Arc<LookupResolver>>,
-    pub originator: Option<String>,
+    pub originator: Option<String>,       // None: no originator to the wallet ("registry-client" until #329)
     pub accept_delayed_broadcast: bool,
 }
 
@@ -376,11 +362,13 @@ if let Some(entry) = entries.first() {
 
 ## PushDrop Token Format
 
-Registry entries use PushDrop tokens with individual fields (not JSON blobs):
+Registry entries use PushDrop tokens with individual fields (not JSON blobs), the reference's since #543: the data fields, then the operator's signature over their bytes concatenated (`createSignature`, the type's protocol, key ID `1`, counterparty `anyone`), locked lock-before with the wallet's key for the same protocol and key ID, counterparty `anyone`, `for_self` true (the key `KeyDeriver::new(None)` derives for the operator):
 
-- **Basket (6 fields)**: basketID, name, iconURL, description, documentationURL, registryOperator
-- **Protocol (6 fields)**: protocolID (JSON: `[level, "name"]`), name, iconURL, description, documentationURL, registryOperator
-- **Certificate (7 fields)**: type, name, iconURL, description, documentationURL, fields (JSON), registryOperator
+- **Basket (7 fields)**: basketID, name, iconURL, description, documentationURL, registryOperator, signature
+- **Protocol (7 fields)**: protocolID (JSON: `[level,"name"]`, `JSON.stringify`'s, compact since #543), name, iconURL, description, documentationURL, registryOperator, signature
+- **Certificate (8 fields)**: type, name, iconURL, description, documentationURL, fields (JSON), registryOperator, signature
+
+`to_pushdrop_fields`/`from_pushdrop_fields` carry the data fields alone (6/6/7), as the reference's `#buildPushDropFields` does. A token written before #543 (6/6/7, unsigned, the identity key) is skipped by every reader. Residues (stated in the #543 changelog entry): the certificate `fields` JSON written in `HashMap` order, and no URL normalization at the writer.
 
 ## JSON Serialization
 
@@ -426,3 +414,7 @@ The `registry` feature automatically enables the `overlay` feature.
 - `../wallet/CLAUDE.md` - Wallet module (WalletInterface)
 - `../script/templates/CLAUDE.md` - PushDrop template
 - `../CLAUDE.md` - Root SDK documentation
+
+## Open enums (#843d9)
+
+`DefinitionType`, `DefinitionData`: `#[non_exhaustive]` since #843d9 (#843's row 9), each defined inside `crate::util::non_exhaustive::non_exhaustive_enum!` under its public path, which writes into its doc the every-variant `compile_fail` match and its wildcard twin from the definition (`tests/arch_non_exhaustive_pins_819.rs` holds the pin, `tests/arch_non_exhaustive_843d.rs` that every `pub enum` is open or a row of `CLOSED_ENUMS`). A later variant is additive: a `match` outside the crate ends in a wildcard arm, and at a door that arm refuses, it never skips. Inside the crate the attribute binds nothing: every match under `src/` stays exhaustive, and no wildcard arm is added for it. Building a variant and serde are unchanged. `DefinitionType::try_from_str` is held against the definition by `every_definition_type_of_the_definition_reads_back_from_its_text_843d9`. `types.rs`'s unit tests live in `types_tests.rs` since #843d9 (the module is still `tests`), which made the room under the file's ratchet line.

@@ -39,225 +39,20 @@ use crate::primitives::bsv::schnorr::Schnorr;
 use crate::primitives::hash::sha256_hmac;
 use crate::primitives::{sha256, PrivateKey, PublicKey, Signature};
 
-use super::key_deriver::KeyDeriverApi;
-use super::types::{Counterparty, Protocol, SecurityLevel};
+use super::hmac_tag::HmacVerifier;
+use super::interface::{RevealCounterpartyKeyLinkageArgs, RevealSpecificKeyLinkageArgs};
+use super::key_args::{
+    CreateHmacArgs, CreateHmacResult, CreateSignatureArgs, CreateSignatureResult, DecryptArgs,
+    DecryptResult, EncryptArgs, EncryptResult, GetPublicKeyArgs, GetPublicKeyResult,
+    VerifyHmacArgs, VerifyHmacResult, VerifySignatureArgs, VerifySignatureResult,
+};
+use super::key_deriver::{KeyDeriver, KeyDeriverApi};
+use super::types::{
+    Counterparty, KeyLinkageResult, Protocol, RevealCounterpartyKeyLinkageResult,
+    RevealSpecificKeyLinkageResult, SecurityLevel,
+};
+use super::validation::crypto;
 use super::CachedKeyDeriver;
-
-// =============================================================================
-// Argument and Result Types
-// =============================================================================
-
-/// Arguments for getting a public key.
-#[derive(Debug, Clone)]
-pub struct GetPublicKeyArgs {
-    /// If true, return the identity (root) public key.
-    pub identity_key: bool,
-    /// The protocol identifier (required if identity_key is false).
-    pub protocol_id: Option<Protocol>,
-    /// The key identifier (required if identity_key is false).
-    pub key_id: Option<String>,
-    /// The counterparty for derivation.
-    pub counterparty: Option<Counterparty>,
-    /// If true, derive the key for self; otherwise for counterparty.
-    pub for_self: Option<bool>,
-}
-
-/// Result of getting a public key.
-#[derive(Debug, Clone)]
-pub struct GetPublicKeyResult {
-    /// The public key as a hex string.
-    pub public_key: String,
-}
-
-/// Arguments for encryption.
-#[derive(Debug, Clone)]
-pub struct EncryptArgs {
-    /// The plaintext data to encrypt.
-    pub plaintext: Vec<u8>,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-}
-
-/// Result of encryption.
-#[derive(Debug, Clone)]
-pub struct EncryptResult {
-    /// The encrypted ciphertext (IV + ciphertext + auth tag).
-    pub ciphertext: Vec<u8>,
-}
-
-/// Arguments for decryption.
-#[derive(Debug, Clone)]
-pub struct DecryptArgs {
-    /// The ciphertext to decrypt (IV + ciphertext + auth tag).
-    pub ciphertext: Vec<u8>,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-}
-
-/// Result of decryption.
-#[derive(Debug, Clone)]
-pub struct DecryptResult {
-    /// The decrypted plaintext.
-    pub plaintext: Vec<u8>,
-}
-
-/// Arguments for creating an HMAC.
-#[derive(Debug, Clone)]
-pub struct CreateHmacArgs {
-    /// The data to create HMAC for.
-    pub data: Vec<u8>,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-}
-
-/// Result of creating an HMAC.
-#[derive(Debug, Clone)]
-pub struct CreateHmacResult {
-    /// The HMAC (32 bytes).
-    pub hmac: [u8; 32],
-}
-
-/// Arguments for verifying an HMAC.
-#[derive(Debug, Clone)]
-pub struct VerifyHmacArgs {
-    /// The data that was HMACed.
-    pub data: Vec<u8>,
-    /// The HMAC to verify.
-    pub hmac: [u8; 32],
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-}
-
-/// Result of verifying an HMAC.
-#[derive(Debug, Clone)]
-pub struct VerifyHmacResult {
-    /// True if the HMAC is valid.
-    pub valid: bool,
-}
-
-/// Arguments for creating a signature.
-#[derive(Debug, Clone)]
-pub struct CreateSignatureArgs {
-    /// The data to sign (will be SHA-256 hashed if hash_to_directly_sign is None).
-    pub data: Option<Vec<u8>>,
-    /// A pre-computed hash to sign directly.
-    pub hash_to_directly_sign: Option<[u8; 32]>,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-}
-
-/// Result of creating a signature.
-#[derive(Debug, Clone)]
-pub struct CreateSignatureResult {
-    /// The DER-encoded signature.
-    pub signature: Vec<u8>,
-}
-
-/// Arguments for verifying a signature.
-#[derive(Debug, Clone)]
-pub struct VerifySignatureArgs {
-    /// The data that was signed.
-    pub data: Option<Vec<u8>>,
-    /// The pre-computed hash that was signed.
-    pub hash_to_directly_verify: Option<[u8; 32]>,
-    /// The DER-encoded signature to verify.
-    pub signature: Vec<u8>,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// The counterparty for key derivation.
-    pub counterparty: Option<Counterparty>,
-    /// If true, verify with own derived public key; otherwise with counterparty's.
-    pub for_self: Option<bool>,
-}
-
-/// Result of verifying a signature.
-#[derive(Debug, Clone)]
-pub struct VerifySignatureResult {
-    /// True if the signature is valid.
-    pub valid: bool,
-}
-
-/// Arguments for revealing counterparty key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealCounterpartyKeyLinkageArgs {
-    /// The counterparty whose linkage to reveal.
-    pub counterparty: PublicKey,
-    /// The verifier who will receive the encrypted linkage.
-    pub verifier: PublicKey,
-}
-
-/// Result of revealing counterparty key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealCounterpartyKeyLinkageResult {
-    /// The prover's identity public key (hex).
-    pub prover: String,
-    /// The verifier's public key (hex).
-    pub verifier: String,
-    /// The counterparty's public key (hex).
-    pub counterparty: String,
-    /// The time of revelation (ISO 8601 timestamp).
-    pub revelation_time: String,
-    /// Encrypted linkage data.
-    pub encrypted_linkage: Vec<u8>,
-    /// Encrypted linkage proof.
-    pub encrypted_linkage_proof: Vec<u8>,
-}
-
-/// Arguments for revealing specific key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealSpecificKeyLinkageArgs {
-    /// The counterparty.
-    pub counterparty: Counterparty,
-    /// The verifier who will receive the encrypted linkage.
-    pub verifier: PublicKey,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-}
-
-/// Result of revealing specific key linkage.
-#[derive(Debug, Clone)]
-pub struct RevealSpecificKeyLinkageResult {
-    /// The prover's identity public key (hex).
-    pub prover: String,
-    /// The verifier's public key (hex).
-    pub verifier: String,
-    /// The counterparty (hex or "self"/"anyone").
-    pub counterparty: String,
-    /// The protocol identifier.
-    pub protocol_id: Protocol,
-    /// The key identifier.
-    pub key_id: String,
-    /// Encrypted linkage data.
-    pub encrypted_linkage: Vec<u8>,
-    /// Encrypted linkage proof.
-    pub encrypted_linkage_proof: Vec<u8>,
-    /// The proof type (0 = no proof provided).
-    pub proof_type: u8,
-}
 
 // =============================================================================
 // ProtoWallet
@@ -267,6 +62,15 @@ pub struct RevealSpecificKeyLinkageResult {
 ///
 /// ProtoWallet provides cryptographic operations without blockchain interaction.
 /// It uses [`CachedKeyDeriver`] internally for efficient key derivation.
+///
+/// It has one keyring and asks no one. All nine cryptographic calls validate
+/// `privileged` and `privileged_reason`, as the reference's argument validators
+/// do (#415, #420); `seek_permission` is already a boolean. These fields do
+/// not change key derivation. The two linkage calls take the wallet interface's
+/// argument records and answer its result records (#843: each of the four is
+/// declared once, `wallet::interface`'s arguments and `wallet::types`'
+/// results), so the inherent methods validate privilege themselves and the
+/// trait adapters hand their arguments on.
 ///
 /// # Example
 ///
@@ -283,12 +87,15 @@ pub struct RevealSpecificKeyLinkageResult {
 ///     protocol_id: Protocol::new(SecurityLevel::App, "my application"),
 ///     key_id: "signature-1".to_string(),
 ///     counterparty: None,
+///     ..Default::default()
 /// }).unwrap();
 /// ```
 #[derive(Clone)]
 pub struct ProtoWallet {
     /// The internal key deriver (wrapped in Arc for clonability).
     key_deriver: Arc<CachedKeyDeriver>,
+    /// The HMAC verification policy and its count (`hmac_tag.rs`, #379).
+    pub(super) hmac: HmacVerifier,
 }
 
 impl ProtoWallet {
@@ -310,6 +117,7 @@ impl ProtoWallet {
     pub fn new(root_key: Option<PrivateKey>) -> Self {
         Self {
             key_deriver: Arc::new(CachedKeyDeriver::new(root_key, None)),
+            hmac: HmacVerifier::default(),
         }
     }
 
@@ -342,32 +150,18 @@ impl ProtoWallet {
     /// If `identity_key` is true, returns the root identity public key.
     /// Otherwise, derives a public key using the protocol, key ID, and counterparty.
     pub fn get_public_key(&self, args: GetPublicKeyArgs) -> Result<GetPublicKeyResult> {
-        if args.identity_key {
+        let Some((protocol_id, key_id)) = crypto::get_public_key_args(&args)? else {
             return Ok(GetPublicKeyResult {
                 public_key: self.identity_key_hex(),
             });
-        }
+        };
 
-        let protocol_id = args.protocol_id.ok_or_else(|| {
-            Error::WalletError("protocolID is required when identityKey is false".to_string())
-        })?;
-
-        let key_id = args.key_id.ok_or_else(|| {
-            Error::WalletError("keyID is required when identityKey is false".to_string())
-        })?;
-
-        if key_id.is_empty() {
-            return Err(Error::WalletError(
-                "keyID is required when identityKey is false".to_string(),
-            ));
-        }
-
-        let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
+        let counterparty = args.counterparty.as_ref().unwrap_or(&Counterparty::Self_);
         let for_self = args.for_self.unwrap_or(false);
 
         let public_key =
             self.key_deriver
-                .derive_public_key(&protocol_id, &key_id, &counterparty, for_self)?;
+                .derive_public_key(protocol_id, key_id, counterparty, for_self)?;
 
         Ok(GetPublicKeyResult {
             public_key: public_key.to_hex(),
@@ -379,6 +173,7 @@ impl ProtoWallet {
     /// The symmetric key is derived using the protocol, key ID, and counterparty.
     /// Uses AES-256-GCM encryption.
     pub fn encrypt(&self, args: EncryptArgs) -> Result<EncryptResult> {
+        crypto::validate_wallet_encrypt_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
         let symmetric_key = self.key_deriver.derive_symmetric_key(
             &args.protocol_id,
@@ -395,6 +190,7 @@ impl ProtoWallet {
     ///
     /// The symmetric key is derived using the protocol, key ID, and counterparty.
     pub fn decrypt(&self, args: DecryptArgs) -> Result<DecryptResult> {
+        crypto::validate_wallet_decrypt_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
         let symmetric_key = self.key_deriver.derive_symmetric_key(
             &args.protocol_id,
@@ -409,8 +205,11 @@ impl ProtoWallet {
 
     /// Creates an HMAC of the data using a derived symmetric key.
     ///
-    /// Uses HMAC-SHA256 with the derived symmetric key.
+    /// Uses HMAC-SHA256 with the derived child-key ECDH X coordinate in
+    /// minimal-length unsigned big-endian form (amended BRC-56, #379).
+    /// Encryption and keyring keys retain BRC-2's fixed 32-byte form.
     pub fn create_hmac(&self, args: CreateHmacArgs) -> Result<CreateHmacResult> {
+        crypto::validate_create_hmac_args(&args)?;
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
         let symmetric_key = self.key_deriver.derive_symmetric_key(
             &args.protocol_id,
@@ -418,29 +217,25 @@ impl ProtoWallet {
             &counterparty,
         )?;
 
-        let hmac = sha256_hmac(symmetric_key.as_bytes(), &args.data);
+        let hmac = sha256_hmac(
+            super::hmac_tag::minimal_length_key(&symmetric_key),
+            &args.data,
+        );
 
         Ok(CreateHmacResult { hmac })
     }
 
-    /// Verifies an HMAC using a derived symmetric key.
+    /// Verifies an HMAC using a derived symmetric key, in constant time.
     ///
-    /// Uses constant-time comparison to prevent timing attacks.
+    /// The amended BRC-56 minimal-length key's tag is accepted first. Under
+    /// the default policy, the legacy 32-byte key's tag is accepted on a miss,
+    /// named by [`ProtoWallet::verify_hmac_encoding`] and counted by
+    /// [`ProtoWallet::legacy_hmac_acceptances`]. The strict
+    /// [`HmacVerifyPolicy::MinimalLengthOnly`](super::HmacVerifyPolicy::MinimalLengthOnly)
+    /// refuses legacy tags as [`Error::HmacLegacyKey`]. Other tags are
+    /// `WalletError("HMAC is not valid")`.
     pub fn verify_hmac(&self, args: VerifyHmacArgs) -> Result<VerifyHmacResult> {
-        let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
-        let symmetric_key = self.key_deriver.derive_symmetric_key(
-            &args.protocol_id,
-            &args.key_id,
-            &counterparty,
-        )?;
-
-        let computed = sha256_hmac(symmetric_key.as_bytes(), &args.data);
-
-        // Constant-time comparison
-        if !constant_time_eq(&computed, &args.hmac) {
-            return Err(Error::WalletError("HMAC is not valid".to_string()));
-        }
-
+        self.verify_hmac_encoding(args)?;
         Ok(VerifyHmacResult { valid: true })
     }
 
@@ -448,17 +243,12 @@ impl ProtoWallet {
     ///
     /// If `data` is provided, it will be SHA-256 hashed before signing.
     /// If `hash_to_directly_sign` is provided, it will be signed directly.
-    /// At least one must be provided.
+    /// Exactly one must be provided. Arguments are validated before hashing.
     pub fn create_signature(&self, args: CreateSignatureArgs) -> Result<CreateSignatureResult> {
-        let hash = match (args.hash_to_directly_sign, args.data.as_ref()) {
-            (Some(hash), _) => hash,
-            (None, Some(data)) => sha256(data),
-            (None, None) => {
-                return Err(Error::WalletError(
-                    "data or hashToDirectlySign must be provided".to_string(),
-                ));
-            }
-        };
+        crypto::validate_create_signature_args(&args)?;
+        let hash = args
+            .hash_to_directly_sign
+            .unwrap_or_else(|| sha256(args.data.as_deref().unwrap_or_default()));
 
         // Default counterparty is 'anyone' for signatures
         let counterparty = args.counterparty.unwrap_or(Counterparty::Anyone);
@@ -477,17 +267,13 @@ impl ProtoWallet {
     ///
     /// If `data` is provided, it will be SHA-256 hashed before verification.
     /// If `hash_to_directly_verify` is provided, it will be verified directly.
-    /// At least one must be provided.
+    /// Exactly one must be provided. Arguments are validated before hashing,
+    /// key derivation or DER parsing, as the reference's ProtoWallet does.
     pub fn verify_signature(&self, args: VerifySignatureArgs) -> Result<VerifySignatureResult> {
-        let hash = match (args.hash_to_directly_verify, args.data.as_ref()) {
-            (Some(hash), _) => hash,
-            (None, Some(data)) => sha256(data),
-            (None, None) => {
-                return Err(Error::WalletError(
-                    "data or hashToDirectlyVerify must be provided".to_string(),
-                ));
-            }
-        };
+        crypto::validate_verify_signature_args(&args)?;
+        let hash = args
+            .hash_to_directly_verify
+            .unwrap_or_else(|| sha256(args.data.as_deref().unwrap_or_default()));
 
         let counterparty = args.counterparty.unwrap_or(Counterparty::Self_);
         let for_self = args.for_self.unwrap_or(false);
@@ -513,10 +299,24 @@ impl ProtoWallet {
     /// This reveals the ECDH shared secret between this wallet and the counterparty,
     /// encrypted for the verifier. This allows the verifier to confirm the relationship
     /// exists without exposing the secret to anyone else.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `InvalidParameter` for a key or argument the reference's validator
+    /// refuses, `privileged: Some(true)` without `privileged_reason` and a
+    /// reason outside 5 to 50 bytes among them; a privileged request is
+    /// answered from this wallet's one keyring, as the trait call answers it.
     pub fn reveal_counterparty_key_linkage(
         &self,
         args: RevealCounterpartyKeyLinkageArgs,
     ) -> Result<RevealCounterpartyKeyLinkageResult> {
+        crypto::reveal_counterparty_args(
+            &args.counterparty.to_compressed(),
+            &args.verifier.to_compressed(),
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
         let identity_key = self.identity_key();
 
         // Get the shared secret point with the counterparty
@@ -528,17 +328,11 @@ impl ProtoWallet {
         let revelation_time = get_iso_timestamp();
 
         // Encrypt linkage for verifier
-        let encrypted_linkage = self
-            .encrypt(EncryptArgs {
-                plaintext: linkage.to_compressed().to_vec(),
-                protocol_id: Protocol::new(
-                    SecurityLevel::Counterparty,
-                    "counterparty linkage revelation",
-                ),
-                key_id: revelation_time.clone(),
-                counterparty: Some(Counterparty::Other(args.verifier.clone())),
-            })?
-            .ciphertext;
+        let encrypted_linkage = self.encrypt_for_verifier(
+            linkage.to_compressed().to_vec(),
+            &revelation_time,
+            &args.verifier,
+        )?;
 
         // Generate Schnorr ZK proof demonstrating knowledge of private key
         // and correct computation of the ECDH shared secret (linkage)
@@ -546,7 +340,7 @@ impl ProtoWallet {
             self.key_deriver.root_key(),
             &identity_key,
             &args.counterparty,
-            &linkage,
+            &linkage.to_point(),
         )?;
 
         // Encode proof as R (33 bytes) || S' (33 bytes) || z (32 bytes) = 98 bytes
@@ -555,36 +349,69 @@ impl ProtoWallet {
         proof_bin.extend_from_slice(&proof.s_prime.to_compressed());
         proof_bin.extend_from_slice(&proof.z.to_bytes_be(32));
 
-        let encrypted_linkage_proof = self
+        let encrypted_linkage_proof =
+            self.encrypt_for_verifier(proof_bin, &revelation_time, &args.verifier)?;
+
+        Ok(RevealCounterpartyKeyLinkageResult {
+            linkage: KeyLinkageResult {
+                encrypted_linkage,
+                encrypted_linkage_proof,
+                prover: identity_key,
+                verifier: args.verifier,
+                counterparty: args.counterparty,
+            },
+            revelation_time,
+        })
+    }
+
+    /// Encrypts a linkage revelation for the verifier under the counterparty
+    /// linkage revelation protocol, keyed by the revelation time.
+    fn encrypt_for_verifier(
+        &self,
+        plaintext: Vec<u8>,
+        revelation_time: &str,
+        verifier: &PublicKey,
+    ) -> Result<Vec<u8>> {
+        Ok(self
             .encrypt(EncryptArgs {
-                plaintext: proof_bin,
+                plaintext,
                 protocol_id: Protocol::new(
                     SecurityLevel::Counterparty,
                     "counterparty linkage revelation",
                 ),
-                key_id: revelation_time.clone(),
-                counterparty: Some(Counterparty::Other(args.verifier.clone())),
+                key_id: revelation_time.to_string(),
+                counterparty: Some(Counterparty::Other(verifier.clone())),
+                ..Default::default()
             })?
-            .ciphertext;
-
-        Ok(RevealCounterpartyKeyLinkageResult {
-            prover: identity_key.to_hex(),
-            verifier: args.verifier.to_hex(),
-            counterparty: args.counterparty.to_hex(),
-            revelation_time,
-            encrypted_linkage,
-            encrypted_linkage_proof,
-        })
+            .ciphertext)
     }
 
     /// Reveals specific key linkage for a protocol and key ID.
     ///
     /// This reveals the specific HMAC linkage for a protocol/key combination,
-    /// encrypted for the verifier.
+    /// encrypted for the verifier. The result names the counterparty by its
+    /// key, `result.linkage.counterparty` (the prover's key for `Self_`, the
+    /// key of the scalar 1 for `Anyone`), written as compressed hex in JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WalletRefusal`](crate::Error::WalletRefusal) of class
+    /// `InvalidParameter` for a key or argument the reference's validator
+    /// refuses, `privileged: Some(true)` without `privileged_reason` and a
+    /// reason outside 5 to 50 bytes among them; a privileged request is
+    /// answered from this wallet's one keyring, as the trait call answers it.
     pub fn reveal_specific_key_linkage(
         &self,
         args: RevealSpecificKeyLinkageArgs,
     ) -> Result<RevealSpecificKeyLinkageResult> {
+        crypto::reveal_specific_args(
+            Some(&args.counterparty),
+            &args.verifier.to_compressed(),
+            &args.protocol_id,
+            &args.key_id,
+            args.privileged,
+            args.privileged_reason.as_deref(),
+        )?;
         let identity_key = self.identity_key();
 
         // Get the specific secret
@@ -602,40 +429,36 @@ impl ProtoWallet {
         );
 
         // Encrypt linkage for verifier
-        let encrypted_linkage = self
-            .encrypt(EncryptArgs {
-                plaintext: linkage,
-                protocol_id: Protocol::new(SecurityLevel::Counterparty, &protocol_name),
-                key_id: args.key_id.clone(),
-                counterparty: Some(Counterparty::Other(args.verifier.clone())),
-            })?
-            .ciphertext;
+        let protocol = Protocol::new(SecurityLevel::Counterparty, &protocol_name);
+        let key = self.key_deriver.derive_symmetric_key(
+            &protocol,
+            &args.key_id,
+            &Counterparty::Other(args.verifier.clone()),
+        )?;
+        // Internal derivation permits the 430-byte revelation protocol. The
+        // reference calls deriveSymmetricKey directly, not public encrypt.
+        let encrypted_linkage = key.encrypt(&linkage)?;
 
         // Proof type 0: no proof provided
-        let encrypted_linkage_proof = self
-            .encrypt(EncryptArgs {
-                plaintext: vec![0],
-                protocol_id: Protocol::new(SecurityLevel::Counterparty, &protocol_name),
-                key_id: args.key_id.clone(),
-                counterparty: Some(Counterparty::Other(args.verifier.clone())),
-            })?
-            .ciphertext;
+        let encrypted_linkage_proof = key.encrypt(&[0])?;
 
-        // Format counterparty for result
-        let counterparty_str = match &args.counterparty {
-            Counterparty::Self_ => "self".to_string(),
-            Counterparty::Anyone => "anyone".to_string(),
-            Counterparty::Other(pk) => pk.to_hex(),
+        // The counterparty's key for the result
+        let counterparty = match &args.counterparty {
+            Counterparty::Self_ => identity_key.clone(),
+            Counterparty::Anyone => KeyDeriver::anyone_key().1,
+            Counterparty::Other(pk) => pk.clone(),
         };
 
         Ok(RevealSpecificKeyLinkageResult {
-            prover: identity_key.to_hex(),
-            verifier: args.verifier.to_hex(),
-            counterparty: counterparty_str,
-            protocol_id: args.protocol_id,
+            linkage: KeyLinkageResult {
+                encrypted_linkage,
+                encrypted_linkage_proof,
+                prover: identity_key,
+                verifier: args.verifier,
+                counterparty,
+            },
+            protocol: args.protocol_id,
             key_id: args.key_id,
-            encrypted_linkage,
-            encrypted_linkage_proof,
             proof_type: 0,
         })
     }
@@ -652,12 +475,6 @@ impl std::fmt::Debug for ProtoWallet {
 // =============================================================================
 // Helper Functions
 // =============================================================================
-
-/// Constant-time comparison of two byte slices.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    use subtle::ConstantTimeEq;
-    a.ct_eq(b).into()
-}
 
 /// Gets the current time as an ISO 8601 timestamp.
 fn get_iso_timestamp() -> String {
@@ -728,684 +545,7 @@ fn is_leap_year(year: u64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 }
 
-// =============================================================================
-// WalletInterface Implementation
-// =============================================================================
-
-use super::interface::{
-    RevealCounterpartyKeyLinkageArgs as InterfaceRevealCounterpartyArgs,
-    RevealSpecificKeyLinkageArgs as InterfaceRevealSpecificArgs, WalletInterface,
-};
-use super::types::{
-    KeyLinkageResult, RevealCounterpartyKeyLinkageResult as TypesRevealCounterpartyResult,
-    RevealSpecificKeyLinkageResult as TypesRevealSpecificResult,
-};
-use super::{
-    AbortActionArgs, AbortActionResult, AcquireCertificateArgs, AuthenticatedResult,
-    CreateActionArgs, CreateActionResult, DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs,
-    DiscoverCertificatesResult, GetHeaderArgs, GetHeaderResult, GetHeightResult, GetNetworkResult,
-    GetVersionResult, InternalizeActionArgs, InternalizeActionResult, ListActionsArgs,
-    ListActionsResult, ListCertificatesArgs, ListCertificatesResult, ListOutputsArgs,
-    ListOutputsResult, Network, ProveCertificateArgs, ProveCertificateResult,
-    RelinquishCertificateArgs, RelinquishCertificateResult, RelinquishOutputArgs,
-    RelinquishOutputResult, SignActionArgs, SignActionResult, WalletCertificate,
-};
-use async_trait::async_trait;
-
-#[async_trait]
-impl WalletInterface for ProtoWallet {
-    // =========================================================================
-    // Key Operations (all supported)
-    // =========================================================================
-
-    async fn get_public_key(
-        &self,
-        args: GetPublicKeyArgs,
-        _originator: &str,
-    ) -> Result<GetPublicKeyResult> {
-        self.get_public_key(args)
-    }
-
-    async fn encrypt(&self, args: EncryptArgs, _originator: &str) -> Result<EncryptResult> {
-        self.encrypt(args)
-    }
-
-    async fn decrypt(&self, args: DecryptArgs, _originator: &str) -> Result<DecryptResult> {
-        self.decrypt(args)
-    }
-
-    async fn create_hmac(
-        &self,
-        args: CreateHmacArgs,
-        _originator: &str,
-    ) -> Result<CreateHmacResult> {
-        self.create_hmac(args)
-    }
-
-    async fn verify_hmac(
-        &self,
-        args: VerifyHmacArgs,
-        _originator: &str,
-    ) -> Result<VerifyHmacResult> {
-        self.verify_hmac(args)
-    }
-
-    async fn create_signature(
-        &self,
-        args: CreateSignatureArgs,
-        _originator: &str,
-    ) -> Result<CreateSignatureResult> {
-        self.create_signature(args)
-    }
-
-    async fn verify_signature(
-        &self,
-        args: VerifySignatureArgs,
-        _originator: &str,
-    ) -> Result<VerifySignatureResult> {
-        self.verify_signature(args)
-    }
-
-    async fn reveal_counterparty_key_linkage(
-        &self,
-        args: InterfaceRevealCounterpartyArgs,
-        _originator: &str,
-    ) -> Result<TypesRevealCounterpartyResult> {
-        let result = self.reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs {
-            counterparty: args.counterparty.clone(),
-            verifier: args.verifier.clone(),
-        })?;
-
-        // Parse the hex strings back to PublicKeys
-        let prover = PublicKey::from_hex(&result.prover)?;
-        let counterparty_key = PublicKey::from_hex(&result.counterparty)?;
-
-        Ok(TypesRevealCounterpartyResult {
-            linkage: KeyLinkageResult {
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-                prover,
-                verifier: args.verifier,
-                counterparty: counterparty_key,
-            },
-            revelation_time: result.revelation_time,
-        })
-    }
-
-    async fn reveal_specific_key_linkage(
-        &self,
-        args: InterfaceRevealSpecificArgs,
-        _originator: &str,
-    ) -> Result<TypesRevealSpecificResult> {
-        let result = self.reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs {
-            counterparty: args.counterparty.clone(),
-            verifier: args.verifier.clone(),
-            protocol_id: args.protocol_id.clone(),
-            key_id: args.key_id.clone(),
-        })?;
-
-        // Parse the hex strings back to PublicKeys
-        let prover = PublicKey::from_hex(&result.prover)?;
-        // Counterparty may be "self" or "anyone" - handle gracefully
-        let counterparty_key = match args.counterparty {
-            Counterparty::Self_ | Counterparty::Anyone => self.identity_key(),
-            Counterparty::Other(ref pk) => pk.clone(),
-        };
-
-        Ok(TypesRevealSpecificResult {
-            linkage: KeyLinkageResult {
-                encrypted_linkage: result.encrypted_linkage,
-                encrypted_linkage_proof: result.encrypted_linkage_proof,
-                prover,
-                verifier: args.verifier,
-                counterparty: counterparty_key,
-            },
-            protocol: result.protocol_id,
-            key_id: result.key_id,
-            proof_type: result.proof_type,
-        })
-    }
-
-    // =========================================================================
-    // Action Operations (NOT supported - require full wallet)
-    // =========================================================================
-
-    async fn create_action(
-        &self,
-        _args: CreateActionArgs,
-        _originator: &str,
-    ) -> Result<CreateActionResult> {
-        Err(Error::WalletError(
-            "createAction requires a full wallet implementation with UTXO management".to_string(),
-        ))
-    }
-
-    async fn sign_action(
-        &self,
-        _args: SignActionArgs,
-        _originator: &str,
-    ) -> Result<SignActionResult> {
-        Err(Error::WalletError(
-            "signAction requires a full wallet implementation with UTXO management".to_string(),
-        ))
-    }
-
-    async fn abort_action(
-        &self,
-        _args: AbortActionArgs,
-        _originator: &str,
-    ) -> Result<AbortActionResult> {
-        Err(Error::WalletError(
-            "abortAction requires a full wallet implementation with UTXO management".to_string(),
-        ))
-    }
-
-    async fn list_actions(
-        &self,
-        _args: ListActionsArgs,
-        _originator: &str,
-    ) -> Result<ListActionsResult> {
-        Err(Error::WalletError(
-            "listActions requires a full wallet implementation with transaction history"
-                .to_string(),
-        ))
-    }
-
-    async fn internalize_action(
-        &self,
-        _args: InternalizeActionArgs,
-        _originator: &str,
-    ) -> Result<InternalizeActionResult> {
-        Err(Error::WalletError(
-            "internalizeAction requires a full wallet implementation with UTXO management"
-                .to_string(),
-        ))
-    }
-
-    // =========================================================================
-    // Output Operations (NOT supported - require full wallet)
-    // =========================================================================
-
-    async fn list_outputs(
-        &self,
-        _args: ListOutputsArgs,
-        _originator: &str,
-    ) -> Result<ListOutputsResult> {
-        Err(Error::WalletError(
-            "listOutputs requires a full wallet implementation with UTXO management".to_string(),
-        ))
-    }
-
-    async fn relinquish_output(
-        &self,
-        _args: RelinquishOutputArgs,
-        _originator: &str,
-    ) -> Result<RelinquishOutputResult> {
-        Err(Error::WalletError(
-            "relinquishOutput requires a full wallet implementation with UTXO management"
-                .to_string(),
-        ))
-    }
-
-    // =========================================================================
-    // Certificate Operations (NOT supported - require full wallet)
-    // =========================================================================
-
-    async fn acquire_certificate(
-        &self,
-        _args: AcquireCertificateArgs,
-        _originator: &str,
-    ) -> Result<WalletCertificate> {
-        Err(Error::WalletError(
-            "acquireCertificate requires a full wallet implementation with certificate storage"
-                .to_string(),
-        ))
-    }
-
-    async fn list_certificates(
-        &self,
-        _args: ListCertificatesArgs,
-        _originator: &str,
-    ) -> Result<ListCertificatesResult> {
-        Err(Error::WalletError(
-            "listCertificates requires a full wallet implementation with certificate storage"
-                .to_string(),
-        ))
-    }
-
-    async fn prove_certificate(
-        &self,
-        _args: ProveCertificateArgs,
-        _originator: &str,
-    ) -> Result<ProveCertificateResult> {
-        Err(Error::WalletError(
-            "proveCertificate requires a full wallet implementation with certificate storage"
-                .to_string(),
-        ))
-    }
-
-    async fn relinquish_certificate(
-        &self,
-        _args: RelinquishCertificateArgs,
-        _originator: &str,
-    ) -> Result<RelinquishCertificateResult> {
-        Err(Error::WalletError(
-            "relinquishCertificate requires a full wallet implementation with certificate storage"
-                .to_string(),
-        ))
-    }
-
-    // =========================================================================
-    // Discovery Operations (NOT supported - require full wallet)
-    // =========================================================================
-
-    async fn discover_by_identity_key(
-        &self,
-        _args: DiscoverByIdentityKeyArgs,
-        _originator: &str,
-    ) -> Result<DiscoverCertificatesResult> {
-        Err(Error::WalletError(
-            "discoverByIdentityKey requires a full wallet implementation with certificate discovery"
-                .to_string(),
-        ))
-    }
-
-    async fn discover_by_attributes(
-        &self,
-        _args: DiscoverByAttributesArgs,
-        _originator: &str,
-    ) -> Result<DiscoverCertificatesResult> {
-        Err(Error::WalletError(
-            "discoverByAttributes requires a full wallet implementation with certificate discovery"
-                .to_string(),
-        ))
-    }
-
-    // =========================================================================
-    // Chain/Status Operations (partial support)
-    // =========================================================================
-
-    async fn is_authenticated(&self, _originator: &str) -> Result<AuthenticatedResult> {
-        // ProtoWallet is always authenticated (it has a key)
-        Ok(AuthenticatedResult {
-            authenticated: true,
-        })
-    }
-
-    async fn wait_for_authentication(&self, _originator: &str) -> Result<AuthenticatedResult> {
-        // ProtoWallet is always authenticated
-        Ok(AuthenticatedResult {
-            authenticated: true,
-        })
-    }
-
-    async fn get_height(&self, _originator: &str) -> Result<GetHeightResult> {
-        // ProtoWallet doesn't track chain state
-        // Return 0 to indicate unknown
-        Ok(GetHeightResult { height: 0 })
-    }
-
-    async fn get_header_for_height(
-        &self,
-        _args: GetHeaderArgs,
-        _originator: &str,
-    ) -> Result<GetHeaderResult> {
-        Err(Error::WalletError(
-            "getHeaderForHeight requires a full wallet implementation with block header storage"
-                .to_string(),
-        ))
-    }
-
-    async fn get_network(&self, _originator: &str) -> Result<GetNetworkResult> {
-        // ProtoWallet defaults to mainnet
-        Ok(GetNetworkResult {
-            network: Network::Mainnet,
-        })
-    }
-
-    async fn get_version(&self, _originator: &str) -> Result<GetVersionResult> {
-        Ok(GetVersionResult {
-            version: "bsv-rs-0.3.0".to_string(),
-        })
-    }
-}
-
-// =============================================================================
-// Tests
-// =============================================================================
+mod interface;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_proto_wallet_creation() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        assert!(!wallet.identity_key_hex().is_empty());
-    }
-
-    #[test]
-    fn test_proto_wallet_anyone() {
-        let wallet = ProtoWallet::anyone();
-        let wallet2 = ProtoWallet::anyone();
-        // Anyone wallets should have the same identity key
-        assert_eq!(wallet.identity_key_hex(), wallet2.identity_key_hex());
-    }
-
-    #[test]
-    fn test_get_public_key_identity() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let result = wallet
-            .get_public_key(GetPublicKeyArgs {
-                identity_key: true,
-                protocol_id: None,
-                key_id: None,
-                counterparty: None,
-                for_self: None,
-            })
-            .unwrap();
-        assert_eq!(result.public_key, wallet.identity_key_hex());
-    }
-
-    #[test]
-    fn test_get_public_key_derived() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "test application");
-
-        let result = wallet
-            .get_public_key(GetPublicKeyArgs {
-                identity_key: false,
-                protocol_id: Some(protocol.clone()),
-                key_id: Some("key-1".to_string()),
-                counterparty: Some(Counterparty::Self_),
-                for_self: Some(true),
-            })
-            .unwrap();
-
-        // Should be different from identity key
-        assert_ne!(result.public_key, wallet.identity_key_hex());
-
-        // Should be deterministic
-        let result2 = wallet
-            .get_public_key(GetPublicKeyArgs {
-                identity_key: false,
-                protocol_id: Some(protocol),
-                key_id: Some("key-1".to_string()),
-                counterparty: Some(Counterparty::Self_),
-                for_self: Some(true),
-            })
-            .unwrap();
-        assert_eq!(result.public_key, result2.public_key);
-    }
-
-    #[test]
-    fn test_encrypt_decrypt() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "encryption test");
-        let plaintext = b"Hello, ProtoWallet!".to_vec();
-
-        let encrypted = wallet
-            .encrypt(EncryptArgs {
-                plaintext: plaintext.clone(),
-                protocol_id: protocol.clone(),
-                key_id: "enc-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-
-        let decrypted = wallet
-            .decrypt(DecryptArgs {
-                ciphertext: encrypted.ciphertext,
-                protocol_id: protocol,
-                key_id: "enc-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-
-        assert_eq!(decrypted.plaintext, plaintext);
-    }
-
-    #[test]
-    fn test_create_verify_hmac() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "hmac test");
-        let data = b"HMAC me!".to_vec();
-
-        let created = wallet
-            .create_hmac(CreateHmacArgs {
-                data: data.clone(),
-                protocol_id: protocol.clone(),
-                key_id: "hmac-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-
-        // Verify should pass
-        let verified = wallet
-            .verify_hmac(VerifyHmacArgs {
-                data: data.clone(),
-                hmac: created.hmac,
-                protocol_id: protocol.clone(),
-                key_id: "hmac-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-        assert!(verified.valid);
-
-        // Verify with wrong data should fail
-        let bad_result = wallet.verify_hmac(VerifyHmacArgs {
-            data: b"wrong data".to_vec(),
-            hmac: created.hmac,
-            protocol_id: protocol,
-            key_id: "hmac-1".to_string(),
-            counterparty: None,
-        });
-        assert!(bad_result.is_err());
-    }
-
-    #[test]
-    fn test_create_verify_signature() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "signature test");
-        let data = b"Sign me!".to_vec();
-
-        let signed = wallet
-            .create_signature(CreateSignatureArgs {
-                data: Some(data.clone()),
-                hash_to_directly_sign: None,
-                protocol_id: protocol.clone(),
-                key_id: "sig-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-
-        // Verify should pass (note: for_self must be true to verify our own signature)
-        let verified = wallet
-            .verify_signature(VerifySignatureArgs {
-                data: Some(data.clone()),
-                hash_to_directly_verify: None,
-                signature: signed.signature.clone(),
-                protocol_id: protocol.clone(),
-                key_id: "sig-1".to_string(),
-                counterparty: Some(Counterparty::Anyone),
-                for_self: Some(true),
-            })
-            .unwrap();
-        assert!(verified.valid);
-
-        // Verify with wrong data should fail
-        let bad_result = wallet.verify_signature(VerifySignatureArgs {
-            data: Some(b"wrong data".to_vec()),
-            hash_to_directly_verify: None,
-            signature: signed.signature,
-            protocol_id: protocol,
-            key_id: "sig-1".to_string(),
-            counterparty: Some(Counterparty::Anyone),
-            for_self: Some(true),
-        });
-        assert!(bad_result.is_err());
-    }
-
-    #[test]
-    fn test_signature_with_hash() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "hash signature test");
-        let hash = sha256(b"prehashed data");
-
-        let signed = wallet
-            .create_signature(CreateSignatureArgs {
-                data: None,
-                hash_to_directly_sign: Some(hash),
-                protocol_id: protocol.clone(),
-                key_id: "hash-sig-1".to_string(),
-                counterparty: None,
-            })
-            .unwrap();
-
-        let verified = wallet
-            .verify_signature(VerifySignatureArgs {
-                data: None,
-                hash_to_directly_verify: Some(hash),
-                signature: signed.signature,
-                protocol_id: protocol,
-                key_id: "hash-sig-1".to_string(),
-                counterparty: Some(Counterparty::Anyone),
-                for_self: Some(true),
-            })
-            .unwrap();
-        assert!(verified.valid);
-    }
-
-    #[test]
-    fn test_reveal_specific_key_linkage() {
-        let wallet = ProtoWallet::new(Some(PrivateKey::random()));
-        let verifier = PrivateKey::random().public_key();
-        let protocol = Protocol::new(SecurityLevel::App, "linkage test");
-
-        let result = wallet
-            .reveal_specific_key_linkage(RevealSpecificKeyLinkageArgs {
-                counterparty: Counterparty::Self_,
-                verifier: verifier.clone(),
-                protocol_id: protocol.clone(),
-                key_id: "linkage-1".to_string(),
-            })
-            .unwrap();
-
-        assert_eq!(result.prover, wallet.identity_key_hex());
-        assert_eq!(result.verifier, verifier.to_hex());
-        assert_eq!(result.counterparty, "self");
-        assert_eq!(result.proof_type, 0);
-        assert!(!result.encrypted_linkage.is_empty());
-    }
-
-    #[test]
-    fn test_reveal_counterparty_key_linkage() {
-        let prover_key = PrivateKey::random();
-        let wallet = ProtoWallet::new(Some(prover_key.clone()));
-        let counterparty = PrivateKey::random().public_key();
-        let verifier_key = PrivateKey::random();
-        let verifier = verifier_key.public_key();
-
-        let result = wallet
-            .reveal_counterparty_key_linkage(RevealCounterpartyKeyLinkageArgs {
-                counterparty: counterparty.clone(),
-                verifier: verifier.clone(),
-            })
-            .unwrap();
-
-        assert_eq!(result.prover, wallet.identity_key_hex());
-        assert_eq!(result.verifier, verifier.to_hex());
-        assert_eq!(result.counterparty, counterparty.to_hex());
-        assert!(!result.revelation_time.is_empty());
-        assert!(!result.encrypted_linkage.is_empty());
-        assert!(!result.encrypted_linkage_proof.is_empty());
-
-        // Verifier decrypts and validates the Schnorr proof
-        let verifier_wallet = ProtoWallet::new(Some(verifier_key));
-        let protocol = Protocol::new(
-            SecurityLevel::Counterparty,
-            "counterparty linkage revelation",
-        );
-
-        // Decrypt the linkage
-        let decrypted_linkage = verifier_wallet
-            .decrypt(DecryptArgs {
-                ciphertext: result.encrypted_linkage,
-                protocol_id: protocol.clone(),
-                key_id: result.revelation_time.clone(),
-                counterparty: Some(Counterparty::Other(wallet.identity_key())),
-            })
-            .unwrap();
-        let linkage_point = PublicKey::from_bytes(&decrypted_linkage.plaintext).unwrap();
-
-        // Decrypt the proof
-        let decrypted_proof = verifier_wallet
-            .decrypt(DecryptArgs {
-                ciphertext: result.encrypted_linkage_proof,
-                protocol_id: protocol,
-                key_id: result.revelation_time,
-                counterparty: Some(Counterparty::Other(wallet.identity_key())),
-            })
-            .unwrap();
-
-        // Parse the 98-byte proof: R (33) || S' (33) || z (32)
-        let proof_bytes = &decrypted_proof.plaintext;
-        assert_eq!(proof_bytes.len(), 98);
-
-        use crate::primitives::bsv::schnorr::{Schnorr, SchnorrProof};
-        use crate::primitives::BigNumber;
-
-        let r = PublicKey::from_bytes(&proof_bytes[0..33]).unwrap();
-        let s_prime = PublicKey::from_bytes(&proof_bytes[33..66]).unwrap();
-        let z = BigNumber::from_bytes_be(&proof_bytes[66..98]);
-
-        let proof = SchnorrProof { r, s_prime, z };
-
-        // Verify the Schnorr proof
-        assert!(Schnorr::verify_proof(
-            &wallet.identity_key(),
-            &counterparty,
-            &linkage_point,
-            &proof,
-        ));
-    }
-
-    #[test]
-    fn test_two_party_encryption() {
-        let alice = ProtoWallet::new(Some(PrivateKey::random()));
-        let bob = ProtoWallet::new(Some(PrivateKey::random()));
-        let protocol = Protocol::new(SecurityLevel::App, "two party encryption");
-        let message = b"Secret message from Alice to Bob".to_vec();
-
-        // Alice encrypts for Bob
-        let encrypted = alice
-            .encrypt(EncryptArgs {
-                plaintext: message.clone(),
-                protocol_id: protocol.clone(),
-                key_id: "message-1".to_string(),
-                counterparty: Some(Counterparty::Other(bob.identity_key())),
-            })
-            .unwrap();
-
-        // Bob decrypts using Alice as counterparty
-        let decrypted = bob
-            .decrypt(DecryptArgs {
-                ciphertext: encrypted.ciphertext,
-                protocol_id: protocol,
-                key_id: "message-1".to_string(),
-                counterparty: Some(Counterparty::Other(alice.identity_key())),
-            })
-            .unwrap();
-
-        assert_eq!(decrypted.plaintext, message);
-    }
-
-    #[test]
-    fn test_iso_timestamp() {
-        let timestamp = get_iso_timestamp();
-        // Should be in format "YYYY-MM-DDTHH:MM:SS.mmmZ"
-        assert!(timestamp.len() == 24, "Timestamp: {}", timestamp);
-        assert!(timestamp.ends_with('Z'));
-        assert!(timestamp.contains('T'));
-    }
-}
+mod tests;

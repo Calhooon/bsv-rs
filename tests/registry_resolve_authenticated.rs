@@ -1,5 +1,5 @@
-//! The registry resolves return a definition only when they can
-//! authenticate it as its named operator's: `resolve_basket`,
+//! The registry resolves return no unsigned definition and none locked
+//! by a key not its operator's: `resolve_basket`,
 //! `resolve_protocol` and `resolve_certificate` return no definition locked
 //! by a key that is not its operator's, nor one its operator's own key locks
 //! without the operator's signature; the lookup is still asked, and a lookup
@@ -34,7 +34,7 @@ struct Answering {
     asked: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl OverlayLookupFacilitator for Answering {
     async fn lookup(
         &self,
@@ -57,7 +57,7 @@ impl OverlayLookupFacilitator for Answering {
 
 fn item(script: &LockingScript) -> OutputListItem {
     let mut tx = Transaction::new();
-    tx.add_input(TransactionInput::new("11".repeat(32), 0))
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
         .unwrap();
     tx.add_output(TransactionOutput::new(1, script.clone()))
         .unwrap();
@@ -77,17 +77,18 @@ fn client(
     outputs: Option<Vec<LockingScript>>,
 ) -> (RegistryClient<ProtoWallet>, Asked) {
     let asked = Asked::default();
-    let resolver = LookupResolver::new(LookupResolverConfig {
-        facilitator: Some(Arc::new(Answering {
-            outputs: outputs.map(|scripts| scripts.iter().map(item).collect()),
-            asked: asked.clone(),
-        })),
-        host_overrides: Some(HashMap::from([(
-            definition_type.lookup_service().to_string(),
-            vec![format!("https://{host}-{definition_type:?}.invalid")],
-        )])),
-        ..Default::default()
-    });
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(Arc::new(Answering {
+                outputs: outputs.map(|scripts| scripts.iter().map(item).collect()),
+                asked: asked.clone(),
+            })))
+            .with_host_overrides(Some(HashMap::from([(
+                definition_type.lookup_service().to_string(),
+                vec![format!("https://{host}-{definition_type:?}.invalid")],
+            )]))),
+    )
+    .expect("a resolver");
     let client = RegistryClient::new(
         ProtoWallet::new(Some(PrivateKey::from_hex(&"77".repeat(32)).unwrap())),
         RegistryClientConfig::new().with_resolver(Arc::new(resolver)),
@@ -138,6 +139,7 @@ async fn resolved(
             .resolve_certificate(CertificateQuery::new())
             .await?
             .len(),
+        other => panic!("unknown variant: {other:?}"),
     })
 }
 
@@ -247,44 +249,5 @@ async fn the_lookup_is_asked_as_before_and_its_failure_is_the_callers() {
         }
         assert!(answers.iter().all(|a| matches!(a, None | Some(0))));
         assert!(answers.contains(&None), "{definition_type:?}");
-    }
-}
-
-// The 0.8 line alone: it reads no operator-signed definition token, so it
-// returns none for one either.
-#[tokio::test]
-async fn an_operator_signed_definition_is_still_not_returned() {
-    use bsv_rs::wallet::{Counterparty, CreateSignatureArgs, KeyDeriver};
-    let operator = key("a5");
-    let wallet = ProtoWallet::new(Some(operator.clone()));
-    for (definition_type, mut fields) in definitions(&operator.public_key().to_hex()) {
-        let protocol = Protocol::new(
-            SecurityLevel::App,
-            match definition_type {
-                DefinitionType::Basket => "basketmap",
-                DefinitionType::Protocol => "protomap",
-                DefinitionType::Certificate => "certmap",
-            },
-        );
-        let signature = wallet
-            .create_signature(CreateSignatureArgs {
-                data: Some(fields.concat()),
-                hash_to_directly_sign: None,
-                protocol_id: protocol.clone(),
-                key_id: "1".into(),
-                counterparty: Some(Counterparty::Anyone),
-            })
-            .unwrap()
-            .signature;
-        let lock = KeyDeriver::new(Some(operator.clone()))
-            .derive_public_key(&protocol, "1", &Counterparty::Anyone, true)
-            .unwrap();
-        fields.push(signature);
-        let (c, _) = client(
-            "signed",
-            definition_type,
-            Some(vec![PushDrop::new(lock, fields).lock()]),
-        );
-        assert_eq!(resolved(&c, definition_type).await.unwrap(), 0);
     }
 }

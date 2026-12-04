@@ -63,8 +63,8 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 fn bump_naming(txid: &str) -> MerklePath {
     let m = "ab".repeat(32);
     let levels = vec![vec![
-        MerklePathLeaf::new_txid(0, txid.to_string()),
-        MerklePathLeaf::new(1, m),
+        MerklePathLeaf::new_txid(0, txid.to_string().parse().unwrap()),
+        MerklePathLeaf::new(1, m.parse().unwrap()),
     ]];
     MerklePath::new(800_000, levels.clone())
         .unwrap_or_else(|_| MerklePath::new_unchecked(800_000, levels).unwrap())
@@ -82,10 +82,13 @@ fn beef_with_bumped_subject(tx_hex: &str) -> Vec<u8> {
         "re-serializes to its length"
     );
     let bump = bump_naming(&tx.id());
+    // The BUMP, then the entry naming it as given, through the merge doors
+    // (#843b: a hand push of the rows until then).
     let mut beef = Beef::new();
-    beef.bumps.push(bump);
-    beef.txs.push(BeefTx::from_tx(tx, Some(0)));
-    beef.to_binary()
+    assert_eq!(beef.merge_bump(bump), 0);
+    beef.merge_raw_tx(tx.to_binary(), Some(0))
+        .expect("the subject is one transaction");
+    beef.to_binary().expect("the BEEF is writable")
 }
 
 #[test]

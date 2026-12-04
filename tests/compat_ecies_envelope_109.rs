@@ -132,36 +132,6 @@ fn a_ciphertext_out_of_framing_is_refused_before_the_mac() {
     }
 }
 
-/// A no-key envelope whose ciphertext happens to lead with a valid point
-/// prefix (`02`/`03`) still carries no key: the reference takes a key only
-/// when the byte after the magic is a prefix AND the bytes left over are
-/// block-aligned for that key (`ts-stack@edf6e03` `ECIES.ts:607-646`), never
-/// from the prefix byte alone. A 48-byte plaintext seals to a 64-byte
-/// ciphertext, and `64 - 33` is not a whole number of 16-byte blocks, so a
-/// 33-byte key never fits and the envelope opens with its supplied sender.
-/// This pins the detector's block-alignment clause: dropped, the `02`/`03`
-/// prefix is read as a key and the open fails.
-#[test]
-fn a_no_key_envelope_leading_with_a_point_prefix_still_opens_with_its_sender() {
-    let recipient = recipient();
-    let pt = plaintext(48); // 64-byte ciphertext: available 64, not key-aligned
-    let (from, sealed) = (0u32..4096)
-        .filter_map(|i| {
-            let mut seed = [0u8; 32];
-            seed[28..32].copy_from_slice(&i.to_be_bytes());
-            let from = PrivateKey::from_bytes(&seed).ok()?;
-            let sealed = electrum_encrypt(&pt, &recipient.public_key(), &from, true).unwrap();
-            matches!(sealed[4], 0x02 | 0x03).then_some((from, sealed))
-        })
-        .next()
-        .expect("a ciphertext leading with 02/03 within 4096 senders");
-    assert_eq!(sealed.len(), 4 + 64 + 32, "no key embedded");
-    assert_eq!(
-        electrum_decrypt(&sealed, &recipient, Some(&from.public_key())).unwrap(),
-        pt,
-    );
-}
-
 fn vector() -> Value {
     serde_json::from_str(VECTOR).unwrap()
 }

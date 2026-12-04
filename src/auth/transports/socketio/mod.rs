@@ -41,7 +41,8 @@
 //! [`build_envelope_payload`] and [`parse_app_event_payload`] encode and
 //! decode it byte-exactly against the TS canonical (`encodeEventPayload`);
 //! [`AppEvent`] is the decoded form. See [`install_app_event_listener`] to
-//! subscribe a [`Peer`](crate::auth::Peer) to a stream of decoded events.
+//! subscribe a [`Peer`](crate::auth::Peer) to a queue of decoded events, an
+//! [`AppEventReceiver`] (this crate's type, #843d23).
 //!
 //! # Example
 //!
@@ -57,19 +58,29 @@
 //!         // self.0.send_text(&EngineIoPacket::Message(pkt.encode()).encode())
 //!         Ok(())
 //!     }
+//!     // An auth message's packet arrives here as the text the peer signed
+//!     // (#280): send it as it is, never re-encoded through a JSON value.
+//!     fn send_socketio_text(&self, packet: &str) -> Result<(), String> {
+//!         // self.0.send_text(&EngineIoPacket::Message(packet.to_owned()).encode())
+//!         Ok(())
+//!     }
 //! }
 //!
 //! // 2. Build the transport, hand it to a Peer.
 //! let transport = SocketIoTransport::new(MySink(/* ... */));
 //! let callback = transport.callback_handle();
 //! let sink = transport.sink();
-//! // peer = Peer::new(PeerOptions { transport: transport.clone(), .. });
+//! // peer = Peer::new(PeerOptions::new(wallet, transport.clone()));
 //!
 //! // 3. Spawn the inbound dispatch over your WS read half.
 //! // tokio::spawn(run_dispatch(my_frame_source, sink, callback));
 //! ```
 
+mod app_event;
 pub mod codec;
+mod packet_rules;
+
+pub use app_event::{AppEvent, AppEventReceiver};
 
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -79,7 +90,6 @@ use serde_json::Value;
 
 use crate::auth::transports::{Transport, TransportCallback};
 use crate::auth::types::AuthMessage;
-use crate::primitives::PublicKey;
 use crate::Result;
 
 use codec::{EngineIoPacket, SocketIoPacket};
@@ -101,7 +111,9 @@ use codec::{EngineIoPacket, SocketIoPacket};
 ///
 /// The error type is `String` (rather than [`crate::Error`]) so trivial
 /// substrate adapters need no dependency on the SDK error enum; the
-/// transport maps it into [`crate::Error::AuthError`] at the boundary.
+/// transport maps it into [`crate::Error::TransportFault`] at the boundary
+/// ([`crate::TransportFault::MayHaveBeenReceived`]: the sink cannot say how
+/// much of the frame it wrote).
 ///
 /// Implementors must be `Send + Sync` so [`SocketIoTransport`] satisfies
 /// the [`Transport`] bound and can be shared across the
@@ -130,6 +142,22 @@ pub trait SocketIoSink: Send + Sync {
             other => Err(format!(
                 "send_engineio default impl cannot send {other:?}; override SocketIoSink::send_engineio"
             )),
+        }
+    }
+
+    /// Send an encoded Socket.IO packet (the Engine.IO message payload,
+    /// without the leading `4`) as the text given. [`SocketIoTransport`]
+    /// sends every `authMessage` EVENT through this method, since a
+    /// certificateRequest's and a certificateResponse's signatures cover
+    /// their parsed JSON text (#280, #400). The default decodes the
+    /// packet and forwards it to [`SocketIoSink::send_socketio`], whose
+    /// `serde_json::Value` arguments sort object keys: override it to
+    /// write the text (`EngineIoPacket::Message(packet.to_string())`) and
+    /// keep a multi-key certificate's signature valid on the wire.
+    fn send_socketio_text(&self, packet: &str) -> std::result::Result<(), String> {
+        match SocketIoPacket::decode(packet) {
+            Ok(sio) => self.send_socketio(&sio),
+            Err(e) => Err(format!("send_socketio_text default: {e}")),
         }
     }
 }
@@ -209,18 +237,20 @@ impl<S: SocketIoSink + Clone + 'static> Transport for SocketIoTransport<S> {
         // namespace. The byte form is identical to the canonical TS
         // `socket.emit('authMessage', message)` because socket.io-client
         // serializes via `JSON.stringify` exactly as `serde_json` does
-        // the camelCase `AuthMessage`.
-        let json = serde_json::to_value(message).map_err(|e| {
+        // the camelCase `AuthMessage`. The message's text is written as
+        // serialized, never through a `Value`, which would sort the keys
+        // of the signed certificate texts (#280).
+        let json = serde_json::to_string(message).map_err(|e| {
             crate::Error::AuthError(format!("SocketIoTransport::send: serialize: {e}"))
         })?;
-        let pkt = SocketIoPacket::Event {
-            nsp: "/".to_string(),
-            ack_id: None,
-            data: vec![Value::String("authMessage".to_string()), json],
-        };
         self.sink
-            .send_socketio(&pkt)
-            .map_err(|e| crate::Error::AuthError(format!("SocketIoTransport::send: ws: {e}")))
+            .send_socketio_text(&format!("2[\"authMessage\",{json}]"))
+            .map_err(|e| crate::Error::TransportFault {
+                // The sink cannot say how much of the frame it wrote
+                fault: crate::TransportFault::MayHaveBeenReceived,
+                status: None,
+                detail: format!("SocketIoTransport::send: ws: {e}"),
+            })
     }
 
     fn set_callback(&self, callback: Box<TransportCallback>) {
@@ -244,6 +274,19 @@ impl<S: SocketIoSink + Clone + 'static> Transport for SocketIoTransport<S> {
 // Inbound dispatch loop
 // ============================================================================
 
+/// Default idle read bound for [`run_dispatch`], in seconds (45 s): an
+/// Engine.IO relay's default `pingInterval` (25 s) plus its `pingTimeout`
+/// (20 s), the sum at which the reference's `socket.io-client` gives up. The
+/// timer is reset on each inbound frame
+/// (a data frame or an Engine.IO `Ping`), so a relay that keeps sending keeps
+/// the connection; the dispatch exits and the owned read half is released once
+/// no frame arrives for longer than this. A relay pings at the `pingInterval`
+/// its Engine.IO open packet announces (25 s by default), so a relay that
+/// announces a longer interval needs a larger bound: set it above that interval
+/// plus its `pingTimeout`, the sum at which the reference's `socket.io-client`
+/// itself gives up. Raise it with [`run_dispatch_with_idle_timeout_secs`].
+pub const DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS: u64 = 45;
+
 /// Background dispatch task body. Reads Engine.IO frames from a
 /// [`SocketIoFrameSource`] in a loop and:
 ///
@@ -255,23 +298,65 @@ impl<S: SocketIoSink + Clone + 'static> Transport for SocketIoTransport<S> {
 ///   (typically the one `Peer::start` installs) so `Peer`'s session
 ///   manager stays consistent.
 /// - Exits the loop on `recv_engineio` error (WS closed).
+/// - Exits the loop when no inbound frame arrives within the idle read
+///   bound ([`DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS`]), dropping the owned
+///   frame source and sink, so the read half is released at the bound.
 ///
-/// Drives one BRC-103 channel; spawn one of these per WebSocket. On
-/// native this future is `Send` when the `frames`/`sink`/callback `Arc`
-/// are `Send`, so it can run under `tokio::spawn`; on `wasm32` spawn it
-/// with `wasm_bindgen_futures::spawn_local`.
+/// Drives one BRC-103 channel; spawn one of these per WebSocket. This
+/// future is `Send` on every target (the frames, the sink and the callback
+/// are, by their traits' bounds; #843), so it runs under `tokio::spawn`, or
+/// under `wasm_bindgen_futures::spawn_local` on `wasm32`, where a source over
+/// a JS socket holds it through its platform's `Send` wrapper. On native it
+/// must run inside a Tokio runtime with the time driver enabled (its idle
+/// bound is a `tokio::time` timer, which panics outside one); on `wasm32` the
+/// `wasm` feature supplies the bound's timer.
+///
+/// This is [`run_dispatch_with_idle_timeout_secs`] with the default bound; a
+/// caller whose relay legitimately sends less often raises the bound there.
 pub async fn run_dispatch<F, S>(
-    mut frames: F,
+    frames: F,
     sink: S,
     callback: Arc<StdMutex<Option<Box<TransportCallback>>>>,
 ) where
     F: SocketIoFrameSource,
     S: SocketIoSink,
 {
+    run_dispatch_with_idle_timeout_secs(frames, sink, callback, DEFAULT_SOCKETIO_IDLE_TIMEOUT_SECS)
+        .await;
+}
+
+/// [`run_dispatch`] with a caller-chosen idle read bound, in seconds: the
+/// inbound counterpart of the `WebSocketTransport` receive
+/// loop's read deadline, for the Socket.IO dispatch whose read half the
+/// caller owns. `0` is the timer's next tick (never "no bound"); `u64::MAX`
+/// is no bound, and on `wasm32` so is any bound past about 24.8 days
+/// (2^31 - 1 ms, the longest delay the host's timer holds). The timer is reset each iteration, so any inbound
+/// frame (a data frame or an Engine.IO `Ping`) keeps the connection; only a
+/// relay silent for longer than the bound is dropped. On elapse the loop
+/// exits and the owned `frames` and `sink` are dropped, releasing the read
+/// half.
+///
+/// The bound uses the crate's cross-platform wait: a Tokio timer on native, a
+/// `futures_timer::Delay` race under the `wasm` feature, so it holds on the
+/// hosted `wasm32` target as well as native.
+pub async fn run_dispatch_with_idle_timeout_secs<F, S>(
+    mut frames: F,
+    sink: S,
+    callback: Arc<StdMutex<Option<Box<TransportCallback>>>>,
+    idle_timeout_secs: u64,
+) where
+    F: SocketIoFrameSource,
+    S: SocketIoSink,
+{
+    let idle_ms = idle_timeout_secs.saturating_mul(1_000);
     loop {
-        let frame = match frames.recv_engineio().await {
-            Ok(f) => f,
-            Err(_) => break, // WS closed — exit dispatch.
+        // Ok(Ok(frame)) is an inbound frame; Ok(Err) (the source closed) or Err
+        // (the idle read bound elapsed) both end the dispatch: drop the
+        // owned read half and exit.
+        let Ok(Ok(frame)) =
+            crate::auth::peer::wait_with_timeout(frames.recv_engineio(), idle_ms).await
+        else {
+            break;
         };
         match frame {
             EngineIoPacket::Ping(payload) => {
@@ -284,9 +369,14 @@ pub async fn run_dispatch<F, S>(
                 };
                 if let SocketIoPacket::Event { data, .. } = sio {
                     if data.len() >= 2 && data[0].as_str() == Some("authMessage") {
-                        let auth_msg: AuthMessage = match serde_json::from_value(data[1].clone()) {
-                            Ok(m) => m,
-                            Err(_) => continue,
+                        // From the argument's text, which keeps the signed
+                        // certificate texts as transmitted (#280)
+                        let auth_msg: AuthMessage = match codec::decode_event_args_text(&payload)
+                            .ok()
+                            .and_then(|args| serde_json::from_str(args.get(1)?.get()).ok())
+                        {
+                            Some(m) => m,
+                            None => continue,
                         };
 
                         // Synchronously invoke the callback under the lock
@@ -314,42 +404,21 @@ pub async fn run_dispatch<F, S>(
 // Application-event envelope layer
 // ============================================================================
 
-/// One application-level event decoded from a post-BRC-103-handshake
-/// [`MessageType::General`](crate::auth::MessageType::General) payload.
-///
-/// The payload shape is the canonical `{eventName, data}` JSON envelope
-/// used by `@bsv/authsocket-client`'s `encodeEventPayload` — byte-identical
-/// between the TS canonical and this Rust client.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AppEvent {
-    /// The signing identity from the inbound General's `identity_key`
-    /// field — typically the server's identity key, but typed as
-    /// [`PublicKey`] so the same shape generalizes to peer-to-peer events.
-    pub sender: PublicKey,
-    /// The `eventName` field from the payload JSON. Empty string when the
-    /// payload was missing the field (still surfaced so callers can
-    /// observe malformed traffic instead of silently dropping it).
-    pub event_name: String,
-    /// The `data` field from the payload JSON. Type varies by event;
-    /// left as [`Value`] so callers parse the per-event shape themselves.
-    pub data: Value,
-}
-
 /// Install an inbound listener that decodes every post-BRC-103 General
 /// message payload as the canonical `{eventName, data}` envelope and
-/// forwards it on an unbounded `mpsc` channel.
+/// queues it on an [`AppEventReceiver`].
 ///
-/// The returned `Receiver` is the caller's queue of inbound application
-/// events; the `u32` is the `Peer::listen_for_general_messages` callback
-/// id (pass it to `Peer::stop_listening_for_general_messages` on teardown
-/// if needed).
+/// The returned receiver is the caller's queue of inbound application
+/// events (read with [`AppEventReceiver::recv`]); the `u32` is the
+/// `Peer::listen_for_general_messages` callback id (pass it to
+/// `Peer::stop_listening_for_general_messages` on teardown if needed).
 ///
 /// Requires `Peer::start()` to have been called on the same
 /// [`Peer`](crate::auth::Peer) so the start-callback routes inbound
 /// Generals to the `general_message_callbacks` map this helper subscribes to.
 pub async fn install_app_event_listener<W, T>(
     peer: &crate::auth::Peer<W, T>,
-) -> (futures::channel::mpsc::UnboundedReceiver<AppEvent>, u32)
+) -> (AppEventReceiver, u32)
 where
     W: crate::wallet::WalletInterface + 'static,
     T: Transport + 'static,
@@ -369,7 +438,7 @@ where
             })
         })
         .await;
-    (rx, id)
+    (AppEventReceiver::new(rx), id)
 }
 
 /// Parse a `{eventName, data}` JSON envelope from a General message's
@@ -421,325 +490,4 @@ pub fn build_envelope_payload(event_name: &str, data: &Value) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::auth::types::MessageType;
-    use crate::primitives::PrivateKey;
-    use serde_json::json;
-
-    // ---------- authMessage EVENT framing (byte-exact) ----------
-
-    /// A trivial sink that records the last encoded Engine.IO frame so a
-    /// test can assert the exact wire bytes produced by `Transport::send`.
-    #[derive(Clone, Default)]
-    struct CapturingSink {
-        last: Arc<StdMutex<Option<String>>>,
-    }
-
-    impl SocketIoSink for CapturingSink {
-        fn send_socketio(&self, pkt: &SocketIoPacket) -> std::result::Result<(), String> {
-            let frame = EngineIoPacket::Message(pkt.encode()).encode();
-            *self.last.lock().unwrap() = Some(frame);
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn send_emits_authmessage_event_on_default_namespace() {
-        let sink = CapturingSink::default();
-        let transport = SocketIoTransport::new(sink.clone());
-
-        // A deterministic identity key so we can pin the wire bytes.
-        let key = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000001",
-        )
-        .unwrap()
-        .public_key();
-        let msg = AuthMessage::new(MessageType::InitialRequest, key.clone());
-
-        transport.send(&msg).await.unwrap();
-
-        let frame = sink.last.lock().unwrap().clone().unwrap();
-        // Engine.IO Message(4) + Socket.IO EVENT(2) on default ns.
-        assert!(
-            frame.starts_with("42[\"authMessage\","),
-            "unexpected frame prefix: {frame}"
-        );
-
-        // Decode back through both layers and confirm the round-trip.
-        let eio = EngineIoPacket::decode(&frame).unwrap();
-        let payload = match eio {
-            EngineIoPacket::Message(p) => p,
-            other => panic!("expected Message, got {other:?}"),
-        };
-        let sio = SocketIoPacket::decode(&payload).unwrap();
-        match sio {
-            SocketIoPacket::Event { nsp, ack_id, data } => {
-                assert_eq!(nsp, "/");
-                assert_eq!(ack_id, None);
-                assert_eq!(data[0], json!("authMessage"));
-                let decoded: AuthMessage = serde_json::from_value(data[1].clone()).unwrap();
-                assert_eq!(decoded.message_type, MessageType::InitialRequest);
-                assert_eq!(decoded.identity_key.to_hex(), key.to_hex());
-            }
-            other => panic!("expected Event, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn send_authmessage_event_array_head_is_authmessage_literal() {
-        // Pin the exact event-name literal the canonical TS emits:
-        // `socket.emit('authMessage', message)` → data[0] == "authMessage".
-        let sink = CapturingSink::default();
-        let transport = SocketIoTransport::new(sink.clone());
-        let key = PrivateKey::random().public_key();
-        let msg = AuthMessage::new(MessageType::General, key);
-        transport.send(&msg).await.unwrap();
-
-        let frame = sink.last.lock().unwrap().clone().unwrap();
-        let payload = match EngineIoPacket::decode(&frame).unwrap() {
-            EngineIoPacket::Message(p) => p,
-            other => panic!("expected Message, got {other:?}"),
-        };
-        match SocketIoPacket::decode(&payload).unwrap() {
-            SocketIoPacket::Event { data, .. } => {
-                assert_eq!(data[0].as_str(), Some("authMessage"));
-            }
-            other => panic!("expected Event, got {other:?}"),
-        }
-    }
-
-    // ---------- {eventName, data} envelope (byte-exact vectors) ----------
-
-    #[test]
-    fn parse_app_event_decodes_joinroom_envelope() {
-        let payload = br#"{"eventName":"joinRoom","data":"02abc...xyz-payment_inbox"}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "joinRoom");
-        assert_eq!(data, json!("02abc...xyz-payment_inbox"));
-    }
-
-    #[test]
-    fn parse_app_event_decodes_sendmessage_envelope() {
-        let payload = br#"{"eventName":"sendMessage","data":{"roomId":"02abc-test","message":{"messageId":"h34","body":"hello"}}}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "sendMessage");
-        assert_eq!(
-            data,
-            json!({"roomId":"02abc-test","message":{"messageId":"h34","body":"hello"}})
-        );
-    }
-
-    #[test]
-    fn parse_app_event_decodes_sendmessageack_with_room_suffix() {
-        let payload = br#"{"eventName":"sendMessageAck-02abc-h34-test","data":{"status":"success","messageId":"h34"}}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "sendMessageAck-02abc-h34-test");
-        assert_eq!(data["status"], json!("success"));
-        assert_eq!(data["messageId"], json!("h34"));
-    }
-
-    #[test]
-    fn parse_app_event_handles_empty_data() {
-        let payload = br#"{"eventName":"authenticated","data":{}}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "authenticated");
-        assert_eq!(data, json!({}));
-    }
-
-    #[test]
-    fn parse_app_event_returns_empty_on_malformed_json() {
-        let payload = b"this is not json";
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "");
-        assert_eq!(data, Value::Null);
-    }
-
-    #[test]
-    fn parse_app_event_returns_empty_on_missing_fields() {
-        let payload = br#"{"foo":"bar"}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "");
-        assert_eq!(data, Value::Null);
-    }
-
-    #[test]
-    fn parse_app_event_handles_event_name_only() {
-        let payload = br#"{"eventName":"someEvent"}"#;
-        let (event_name, data) = parse_app_event_payload(payload);
-        assert_eq!(event_name, "someEvent");
-        assert_eq!(data, Value::Null);
-    }
-
-    #[test]
-    fn parse_app_event_byte_exact_against_ts_emit_vector() {
-        let canonical_ts_bytes: &[u8] = b"{\"eventName\":\"sendMessage\",\"data\":{\"roomId\":\"abc-test\",\"message\":{\"messageId\":\"v1\",\"body\":\"hi\"}}}";
-        let (event_name, data) = parse_app_event_payload(canonical_ts_bytes);
-        assert_eq!(event_name, "sendMessage");
-        assert_eq!(data["roomId"], json!("abc-test"));
-        assert_eq!(data["message"]["messageId"], json!("v1"));
-        assert_eq!(data["message"]["body"], json!("hi"));
-    }
-
-    #[test]
-    fn build_envelope_payload_joinroom_byte_exact() {
-        let bytes = build_envelope_payload("joinRoom", &json!("02abc-test_inbox"));
-        assert_eq!(
-            bytes.as_slice(),
-            b"{\"eventName\":\"joinRoom\",\"data\":\"02abc-test_inbox\"}".as_slice(),
-        );
-    }
-
-    #[test]
-    fn build_envelope_payload_sendmessage_byte_exact() {
-        // The wrapper's contract: `{"eventName":"<name>","data":<data verbatim>}`
-        // with the OUTER keys in `eventName`-then-`data` declaration order
-        // (the canonical JS `JSON.stringify({ eventName, data })` order).
-        // The nested `data` object is serialized by `serde_json` verbatim;
-        // we compose the expected vector from that serialization so the
-        // assertion is independent of whether `serde_json`'s
-        // `preserve_order` feature is active in the dependency graph.
-        let data = json!({"roomId": "abc-test", "message": {"messageId": "v1", "body": "hi"}});
-        let bytes = build_envelope_payload("sendMessage", &data);
-
-        let mut expected = b"{\"eventName\":\"sendMessage\",\"data\":".to_vec();
-        expected.extend_from_slice(&serde_json::to_vec(&data).unwrap());
-        expected.push(b'}');
-
-        assert_eq!(bytes, expected);
-        // And the outer `eventName` key MUST come first (declaration order).
-        assert!(bytes.starts_with(b"{\"eventName\":\"sendMessage\",\"data\":"));
-    }
-
-    #[test]
-    fn build_envelope_payload_leaveroom_byte_exact() {
-        let bytes = build_envelope_payload("leaveRoom", &json!("02abc-test_inbox"));
-        assert_eq!(
-            bytes.as_slice(),
-            b"{\"eventName\":\"leaveRoom\",\"data\":\"02abc-test_inbox\"}".as_slice(),
-        );
-    }
-
-    #[test]
-    fn build_envelope_payload_empty_data_object() {
-        let bytes = build_envelope_payload("authenticated", &json!({}));
-        assert_eq!(
-            bytes.as_slice(),
-            b"{\"eventName\":\"authenticated\",\"data\":{}}".as_slice(),
-        );
-    }
-
-    #[test]
-    fn build_envelope_payload_round_trips_through_parser() {
-        let cases: Vec<(&str, Value)> = vec![
-            ("joinRoom", json!("02abc-room")),
-            (
-                "sendMessage",
-                json!({"roomId": "02abc-room", "message": {"messageId": "m1", "body": "hi"}}),
-            ),
-            ("leaveRoom", json!("02abc-room")),
-            ("authenticated", json!({})),
-            ("sendMessageAck-02abc-room", json!({"status": "success"})),
-        ];
-        for (name, data) in cases {
-            let bytes = build_envelope_payload(name, &data);
-            let (decoded_name, decoded_data) = parse_app_event_payload(&bytes);
-            assert_eq!(decoded_name, name, "event_name round-trip for {name}");
-            assert_eq!(decoded_data, data, "data round-trip for {name}");
-        }
-    }
-
-    // ---------- inbound dispatch ----------
-
-    #[tokio::test]
-    async fn dispatch_routes_authmessage_event_to_callback() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        // A frame source that yields one authMessage EVENT then closes.
-        struct OneShotFrames {
-            frame: Option<EngineIoPacket>,
-        }
-        #[async_trait]
-        impl SocketIoFrameSource for OneShotFrames {
-            async fn recv_engineio(&mut self) -> std::result::Result<EngineIoPacket, String> {
-                self.frame.take().ok_or_else(|| "closed".to_string())
-            }
-        }
-
-        // Build the inbound frame: an authMessage EVENT carrying a General.
-        let key = PrivateKey::random().public_key();
-        let msg = AuthMessage::new(MessageType::General, key);
-        let json = serde_json::to_value(&msg).unwrap();
-        let sio = SocketIoPacket::Event {
-            nsp: "/".into(),
-            ack_id: None,
-            data: vec![json!("authMessage"), json],
-        };
-        let frame = EngineIoPacket::Message(sio.encode());
-
-        let count = Arc::new(AtomicUsize::new(0));
-        let count_cb = count.clone();
-        let callback: Arc<StdMutex<Option<Box<TransportCallback>>>> =
-            Arc::new(StdMutex::new(Some(Box::new(move |_m: AuthMessage| {
-                let count_cb = count_cb.clone();
-                Box::pin(async move {
-                    count_cb.fetch_add(1, Ordering::SeqCst);
-                    Ok(())
-                })
-                    as std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>
-            }))));
-
-        let sink = CapturingSink::default();
-        run_dispatch(OneShotFrames { frame: Some(frame) }, sink, callback).await;
-
-        assert_eq!(count.load(Ordering::SeqCst), 1, "callback should fire once");
-    }
-
-    #[tokio::test]
-    async fn dispatch_replies_pong_to_ping() {
-        // A frame source that yields one Ping then closes.
-        struct PingThenClose {
-            frame: Option<EngineIoPacket>,
-        }
-        #[async_trait]
-        impl SocketIoFrameSource for PingThenClose {
-            async fn recv_engineio(&mut self) -> std::result::Result<EngineIoPacket, String> {
-                self.frame.take().ok_or_else(|| "closed".to_string())
-            }
-        }
-
-        // A sink that records every engineio frame it is asked to send.
-        #[derive(Clone, Default)]
-        struct PongSink {
-            sent: Arc<StdMutex<Vec<String>>>,
-        }
-        impl SocketIoSink for PongSink {
-            fn send_socketio(&self, pkt: &SocketIoPacket) -> std::result::Result<(), String> {
-                self.sent
-                    .lock()
-                    .unwrap()
-                    .push(EngineIoPacket::Message(pkt.encode()).encode());
-                Ok(())
-            }
-            fn send_engineio(&self, pkt: &EngineIoPacket) -> std::result::Result<(), String> {
-                self.sent.lock().unwrap().push(pkt.encode());
-                Ok(())
-            }
-        }
-
-        let sink = PongSink::default();
-        let callback: Arc<StdMutex<Option<Box<TransportCallback>>>> = Arc::new(StdMutex::new(None));
-        run_dispatch(
-            PingThenClose {
-                frame: Some(EngineIoPacket::Ping(String::new())),
-            },
-            sink.clone(),
-            callback,
-        )
-        .await;
-
-        let sent = sink.sent.lock().unwrap();
-        assert_eq!(sent.len(), 1, "exactly one pong should be sent");
-        assert_eq!(sent[0], "3", "pong frame for a bare ping is `3`");
-    }
-}
+mod tests;

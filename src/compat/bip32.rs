@@ -63,7 +63,9 @@ const MAINNET_PUBLIC: [u8; 4] = [0x04, 0x88, 0xB2, 0x1E]; // xpub
 const TESTNET_PRIVATE: [u8; 4] = [0x04, 0x35, 0x83, 0x94]; // tprv
 const TESTNET_PUBLIC: [u8; 4] = [0x04, 0x35, 0x87, 0xCF]; // tpub
 
-/// Network type for extended key version bytes.
+/// Network type for extended key version bytes. Declared beside
+/// `wallet::Network` (a wallet's `getNetwork` answer) on purpose (#843):
+/// `compat` does not depend on `wallet`, and go-sdk keeps the two apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network {
     /// Bitcoin mainnet (xprv/xpub)
@@ -629,21 +631,8 @@ impl ExtendedKey {
     }
 }
 
-impl std::fmt::Debug for ExtendedKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ExtendedKey")
-            .field("depth", &self.depth)
-            .field("child_number", &self.child_number)
-            .field("is_private", &self.is_private)
-            .finish_non_exhaustive()
-    }
-}
-
-impl std::fmt::Display for ExtendedKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.serialize())
-    }
-}
+#[path = "bip32_format.rs"]
+mod format;
 
 /// Generates a random seed and creates a master extended key.
 ///
@@ -843,6 +832,10 @@ pub fn derive_public_keys_for_path(
 
     Ok(pubkeys)
 }
+
+#[cfg(test)]
+#[path = "bip32_vector4_tests.rs"]
+mod vector4_tests;
 
 #[cfg(test)]
 mod tests {

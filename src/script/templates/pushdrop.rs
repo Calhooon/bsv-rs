@@ -29,6 +29,7 @@
 //! let script = pushdrop.lock();
 //! ```
 
+use super::pushdrop_reference_read::reference_fields;
 use crate::error::Error;
 use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::{PrivateKey, PublicKey};
@@ -141,46 +142,15 @@ impl PushDrop {
         self
     }
 
-    /// Creates the locking script.
+    /// Creates the locking script, the key pushed compressed; a wallet's key
+    /// is pushed as the wallet returned it by the crate's wallet sites, through
+    /// the crate-visible `lock_with_key_bytes` (#545).
     ///
     /// # Returns
     ///
     /// The locking script containing the embedded data and P2PK lock.
     pub fn lock(&self) -> LockingScript {
-        let mut chunks = Vec::new();
-
-        match self.lock_position {
-            LockPosition::Before => {
-                // <pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP
-                chunks.push(ScriptChunk::new_push(
-                    self.locking_public_key.to_compressed().to_vec(),
-                ));
-                chunks.push(ScriptChunk::new_opcode(OP_CHECKSIG));
-
-                // Add fields with minimal encoding
-                for field in &self.fields {
-                    chunks.push(Self::create_minimally_encoded_chunk(field));
-                }
-
-                // Add DROP operations
-                Self::add_drop_operations(&mut chunks, self.fields.len());
-            }
-            LockPosition::After => {
-                // <fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG
-                for field in &self.fields {
-                    chunks.push(Self::create_minimally_encoded_chunk(field));
-                }
-
-                Self::add_drop_operations(&mut chunks, self.fields.len());
-
-                chunks.push(ScriptChunk::new_push(
-                    self.locking_public_key.to_compressed().to_vec(),
-                ));
-                chunks.push(ScriptChunk::new_opcode(OP_CHECKSIG));
-            }
-        }
-
-        LockingScript::from_chunks(chunks)
+        self.lock_with_key_bytes(&self.locking_public_key.to_compressed())
     }
 
     /// Creates a minimally encoded script chunk for data.
@@ -190,7 +160,7 @@ impl PushDrop {
     /// - Single byte 1-16 -> OP_1 through OP_16
     /// - Single byte 0x81 (-1) -> OP_1NEGATE
     /// - Otherwise -> standard data push
-    fn create_minimally_encoded_chunk(data: &[u8]) -> ScriptChunk {
+    pub(super) fn create_minimally_encoded_chunk(data: &[u8]) -> ScriptChunk {
         // Empty or single zero byte -> OP_0
         if data.is_empty() || (data.len() == 1 && data[0] == 0) {
             return ScriptChunk::new_opcode(OP_0);
@@ -217,7 +187,7 @@ impl PushDrop {
     /// Adds appropriate DROP operations for the field count.
     ///
     /// Uses OP_2DROP for pairs of fields and OP_DROP for a remaining single field.
-    fn add_drop_operations(chunks: &mut Vec<ScriptChunk>, count: usize) {
+    pub(super) fn add_drop_operations(chunks: &mut Vec<ScriptChunk>, count: usize) {
         let mut remaining = count;
 
         // Use OP_2DROP for pairs
@@ -244,6 +214,15 @@ impl PushDrop {
     ///
     /// The decoded PushDrop template, or an error if the script format is invalid.
     ///
+    /// A first chunk of 33 or 65 bytes is the key, read lock-before. A key
+    /// alone, or a key whose second chunk is not `OP_CHECKSIG`, is read as
+    /// the reference's `PushDrop.decode` reads it (#618): the second chunk
+    /// never read, the fields from the third. Any other first chunk is read
+    /// lock-after. Every path reads the fields as `PushDrop.ts:96-115` does
+    /// (#618's fold): each chunk its data, or the number a data-less opcode
+    /// pushes (`OP_RESERVED` `00`), until the *next* chunk is a DROP or
+    /// 2DROP, so a trailing DROP alone is one empty field.
+    ///
     /// # Example
     ///
     /// ```rust,ignore
@@ -255,7 +234,50 @@ impl PushDrop {
     /// println!("Fields: {:?}", pushdrop.fields);
     /// ```
     pub fn decode(script: &LockingScript) -> Result<Self> {
-        let chunks = script.chunks();
+        // Bounded: a many-opcode token script declines before it allocates, a
+        // resource limit never read as an invalid token (the 32 MB default
+        // chunk ceiling, orders of magnitude above every canonical token). A caller
+        // that wants a higher, lower or removed ceiling uses
+        // [`decode_within`](Self::decode_within).
+        let chunks = script.as_script().chunks_checked()?;
+        Self::decode_from_chunks(&chunks)
+    }
+
+    /// [`decode`](Self::decode) with a caller-set ceiling on the token's
+    /// chunk-HEADER memory: `Some(n)` declines past `n` bytes in the resource
+    /// class ([`Error::ScriptResourceLimit`]); `None` removes the default bound
+    /// and reads the token's chunks uncapped (only a genuine allocator refusal
+    /// declines). The default [`decode`](Self::decode) uses a 32 MB ceiling;
+    /// this is the public per-call form a caller with memory uses to raise,
+    /// lower or remove it (the push data is a ≤ 1× copy of the bytes the caller
+    /// already bounds and is uncharged, so a token whose single field is large
+    /// by rule parses under any of these).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ScriptResourceLimit`] when the token's chunk headers would
+    /// exceed `limit`; otherwise every error [`decode`](Self::decode) returns.
+    pub fn decode_within(script: &LockingScript, limit: Option<usize>) -> Result<Self> {
+        let chunks = script
+            .as_script()
+            .chunks_within(limit.unwrap_or(usize::MAX))
+            .map_err(crate::Error::ScriptResourceLimit)?;
+        Self::decode_from_chunks(&chunks)
+    }
+
+    /// The decode's judgement of an already-materialised chunk vector (shared
+    /// by [`decode`](Self::decode) and [`decode_within`](Self::decode_within)).
+    fn decode_from_chunks(chunks: &[ScriptChunk]) -> Result<Self> {
+        // Determine lock position by checking first chunk
+        // If first chunk is a 33 or 65 byte data push, it's lock-before
+        let first_is_pubkey = chunks
+            .first()
+            .and_then(|chunk| chunk.data.as_ref())
+            .is_some_and(|d| d.len() == 33 || d.len() == 65);
+
+        if first_is_pubkey && chunks.get(1).is_none_or(|chunk| chunk.op != OP_CHECKSIG) {
+            return Self::decode_reference_before(chunks);
+        }
 
         if chunks.len() < 2 {
             return Err(Error::ScriptParseError(
@@ -263,24 +285,16 @@ impl PushDrop {
             ));
         }
 
-        // Determine lock position by checking first chunk
-        // If first chunk is a 33 or 65 byte data push, it's lock-before
-        let first_is_pubkey = chunks[0]
-            .data
-            .as_ref()
-            .map(|d| d.len() == 33 || d.len() == 65)
-            .unwrap_or(false);
-
         if first_is_pubkey {
-            Self::decode_lock_before(&chunks)
+            Self::decode_lock_before(chunks)
         } else {
-            Self::decode_lock_after(&chunks)
+            Self::decode_lock_after(chunks)
         }
     }
 
     /// Decodes a lock-before pattern script.
     /// Pattern: <pubkey> OP_CHECKSIG <fields...> OP_2DROP... OP_DROP
-    fn decode_lock_before(chunks: &[ScriptChunk]) -> Result<Self> {
+    pub(crate) fn decode_lock_before(chunks: &[ScriptChunk]) -> Result<Self> {
         // First chunk must be pubkey data
         let pubkey_data = chunks[0]
             .data
@@ -295,26 +309,16 @@ impl PushDrop {
             ));
         }
 
-        // Extract fields (between OP_CHECKSIG and first DROP)
-        let mut fields = Vec::new();
-        for chunk in chunks.iter().skip(2) {
-            // Stop when we hit a DROP operation
-            if chunk.op == OP_DROP || chunk.op == OP_2DROP {
-                break;
-            }
-            fields.push(Self::chunk_to_bytes(chunk));
-        }
-
         Ok(Self {
             locking_public_key,
-            fields,
+            fields: reference_fields(chunks, 2),
             lock_position: LockPosition::Before,
         })
     }
 
     /// Decodes a lock-after pattern script.
     /// Pattern: <fields...> OP_2DROP... OP_DROP <pubkey> OP_CHECKSIG
-    fn decode_lock_after(chunks: &[ScriptChunk]) -> Result<Self> {
+    pub(crate) fn decode_lock_after(chunks: &[ScriptChunk]) -> Result<Self> {
         if chunks.len() < 2 {
             return Err(Error::ScriptParseError("Script too short".into()));
         }
@@ -334,50 +338,11 @@ impl PushDrop {
         })?;
         let locking_public_key = PublicKey::from_bytes(pubkey_data)?;
 
-        // Extract fields (before the DROP operations)
-        let mut fields = Vec::new();
-        for chunk in chunks.iter().take(last_idx - 1) {
-            // Stop when we hit a DROP operation
-            if chunk.op == OP_DROP || chunk.op == OP_2DROP {
-                break;
-            }
-            fields.push(Self::chunk_to_bytes(chunk));
-        }
-
         Ok(Self {
             locking_public_key,
-            fields,
+            fields: reference_fields(chunks, 0),
             lock_position: LockPosition::After,
         })
-    }
-
-    /// Converts a script chunk to bytes, handling minimal encoding.
-    fn chunk_to_bytes(chunk: &ScriptChunk) -> Vec<u8> {
-        // If chunk has data, return it
-        if let Some(ref data) = chunk.data {
-            return data.clone();
-        }
-
-        // Handle opcodes that represent data
-        let op = chunk.op;
-
-        // OP_0 -> [0]
-        if op == OP_0 {
-            return vec![0];
-        }
-
-        // OP_1 through OP_16 -> [1] through [16]
-        if (OP_1..=OP_16).contains(&op) {
-            return vec![op - 0x50];
-        }
-
-        // OP_1NEGATE -> [0x81]
-        if op == OP_1NEGATE {
-            return vec![0x81];
-        }
-
-        // Other opcodes have no data representation
-        Vec::new()
     }
 
     /// Creates an unlock template for spending a PushDrop output.

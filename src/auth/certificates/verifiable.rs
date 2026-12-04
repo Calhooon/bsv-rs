@@ -3,17 +3,31 @@
 //! A verifiable certificate includes a keyring that allows a specific
 //! verifier to decrypt selected fields.
 
-use super::{Certificate, CERTIFICATE_FIELD_ENCRYPTION_PROTOCOL};
-use crate::primitives::PublicKey;
-use crate::wallet::{Counterparty, DecryptArgs, Protocol, SecurityLevel, WalletInterface};
+use super::bounds::{
+    self, field_ciphertext, keyring_ciphertext, refused, verifiable_decrypt_failed,
+    MAX_DECRYPTED_FIELD_BYTES, MAX_RECORD_ENTRIES,
+};
+use super::master::field_protocol;
+use super::Certificate;
+use crate::primitives::SeededIndexMap;
+use crate::primitives::{PublicKey, SymmetricKey};
+use crate::wallet::{Counterparty, DecryptArgs, WalletInterface};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Certificate with verifier-specific keyring for field decryption.
 ///
 /// The keyring contains encryption keys specific to this verifier,
 /// allowing decryption of only the fields that were revealed.
+///
+/// Its JSON is the type's serde (`serde_json::to_value(&cert)`); the
+/// restatement `to_json_value` left with #843dforeign:
+///
+/// ```compile_fail,E0599
+/// fn json(cert: &bsv_rs::auth::VerifiableCertificate) {
+///     let _ = cert.to_json_value();
+/// }
+/// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifiableCertificate {
@@ -21,22 +35,33 @@ pub struct VerifiableCertificate {
     #[serde(flatten)]
     pub certificate: Certificate,
 
-    /// Keyring for this verifier: field_name -> encrypted_key.
-    /// Only fields in the keyring can be decrypted.
+    /// Keyring for this verifier: field_name -> the base64 text of the
+    /// field's revelation key encrypted to the verifier, held as the
+    /// reference's `Record<CertificateFieldNameUnder50Bytes, string>`
+    /// (`ts-stack@edf6e03` `VerifiableCertificate.ts:90`) and Go's
+    /// `map[..]wallet.StringBase64` (`go-sdk@2ca481c`
+    /// `auth/certificates/verifiable.go:23`) hold it, and written so in JSON;
+    /// decoded only where the wallet decrypts (#268). Only fields in the
+    /// keyring can be decrypted.
     #[serde(default)]
-    pub keyring: HashMap<String, Vec<u8>>,
+    pub keyring: SeededIndexMap<String, String>,
 
     /// Cached decrypted field values.
     #[serde(skip)]
-    decrypted_fields: Option<HashMap<String, String>>,
+    decrypted_fields: Option<SeededIndexMap<String, String>>,
 }
 
 impl VerifiableCertificate {
     /// Creates a verifiable certificate from a base certificate and keyring.
-    pub fn new(certificate: Certificate, keyring: HashMap<String, Vec<u8>>) -> Self {
+    /// Takes any iterator of name/value pairs, so a caller's own map passes
+    /// unchanged.
+    pub fn new(
+        certificate: Certificate,
+        keyring: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
         Self {
             certificate,
-            keyring,
+            keyring: keyring.into_iter().collect(),
             decrypted_fields: None,
         }
     }
@@ -45,7 +70,7 @@ impl VerifiableCertificate {
     pub fn from_certificate(certificate: Certificate) -> Self {
         Self {
             certificate,
-            keyring: HashMap::new(),
+            keyring: SeededIndexMap::default(),
             decrypted_fields: None,
         }
     }
@@ -60,32 +85,84 @@ impl VerifiableCertificate {
         self.keyring.keys().collect()
     }
 
-    /// Decrypts a single field using the verifier keyring.
+    /// Decrypts a single field using the verifier keyring, as the
+    /// reference's `VerifiableCertificate.decryptFields` does
+    /// (`ts-stack@edf6e03` `VerifiableCertificate.ts:152-219`): the keyring
+    /// entry is the field's revelation key encrypted to the verifier under
+    /// key ID `"<serial base64> <field>"`, its base64 text decoded for the
+    /// wallet's decrypt here and nowhere earlier (#268); the field's base64
+    /// text is decoded and decrypted with that key here, and nowhere earlier
+    /// (#261). The
+    /// counterparty is the certificate's subject, read from the certificate
+    /// as the reference reads `this.subject` (`:196`) and Go `vc.Subject`
+    /// (`go-sdk@2ca481c` `auth/certificates/verifiable.go:76-99`).
+    ///
+    /// The field's decryption is `decryptFields`' loop body for that field,
+    /// every failure in it refused as `decryptFields` refuses it
+    /// (`Failed to decrypt selectively revealed certificate fields using
+    /// keyring: <words>`, `:214-217`; bsv-rs#297); a field with no keyring
+    /// entry, which that loop never reaches, is refused in this crate's
+    /// words.
     ///
     /// # Arguments
     /// * `verifier_wallet` - Verifier's wallet for decryption
-    /// * `subject` - Subject's public key (the counterparty)
     /// * `field_name` - Name of the field to decrypt
+    /// * `privileged` - The reference's `privileged`, passed to the `decrypt`
+    ///   (`:154`, `:197`)
+    /// * `privileged_reason` - The reference's `privilegedReason`, likewise
     /// * `originator` - Application originator
     pub async fn decrypt_field<W: WalletInterface>(
         &self,
         verifier_wallet: &W,
-        subject: &PublicKey,
         field_name: &str,
-        originator: &str,
+        privileged: Option<bool>,
+        privileged_reason: Option<&str>,
+        originator: Option<&str>,
     ) -> Result<String> {
-        // Get the encrypted value from the keyring
         let encrypted_key = self.keyring.get(field_name).ok_or_else(|| {
             Error::AuthError(format!(
                 "Field '{}' not in keyring (not revealed for this verifier)",
                 field_name
             ))
         })?;
+        self.decrypt_keyring_field(
+            verifier_wallet,
+            field_name,
+            encrypted_key,
+            privileged,
+            privileged_reason,
+            originator,
+        )
+        .await
+        .map_err(|e| verifiable_decrypt_failed(&e))
+    }
 
-        let protocol = Protocol::new(
-            SecurityLevel::Counterparty,
-            CERTIFICATE_FIELD_ENCRYPTION_PROTOCOL,
-        );
+    /// `decryptFields`' loop body for one keyring entry, in its order
+    /// (`VerifiableCertificate.ts:174-211`): the name safe and 1 to 50 bytes,
+    /// the entry canonical base64 of 1 to 2048 bytes, the field present and
+    /// its text canonical base64 of 1 byte to 1 MiB, the wallet's decrypt,
+    /// the key exactly 32 bytes, the plaintext at most 64 KiB and UTF-8.
+    async fn decrypt_keyring_field<W: WalletInterface>(
+        &self,
+        verifier_wallet: &W,
+        field_name: &str,
+        encrypted_key: &str,
+        privileged: Option<bool>,
+        privileged_reason: Option<&str>,
+        originator: Option<&str>,
+    ) -> Result<String> {
+        if !bounds::is_safe_field_name(field_name) {
+            return Err(refused("Certificate keyring contains an unsafe field name"));
+        }
+        let encrypted_key =
+            keyring_ciphertext("Certificate keyring field", field_name, encrypted_key)?;
+        let field_value = self.certificate.fields.get(field_name).ok_or_else(|| {
+            refused(format!(
+                "Certificate field {field_name} must be an own string data property"
+            ))
+        })?;
+        let ciphertext = field_ciphertext(field_name, field_value)?;
+
         let key_id = Certificate::get_field_encryption_key_id_verifiable(
             field_name,
             &self.certificate.serial_number,
@@ -94,38 +171,84 @@ impl VerifiableCertificate {
         let decrypted = verifier_wallet
             .decrypt(
                 DecryptArgs {
-                    ciphertext: encrypted_key.clone(),
-                    protocol_id: protocol,
+                    ciphertext: encrypted_key,
+                    protocol_id: field_protocol(),
                     key_id,
-                    counterparty: Some(Counterparty::Other(subject.clone())),
+                    counterparty: Some(Counterparty::Other(self.certificate.subject.clone())),
+                    privileged,
+                    privileged_reason: privileged_reason.map(str::to_owned),
+                    ..Default::default()
                 },
                 originator,
             )
-            .await?;
+            .await;
+        // An await of the reference wallet's Promise always defers the
+        // result. Keep that boundary even for an immediately ready wallet,
+        // so a different certificate's earlier-stage error can surface (#445).
+        crate::auth::utils::certificate_continuation().await;
+        let decrypted = decrypted?;
 
-        String::from_utf8(decrypted.plaintext).map_err(|e| Error::InvalidUtf8(e.to_string()))
+        if decrypted.plaintext.len() != 32 {
+            return Err(refused(
+                "Certificate field revelation key must be a 32-byte array",
+            ));
+        }
+        let key = SymmetricKey::from_bytes(&decrypted.plaintext)?;
+        let plaintext = key.decrypt(&ciphertext)?;
+        if plaintext.len() > MAX_DECRYPTED_FIELD_BYTES {
+            return Err(refused("Decrypted certificate field is oversized"));
+        }
+        String::from_utf8(plaintext).map_err(|e| Error::InvalidUtf8(e.to_string()))
     }
 
-    /// Decrypts all fields that have keys in the keyring.
+    /// Decrypts all fields that have keys in the keyring, `privileged` and
+    /// `privileged_reason` passed to each `decrypt` as the reference's
+    /// `VerifiableCertificate.decryptFields` passes them (`:152-198`). An
+    /// empty keyring is refused (`A keyring is required to decrypt
+    /// certificate fields for the verifier.`, `:161-163`), one of more than
+    /// 100 entries too (`Certificate keyring cannot contain more than 100
+    /// fields`, `:164-166`), and every failure decrypting an entry is
+    /// `Failed to decrypt selectively revealed certificate fields using
+    /// keyring: <words>` (`:168-218`; bsv-rs#297). The entries are taken in
+    /// the keyring's order, the reference's `Reflect.ownKeys` (`:160`; #394).
     ///
     /// Results are cached for subsequent calls.
     pub async fn decrypt_fields<W: WalletInterface>(
         &mut self,
         verifier_wallet: &W,
-        subject: &PublicKey,
-        originator: &str,
-    ) -> Result<HashMap<String, String>> {
+        privileged: Option<bool>,
+        privileged_reason: Option<&str>,
+        originator: Option<&str>,
+    ) -> Result<SeededIndexMap<String, String>> {
         // Return cached result if available
         if let Some(ref cached) = self.decrypted_fields {
             return Ok(cached.clone());
         }
 
-        let mut decrypted = HashMap::new();
+        if self.keyring.is_empty() {
+            return Err(refused(
+                "A keyring is required to decrypt certificate fields for the verifier.",
+            ));
+        }
+        if self.keyring.len() > MAX_RECORD_ENTRIES {
+            return Err(refused(format!(
+                "Certificate keyring cannot contain more than {MAX_RECORD_ENTRIES} fields"
+            )));
+        }
+        let mut decrypted = SeededIndexMap::default();
 
-        for field_name in self.keyring.keys() {
+        for (field_name, encrypted_key) in &self.keyring {
             let value = self
-                .decrypt_field(verifier_wallet, subject, field_name, originator)
-                .await?;
+                .decrypt_keyring_field(
+                    verifier_wallet,
+                    field_name,
+                    encrypted_key,
+                    privileged,
+                    privileged_reason,
+                    originator,
+                )
+                .await
+                .map_err(|e| verifiable_decrypt_failed(&e))?;
             decrypted.insert(field_name.clone(), value);
         }
 
@@ -136,7 +259,7 @@ impl VerifiableCertificate {
     }
 
     /// Returns cached decrypted fields if available.
-    pub fn get_decrypted_fields(&self) -> Option<&HashMap<String, String>> {
+    pub fn get_decrypted_fields(&self) -> Option<&SeededIndexMap<String, String>> {
         self.decrypted_fields.as_ref()
     }
 
@@ -160,32 +283,15 @@ impl VerifiableCertificate {
         &self.certificate.certifier
     }
 
-    /// Returns the certificate type.
-    pub fn cert_type(&self) -> &[u8; 32] {
+    /// Returns the certificate type: 32 bytes, or an existing certificate's
+    /// 1 to 128 (a `&[u8; 32]` until #843; `as_array()` reads the 32).
+    pub fn cert_type(&self) -> &super::CertificateType {
         &self.certificate.cert_type
     }
 
     /// Returns the serial number.
     pub fn serial_number(&self) -> &[u8; 32] {
         &self.certificate.serial_number
-    }
-
-    /// Converts to a JSON-serializable format with base64-encoded values.
-    pub fn to_json_value(&self) -> serde_json::Value {
-        serde_json::json!({
-            "type": self.certificate.type_base64(),
-            "serialNumber": self.certificate.serial_number_base64(),
-            "subject": self.certificate.subject.to_hex(),
-            "certifier": self.certificate.certifier.to_hex(),
-            "revocationOutpoint": self.certificate.revocation_outpoint.as_ref().map(|o| o.to_string()),
-            "fields": self.certificate.fields.iter()
-                .map(|(k, v)| (k.clone(), crate::primitives::to_base64(v)))
-                .collect::<HashMap<String, String>>(),
-            "signature": self.certificate.signature.as_ref().map(|s| crate::primitives::to_base64(s)),
-            "keyring": self.keyring.iter()
-                .map(|(k, v)| (k.clone(), crate::primitives::to_base64(v)))
-                .collect::<HashMap<String, String>>(),
-        })
     }
 }
 
@@ -207,6 +313,7 @@ impl From<Certificate> for VerifiableCertificate {
 mod tests {
     use super::*;
     use crate::primitives::PrivateKey;
+    use indexmap::IndexMap;
 
     #[test]
     fn test_verifiable_certificate_creation() {
@@ -221,8 +328,8 @@ mod tests {
         );
         cert.sign(&certifier).unwrap();
 
-        let mut keyring = HashMap::new();
-        keyring.insert("name".to_string(), vec![1, 2, 3]);
+        let mut keyring = IndexMap::new();
+        keyring.insert("name".to_string(), "AQID".to_string());
 
         let verifiable = VerifiableCertificate::new(cert, keyring);
 
@@ -271,14 +378,14 @@ mod tests {
         let subject = PrivateKey::random().public_key();
 
         let mut cert = Certificate::new([1u8; 32], [2u8; 32], subject, certifier.public_key());
-        cert.fields.insert("email".to_string(), vec![4, 5, 6]);
+        cert.set_field("email", "BAUG");
         cert.sign(&certifier).unwrap();
 
-        let mut keyring = HashMap::new();
-        keyring.insert("email".to_string(), vec![7, 8, 9]);
+        let mut keyring = IndexMap::new();
+        keyring.insert("email".to_string(), "BwgJ".to_string());
 
         let verifiable = VerifiableCertificate::new(cert, keyring);
-        let json = verifiable.to_json_value();
+        let json = serde_json::to_value(&verifiable).unwrap();
 
         assert!(json.get("type").is_some());
         assert!(json.get("serialNumber").is_some());

@@ -1,0 +1,686 @@
+//! An opt-in budget on the per-element struct overhead the in-memory BEEF and
+//! BUMP readers add while they parse ([`BeefParseBudget`]): a child module of
+//! `beef` beside [`link`](super::link), the read sibling of the link bound
+//! (bsv-rs #1244).
+//!
+//! The link bound ([`link_limits`](super::link_limits)) caps what LINKING a
+//! BEEF's input ancestry re-materializes, after the whole BEEF has been parsed
+//! and held; the doors that read one output and link nothing
+//! ([`Transaction::from_beef_subject`](crate::transaction::Transaction::from_beef_subject))
+//! never reach it. This budget bounds the per-element struct overhead PARSING
+//! adds: the in-memory [`MerklePath`] the reader builds for each BUMP (its leaf
+//! structs and the transient walk that checks the tree) and the struct it
+//! builds per transaction, input and output. From a cheap count-only pre-scan
+//! the reader charges that overhead and refuses before the allocation that
+//! would cross a budget the caller sets.
+//!
+//! The budget is on the per-element struct overhead a parse ADDS beyond its
+//! input bytes, not the whole heap a parse holds. A script's own bytes and the
+//! transaction bytes the reader retains scale with the input, bounded by a
+//! door's input byte cap and not by this budget; and the reader's own transient
+//! parse holds the elements once more for a moment. So an admitted parse's real
+//! peak heap is a small multiple of the budget (about twice for a bundle of
+//! many small elements on this build, more where the bytes carry large scripts
+//! the input cap bounds). The budget composes with a door's input byte cap
+//! rather than standing in for it.
+//!
+//! The budget is OFF BY DEFAULT: with no budget set every door reads every valid
+//! BEEF of any size, exactly as before this module existed, and the readers do
+//! no extra scanning. There is no default figure and no recommended one; the
+//! overhead a parse may add is the caller's to size from its own memory ceiling.
+//!
+//! The per-element weights are the `size_of` of the structures the reader
+//! builds on this target, the same quantities the link side charges a cloned
+//! node ([`link_weight`](super::link_weight)); a growth in a struct past the
+//! bounds those const assertions keep fails the build rather than loosening the
+//! accounting.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use crate::primitives::Reader;
+use crate::transaction::beef_stream::Leaf;
+use crate::transaction::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
+use crate::transaction::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
+use crate::transaction::txid::Txid;
+use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+use crate::Result;
+
+/// An opt-in budget, in heap bytes, on the per-element struct overhead that an
+/// in-memory BEEF or BUMP parse adds beyond its input bytes, in one of three
+/// forms (the read sibling of [`BeefLinkBudget`](crate::transaction::BeefLinkBudget)).
+///
+/// A caller that knows its memory ceiling weighs the per-element struct overhead
+/// the parse would add from a count-only pre-scan and refuses, before the
+/// allocation that would cross the budget it set, with
+/// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit): a resource
+/// decline of its own class, never read as an invalid or absent BEEF.
+///
+/// The budget is on the per-element struct overhead, not on the whole heap the
+/// parse holds: a script's own bytes and the transaction bytes the reader
+/// retains scale with the input (bounded by a door's input byte cap, not by this
+/// budget), and the reader's transient parse holds the elements once more for a
+/// moment, so an admitted parse's real peak heap is a small multiple of the
+/// budget. It composes with a door's input byte cap rather than standing in for
+/// it.
+///
+/// The budget is OFF BY DEFAULT ([`default`](Self::default) is
+/// [`unbounded`](Self::unbounded)): a caller that sets nothing reads every valid
+/// BEEF of any size, exactly as before. There is no default figure and no
+/// recommended one; the overhead a parse may add is the caller's to size.
+///
+/// The three forms:
+///
+/// - [`per_parse_bytes`](Self::per_parse_bytes): each parse gets its own budget
+///   of the figure the caller passes (`None` leaves it unbounded).
+/// - [`shared`](Self::shared): a pool of a fixed size drawn down by every parse
+///   given the SAME handle (clone it into each concurrent task), so a caller
+///   that reads several answers at once bounds their total peak heap against one
+///   pool. A parse's reservation is returned to the pool when the parse returns.
+/// - [`unbounded`](Self::unbounded): no bound, the default.
+///
+/// Read a shared pool's free bytes with [`remaining`](Self::remaining).
+#[derive(Debug, Clone)]
+pub struct BeefParseBudget(ParseBudgetRepr);
+
+#[derive(Debug, Clone)]
+enum ParseBudgetRepr {
+    /// Each parse independent; `None` disables the bound (unbounded).
+    PerParse(Option<u64>),
+    /// A pool shared by every clone of the handle: `pool` is the overhead bytes
+    /// still available, `capacity` the size it was built with (for the error).
+    Shared { pool: Arc<AtomicU64>, capacity: u64 },
+}
+
+impl Default for BeefParseBudget {
+    /// No bound, as a plain reader applies: the caller reads every valid BEEF of
+    /// any size, exactly as before this type existed.
+    fn default() -> Self {
+        Self::unbounded()
+    }
+}
+
+impl BeefParseBudget {
+    /// Each parse gets its own budget of `max_parse_overhead_bytes`: the
+    /// per-element struct overhead a parse adds beyond its input may reach that
+    /// many bytes before it is refused (`None` leaves the parse unbounded).
+    ///
+    /// The budget counts the per-element struct overhead, not the input's own
+    /// bytes: a script is held with its input (never expanded), so its bytes
+    /// scale with the input the caller passed, bounded by a door's input byte
+    /// cap, not by this budget. So a parse of N input bytes composes its input
+    /// cap with this figure, an admitted parse's real peak heap is a small
+    /// multiple of it, and a caller that sets nothing reads every valid BEEF of
+    /// any size, exactly as before.
+    #[must_use]
+    pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self {
+        Self(ParseBudgetRepr::PerParse(max_parse_overhead_bytes))
+    }
+
+    /// A pool of `total_bytes` shared by every parse given THIS handle or a
+    /// clone of it. The sum of the per-element struct overhead all the parses
+    /// sharing the pool charge at their peak cannot exceed `total_bytes`; the
+    /// parse that would overdraw it is refused before it allocates, and a
+    /// parse's reservation is returned to the pool when it returns.
+    ///
+    /// Clone this value (or the whole handle) into each concurrent task: a clone
+    /// shares the same pool, so the pool alone bounds the total peak heap of
+    /// every parse drawing on it.
+    #[must_use]
+    pub fn shared(total_bytes: u64) -> Self {
+        Self(ParseBudgetRepr::Shared {
+            pool: Arc::new(AtomicU64::new(total_bytes)),
+            capacity: total_bytes,
+        })
+    }
+
+    /// No bound: hold whatever the bytes build, the same reader as before this
+    /// type existed. This is what [`default`](Self::default) returns.
+    #[must_use]
+    pub fn unbounded() -> Self {
+        Self(ParseBudgetRepr::PerParse(None))
+    }
+
+    /// The overhead bytes still available in a shared pool, or `None` for a
+    /// per-parse or unbounded budget. For tests and observability; a concurrent
+    /// parse may change it at any moment.
+    #[must_use]
+    pub fn remaining(&self) -> Option<u64> {
+        match &self.0 {
+            ParseBudgetRepr::Shared { pool, .. } => Some(pool.load(Ordering::Acquire)),
+            ParseBudgetRepr::PerParse(_) => None,
+        }
+    }
+
+    /// The meter one parse charges against: a local budget, or a reservation on
+    /// the shared pool.
+    pub(crate) fn meter(&self) -> ParseMeter {
+        match &self.0 {
+            ParseBudgetRepr::PerParse(budget) => ParseMeter {
+                committed: 0,
+                in_bump: 0,
+                kind: MeterKind::Local(*budget),
+            },
+            ParseBudgetRepr::Shared { pool, capacity } => ParseMeter {
+                committed: 0,
+                in_bump: 0,
+                kind: MeterKind::Shared {
+                    reservation: SharedReservation {
+                        pool: Arc::clone(pool),
+                        capacity: *capacity,
+                        reserved: 0,
+                    },
+                },
+            },
+        }
+    }
+}
+
+/// The heap the reader retains per BUMP leaf once the BUMP is read: the leaf
+/// struct in its level's `Vec`. The same weight the link side charges a cloned
+/// path leaf ([`bump_heap`](super::link_weight)), committed when a BUMP is read
+/// so a later BUMP is charged against what the earlier ones still hold.
+fn retained_heap_per_leaf() -> u64 {
+    core::mem::size_of::<MerklePathLeaf>() as u64
+}
+
+/// The heap the reader holds per BUMP leaf at its PEAK while the one BUMP is
+/// read: the streaming decoder's leaf and the path leaf it is read into at
+/// once, with a hash node for the walk that checks the tree. Derived from the
+/// struct sizes so the charge tracks the types; an upper bound on the measured
+/// per-leaf peak is pinned by the heap test.
+fn peak_heap_per_leaf() -> u64 {
+    use core::mem::size_of;
+    (size_of::<Leaf>() as u64)
+        .saturating_add(size_of::<MerklePathLeaf>() as u64)
+        .saturating_add(size_of::<MerkleHash>() as u64)
+}
+
+/// The per-element struct overhead a parsed transaction entry retains beyond
+/// its own bytes, from its input and output counts: the transaction struct,
+/// each input's whole struct and each output's struct. The input `Vec` backing
+/// holds each input's inline source-output slot at its full size even when it
+/// is unset, so the whole [`TransactionInput`] struct is charged (the link side
+/// leaves the slot out to keep its published default onsets steady, a reason
+/// that does not apply to a budget with no default figure). The script bytes
+/// are held with the input and bounded by it, not charged here.
+fn tx_entry_heap(n_in: u64, n_out: u64) -> u64 {
+    use core::mem::size_of;
+    (size_of::<Transaction>() as u64)
+        .saturating_add(n_in.saturating_mul(size_of::<TransactionInput>() as u64))
+        .saturating_add(n_out.saturating_mul(size_of::<TransactionOutput>() as u64))
+}
+
+// The per-element weights are target-sized: `size_of` is evaluated for the
+// build target, so on wasm32 (pointers and `usize` of 4 bytes where native's
+// are 8) the charge already uses the smaller wasm32 structs, and a caller
+// sizing a budget from the native numbers over-weighs the wasm32 parse. These
+// assertions recompile on every target the crate builds (the wasm32 slice among
+// them), so a struct grown past these bounds, which would make the accounting
+// above stale, fails the build.
+const _: () = assert!(core::mem::size_of::<Leaf>() <= 256);
+const _: () = assert!(core::mem::size_of::<MerkleHash>() <= 64);
+const _: () = assert!(core::mem::size_of::<MerklePathLeaf>() <= 256);
+const _: () = assert!(core::mem::size_of::<Transaction>() <= 1024);
+const _: () = assert!(core::mem::size_of::<TransactionInput>() <= 512);
+const _: () = assert!(core::mem::size_of::<TransactionOutput>() <= 512);
+
+/// A parse's claim on a shared [`BeefParseBudget`] pool: the heap it has
+/// reserved, returned to the pool when this is dropped. Reserving is atomic, so
+/// concurrent parses on clones of the handle cannot together overdraw the pool,
+/// and dropping returns exactly what was reserved, once.
+#[derive(Debug)]
+struct SharedReservation {
+    pool: Arc<AtomicU64>,
+    capacity: u64,
+    reserved: u64,
+}
+
+impl SharedReservation {
+    /// Raise this parse's reservation to `want` heap bytes, taking the delta
+    /// from the pool, or refuse before any allocation if the pool cannot cover
+    /// it. A parse's reservation only grows (its peak), never shrinks until it
+    /// is dropped.
+    fn reserve_up_to(&mut self, want: u64) -> Result<()> {
+        let extra = want.saturating_sub(self.reserved);
+        if extra == 0 {
+            return Ok(());
+        }
+        let mut available = self.pool.load(Ordering::Acquire);
+        loop {
+            let Some(remaining) = available.checked_sub(extra) else {
+                return Err(shared_limit_error(available, self.capacity));
+            };
+            match self.pool.compare_exchange_weak(
+                available,
+                remaining,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    self.reserved = self.reserved.saturating_add(extra);
+                    return Ok(());
+                }
+                Err(actual) => available = actual,
+            }
+        }
+    }
+}
+
+impl Drop for SharedReservation {
+    fn drop(&mut self) {
+        // Return exactly what this parse reserved, on the error path (a refused
+        // parse returns the partial reservation) and the success path alike
+        // (when the parse returns, freeing the peak it accounted for).
+        self.pool.fetch_add(self.reserved, Ordering::Release);
+    }
+}
+
+/// How one parse meters the per-element struct overhead its BUMPs and
+/// transactions add: against a per-parse budget, or against a shared pool.
+enum MeterKind {
+    /// A budget local to this one parse; `None` is unbounded.
+    Local(Option<u64>),
+    /// A shared pool bounding the total peak per-element struct overhead of
+    /// every concurrent parse drawing on it.
+    Shared { reservation: SharedReservation },
+}
+
+/// The per-element struct overhead a parse adds: `committed` is the overhead the
+/// BUMPs and transactions already read still retain, `in_bump` the peak the BUMP
+/// being read adds (its leaves and the transient walk), released when that BUMP
+/// is read. The parse's peak overhead at any moment is `committed + in_bump`,
+/// bounded by the budget; a BUMP or transaction is refused before the allocation
+/// that would cross it.
+pub(crate) struct ParseMeter {
+    committed: u64,
+    in_bump: u64,
+    kind: MeterKind,
+}
+
+impl ParseMeter {
+    /// Whether this meter bounds nothing (a local budget of `None`). The default
+    /// [`BeefParseBudget`] is unbounded, so the pre-scan the charging functions
+    /// run is skipped entirely in that case and an unbounded parse costs exactly
+    /// what it cost before this module existed.
+    pub(crate) fn is_unbounded(&self) -> bool {
+        matches!(self.kind, MeterKind::Local(None))
+    }
+
+    /// Charge the peak of reading a BUMP of `leaves` leaves and refuse before
+    /// the reader builds it if it would cross the budget. The leaf count comes
+    /// from the count-only pre-scan, so a large BUMP is refused before any
+    /// in-memory structure is allocated.
+    pub(crate) fn charge_bump_leaves(&mut self, leaves: u64) -> Result<()> {
+        self.in_bump = self
+            .in_bump
+            .saturating_add(leaves.saturating_mul(peak_heap_per_leaf()));
+        self.enforce()
+    }
+
+    /// Commit a read BUMP's retained heap (`leaves` leaves) and release its
+    /// transient walk, so a later BUMP is charged against what this one still
+    /// holds, not its freed walk.
+    pub(crate) fn commit_bump_leaves(&mut self, leaves: u64) {
+        self.committed = self
+            .committed
+            .saturating_add(leaves.saturating_mul(retained_heap_per_leaf()));
+        self.in_bump = 0;
+    }
+
+    /// Charge the heap a whole transaction entry retains beyond its own input
+    /// bytes (its struct and the per-element overhead of its inputs and
+    /// outputs, not their script bytes) and refuse before the reader builds it
+    /// if it would cross the budget. A transaction is read and then held, so its
+    /// heap is committed directly (it has no transient walk to release).
+    pub(crate) fn charge_tx_heap(&mut self, tx_heap: u64) -> Result<()> {
+        self.committed = self.committed.saturating_add(tx_heap);
+        self.enforce()
+    }
+
+    /// Refuse if the parse's peak (`committed + in_bump`) crosses its bound, and
+    /// on a shared pool reserve the peak so concurrent parses cannot together
+    /// overdraw it.
+    fn enforce(&mut self) -> Result<()> {
+        let want = self.committed.saturating_add(self.in_bump);
+        match &mut self.kind {
+            MeterKind::Local(None) => Ok(()),
+            MeterKind::Local(Some(budget)) => {
+                if want > *budget {
+                    Err(parse_limit_error(*budget))
+                } else {
+                    Ok(())
+                }
+            }
+            MeterKind::Shared { reservation } => reservation.reserve_up_to(want),
+        }
+    }
+}
+
+/// Pre-scan a whole BEEF frame and charge the per-element struct overhead its
+/// in-memory reading will add against `meter`, refusing before the decoder
+/// builds and validates it.
+///
+/// The decoder is never refused for a size or a count (its contract), so a
+/// BEEF's per-element struct overhead is bounded HERE, at the in-memory door, by
+/// reading only the frame's leaf counts and element counts (no allocation, every
+/// read bounded by the bytes) and charging the overhead the reader will add,
+/// before the decoder runs. A frame whose bytes this scan cannot read is left to
+/// the decoder's own refusal: the scan charges only what it could count, never a
+/// count the bytes cannot honour.
+pub(crate) fn charge_frame(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
+    // Off by default: an unbounded meter refuses nothing, so skip the pre-scan
+    // and leave the parse exactly as it was before this module existed.
+    if meter.is_unbounded() {
+        return Ok(());
+    }
+    let mut r = Reader::new(bin);
+    let Ok(mut version) = r.read_u32_le() else {
+        return Ok(());
+    };
+    if version == ATOMIC_BEEF {
+        if r.read_bytes(32).is_err() {
+            return Ok(());
+        }
+        let Ok(v) = r.read_u32_le() else {
+            return Ok(());
+        };
+        version = v;
+    }
+    if version != BEEF_V1 && version != BEEF_V2 {
+        return Ok(());
+    }
+    let Ok(bump_count) = r.read_var_int_num() else {
+        return Ok(());
+    };
+    for _ in 0..bump_count {
+        match scan_one_bump(&mut r) {
+            Some(leaves) => {
+                meter.charge_bump_leaves(leaves)?;
+                meter.commit_bump_leaves(leaves);
+            }
+            // Malformed BUMP bytes: the streaming decoder refuses them.
+            None => return Ok(()),
+        }
+    }
+    scan_tx_section(&mut r, version, meter)
+}
+
+/// Pre-scan the transaction section of a BEEF frame (`r` positioned at the
+/// transaction count) and charge the heap each entry's in-memory reading will
+/// retain, refusing before the decoder builds it. Reads the BRC-62 V1 and V2
+/// entry framing, counting a transaction's inputs and outputs without building
+/// anything; a frame whose bytes this scan cannot read is left to the decoder.
+fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Result<()> {
+    let Ok(tx_count) = r.read_var_int_num() else {
+        return Ok(());
+    };
+    for _ in 0..tx_count {
+        if version == BEEF_V2 {
+            let Ok(format) = r.read_u8() else {
+                return Ok(());
+            };
+            match format {
+                // TxidOnly (BRC-96): a 32-byte txid, a small fixed record.
+                2 => {
+                    if r.read_bytes(32).is_err() {
+                        return Ok(());
+                    }
+                    meter.charge_tx_heap(tx_entry_heap(0, 0))?;
+                }
+                // RawTxAndBumpIndex: a bump index varint, then the raw tx.
+                1 => {
+                    if r.read_var_int_num().is_err() {
+                        return Ok(());
+                    }
+                    match scan_one_tx(r) {
+                        Some(heap) => meter.charge_tx_heap(heap)?,
+                        None => return Ok(()),
+                    }
+                }
+                // RawTx (0) or an unknown byte the reader reads as RawTx.
+                _ => match scan_one_tx(r) {
+                    Some(heap) => meter.charge_tx_heap(heap)?,
+                    None => return Ok(()),
+                },
+            }
+        } else {
+            // V1: the raw tx, then a has-bump byte and an optional index.
+            match scan_one_tx(r) {
+                Some(heap) => meter.charge_tx_heap(heap)?,
+                None => return Ok(()),
+            }
+            let Ok(has_bump) = r.read_u8() else {
+                return Ok(());
+            };
+            if has_bump != 0 && r.read_var_int_num().is_err() {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The heap one raw transaction at `r` retains in memory, advancing the reader
+/// past it; `None` when the bytes run short of the structure the transaction
+/// declares (the decoder refuses them). Reads the transaction wire shape,
+/// counting the per-input and per-output struct cost (not the script bytes,
+/// which are held with the input and bounded by it) and skipping past each
+/// script, every read bounded by the bytes.
+fn scan_one_tx(r: &mut Reader) -> Option<u64> {
+    r.read_bytes(4).ok()?; // version
+    let n_in = r.read_var_int_num().ok()?;
+    for _ in 0..n_in {
+        r.read_bytes(36).ok()?; // outpoint: 32-byte txid + 4-byte vout
+        let script_len = r.read_var_int_num().ok()?;
+        r.read_bytes(script_len).ok()?;
+        r.read_bytes(4).ok()?; // sequence
+    }
+    let n_out = r.read_var_int_num().ok()?;
+    for _ in 0..n_out {
+        r.read_bytes(8).ok()?; // amount
+        let script_len = r.read_var_int_num().ok()?;
+        r.read_bytes(script_len).ok()?;
+    }
+    r.read_bytes(4).ok()?; // lock time
+    Some(tx_entry_heap(n_in as u64, n_out as u64))
+}
+
+/// The leaf count of the one BUMP at `r`, advancing the reader past it; `None`
+/// when the bytes run short of the structure the BUMP declares (the decoder
+/// refuses them). Reads the BRC-74 BUMP shape (block height, tree height, then
+/// per level a leaf count and each leaf's offset, flag and, unless the flag is a
+/// duplicate, a 32-byte hash), counting leaves without building anything, every
+/// read bounded by the bytes.
+fn scan_one_bump(r: &mut Reader) -> Option<u64> {
+    let _block_height = r.read_var_int_num().ok()?;
+    let tree_height = r.read_u8().ok()? as usize;
+    let mut leaves: u64 = 0;
+    for _ in 0..tree_height {
+        let n_leaves = r.read_var_int_num().ok()?;
+        for _ in 0..n_leaves {
+            let _offset = r.read_var_int_num().ok()?;
+            match r.read_u8().ok()? {
+                // A duplicate leaf carries no hash (flag `01`).
+                1 => {}
+                // A hash follows (flag `00` or `02`); any other flag the
+                // decoder refuses, so stop and leave it to the decoder.
+                0 | 2 => {
+                    r.read_bytes(32).ok()?;
+                }
+                _ => return None,
+            }
+            leaves = leaves.saturating_add(1);
+        }
+    }
+    Some(leaves)
+}
+
+/// Pre-scan one BUMP (no BEEF frame) and charge the heap its in-memory reading
+/// will hold, for the standalone [`MerklePath`] reader.
+fn charge_one_bump(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
+    if meter.is_unbounded() {
+        return Ok(());
+    }
+    let mut r = Reader::new(bin);
+    if let Some(leaves) = scan_one_bump(&mut r) {
+        meter.charge_bump_leaves(leaves)?;
+        meter.commit_bump_leaves(leaves);
+    }
+    Ok(())
+}
+
+/// Pre-scan one raw transaction (no BEEF frame) and charge the heap its
+/// in-memory reading will retain, for the standalone [`Transaction`] reader. A
+/// frame whose bytes this scan cannot read is left to the decoder's own refusal.
+fn charge_one_tx(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
+    if meter.is_unbounded() {
+        return Ok(());
+    }
+    let mut r = Reader::new(bin);
+    if let Some(heap) = scan_one_tx(&mut r) {
+        meter.charge_tx_heap(heap)?;
+    }
+    Ok(())
+}
+
+fn parse_limit_error(budget: u64) -> crate::Error {
+    crate::Error::BeefResourceLimit(format!(
+        "reading this BEEF in memory would add more than {budget} bytes of per-element struct \
+         overhead at once (bsv-rs #1244, the parse sibling of the link bound). Raise or disable \
+         the budget with Beef::from_binary_with_parse_budget / \
+         MerklePath::from_binary_with_parse_budget / BeefParseBudget::unbounded."
+    ))
+}
+
+fn shared_limit_error(available: u64, capacity: u64) -> crate::Error {
+    crate::Error::BeefResourceLimit(format!(
+        "reading this BEEF in memory would add more per-element struct overhead than the shared \
+         parse budget's remaining bytes ({available} of {capacity}) at once (bsv-rs #1244, the \
+         parse sibling of the link bound). Let an in-flight parse return, raise the pool, or read \
+         a trusted source unbounded."
+    ))
+}
+
+impl Beef {
+    /// As [`from_binary`](Self::from_binary), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// reader adds for this BEEF's BUMPs and transaction entries: a frame whose
+    /// per-element struct overhead would pass the budget is refused before it is
+    /// built (the read sibling of the link bound). A caller reading a BEEF whose
+    /// source it trusts passes [`BeefParseBudget::unbounded`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// BEEF's per-element struct overhead would pass `budget`, or a parse error
+    /// as [`from_binary`](Self::from_binary) does.
+    pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_frame(bin, &mut meter)?;
+        Self::from_binary(bin)
+    }
+}
+
+impl Transaction {
+    /// As [`from_binary`](Self::from_binary), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// reader adds for this one raw transaction (its inputs' and outputs'
+    /// structs). Mainly for a caller reading several raw transactions under one
+    /// shared pool; a plain transaction's heap scales with its own bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// transaction's per-element struct overhead would pass `budget`, or a parse
+    /// error as [`from_binary`](Self::from_binary) does.
+    pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_one_tx(bin, &mut meter)?;
+        Self::from_binary(bin)
+    }
+
+    /// As [`from_beef`](Self::from_beef), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// parse of the whole BEEF adds, refused before the frame is built. The
+    /// default link bound applies besides, as [`from_beef`](Self::from_beef)
+    /// applies it; a caller sizing the link re-materialization uses
+    /// [`from_beef_with_limits`](Self::from_beef_with_limits).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// parse's per-element struct overhead would pass `budget`, or an error as
+    /// [`from_beef`](Self::from_beef) does.
+    pub fn from_beef_with_parse_budget(
+        beef: &[u8],
+        txid: Option<Txid>,
+        budget: &BeefParseBudget,
+    ) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_frame(beef, &mut meter)?;
+        Self::from_beef(beef, txid)
+    }
+
+    /// As [`from_atomic_beef`](Self::from_atomic_beef), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// parse adds, refused before the frame is built; see
+    /// [`from_beef_with_parse_budget`](Self::from_beef_with_parse_budget).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// parse's per-element struct overhead would pass `budget`, or an error as
+    /// [`from_atomic_beef`](Self::from_atomic_beef) does.
+    pub fn from_atomic_beef_with_parse_budget(
+        beef: &[u8],
+        budget: &BeefParseBudget,
+    ) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_frame(beef, &mut meter)?;
+        Self::from_atomic_beef(beef)
+    }
+
+    /// As [`from_beef_subject`](Self::from_beef_subject), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// parse adds, refused before the frame is built. The subject door links
+    /// nothing, so this is the parse budget alone.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// parse's per-element struct overhead would pass `budget`, or an error as
+    /// [`from_beef_subject`](Self::from_beef_subject) does.
+    pub fn from_beef_subject_with_budget(
+        beef: &[u8],
+        txid: Option<Txid>,
+        budget: &BeefParseBudget,
+    ) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_frame(beef, &mut meter)?;
+        Self::from_beef_subject(beef, txid)
+    }
+}
+
+impl MerklePath {
+    /// As [`from_binary`](Self::from_binary), but with an explicit
+    /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
+    /// reader adds for this one BUMP: a BUMP whose leaf structs and transient
+    /// walk would pass the budget is refused before it is built (the read
+    /// sibling of the link bound). A caller reading a BUMP whose source it trusts
+    /// passes [`BeefParseBudget::unbounded`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// BUMP's per-element struct overhead would pass `budget`, or a parse error
+    /// as [`from_binary`](Self::from_binary) does.
+    pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
+        let mut meter = budget.meter();
+        charge_one_bump(bin, &mut meter)?;
+        Self::from_binary(bin)
+    }
+}
+
+#[cfg(test)]
+mod tests;

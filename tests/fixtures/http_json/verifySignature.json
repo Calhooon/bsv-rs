@@ -1,0 +1,224 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "client_result": {
+          "display": "wallet error: Invalid verifySignature result valid: expected true",
+          "error": "WalletError(\"Invalid verifySignature result valid: expected true\")"
+        },
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "origin": "http://fixtures.invalid",
+            "originator": "http://fixtures.invalid"
+          },
+          "json": {
+            "data": [
+              0
+            ],
+            "keyID": "fixture",
+            "protocolID": [
+              1,
+              "fixture keys"
+            ],
+            "signature": [
+              48,
+              6,
+              2,
+              1,
+              1,
+              2,
+              1,
+              1
+            ]
+          },
+          "method": "POST",
+          "path": "/verifySignature"
+        },
+        "request_body_hex": "7b2270726f746f636f6c4944223a5b312c2266697874757265206b657973225d2c226b65794944223a2266697874757265222c2264617461223a5b305d2c227369676e6174757265223a5b34382c362c322c312c312c322c312c315d7d",
+        "response_body_hex": "7b2276616c6964223a66616c73657d"
+      },
+      "input": {
+        "args": {
+          "counterparty": null,
+          "data": [
+            0
+          ],
+          "forSelf": null,
+          "hashToDirectlyVerify": null,
+          "keyID": "fixture",
+          "protocolID": [
+            1,
+            "fixture keys"
+          ],
+          "signature": [
+            48,
+            6,
+            2,
+            1,
+            1,
+            2,
+            1,
+            1
+          ]
+        },
+        "response_body": {
+          "valid": false
+        },
+        "response_status": 200
+      },
+      "name": "minimal",
+      "seed": "fixed public curve points; byte ramps and repeated bytes; height 800000; time 2026-10-19T00:00:00Z; no RNG"
+    },
+    {
+      "expected": {
+        "client_result": {
+          "ok": {
+            "valid": true
+          }
+        },
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "origin": "http://fixtures.invalid",
+            "originator": "http://fixtures.invalid"
+          },
+          "json": {
+            "counterparty": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+            "forSelf": true,
+            "hashToDirectlyVerify": [
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17,
+              17
+            ],
+            "keyID": "fixture",
+            "privileged": true,
+            "privilegedReason": "fixture reason",
+            "protocolID": [
+              1,
+              "fixture keys"
+            ],
+            "seekPermission": false,
+            "signature": [
+              48,
+              6,
+              2,
+              1,
+              1,
+              2,
+              1,
+              1
+            ]
+          },
+          "method": "POST",
+          "path": "/verifySignature"
+        },
+        "request_body_hex": "7b2270726f746f636f6c4944223a5b312c2266697874757265206b657973225d2c226b65794944223a2266697874757265222c22636f756e7465727061727479223a22303263363034376639343431656437643664333034353430366539356330376364383563373738653462386365663363613761626163303962393563373039656535222c22666f7253656c66223a747275652c2268617368546f4469726563746c79566572696679223a5b31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31372c31375d2c227369676e6174757265223a5b34382c362c322c312c312c322c312c315d2c2270726976696c65676564223a747275652c2270726976696c65676564526561736f6e223a226669787475726520726561736f6e222c227365656b5065726d697373696f6e223a66616c73657d",
+        "response_body_hex": "7b2276616c6964223a747275657d"
+      },
+      "input": {
+        "args": {
+          "counterparty": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+          "data": null,
+          "forSelf": true,
+          "hashToDirectlyVerify": [
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17,
+            17
+          ],
+          "keyID": "fixture",
+          "privileged": true,
+          "privilegedReason": "fixture reason",
+          "protocolID": [
+            1,
+            "fixture keys"
+          ],
+          "seekPermission": false,
+          "signature": [
+            48,
+            6,
+            2,
+            1,
+            1,
+            2,
+            1,
+            1
+          ]
+        },
+        "response_body": {
+          "valid": true
+        },
+        "response_status": 200
+      },
+      "name": "full",
+      "seed": "fixed public curve points; byte ramps and repeated bytes; height 800000; time 2026-10-19T00:00:00Z; no RNG"
+    }
+  ],
+  "references": [
+    {
+      "commit": "5119a9b5148e9ec90eb4865b16f9f732a29703df",
+      "document": "wallet/0100.md",
+      "repository": "bsv-blockchain/BRCs",
+      "section": "The Wallet Interface / verifySignature"
+    }
+  ],
+  "schema_version": 1
+}

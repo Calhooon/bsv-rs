@@ -208,7 +208,7 @@ mod key_deriver_tests {
         let secret2 = deriver
             .reveal_counterparty_secret(&Counterparty::Other(other))
             .unwrap();
-        assert_eq!(secret.to_hex(), secret2.to_hex());
+        assert_eq!(secret.to_compressed(), secret2.to_compressed());
     }
 
     #[test]
@@ -333,7 +333,7 @@ mod cached_key_deriver_tests {
     #[test]
     fn test_lru_eviction() {
         // Create a very small cache
-        let config = CacheConfig { max_size: 3 };
+        let config = CacheConfig::default().with_max_size(3);
         let cached = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
         let protocol = Protocol::new(SecurityLevel::App, "eviction test");
 
@@ -362,7 +362,7 @@ mod cached_key_deriver_tests {
 
     #[test]
     fn test_lru_access_updates_recentness() {
-        let config = CacheConfig { max_size: 3 };
+        let config = CacheConfig::default().with_max_size(3);
         let cached = CachedKeyDeriver::new(Some(PrivateKey::random()), Some(config));
         let protocol = Protocol::new(SecurityLevel::App, "lru access test");
 
@@ -465,6 +465,36 @@ mod cached_key_deriver_tests {
 mod proto_wallet_tests {
     use super::*;
 
+    /// revealSpecificKeyLinkage names the counterparty as the reference's
+    /// ProtoWallet does (`ts-stack@edf6e03` `ProtoWallet.ts:235-240`): self the
+    /// prover's identity key, anyone `PrivateKey(1)`'s key, a key itself; the
+    /// processor's result check refuses any other (bsv-rs#216).
+    #[tokio::test]
+    async fn a_specific_linkage_for_anyone_names_the_anyone_key() {
+        use bsv_rs::wallet::{WalletInterface, WalletRevealSpecificArgs};
+        let wallet = ProtoWallet::new(Some(PrivateKey::from_bytes(&[7; 32]).unwrap()));
+        let other = PrivateKey::from_bytes(&[5; 32]).unwrap().public_key();
+        for (counterparty, named) in [
+            (Counterparty::Self_, wallet.identity_key()),
+            (Counterparty::Anyone, KeyDeriver::anyone_key().1),
+            (Counterparty::Other(other.clone()), other.clone()),
+        ] {
+            let args = WalletRevealSpecificArgs {
+                counterparty,
+                verifier: PrivateKey::from_bytes(&[9; 32]).unwrap().public_key(),
+                protocol_id: Protocol::new(SecurityLevel::App, "testing wire"),
+                key_id: "1".into(),
+                privileged: None,
+                privileged_reason: None,
+            };
+            let result = WalletInterface::reveal_specific_key_linkage(&wallet, args, Some("test"))
+                .await
+                .unwrap();
+            assert_eq!(result.linkage.counterparty, named);
+            assert_eq!(result.linkage.prover, wallet.identity_key());
+        }
+    }
+
     #[test]
     fn test_proto_wallet_creation() {
         let wallet = ProtoWallet::new(Some(PrivateKey::random()));
@@ -491,6 +521,7 @@ mod proto_wallet_tests {
                 key_id: None,
                 counterparty: None,
                 for_self: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -509,6 +540,7 @@ mod proto_wallet_tests {
                 key_id: Some("derived-1".to_string()),
                 counterparty: Some(Counterparty::Self_),
                 for_self: Some(true),
+                ..Default::default()
             })
             .unwrap();
 
@@ -528,6 +560,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "msg-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -540,6 +573,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol,
                 key_id: "msg-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -560,6 +594,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "msg-1".to_string(),
                 counterparty: Some(Counterparty::Other(bob.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -570,6 +605,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol,
                 key_id: "msg-1".to_string(),
                 counterparty: Some(Counterparty::Other(alice.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -590,6 +626,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol1,
                 key_id: "msg-1".to_string(),
                 counterparty: Some(Counterparty::Other(bob.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -599,6 +636,7 @@ mod proto_wallet_tests {
             protocol_id: protocol2,
             key_id: "msg-1".to_string(),
             counterparty: Some(Counterparty::Other(alice.identity_key())),
+            ..Default::default()
         });
 
         assert!(result.is_err());
@@ -616,6 +654,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "hmac-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -628,6 +667,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol,
                 key_id: "hmac-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -645,6 +685,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "hmac-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -654,6 +695,7 @@ mod proto_wallet_tests {
             protocol_id: protocol,
             key_id: "hmac-1".to_string(),
             counterparty: None,
+            ..Default::default()
         });
 
         assert!(result.is_err());
@@ -672,6 +714,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "hmac-1".to_string(),
                 counterparty: Some(Counterparty::Other(bob.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -682,6 +725,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol,
                 key_id: "hmac-1".to_string(),
                 counterparty: Some(Counterparty::Other(alice.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -701,6 +745,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "sig-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -716,6 +761,7 @@ mod proto_wallet_tests {
                 key_id: "sig-1".to_string(),
                 counterparty: Some(Counterparty::Anyone),
                 for_self: Some(true),
+                ..Default::default()
             })
             .unwrap();
 
@@ -735,6 +781,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "hash-sig-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -747,6 +794,7 @@ mod proto_wallet_tests {
                 key_id: "hash-sig-1".to_string(),
                 counterparty: Some(Counterparty::Anyone),
                 for_self: Some(true),
+                ..Default::default()
             })
             .unwrap();
 
@@ -765,6 +813,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "sig-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -776,6 +825,7 @@ mod proto_wallet_tests {
             key_id: "sig-1".to_string(),
             counterparty: Some(Counterparty::Anyone),
             for_self: Some(true),
+            ..Default::default()
         });
 
         assert!(result.is_err());
@@ -796,6 +846,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "sig-1".to_string(),
                 counterparty: Some(Counterparty::Other(bob.identity_key())),
+                ..Default::default()
             })
             .unwrap();
 
@@ -809,6 +860,7 @@ mod proto_wallet_tests {
                 key_id: "sig-1".to_string(),
                 counterparty: Some(Counterparty::Other(alice.identity_key())),
                 for_self: Some(false),
+                ..Default::default()
             })
             .unwrap();
 
@@ -829,6 +881,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "self-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -838,6 +891,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "self-1".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -850,6 +904,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol.clone(),
                 key_id: "hmac-self".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -860,6 +915,7 @@ mod proto_wallet_tests {
                 protocol_id: protocol,
                 key_id: "hmac-self".to_string(),
                 counterparty: None,
+                ..Default::default()
             })
             .unwrap();
 
@@ -897,6 +953,7 @@ mod cross_sdk_tests {
             key_id: "42".to_string(),
             counterparty: Some(Counterparty::Other(counterparty_pub)),
             for_self: None,
+            ..Default::default()
         });
 
         assert!(result.is_ok());
@@ -925,6 +982,7 @@ mod cross_sdk_tests {
             protocol_id: Protocol::new(SecurityLevel::Counterparty, "brc2 test"),
             key_id: "42".to_string(),
             counterparty: Some(Counterparty::Other(counterparty_pub)),
+            ..Default::default()
         });
 
         assert!(result.is_ok());
@@ -954,6 +1012,7 @@ mod cross_sdk_tests {
             protocol_id: Protocol::new(SecurityLevel::Counterparty, "brc2 test"),
             key_id: "42".to_string(),
             counterparty: Some(Counterparty::Other(counterparty_pub)),
+            ..Default::default()
         });
 
         assert!(result.is_ok());
@@ -1034,25 +1093,26 @@ mod wire_protocol_tests {
 
     #[test]
     fn test_signed_varint_roundtrip() {
+        // The plain varint, -1 (absent) as nine 0xFF (#149).
         let mut writer = WireWriter::new();
-        writer.write_signed_var_int(0);
-        writer.write_signed_var_int(-1); // Sentinel for None
-        writer.write_signed_var_int(1);
-        writer.write_signed_var_int(-128);
-        writer.write_signed_var_int(127);
-        writer.write_signed_var_int(i64::MAX);
-        writer.write_signed_var_int(i64::MIN);
+        for val in [0, -1, 1, 127, i64::MAX] {
+            writer.write_signed_var_int("v", val).unwrap();
+        }
 
         let bytes = writer.into_bytes();
+        assert_eq!(&bytes[..2], &[0x00, 0xFF]);
         let mut reader = WireReader::new(&bytes);
 
         assert_eq!(reader.read_signed_var_int().unwrap(), 0);
         assert_eq!(reader.read_signed_var_int().unwrap(), -1);
         assert_eq!(reader.read_signed_var_int().unwrap(), 1);
-        assert_eq!(reader.read_signed_var_int().unwrap(), -128);
         assert_eq!(reader.read_signed_var_int().unwrap(), 127);
         assert_eq!(reader.read_signed_var_int().unwrap(), i64::MAX);
-        assert_eq!(reader.read_signed_var_int().unwrap(), i64::MIN);
+
+        // No other negative has a form on the wire.
+        for val in [-2, -128, i64::MIN] {
+            assert!(WireWriter::new().write_signed_var_int("v", val).is_err());
+        }
     }
 
     #[test]
@@ -1194,7 +1254,7 @@ mod wire_protocol_tests {
         let mut txid = [0u8; 32];
         txid[0] = 0xde;
         txid[31] = 0xad;
-        let outpoint = Outpoint::new(txid, 42);
+        let outpoint = Outpoint::new(bsv_rs::transaction::Txid::from_display_bytes(txid), 42);
 
         writer.write_outpoint(&outpoint);
 
@@ -1202,7 +1262,7 @@ mod wire_protocol_tests {
         let mut reader = WireReader::new(&bytes);
 
         let read = reader.read_outpoint().unwrap();
-        assert_eq!(read.txid, txid);
+        assert_eq!(read.txid.to_display_bytes(), txid);
         assert_eq!(read.vout, 42);
     }
 
@@ -1243,16 +1303,12 @@ mod wire_protocol_tests {
         use bsv_rs::wallet::QueryMode;
 
         let mut writer = WireWriter::new();
-        writer.write_query_mode(QueryMode::Any);
-        writer.write_query_mode(QueryMode::All);
         writer.write_optional_query_mode(Some(QueryMode::Any));
         writer.write_optional_query_mode(None);
 
         let bytes = writer.into_bytes();
         let mut reader = WireReader::new(&bytes);
 
-        assert_eq!(reader.read_query_mode().unwrap(), QueryMode::Any);
-        assert_eq!(reader.read_query_mode().unwrap(), QueryMode::All);
         assert_eq!(
             reader.read_optional_query_mode().unwrap(),
             Some(QueryMode::Any)
@@ -1261,45 +1317,18 @@ mod wire_protocol_tests {
     }
 
     #[test]
-    fn test_output_include_roundtrip() {
-        use bsv_rs::wallet::OutputInclude;
-
-        let mut writer = WireWriter::new();
-        writer.write_output_include(OutputInclude::LockingScripts);
-        writer.write_output_include(OutputInclude::EntireTransactions);
-        writer.write_optional_output_include(Some(OutputInclude::LockingScripts));
-        writer.write_optional_output_include(None);
-
-        let bytes = writer.into_bytes();
-        let mut reader = WireReader::new(&bytes);
-
-        assert_eq!(
-            reader.read_output_include().unwrap(),
-            OutputInclude::LockingScripts
-        );
-        assert_eq!(
-            reader.read_output_include().unwrap(),
-            OutputInclude::EntireTransactions
-        );
-        assert_eq!(
-            reader.read_optional_output_include().unwrap(),
-            Some(OutputInclude::LockingScripts)
-        );
-        assert_eq!(reader.read_optional_output_include().unwrap(), None);
-    }
-
-    #[test]
     fn test_string_map_roundtrip() {
-        use std::collections::HashMap;
+        use indexmap::IndexMap;
 
         let mut writer = WireWriter::new();
-        let mut map = HashMap::new();
+        let mut map = IndexMap::new();
         map.insert("key1".to_string(), "value1".to_string());
         map.insert("key2".to_string(), "value2".to_string());
 
         writer.write_string_map(&map);
-        writer.write_optional_string_map(Some(&map));
-        writer.write_optional_string_map(None);
+        // An optional map: a count, or the NIL sentinel for None.
+        writer.write_string_map(&map);
+        writer.write_var_int(u64::MAX);
 
         let bytes = writer.into_bytes();
         let mut reader = WireReader::new(&bytes);

@@ -2,6 +2,16 @@
 
 use thiserror::Error;
 
+#[cfg(feature = "wallet")]
+mod wallet_fault;
+#[cfg(feature = "wallet")]
+pub use wallet_fault::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily};
+
+#[cfg(feature = "wallet")]
+mod wallet_refusal;
+#[cfg(feature = "wallet")]
+pub use wallet_refusal::WalletRefusalClass;
+
 /// Main error type for the BSV SDK.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -109,6 +119,21 @@ pub enum Error {
     #[error("script parse error: {0}")]
     ScriptParseError(String),
 
+    /// A `Script` chunk walker or a template/token decoder refused to
+    /// materialise more chunk-header memory than the budget in force allows,
+    /// BEFORE the allocation it would need. One `ScriptChunk` per opcode is
+    /// several times an opcode's own byte, so a many-opcode script's chunk
+    /// headers are larger than its bytes; the budget bounds that header memory.
+    /// This is a RESOURCE decline of its own class (the interpreter's `ScriptResource`):
+    /// the script was NOT judged, and a caller that judges validity must never
+    /// read it as an invalid or malformed script.
+    #[cfg(feature = "script")]
+    #[error(
+        "script chunk materialisation declined: {} budget {} bytes, attempted {} bytes",
+        .0.resource, .0.limit, .0.attempted
+    )]
+    ScriptResourceLimit(crate::script::ScriptResourceLimit),
+
     /// Script execution error.
     #[cfg(feature = "script")]
     #[error("script execution error: {0}")]
@@ -162,17 +187,10 @@ pub enum Error {
     #[error("transaction error: {0}")]
     TransactionError(String),
 
-    /// `Transaction::verify` stopped an input's script evaluation at a local
-    /// memory or allocator budget: the script was not judged, valid or not (a
-    /// decline, the interpreter's `ScriptResourceLimit`; never to be read as an
-    /// invalid transaction). Until bsv-rs#38 (ported to this line) such a
-    /// decline was folded into [`TransactionError`](Self::TransactionError),
-    /// indistinguishable from an invalid script.
+    /// `Transaction::verify` stopped an input's evaluation at a local budget:
+    /// the script was not judged, valid or not (the reference's `ScriptResourceLimitError`; bsv-rs#38).
     #[cfg(feature = "transaction")]
-    #[error(
-        "script evaluation declined for input {input_index}: {} budget {} bytes, attempted {} bytes",
-        limit.resource, limit.limit, limit.attempted
-    )]
+    #[error("script evaluation declined for input {input_index}: {limit}")]
     ScriptEvaluationDeclined {
         /// The index of the input whose evaluation stopped.
         input_index: usize,
@@ -212,6 +230,48 @@ pub enum Error {
     #[cfg(feature = "wallet")]
     #[error("wallet error: {0}")]
     WalletError(String),
+
+    /// The port's typed fault extension; displays exactly as `WalletError`.
+    /// This crate emits no such variant; see [`WalletFault`].
+    #[cfg(feature = "wallet")]
+    #[error("wallet error: {0}")]
+    WalletFault(WalletFault),
+
+    /// The port's extension for an abort guard's refusal, not a successful abort.
+    /// Preserves the guard's class and complete string; see [`AbortAcceptance`].
+    #[cfg(feature = "wallet")]
+    #[error("{0}")]
+    AbortAccepted(Box<AbortAcceptance>),
+
+    /// A wallet's refusal with its class: the reference's classed wallet error.
+    ///
+    /// The reference's `WalletError` carries a code beside its message: the
+    /// SDK's a number (`ts-stack@edf6e03` `packages/sdk/src/wallet/WalletError.ts:3`,
+    /// the table at `:71-80`), the wallet-toolbox's its `WERR_*` name
+    /// (`packages/wallet/wallet-toolbox/src/sdk/WERR_errors.ts`); this is that
+    /// error, the class the code and the words the message. A wallet raises
+    /// it where the caller should learn why (a bad argument, too few funds, a
+    /// refused abort, an unauthorized call); every other failure stays
+    /// [`Error::WalletError`], the reference's `unknownError`. The wire
+    /// processor frames a class with an SDK code ([`WalletRefusalClass::wire_code`])
+    /// with that code and its words, and every other class as
+    /// `Wallet operation failed`, code 1 (`WalletWireProcessor.ts:2402-2418`);
+    /// the transceiver reads a frame coded 2 to 8 back as this variant
+    /// (`WalletWireTransceiver.ts:153`); the HTTP JSON substrate reads an
+    /// error body's class by its name or its code (#137). `Display` is the message alone: the class is the typed field.
+    #[cfg(feature = "wallet")]
+    #[error("{message}")]
+    WalletRefusal {
+        /// The reference's class of the refusal, and its code.
+        class: WalletRefusalClass,
+        /// The refusal in the wallet's words, as the frame carries them.
+        message: String,
+    },
+
+    /// `WERR_REVIEW_ACTIONS` with its review results ([`crate::wallet::ReviewActionsRefusal`], #327).
+    #[cfg(feature = "wallet")]
+    #[error("{}", .0.message)]
+    WalletReviewActions(Box<crate::wallet::ReviewActionsRefusal>),
 
     /// The wallet is busy: a refusal before acting, in the wallet's word.
     ///
@@ -253,6 +313,41 @@ pub enum Error {
         status: Option<u16>,
         /// What failed, in the transport's words.
         detail: String,
+    },
+
+    /// A transport fault with its class: no answer in the far side's word.
+    ///
+    /// The auth transports answer it for a connection error, a timeout and
+    /// a handshake answered 429, 502, 503 or 504; the overlay's HTTPS
+    /// facilitators, the storage uploader and downloader, AuthFetch's
+    /// unauthenticated fallback and the live fee policy for a connection
+    /// error, a timeout, a body cut and an answer 429, 502, 503 or 504; the
+    /// WebSocket transport for a failed connect and a failed frame write
+    /// (#98); a chain tracker's fault carried into this type; the wallet
+    /// substrates for a 429 without a busy code (their other faults stay
+    /// `Error::WalletTransport`). A caller may retry it after the wait of
+    /// [`TransportFault::RateLimited`]; the crate never retries by itself.
+    /// [`Error::transport_fault`] reads the class of either variant.
+    /// Built under `transaction`, the gate of [`TransportFault`] (`wallet`
+    /// until #98).
+    #[cfg(feature = "transaction")]
+    #[error("transport fault {fault}: {detail}")]
+    TransportFault {
+        /// What the caller may assume about the far side.
+        fault: TransportFault,
+        /// The HTTP status of the answer, when one arrived; `None` when no
+        /// answer arrived (a connection error, a timeout).
+        status: Option<u16>,
+        /// What failed, in the transport's words.
+        detail: String,
+    },
+
+    /// Strict refusal of a pre-amendment 32-byte-key tag (#379).
+    #[cfg(feature = "wallet")]
+    #[error("HMAC is not valid: legacy 32-byte key ({leading_zero_bytes} leading zero byte(s))")]
+    HmacLegacyKey {
+        /// The leading zero octets retained by the legacy key.
+        leading_zero_bytes: usize,
     },
 
     /// Key derivation error.
@@ -316,7 +411,8 @@ pub enum Error {
         actual: usize,
     },
 
-    /// Invalid word in mnemonic phrase.
+    /// Invalid word in mnemonic phrase: its position and the wordlist, never
+    /// the word (a mistyped word of a phrase is most of a secret word).
     #[cfg(feature = "compat")]
     #[error("invalid word in mnemonic: {0}")]
     InvalidMnemonicWord(String),
@@ -352,6 +448,15 @@ pub enum Error {
     EciesHmacMismatch,
 
     // ===================
+    // TOTP errors
+    // ===================
+    /// A TOTP option (digit count, period or skew window) is outside its
+    /// accepted range.
+    #[cfg(feature = "totp")]
+    #[error("{0}")]
+    TotpError(String),
+
+    // ===================
     // Auth errors
     // ===================
     /// General authentication error.
@@ -381,6 +486,28 @@ pub enum Error {
     #[cfg(feature = "overlay")]
     #[error("overlay error: {0}")]
     OverlayError(String),
+
+    /// A lookup client limit was reached, the reference's
+    /// `LookupResourceLimitError` in its words (`ts-stack@edf6e03`
+    /// `packages/sdk/src/overlay-tools/LookupResources.ts:29-34`), the
+    /// limit named as the reference names it (`maxResponseBytes`,
+    /// `maxOutputs`, `maxTotalBytes`). Neutral for host reputation: no
+    /// failure is recorded for the host that answered (#775).
+    #[cfg(feature = "overlay")]
+    #[error("Lookup resource limit reached: {0}")]
+    OverlayResourceLimit(String),
+
+    /// A host refused the form of this lookup request without showing it is
+    /// unavailable, the reference's `LookupHTTPError` of kind `semantic` in
+    /// its words (`ts-stack@57c5f130`
+    /// `packages/sdk/src/overlay-tools/LookupResolver.ts:296-308`): the
+    /// HTTPS facilitator's answer when a whole-BEEF lookup is answered with
+    /// the aggregated binary form (`:875-893`). Neutral for host reputation,
+    /// as [`Error::OverlayResourceLimit`] is: the resolver records no
+    /// failure for the host (#1070).
+    #[cfg(feature = "overlay")]
+    #[error("{0}")]
+    OverlayLookupRejected(String),
 
     /// No hosts found for service.
     #[cfg(feature = "overlay")]
@@ -417,6 +544,11 @@ pub enum Error {
     #[cfg(feature = "kvstore")]
     #[error("kvstore error: {0}")]
     KvStoreError(String),
+
+    /// Local KVStore failure, including action context and inconsistent page refusals.
+    #[cfg(feature = "kvstore")]
+    #[error("{0}")]
+    KvStoreLocalError(String),
 
     /// Key not found in kvstore.
     #[cfg(feature = "kvstore")]
@@ -460,6 +592,93 @@ pub enum Error {
     #[cfg(feature = "identity")]
     #[error("contact not found: {0}")]
     ContactNotFound(String),
+
+    /// The input was not judged within the verifier's scope or local work budget.
+    #[cfg(feature = "transaction")]
+    #[error("transaction {txid} input {input_index} not judged: {cause}")]
+    TransactionNotJudged {
+        /// The id of the unproven transaction being checked, the verifier's
+        /// own (`Transaction::txid()`), never a peer's: a boxed
+        /// [`Txid`](crate::transaction::Txid) since #843, so the unified
+        /// `Error` keeps its pinned 56 bytes (its display text until then;
+        /// the message reads the same 64 lower-case hex digits).
+        txid: Box<crate::transaction::Txid>,
+        /// The index of the input whose verification stopped.
+        input_index: usize,
+        /// The typed scope, configuration or resource refusal.
+        cause: crate::script::NotJudgedCause,
+    },
+}
+
+#[cfg(feature = "transaction")]
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::TransportFault;
+/// The class of a transport fault: what a caller may assume about the far
+/// side when no answer arrived in its word (Calhooon/bsv-rs#87).
+///
+/// Busy is the body's word, never the HTTP status: a 502, 503 or 504 without
+/// it, a connection error or a timeout is a fault, retryable, promising
+/// nothing about what the far side did. A broadcaster's failure names the
+/// class in its `code` ([`TransportFault::code`]).
+#[cfg(feature = "transaction")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TransportFault {
+    /// No byte of the request left: the connection was never made, or the
+    /// request could not be built. A spender may release its inputs.
+    NeverSent,
+    /// The request may have reached the far side: a timeout or a connection
+    /// lost after it was written, or a 502, 503 or 504 without the far
+    /// side's word. A spender holds its inputs.
+    MayHaveBeenReceived,
+    /// The far side answered 429, or 503 with `Retry-After`: a rate limit,
+    /// never a verdict on the request.
+    RateLimited {
+        /// The wait `Retry-After` asked for, in milliseconds (delta seconds
+        /// or an HTTP date, saturating; a date passed is 0); `None` when it
+        /// was absent or unreadable. The server's word: a caller caps it.
+        retry_after_ms: Option<u64>,
+    },
+}
+}
+
+#[cfg(feature = "transaction")]
+impl TransportFault {
+    /// The class's code word: `NEVER_SENT`, `MAY_HAVE_BEEN_RECEIVED` or
+    /// `RATE_LIMITED`, as a broadcaster's failure carries it.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NeverSent => "NEVER_SENT",
+            Self::MayHaveBeenReceived => "MAY_HAVE_BEEN_RECEIVED",
+            Self::RateLimited { .. } => "RATE_LIMITED",
+        }
+    }
+}
+
+#[cfg(feature = "transaction")]
+impl std::fmt::Display for TransportFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+#[cfg(feature = "transaction")]
+impl Error {
+    /// The transport fault this error reports, if it is one:
+    /// [`Error::TransportFault`]'s class, and
+    /// [`TransportFault::MayHaveBeenReceived`] for `Error::WalletTransport`
+    /// (under `wallet`; it promises nothing about what the wallet did). Busy, a refusal and
+    /// every other error are `None`.
+    #[must_use]
+    pub fn transport_fault(&self) -> Option<TransportFault> {
+        match self {
+            Self::TransportFault { fault, .. } => Some(*fault),
+            #[cfg(feature = "wallet")]
+            Self::WalletTransport { .. } => Some(TransportFault::MayHaveBeenReceived),
+            _ => None,
+        }
+    }
 }
 
 /// Result type alias for BSV SDK operations.

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::input::TransactionInput;
 use super::output::TransactionOutput;
 use super::transaction::Transaction;
+use super::Txid;
 use crate::script::{LockingScript, UnlockingScript};
 use crate::Result;
 
@@ -106,7 +107,10 @@ impl Transaction {
     /// Otherwise, the transaction is reconstructed from the individual fields;
     /// an input's `txid` member that is not exactly 64 hex digits is refused
     /// as `TransactionError("Invalid txid of input N: expected 64 hex digits")`,
-    /// and one in upper or mixed case is held in lower case (#845).
+    /// and one in upper or mixed case is held in lower case (#845); an
+    /// output's `satoshis` member of 2^53 or more is refused as
+    /// `TransactionError("Number can only safely store up to 53 bits")`, the
+    /// byte readers' words, before its script is read (#843d7).
     ///
     /// # Example
     ///
@@ -162,10 +166,13 @@ impl Transaction {
     /// Builds the internal TxJson representation for serialization.
     fn to_tx_json(&self) -> TxJson {
         let inputs: Vec<InputJson> = self
-            .inputs
+            .inputs()
             .iter()
             .map(|input| {
-                let txid = input.get_source_txid().unwrap_or_else(|_| "0".repeat(64));
+                // The JSON's text, formatted here (a `Txid` since #843).
+                let txid = input
+                    .get_source_txid()
+                    .map_or_else(|_| "0".repeat(64), |txid| txid.to_string());
                 let unlocking_script = input
                     .unlocking_script
                     .as_ref()
@@ -181,7 +188,7 @@ impl Transaction {
             .collect();
 
         let outputs: Vec<OutputJson> = self
-            .outputs
+            .outputs()
             .iter()
             .map(|output| OutputJson {
                 satoshis: output.satoshis.unwrap_or(0),
@@ -194,8 +201,8 @@ impl Transaction {
             hex: self.to_hex(),
             inputs,
             outputs,
-            version: self.version,
-            lock_time: self.lock_time,
+            version: self.version(),
+            lock_time: self.lock_time(),
         }
     }
 }
@@ -208,12 +215,11 @@ impl Transaction {
 /// held as given and a text the writer could not read was written as 32 zero
 /// bytes, so `"zz"`, `"abcd"` and `""` were one transaction.
 fn input_from_json(index: usize, ij: &InputJson) -> Result<TransactionInput> {
-    let txid = &ij.txid;
-    if txid.len() != 64 || !txid.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(crate::Error::TransactionError(format!(
+    let txid = Txid::from_hex(&ij.txid).map_err(|_| {
+        crate::Error::TransactionError(format!(
             "Invalid txid of input {index}: expected 64 hex digits"
-        )));
-    }
+        ))
+    })?;
     let unlocking_script = if ij.unlocking_script.is_empty() {
         None
     } else {
@@ -222,8 +228,9 @@ fn input_from_json(index: usize, ij: &InputJson) -> Result<TransactionInput> {
 
     Ok(TransactionInput {
         source_transaction: None,
-        source_txid: Some(txid.to_ascii_lowercase()),
+        source_txid: Some(txid),
         source_output_index: ij.vout,
+        source_output: None,
         unlocking_script,
         unlocking_script_template: None,
         sequence: ij.sequence,
@@ -231,7 +238,12 @@ fn input_from_json(index: usize, ij: &InputJson) -> Result<TransactionInput> {
 }
 
 /// Converts a JSON output representation to a TransactionOutput.
+///
+/// The amount is judged as the byte readers judge it, before the script
+/// (#843d7): one of 2^53 or more is refused in their words, where it was
+/// held until then and written by `to_binary` as bytes `from_binary` refuses.
 fn output_from_json(oj: &OutputJson) -> Result<TransactionOutput> {
+    let satoshis = super::amount::held_amount(oj.satoshis)?;
     let locking_script = if oj.locking_script.is_empty() {
         LockingScript::new()
     } else {
@@ -239,7 +251,7 @@ fn output_from_json(oj: &OutputJson) -> Result<TransactionOutput> {
     };
 
     Ok(TransactionOutput {
-        satoshis: Some(oj.satoshis),
+        satoshis: Some(satoshis),
         locking_script,
         change: false,
     })
@@ -264,10 +276,10 @@ mod tests {
 
         assert_eq!(tx.to_hex(), tx2.to_hex());
         assert_eq!(tx.id(), tx2.id());
-        assert_eq!(tx.version, tx2.version);
-        assert_eq!(tx.lock_time, tx2.lock_time);
-        assert_eq!(tx.inputs.len(), tx2.inputs.len());
-        assert_eq!(tx.outputs.len(), tx2.outputs.len());
+        assert_eq!(tx.version(), tx2.version());
+        assert_eq!(tx.lock_time(), tx2.lock_time());
+        assert_eq!(tx.inputs().len(), tx2.inputs().len());
+        assert_eq!(tx.outputs().len(), tx2.outputs().len());
     }
 
     #[test]
@@ -284,10 +296,10 @@ mod tests {
         // Deserialize from Go SDK expected JSON and verify fields
         let tx = Transaction::from_json(GO_SDK_EXPECTED_JSON).unwrap();
 
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.lock_time, 0);
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.outputs.len(), 2);
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.lock_time(), 0);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.outputs().len(), 2);
         assert_eq!(
             tx.id(),
             "aec245f27b7640c8b1865045107731bfb848115c573f7da38166074b1c9e475d"
@@ -316,34 +328,40 @@ mod tests {
         let mut tx = Transaction::new();
 
         // Add inputs directly (bypassing validation for test)
-        tx.inputs.push(TransactionInput {
+        tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
             source_txid: Some(
-                "3c8edde27cb9a9132c22038dac4391496be9db16fd21351565cc1006966fdad5".to_string(),
+                "3c8edde27cb9a9132c22038dac4391496be9db16fd21351565cc1006966fdad5"
+                    .parse()
+                    .unwrap(),
             ),
             source_output_index: 0,
+            source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("00").unwrap()),
             unlocking_script_template: None,
             sequence: 0xFFFFFFFF,
         });
 
-        tx.inputs.push(TransactionInput {
+        tx.inputs_mut().push(TransactionInput {
             source_transaction: None,
             source_txid: Some(
-                "a2a55ecc61f418e300888b1f82eaf84024496b34e3e538f3d32d342fd753adab".to_string(),
+                "a2a55ecc61f418e300888b1f82eaf84024496b34e3e538f3d32d342fd753adab"
+                    .parse()
+                    .unwrap(),
             ),
             source_output_index: 2,
+            source_output: None,
             unlocking_script: Some(UnlockingScript::from_hex("5151").unwrap()),
             unlocking_script_template: None,
             sequence: 0xFFFFFFFE,
         });
 
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             50000,
             LockingScript::from_hex("76a914000000000000000000000000000000000000000088ac").unwrap(),
         ));
 
-        tx.outputs.push(TransactionOutput::new(
+        tx.outputs_mut().push(TransactionOutput::new(
             0,
             LockingScript::from_hex("006a0548656c6c6f").unwrap(),
         ));
@@ -352,8 +370,8 @@ mod tests {
         let tx2 = Transaction::from_json(&json).unwrap();
 
         assert_eq!(tx.to_hex(), tx2.to_hex());
-        assert_eq!(tx.inputs.len(), 2);
-        assert_eq!(tx.outputs.len(), 2);
+        assert_eq!(tx.inputs().len(), 2);
+        assert_eq!(tx.outputs().len(), 2);
 
         // Verify JSON structure
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -406,17 +424,17 @@ mod tests {
 
         let tx = Transaction::from_json(json).unwrap();
 
-        assert_eq!(tx.version, 1);
-        assert_eq!(tx.lock_time, 0);
-        assert_eq!(tx.inputs.len(), 1);
-        assert_eq!(tx.outputs.len(), 1);
+        assert_eq!(tx.version(), 1);
+        assert_eq!(tx.lock_time(), 0);
+        assert_eq!(tx.inputs().len(), 1);
+        assert_eq!(tx.outputs().len(), 1);
         assert_eq!(
-            tx.inputs[0].source_txid.as_deref().unwrap(),
+            tx.inputs()[0].source_txid.unwrap(),
             "3c8edde27cb9a9132c22038dac4391496be9db16fd21351565cc1006966fdad5"
         );
-        assert_eq!(tx.inputs[0].source_output_index, 0);
-        assert_eq!(tx.inputs[0].sequence, 0xFFFFFFFF);
-        assert_eq!(tx.outputs[0].satoshis, Some(1000));
+        assert_eq!(tx.inputs()[0].source_output_index, 0);
+        assert_eq!(tx.inputs()[0].sequence, 0xFFFFFFFF);
+        assert_eq!(tx.outputs()[0].satoshis, Some(1000));
     }
 
     #[test]

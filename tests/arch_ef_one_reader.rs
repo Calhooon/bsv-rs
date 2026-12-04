@@ -1,38 +1,28 @@
 //! The Extended Format has one reader. Every public door that reads one
 //! (an `fn from_..ef..` under `src/`, an enumerated list that only
 //! shrinks) reads through `Transaction::read_ef` or through another door of
-//! the list, holding no reader of its own; and the source transaction an
-//! EF input is given is built in one function, `source_for` in
-//! `src/transaction/transaction/ef_reader.rs`, which counts it against the
-//! caller's figure before it builds it (`from_ef_bounded`,
-//! `from_hex_ef_bounded`; `tests/transaction_ef_bounded.rs` pins the
-//! answers). A new EF door, a second site that builds a run of default
-//! outputs, a second run of outputs in the reader or a door in any spelling,
-//! or the count moved after the build is a finding. Read from the
-//! source, lexically.
+//! the list, holding no reader of its own; and no door, and no other site
+//! under `src/`, builds a run of default outputs to hold an input's one spent
+//! output at `source_output_index`. The reader holds that output aside on the
+//! input (`TransactionInput::source_output`), as the Go SDK does. A new EF
+//! door, a reader of its own, or any site that builds a run of default outputs
+//! in any spelling is a finding.
+//! Read from the source, lexically (`arch_support`).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
-use std::path::Path;
-
-const READER: &str = "src/transaction/transaction/ef_reader.rs";
+mod arch_support;
 
 /// `(file, door, what it reads through)`.
 const DOORS: &[(&str, &str, &str)] = &[
     (
         "src/transaction/transaction.rs",
         "from_ef",
-        "Self::read_ef(ef, None)",
+        "Self::read_ef(ef)",
     ),
     (
         "src/transaction/transaction.rs",
         "from_hex_ef",
         "Self::from_ef(&bin)",
-    ),
-    (READER, "from_ef_bounded", "Self::read_ef(ef, Some("),
-    (
-        READER,
-        "from_hex_ef_bounded",
-        "Self::from_ef_bounded(&from_hex(hex)?",
     ),
 ];
 
@@ -64,32 +54,12 @@ fn body<'a>(code: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-/// Every `.rs` file under `src/` but a test file: its path from the crate
-/// root and its code, line endings normalized.
 fn production() -> Vec<(String, String)> {
-    fn visit(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
-        for entry in std::fs::read_dir(dir).expect("read a source directory") {
-            let path = entry.expect("read a directory entry").path();
-            if path.is_dir() {
-                visit(root, &path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                let relative = path
-                    .strip_prefix(root)
-                    .expect("a file under the crate")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if !relative.ends_with("_tests.rs") {
-                    let text = std::fs::read_to_string(&path).expect("read a source file");
-                    out.push((relative, code(&text.replace("\r\n", "\n"))));
-                }
-            }
-        }
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut out = Vec::new();
-    visit(root, &root.join("src"), &mut out);
-    out.sort();
-    out
+    arch_support::sources()
+        .into_iter()
+        .filter(|source| !source.path.ends_with("_tests.rs"))
+        .map(|source| (source.path, code(&source.text)))
+        .collect()
 }
 
 /// Every `fn from_..ef..(`: a name that starts `from_` and holds `ef` as a
@@ -144,48 +114,11 @@ fn every_ef_door_is_listed_and_reads_through_the_one_reader() {
     }
 }
 
-#[test]
-fn an_ef_inputs_source_is_built_in_one_place_after_its_count() {
-    let sources = production();
-    let mut sites = Vec::new();
-    for (path, code) in &sources {
-        for (line, text) in code.lines().enumerate() {
-            let squeezed: String = text.split_whitespace().collect();
-            let default_run = squeezed.contains("TransactionOutput::default();")
-                || squeezed.contains("TransactionOutput::default)")
-                || squeezed.contains("TransactionOutput::default())");
-            if default_run && (squeezed.contains("vec![") || squeezed.contains("resize")) {
-                sites.push(format!("{path}:{}", line + 1));
-            }
-        }
-    }
-    assert_eq!(
-        sites.len(),
-        1,
-        "one site builds a run of default outputs: {sites:?}"
-    );
-    let (_, reader) = sources
-        .iter()
-        .find(|(path, _)| path == READER)
-        .expect("the reader");
-    let source_for = body(reader, "source_for").expect("`source_for` in the reader");
-    let count = source_for
-        .find("budget.as_mut()")
-        .expect("the count against the figure");
-    let build = source_for
-        .find("vec![TransactionOutput::default();")
-        .expect("the one site is `source_for`");
-    assert!(count < build, "the count precedes the build");
-    let callers: usize = sources
-        .iter()
-        .map(|(_, code)| code.matches("source_for(").count())
-        .sum();
-    assert_eq!(callers, 2, "`source_for` is defined once and called once");
-}
-
 /// The places in `code` that build a run of outputs in any spelling: a
 /// repeat `vec![TransactionOutput::..; n]` (a `;` inside the brackets) or a
-/// `resize` with an output.
+/// `resize` with an output (an empty output written
+/// `TransactionOutput::new(0, LockingScript::new())` builds the same run as
+/// `TransactionOutput::default()`, so both spellings are caught).
 fn output_runs(code: &str) -> Vec<usize> {
     let mut lines = Vec::new();
     for (line, text) in code.lines().enumerate() {
@@ -214,40 +147,20 @@ fn output_runs(code: &str) -> Vec<usize> {
     lines
 }
 
-/// In the reader and in every listed door, the counted run of `source_for`
-/// is the only run of outputs, whatever its spelling (an empty output written
-/// `TransactionOutput::new(0, LockingScript::new())` builds the same run as
-/// `TransactionOutput::default()`; the strength read's plant B).
+/// No site under `src/` builds a run of outputs to hold one spent output at an
+/// index: the spent output is held aside on the input, so nothing is sized to
+/// `source_output_index`.
 #[test]
-fn the_reader_and_its_doors_build_no_other_run_of_outputs_in_any_spelling() {
+fn no_site_builds_a_run_of_outputs_in_any_spelling() {
     let sources = production();
-    let file = |name: &str| {
-        sources
-            .iter()
-            .find(|(path, _)| path == name)
-            .map(|(_, code)| code.as_str())
-            .expect("a listed file")
-    };
-    let mut sites: Vec<String> = output_runs(file(READER))
-        .into_iter()
-        .map(|line| format!("{READER}:{line}"))
-        .collect();
-    for (path, door, _) in DOORS.iter().filter(|(path, _, _)| *path != READER) {
-        let body = body(file(path), door).expect("the door's body");
-        sites.extend(
-            output_runs(body)
-                .into_iter()
-                .map(|line| format!("{path} `{door}`:{line}")),
-        );
+    let mut sites: Vec<String> = Vec::new();
+    for (path, code) in &sources {
+        for line in output_runs(code) {
+            sites.push(format!("{path}:{line}"));
+        }
     }
-    assert_eq!(
-        sites.len(),
-        1,
-        "the reader and its doors build one run of outputs, `source_for`'s: {sites:?}"
-    );
     assert!(
-        body(file(READER), "source_for")
-            .is_some_and(|source_for| output_runs(source_for).len() == 1),
-        "the one run is in `source_for`"
+        sites.is_empty(),
+        "no site builds a run of default outputs; the spent output is held aside: {sites:?}"
     );
 }

@@ -13,10 +13,12 @@ The `compat` module provides implementations of Bitcoin compatibility standards 
 |------|---------|
 | `mod.rs` | Module declaration and re-exports |
 | `base58.rs` | Base58 encoding wrapper (~133 lines) |
-| `bip32.rs` | BIP-32 HD key derivation (~1512 lines) |
+| `bip32.rs` | BIP-32 HD key derivation (~1500 lines) |
+| `bip32_format.rs` | `ExtendedKey`'s two formatters side by side (the secret Debug fold, 2026-11-10): `Debug` (depth, child number, private or not) and `Display` (the serialization, documented as revealing a private key); `#[path]` child of `bip32.rs` |
+| `bip32_vector4_tests.rs` | BIP-32 test vector 4 (#1074): the master, `m/0H` (a parent key with a leading zero byte) and `m/0H/1H`; `#[path]` test child of `bip32.rs`, apart for the file-size ratchet |
 | `bip39/` | BIP-39 mnemonic submodule (see `bip39/CLAUDE.md`) |
 | `bsm.rs` | Bitcoin Signed Message (~713 lines) |
-| `ecies.rs` | ECIES encryption - Electrum + Bitcore (~1188 lines) |
+| `ecies.rs` | ECIES encryption - Electrum + Bitcore (~1158 lines) |
 | `ecies_bounds.rs` | The reference's ECIES bounds before work (#333, #463): 16 MiB plaintext; envelopes from 52 bytes for Electrum or 97 for Bitcore through 16 MiB plus 160 bytes. Refusals use the reference's words, with `EciesDecryptionFailed` for envelopes. |
 | `ecies_envelope.rs` | The frame of an Electrum envelope read the reference's way (#109): the embedded key found by the byte after the magic and the bytes left over, the expected sender, the ciphertext's 16-byte framing |
 
@@ -113,6 +115,10 @@ pub fn generate_key_pair_strings(seed_length: usize, network: Network) -> Result
 pub fn derive_addresses_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32, mainnet: bool) -> Result<Vec<String>>
 pub fn derive_public_keys_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32) -> Result<Vec<PublicKey>>
 ```
+
+### Test vectors
+
+The unit tests pin BIP-32's test vectors by their serialized keys: 1 and 2 in `bip32.rs`, 4 in `bip32_vector4_tests.rs`. Vector 4 (#1074) is the parent private key with a leading zero byte: the key at `m/0H` begins with `00`, so `m/0H/1H` is right only when the hardened data writes the parent key as the full 32 bytes of `ser256` (`0x00 || ser256(k) || ser32(i)`), as `derive_child` does from `self.key[1..33]`.
 
 ### Path Notation
 
@@ -220,7 +226,8 @@ pub struct Mnemonic {
     // Validation
     pub fn is_valid(&self) -> bool
 
-    // Also implements Display (outputs phrase())
+    // Also implements Display (outputs phrase()); Debug redacts the words:
+    // Mnemonic(<redacted, 12 words, English>)
 }
 
 // Wordlist verification
@@ -326,6 +333,10 @@ let hash = bsm::magic_hash(message);
 
 Provides ECIES encryption with two variants commonly used in the Bitcoin ecosystem.
 
+Both readers reject envelopes above 16,777,376 bytes before parsing, ECDH, hashing or AES (#333, `ts-stack@edf6e03` `ECIES.ts:12,589-594,704-709`); both writers reject plaintext above 16,777,216 bytes before work (`:551,673`, `CompatValidation.ts:1,8-15`). The words are `{Electrum|Bitcore} ECIES {envelope|plaintext} must be a bounded dense byte array`. A framed envelope over the bound was read and failed on its MAC; it is now refused in the reference's words before reading. Single/shared and base64 helpers inherit these bounds, with no independent helper or encoded-text bound in the reference. Byte slices are already dense bytes; Bitcore's IV is already 16 bytes by type. Go's `ElectrumDecrypt` has no upper bound (`go-sdk@2ca481c`, `compat/ecies/ecies.go:105-153`), nor do its Bitcore reader or writers. At the exact cap the existing framing/MAC behavior stays, including Rust's Bitcore MAC check where TypeScript rejects framing. Pinned by the eight tests in `tests/compat_ecies_bounds_333.rs`.
+
+The same guard rejects envelopes below 52 bytes for Electrum (`4 + 16 + 32`) or 97 for Bitcore (`33 + 16 + 16 + 32`), in the reference's bounded-envelope words (#463, `ECIES.ts:589-594,704-709`, `CompatValidation.ts:10-15`). These replace `Data too short` within the same `EciesDecryptionFailed` variant and its existing Display prefix. The four tests in `tests/compat_ecies_short_envelope_463.rs` pin each minimum minus one, the variant and exact Display, and each exact minimum reaching the MAC. Go's `ElectrumDecrypt` at `go-sdk@2ca481c` `compat/ecies/ecies.go:105-108` uses `invalid encrypted text: length` below 52 bytes.
+
 ### Electrum ECIES
 
 ```rust
@@ -334,6 +345,8 @@ pub fn electrum_decrypt(data: &[u8], to: &PrivateKey, from: Option<&PublicKey>) 
 ```
 
 **Format**: `"BIE1" || [ephemeral_pubkey (33)] || ciphertext || mac (32)`
+
+**Reading** (#109, `ts-stack@edf6e03` `ECIES.ts:607-656`): with `available = len - 36`, a compressed key when the byte at 4 is `02`/`03`, `available >= 49` and `(available - 33) % 16 == 0`; an uncompressed one when it is `04`, `available >= 81` and `(available - 65) % 16 == 0`; else none. No key and no sender: `Sender public key is required`; an embedded key that is not the expected sender: `Embedded sender public key does not match the expected sender`; a ciphertext empty or not 16-aligned: `Invalid Electrum ECIES ciphertext framing`, before the MAC (`EciesHmacMismatch`). An envelope `electrum_encrypt` writes is never misread: a ciphertext is 0 and a key 1 modulo 16. Pinned by `tests/compat_ecies_envelope_109.rs`.
 
 **Algorithm**:
 1. ECDH: `shared = from_privkey * to_pubkey`
@@ -409,7 +422,7 @@ let decrypted = ecies::decrypt_shared_base64(&encrypted_b64, &bob, &alice.public
 // BIP-39 errors
 Error::InvalidMnemonic(String)
 Error::InvalidEntropyLength { expected: String, actual: usize }
-Error::InvalidMnemonicWord(String)
+Error::InvalidMnemonicWord(String)  // the word's position, never the word
 
 // BIP-32 errors
 Error::InvalidExtendedKey(String)
@@ -421,6 +434,7 @@ Error::InvalidChecksum  // Base58Check checksum mismatch
 Error::InvalidSignature(String)
 
 // ECIES errors
+Error::EciesInvalidPlaintext(String)  // Plaintext bound; Display is the words alone (#333)
 Error::EciesDecryptionFailed(String)
 Error::EciesHmacMismatch
 
@@ -489,3 +503,7 @@ Uses existing SDK primitives:
 - `../primitives/ec/CLAUDE.md` - EC operations
 - `bip39/CLAUDE.md` - BIP-39 mnemonic submodule details
 - `bip39/wordlists/CLAUDE.md` - BIP-39 wordlists documentation
+
+## Open enums (#843d9)
+
+`Language`: `#[non_exhaustive]` since #843d9 (#843's row 9), each defined inside `crate::util::non_exhaustive::non_exhaustive_enum!` under its public path, which writes into its doc the every-variant `compile_fail` match and its wildcard twin from the definition (`tests/arch_non_exhaustive_pins_819.rs` holds the pin, `tests/arch_non_exhaustive_843d.rs` that every `pub enum` is open or a row of `CLOSED_ENUMS`). A later variant is additive: a `match` outside the crate ends in a wildcard arm, and at a door that arm refuses, it never skips. Inside the crate the attribute binds nothing: every match under `src/` stays exhaustive, and no wildcard arm is added for it. Building a variant and serde are unchanged. `WordCount` stays closed (BIP-39's five sizes) and bip32's `Network` is closed since #843's wallet shapes change (BIP-32's two version-byte pairs; its row of `CLOSED_ENUMS` carries the reference's lines), declared beside `wallet::Network` on purpose (a row of `KEPT` in `tests/arch_one_public_name_843.rs`).

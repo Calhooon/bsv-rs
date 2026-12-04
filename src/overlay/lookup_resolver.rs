@@ -4,24 +4,66 @@
 //! and querying them in parallel with aggregation.
 
 use crate::overlay::{
-    admin_token_validation,
     facilitators::{HttpsOverlayLookupFacilitator, OverlayLookupFacilitator},
     host_reputation_tracker::{get_overlay_host_reputation_tracker, HostReputationTracker},
+    lookup_limits::LookupLimits,
+    overlay_admin_token_template::decode_and_verify_overlay_admin_token,
     types::{
-        LookupAnswer, LookupQuestion, NetworkPreset, OutputListItem, Protocol,
-        DEFAULT_HOSTS_CACHE_MAX_ENTRIES, DEFAULT_HOSTS_CACHE_TTL_MS, DEFAULT_TX_MEMO_MAX_ENTRIES,
-        DEFAULT_TX_MEMO_TTL_MS, MAX_TRACKER_WAIT_TIME_MS,
+        NetworkPreset, OutputListItem, Protocol, DEFAULT_HOSTS_CACHE_MAX_ENTRIES,
+        DEFAULT_HOSTS_CACHE_TTL_MS, DEFAULT_TX_MEMO_MAX_ENTRIES, DEFAULT_TX_MEMO_TTL_MS,
     },
 };
+use crate::primitives::SeededHashMap;
 use crate::transaction::Transaction;
 use crate::{Error, Result};
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
 use tokio::sync::{watch, RwLock};
 
+mod backoff; // the trackers' backoff and the cache's reuse rule (#769)
+mod configured_hosts; // the constructor's reading of the configured hosts (#1066)
+mod discovery; // `find_competent_hosts`, in the trackers' order within the limits (#785)
+mod query; // `query` and the ordered lookup (#394)
+#[cfg(all(test, feature = "http"))]
+mod whole_beef_slap_1070_tests; // moved from `tests/` at #1066's landing
+
 /// Configuration for the lookup resolver.
+///
+/// A record that grows (the reference's has nine optional members,
+/// `LookupResolver.ts:658-690` at `ts-stack@edf6e03`, and its constructor
+/// takes `config = {}`), so it is `#[non_exhaustive]` (#843d8b): build it
+/// with [`Default`] and the `with_` setters, naming only what differs; the
+/// fields stay public, so assignment on a `default()` compiles too, and a
+/// pattern over it ends in `..`.
+///
+/// ```
+/// use bsv_rs::overlay::{LookupResolverConfig, NetworkPreset};
+/// use std::collections::HashMap;
+///
+/// let mut hosts = HashMap::new();
+/// hosts.insert("ls_example".to_string(), vec!["https://overlay.example".to_string()]);
+/// let config = LookupResolverConfig::default()
+///     .with_network_preset(NetworkPreset::Testnet)
+///     .with_host_overrides(Some(hosts));
+/// assert_eq!(config.network_preset, NetworkPreset::Testnet);
+/// assert!(config.slap_trackers.is_none());
+/// ```
+///
+/// No struct expression builds one outside the crate, a functional update
+/// that names no field included:
+///
+/// ```compile_fail,E0639
+/// fn rebuilt(value: bsv_rs::overlay::LookupResolverConfig) -> bsv_rs::overlay::LookupResolverConfig {
+///     bsv_rs::overlay::LookupResolverConfig { ..value }
+/// }
+/// ```
+///
+/// ```
+/// fn kept(value: bsv_rs::overlay::LookupResolverConfig) -> bsv_rs::overlay::LookupResolverConfig {
+///     value
+/// }
+/// ```
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct LookupResolverConfig {
     /// Network preset (mainnet, testnet, local).
     pub network_preset: NetworkPreset,
@@ -30,9 +72,9 @@ pub struct LookupResolverConfig {
     /// Custom SLAP tracker URLs.
     pub slap_trackers: Option<Vec<String>>,
     /// Manual host overrides per service.
-    pub host_overrides: Option<HashMap<String, Vec<String>>>,
+    pub host_overrides: Option<SeededHashMap<String, Vec<String>>>,
     /// Additional hosts to query per service.
-    pub additional_hosts: Option<HashMap<String, Vec<String>>>,
+    pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>,
     /// TTL for hosts cache in milliseconds.
     pub hosts_cache_ttl_ms: u64,
     /// Maximum entries in hosts cache.
@@ -41,7 +83,15 @@ pub struct LookupResolverConfig {
     pub tx_memo_ttl_ms: u64,
     /// Maximum entries in TX memoization cache (default 4096).
     pub tx_memo_max_entries: usize,
+    /// The lookup client's limits, the reference's defaults (#775, #785):
+    /// a response's bytes and outputs, a query's bytes, the hosts kept.
+    pub limits: LookupLimits,
 }
+
+crate::util::non_exhaustive::assert_no_drop!(
+    LookupResolverConfig,
+    bsv_rs::overlay::LookupResolverConfig
+);
 
 impl Default for LookupResolverConfig {
     fn default() -> Self {
@@ -55,7 +105,89 @@ impl Default for LookupResolverConfig {
             hosts_cache_max_entries: DEFAULT_HOSTS_CACHE_MAX_ENTRIES,
             tx_memo_ttl_ms: DEFAULT_TX_MEMO_TTL_MS,
             tx_memo_max_entries: DEFAULT_TX_MEMO_MAX_ENTRIES,
+            limits: LookupLimits::default(),
         }
+    }
+}
+
+impl LookupResolverConfig {
+    /// Sets the network preset.
+    #[must_use]
+    pub fn with_network_preset(mut self, value: NetworkPreset) -> Self {
+        self.network_preset = value;
+        self
+    }
+
+    /// Sets the custom lookup facilitator.
+    #[must_use]
+    pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayLookupFacilitator>>) -> Self {
+        self.facilitator = value;
+        self
+    }
+
+    /// Sets the custom SLAP tracker URLs: `None` is the network preset's
+    /// trackers, `Some(vec![])` asks no tracker.
+    #[must_use]
+    pub fn with_slap_trackers(mut self, value: Option<Vec<String>>) -> Self {
+        self.slap_trackers = value;
+        self
+    }
+
+    /// Sets the manual host overrides per service.
+    #[must_use]
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_host_overrides(
+        mut self,
+        value: Option<std::collections::HashMap<String, Vec<String>>>,
+    ) -> Self {
+        self.host_overrides = value.map(|m| m.into_iter().collect());
+        self
+    }
+
+    /// Sets the additional hosts to query per service.
+    #[must_use]
+    #[allow(clippy::disallowed_types, reason = "a door taking its caller's map")]
+    pub fn with_additional_hosts(
+        mut self,
+        value: Option<std::collections::HashMap<String, Vec<String>>>,
+    ) -> Self {
+        self.additional_hosts = value.map(|m| m.into_iter().collect());
+        self
+    }
+
+    /// Sets the hosts cache TTL in milliseconds.
+    #[must_use]
+    pub fn with_hosts_cache_ttl_ms(mut self, value: u64) -> Self {
+        self.hosts_cache_ttl_ms = value;
+        self
+    }
+
+    /// Sets the maximum entries in the hosts cache.
+    #[must_use]
+    pub fn with_hosts_cache_max_entries(mut self, value: usize) -> Self {
+        self.hosts_cache_max_entries = value;
+        self
+    }
+
+    /// Sets the TX memoization cache TTL in milliseconds.
+    #[must_use]
+    pub fn with_tx_memo_ttl_ms(mut self, value: u64) -> Self {
+        self.tx_memo_ttl_ms = value;
+        self
+    }
+
+    /// Sets the maximum entries in the TX memoization cache.
+    #[must_use]
+    pub fn with_tx_memo_max_entries(mut self, value: usize) -> Self {
+        self.tx_memo_max_entries = value;
+        self
+    }
+
+    /// Sets the lookup client's limits.
+    #[must_use]
+    pub fn with_limits(mut self, value: LookupLimits) -> Self {
+        self.limits = value;
+        self
     }
 }
 
@@ -73,8 +205,9 @@ struct TxMemoEntry {
 }
 
 /// Result type for in-flight host discovery requests.
-/// Uses String for error to enable cloning across waiters.
-type InFlightResult = Option<std::result::Result<Vec<String>, String>>;
+/// Carries the `Error` itself (`Clone`), so a waiter's refusal is the
+/// leader's (#769).
+type InFlightResult = Option<Result<Vec<String>>>;
 
 /// Resolver for SLAP lookup queries.
 ///
@@ -86,204 +219,142 @@ type InFlightResult = Option<std::result::Result<Vec<String>, String>>;
 pub struct LookupResolver {
     facilitator: Arc<dyn OverlayLookupFacilitator>,
     slap_trackers: Vec<String>,
-    host_overrides: HashMap<String, Vec<String>>,
-    additional_hosts: HashMap<String, Vec<String>>,
+    host_overrides: SeededHashMap<String, Vec<String>>,
+    additional_hosts: SeededHashMap<String, Vec<String>>,
     reputation_tracker: &'static HostReputationTracker,
     network_preset: NetworkPreset,
-    hosts_cache: RwLock<HashMap<String, HostsCacheEntry>>,
+    hosts_cache: RwLock<SeededHashMap<String, HostsCacheEntry>>,
     hosts_cache_ttl_ms: u64,
     hosts_cache_max_entries: usize,
     /// TX memoization cache: BEEF key -> (txId, expiration).
-    tx_memo: RwLock<HashMap<String, TxMemoEntry>>,
+    tx_memo: RwLock<SeededHashMap<String, TxMemoEntry>>,
     tx_memo_ttl_ms: u64,
     tx_memo_max_entries: usize,
+    /// The lookup client's limits (#775, #785).
+    limits: LookupLimits,
     /// In-flight host discovery requests for request coalescing.
     /// Maps service name to watch sender for the result.
-    hosts_in_flight: RwLock<HashMap<String, watch::Sender<InFlightResult>>>,
+    hosts_in_flight: RwLock<SeededHashMap<String, watch::Sender<InFlightResult>>>,
+    /// Outputs merged whose host's `txid` hint disagreed with the BEEF's
+    /// subject (#796), read by `txid_hint_contradictions`.
+    hint_contradictions: std::sync::atomic::AtomicU64,
+}
+
+/// A preset's own SLAP trackers, as text.
+fn preset_trackers(preset: NetworkPreset) -> Vec<String> {
+    preset
+        .slap_trackers()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 impl LookupResolver {
     /// Create a new resolver with configuration.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if a host override's service name does not start with `ls_`.
-    #[allow(clippy::panic)] // #134: a bad override name is the caller's bug, as the TypeScript throws; a Result here is a breaking change
-    pub fn new(config: LookupResolverConfig) -> Self {
+    /// Refuses, as `Error::OverlayError` in the reference constructor's words
+    /// (`ts-stack@57c5f13` `LookupResolver.ts:550-618,1352-1362`; #1066):
+    /// SLAP trackers, then host overrides, then additional hosts, each list
+    /// holding more than 32 hosts (`<label> must be an array of at most 32
+    /// hosts.`), a host whose text is empty or past 2048 UTF-16 code units
+    /// (`Overlay host must be a bounded absolute URL.`), no absolute URL
+    /// (`Overlay host must be a valid absolute URL.`), not an `https:` origin
+    /// (`http:` too under the local preset) without credentials, query,
+    /// fragment or path (`HTTPS facilitator can only use URLs that start with
+    /// "https:" and contain a credential-free origin.`, under the local preset
+    /// `Overlay host must be a credential-free HTTP(S) origin.`), or two of
+    /// one origin (`<label> contains a duplicate host.`); a map naming more
+    /// than 256 services (`<label> contains too many services.`) or a service
+    /// that is not `ls_` and 1 to 124 of `A-Za-z0-9_-` (`<label> service
+    /// names must be bounded ls_ identifiers: <name>`). The labels are `SLAP
+    /// trackers`, `Host overrides` and `Additional hosts`, a map's list
+    /// `<label> for <service>`; of several refused services the first in byte
+    /// order is named. Each host is held as its origin (the host lower-cased,
+    /// a default port and a trailing `/` dropped).
+    pub fn new(config: LookupResolverConfig) -> Result<Self> {
+        let allow_http = config.network_preset.allow_http();
+        let slap_trackers = match &config.slap_trackers {
+            Some(trackers) => trackers.clone(),
+            None => preset_trackers(config.network_preset),
+        };
+        let slap_trackers =
+            configured_hosts::configured_hosts(&slap_trackers, "SLAP trackers", allow_http)?;
+        let host_overrides = configured_hosts::configured_host_map(
+            &config.host_overrides.clone().unwrap_or_default(),
+            "Host overrides",
+            allow_http,
+        )?;
+        let additional_hosts = configured_hosts::configured_host_map(
+            &config.additional_hosts.clone().unwrap_or_default(),
+            "Additional hosts",
+            allow_http,
+        )?;
+        Ok(Self::holding(
+            config,
+            slap_trackers,
+            host_overrides,
+            additional_hosts,
+        ))
+    }
+
+    /// The resolver of a preset's own trackers and no host of the caller's:
+    /// what `new` builds from `LookupResolverConfig { network_preset, ..
+    /// Default::default() }`, whose constant trackers pass its check
+    /// (`configured_hosts`' `every_presets_trackers_pass_and_are_held_as_written`).
+    pub(crate) fn for_preset(network_preset: NetworkPreset) -> Self {
+        Self::holding(
+            LookupResolverConfig {
+                network_preset,
+                ..Default::default()
+            },
+            preset_trackers(network_preset),
+            SeededHashMap::default(),
+            SeededHashMap::default(),
+        )
+    }
+
+    /// The configuration held with its hosts as read.
+    fn holding(
+        config: LookupResolverConfig,
+        slap_trackers: Vec<String>,
+        host_overrides: SeededHashMap<String, Vec<String>>,
+        additional_hosts: SeededHashMap<String, Vec<String>>,
+    ) -> Self {
         let facilitator = config.facilitator.unwrap_or_else(|| {
             Arc::new(HttpsOverlayLookupFacilitator::new(
                 config.network_preset.allow_http(),
             ))
         });
-
-        let slap_trackers = config.slap_trackers.unwrap_or_else(|| {
-            config
-                .network_preset
-                .slap_trackers()
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        });
-
-        // Validate host override service names
-        if let Some(ref overrides) = config.host_overrides {
-            for service in overrides.keys() {
-                if !service.starts_with("ls_") {
-                    panic!(
-                        "Host override service names must start with \"ls_\": {}",
-                        service
-                    );
-                }
-            }
-        }
-
         Self {
             facilitator,
             slap_trackers,
-            host_overrides: config.host_overrides.unwrap_or_default(),
-            additional_hosts: config.additional_hosts.unwrap_or_default(),
+            host_overrides,
+            additional_hosts,
             reputation_tracker: get_overlay_host_reputation_tracker(),
             network_preset: config.network_preset,
-            hosts_cache: RwLock::new(HashMap::new()),
+            hosts_cache: RwLock::new(SeededHashMap::default()),
             hosts_cache_ttl_ms: config.hosts_cache_ttl_ms,
             hosts_cache_max_entries: config.hosts_cache_max_entries,
-            tx_memo: RwLock::new(HashMap::new()),
+            tx_memo: RwLock::new(SeededHashMap::default()),
             tx_memo_ttl_ms: config.tx_memo_ttl_ms,
             tx_memo_max_entries: config.tx_memo_max_entries,
-            hosts_in_flight: RwLock::new(HashMap::new()),
+            limits: config.limits,
+            hosts_in_flight: RwLock::new(SeededHashMap::default()),
+            hint_contradictions: std::sync::atomic::AtomicU64::new(0),
         }
-    }
-
-    /// Execute a lookup query.
-    ///
-    /// Discovers competent hosts and queries them in parallel,
-    /// aggregating results.
-    ///
-    /// # Arguments
-    ///
-    /// * `question` - The lookup question to execute
-    /// * `timeout_ms` - Optional timeout in milliseconds
-    ///
-    /// # Returns
-    ///
-    /// The aggregated lookup answer.
-    pub async fn query(
-        &self,
-        question: &LookupQuestion,
-        timeout_ms: Option<u64>,
-    ) -> Result<LookupAnswer> {
-        // Find hosts that can answer this query
-        let hosts = self.get_competent_hosts(&question.service).await?;
-
-        if hosts.is_empty() {
-            return Err(Error::OverlayError(format!(
-                "No competent {} hosts found by the SLAP trackers for lookup service: {}",
-                self.network_preset_str(),
-                question.service
-            )));
-        }
-
-        // Rank hosts by reputation, filtering out those in backoff
-        let now = now_ms();
-        let ranked = self.reputation_tracker.rank_hosts(&hosts);
-        let available: Vec<_> = ranked
-            .iter()
-            .filter(|h| h.entry.backoff_until <= now)
-            .map(|h| h.entry.host.clone())
-            .collect();
-
-        if available.is_empty() {
-            let soonest = ranked
-                .iter()
-                .map(|h| h.entry.backoff_until)
-                .min()
-                .unwrap_or(0);
-            let wait_ms = soonest.saturating_sub(now);
-            return Err(Error::OverlayError(format!(
-                "All competent hosts for {} are backing off for approximately {}ms",
-                question.service, wait_ms
-            )));
-        }
-
-        // Query all available hosts in parallel
-        let mut all_outputs: Vec<OutputListItem> = Vec::new();
-        let mut seen_outputs: HashSet<String> = HashSet::new();
-
-        let futures: Vec<_> = available
-            .iter()
-            .map(|host| {
-                let host = host.clone();
-                let facilitator = self.facilitator.clone();
-                let question = question.clone();
-                let timeout = timeout_ms;
-
-                async move {
-                    let start = Instant::now();
-                    let result = facilitator.lookup(&host, &question, timeout).await;
-                    let elapsed = start.elapsed().as_millis() as u64;
-                    (host, result, elapsed)
-                }
-            })
-            .collect();
-
-        let results = futures::future::join_all(futures).await;
-
-        for (host, result, elapsed) in results {
-            match result {
-                Ok(answer) => {
-                    // Validate the response
-                    let is_valid = matches!(&answer, LookupAnswer::OutputList { outputs } if !outputs.is_empty())
-                        || matches!(&answer, LookupAnswer::Freeform { .. });
-
-                    if is_valid {
-                        self.reputation_tracker.record_success(&host, elapsed);
-                    } else {
-                        self.reputation_tracker
-                            .record_failure(&host, Some("Invalid lookup response"));
-                    }
-
-                    match answer {
-                        LookupAnswer::OutputList { outputs } => {
-                            // Deduplicate using TX memoization (txId.outputIndex as unique key)
-                            for output in outputs {
-                                if let Some(tx_id) = self.get_or_cache_tx_id(&output.beef).await {
-                                    let uniq_key = format!("{}.{}", tx_id, output.output_index);
-                                    if !seen_outputs.contains(&uniq_key) {
-                                        seen_outputs.insert(uniq_key);
-                                        all_outputs.push(output);
-                                    }
-                                }
-                                // Skip outputs with invalid BEEF (can't parse)
-                            }
-                        }
-                        // A freeform answer is counted by the reference's
-                        // session and never answered (`ts-stack@edf6e03`
-                        // `LookupResolver.ts:1085-1087`, `:1445-1450`), so it
-                        // contributes nothing to the result here (#815; until
-                        // then the earliest freeform answer was returned over
-                        // the aggregate). A formula answer is not aggregated.
-                        LookupAnswer::Freeform { .. } | LookupAnswer::Formula { .. } => {}
-                    }
-                }
-                Err(e) => {
-                    self.reputation_tracker
-                        .record_failure(&host, Some(&e.to_string()));
-                }
-            }
-        }
-
-        // The merged output list, empty when no host answered one: no path
-        // of the reference's `query` answers freeform (`ts-stack@edf6e03`
-        // `LookupResolver.ts:1369-1375`, `:1445-1450`; #815).
-        Ok(LookupAnswer::OutputList {
-            outputs: all_outputs,
-        })
     }
 
     /// Get competent hosts for a service with caching and request coalescing.
     ///
     /// Request coalescing ensures that concurrent requests for the same service
-    /// share a single SLAP tracker query, reducing network overhead.
+    /// share a single SLAP tracker query, reducing network overhead. A cached
+    /// list is reused only while some host in it is not backing off, so an
+    /// empty one never is (`ts-stack@edf6e03` `LookupResolver.ts:1898-1918`,
+    /// #769); a discovery's refusal is not cached, and with additional hosts
+    /// configured for the service it is an empty discovery they stand beside
+    /// (cached as an empty entry, which is never reused).
     async fn get_competent_hosts(&self, service: &str) -> Result<Vec<String>> {
         // Check for override
         if let Some(hosts) = self.host_overrides.get(service) {
@@ -309,7 +380,7 @@ impl LookupResolver {
         {
             let cache = self.hosts_cache.read().await;
             if let Some(entry) = cache.get(service) {
-                if entry.expires_at > now {
+                if entry.expires_at > now && self.has_available_host(&entry.hosts, now) {
                     return Ok(self.add_additional_hosts(service, entry.hosts.clone()));
                 }
             }
@@ -328,7 +399,7 @@ impl LookupResolver {
                 if let Some(res) = result {
                     return match res {
                         Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
-                        Err(e) => Err(Error::OverlayError(e)),
+                        Err(e) => Err(e),
                     };
                 }
                 // Wait for next update
@@ -356,7 +427,7 @@ impl LookupResolver {
                     if let Some(res) = result {
                         return match res {
                             Ok(hosts) => Ok(self.add_additional_hosts(service, hosts)),
-                            Err(e) => Err(Error::OverlayError(e)),
+                            Err(e) => Err(e),
                         };
                     }
                     if receiver.changed().await.is_err() {
@@ -369,8 +440,9 @@ impl LookupResolver {
             }
         }
 
-        // Discover hosts via SLAP
-        let result = self.find_competent_hosts(service).await;
+        // Discover hosts via SLAP, the additional hosts admitted beside a refusal
+        let result =
+            self.beside_additional_hosts(service, self.find_competent_hosts(service).await);
 
         // Broadcast result to any waiters and clean up
         {
@@ -378,12 +450,8 @@ impl LookupResolver {
             in_flight.remove(service);
         }
 
-        // Convert result for broadcasting
-        let broadcast_result = match &result {
-            Ok(hosts) => Some(Ok(hosts.clone())),
-            Err(e) => Some(Err(e.to_string())),
-        };
-        let _ = tx.send(broadcast_result);
+        // Broadcast the result itself, so a waiter's error is the leader's (#769)
+        let _ = tx.send(Some(result.clone()));
 
         // Process result
         let hosts = result?;
@@ -423,112 +491,43 @@ impl LookupResolver {
         hosts
     }
 
-    /// Find hosts that can answer queries for a given lookup service via SLAP.
-    ///
-    /// Queries all available SLAP trackers in parallel to discover hosts that
-    /// advertise the specified service. Each tracker response is parsed as a
-    /// SLAP admin token to extract the host domain.
-    ///
-    /// This is the low-level discovery method. It does **not** use the hosts
-    /// cache or request coalescing (those are handled by `get_competent_hosts`,
-    /// which is called internally by `query`).
-    ///
-    /// # Arguments
-    ///
-    /// * `service` - The lookup service name (e.g. `"ls_myservice"`)
-    ///
-    /// # Returns
-    ///
-    /// A list of host URLs that advertise the given service.
-    ///
-    /// # Example
-    ///
-    /// ```rust,ignore
-    /// let resolver = LookupResolver::default();
-    /// let hosts = resolver.find_competent_hosts("ls_myservice").await?;
-    /// for host in &hosts {
-    ///     println!("Found host: {}", host);
-    /// }
-    /// ```
-    pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>> {
-        let question = LookupQuestion::new("ls_slap", serde_json::json!({ "service": service }));
-
-        // Rank trackers and filter out those in backoff
-        let now = now_ms();
-        let ranked = self.reputation_tracker.rank_hosts(&self.slap_trackers);
-        let available: Vec<_> = ranked
-            .iter()
-            .filter(|h| h.entry.backoff_until <= now)
-            .map(|h| h.entry.host.clone())
-            .collect();
-
-        if available.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut hosts: HashSet<String> = HashSet::new();
-
-        // Query all available trackers in parallel
-        let futures: Vec<_> = available
-            .iter()
-            .map(|tracker| {
-                let tracker = tracker.clone();
-                let facilitator = self.facilitator.clone();
-                let question = question.clone();
-
-                async move {
-                    let start = Instant::now();
-                    let result = facilitator
-                        .lookup(&tracker, &question, Some(MAX_TRACKER_WAIT_TIME_MS))
-                        .await;
-                    let elapsed = start.elapsed().as_millis() as u64;
-                    (tracker, result, elapsed)
-                }
-            })
-            .collect();
-
-        let results = futures::future::join_all(futures).await;
-
-        for (tracker, result, elapsed) in results {
-            match result {
-                Ok(LookupAnswer::OutputList { outputs }) => {
-                    self.reputation_tracker.record_success(&tracker, elapsed);
-
-                    for output in outputs {
-                        if let Ok(domain) = self.parse_slap_token(&output, service) {
-                            hosts.insert(domain);
-                        }
-                    }
-                }
-                Ok(_) => {
-                    // Non-output-list response from SLAP tracker
-                }
-                Err(e) => {
-                    self.reputation_tracker
-                        .record_failure(&tracker, Some(&e.to_string()));
-                }
-            }
-        }
-
-        Ok(hosts.into_iter().collect())
-    }
-
     /// Parse a SLAP token from an output and extract the domain.
     fn parse_slap_token(&self, output: &OutputListItem, expected_service: &str) -> Result<String> {
-        // The subject alone (txid + the output read below); the ancestry is not used — link nothing here (#749).
+        // The subject alone (its txid and the output read below): a SLAP
+        // advertisement's ancestry is not used, so link nothing and do not meet
+        // the #749 re-materialization bound on an untrusted answer's ancestry.
         let tx = Transaction::from_beef_subject(&output.beef, None)
             .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {}", e)))?;
 
-        // Get the output's locking script
-        let script = tx
-            .outputs
-            .get(output.output_index as usize)
-            .ok_or_else(|| Error::OverlayError("Output index out of bounds".into()))?
-            .locking_script
-            .clone();
+        // A hint that, lower-cased, is not the subject's txid skips the
+        // output before it is read, as the reference's does
+        // (`LookupResolver.ts:2201`, #786); an absent hint judges nothing.
+        if let Some(hint) = &output.txid {
+            let txid = tx.id();
+            if hint.to_ascii_lowercase() != txid {
+                return Err(Error::OverlayError(format!(
+                    "SLAP output txid hint {hint} is not its BEEF's subject {txid}"
+                )));
+            }
+        }
 
-        // Decoded and authenticated (#544's discovery site)
-        let token = admin_token_validation::decode_and_verify(&script, Protocol::Slap)?;
+        // The output at the index, admitted only at exactly 1 satoshi
+        // (`LookupResolver.ts:2202-2203`, #786): any other value skips it.
+        let selected = tx
+            .outputs()
+            .get(output.output_index as usize)
+            .ok_or_else(|| Error::OverlayError("Output index out of bounds".into()))?;
+        if selected.satoshis != Some(1) {
+            return Err(Error::OverlayError(format!(
+                "SLAP advertisement carries {:?} satoshis, not 1",
+                selected.satoshis
+            )));
+        }
+        let script = selected.locking_script.clone();
+
+        // Decode and authenticate as the reference's resolver does
+        // (`LookupResolver.ts:2206`, #544)
+        let token = decode_and_verify_overlay_admin_token(&script, Some(Protocol::Slap))?;
 
         // Validate protocol and service
         if token.protocol != Protocol::Slap {
@@ -576,7 +575,10 @@ impl LookupResolver {
             }
         }
 
-        // The subject's txid alone (unchanged by linking); link nothing here (#749).
+        // Parse and cache the subject's txid: the ancestry is not used here, so
+        // link nothing and do not meet the #749 re-materialization bound on an
+        // untrusted answer's ancestry (the subject's txid is the same linked or
+        // not).
         let tx = Transaction::from_beef_subject(beef, None).ok()?;
         let tx_id = tx.id();
 
@@ -631,7 +633,7 @@ impl LookupResolver {
 
 impl Default for LookupResolver {
     fn default() -> Self {
-        Self::new(LookupResolverConfig::default())
+        Self::for_preset(NetworkPreset::Mainnet)
     }
 }
 
@@ -653,6 +655,20 @@ mod tests {
     }
 
     #[test]
+    fn for_preset_keeps_its_preset() {
+        // The internal resolvers of the identity, registry, kvstore, storage
+        // and topic doors: a local preset's resolver allows its `http:`
+        // trackers at the query only while it keeps that preset.
+        for preset in [
+            NetworkPreset::Mainnet,
+            NetworkPreset::Testnet,
+            NetworkPreset::Local,
+        ] {
+            assert_eq!(LookupResolver::for_preset(preset).network_preset, preset);
+        }
+    }
+
+    #[test]
     fn test_resolver_creation() {
         let resolver = LookupResolver::default();
         assert!(!resolver.slap_trackers.is_empty());
@@ -664,13 +680,13 @@ mod tests {
             slap_trackers: Some(vec!["https://custom.tracker".to_string()]),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.slap_trackers, vec!["https://custom.tracker"]);
     }
 
     #[test]
     fn test_resolver_with_host_overrides() {
-        let mut overrides = HashMap::new();
+        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "ls_test".to_string(),
             vec!["https://override.host".to_string()],
@@ -680,14 +696,13 @@ mod tests {
             host_overrides: Some(overrides),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert!(resolver.host_overrides.contains_key("ls_test"));
     }
 
     #[test]
-    #[should_panic(expected = "Host override service names must start with")]
     fn test_resolver_rejects_invalid_override_service() {
-        let mut overrides = HashMap::new();
+        let mut overrides = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         overrides.insert(
             "invalid_service".to_string(),
             vec!["https://host".to_string()],
@@ -697,7 +712,13 @@ mod tests {
             host_overrides: Some(overrides),
             ..Default::default()
         };
-        let _ = LookupResolver::new(config);
+        assert_eq!(
+            LookupResolver::new(config).err(),
+            Some(Error::OverlayError(
+                "Host overrides service names must be bounded ls_ identifiers: invalid_service"
+                    .into()
+            ))
+        );
     }
 
     #[test]
@@ -706,7 +727,7 @@ mod tests {
             network_preset: NetworkPreset::Local,
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.network_preset, NetworkPreset::Local);
     }
 
@@ -743,7 +764,7 @@ mod tests {
             tx_memo_max_entries: 100,
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
         assert_eq!(resolver.tx_memo_ttl_ms, 5000);
         assert_eq!(resolver.tx_memo_max_entries, 100);
     }
@@ -765,7 +786,7 @@ mod tests {
 
     #[test]
     fn test_add_additional_hosts() {
-        let mut additional = HashMap::new();
+        let mut additional = crate::primitives::SeededHashMap::<String, Vec<String>>::default();
         additional.insert(
             "ls_test".to_string(),
             vec![
@@ -778,7 +799,7 @@ mod tests {
             additional_hosts: Some(additional),
             ..Default::default()
         };
-        let resolver = LookupResolver::new(config);
+        let resolver = LookupResolver::new(config).expect("a resolver");
 
         // Should add hosts that aren't already present
         let hosts = vec!["https://original.com".to_string()];
@@ -810,94 +831,5 @@ mod tests {
         let resolver = LookupResolver::default();
         let in_flight = resolver.hosts_in_flight.read().await;
         assert!(in_flight.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_find_competent_hosts_returns_vec() {
-        // Verify the method is public, callable, and returns Result<Vec<String>>.
-        // With default mainnet trackers but no real network, the SLAP queries
-        // will fail or return empty. The important thing is the method is
-        // accessible and returns the correct type.
-        let resolver = LookupResolver::default();
-        let result = resolver.find_competent_hosts("ls_test_service").await;
-        // Result is either Ok(vec) or Err - both are valid without network.
-        // We just verify the return type compiles and the method is public.
-        match result {
-            Ok(hosts) => {
-                // If it succeeds (unlikely without network), hosts is a Vec<String>
-                let _: Vec<String> = hosts;
-            }
-            Err(_) => {
-                // Expected without network connectivity
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_find_competent_hosts_empty_service() {
-        // Empty service name should still be handled without panicking.
-        let resolver = LookupResolver::default();
-        let result = resolver.find_competent_hosts("").await;
-        // Should not panic; result depends on network availability
-        match result {
-            Ok(hosts) => {
-                let _: Vec<String> = hosts;
-            }
-            Err(_) => {
-                // Expected without network connectivity
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_find_competent_hosts_local_preset_bypassed() {
-        // find_competent_hosts is the low-level SLAP discovery method.
-        // The local preset shortcut is in get_competent_hosts, not here.
-        // With local preset, the SLAP trackers list is localhost,
-        // so queries will fail without a local overlay node running.
-        let config = LookupResolverConfig {
-            network_preset: NetworkPreset::Local,
-            ..Default::default()
-        };
-        let resolver = LookupResolver::new(config);
-        let result = resolver.find_competent_hosts("ls_test").await;
-        match result {
-            Ok(hosts) => {
-                let _: Vec<String> = hosts;
-            }
-            Err(_) => {
-                // Expected - no local overlay node running
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_find_competent_hosts_with_host_overrides_not_applied() {
-        // find_competent_hosts does raw SLAP discovery.
-        // Host overrides are applied in get_competent_hosts, not here.
-        // Verify they don't leak into find_competent_hosts results.
-        let mut overrides = HashMap::new();
-        overrides.insert(
-            "ls_override_test".to_string(),
-            vec!["https://override.host".to_string()],
-        );
-
-        let config = LookupResolverConfig {
-            host_overrides: Some(overrides),
-            ..Default::default()
-        };
-        let resolver = LookupResolver::new(config);
-
-        let result = resolver.find_competent_hosts("ls_override_test").await;
-        match result {
-            Ok(hosts) => {
-                // The override host should NOT appear since find_competent_hosts
-                // only does SLAP discovery. Without network, it returns empty.
-                assert!(!hosts.contains(&"https://override.host".to_string()));
-            }
-            Err(_) => {
-                // Expected without network connectivity
-            }
-        }
     }
 }
