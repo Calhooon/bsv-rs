@@ -625,7 +625,7 @@ exclude_re = [
   '^src/script/spend/splice\.rs:49:49: replace > with == in Spend::op_cat$',
   '^src/script/spend/splice\.rs:49:49: replace > with >= in Spend::op_cat$',
   '^src/script/spend/splice\.rs:163:21: replace > with >= in Spend::num2bin_size$',
-  # Killed by an ignored test (#705, the header's form): src/script/spend/mod.rs:708:28 (`>` to
+  # Killed by an ignored test (#705, the header's form): src/script/spend/mod.rs:716:28 (`>` to
   # `==` and to `>=` in `Spend::step`, the push's element bound) by
   # `a_push_of_exactly_the_element_bound_in_a_branch_not_taken_is_valid_705`
   # (src/script/spend/limits_tests.rs: a push of exactly 2^30 bytes, the default mode's bound,
@@ -638,7 +638,7 @@ exclude_re = [
   # --test script_kill_705 <name> -- --ignored`, debug): green without the mutant, RED with each
   # of the three (`Data push > 1073741824 bytes (pc=2)` under both forms of the bound; `test did
   # not panic as expected` under the push's).
-  '^src/script/spend/mod\.rs:708:28: replace > with == in Spend::step$',
-  '^src/script/spend/mod\.rs:708:28: replace > with >= in Spend::step$',
+  '^src/script/spend/mod\.rs:716:28: replace > with == in Spend::step$',
+  '^src/script/spend/mod\.rs:716:28: replace > with >= in Spend::step$',
   '^src/script/script\.rs:285:32: replace < with <= in Script::write_bin$',
 ]
