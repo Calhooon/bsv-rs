@@ -1998,14 +1998,18 @@ RUNNER_LIMIT_MINUTES = 360
 SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # #705: each surface's mutants as cargo-mutants 27.1.0 lists them over its set on the tree
 # (`cargo mutants --list --features <the surface's> --file <its globs>`, nothing built;
-# at d9252a55 with the set of #705's split files). A surface's count reads the larger of
+# at d9252a55 with the set of #705's split files; recounted at v0.9.0, 2183a04e, where
+# five files had joined the sets: `spend/conditional.rs` 29 mutants,
+# `beef/parse_budget.rs` 54, `beef_stream/bump_root.rs` 21, `beef_stream/content.rs` 24,
+# `identity/display_validation.rs` 55; the figures until then 2,556, 1,449, 175, 747,
+# 1,162 and 981). A surface's count reads the larger of
 # this and its measurement's mutants, so a set that grew since its measurement (the BEEF
 # surface from 765 to 1,449, the Merkle from 87 to 175, identity from 235 to 981 when the
 # split files came in) takes the shards its listing needs, not its last run's. Recounted
 # when a set moves; a surface that grows past it without a recount is covered by the
 # third of the runner's limit SHARD_BOUND_MINUTES leaves.
-SET_MUTANTS = {"script": 2556, "beef": 1449, "merkle": 175, "wire": 747, "substrates": 1162,
-               "identity": 981}
+SET_MUTANTS = {"script": 2548, "beef": 1511, "merkle": 222, "wire": 746,
+               "substrates": 1153, "identity": 995}
 # A shard never runs to the runner's limit: the job's own bound is under it, and the run
 # step stops its shard at SHARD_DEADLINE_MINUTES from the step's start and writes the
 # partial record the judge reads as incomplete by time (`run`, `collect`), leaving the

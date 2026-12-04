@@ -2303,6 +2303,18 @@ fn mutants_entries(ci: &str, nightly: &str) -> Vec<String> {
     {
         errors.push("checks: the mutants-entries gate does not run mutants_entries.py".to_owned());
     }
+    // The nightly scripts' own tests run in the same gate, so a file added to a measured
+    // surface is recounted on its own pull request (the pins of test_nightly_mutants.py).
+    let own_tests =
+        "python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py'\n";
+    if !gate
+        .iter()
+        .any(|s| s.contains("id: mutants-entries\n") && s.contains(own_tests))
+    {
+        errors.push(
+            "checks: the mutants-entries gate does not run test_nightly_mutants.py".to_owned(),
+        );
+    }
     let pin = block(nightly, 2, "source:")
         .map(|j| steps(&j))
         .unwrap_or_default();
@@ -2358,6 +2370,18 @@ fn every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663()
             "checks: the mutants-entries gate does not run mutants_entries.py",
             "a workflow rewrites the entries (`--fix` is the captain's, by hand)",
         ]
+    );
+    // RED before the gate ran the nightly scripts' own tests: the nightly run alone ran
+    // them, and a file added to a measured surface stopped the night after its merge.
+    let unrun = grown::in_job(
+        &ci,
+        "checks",
+        "-p 'test_nightly_mutants.py'\n",
+        "-p 'test_nightly.py'\n",
+    );
+    assert_eq!(
+        mutants_entries(&unrun, &nightly),
+        ["checks: the mutants-entries gate does not run test_nightly_mutants.py"]
     );
 }
 

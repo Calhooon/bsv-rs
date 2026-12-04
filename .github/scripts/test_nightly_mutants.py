@@ -1754,7 +1754,7 @@ class IdentitySurface907(unittest.TestCase):
                        if not nightly.is_test_only(str(p)))
         self.assertIn("src/identity/contacts_actions.rs", files)
         self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
-        self.assertEqual(len(files), 23)
+        self.assertEqual(len(files), 24)
         self.assertFalse(any(nightly.is_gate_path(f) for f in files))
 
     def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
@@ -2706,10 +2706,13 @@ class ShardsFromMeasuredMinutes705(unittest.TestCase):
     def test_705_the_split_files_raise_their_surfaces_counts_from_the_listing(self):
         # RED before #705: the counts read the measured mutants alone, 765 BEEF, 87 Merkle
         # and no identity figure, where the sets with the split files list 1,449, 175 and
-        # 981: three BEEF shards, one identity shard of 981 mutants.
+        # 981: three BEEF shards, one identity shard of 981 mutants. The listing is #705's
+        # own (at d9252a55), named here so that a recount of SET_MUTANTS, which follows the
+        # tree, does not move what that run's minutes gave on that listing.
         self.assertEqual(set(nightly.SET_MUTANTS), set(nightly.SURFACES))
-        derived = nightly.derived_shards(sources=self.run_sources(),
-                                         listed=nightly.SET_MUTANTS)
+        listed_705 = {"script": 2556, "beef": 1449, "merkle": 175, "wire": 747,
+                      "substrates": 1162, "identity": 981}
+        derived = nightly.derived_shards(sources=self.run_sources(), listed=listed_705)
         self.assertEqual({s: (d["shards"], d["mutants"]) for s, d in derived.items()},
                          {"script": (18, 2556), "beef": (6, 1449), "merkle": (1, 175),
                           "wire": (7, 793), "substrates": (17, 1162), "identity": (8, 981)})
@@ -3228,10 +3231,14 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
                              ["src/transaction/beef/deep/split.rs"])
 
     def test_705_set_mutants_were_listed_over_the_sets_of_the_tree(self):
-        # A file joining a set without a recount of SET_MUTANTS turns this red.
+        # A file joining a set without a recount of SET_MUTANTS turns this red, on its own
+        # pull request since the `checks` job's mutants-entries step runs this file.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 56, "beef": 32, "merkle": 7, "wire": 17,
-                          "substrates": 23, "identity": 23})
+                         {"script": 57, "beef": 35, "merkle": 7, "wire": 17,
+                          "substrates": 23, "identity": 24})
+        # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
+        self.assertEqual(nightly.SET_MUTANTS, {"script": 2548, "beef": 1511, "merkle": 222,
+                                               "wire": 746, "substrates": 1153, "identity": 995})
 
     def test_705_the_gate_paths_are_the_three_surfaces_files(self):
         measured = nightly.measured_files()
@@ -3283,18 +3290,19 @@ class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):
                          (1.157, 24.1, 28.0))
 
     def test_the_run_s_minutes_give_the_beef_surface_eleven_shards_inside_the_bound(self):
-        # RED before the change: six. 132 mutants a shard at 1.157 minutes, 24.1 fixed and
-        # two lone re-runs of 28.0 reserved: 232.8 minutes, inside the 240.
+        # RED before the change: six. 138 mutants a shard at 1.157 minutes, 24.1 fixed and
+        # two lone re-runs of 28.0 reserved: 239.7 minutes, inside the 240 (132 mutants and
+        # 232.8 minutes on the 1,449 the set listed until the recount at v0.9.0, 1,511).
         derived = self.derived()
         self.assertEqual((derived["beef"]["shards"], derived["beef"]["longest"],
                           derived["beef"]["mutants"], derived["beef"]["rerun_reserve"]),
-                         (11, 232.8, 1449, 56.0))
+                         (11, 239.7, 1511, 56.0))
         self.assertEqual(derived["beef"]["basis"], f"{self.CENSUS}, two stages, 2 lone re-runs "
-                         "reserved, 1449 mutants listed over 1446 measured")
+                         "reserved, 1511 mutants listed over 1446 measured")
         # Every surface is counted from the same run, the newest measurement of each.
         self.assertEqual({s: (d["shards"], d["longest"]) for s, d in derived.items()},
-                         {"script": (24, 237.9), "beef": (11, 232.8), "merkle": (2, 182.4),
-                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 204.3)})
+                         {"script": (24, 237.9), "beef": (11, 239.7), "merkle": (2, 211.0),
+                          "wire": (4, 200.3), "substrates": (14, 239.3), "identity": (4, 206.4)})
         self.assertTrue(all(d["longest"] <= nightly.SHARD_BOUND_MINUTES for d in derived.values()))
         # Six shards of 242 at the run's own rate are past the step's deadline, not the bound alone.
         self.assertGreater(242 * derived["beef"]["per_mutant"] + derived["beef"]["fixed"],

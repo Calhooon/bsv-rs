@@ -34,6 +34,9 @@
 //! `contains(github.event.pull_request.body, ..)`) is unknown. An unknown
 //! required job is a refusal (it is not proven to run) and an unknown job
 //! outside the set is one too (it is not proven to stay off).
+//!
+//! Beside the set: every `test_*.py` under `.github/scripts` is named by a `unittest discover`
+//! line of a job a pull request runs, so no scripts test is run by a scheduled workflow alone.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 #[path = "support/grown_909.rs"]
@@ -1973,4 +1976,79 @@ fn the_guards_tests_hold_on_workflows_that_gained_what_the_rules_allow_909() {
             ),
         ]);
     });
+}
+
+/// The scripts' own test files: every `test_*.py` under `.github/scripts`.
+fn scripts_test_files() -> Vec<String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts");
+    let mut found: Vec<String> = fs::read_dir(&root)
+        .expect("read .github/scripts")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("test_") && name.ends_with(".py"))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The scripts' test files that no `unittest discover` line names, by its `-p` pattern, in
+/// a job of `ci` that a pull request into `main` is proven to run (this file's reading of
+/// each job's `if:` and `needs:`; a step's own `if:` is not read).
+fn unrun_scripts_tests(ci: &str, files: &[String]) -> Vec<String> {
+    let all = jobs(ci);
+    let ran = runs(&all, &pull_request("main"));
+    let on_a_pull_request: String = all
+        .iter()
+        .filter(|job| ran.get(&job.id) == Some(&Some(true)))
+        .map(|job| grown::job_text(ci, &job.id))
+        .collect();
+    let patterns: Vec<&str> = on_a_pull_request
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter_map(|line| {
+            line.split("python3 -B -m unittest discover -s .github/scripts -p '")
+                .nth(1)
+        })
+        .filter_map(|rest| rest.split('\'').next())
+        .collect();
+    files
+        .iter()
+        .filter(|file| {
+            !patterns
+                .iter()
+                .any(|pattern| match pattern.split_once('*') {
+                    Some((head, tail)) => {
+                        file.len() >= head.len() + tail.len()
+                            && file.starts_with(head)
+                            && file.ends_with(tail)
+                    }
+                    None => pattern == file,
+                })
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn every_scripts_test_file_is_run_by_a_job_of_a_pull_request() {
+    // RED before the mutants-entries step ran `test_nightly_mutants.py`: the nightly run alone
+    // ran it, and a file added to a measured surface stopped the night after its merge.
+    let ci = read(".github/workflows/ci.yml");
+    let files = scripts_test_files();
+    assert!(files.contains(&"test_nightly_mutants.py".to_owned()));
+    let unrun = unrun_scripts_tests(&ci, &files);
+    assert!(
+        unrun.is_empty(),
+        "no job a pull request runs names: {}",
+        unrun.join(", ")
+    );
+    // the line out of the step again: the file is named
+    let without = edited(
+        &ci,
+        "          TMPDIR=\"$RUNNER_TEMP\" python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py'\n",
+        "",
+    );
+    assert_eq!(
+        unrun_scripts_tests(&without, &files),
+        ["test_nightly_mutants.py"]
+    );
 }

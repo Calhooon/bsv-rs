@@ -513,14 +513,23 @@ its home (`SURFACE_HOMES` in `nightly_mutants.py`: `src/script/`,
 `src/transaction/beef`, `src/transaction/merkle_`, `src/wallet/wire/`,
 `src/wallet/substrates/`, `src/identity/`) and every `.rs` file whose path
 begins with one is in its surface's set, test-only, or a row of `OUTSIDE_SETS`
-with its reason (its one row a child module of a test-only module); the scripts'
+with its reason (its two rows, `cursor_ranges_tests/coinbase.rs` and
+`cursor_ranges_tests/held.rs`, child modules of a test-only module); the scripts'
 tests refuse any other (`files_outside_sets`), so a new split file joins its
-surface or the next night's `source` job, which runs the scripts' tests before the
-plan, fails (no check of a pull request runs them). The gate paths are the script, BEEF and Merkle
+surface or the scripts' tests fail: on its own pull request, in the `checks` job's
+mutants-entries step, and in the nightly's `source` job, which runs them before the
+plan. (Until the recount at v0.9.0 no check of a pull request ran them: the release's
+commits added `src/script/spend/conditional.rs`, `src/transaction/beef/parse_budget.rs`,
+`src/transaction/beef_stream/bump_root.rs`, `src/transaction/beef_stream/content.rs`
+and `src/identity/display_validation.rs`, each a source file of its surface and
+measured, and the pins of 56 script, 32 BEEF and 23 identity files stopped the night's
+run at its `source` job on a tree of 57, 35 and 24.) The gate paths are the script, BEEF and Merkle
 surfaces' every file (`is_gate_path`). The sets grew from 765 to 1,449 BEEF
 mutants, 87 to 175 Merkle and 235 to 981 identity (as listed; 234 identity
 mutants measured); script (2,556), wire (747)
-and substrates (1,162) did not move.
+and substrates (1,162) did not move. Listed again at v0.9.0 (`2183a04e`,
+`SET_MUTANTS`): script 2,548, BEEF 1,511, Merkle 222, wire 746, substrates 1,153,
+identity 995.
 
 **The selection** (#685, the keeper's row of 2026-11-03 and word of
 16:1xZ; `selection` in `nightly_mutants.py`). A measured file's test targets are
@@ -1103,6 +1112,15 @@ counted from the same run: script twenty-four (237.9), BEEF eleven (232.8), Merk
 two (182.4), wire four (200.3), substrates fourteen (239.3), identity four (204.3):
 fifty-nine shards, 13,604 shard-minutes at the expected longest.
 
+On the listing of v0.9.0 (`SET_MUTANTS` recounted at `2183a04e`: BEEF 1,511, Merkle
+222, identity 995 listed over the 1,446, 175 and 981 that run measured; script,
+wire and substrates list fewer than it measured and keep its figures) the counts
+do not move and three expected longest shards do: BEEF eleven of at most 138
+mutants, 239.7 minutes (159.6 of mutants, 24.1 fixed, 56.0 reserved), Merkle two
+(211.0), identity four (206.4): fifty-nine shards, 13,745 shard-minutes at the
+expected longest. The BEEF surface is 0.3 minutes inside the 240-minute bound: at
+1,519 listed mutants, eight more, it takes a twelfth shard (`shards_within`).
+
 **A mutant that times out does not eat a shard.** One mutant's cost is bounded by
 the limits it is judged under: its pass's limit, then in its lone re-run (#781) the
 whole set's baseline re-timed and the limit over it, 1 + `TEST_TIMEOUT_MULTIPLIER`
@@ -1137,10 +1155,12 @@ by the plan. Without the input the complete run is unchanged.
 The plan assumes the account's sixty concurrent jobs and the figures of 2026-12-02
 (forty inside this crate's window, twenty after it and outside it). Dispatched at
 01:00Z the fifty-nine shards are two waves of forty and nineteen, projected to end
-by 08:57Z, about 8.0 hours, whole inside the window; at 01:30Z the second wave is
-projected at 09:27Z, so its nineteen shards are the tail at twenty, about 8.0
+by 08:59Z (08:57Z until the recount at v0.9.0), about 8.0 hours, whole inside the
+window; dispatched at 01:02Z or later the second wave is projected past 09:00Z and
+its nineteen shards are the tail at twenty (01:03Z until the recount); at 01:30Z the second wave is
+projected at 09:29Z, so its nineteen shards are the tail at twenty, about 8.0
 hours as well; by day (14:00Z) three waves at twenty, about 11.9 hours. The BEEF
-surface alone is eleven shards in one wave, about 3.9 hours. (At the account's
+surface alone is eleven shards in one wave, about 4.0 hours. (At the account's
 twenty slots the fifty-seven shards were projected at about 27.8 hours at
 fourteen and 19.9 with `heavy_max_parallel=20`; before the
 split files came in the forty-seven were 23 and 15.5 hours.) Each

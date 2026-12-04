@@ -936,13 +936,18 @@ jobs:
       # nightly's version, installed as the nightly installs it (`cargo install --locked`) into
       # the cargo home; the cache above keeps ~/.cargo/bin and its key carries the job's
       # CARGO_MUTANTS_VERSION, so the build (about 1m 08s) runs once per version on a line's
-      # push and the install finds the restored binary after (#699)
+      # push and the install finds the restored binary after (#699). The nightly run's own
+      # tests run here too (about a minute, nothing built): they pin each measured surface's
+      # file count and the plan read from it, and the nightly's `source` job runs them before
+      # it plans, so a file added to a surface is recounted on its own pull request, where it
+      # stopped the night after (the 0.9.0 merge: 57, 35 and 24 files against 56, 32 and 23)
       - name: mutants-entries
         id: mutants-entries
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS mutants-entries"; else echo "FAIL mutants-entries"; fi' EXIT
           python3 -B -m unittest discover -s .github/scripts -p 'test_mutants_entries.py'
+          TMPDIR="$RUNNER_TEMP" python3 -B -m unittest discover -s .github/scripts -p 'test_nightly_mutants.py'
           cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
           python3 .github/scripts/mutants_entries.py
 
