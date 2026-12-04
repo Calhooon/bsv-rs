@@ -281,6 +281,20 @@ Migration: none.
 - **Pinned by.** The six tests; `mutants_entries.py`.
 - **Migration.** None: tests and records. No file of code under `src/` moves.
 - On `beta` alone: the stable line takes emergency fixes only.
+### Security: advisories published with 0.9.0
+
+This release publishes the security advisories listed below and, where a fix had already shipped in a `0.9.0` prerelease, that advisory is given its final affected range. The 0.8 line has ended with this release: a line below that says "0.8 line: ended" receives no further release — move the requirement to `"0.9"`. Each version named here is decided by the tags and by a witness run on the crate as the registry serves it.
+
+- **GHSA-r8hf-7x9j-pw25** (already published; range finalized): carried on the 0.9 line since `0.9.0-beta.13`; on the 0.8 line the fix shipped in `0.8.17`.
+- **GHSA-8732-jh37-6cw2** (bsv-rs #775, #815, #416): carried on the 0.9 line since `0.9.0-beta.8`; 0.8 line: ended (no release carried it).
+- **GHSA-2vh3-m7qv-w4cr** (bsv-rs #98): carried on the 0.9 line since `0.9.0-beta.8`; 0.8 line: ended.
+- **GHSA-54m6-gprm-qrmj** (bsv-rs #543, #548 and the definition-checks fix): carried on the 0.9 line since `0.9.0-beta.8`; a 0.9-line feature with no 0.8 line.
+- **GHSA-cxjh-xvmp-cxq6** (bsv-rs #1179): carried on the 0.9 line since `0.9.0-beta.13` (first served in `0.9.0`); 0.8 line: ended.
+- **GHSA-c8qp-hc9m-fv9g** (bsv-rs #1162, #1179): carried on the 0.9 line since `0.9.0-beta.13` (first served in `0.9.0`); 0.8 line: ended.
+- **GHSA-752g-c73c-cpq3** (bsv-rs #1244): first carried on the 0.9 line in `0.9.0` — its fix is new in this release (see the Security entry at the top of this section); 0.8 line: ended, no release carries the fix (patched: none). On an unpatched deployment the workaround, shown by a run on `0.8.17`, is to set a per-stack memory budget wherever the interpreter reads untrusted input.
+
+The eight new-record advisories of this release carry their own ids in the security entries above (each a `### ` heading with a `(GHSA-…)` slot, filled in the release prelude). The fixes above shipped in the prereleases named — except GHSA-752g-c73c-cpq3, whose fix is new in `0.9.0` itself — and are published as GitHub Security Advisories with this release.
+
 <!-- line-summary 0.9.0 begin: written by .github/scripts/line_summary.py from the 0.9.0 prerelease sections below and docs/MIGRATION-0.9.md; do not edit by hand -->
 
 ### Summary: the 0.9.0 line's 91 breaking changes from the 0.8 line lead this section, each with its migration; [docs/MIGRATION-0.9.md](https://github.com/Calhooon/bsv-rs/blob/main/docs/MIGRATION-0.9.md) has each with its compile error and its fix
@@ -677,17 +691,27 @@ Migration: the answer changes with no compile error; to keep the old answer: set
 
 ### Security: the line carries the fix for GHSA-x3m6-jp5x-236c (`[0.9.0-beta.8]`, its entry: Security: a public door that reads text answers every string: the BIP-276 decoder refuses a string that is not ASCII where it must be cut, and an identity key that is not ASCII is abbreviated at a character's edge (GHSA-x3m6-jp5x-236c))
 
+### Security: the line carries the fix for GHSA-2vh3-m7qv-w4cr (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
 ### Security: the line carries the fix for GHSA-33fm-jcm5-4m3m (`[0.9.0-beta.9]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-54m6-gprm-qrmj (`[0.9.0-beta.8]`, the section's opening paragraph names it)
 
 ### Security: the line carries the fix for GHSA-67vc-6c8g-7x48 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
 
 ### Security: the line carries the fix for GHSA-84xq-3662-pvx5 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
 
+### Security: the line carries the fix for GHSA-8732-jh37-6cw2 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
 ### Security: the line carries the fix for GHSA-9c8r-76f3-m426 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-c8qp-hc9m-fv9g (`[0.9.0-beta.13]`, the section's opening paragraph names it)
 
 ### Security: the line carries the fix for GHSA-cgp9-rj5h-jxw6 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
 
 ### Security: the line carries the fix for GHSA-cwxv-4866-5gq2 (`[0.9.0-beta.8]`, the section's opening paragraph names it)
+
+### Security: the line carries the fix for GHSA-cxjh-xvmp-cxq6 (`[0.9.0-beta.13]`, the section's opening paragraph names it)
 
 ### Security: the line carries the fix for GHSA-f2rq-878r-pgxv (`[0.9.0-beta.11]`, the section's opening paragraph names it)
 
@@ -798,7 +822,7 @@ The 0.9.0 line's thirteenth prerelease (RELEASING.md point 14), cut from `beta` 
 
 **Not a drop-in.** This prerelease carries every change `beta` took since beta.12, breaking changes among them, and is not a drop-in for beta.12. A dependent pinned to `=0.9.0-beta.12` reads [docs/MIGRATION-0.9.md](docs/MIGRATION-0.9.md) and the Breaking entries of this section before it moves.
 
-**Security.** Beside the fixes earlier prereleases already carry, this is the first prerelease to carry the fix for GHSA-r8hf-7x9j-pw25: on a 32-bit target a count, index or length read from outside was narrowed to the platform's index before it was measured against its bound; see its entry. Its prerelease range names this version once the registry serves it.
+**Security.** Beside the fixes earlier prereleases already carry, this is the first prerelease to carry the fix for GHSA-r8hf-7x9j-pw25: on a 32-bit target a count, index or length read from outside was narrowed to the platform's index before it was measured against its bound; see its entry. Its prerelease range names this version once the registry serves it. This prerelease was also the first to carry the fixes for two advisories now published as drafts with the 0.9.0 release: GHSA-cxjh-xvmp-cxq6 (the StorageDownloader unbounded body, bsv-rs #1179) and GHSA-c8qp-hc9m-fv9g (the remaining outward doors' timeout, bsv-rs #1162/#1179), first served in 0.9.0; see the 0.9.0 section.
 
 ### Fixed: the Schnorr proof and the RPuzzle signer copy no private scalar out unwiped (#912)
 
@@ -2662,6 +2686,8 @@ The references share one proof and one parent object by reference (`merklePath?:
 The 0.9.0 line's eighth prerelease (RELEASING.md point 14), cut from `beta` at `98f1800a` after the stable line's 0.8.11 was synced in. 124 entries since beta.7.
 
 **Security carry.** This is the first 0.9.0 prerelease to carry the security fixes the stable line shipped in 0.8.6 through 0.8.11. It carries the fixes of sixteen published advisories: GHSA-4mcm-g5xq-jv3r, GHSA-67vc-6c8g-7x48, GHSA-84xq-3662-pvx5, GHSA-9c8r-76f3-m426, GHSA-cgp9-rj5h-jxw6, GHSA-crr5-gh8p-q2h2, GHSA-cwxv-4866-5gq2, GHSA-fr33-7jw7-mwwh, GHSA-gg5p-wgff-v3hr, GHSA-gvmh-f5gf-5vjj, GHSA-h4m7-c6p8-725m, GHSA-j8hr-pjhm-6h27, GHSA-mj2m-jxgv-r446, GHSA-qhj8-j8mj-9cgc, GHSA-vmgj-w2jr-c52x and GHSA-x3m6-jp5x-236c, each described on its advisory page and, where an entry below names it, in that entry. GHSA-82g9-h6jw-r99f, which two entries below name, has no patched version. A dependent pinned to `=0.9.0-beta.7` or earlier moves to this prerelease.
+
+**Published with 0.9.0.** This prerelease was the first to carry the fixes for three advisories now published as drafts with the 0.9.0 release: GHSA-8732-jh37-6cw2 (the overlay/auth unbounded body read, bsv-rs #775/#815/#416), GHSA-2vh3-m7qv-w4cr (the WhatsOnChain per-request timeout, bsv-rs #98) and GHSA-54m6-gprm-qrmj (the registry definition-field boundary, bsv-rs #543/#548); each was a draft advisory held off the public record until this release. See the 0.9.0 section.
 
 **Breaking since beta.7.** Ten changes break code that compiled against beta.7. `cargo-semver-checks` flags seven of them; it does not flag the three return-type and constant changes marked below, so read these:
 - (not flagged) `Beef::to_binary`, `to_hex`, `to_writer`, `BeefTx::to_writer`, `Beef::merge_beef`, `Beef::merge_raw_tx`, `BeefTx::from_raw_tx`, `MerklePath::to_binary`, `to_hex` and `to_writer` return `Result` (#817): add `?` at each call.
