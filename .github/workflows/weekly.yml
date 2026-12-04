@@ -495,11 +495,21 @@ jobs:
           echo "${LINE_REF}'s bench.yml run $run: ${conclusion:-in progress}"
           case "$conclusion" in
             success)
-              # A run whose A/B left rows unresolved concludes success with its
-              # `A/B every row resolved` job skipped (#1107): never read as a pass.
+              # A run whose A/B left rows unresolved (#1107), or passed with rows set apart as not
+              # comparable (#1247), concludes success with its `A/B every row resolved` job
+              # skipped: never read as a pass. The gate's own warning in its log says which.
               resolved="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.name == "A/B every row resolved") | .conclusion][0] // ""')"
               if [ -n "$resolved" ] && [ "$resolved" != "success" ]; then
-                echo "::warning::${LINE_REF}'s bench.yml run $run left A/B rows unresolved (A/B every row resolved: $resolved); read its summary"
+                gate="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.name == "Benchmark Regression Check") | .databaseId][0] // ""')"
+                apart=unread
+                if [ -n "$gate" ] && gh run view "$run" --repo "$GITHUB_REPOSITORY" --job "$gate" --log > "$RUNNER_TEMP/bench-gate.log" 2> /dev/null; then
+                  apart="$(sed -n 's/.*##\[warning\]\([0-9][0-9]*\) A\/B rows not comparable (the input differs).*/\1/p' "$RUNNER_TEMP/bench-gate.log" | sed -n '$p')"
+                fi
+                case "$apart" in
+                  unread) echo "::warning::${LINE_REF}'s bench.yml run $run left A/B rows unresolved or not comparable, its gate's log not read (A/B every row resolved: $resolved); read its summary" ;;
+                  "") echo "::warning::${LINE_REF}'s bench.yml run $run left A/B rows unresolved (A/B every row resolved: $resolved); read its summary" ;;
+                  *) echo "::warning::${LINE_REF}'s bench.yml run $run passed on the rows it compared and set $apart A/B rows apart as not comparable (the input differs), not judged (A/B every row resolved: $resolved); read its summary" ;;
+                esac
               fi ;;
             "")
               echo "::error::${LINE_REF}'s bench.yml run $run was still in progress at 55 minutes"

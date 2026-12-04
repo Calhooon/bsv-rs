@@ -1528,10 +1528,10 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "f5c80df9d31ac68c"),
+    ("bench.yml", "jobs/benchmarks", "caf571781225249c"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
-    ("nightly.yml", "jobs/bench", "ae0c2a8b9a63ccc1"),
+    ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),
     ("nightly.yml", "jobs/ci-full-beta", "beab2400dc740b36"),
     ("nightly.yml", "jobs/ci-full-main", "96f4ce78943cc3b1"),
     ("nightly.yml", "jobs/fuzz", "367e8491ead485a8"),
@@ -1539,7 +1539,7 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "61c52fd4349f5faf"),
     ("sync-main-into-beta.yml", "jobs/sync", "0265d8d0c0b83384"),
-    ("weekly.yml", "jobs/bench", "056fc7ee048de73f"),
+    ("weekly.yml", "jobs/bench", "2b57235d51a07fdd"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),
     ("weekly.yml", "jobs/features", "5398918cd853ef14"),

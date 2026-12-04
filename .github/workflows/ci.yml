@@ -786,6 +786,8 @@ jobs:
           cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check
           cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings
           cargo +1.95.0 test --locked --manifest-path tools/ratchet/Cargo.toml
+          # the benchmark A/B's tool: its own tests, which bench.yml runs on a dispatch alone (#1247)
+          cargo test --locked --manifest-path tools/bench-compare/Cargo.toml
           # no code-health increase
           if [ -n "$BASE_REF" ] && [ "$BASE_REF" != 0000000000000000000000000000000000000000 ] && git rev-parse --verify --quiet --end-of-options "${BASE_REF}^{commit}" >/dev/null 2>&1; then
             tools/ratchet/run --check --against "$BASE_REF"

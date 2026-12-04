@@ -42,6 +42,10 @@ const MARGIN: f64 = 0.05;
 /// in both is [`Outcome::Unresolved`], named with its numbers, never a pass.
 const FLOOR_NS: f64 = 50.0;
 const SAMPLES: usize = 100;
+/// The one bench whose rows read the script corpus (`BSV_SCRIPT_CORPUS`); its ids carry its
+/// name as their prefix. An A/B whose two runs report other corpora sets these rows apart and
+/// judges the rest (#1247).
+const CORPUS_BENCH: &str = "script_spend";
 const CALLS: [&str; 28] = [
     "createAction",
     "signAction",
@@ -266,6 +270,8 @@ fn options(repo: &Path) -> Result<Options> {
                     --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
                     one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% and\n\
                     over +50 ns in both; over +5% in both and not over 50 ns in both, it is unresolved (exit 5).\n\
+                    A script_spend row both runs measured over other script corpora is NOT COMPARABLE: named, not judged;\n\
+                    the other rows are judged, and an A/B with no row left to compare is a setup error (exit 2).\n\
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
                     --from-run compares saved evidence without rerunning; cannot be used with --record.\n\
                     --skip BENCH (repeatable) does not run BENCH; it is reported as skipped, never as a pass or a regression.\n\
@@ -746,11 +752,33 @@ impl Outcome {
     }
 }
 
+/// The rows of an A/B attempt that both runs measured and that are not comparable, because
+/// their input differs (#1247): the rows of [`CORPUS_BENCH`] where the base's run reports
+/// another script corpus than the head's. A run that measured no such row read no corpus (a
+/// base tree older than the bench, a skip), so it sets nothing apart: the other side's rows of
+/// the bench are then `NEW` or `GONE`, as any row on one side alone.
+fn input_differs(base: &Run, head: &Run) -> Vec<String> {
+    if base.corpus == head.corpus {
+        return Vec::new();
+    }
+    head.benchmarks
+        .keys()
+        .filter(|id| {
+            base.benchmarks.contains_key(*id)
+                && id
+                    .strip_prefix(CORPUS_BENCH)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .cloned()
+        .collect()
+}
+
 /// One A/B attempt: the head's median (`p50_ns`) of every row both runs measured against the
 /// base's, on one machine. Returns the rows over `+MARGIN`, each with its relative change and
 /// its change in nanoseconds; the status `OVER` is a row over [`FLOOR_NS`] too, `OVER <50 ns`
 /// one that is not. A row in one run alone is named and not compared (a bench added or removed
-/// by the change is neither a pass nor a regression).
+/// by the change is neither a pass nor a regression), and so is a row whose input differs
+/// ([`input_differs`]). An attempt with no row left to compare is an error, never a pass.
 fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String, Change>> {
     validate_measured(base)?;
     validate_run(head)?;
@@ -760,8 +788,16 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
     if base.settings != head.settings {
         return Err("an A/B's base and head were measured with other settings".into());
     }
-    if !base.skips("script_spend") && !head.skips("script_spend") && base.corpus != head.corpus {
-        return Err("an A/B's base and head read other script corpora".into());
+    let apart = input_differs(base, head);
+    if !head
+        .benchmarks
+        .keys()
+        .any(|id| base.benchmarks.contains_key(id) && !apart.contains(id))
+    {
+        return Err(
+            "an A/B's base and head share no row whose input is the same in both: nothing to compare"
+                .into(),
+        );
     }
     println!("A/B attempt {attempt} on {}", machine_key(head));
     println!(
@@ -773,6 +809,13 @@ fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String,
             println!("| {id} | | {:.2} | | NEW (not compared) |", actual.p50_ns);
             continue;
         };
+        if apart.contains(id) {
+            println!(
+                "| {id} | {:.2} | {:.2} | | NOT COMPARABLE (the input differs) |",
+                expected.p50_ns, actual.p50_ns
+            );
+            continue;
+        }
         let change = Change {
             relative: actual.p50_ns / expected.p50_ns - 1.0,
             ns: actual.p50_ns - expected.p50_ns,
@@ -824,6 +867,17 @@ impl Change {
     }
 }
 
+/// Each row set apart because its input differs, named after the verdict: neither a pass nor
+/// a regression (#1247).
+fn apart_lines(apart: &[String]) {
+    for id in apart {
+        println!(
+            "NOT COMPARABLE {id}: the input differs (the base and the head report other script \
+             corpora); neither a pass nor a regression"
+        );
+    }
+}
+
 /// Each bench the head's run skipped, named after the verdict as the record summary names it.
 fn skipped_lines(head: &Run) {
     for bench in &head.skipped {
@@ -835,12 +889,14 @@ fn skipped_lines(head: &Run) {
 /// alone with rows over asks for a second ([`Outcome::Again`]); with two, a row fails
 /// only when it is over `+MARGIN` and over [`FLOOR_NS`] in both, a row over `+MARGIN` in both
 /// and not over the floor in both is [`Outcome::Unresolved`], and a row over in one alone is
-/// named as noise.
+/// named as noise. The rows whose input differs in either attempt are judged in neither and
+/// named after the verdict, with their count in its line (#1247).
 fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
     let (Some(one), two) = (attempts.first(), attempts.get(1)) else {
         return Err("--ab needs an attempt".into());
     };
-    let over_one = ab_compare(1, &one.0, &one.1)?;
+    let mut over_one = ab_compare(1, &one.0, &one.1)?;
+    let mut apart = input_differs(&one.0, &one.1);
     let Some(two) = two else {
         let verdict = if over_one.is_empty() {
             Outcome::Pass
@@ -848,18 +904,28 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
             Outcome::Again
         };
         println!(
-            "{} (A/B attempt 1): median threshold is +{:.0}%; {} rows over",
+            "{} (A/B attempt 1): median threshold is +{:.0}%; {} rows over; {} rows not comparable (the input differs)",
             if over_one.is_empty() { "PASS" } else { "AGAIN" },
             MARGIN * 100.0,
-            over_one.len()
+            over_one.len(),
+            apart.len()
         );
+        apart_lines(&apart);
         skipped_lines(&one.1);
         return Ok(verdict);
     };
     if machine_key(&two.1) != machine_key(&one.1) {
         return Err("both A/B attempts must run on one runner".into());
     }
-    let over_two = ab_compare(2, &two.0, &two.1)?;
+    let mut over_two = ab_compare(2, &two.0, &two.1)?;
+    for id in input_differs(&two.0, &two.1) {
+        if !apart.contains(&id) {
+            apart.push(id);
+        }
+    }
+    apart.sort();
+    over_one.retain(|id, _| !apart.contains(id));
+    over_two.retain(|id, _| !apart.contains(id));
     let both: Vec<&String> = over_one
         .keys()
         .filter(|id| over_two.contains_key(*id))
@@ -902,7 +968,7 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
         Outcome::Pass
     };
     println!(
-        "{} (A/B, two attempts): median threshold is +{:.0}% and +{FLOOR_NS:.0} ns; {} rows over in both; {} rows unresolved",
+        "{} (A/B, two attempts): median threshold is +{:.0}% and +{FLOOR_NS:.0} ns; {} rows over in both; {} rows unresolved; {} rows not comparable (the input differs)",
         match verdict {
             Outcome::Regression => "FAIL",
             Outcome::Unresolved => "UNRESOLVED",
@@ -910,8 +976,10 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
         },
         MARGIN * 100.0,
         failed.len(),
-        unresolved.len()
+        unresolved.len(),
+        apart.len()
     );
+    apart_lines(&apart);
     skipped_lines(&one.1);
     Ok(verdict)
 }
