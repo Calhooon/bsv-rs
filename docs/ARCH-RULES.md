@@ -287,14 +287,23 @@ their own events. The guard refuses, naming the job and the gate:
 - a matrix on either job, or a second cache restore;
 - a bundled gate back as a job of its own.
 
-The mutants-entries gate (#663) runs `.github/scripts/mutants_entries.py`:
+The mutants-entries gate (#663) runs `.github/scripts/mutants_entries.py`
+(and, before it, the nightly run's own tests, `test_nightly_mutants.py`, so a file
+added to a measured surface is recounted on its own pull request):
 every `.cargo/mutants.toml` equivalence entry must name exactly one mutant
 of `cargo mutants --list --file <file> --no-config` (a listing, nothing
 built), at the nightly's `CARGO_MUTANTS_VERSION`. The same file's
 `every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663`
-refuses a `checks` job without it, a nightly pin job that does not run it
+refuses a `checks` job without it, a `checks` gate that does not run
+`test_nightly_mutants.py`, a nightly pin job that does not run it
 before its plan, a workflow that passes `--fix`, and two versions of
 cargo-mutants between `ci.yml` and `nightly.yml`.
+
+`tests/arch_ci_pr_runs_the_required_set.rs`'s
+`every_scripts_test_file_is_run_by_a_job_of_a_pull_request` refuses a
+`test_*.py` under `.github/scripts` that no `unittest discover` line of a job
+a pull request runs names, so a scripts test that only a scheduled run
+runs cannot be added.
 
 The deny gate (#104) also runs `.github/scripts/duplicate_versions.py` after
 its three `cargo-deny` checks: a crate held in two versions in a graph the
