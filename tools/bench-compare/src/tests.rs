@@ -296,15 +296,13 @@ fn the_ab_reads_the_median_not_the_p99_1107() {
 }
 
 #[test]
-fn an_ab_across_two_runners_or_corpora_is_refused_1107() {
+fn an_ab_across_two_runners_is_refused_1107() {
     let base = fixture();
     let mut other = base.clone();
     other.machine.model = "another cpu".into();
     assert!(ab_gate(&[(base.clone(), other.clone())]).is_err());
     assert!(ab_gate(&[(base.clone(), base.clone()), (other.clone(), other)]).is_err());
-    let mut corpus = base.clone();
-    corpus.corpus["rows"] = 2.into();
-    assert!(ab_gate(&[(base.clone(), corpus)]).is_err());
+    // Two corpora are no longer a refusal of the whole A/B (#1247): the `_1247` tests below.
     // The head is held to the whole inventory; the base to sound rows alone.
     let mut short = base.clone();
     short.benchmarks.remove("sha256");
@@ -509,4 +507,111 @@ fn the_floor_holds_its_boundary_on_both_sides_1107() {
     let head = with_row(&with_row(&base, "sha256", 530.0), "sha512", 2200.0);
     let attempts = [(base.clone(), head.clone()), (base, head)];
     assert_eq!(ab_gate(&attempts).unwrap(), Outcome::Regression);
+}
+
+/// `run` with another script corpus than the fixture's (another row count in its provenance).
+fn other_corpus(run: &Run) -> Run {
+    let mut out = run.clone();
+    out.corpus["rows"] = 2.into();
+    out
+}
+
+/// Two trees whose script corpus differs are judged on every row that does not read it: the
+/// `script_spend` rows are set apart, whatever their medians, and the others keep the threshold
+/// and the two-attempt rule. RED before #1247: every case here was the refusal `an A/B's base
+/// and head read other script corpora`, exit 2, with no row judged.
+#[test]
+fn trees_whose_script_corpus_differs_are_judged_on_the_other_rows_1247() {
+    let base = scaled(&fixture(), 100.0);
+    let head = other_corpus(&base);
+    assert_eq!(
+        ab_gate(&[(base.clone(), head.clone())]).unwrap(),
+        Outcome::Pass
+    );
+    // The corpus row itself is not judged: tripled, it is neither over nor a regression.
+    let tripled = slow_row(&head, "script_spend/seed_block", 3.0);
+    assert!(ab_compare(1, &base, &tripled).unwrap().is_empty());
+    assert_eq!(
+        ab_gate(&[(base.clone(), tripled.clone()), (base.clone(), tripled)]).unwrap(),
+        Outcome::Pass
+    );
+    // A row that reads no corpus is judged as before: over in attempt 1 asks for a second,
+    // over +5% and 50 ns in both fails, over in one alone is noise.
+    let slowed = slow_row(&head, "sha256", 1.2);
+    assert_eq!(
+        ab_gate(&[(base.clone(), slowed.clone())]).unwrap(),
+        Outcome::Again
+    );
+    let outcome = ab_gate(&[
+        (base.clone(), slowed.clone()),
+        (base.clone(), slowed.clone()),
+    ]);
+    assert_eq!(outcome.unwrap(), Outcome::Regression);
+    assert_eq!(
+        ab_gate(&[(base.clone(), slowed), (base.clone(), head)]).unwrap(),
+        Outcome::Pass
+    );
+}
+
+/// The weekly run of 2026-12-04 (47413033109): the base, `v0.8.17`, has four of the nine
+/// benches and no `script_spend`, so it read no corpus and reports none, where the head reports
+/// its own. The rows both trees measured are judged; the head's others are new. RED before
+/// #1247: the refusal, exit 2.
+#[test]
+fn a_base_tree_without_the_corpus_bench_is_judged_on_the_rows_it_has_1247() {
+    let head = scaled(&fixture(), 100.0);
+    let mut base = head.clone();
+    base.corpus = Value::Null;
+    base.memory.clear();
+    base.benchmarks.retain(|id, _| !id.contains('/'));
+    assert!(base.benchmarks.len() >= 5 && base.benchmarks.len() < head.benchmarks.len());
+    assert_eq!(
+        ab_gate(&[(base.clone(), head.clone())]).unwrap(),
+        Outcome::Pass
+    );
+    // A row the base did not measure is new, never set apart: nothing here is not comparable.
+    assert!(input_differs(&base, &head).is_empty());
+    let slowed = slow_row(&head, "sha512", 1.2);
+    let outcome = ab_gate(&[(base.clone(), slowed.clone()), (base, slowed)]);
+    assert_eq!(outcome.unwrap(), Outcome::Regression);
+}
+
+/// An A/B in which no row is comparable is a tooling failure (exit 2), never a pass: the two
+/// trees share no row, or the one row they share reads a corpus that differs. RED before #1247
+/// for the trees that share no row, which answered `Pass` with nothing compared.
+#[test]
+fn an_ab_with_no_row_to_compare_is_a_tooling_failure_1247() {
+    let head = fixture();
+    let mut apart = head.clone();
+    apart.benchmarks.clear();
+    apart.benchmarks.insert(
+        "a_bench_the_head_lacks".into(),
+        head.benchmarks["sha256"].clone(),
+    );
+    assert!(ab_gate(&[(apart.clone(), head.clone())]).is_err());
+    assert!(ab_gate(&[(head.clone(), head.clone()), (apart, head.clone())]).is_err());
+    let mut corpus_alone = other_corpus(&head);
+    corpus_alone
+        .benchmarks
+        .retain(|id, _| id.starts_with("script_spend/"));
+    assert_eq!(corpus_alone.benchmarks.len(), 1);
+    assert!(ab_gate(&[(corpus_alone, head.clone())]).is_err());
+    // One comparable row is enough for a verdict.
+    let mut one = head.clone();
+    one.benchmarks.retain(|id, _| id == "sha256");
+    assert_eq!(ab_gate(&[(one, head)]).unwrap(), Outcome::Pass);
+}
+
+/// Only the corpus bench's own rows are set apart (#1247): a row whose name merely begins with
+/// the bench's name reads no corpus and is judged, and two runs of one corpus set nothing apart.
+#[test]
+fn only_the_corpus_benchs_own_rows_are_set_apart_1247() {
+    let mut base = fixture();
+    let row = base.benchmarks["sha256"].clone();
+    base.benchmarks
+        .insert("script_spend_other/row".into(), row.clone());
+    base.benchmarks.insert("script_spend".into(), row);
+    let head = other_corpus(&base);
+    assert_eq!(input_differs(&base, &head), ["script_spend/seed_block"]);
+    assert!(input_differs(&base, &base).is_empty());
 }

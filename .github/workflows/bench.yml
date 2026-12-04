@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       bench_base:
-        description: The A/B's base revision (default the newest v* tag before the head)
+        description: The A/B's base revision (default the newest v* tag by version among the head's ancestors, the head's own excepted)
         type: string
         default: ''
   workflow_call:
@@ -74,10 +74,15 @@ jobs:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     # The gate is an A/B on this one runner (#1107): the base (the bench_base input, a pull
-    # request's merge base, else the newest v* tag before the head) and the head measured back
+    # request's merge base, else the newest v* tag by version among the head's ancestors, a tag
+    # on the head itself excepted) and the head measured back
     # to back, medians compared, so the CPU model and the runner's load cancel. A row over +5%
     # in attempt 1 is measured again, the head before the base; it fails only over +5% and over 50 ns
     # in both, and over +5% in both but not over 50 ns in both it is unresolved (exit 5, named).
+    # The rows judged are those both trees measured on the same input (#1247): a row on one side
+    # alone is NEW or GONE, and a script_spend row whose two runs report other script corpora is
+    # NOT COMPARABLE (the input differs), named in the log and the summary and never judged; an
+    # A/B with no row left to compare is the tool's exit 2, a tooling failure, never a pass.
     # benches/baseline.json is the scoreboard's record, compared by the baseline job below.
     # A branch dispatch may explicitly propose a baseline with bench_baseline_record.
     outputs:
@@ -171,9 +176,18 @@ jobs:
             base=$(git merge-base "$PR_BASE" HEAD)
             why="the pull request's merge base"
           else
-            tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)
+            # The newest v* tag by version (a prerelease before its release) that is an ancestor
+            # of the head and not on the head: the last release of the head's own line, whose
+            # tree holds the head's benches. `git describe HEAD^` named the nearest tag behind
+            # one parent instead: on main's merge of the 0.9 line that was v0.8.17, a tree with
+            # four of the nine benches (#1247).
+            tag=$(git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname | sed -n 1p)
+            if [ -z "$tag" ]; then
+              echo "::error::no v* tag among the head's ancestors: nothing to compare (name a base with -f bench_base=<rev>)"
+              exit 2
+            fi
             base=$(git rev-parse --verify "$tag^{commit}")
-            why="the newest v* tag before the head, $tag"
+            why="the newest v* tag by version among the head's ancestors, $tag"
           fi
           if [ "$base" = "$(git rev-parse HEAD)" ]; then
             echo "::error::the base $base is the head: nothing to compare (name another with -f bench_base=<rev>)"
@@ -205,6 +219,13 @@ jobs:
             echo "again=true" >> "$GITHUB_OUTPUT"
             echo "::notice::A/B attempt 1 put rows over +5%; attempt 2 measures the head then the base"
             exit 0
+          fi
+          # A pass that set rows apart (their input differs, #1247) is the step's success and
+          # writes no unresolved=0, so the resolution job is skipped: not every row was judged.
+          apart=$(awk '/^NOT COMPARABLE / { n++ } END { print n + 0 }' "$RESULTS/ab1.out")
+          if [ "$status" -eq 0 ] && [ "$apart" != 0 ]; then
+            echo "::warning::$apart A/B rows not comparable (the input differs): named in the log and the summary, not judged; the resolution job is skipped"
+            exit "$status"
           fi
           if [ "$status" -eq 0 ]; then
             echo "unresolved=0" >> "$GITHUB_OUTPUT"
@@ -267,6 +288,11 @@ jobs:
             echo "::warning::$count A/B rows over +5% in both attempts but not over 50 ns in both: unresolved on this runner, named in the log and the summary; the resolution job is skipped"
             exit 0
           fi
+          apart=$(awk '/^NOT COMPARABLE / { n++ } END { print n + 0 }' "$RESULTS/ab2.out")
+          if [ "$status" -eq 0 ] && [ "$apart" != 0 ]; then
+            echo "::warning::$apart A/B rows not comparable (the input differs): named in the log and the summary, not judged; the resolution job is skipped"
+            exit "$status"
+          fi
           if [ "$status" -eq 0 ]; then
             echo "unresolved=0" >> "$GITHUB_OUTPUT"
           fi
@@ -287,7 +313,9 @@ jobs:
       # tool or build that ended before either attempt judged (TOOLING FAILURE). It reads the
       # tool's own verdict lines and changes no step's conclusion. It runs whenever the A/B was
       # meant to run, so a step that failed before attempt 1 (the tool's own tests, the choice of
-      # the base) still leaves its line.
+      # the base) still leaves its line. Under a verdict it names each row the A/B set apart
+      # because its input differs (#1247), with their count in the line, a blank line between
+      # the rows so the summary shows one a line.
       - name: Say the A/B's verdict in the summary
         if: ${{ !cancelled() && inputs.bench_baseline_record != true }}
         run: |
@@ -309,6 +337,16 @@ jobs:
               ]
               return lines[-1] if lines else None
 
+          def apart(name):
+              path = results / name
+              if not path.is_file():
+                  return []
+              return [
+                  line
+                  for line in path.read_text(errors="replace").splitlines()
+                  if line.startswith("NOT COMPARABLE ")
+              ]
+
           two = verdict("ab2.out")
           one = verdict("ab1.out")
           counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved", two or "")
@@ -319,6 +357,10 @@ jobs:
               line = "A/B: PASS (0 rows over in attempt 1; 0 unresolved)"
           else:
               line = "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+          named = apart("ab2.out" if two else "ab1.out")
+          if named and not line.startswith("A/B: TOOLING FAILURE"):
+              line += f"; {len(named)} rows not comparable (the input differs), not judged"
+              line = "\n\n".join([line, *named])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(line + "\n")
           print(line)
@@ -401,7 +443,7 @@ jobs:
   # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
   # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two
   # builds' layout, it is skipped, never green, and the rows are named in the gate's log and
-  # summary. Skipped too where the A/B did not run (a tag's call, a baseline record) or the gate failed: a
+  # summary. Skipped as well where a pass set rows apart as not comparable (#1247). Skipped too where the A/B did not run (a tag's call, a baseline record) or the gate failed: a
   # skip says the A/B left no green verdict, read the gate's log for which. Not a required context.
   resolution:
     name: A/B every row resolved

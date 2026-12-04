@@ -18,7 +18,8 @@
 //!   workflow turns the tool's exit 3 into a success.
 //!
 //! The tool's verdicts (median, threshold, two attempts, both sides slowed alike) are pinned by
-//! `tools/bench-compare`'s own tests (`src/tests.rs`, `tests/ab.rs`), which `bench.yml` runs;
+//! `tools/bench-compare`'s own tests (`src/tests.rs`, `tests/ab.rs`), which `bench.yml` runs
+//! and, since #1247, the `lint` job of `ci.yml` on every pull request;
 //! this file holds the workflow's shape on every pull request. Read at the string level; no
 //! network, no environment.
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
@@ -620,5 +621,283 @@ fn the_dispatchers_read_an_unresolved_bench_run_as_a_warning_1107() {
                 .any(|e| e.starts_with(copy[at].0) && e.contains("must read")),
             "{errors:?}"
         );
+    }
+}
+
+const BASE_STEP: &str = "Choose the base and check it out beside the head";
+const BASE_RULE: &str = "tag=$(git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname | sed -n 1p)\n";
+
+/// Every way the workflow's text can stop choosing the A/B's default base by #1247's rule, or
+/// stop naming the rows whose input differs, by name.
+fn base_refusals(text: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some(gate) = job(text, "benchmarks") else {
+        return vec!["bench.yml has no job `benchmarks`".into()];
+    };
+    match step(gate, BASE_STEP) {
+        None => errors.push(format!("no step `{BASE_STEP}`")),
+        Some(s) => {
+            if !s.contains(BASE_RULE) {
+                errors.push("the default base must be the newest v* tag by version among the head's ancestors, a tag on the head excepted".into());
+            }
+            if s.lines()
+                .any(|l| !l.trim_start().starts_with('#') && l.contains("git describe"))
+            {
+                errors.push("the default base must not be read by `git describe`, which names the nearest tag of one parent".into());
+            }
+            if !s.contains("if [ -z \"$tag\" ]; then\n") {
+                errors.push("a head with no v* tag among its ancestors must be refused".into());
+            }
+        }
+    }
+    for name in [ATTEMPT_1, ATTEMPT_2] {
+        let ok = step(gate, name).is_some_and(|s| {
+            let guard = "if [ \"$status\" -eq 0 ] && [ \"$apart\" != 0 ]; then\n";
+            s.contains("apart=$(awk '/^NOT COMPARABLE / { n++ } END { print n + 0 }'")
+                && s.find(guard)
+                    .zip(s.find("echo \"unresolved=0\" >> \"$GITHUB_OUTPUT\"\n"))
+                    .is_some_and(|(g, u)| g < u)
+        });
+        if !ok {
+            errors.push(format!(
+                "`{name}` must leave unresolved unwritten on a pass that set rows apart as not comparable"
+            ));
+        }
+    }
+    match step(gate, "Say the A/B's verdict in the summary") {
+        Some(s)
+            if s.contains("line.startswith(\"NOT COMPARABLE \")")
+                && s.contains("rows not comparable (the input differs), not judged")
+                && s.contains("line = \"\\n\\n\".join([line, *named])\n") => {}
+        _ => errors.push("the A/B's summary must name the rows not comparable".into()),
+    }
+    if !text.contains(
+        "description: The A/B's base revision (default the newest v* tag by version among the head's ancestors, the head's own excepted)\n",
+    ) {
+        errors.push("the bench_base input must describe the default base by #1247's rule".into());
+    }
+    errors
+}
+
+/// The weekly run of 2026-12-04 (47413033109): on `main`'s merge of the 0.9 line `git describe
+/// --tags --abbrev=0 --match 'v*' HEAD^` named `v0.8.17`, a tree with four of the nine benches,
+/// and the tool refused the whole A/B. The default base is the newest `v*` tag by version among
+/// the head's ancestors, the head's own excepted; a pass that set rows apart as not comparable
+/// writes no `unresolved=0`, and the summary names those rows (#1247).
+#[test]
+fn the_default_base_is_the_newest_version_tag_among_the_heads_ancestors_1247() {
+    let text = read(".github/workflows/bench.yml");
+    let errors = base_refusals(&text);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let planted = |from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    let cases = [
+        (
+            planted(
+                BASE_RULE,
+                "tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^)\n",
+            ),
+            "git describe",
+        ),
+        (
+            planted(" --no-contains HEAD", ""),
+            "a tag on the head excepted",
+        ),
+        (
+            planted("if [ -z \"$tag\" ]; then\n", "if false; then\n"),
+            "must be refused",
+        ),
+        (
+            planted(
+                "if [ \"$status\" -eq 0 ] && [ \"$apart\" != 0 ]; then\n",
+                "if false; then\n",
+            ),
+            "attempt 1, the base then the head` must leave unresolved unwritten",
+        ),
+        (
+            {
+                let guard = "if [ \"$status\" -eq 0 ] && [ \"$apart\" != 0 ]; then\n";
+                let at = text.rfind(guard).expect("attempt 2's guard");
+                format!(
+                    "{}if false; then\n{}",
+                    &text[..at],
+                    &text[at + guard.len()..]
+                )
+            },
+            "attempt 2, the head then the base` must leave unresolved unwritten",
+        ),
+        (
+            planted("the head's own excepted)\n", "the head's own excepted) \n"),
+            "must describe the default base",
+        ),
+        (
+            planted("line.startswith(\"NOT COMPARABLE \")", "False"),
+            "must name the rows not comparable",
+        ),
+        (
+            planted(
+                "\"\\n\\n\".join([line, *named])",
+                "\"\\n\".join([line, *named])",
+            ),
+            "must name the rows not comparable",
+        ),
+    ];
+    for (copy, needle) in cases {
+        let errors = base_refusals(&copy);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+}
+
+/// The gate's warning on a pass that set rows apart, as its job's log carries it after the count.
+const APART_WARNING: &str = " A/B rows not comparable (the input differs)";
+
+/// What the two dispatchers say of a successful bench run whose `A/B every row resolved` job
+/// did not succeed (#1247): they read the gate's log for its own warning's count, and a pass
+/// that set rows apart is announced as rows not comparable with that count, a run with rows
+/// unresolved as before, and a log they could not read as either, never as unresolved alone.
+fn apart_refusals(bench: &str, dispatchers: &[(&str, String)]) -> Vec<String> {
+    let mut errors = Vec::new();
+    let gate = job(bench, "benchmarks").unwrap_or_default();
+    if !gate.contains("    name: Benchmark Regression Check\n")
+        || gate
+            .matches(&format!("echo \"::warning::$apart{APART_WARNING}"))
+            .count()
+            != 2
+    {
+        errors
+            .push("bench.yml's gate must warn of the rows not comparable in both attempts".into());
+    }
+    let count = APART_WARNING.replace('/', "\\/");
+    let needles = [
+        (
+            "read the gate's log",
+            "select(.name == \"Benchmark Regression Check\") | .databaseId".to_string(),
+        ),
+        (
+            "read the gate's log",
+            "--job \"$gate\" --log > \"$RUNNER_TEMP/bench-gate.log\"".to_string(),
+        ),
+        (
+            "read the count of the gate's warning",
+            format!("sed -n 's/.*##\\[warning\\]\\([0-9][0-9]*\\){count}.*/\\1/p'"),
+        ),
+        (
+            "announce the rows set apart with their count",
+            "set $apart A/B rows apart as not comparable (the input differs), not judged"
+                .to_string(),
+        ),
+        (
+            "say an unread log as unresolved or not comparable",
+            "unread) echo \"::warning::".to_string(),
+        ),
+        (
+            "say an unread log as unresolved or not comparable",
+            "left A/B rows unresolved or not comparable, its gate's log not read".to_string(),
+        ),
+        (
+            "keep unresolved for a log without the warning",
+            " run $run left A/B rows unresolved (A/B every row resolved: $resolved); read its summary\" ;;\n                  *) echo \"::warning::".to_string(),
+        ),
+        (
+            "say an unread log as unresolved or not comparable",
+            "                apart=unread\n                if [ -n \"$gate\" ] && gh run view \"$run\"".to_string(),
+        ),
+        (
+            "read the count of the gate's warning",
+            "\"$RUNNER_TEMP/bench-gate.log\" | sed -n '$p')\"\n".to_string(),
+        ),
+    ];
+    for (file, text) in dispatchers {
+        for (duty, needle) in &needles {
+            if !text.contains(needle.as_str()) {
+                errors.push(format!("{file} must {duty}"));
+            }
+        }
+    }
+    errors
+}
+
+#[test]
+fn the_dispatchers_announce_a_pass_that_set_rows_apart_in_its_own_words_1247() {
+    let bench = read(".github/workflows/bench.yml");
+    let dispatchers = vec![
+        ("weekly.yml", read(".github/workflows/weekly.yml")),
+        ("nightly.yml", read(".github/workflows/nightly.yml")),
+    ];
+    let errors = apart_refusals(&bench, &dispatchers);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    // Planted: the gate's warning reworded, and in each dispatcher the log's read removed, the
+    // count's words taken back to `unresolved`, and the unread log said as unresolved alone.
+    let reworded = bench.replace(APART_WARNING, " A/B rows set apart");
+    assert!(apart_refusals(&reworded, &dispatchers)
+        .iter()
+        .any(|e| e.contains("in both attempts")));
+    let plants = [
+        ("--job \"$gate\" --log", "--log", "read the gate's log"),
+        (
+            "set $apart A/B rows apart as not comparable",
+            "left A/B rows unresolved",
+            "with their count",
+        ),
+        (
+            "unresolved or not comparable, its gate's log not read",
+            "unresolved",
+            "an unread log",
+        ),
+    ];
+    for at in 0..dispatchers.len() {
+        for (from, to, needle) in plants {
+            let mut copy = dispatchers.clone();
+            assert!(copy[at].1.contains(from), "the plant's anchor: {from}");
+            copy[at].1 = copy[at].1.replace(from, to);
+            let errors = apart_refusals(&bench, &copy);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.starts_with(copy[at].0) && e.contains(needle)),
+                "a plant refused for `{needle}`: {errors:?}"
+            );
+        }
+    }
+}
+
+/// The line of `ci.yml` that runs the tool's own tests.
+const TOOL_TESTS: &str =
+    "          cargo test --locked --manifest-path tools/bench-compare/Cargo.toml\n";
+
+/// Why `ci.yml` does not run the tool's own tests on a pull request, or nothing.
+fn tool_tests_refusals(ci: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let runs = job(ci, "lint")
+        .and_then(|lint| step(lint, "ratchet"))
+        .is_some_and(|s| s.contains("id: ratchet\n") && s.contains(TOOL_TESTS));
+    if !runs {
+        errors.push(
+            "ci.yml's lint job must run tools/bench-compare's tests in its ratchet step".into(),
+        );
+    }
+    errors
+}
+
+/// The tool's verdicts are held by its own tests, and a pull request runs them (#1247): until
+/// then `bench.yml` alone ran them, on a dispatch and before a tag, so a change of the tool
+/// was judged by none of its tests on its own pull request.
+#[test]
+fn a_pull_request_runs_the_tools_own_tests_1247() {
+    let ci = read(".github/workflows/ci.yml");
+    let errors = tool_tests_refusals(&ci);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    assert_eq!(ci.matches(TOOL_TESTS).count(), 1);
+    // Planted: the line out of the step, and the line commented out.
+    for copy in [
+        ci.replacen(TOOL_TESTS, "", 1),
+        ci.replacen(TOOL_TESTS, &TOOL_TESTS.replacen("cargo", "# cargo", 1), 1),
+    ] {
+        assert_eq!(tool_tests_refusals(&copy).len(), 1);
     }
 }

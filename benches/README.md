@@ -72,7 +72,27 @@ both attempts and not over 50 ns in both is printed
 `UNRESOLVED <row>: +a% (+x ns) then +b% (+y ns); ...` and, with no
 regression, the tool exits 5: not a pass and not a regression. Each attempt's
 table marks such a row `OVER <50 ns`. The base and the head of every attempt must be
-one machine, with one settings block and one corpus, or exit 2. CI builds
+one machine, with one settings block, or exit 2.
+
+The rows judged are the rows both runs measured on the same input (#1247).
+`script_spend` is the one bench that reads the script corpus, and each run
+reports the corpus it read (its SHA-256, its row counts, the adapter). Where
+the base's run and the head's report other corpora, each `script_spend` row
+both measured is printed `NOT COMPARABLE (the input differs)` in the table and
+`NOT COMPARABLE <row>: the input differs (...)` after the verdict, counted in
+the verdict's line (`...; <n> rows not comparable (the input differs)`) and
+judged in no attempt: neither a pass nor a regression, whatever its medians.
+Every other row keeps the threshold, the floor and the two-attempt rule. A
+base tree that has no `script_spend` bench read no corpus, so nothing is set
+apart for it: the head's `script_spend` rows are `NEW`. An A/B in which no
+row is left to compare (the trees share no row, or share only rows whose
+input differs) is a setup error, exit 2,
+`an A/B's base and head share no row whose input is the same in both: nothing to compare`,
+never a pass. Until #1247 two corpora were a refusal of the whole A/B (exit 2,
+`an A/B's base and head read other script corpora`), also where the base had
+read none: the weekly run of 2026-12-04 (47413033109) took `v0.8.17` as its
+base, a tree with four of the nine benches and no `script_spend`, and ended
+there with no row judged. CI builds
 the base without `-Dwarnings`: the base is measured, not gated, so a lint a
 newer stable adds since the base's commit does not stop the A/B. CI measures
 attempt 1 the base before the head and attempt 2 the head before the base, and
@@ -100,9 +120,15 @@ measure the two commits on the quiet host (the entry below) and compare that
 row's medians there, where a build's repeats agree to under 1% on most rows.
 In CI the job's warning gives the count, the run's summary lists the rows,
 and the `A/B every row resolved` job is skipped (never green); it runs, green,
-only where the gate succeeded and no row is unresolved. The run concludes
+only where the gate succeeded and no row is unresolved; a pass that set rows
+apart as not comparable leaves it skipped too, with a warning giving the
+count, and the summary's `A/B:` line carries the count and each row's line
+(#1247). The run concludes
 success either way, so `weekly.yml` and `nightly.yml` read that job of a
-successful run and warn when it is skipped or failed. A row under 50 ns
+successful run and warn when it is skipped or failed: they read the gate's
+log for its warning's count, and a pass that set rows apart is announced as
+rows not comparable with that count, never as rows unresolved (#1247). A row
+under 50 ns
 (about thirty of the 212) fails only once it more than doubles; under 1 us
 the floor, not 5%, decides.
 
@@ -230,7 +256,16 @@ the benchmarks and collects the scoreboard: comparisons reject tag refs,
 including a tag selected for manual dispatch (#515).
 The job is the A/B above (#1107): its base is the dispatch's `bench_base`
 input (`gh workflow run bench.yml --ref <line> -f bench_base=<rev>`), else a
-pull request's merge base, else the newest `v*` tag before the head; the base
+pull request's merge base, else the newest `v*` tag by version among the
+head's ancestors, a tag on the head itself excepted
+(`git -c versionsort.suffix=- tag --list 'v*' --merged HEAD --no-contains HEAD --sort=-v:refname`,
+the line at the top; a prerelease sorts before its release), so the default
+base is the last release of the head's own line, a tree that holds the head's
+benches: `v0.9.0-beta.13` for the commit `v0.9.0` tags, `v0.9.0` for every
+commit after it until `v0.9.1`. Until #1247 the default was
+`git describe --tags --abbrev=0 --match 'v*' HEAD^`, the nearest tag of the
+parent `HEAD^` names, which on `main`'s merge of the 0.9 line named `v0.8.17`.
+A head with no `v*` tag among its ancestors is refused (name a base). The base
 is a worktree of the checkout at that commit, given the head's lockfile and
 benched by the head's tool, and a base equal to the head is refused. Attempt 1
 measures the base then the head; only when it exits 4 does attempt 2 measure
@@ -370,7 +405,8 @@ paragraph above on `--record` printing them again).
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has twenty-nine tests. Nineteen (`src/tests.rs`) judge a
+`tools/bench-compare` has thirty-eight tests, run by `bench.yml` and, since
+#1247, by the `lint` job of `ci.yml` on every pull request. Twenty-three (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
@@ -381,9 +417,22 @@ sides; seven of
 them hold the A/B (#1107): both sides slowed by one factor pass, the head alone
 slowed asks for a second attempt and fails in two, a row over in one attempt
 alone is noise, the threshold is inclusive at +5% on the median, a move of the
-p99 alone passes, two machines or corpora are refused, and a row on one side
+p99 alone passes, two machines are refused, and a row on one side
 alone is not compared; an eighth holds that a base tree lacking a bench's file
-is measured without it. Six (`tests/ab.rs`) run the binary: four its `--ab`
+is measured without it; four hold the rows whose input differs (#1247): two
+trees whose script corpus differs are judged on every other row (a pass, a
+second attempt asked, a regression in two, noise in one) with the
+`script_spend` row judged at no median, a base tree without the corpus bench
+is judged on the rows it has, an A/B with no row to compare is an error, and
+only the corpus bench's own rows are set apart (a row whose name merely
+begins with the bench's name is judged).
+Eleven (`tests/ab.rs`) run the binary: five more of #1247 (the differing corpus:
+exit 0 and exit 1 with the row's `NOT COMPARABLE` lines and its count in the
+verdict's line; nothing comparable: exit 2 in the tool's words, no `PASS`; a
+row set apart in one attempt alone judged in neither, counted and named once;
+the help's two lines; the rows set apart over two attempts named in one
+order, by name);
+four its `--ab`
 on the committed entry scaled (exit 0, 4, 1 and 2) and a run on a CPU model no
 entry names (exit 3, never 0); a fifth holds that the new modes refuse each
 other and their misuse with exit 2; a sixth gives it the red run's two tables

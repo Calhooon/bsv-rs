@@ -152,6 +152,126 @@ fn an_ab_of_two_runners_is_a_setup_error_1107() {
     assert_eq!(code, Some(2), "{text}");
 }
 
+/// Two trees whose script corpus differs (#1247): the binary judges the rows that read no
+/// corpus, names each `script_spend` row as not comparable in the table and after the verdict,
+/// and counts them in the verdict's line; a slowed row that reads no corpus still fails in two
+/// attempts. RED before #1247: exit 2, `an A/B's base and head read other script corpora`.
+#[test]
+fn a_corpus_that_differs_names_its_rows_and_judges_the_rest_1247() {
+    let base = recorded();
+    let mut head = scaled(&base, 3.0, Some("script_spend/seed_block"));
+    head["corpus"]["rows"] = json!(head["corpus"]["rows"].as_u64().unwrap() + 1);
+    let (code, text) = ab("corpus-pass", &[(base.clone(), head.clone())]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("PASS (A/B attempt 1): median threshold is +5%; 0 rows over; 1 rows not comparable (the input differs)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("| NOT COMPARABLE (the input differs) |"),
+        "{text}"
+    );
+    assert!(
+        text.contains("NOT COMPARABLE script_spend/seed_block: the input differs"),
+        "{text}"
+    );
+    assert!(!text.contains("REGRESSION"), "{text}");
+    let slowed = scaled(&head, 1.2, Some("Hashing/sha512 (1KB)"));
+    let attempts = [(base.clone(), slowed.clone()), (base, slowed)];
+    let (code, text) = ab("corpus-fail", &attempts);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("REGRESSION Hashing/sha512 (1KB):"), "{text}");
+    assert!(
+        text.contains(
+            "1 rows over in both; 0 rows unresolved; 1 rows not comparable (the input differs)"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("NOT COMPARABLE script_spend/seed_block: the input differs"),
+        "{text}"
+    );
+}
+
+/// Nothing comparable is a setup error, exit 2, in the tool's words, never exit 0 (#1247): a
+/// base whose one row the head does not have. RED before #1247: exit 0, `PASS`.
+#[test]
+fn an_ab_with_nothing_comparable_is_a_setup_error_1247() {
+    let head = recorded();
+    let mut base = head.clone();
+    let row = base["benchmarks"]["sha256"].clone();
+    base["benchmarks"] = json!({ "a_bench_the_head_lacks": row });
+    let (code, text) = ab("nothing", &[(base, head)]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains(
+            "bench-compare: an A/B's base and head share no row whose input is the same in both"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("PASS ("), "{text}");
+}
+
+/// A row set apart in one attempt alone is judged in neither (#1247): over the threshold in the
+/// attempt that compared it, it is not named as noise, and it is counted and named once.
+#[test]
+fn a_row_set_apart_in_one_attempt_alone_is_judged_in_neither_1247() {
+    let base = recorded();
+    let slowed = scaled(&base, 3.0, Some("script_spend/seed_block"));
+    let mut apart = slowed.clone();
+    apart["corpus"]["rows"] = json!(apart["corpus"]["rows"].as_u64().unwrap() + 1);
+    let orders = [
+        (
+            "apart-then-over",
+            [
+                (base.clone(), apart.clone()),
+                (base.clone(), slowed.clone()),
+            ],
+        ),
+        (
+            "over-then-apart",
+            [(base.clone(), slowed), (base.clone(), apart)],
+        ),
+    ];
+    for (name, attempts) in orders {
+        let (code, text) = ab(name, &attempts);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(
+            text.contains(
+                "0 rows over in both; 0 rows unresolved; 1 rows not comparable (the input differs)"
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches("\nNOT COMPARABLE script_spend/seed_block:")
+                .count(),
+            1,
+            "{text}"
+        );
+        assert!(!text.contains("NOISE script_spend/seed_block"), "{text}");
+    }
+}
+
+/// The tool's help says what `--ab` does with a row whose input differs and with an A/B that
+/// has nothing to compare (#1247).
+#[test]
+fn the_help_names_the_rows_set_apart_and_the_empty_comparison_1247() {
+    let out = Command::new(env!("CARGO_BIN_EXE_bench-compare"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("is NOT COMPARABLE: named, not judged"),
+        "{text}"
+    );
+    assert!(
+        text.contains("an A/B with no row left to compare is a setup error (exit 2)"),
+        "{text}"
+    );
+}
+
 /// A run on a CPU model with no baseline entry compares nothing: the tool never answers it
 /// with exit 0, which the workflow would show green.
 #[test]
@@ -202,4 +322,27 @@ fn the_new_modes_refuse_each_other_1107() {
         assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
         assert!(stderr.contains(words), "{args:?}: {stderr}");
     }
+}
+
+/// The rows set apart over two attempts are named in one order, by name (#1247): a row
+/// attempt 2 alone set apart is not left after the rows attempt 1 named.
+#[test]
+fn the_rows_set_apart_over_two_attempts_are_named_in_order_1247() {
+    let base = recorded();
+    let mut head = base.clone();
+    head["corpus"]["rows"] = json!(head["corpus"]["rows"].as_u64().unwrap() + 1);
+    let row = base["benchmarks"]["script_spend/seed_block"].clone();
+    let mut base_two = base.clone();
+    base_two["benchmarks"]["script_spend/a_row_ahead"] = row.clone();
+    let mut head_two = head.clone();
+    head_two["benchmarks"]["script_spend/a_row_ahead"] = row;
+    let (code, text) = ab("order", &[(base, head), (base_two, head_two)]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("2 rows not comparable (the input differs)"),
+        "{text}"
+    );
+    let ahead = text.find("\nNOT COMPARABLE script_spend/a_row_ahead:");
+    let after = text.find("\nNOT COMPARABLE script_spend/seed_block:");
+    assert!(ahead.is_some() && ahead < after, "{text}");
 }
