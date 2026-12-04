@@ -60,6 +60,39 @@ impl Spend {
         })
     }
 
+    /// The budget a single STEP's working memory (the transient it holds past
+    /// its operands, `step_peak` in `arithmetic_room.rs`) is charged against
+    /// before the step runs (bsv-rs#1244) — the ONE place every step guard
+    /// ([`arithmetic_room`](Self::arithmetic_room),
+    /// [`number_room`](Self::number_room)) takes it from, so a new door, which
+    /// builds a [`Spend`] and runs a step through those guards, cannot forget
+    /// it. It is the caller's
+    /// [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit)
+    /// when set (so a caller's budget caps its steps too, in the default mode)
+    /// and [`u64::MAX`], unbounded, when `None`: a do-nothing caller's step
+    /// follows the reference's `Spend`, uncapped (`ts-stack@edf6e03`
+    /// `Spend.ts:295-296`; bsv-rs#331), as element STORAGE does, so no outside
+    /// input is refused by default for its size. UNDER A WORD it is
+    /// [`u64::MAX`] too: the word path models the node, which bounds the stack
+    /// memory COUNT (the consensus or policy VERDICT,
+    /// [`stack_memory_consensus`](Self::stack_memory_consensus),
+    /// [`stack_memory_policy`](Self::stack_memory_policy), charged where the
+    /// node charges it, at [`check_node_budget`](Self::check_node_budget)), not
+    /// a single step's transient, which the node does not count; a consensus
+    /// oracle selecting the word is bounded by those verdicts alone, its
+    /// operands held to the node's count so a step's transient cannot outrun
+    /// it. A step whose projected peak passes the budget is declined
+    /// ([`ScriptResource::Stack`]) before any allocation, never read as a
+    /// verdict ([`Error::ScriptEvaluationDeclined`](crate::Error)); a caller on
+    /// a memory-tight host that takes input from outside passes its own
+    /// `Some(n)`, which bounds its steps and its element storage alike.
+    pub(super) fn step_memory_budget(&self) -> u64 {
+        if self.flags.is_some() {
+            return u64::MAX;
+        }
+        self.memory_limit.map_or(u64::MAX, |bytes| bytes as u64)
+    }
+
     /// The mempool path's stack memory budget whose excess is a VERDICT, in
     /// force: `None` in the default mode and on the block path (whose verdict
     /// is [`stack_memory_consensus`](Self::stack_memory_consensus)); on the

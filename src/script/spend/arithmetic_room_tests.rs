@@ -366,6 +366,225 @@ fn encode(n: i64) -> Vec<u8> {
     crate::script::script_num::ScriptNum::to_bytes(&crate::primitives::BigNumber::from_i64(n))
 }
 
+// --- The step memory budget (bsv-rs#1244) ---
+//
+// The guards COUNT a step's working memory (`step_peak`) and charge it against
+// `Spend::step_memory_budget` BEFORE the allocator is asked, so a caller's
+// `memory_limit` bounds a step's transient too and declines over it even when
+// the allocator would grant it (the host that grants then is killed). With NO
+// caller budget the default-mode step budget is `u64::MAX`, uncapped as the
+// reference's `Spend` is (bsv-rs#331), so a do-nothing caller's step is never
+// declined for its size; under a word it is `u64::MAX` too (the node has no
+// per-step transient bound — it bounds the stack-memory COUNT, `check_node_budget`).
+// These tests set the allocator's ceiling to `usize::MAX` (it never refuses),
+// so a decline here is the budget's, not the allocator's; each caller-budget
+// case is RED on a scratch copy with the `peak > step_memory_budget()` charge
+// removed (the step runs, no budget decline). The three guard-call sites each
+// take a caller's budget: the arithmetic result (`arithmetic_room`), the
+// numeric shift (`number_room` from `splice.rs`) and the number read
+// (`number_room` from `num.rs`).
+
+/// `operands` then `lock` at version 2 in the default mode, with `memory_limit`
+/// as given and the allocator granting everything (ceiling `usize::MAX`).
+fn run_mem(
+    operands: &[Vec<u8>],
+    lock: &Script,
+    memory_limit: Option<usize>,
+) -> Result<bool, ScriptEvaluationError> {
+    let mut unlock = Script::new();
+    for operand in operands {
+        unlock.write_bin(operand);
+    }
+    let mut spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(lock.clone()),
+        transaction_version: 2,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_script(unlock),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit,
+        work_limit: None,
+    });
+    spend.validate()
+}
+
+/// Site 1 (the arithmetic result, `arithmetic_room`): a caller's `memory_limit`
+/// caps its division step. `OP_DIV` of a 20,000-byte dividend by a 600-byte
+/// divisor holds twelve times their 20,600 bytes past them (247,200), over a
+/// caller budget of 150,000, declined though the allocator grants it. RED on a
+/// scratch copy with the `peak > step_memory_budget()` charge removed (the step
+/// computes, no budget decline).
+#[test]
+fn a_callers_budget_caps_a_division_step_1244() {
+    let (message, limit) = declined(run_mem(
+        &[widest(20_000), widest(600)],
+        &then_true(OP_DIV),
+        Some(150_000),
+    ));
+    assert_eq!(limit.resource, ScriptResource::Stack);
+    assert_eq!((limit.limit, limit.attempted), (150_000, 20_600 + 247_200));
+    assert_eq!(
+        message,
+        "Stack memory usage has exceeded 150000 bytes: OP_DIV's step would hold 247200 bytes past its operands, over the memory budget, from operands of 20000 and 600 bytes."
+    );
+}
+
+/// Site 2 (the numeric shift, `number_room` from `splice.rs`): a shift's
+/// working memory is charged against the budget too. `OP_LSHIFTNUM` of 1 by
+/// 320,000 bits holds 80,020 bytes, over a caller budget of 70,000, declined
+/// though the allocator grants it. RED on a scratch copy with the charge
+/// removed.
+#[test]
+fn a_shift_step_over_the_budget_declines_before_allocating_1244() {
+    let (message, limit) = declined(run_mem(
+        &[vec![1], encode(320_000)],
+        &then_true(OP_NOP7),
+        Some(70_000),
+    ));
+    assert_eq!(limit.resource, ScriptResource::Stack);
+    assert_eq!(limit.limit, 70_000);
+    assert_eq!(
+        message,
+        "Stack memory usage has exceeded 70000 bytes: the step would hold 80020 bytes past its operands, over the memory budget."
+    );
+}
+
+/// Site 3 (the number read, `number_room` from `num.rs`): reading a 60,000-byte
+/// non-minimal operand as a number holds 90,008 bytes (its digits, plus the
+/// non-minimal shrink and the trailer), over a caller budget of 80,000,
+/// declined at the read before the allocation. The number read is the guard
+/// every operand-reading opcode shares, so a caller's budget reaches it too.
+/// RED on a scratch copy with the charge removed (the read reaches its
+/// non-minimal verdict, no budget decline).
+#[test]
+fn a_callers_budget_caps_a_number_read_1244() {
+    let spend = Spend::new(SpendParams {
+        source_txid: [0u8; 32],
+        source_output_index: 0,
+        source_satoshis: 1000,
+        locking_script: LockingScript::from_script(Script::new()),
+        transaction_version: 1,
+        other_inputs: vec![],
+        outputs: vec![],
+        input_index: 0,
+        unlocking_script: UnlockingScript::from_script(Script::new()),
+        input_sequence: 0xffff_ffff,
+        lock_time: 0,
+        memory_limit: Some(80_000),
+        work_limit: None,
+    });
+    // a 60,000-byte non-minimal operand (a 59,999-byte minimal number, then a
+    // zero byte): the read's peak is 60,000 + 60,000 / 2 + 8 = 90,008 bytes,
+    // charged against the budget before the allocator is asked.
+    let mut operand = widest(59_999);
+    operand.push(0x00);
+    let error = spend
+        .check_number(&operand)
+        .expect_err("the read's budget decline");
+    let limit = error.resource_limit.expect("a resource limit");
+    assert_eq!(limit.resource, ScriptResource::Stack);
+    assert_eq!((limit.limit, limit.attempted), (80_000, 60_000 + 90_008));
+    assert_eq!(
+        error.message,
+        "Stack memory usage has exceeded 80000 bytes: the step would hold 90008 bytes past its operands, over the memory budget."
+    );
+}
+
+/// The budget charge is a strict `>`: a step whose peak is exactly a caller's
+/// budget is computed, one byte of budget below it declines. Pins the
+/// comparison so a loosening (`>=`, or a wider multiple) turns one case RED.
+#[test]
+fn a_step_at_the_budget_passes_and_one_byte_over_declines_1244() {
+    // OP_MUL of 20,000 + 20,000 holds 6 * 40,000 = 240,000 past its operands.
+    let at = run_mem(
+        &[widest(20_000), widest(20_000)],
+        &then_true(OP_MUL),
+        Some(240_000),
+    );
+    assert_eq!(at.map_err(|e| e.message), Ok(true));
+    let over = declined(run_mem(
+        &[widest(20_000), widest(20_000)],
+        &then_true(OP_MUL),
+        Some(239_999),
+    ))
+    .1;
+    assert_eq!((over.limit, over.attempted), (239_999, 280_000));
+}
+
+/// A do-nothing caller is never moved: `OP_MUL` of two 20,000-byte operands
+/// (its step 240,000 bytes) under `memory_limit: None` is computed, not
+/// declined — the default-mode step budget is uncapped, as the reference's
+/// `Spend` is, so no outside input is refused by default for its size.
+#[test]
+fn a_do_nothing_callers_step_is_uncapped_by_default_1244() {
+    let verdict = run_mem(&[widest(20_000), widest(20_000)], &then_true(OP_MUL), None);
+    assert_eq!(verdict.map_err(|e| e.message), Ok(true));
+}
+
+/// A consensus oracle models a node run with `-maxstackmemoryusageconsensus 0`
+/// by `memory_limit: Some(usize::MAX)`: the step budget is then `u64::MAX`, so
+/// the step is computed. Nothing a node accepts becomes a budget decline. (A
+/// do-nothing `None` caller is uncapped the same way — the row above.)
+#[test]
+fn a_consensus_oracle_with_an_unbounded_budget_is_not_declined_1244() {
+    let verdict = run_mem(
+        &[widest(20_000), widest(20_000)],
+        &then_true(OP_MUL),
+        Some(usize::MAX),
+    );
+    assert_eq!(verdict.map_err(|e| e.message), Ok(true));
+}
+
+/// The ONE shared place the step budget is read from (so a new door, which only
+/// sets `memory_limit`, cannot get a different figure): a do-nothing caller
+/// (`memory_limit: None`) is UNCAPPED in the default mode (`u64::MAX`, the
+/// reference's `Spend`), a caller's `Some(n)` caps the step in the default mode,
+/// and `Some(usize::MAX)` (a consensus oracle) is unbounded. UNDER A WORD it is
+/// `u64::MAX` whatever the caller sets: the node has no per-step transient
+/// bound (it bounds the stack-memory COUNT at `check_node_budget`), so a
+/// consensus oracle's steps are bounded by that count alone, never declined for
+/// a step's transient — the node's-word half of bsv-rs#1244.
+#[test]
+fn step_memory_budget_reads_one_shared_budget_1244() {
+    let budget = |memory_limit, word: Option<ScriptFlags>| {
+        let mut lock = Script::new();
+        lock.write_opcode(OP_1);
+        let mut spend = Spend::new(SpendParams {
+            source_txid: [0u8; 32],
+            source_output_index: 0,
+            source_satoshis: 1000,
+            locking_script: LockingScript::from_script(lock),
+            transaction_version: 2,
+            other_inputs: vec![],
+            outputs: vec![],
+            input_index: 0,
+            unlocking_script: UnlockingScript::from_script(Script::new()),
+            input_sequence: 0xffff_ffff,
+            lock_time: 0,
+            memory_limit,
+            work_limit: None,
+        });
+        if let Some(word) = word {
+            spend.set_flags(word);
+        }
+        spend.step_memory_budget()
+    };
+    let word = ScriptFlags::block(ProtocolEra::PostChronicle);
+    assert_eq!(budget(None, None), u64::MAX); // default mode: uncapped, the reference's step
+    assert_eq!(budget(Some(5_000), None), 5_000); // a caller's budget caps the step
+    assert_eq!(budget(Some(usize::MAX), None), usize::MAX as u64); // the consensus oracle: the platform's max budget (u64::MAX on 64-bit, u32::MAX on 32-bit)
+                                                                   // Under a word there is no step transient bound (the node has none):
+                                                                   // unbounded whatever the caller sets, so a consensus oracle's steps are
+                                                                   // bounded by the node's stack-memory count alone (check_node_budget).
+    assert_eq!(budget(None, Some(word)), u64::MAX);
+    assert_eq!(budget(Some(5_000), Some(word)), u64::MAX);
+}
+
 /// The review's three scripts (PR #370, fold 2), by hand: an operand of `len`
 /// bytes made by `OP_NUM2BIN` and `OP_INVERT` (`fe ff .. ff`), then `tail`,
 /// under the modelled allocator at the review's 4 GiB less the operands the
@@ -436,158 +655,5 @@ fn the_largest_readable_product_is_declined_under_a_512_mib_ceiling() {
     assert!(message.ends_with("the allocator refused the 805306344 bytes OP_MUL's step may need, from operands of 67108862 and 67108862 bytes."), "{message}");
 }
 
-// ============================================================================
-// The survivors of the release's complete mutation run (#705): the product's
-// least length at the bound's edge and over a zero operand, the order of an
-// operand's verdicts and the allocator's, and the reference's read limit at
-// its own figure.
-// ============================================================================
-
-/// 2^15 as a script number: sixteen bits of magnitude in three bytes.
-const TWO_TO_THE_15: [u8; 3] = [0x00, 0x80, 0x00];
-
-/// A product of two sixteen-bit operands has at least 31 bits, four bytes:
-/// under a four-byte bound it is computed, and 2^15 squared (31 bits) pushed.
-#[test]
-fn a_product_whose_least_length_is_the_bound_is_computed_705() {
-    let mut lock = Script::new();
-    lock.write_opcode(OP_MUL)
-        .write_bin(&[0x00, 0x00, 0x00, 0x40])
-        .write_opcode(OP_NUMEQUALVERIFY)
-        .write_opcode(OP_1);
-    let verdict = with_bound(4, || {
-        run(
-            &[TWO_TO_THE_15.to_vec(), TWO_TO_THE_15.to_vec()],
-            &lock,
-            2,
-            None,
-        )
-    });
-    assert_eq!(verdict.map_err(|e| e.message), Ok(true));
-}
-
-/// A product over a zero operand is zero whatever the other operand's
-/// length: no least length is judged, in either order.
-#[test]
-fn a_product_over_a_zero_operand_has_no_least_length_705() {
-    for operands in [[vec![], widest(8)], [widest(8), vec![]], [vec![], vec![]]] {
-        let mut lock = Script::new();
-        lock.write_opcode(OP_MUL)
-            .write_opcode(OP_SIZE)
-            .write_opcode(OP_NIP)
-            .write_opcode(OP_0)
-            .write_opcode(OP_NUMEQUALVERIFY)
-            .write_opcode(OP_1);
-        let verdict = with_bound(4, || run(&operands, &lock, 2, None));
-        assert_eq!(verdict.map_err(|e| e.message), Ok(true), "{operands:?}");
-    }
-}
-
-/// Under MINIMALDATA a minimal operand is judged without its decode, so the
-/// allocator is asked once, for the step: an `OP_1ADD` of 50,000 bytes under
-/// a ceiling of 70,000 is declined for the step's 100,000 bytes, not for the
-/// 75,008 a read of the operand would ask.
-#[test]
-fn a_minimal_operand_is_judged_without_its_decode_at_version_1_705() {
-    ALLOCATOR_CEILING.with(|c| c.set(70_000));
-    let result = run(&[widest(50_000)], &then_true(OP_1ADD), 1, None);
-    ALLOCATOR_CEILING.with(|c| c.set(usize::MAX));
-    let message = refused(result, 50_000, 100_000);
-    assert!(message.ends_with("the allocator refused the 100000 bytes OP_1ADD's step may need, from an operand of 50000 bytes."), "{message}");
-}
-
-/// An operand past the number length is the overflow's verdict before the
-/// allocator is asked for the step: under the standard word's 10,000 bytes
-/// and a ceiling that refuses the step, 70,000 bytes are an overflow.
-#[test]
-fn an_operand_past_the_number_length_is_refused_before_the_allocator_is_asked_705() {
-    let word = ScriptFlags::standard(ProtocolEra::PostGenesis);
-    for opcode in [OP_1ADD, OP_MUL] {
-        ALLOCATOR_CEILING.with(|c| c.set(1_000));
-        let operands = if opcode == OP_MUL {
-            vec![vec![0x11], widest(70_000)]
-        } else {
-            vec![widest(70_000)]
-        };
-        let result = run(&operands, &then_true(opcode), 2, Some(word));
-        ALLOCATOR_CEILING.with(|c| c.set(usize::MAX));
-        let error = result.expect_err("the overflow");
-        assert!(error.resource_limit.is_none(), "{}", error.message);
-        assert_eq!(
-            error.message,
-            "Script number overflow: 70000 bytes, the limit is 10000 bytes."
-        );
-    }
-}
-
-/// A `Spend` of two empty scripts at `version` in the default mode, for the
-/// guards called by name below.
-fn idle_spend(version: i32) -> Spend {
-    Spend::new(SpendParams {
-        source_txid: [0u8; 32],
-        source_output_index: 0,
-        source_satoshis: 1000,
-        locking_script: LockingScript::from_script(Script::new()),
-        transaction_version: version,
-        other_inputs: vec![],
-        outputs: vec![],
-        input_index: 0,
-        unlocking_script: UnlockingScript::from_script(Script::new()),
-        input_sequence: 0xffff_ffff,
-        lock_time: 0,
-        memory_limit: None,
-        work_limit: None,
-    })
-}
-
-/// The shortest minimal script number the reference cannot read: a magnitude
-/// of 536,870,889 bits, one past V8's longest string, in 67,108,862 bytes.
-fn one_bit_past_the_read_limit() -> Vec<u8> {
-    let mut bytes = vec![0u8; 67_108_862];
-    bytes[67_108_861] = 0x01;
-    bytes
-}
-
-/// The default mode's guard judges an operand as the reference's read does
-/// (`BigNumber.ts:1681-1688`): at version 1 a minimal operand one bit past
-/// the read limit is `Invalid string length`, and the same magnitude padded
-/// with a zero byte is the minimal-encoding refusal, judged ahead of it.
-#[test]
-fn the_guard_reads_the_limit_after_the_minimal_encoding_at_version_1_705() {
-    let spend = idle_spend(1);
-    let mut operand = one_bit_past_the_read_limit();
-    let error = spend.check_number(&operand).expect_err("past the read");
-    assert!(error.resource_limit.is_none());
-    assert_eq!(error.message, "Invalid string length");
-
-    operand.push(0x00);
-    let error = spend.check_number(&operand).expect_err("not minimal");
-    assert!(error.resource_limit.is_none());
-    assert_eq!(error.message, "non-minimally encoded script number");
-}
-
-/// A product is pushed past the reference's read limit, as the reference's
-/// `mul` writes no string (`BigNumber.ts:926-933`): the limit on a result is
-/// the sum's and the difference's alone.
-#[test]
-fn a_product_past_the_read_limit_is_pushed_and_a_sum_is_not_705() {
-    let bytes = one_bit_past_the_read_limit();
-    let len = bytes.len();
-    let value = crate::script::script_num::ScriptNum::from_bytes(&bytes, false).unwrap();
-    drop(bytes);
-
-    let mut spend = idle_spend(2);
-    let error = spend
-        .push_arithmetic_result(OP_ADD, &[len, 1], value.clone())
-        .expect_err("a sum the reference cannot build");
-    assert!(error.resource_limit.is_none());
-    assert_eq!(error.message, "Invalid string length");
-    assert!(spend.stack.is_empty());
-
-    spend
-        .push_arithmetic_result(OP_MUL, &[len, 1], value)
-        .expect("a product is pushed");
-    assert_eq!(spend.stack.len(), 1);
-    assert_eq!(spend.stack[0].len(), len);
-    assert_eq!(spend.stack_mem, len);
-}
+#[path = "arithmetic_room_tests_705.rs"]
+mod survivors_705;

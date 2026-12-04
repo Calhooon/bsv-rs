@@ -27,9 +27,17 @@
 //! `SpendParams::memory_limit` is a LOCAL budget: exhausting it stops the
 //! evaluation with a resource limit
 //! ([`ScriptEvaluationError::resource_limit`]), never a verdict, and `Some(n)`
-//! wins in every mode. With `None` the default mode is uncapped, as the
-//! reference's `Spend` is (bsv-rs#331; the bounds that stay and the time an
-//! uncapped run costs are [`Spend::memory_limit`]'s).
+//! wins in every mode. With `None` the default mode's per-stack element
+//! STORAGE is uncapped, as the reference's `Spend` is (bsv-rs#331; the bounds
+//! that stay and the time an uncapped run costs are [`Spend::memory_limit`]'s).
+//! A single STEP's working memory — the transient an arithmetic step or a
+//! number read holds past its operands, measured ~2 to ~11 times their bytes —
+//! is charged against `Spend::step_memory_budget` before it allocates
+//! (bsv-rs#1244), the same budget: the caller's `memory_limit` where set, and
+//! uncapped by default, so a do-nothing caller's step follows the reference's
+//! unbounded `Spend` and no outside input is refused by default for its size.
+//! A caller on a memory-tight host that takes input from outside passes its
+//! own `Some(n)`, which caps its steps and its element storage alike.
 //! Under a word the count is the node's (one budget over the main and the alt
 //! stack, 32 bytes of overhead per element, every growth charged before it
 //! happens, `src/script/limitedstack.cpp`) and `None` selects 100,000,000
