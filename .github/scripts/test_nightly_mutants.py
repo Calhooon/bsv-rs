@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -3246,6 +3247,197 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
                          {f for f, s in measured.items() if s in nightly.GATE_SURFACES})
         for file in ("src/transaction/beef/rows.rs", "src/transaction/beef_stream/deferred.rs"):
             self.assertTrue(nightly.is_gate_path(file), file)
+
+
+class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
+    """#705, the measuring run 47105249331 at 83b68c4e: cargo-mutants 27.1.0 lists and runs a
+    `StructField` mutant whatever `exclude_re` says, so three field deletions stated
+    equivalent the day before were counted as `src/identity/client.rs`'s three survivors.
+    The run applies the entries to that genre itself (`stated_apart`)."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+    FIELD = ("src/identity/client.rs:404:21: delete field protocol_id from struct "
+             "crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key")
+    ENTRY = ("'^src/identity/client\\.rs:404:21: delete field protocol_id from struct "
+             "crate::wallet::GetPublicKeyArgs expression in "
+             "IdentityClient<W>::get_identity_key$'")
+
+    @staticmethod
+    def listed(name, genre="StructField"):
+        file, line, column = name.split(":")[:3]
+        return {"file": file, "name": name, "genre": genre,
+                "span": {"start": {"line": int(line), "column": int(column)}}}
+
+    def config(self, *entries):
+        return "exclude_re = [\n" + "".join(f"  {e},\n" for e in entries) + "]\n"
+
+    def test_705_a_stated_field_deletion_the_tool_listed_is_no_candidate(self):
+        other = self.listed("src/identity/client.rs:403:21: delete field identity_key from "
+                            "struct crate::wallet::GetPublicKeyArgs expression in "
+                            "IdentityClient<W>::get_identity_key")
+        kept, stated = nightly.stated_apart([other, self.listed(self.FIELD)],
+                                            self.config(self.ENTRY))
+        self.assertEqual((kept, stated), ([other], [self.FIELD]))
+
+    def test_705_a_line_shift_brings_the_mutant_back(self):
+        moved = self.listed(self.FIELD.replace(":404:21:", ":405:21:"))
+        self.assertEqual(nightly.stated_apart([moved], self.config(self.ENTRY)), ([moved], []))
+
+    def test_705_no_other_genre_is_touched(self):
+        # The tool leaves a stated mutant of any other genre out of its listing; one that is
+        # listed all the same is a fault the run must show, never one it hides.
+        binary = self.listed(self.FIELD, genre="BinaryOperator")
+        self.assertEqual(nightly.stated_apart([binary], self.config(self.ENTRY)), ([binary], []))
+
+    def test_705_no_configuration_and_no_entry_keep_every_candidate(self):
+        listed = [self.listed(self.FIELD)]
+        self.assertEqual(nightly.stated_apart(listed, ""), (listed, []))
+        self.assertEqual(nightly.stated_apart(listed, "exclude_re = []\n"), (listed, []))
+
+    def test_705_an_entry_that_is_no_pattern_stops_the_shard(self):
+        with self.assertRaises(SystemExit) as stop:
+            nightly.stated_apart([self.listed(self.FIELD)], self.config("'^src/a\\.rs:1:1: ('"))
+        self.assertIn("an exclude_re entry is no pattern here", str(stop.exception))
+
+    def test_705_every_entry_of_the_tree_is_a_pattern_here(self):
+        text = (self.ROOT / ".cargo/mutants.toml").read_text()
+        excluded, _ = nightly.mutants_exclusions(text)
+        self.assertTrue(excluded)
+        self.assertEqual(nightly.stated_apart([], text), ([], []))
+
+    def test_705_the_trees_three_field_entries_name_the_runs_three_survivors(self):
+        # The run named them at 404:21, 405:21 and 406:21 (83b68c4e); the release's later
+        # changes to the file moved the three lines, and the entries with them, to 447 to 449.
+        text = (self.ROOT / ".cargo/mutants.toml").read_text()
+        names = [self.FIELD.replace(":404:21:", ":447:21:"),
+                 self.FIELD.replace(":404:21:", ":448:21:").replace("protocol_id", "key_id"),
+                 self.FIELD.replace(":404:21:", ":449:21:").replace("protocol_id",
+                                                                    "counterparty")]
+        source = (self.ROOT / "src/identity/client.rs").read_text().splitlines()
+        for name in names:
+            line, field = int(name.split(":")[1]), name.split(" ")[3]
+            self.assertEqual(source[line - 1].strip(), f"{field}: None,", name)
+        caught = self.listed("src/identity/client.rs:446:21: delete field identity_key from "
+                             "struct crate::wallet::GetPublicKeyArgs expression in "
+                             "IdentityClient<W>::get_identity_key")
+        kept, stated = nightly.stated_apart([caught, *map(self.listed, names)], text)
+        self.assertEqual((kept, stated), ([caught], sorted(names)))
+
+    def test_705_an_entry_is_searched_for_as_the_tool_searches_it(self):
+        # cargo-mutants matches an entry anywhere in the name (`Regex::is_match`).
+        entry = "'delete field protocol_id from struct crate::wallet::GetPublicKeyArgs'"
+        self.assertEqual(nightly.stated_apart([self.listed(self.FIELD)], self.config(entry)),
+                         ([], [self.FIELD]))
+
+    OTHER = ("src/identity/client.rs:403:21: delete field identity_key from struct "
+             "crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key")
+    WHOLE = ["t_a", "t_b"]
+
+    def shard(self, listing, stages):
+        """`run` on a shard of `src/identity/client.rs` whose listing is `listing`, the
+        tool faked as cargo-mutants 27.1.0 behaves on a real listing: the one pass (no
+        `--re`, no `--in-diff`) tests every listed mutant; a pass of names and lines tests
+        each listed mutant on one of its lines that it names, and each `StructField` mutant
+        on one of its lines whether it names it or not. The stated field deletion survives
+        (it is equivalent); every other mutant is caught. Returns the status, the passes,
+        `run.json`, `candidates.json`, what `run` printed and the judge's reading of the
+        packaged shard."""
+        self.addCleanup(os.chdir, os.getcwd())
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        os.chdir(temp.name)
+        Path(".cargo").mkdir()
+        Path(".cargo/mutants.toml").write_text(self.config(self.ENTRY))
+        file = "src/identity/client.rs"
+        Path(file).parent.mkdir(parents=True)
+        Path(file).write_text("".join(f"line {n}\n" for n in range(1, 411)))
+        night = Path(temp.name) / "plan.json"
+        nightly.write_json(night, {"mode": "incremental", "files": {"identity": [file]},
+                                   "surface_tests": {"identity": self.WHOLE},
+                                   "stage_one": {file: ["t_a"]}})
+        output, passes = Path(temp.name) / "run", []
+
+        def cargo(command, stdout=None, **_):
+            if "--list" in command:
+                stdout.write(json.dumps(listing))
+                return subprocess.CompletedProcess(command, 0)
+            passes.append(command)
+            tested = listing
+            if "--in-diff" in command:
+                diff = Path(command[command.index("--in-diff") + 1]).read_text()
+                lines = {int(n) for n in re.findall(r"^@@ -(\d+),1 ", diff, re.M)}
+                tested = [m for m in listing if m["span"]["start"]["line"] in lines
+                          and (m["genre"] == "StructField"
+                               or nightly.exact_name(m["name"]) in command)]
+            entries = [(m, "MissedMutant" if m["name"] == self.FIELD else "CaughtMutant")
+                       for m in tested]
+            out = Path(command[command.index("--output") + 1]) / "mutants.out"
+            out.mkdir(parents=True)
+            nightly.write_json(out / "outcomes.json", TimeoutReRun781.outcomes(entries))
+            return subprocess.CompletedProcess(
+                command, 2 if any(s == "MissedMutant" for _, s in entries) else 0)
+
+        command = ["cargo", "mutants", "--sharding", "round-robin", "--shard", "0/1",
+                   "--cargo-arg=--lib", *(f"--cargo-arg=--test={t}" for t in self.WHOLE)]
+        printed = io.StringIO()
+        with patch("subprocess.run", side_effect=cargo), \
+                patch("subprocess.check_output", return_value="c" * 40), \
+                patch.object(nightly, "mutation_args", return_value=command), \
+                patch.object(nightly, "test_skips", return_value=[]), \
+                patch("sys.stdout", new=printed):
+            status = nightly.run(argparse.Namespace(
+                output=output, file=[], plan=night, surface="identity", shard="0/1",
+                commit=None, stages=stages))
+        artifact = Path(temp.name) / "artifact"
+        nightly.package(argparse.Namespace(run=output, output=artifact))
+        return (status, passes, json.loads((output / "run.json").read_text()),
+                json.loads((output / "candidates.json").read_text()), printed.getvalue(),
+                nightly.collect(artifact, None, {}))
+
+    def test_705_the_two_stages_are_given_no_stated_field_deletion(self):
+        other, field = self.listed(self.OTHER), self.listed(self.FIELD)
+        status, passes, metadata, candidates, _, judged = self.shard([other, field], 2)
+        self.assertEqual((status, candidates), (0, [other]))
+        self.assertEqual((metadata["stated"], "stated_run" in metadata), ([self.FIELD], False))
+        # One stage-one pass, the kept candidate alone by name and line; no stage two.
+        self.assertEqual(len(passes), 1)
+        self.assertIn(nightly.exact_name(self.OTHER), passes[0])
+        self.assertNotIn(nightly.exact_name(self.FIELD), passes[0])
+        self.assertEqual(judged["errors"], [])
+        self.assertEqual([(r["caught"], r["missed"]) for r in judged["files"]], [(1, 0)])
+
+    def test_705_a_stage_whose_line_reaches_a_stated_field_deletion_leaves_its_outcome_out(self):
+        # A candidate on the stated mutant's own line: the stage's diff names the line, the
+        # tool runs the field deletion there whatever `--re` says, and its outcome (a
+        # survivor) is in the stage's file; it is no candidate, so nothing counts it.
+        beside = self.listed("src/identity/client.rs:404:34: replace == with != in "
+                             "IdentityClient<W>::get_identity_key", genre="BinaryOperator")
+        status, passes, metadata, candidates, _, judged = self.shard(
+            [beside, self.listed(self.FIELD)], 2)
+        self.assertEqual((status, candidates, len(passes)), (0, [beside], 1))
+        tested = json.loads(Path(passes[0][passes[0].index("--output") + 1],
+                                 "mutants.out", "outcomes.json").read_text())
+        self.assertEqual(sorted(e["scenario"]["Mutant"]["name"] for e in tested["outcomes"]
+                                if e["scenario"] != "Baseline"),
+                         sorted([beside["name"], self.FIELD]))
+        self.assertEqual(metadata["stated"], [self.FIELD])
+        self.assertEqual(judged["errors"], [])
+        self.assertEqual([(r["caught"], r["missed"]) for r in judged["files"]], [(1, 0)])
+
+    def test_705_one_pass_takes_no_stated_field_deletion_out_and_says_so(self):
+        # `--stages 1`: the pass names no mutant, so the tool runs the stated field deletion
+        # and writes its outcome beside the others. Taken out of `candidates.json`, the judge
+        # would refuse the shard (`candidate/result mismatch`); it stays a candidate.
+        other, field = self.listed(self.OTHER), self.listed(self.FIELD)
+        status, passes, metadata, candidates, printed, judged = self.shard([other, field], 1)
+        self.assertEqual((status, candidates, len(passes)), (2, [other, field], 1))
+        self.assertEqual((metadata["stated_run"], "stated" in metadata), ([self.FIELD], False))
+        self.assertIn("identity 0/1: one pass (--stages 1) takes no stated field deletion "
+                      f"out; the tool runs and the judge counts 1: {self.FIELD}", printed)
+        # The judge's whole list: the floor alone (one caught of two), and no mismatch.
+        self.assertEqual(judged["errors"],
+                         ["src/identity/client.rs: below 80% or no viable mutants"])
+        self.assertEqual([(r["caught"], r["missed"]) for r in judged["files"]], [(1, 1)])
 
 
 class BeefShardsFromTheRunsOwnMinutes(unittest.TestCase):

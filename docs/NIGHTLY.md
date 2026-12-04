@@ -316,7 +316,8 @@ lines (a `StructField` mutant `--re` does not filter) is left out. The score
 names the stage of every kill (`stage_kills`, each file's `caught_by_stage`:
 one, two or the lone re-run; a re-run's kill names the stage that timed out,
 `timed_out_in`) and the summary's line counts them. `--stages 1`
-keeps the one pass, judged as before. The cost of the stages is a baseline a
+keeps the one pass, judged as before (a stated field deletion stays a
+candidate there, below). The cost of the stages is a baseline a
 pass (`--lib` and its rows) where the one pass had one baseline, and a mutant
 stage one does not catch is built and runs `--lib` twice; the saving, every
 kill stage one makes, is mostly the test targets a kill no longer builds
@@ -330,6 +331,41 @@ them, and the record carries `confirmation`, `stage_kills` and the kills by
 stage, held to the scoreboard's. Rows
 carried from earlier nights were judged in one pass, so a night's table can
 mix the two rules' figures.
+
+**A stated field deletion is no candidate (#705).** cargo-mutants 27.1.0 applies
+`.cargo/mutants.toml`'s `exclude_re` to every kind of mutant but one: a field
+deleted from a struct expression (`delete field <name> from struct <type>
+expression in <function>`, the tool's `StructField`) is listed and run whatever
+an entry says, as it is whatever `--re` says (above). The measuring run of
+2026-12-03 (run 47105249331 at `83b68c4e`) showed it: three such mutants of
+`src/identity/client.rs` (`404:21`, `405:21`, `406:21` at that commit, `447:21`
+to `449:21` since 0.9.0, each a field written `None` beside
+`..Default::default()`), stated equivalent the day before by
+three entries that name them letter for letter, ran in both stages and were
+counted as the file's three survivors (80 of 83, 96.39 percent). So the shard
+applies the entries to that kind itself: after its listing, `run` takes out of
+`candidates.json` every `StructField` mutant whose name, as the tool prints it,
+an `exclude_re` entry matches (`stated_apart`), and writes their names into
+`run.json` as `stated`. No stage is given them, and the judge counts a shard's
+candidates alone, so a stated field deletion is neither a survivor nor a kill,
+as a stated mutant of any other kind already is. A stage whose lines reach
+one (a candidate on the same line) may still run it; its outcome is left out
+by name, as another shard's mutant is. This holds for the two stages, whose
+passes name their mutants and lines. The one pass of `--stages 1`, which
+`nightly.yml` does not run, names no mutant, so the tool runs a stated field
+deletion there all the same and writes its outcome beside the others: under
+one pass `run` takes nothing out, the mutant stays a candidate the judge counts
+(a survivor, as before #705), `run.json` names it as `stated_run` and the
+shard's log says so (a one-pass shard of the tree that holds `447:21`, run
+before and after: taken out, the judge refused the shard, `candidate/result
+mismatch (1 planned, 2 tested)`; kept, it counts one caught and one missed).
+Nothing else is taken out:
+a mutant of another kind that an entry names and the tool lists all the same
+stays a candidate. An entry whose line has shifted matches no name and its
+mutant comes back as a survivor, the safe failure the file's header describes;
+an entry Python's `re` cannot read stops the shard. `mutants_entries.py` lists
+without the configuration, so it holds such an entry to its one listed mutant
+as it holds any other.
 
 **A probe of the stages (#705).** The dispatch input `probe_file` (empty by
 default) names one measured file: the plan's mode is `probe`, the file alone in
