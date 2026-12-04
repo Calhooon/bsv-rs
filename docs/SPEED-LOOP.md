@@ -1,0 +1,161 @@
+# The speed loop's record
+
+Every change made to this crate for speed is entered here, measured A against
+B on a quiet host, and kept or not by the rule below
+([#1183](https://github.com/Calhooon/bsv-rs/issues/1183)). The pieces it
+points at are older than it: the benches and the comparison tool
+([benches/README.md](../benches/README.md), `tools/bench-compare`), the record
+of a machine's figures (`benches/baseline.json`), the allocation rows
+(`tests/memory_profiling.rs`) and the hosted comparison (`bench.yml`).
+`tests/arch_speed_loop_record_1183.rs` holds the table's form.
+
+A gain in speed is claimed by an entry of this table and in no other way. That
+is not the only way a recorded figure moves. A machine's entry of
+`benches/baseline.json` is recorded again, whole, when the benchmark
+inventory or the toolchain changes, or when the tree's dependency graph no
+longer fits the lockfile the entry was recorded with
+([benches/README.md](../benches/README.md), "Recording and CI" and "The three
+entries and the quiet local host"). A baseline recording replaces that
+machine's figures with one run's, so that a later comparison on that machine
+has the current tree to stand against. It is not a claim of speed: a figure
+that differs between two recordings is entered here only when a change is
+named for it and measured by the rule below. The scoreboard collects each
+run's figures in the same sense ([NORTH-STAR.md](NORTH-STAR.md): "An available
+baseline is not a measurement of the current PR").
+
+## The rule
+
+**What a change brings before it is read.**
+
+1. The row or rows it claims to move, by their ids in `run.json` (a bench row,
+   a memory row, an allocation pin of `tests/memory_profiling.rs`). A change
+   that names no row is not read.
+2. A and B: the commit without the change and the commit with it.
+3. The quiet host (the `macos-aarch64 / Apple M1 / 8 cores` entry of
+   [benches/README.md](../benches/README.md), which runs nothing else) and its
+   one-minute load read before each run. A run starts only under a load of 2
+   with no other build running. A measurement taken at load is not a
+   measurement and enters no cell of the table.
+4. Two attempts, interleaved: A then B, then B then A, by
+   `tools/bench-compare --measure` on each tree and `--ab` over both pairs,
+   one lockfile and one corpus for all four runs.
+5. For each claimed row, both medians (`p50_ns`) of each attempt and the
+   spread of each side's two runs (the greater over the lesser).
+6. The memory rows of the four runs, and the allocation pins, if the change
+   allocates differently.
+7. The guards, green on B: the node-parity vectors and the conformance corpus
+   with every verdict and error text unchanged, a differential against the
+   code it replaces, the fuzz targets that reach it, and the mutation pass
+   over the changed lines.
+
+**What decides.** The tool's rule for a regression is a share and an absolute
+floor in both of two attempts: a median over +5% and over 50 ns. A win is the
+same rule read the other way.
+
+| Verdict | When |
+|---|---|
+| `KEEP` | In both attempts every claimed row's median at B is under its median at A by more than 5% and by more than 50 ns; no other row regresses by the tool's rule (`--ab` over both attempts does not exit 1); the guards are green. The entry names the pull request that landed it, and the changelog entry of that pull request carries the figures |
+| `REVERT` | The change had landed and its measurement does not meet `KEEP`. The entry names the pull request that takes it out |
+| `DECLINE` | The change had not landed and its measurement does not meet `KEEP`, or it is not a speed change (below). What was tried and its figures stay in the table |
+| `OPEN` | Entered and not yet decided: not measured, or measured with a row the tool answers `UNRESOLVED` (exit 5), which holds the entry open until more interleaved repeats on the quiet host settle that row and the entry says how |
+
+A row whose whole median is under 50 ns cannot lose 50 ns, so it is never kept
+on its own figure: the change claims a row large enough to show it. A row
+flagged in one attempt alone is noise, as the tool reads it. There is no
+appeal to a third attempt chosen after the two are read: a change that does
+not win in both is recorded and dropped that day, and may be entered again as
+a new entry when the change itself is different.
+
+**A memory row.** The table above decides a time row; a `Memory/...` row of
+`memory_bench` is a time row. The two other kinds a change can claim (item 1,
+item 6) are decided so:
+
+- An allocation pin (a count of blocks or bytes that a test asserts, as
+  `tests/memory_profiling.rs` does): a run repeats the count exactly, so it
+  has no share and no floor. The pin is kept when its count at B is under its
+  count at A and the test that holds it asserts B's count. An entry kept
+  on a pin alone writes both counts and the count's change as a percent (the
+  forms the test reads, under "The table").
+- A sampled memory observation (the resident-set high water `run.json` keeps
+  for `beef_stream`): the sampler does not repeat it exactly. It is kept when
+  its value at B is under its value at A by more than 5% in both attempts.
+
+An entry is `KEEP` when every row it claims is kept by its own kind's line, no
+time row regresses by the tool's rule, and the guards are green. An entry that
+claims a time row and a memory row is not kept on the memory row alone.
+
+**What is not a speed change.** A change that gives up a check, a bound, a
+refusal, a typed shape or one of the reference's answers for time is a design
+decision, made by the independent reads of rule 13 of the root
+[CLAUDE.md](../CLAUDE.md), and this loop does not decide it. If it is entered
+here its verdict is `DECLINE` and its figures cell opens with
+`not a speed change`.
+
+## The table
+
+One row an entry, oldest at the top. A cell with no value yet reads
+`not measured`. Figures are copied from the record named in the last column
+and are never measured again to fill a cell.
+
+The record opens on 2026-12-02 and holds every change made for speed that
+landed or was entered from that day on. A change made for speed before that
+day is history and no entry: its figures live in its own entry of
+[CHANGELOG.md](../CHANGELOG.md) (the `Performance:` headings) and in the record
+that entry names; it becomes a row here only when it is measured again as a new
+entry.
+
+The forms the test reads. A kept or reverted entry writes
+`pull request #<n>` in its Change cell, a commit's hex digits (7 to 40, lower
+case) in a code span in A and in B, and figures that carry a percent sign. An
+entry kept on an allocation pin alone writes the count's change as a percent
+beside the counts (8 blocks to 5, 37.5% fewer), since the test reads the sign.
+A declined entry carries figures with a percent sign or opens its Figures cell
+with `not a speed change`. The entry made for an issue opens its Change cell
+with the issue's number.
+
+| Date | Change | Rows claimed | A | B | Figures | Verdict | Raw runs |
+|---|---|---|---|---|---|---|---|
+| 2026-12-02 | `PushDrop::lock` builds its locking script in one allocation, pull request #1211: one `Vec` sized from the field count, where the key's chunks and the fields stood in two lists | `Template Lock/PushDrop::lock (3 fields)`; the count of blocks of one lock of three fields (`tests/script_pushdrop_lock_one_allocation.rs`) | `8674d132` | `7490f03e` | The allocation pin: 8 blocks at A, 5 at B, asserted by the test. The time row, A against B by the two attempts on the quiet host: not measured (what was measured beside it is under "Measured beside an open entry", and none of it is this entry's A and B) | `OPEN` | `docs/lanes/fix-pushdrop-alloc.md` (the record; its runs were taken at load on another host and it names no folder for them) |
+| 2026-12-03 | The per-process hasher's integer writes: `SeededHasher` (`src/primitives/hash_state.rs`) overrides `write` alone, so `write_u8` and `write_usize` take the general byte path; the remedy named is a short-write path for `write_u8`, `write_u32`, `write_u64` and `write_usize`. No pull request yet | `Script Parsing/Script::from_asm (P2PKH)`; `beef_stream/structure/10000000` | `v0.9.0-beta.12` | `v0.9.0-beta.13` (`d3aec0f0`) | The slowdown that opens the entry, three runs a side on the quiet host, every run of one tree beyond every run of the other: +4.4% (431.7 to 450.8 ns) and +3.3% (13.45 to 13.90 ms), both traced to `60d87b1f` (#1166). The remedy itself: not measured | `OPEN` | `docs/lanes/fix-bench-entry.md` (the record; it names no folder for the runs) |
+| 2026-12-03 | #601's opening step: the interpreter's in-place reader, the feature `a8-read-in-place` on against off | Time on `script_spend` and the script rows of `script_bench`; allocations on the many-opcode shape (the dhat pin) and on the conformance corpus | not measured | not measured | not measured | `OPEN` | not measured |
+| 2026-12-03 | #90's opening step (S0 of `docs/design/90-interpreter-speed.md`): the interpreter's profile at the tip, time and allocations by site, no line under `src/` changed | `script_spend` and `script_bench` by `tools/bench-compare --output`; a sampling profile of the seed workload; allocations per input by a counting allocator | not measured | not measured | not measured | `OPEN` | not measured |
+| 2026-12-03 | #514's opening step: the share of the script numbers' arithmetic in the interpreter's time, read from the same profile run as #90's | The profile's number sites on the conformance corpus and the bench's scripts; the witness is #378's 16 MiB `OP_MUL` step | not measured | not measured | not measured | `OPEN` | not measured |
+| 2026-12-03 | #91's opening step (S1 of `docs/design/91-beef-streaming-memory.md`): the streaming BEEF reader's memory line | `benches/beef_stream.rs` in three families (`count`, `bytes`, `outputs`) at 1, 10 and 100 MB, both modes, an allocator peak beside the RSS | not measured | not measured | not measured | `OPEN` | not measured |
+| 2026-12-03 | #92's opening step (S0 of `docs/design/92-sign-verify-throughput.md`): the signing and verification paths | `benches/transaction_sign_verify.rs` at the tip; a profile of `verify_100_p2pkh`; new ids for 100 distinct keys, the wallet path, a cache hit and a new key ID for a known counterparty | not measured | not measured | not measured | `OPEN` | not measured |
+| 2026-12-03 | #93's opening step: merkle verification at depth 20 over 10,000 paths, recorded at the tip | `merkle_path/verify_depth20_10000` of `benches/merkle_path.rs` | not measured | not measured | not measured | `OPEN` | not measured |
+
+## Known and not an entry
+
+`wire_codec/relinquishOutput/request_decode` read +4.5% (129.3 to 135.1 ns)
+in the same record (`docs/lanes/fix-bench-entry.md`): the wallet wire
+reverses a txid's 32 bytes at one codec pair so that every wallet type holds
+one typed id. That is a chosen cost of a typed shape. Taking it back is not a
+speed change by the rule above.
+
+## Measured beside an open entry
+
+Figures that bear on an open entry and are not its A against B on the quiet
+host. None of them fills a cell and none decides the entry.
+
+`PushDrop::lock` in one allocation (the entry of 2026-12-02):
+
+- At load, on another host. The change's own record
+  (`docs/lanes/fix-pushdrop-alloc.md`, "Measured on this host") gives three
+  interleaved runs of each tree on an Apple M5 Max at a one-minute load of 4.1
+  to 5.3, Criterion's median of each run: A 169.99, 174.55 and 172.99 ns; B
+  118.27, 126.38 and 117.01 ns. By item 3 of the rule a measurement taken at
+  load is not a measurement, and that record calls its host not quiet and leaves
+  the quiet host's figure to be taken from the pushed head.
+- Between two other trees. The record of the baseline entry's recording
+  (`docs/lanes/fix-bench-entry.md`, "Not open") read the row at 228.4 ns on
+  `76b4b321` against 266.6 ns at `v0.8.17`. The quiet host's comparison of
+  2026-12-04 of the tag `v0.9.0` (`2183a04e`) against `v0.8.17` (`74826e56`),
+  three interleaved runs of each tree, read it 13.6 percent faster, 265.6 to
+  229.4 ns (the nanosecond figures are that run's; the closing comment of
+  [#101](https://github.com/Calhooon/bsv-rs/issues/101) gives the method, the
+  two trees and the percent, and no nanosecond figure). In both, the two trees differ by every change of the 0.9 line
+  and not by this one alone, so neither pair is the entry's A (`8674d132`, the
+  commit before the change) and B (`7490f03e`).
+
+The entry stays `OPEN` until its own A and B are run twice, interleaved, on
+the quiet host.

@@ -204,6 +204,8 @@ A runner whose platform/CPU/cores key has no baseline entry exits 3 against
 the record: nothing was compared, so the `baseline` job is skipped, its name
 carrying the key, never green (#1107); the A/B gate does not depend on it.
 
+A change made for speed is entered in `docs/SPEED-LOOP.md` (#1183): the rows it claims, A against B twice on the quiet host, and its verdict. Recording a machine's entry of `baseline.json` again is not such a change and claims no speed.
+
 See [README.md](README.md) for the percentile definition, fixture scope,
 external output paths, corpus access, the recording procedure (an entry is
 recorded whole, in one run, by the captain) and what the tests hold of the

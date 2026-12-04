@@ -4,6 +4,8 @@ The five added benches use Criterion, as do the four existing ones. None judges
 an interpreter verdict. A refusal is timed and black-boxed; conformance belongs
 to the sibling evaluator and this crate's witness tests.
 
+A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), the record of every such change with the rule that decides a keep or a revert (#1183).
+
 | bench | one timed operation |
 |---|---|
 | `beef_stream` | Read an entire 1,000,000-byte or 10,000,000-byte BEEF from a file, with script checks or with `verify_stream_structure` |
