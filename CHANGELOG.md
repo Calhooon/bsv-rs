@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Security: a step's working memory is counted so a caller's `memory_limit` bounds it, as it already bounds element storage; the default mode is uncapped, as the reference is (bsv-rs#1244) (GHSA-752g-c73c-cpq3)
 
 - **What a caller reaches.** In the default mode a single arithmetic step (`OP_MUL`/`OP_2MUL`, `OP_DIV`/`OP_MOD`, `OP_ADD`/`OP_SUB`, the unary linear kinds, the comparisons, `OP_BIN2NUM`) and a number read or numeric shift hold a transient working set several times their operands' bytes — measured ~2× to ~11× — through `BigNumber` (num-bigint, no fallible form), and element STORAGE grows to the 1 GiB element bound (an `OP_NUM2BIN`-built or `OP_CAT`-doubled element). With no caller budget (`memory_limit: None`) both are uncapped, as the reference's `Spend` is (`Number.POSITIVE_INFINITY`, `ts-stack@edf6e03` `Spend.ts:295-296`; bsv-rs#331): a specially-shaped locking script of a few dozen bytes from an untrusted peer's BEEF on the default verification path (`Transaction::verify`, `verify_stream`/`StreamVerifier`, the one-input door) can drive one step's transient or one element to hundreds of megabytes, past a ~128 MB Cloudflare Worker isolate, on a host that grants an overcommitted reservation then is killed when the pages are touched. The last stable line (0.8.x) bounded the per-stack count at 32,000,000 bytes by DEFAULT; the 0.9 line removed that default to follow the reference (bsv-rs#331), so a caller that takes input from outside on a memory-tight host sets a budget. Availability only, no verdict moves (CWE-400/CWE-770).
