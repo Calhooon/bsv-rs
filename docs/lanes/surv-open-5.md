@@ -93,6 +93,20 @@ for the run, 71 are equivalents and 6 are kills by an ignored test (three of
 the splice group, three here); `mutants_entries.py` reads 108 entries in all,
 each one listed mutant.
 
+## Corrected by the measuring run (2026-12-03)
+
+The counts above stand: 71 mutants are stated equivalent. What did not hold is
+what three of those statements were taken to do. The change `a814cb7f`
+(identity: contacts actions and client) stated `src/identity/client.rs:404:21`,
+`405:21` and `406:21` (a field deleted from `get_identity_key`'s request)
+equivalent and counted the file at 100 percent (80 of 80) from the entries
+alone; no run was made, and an equivalent has no RED to show. The measuring
+run (`nightly.yml` run 47105249331 at `beta` `83b68c4e`) ran the three all the
+same and counted them as the file's survivors (80 of 83, 96.39 percent):
+cargo-mutants 27.1.0 does not apply `exclude_re` to a field deletion. They are
+the only three entries of that kind among the 108. The run now applies the
+entries to that kind itself; the record is `docs/lanes/surv-1203.md`.
+
 ## What was not done
 
 No mutation run: each mutant was applied by hand, one at a time. The push

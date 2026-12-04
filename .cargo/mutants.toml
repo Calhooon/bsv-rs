@@ -460,10 +460,16 @@ exclude_re = [
   # are the same word, 0x41, the template.rs:233:36 entry's rule. Three independent reads accept
   # it as equivalent.
   '''^src/identity/contacts_actions\.rs:503:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
-  # src/identity/client.rs:404:21, 405:21 and 406:21, `protocol_id`, `key_id` and
+  # src/identity/client.rs:447:21, 448:21 and 449:21, `protocol_id`, `key_id` and
   # `counterparty` deleted from `get_identity_key`'s `GetPublicKeyArgs` (#705): each is written
   # `None`, the value `..Default::default()` gives it (`key_args!`, src/wallet/key_args.rs:52-66),
   # so the request is the same value either way. Three independent reads accept it as equivalent.
+  # cargo-mutants 27.1.0 does not apply `exclude_re` to a field deletion: it listed and ran
+  # these three in the measuring run of 2026-12-03 (47105249331 at 83b68c4e, where they stood
+  # at 404:21, 405:21 and 406:21), which counted them as survivors. The nightly's shard
+  # applies the entries to that kind itself (`stated_apart`,
+  # .github/scripts/nightly_mutants.py; docs/NIGHTLY.md, "A stated field deletion is no
+  # candidate"); a plain `cargo mutants` still runs them.
   '^src/identity/client\.rs:447:21: delete field protocol_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
   '^src/identity/client\.rs:448:21: delete field key_id from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',
   '^src/identity/client\.rs:449:21: delete field counterparty from struct crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key$',

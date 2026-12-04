@@ -496,6 +496,34 @@ DEADLINE = None
 STOP_GRACE_SECONDS = 120
 
 
+def stated_apart(candidates, config_text):
+    """The listed candidates less the `StructField` mutants an `exclude_re` entry of
+    `.cargo/mutants.toml` names, and those mutants' names (#705).
+
+    cargo-mutants 27.1.0 applies `exclude_re` to every genre but `StructField`: a
+    field-deletion mutant an entry states equivalent is listed and run all the same (run
+    47105249331 at 83b68c4e: `src/identity/client.rs:404:21`, `405:21` and `406:21`, stated
+    the day before, counted as the file's three survivors). The run applies the entries to
+    that genre itself, by the entry's own text against the mutant's name as the tool prints
+    it, so a line shift still makes the entry stop matching and the mutant reappear. No
+    other genre is touched: the tool has left those out already. An entry Python's `re`
+    cannot read stops the shard, never a silent miss. `run_shard` takes them out under the
+    two stages alone: the one pass of `--stages 1` names no mutant, so the tool runs them
+    there and they stay candidates, named in `run.json` as `stated_run`."""
+    excluded, _ = mutants_exclusions(config_text)
+    patterns = []
+    for entry in sorted(excluded):
+        try:
+            patterns.append(re.compile(entry))
+        except re.error as fault:
+            raise SystemExit(f"an exclude_re entry is no pattern here ({fault}): {entry}")
+    stated = sorted(m["name"] for m in candidates if m.get("genre") == "StructField"
+                    and any(p.search(m["name"]) for p in patterns))
+    if not stated:
+        return candidates, []
+    return [m for m in candidates if m["name"] not in stated], stated
+
+
 def stop_pass(process):
     """A pass the deadline reached, stopped: SIGINT to cargo-mutants, up to
     STOP_GRACE_SECONDS for it to end, then SIGKILL to its whole session (it was started in
@@ -588,6 +616,23 @@ def run_shard(args, metadata):
         # exit 0, before the listing): no candidate.
         (root / "candidates.json").write_text("[]\n")
     candidates = json.loads((root / "candidates.json").read_text())
+    config = Path(".cargo/mutants.toml")
+    kept, stated = stated_apart(candidates, config.read_text() if config.exists() else "")
+    if stated and stages == CONFIRMATION_STAGES:
+        # #705: the stated `StructField` mutants the tool listed all the same are no
+        # candidates, so no stage is given them and the judge counts none of them (a stage
+        # whose lines reach one may still run it; its outcome is left out by name).
+        candidates = kept
+        write_json(root / "candidates.json", candidates)
+        metadata["stated"] = stated
+    elif stated:
+        # The one pass names no mutant, so the tool runs a stated field deletion all the
+        # same and writes its outcome beside the others: nothing is taken out, each stays a
+        # candidate the judge counts, as before #705, and the record says so.
+        metadata["stated_run"] = stated
+        print(f"{args.surface} {args.shard}: one pass (--stages 1) takes no stated field "
+              f"deletion out; the tool runs and the judge counts {len(stated)}: "
+              + "; ".join(stated), flush=True)
     metadata.update({
         "surface": args.surface, "shard": args.shard,
         "commit": checkout_commit(args.commit),
