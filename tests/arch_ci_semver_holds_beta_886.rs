@@ -91,6 +91,7 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
           GH_TOKEN: ${{ github.token }}
           BASE_REV: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
           BREAKING_LINE: 0.9.0
@@ -100,6 +101,24 @@ const SEMVER_STEP: &str = r##"name: Check the public API against the base line's
           rustup target add wasm32-unknown-unknown
           # shellcheck source=/dev/null
           . .github/scripts/semver_rule.sh
+          if [ -n "$GROUP_BASE" ]; then
+            # a group of main's merge queue: its head is the line's tip with the queued pull
+            # requests rebased onto it, so HEAD^1 is a pull request queued ahead. A merge of the
+            # head onto the group's base (the event's) gives HEAD^1 the base and HEAD the group's
+            # tree, as a pull request's merge ref has them. A group runs for main alone
+            # (`merge_group`'s branches), where the base branch is no `beta`; a base whose
+            # manifest reads a prerelease would take the label rule, which reads one pull
+            # request's label and cannot judge a group, so it is refused here.
+            case "$(manifest_version "$GROUP_BASE")" in
+              *-*)
+                echo "::error::A group of the merge queue on a prerelease base: the api-break label is read from one pull request and cannot judge a group; land a change of a line that may break outside the queue."
+                exit 1
+                ;;
+            esac
+            head="$(git rev-parse HEAD)"
+            git checkout --quiet --detach "$GROUP_BASE"
+            git -c user.name=semver -c user.email=semver@users.noreply.github.com merge --quiet --no-ff --no-edit "$head"
+          fi
           rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")"
           echo "rule: $rule (base branch $BASE_REF)"
           if [ "$rule" = label ]; then
@@ -153,7 +172,7 @@ const STEP_PINNED: &str = "the step that runs the tool is not SEMVER_STEP byte f
 /// The job's id and its keys beside `steps:`, whole, comments aside.
 const JOB_HEAD: &str = "  semver:
     name: semver
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1484,4 +1503,88 @@ fn the_rule_is_chosen_by_the_base_so_the_release_commit_can_land_on_beta() {
 
     let _ = fs::remove_dir_all(&dir);
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The step's lines for a group of main's merge queue, read from `ci.yml`: from the group's test
+/// to its `fi`, whole.
+fn group_block(ci: &str) -> String {
+    let start = ci
+        .find("          if [ -n \"$GROUP_BASE\" ]; then\n")
+        .expect("the semver step's group block");
+    let end = start
+        + ci[start..]
+            .find("\n          fi\n")
+            .expect("the group block's end")
+        + "\n          fi\n".len();
+    ci[start..end].to_owned()
+}
+
+/// A group of main's merge queue, run as the step runs it: the group's head is the base's tip
+/// with two queued pull requests rebased onto it, so its `HEAD^1` is the one queued ahead. The
+/// step's group lines, then its pinned selection, give `HEAD^1` the group's base (the event's
+/// `merge_group.base_sha`) and the group's tree, so the rule, the baseline tag and the release
+/// type are read as on a pull request into that base; on a prerelease base the group is refused
+/// before any of them. On a pull request (`GROUP_BASE` empty) the lines do nothing.
+#[test]
+fn a_group_of_the_merge_queue_is_checked_against_its_base() {
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the step's lines are run under bash on Unix alone");
+        return;
+    }
+    let block = group_block(&ci());
+    let dir = std::env::temp_dir().join(format!("bsv-rs-semver-group-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("the repository's folder");
+    git(&dir, &["init", "-q"]);
+    commit(&dir, "0.9.0", "release 0.9.0");
+    git(&dir, &["tag", "v0.9.0"]);
+    let base = commit(&dir, "0.9.1", "release 0.9.1");
+    git(&dir, &["tag", "v0.9.1"]);
+    commit(&dir, "0.9.1", "the pull request queued ahead");
+    let head = commit(&dir, "0.9.1", "the pull request the group is built for");
+    let run = |group_base: &str| {
+        let rules =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".github/scripts/semver_rule.sh");
+        let script = format!(
+            "set -euo pipefail\n. '{}'\n{block}{RULE}\necho \"rule=$rule parent=$(git rev-parse HEAD^1) tree=$(git rev-parse 'HEAD^{{tree}}')\"\nif [ \"$rule\" = stable ]; then\n{TAG_BASELINE}\necho \"baseline=$baseline\"\nfi\n",
+            rules.display()
+        );
+        std::process::Command::new("bash")
+            .arg("-c")
+            .arg(script)
+            .current_dir(&dir)
+            .env("BASE_REF", "")
+            .env("GROUP_BASE", group_base)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .expect("bash")
+    };
+    let tree = git(&dir, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let out = run(&base);
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        text,
+        format!("rule=stable parent={base} tree={tree}\nbaseline=v0.9.1")
+    );
+    // a pull request: no group base, the checkout left as it is (HEAD^1 the commit queued ahead)
+    git(&dir, &["checkout", "-q", "--detach", &head]);
+    let ahead = git(&dir, &["rev-parse", "HEAD^1"]);
+    let out = run("");
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("parent={ahead} ")));
+    // a prerelease base: refused before the rule
+    git(&dir, &["checkout", "-q", "--detach", &head]);
+    let pre = commit(&dir, "0.10.0-beta.1", "open a line that may break");
+    let out = run(&pre);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("cannot judge a group"), "{said}");
+    assert!(!said.contains("rule="), "{said}");
+    let _ = fs::remove_dir_all(&dir);
 }

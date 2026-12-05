@@ -178,6 +178,19 @@ const fn pull_request(line: &'static str) -> Event {
     }
 }
 
+/// A group of main's merge queue, on the branch the queue builds it on. A group is a run of
+/// this repository's own branch, never a pull request's: `github.base_ref` is set for a
+/// `pull_request` or `pull_request_target` run alone (GitHub's contexts page, "github context",
+/// `github.base_ref`), and the group's base is read from the event (`merge_group.base_ref`,
+/// `merge_group.base_sha`), which no job's condition reads.
+const fn merge_group() -> Event {
+    Event {
+        name: "merge_group",
+        base_ref: "",
+        git_ref: "refs/heads/gh-readonly-queue/main/pr-1-0000000000000000000000000000000000000001",
+    }
+}
+
 fn push(line: &'static str) -> Event {
     Event {
         name: "push",
@@ -603,6 +616,22 @@ fn push_refusals(ci: &str, line: &'static str, required: &[&str]) -> Vec<String>
     exact_refusals(ci, &push(line), line, &label, required, &absent, &seeds)
 }
 
+/// The refusals of the exact-set rule on a group of main's merge queue: every check `ci.yml`
+/// reports for main is reported on the group (the queue waits for each and merges nothing while
+/// one is silent), and nothing else runs; `semver` and `beta-born`, which a push cannot judge, judge a
+/// group (its base read from the event), so no context is absent.
+fn group_refusals(ci: &str, required: &[&str]) -> Vec<String> {
+    exact_refusals(
+        ci,
+        &merge_group(),
+        "main",
+        "a group of main's merge queue",
+        required,
+        &[],
+        &[],
+    )
+}
+
 /// The refusals of the exact-set rule for `event`: every context of `required` but
 /// those of `absent` proven to run, no job proven to run `absent`'s, every job of `seeds`
 /// proven to run, and no other context run (the jobs a deciding job needs aside).
@@ -803,6 +832,77 @@ fn a_push_to_beta_runs_exactly_betas_required_set() {
 fn a_push_to_main_runs_exactly_mains_required_set() {
     let errors = push_refusals(&read(".github/workflows/ci.yml"), "main", REQUIRED_ON_MAIN);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// Every check `ci.yml` reports for `main` is reported by a job that runs on a group of its merge
+/// queue (`REQUIRED_ON_MAIN`, the constant the pull request's and the push's pins read), and no
+/// other job runs there (`sibling-judge`, the App's check `main` also requires, is no job of
+/// `ci.yml` and is not reported on a group): a required check silent on a group holds the queue until its timeout, since
+/// "the required status check will not be reported" (GitHub's "Events that trigger workflows",
+/// `merge_group`). The workflow listens for the event on `main` alone, the line whose queue it is.
+#[test]
+fn every_check_main_requires_reports_on_a_group_of_its_merge_queue() {
+    let ci = read(".github/workflows/ci.yml");
+    assert!(
+        ci.contains("\n  merge_group:\n    branches: [main]\n"),
+        "ci.yml does not run on a group of main's merge queue"
+    );
+    let errors = group_refusals(&ci, REQUIRED_ON_MAIN);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// The plants: each job that reports a check main requires, kept off a group, is refused by
+/// the context's name; `semver` made a pull request's alone (its condition before the queue)
+/// is refused the same way; and a job left on a group that main does not require is refused too.
+#[test]
+fn a_required_job_kept_off_a_group_is_refused_by_its_context() {
+    let ci = read(".github/workflows/ci.yml");
+    let off = |job: &str| {
+        grown::in_job_by(&ci, job, |body| {
+            // a condition read after the job's own, so it is the one the parser keeps
+            body.replacen(
+                "\n    runs-on: ",
+                "\n    if: github.event_name != 'merge_group'\n    runs-on: ",
+                1,
+            )
+        })
+    };
+    for (job, context) in [
+        ("test", "Test Suite (ubuntu-latest, stable)"),
+        ("lint", "lint"),
+        ("checks", "checks"),
+        ("dependents", "dependents"),
+        ("semver", "semver"),
+        ("beta-born", "beta-born"),
+    ] {
+        assert_eq!(
+            group_refusals(&off(job), REQUIRED_ON_MAIN),
+            [format!(
+                "`{context}` is required on main but no job is proven to run it on a group of main's merge queue"
+            )],
+            "{job}"
+        );
+    }
+    let pull_requests_alone = grown::in_job(
+        &ci,
+        "semver",
+        "    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
+        "    if: github.event_name == 'pull_request'\n",
+    );
+    assert_eq!(
+        group_refusals(&pull_requests_alone, REQUIRED_ON_MAIN),
+        ["`semver` is required on main but no job is proven to run it on a group of main's merge queue"]
+    );
+    let sibling_on = grown::in_job(
+        &ci,
+        "sibling",
+        " && github.event_name != 'merge_group' &&",
+        " &&",
+    );
+    assert_eq!(
+        group_refusals(&sibling_on, REQUIRED_ON_MAIN),
+        ["job `sibling` runs `sibling` on a group of main's merge queue, not a required context there"]
+    );
 }
 
 #[test]
@@ -1079,7 +1179,7 @@ fn a_pull_request_only_job_on_a_push_is_refused() {
     let ci = grown::in_job(
         &read(".github/workflows/ci.yml"),
         "semver",
-        "    if: github.event_name == 'pull_request'\n",
+        "    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
         "",
     );
     assert_eq!(
@@ -1246,7 +1346,7 @@ fn the_evaluator_reads_the_files_idioms() {
 const SIBLING_JOB: &str = r##"  sibling:
     name: sibling
     if: >-
-      (github.event_name != 'pull_request' || github.base_ref == 'beta') &&
+      (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:

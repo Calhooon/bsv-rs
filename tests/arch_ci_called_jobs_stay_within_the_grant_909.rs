@@ -463,7 +463,7 @@ const CI_GRANT: &str = "    uses: ./.github/workflows/ci.yml
       pull-requests: read
 ";
 const SEMVER_ASKS: &str = "    name: semver
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     # pull-requests: read for the label read below (#886); release.yml's call grants the same,
     # a nested job asking more than its caller grants never starts (RELEASING.md step 22)
@@ -972,7 +972,7 @@ fn a_job_of_ci_that_hands_a_step_the_token_holds_read_alone_909() {
         .filter(|j| j.names_the_token)
         .map(|j| j.id.as_str())
         .collect();
-    assert_eq!(holders, ["dependent-check", "semver", "test"]);
+    assert_eq!(holders, ["dependent-check", "semver", "test", "checks"]);
     // a write beside the token, on the job and on the workflow (which `dependent-check` takes)
     let job = planted(
         &tree,
