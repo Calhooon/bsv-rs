@@ -63,6 +63,20 @@ exemption or dependency-lock change
 also needs an explicit review of the changed census; do not refresh a
 baseline just to turn a red check green.
 
+## The record and its census (#1187)
+
+The record was lowered to the tree at `d2b38cc103dddafe6bc19ab3af45e093cf7568ac`
+(`main` after the `v0.9.0` tag): 29 files over 800 lines (38 before), 39 counted `unwrap` and
+`expect` calls (40), 84 functions over 60 lines (89), 7,561 duplicate windows
+(8,257), 2,470 pedantic warnings (2,661), one function over the complexity
+bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
+7 stand; none is new. Where each counter's weight sits by module, the 56
+pedantic lints by name with a proposed verdict for each, the duplicate runs
+and a proposed target for them, and an open point about how
+`pedantic_warnings` is measured (a forced warning ignores an `allow`, so the
+counter cannot read 0 once a lint is declined) are in
+[census/health-2026-12-05.md](census/health-2026-12-05.md).
+
 ## Mutation floors (#602)
 
 The record's `mutation_floors` member holds the nightly mutation gate's floors
