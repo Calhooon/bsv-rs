@@ -24,12 +24,16 @@ fn chain_tracker<V: Values, C: ChainTracker + ?Sized>(v: &V) {
 
 // src/transaction/transaction.rs
 fn transaction<V: Values>(v: &V) {
+    let tx = v.any::<&Transaction>();
+    send(tx.verify(v.any(), v.any(), v.any()));
+}
+
+// src/transaction/transaction/sign_fee.rs
+fn transaction_sign_fee<V: Values>(v: &V) {
     let building = v.any::<&mut Transaction>();
     send(building.sign());
     let building = v.any::<&mut Transaction>();
     send(building.fee(v.any(), v.any()));
-    let tx = v.any::<&Transaction>();
-    send(tx.verify(v.any(), v.any(), v.any()));
 }
 
 // src/transaction/verify.rs
