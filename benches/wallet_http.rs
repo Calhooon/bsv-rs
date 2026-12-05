@@ -3,7 +3,7 @@
 //!
 //! Three rows, each one batch of 1,000 calls made one after another:
 //! one substrate for the batch; a substrate built by `new` for each call
-//! (they share their thread's one pooled client); and the same against a stub that
+//! (they share their runtime's one pooled client); and the same against a stub that
 //! closes after every answer, a connection a call, which is what the calls
 //! cost with no pool. The stub binds an ephemeral loopback port and counts
 //! the connections it accepts; each row prints its count per batch.

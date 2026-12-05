@@ -21,8 +21,9 @@ entry's identity), and its rows time a loopback socket, which judges the
 host's load more than the code. So `tools/bench-compare` does not run it and
 `benches/baseline.json` holds no row of it. What it shows is the connection
 pool's effect on 1,000 calls, as time and as a count: a batch on one
-substrate, a batch on a substrate built by `new` for each call (every `new`
-on a thread shares one pooled client, so both open one connection), and a batch against a
+substrate, a batch on a substrate built by `new` for each call (every call
+under a runtime takes that runtime's pooled client, so both open one
+connection), and a batch against a
 stub that closes after each answer, a connection a call. The stub
 (`tests/support/wallet_stub_94.rs`) binds an ephemeral loopback port and
 counts the connections it accepts; each row prints its count to stderr. The

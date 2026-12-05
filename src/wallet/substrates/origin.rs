@@ -2,11 +2,37 @@
 //! `normalizeWalletHttpBaseUrl` and `toOriginHeader`
 //! (`ts-stack@edf6e03` `packages/sdk/src/wallet/substrates/utils/toOriginHeader.ts`)
 //! and the native client they build.
+//!
+//! # The client a call is made on (#94)
+//!
+//! The one a caller gave to `with_client`, used as given, or, for a
+//! substrate built by `new`, the pooled client of the tokio runtime the call
+//! runs on ([`CallClient`]).
+//!
+//! One pooled client a runtime, because a pooled connection is driven by a
+//! task of the runtime that opened it: a call of another runtime handed that
+//! connection waits for a runtime that may not be running, with no bound to
+//! end the wait. So the key is the runtime, read where the call runs and
+//! never where the substrate was built: a substrate built under one runtime
+//! and called under another takes the client of the runtime that calls.
+//! Calls under one runtime share its pool whichever substrate built by `new`
+//! makes them, on whichever of the runtime's threads; a runtime of several
+//! workers has one pool.
+//!
+//! The store is the process's and holds at most [`MAX_RUNTIME_CLIENTS`]
+//! clients, the one used longest ago leaving for a new runtime's. A runtime
+//! whose client has left, or that never had one, is given a new client and
+//! opens a connection: an absent entry costs a connection, never a wait. A
+//! runtime's identifier is never used again, so the entry of a runtime that
+//! has ended is handed to no call and leaves when the store is full.
+//!
+//! A call with no runtime current builds a client of its own, kept nowhere.
 
 use crate::wallet::validation::trim_js;
 use crate::Error;
 use reqwest::{Client, Url};
-use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
+use tokio::runtime::{Handle, Id};
 
 /// The base URL's bound in UTF-16 units, as the reference measures it.
 const MAX_BASE_URL_LENGTH: usize = 2048;
@@ -94,33 +120,12 @@ fn has_scheme(value: &str) -> bool {
 /// (`reqwest::redirect::Policy::none()`), as one that follows a redirect
 /// reaches its target before this crate's refusal reads the status.
 ///
-/// It is one client a thread (#94): every substrate `new` builds on a
-/// thread holds a clone of that thread's client, and a clone shares its
-/// connection pool, so a substrate built for each call, and the three
-/// substrates a discovery probes, reuse the connections to one origin, where
-/// each stood on a pool of its own and opened a connection a call.
-///
-/// A thread, not the process: a pooled connection is driven by the runtime
-/// that opened it, so a pool shared by two runtimes hands one runtime's call
-/// a connection that stalls while the other runtime is not running and
-/// fails when it ends. A runtime of one thread has one pool; a runtime of
-/// several workers has at most one a worker, all driven by that runtime. A
-/// thread that runs one runtime after another keeps its client: a
-/// connection whose runtime has ended is closed with it and is not handed
-/// to a later call. A client that could not be built is not kept; the next
-/// `new` builds again.
+/// A substrate built by `new` does not keep this client: each of its calls
+/// takes the pooled one of the runtime it runs on (#94, [`CallClient`]),
+/// and this builds the client that store keeps for a runtime, or the client
+/// of a call with no runtime.
 pub(super) fn default_client() -> Result<Client, Error> {
-    thread_local! {
-        static SHARED: RefCell<Option<Client>> = const { RefCell::new(None) };
-    }
-    SHARED.with(|shared| {
-        if let Some(client) = shared.borrow().as_ref() {
-            return Ok(client.clone());
-        }
-        let built = default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)?;
-        *shared.borrow_mut() = Some(built.clone());
-        Ok(built)
-    })
+    default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)
 }
 
 /// The default client's connect timeout, in milliseconds (30 s). Nothing after
@@ -141,11 +146,86 @@ pub(super) fn default_client_with_connect_timeout(
         .map_err(|e| Error::WalletError(format!("failed to build the HTTP client: {e}")))
 }
 
+/// The runtimes whose pooled client the process keeps at one time.
+pub(super) const MAX_RUNTIME_CLIENTS: usize = 8;
+
+/// Each kept runtime's client.
+static RUNTIME_CLIENTS: Mutex<Kept<Id, Client>> = Mutex::new(Kept(Vec::new()));
+
+/// The client a substrate makes its calls on.
+#[derive(Clone)]
+pub(super) enum CallClient {
+    /// A caller's client, handed to `with_client`: used as given.
+    Given(Client),
+    /// `new`'s: the pooled client of the runtime each call runs on.
+    OfTheRuntime,
+}
+
+impl CallClient {
+    /// The client for a call made now, read where the call is polled.
+    pub(super) fn for_call(&self) -> Result<Client, Error> {
+        match self {
+            Self::Given(client) => Ok(client.clone()),
+            Self::OfTheRuntime => match Handle::try_current() {
+                Ok(runtime) => of_the_runtime(runtime.id()),
+                Err(_) => default_client(),
+            },
+        }
+    }
+}
+
+/// The kept client of `runtime`, built and kept when the store has none.
+fn of_the_runtime(runtime: Id) -> Result<Client, Error> {
+    if let Some(kept) = kept(runtime, None) {
+        return Ok(kept);
+    }
+    // Built outside the lock; a client that could not be built is not kept.
+    let built = default_client()?;
+    Ok(kept(runtime, Some(&built)).unwrap_or(built))
+}
+
+/// The store's client for `runtime`, or `built` kept and answered when it
+/// has none. The lock is held for this alone, never across an await, and a
+/// poisoned one is read as it stands: every state of the list is whole.
+fn kept(runtime: Id, built: Option<&Client>) -> Option<Client> {
+    RUNTIME_CLIENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take(runtime, built, MAX_RUNTIME_CLIENTS)
+}
+
+/// At most `cap` values by key, the one taken longest ago in front.
+struct Kept<K, V>(Vec<(K, V)>);
+
+impl<K: PartialEq, V: Clone> Kept<K, V> {
+    /// The value kept for `key`, moved to the back as the one taken last;
+    /// with none kept, `new` is kept (the front one leaving a full store)
+    /// and answered, and `None` when there is no `new`.
+    fn take(&mut self, key: K, new: Option<&V>, cap: usize) -> Option<V> {
+        if let Some(at) = self.0.iter().position(|(kept, _)| *kept == key) {
+            let entry = self.0.remove(at);
+            let value = entry.1.clone();
+            self.0.push(entry);
+            return Some(value);
+        }
+        let new = new?;
+        if self.0.len() >= cap {
+            self.0.remove(0);
+        }
+        self.0.push((key, new.clone()));
+        Some(new.clone())
+    }
+}
+
 /// A redirect is refused, as the reference's `redirect: 'error'` refuses it:
 /// the answer to a client that does not follow it.
 pub(super) fn redirect_refused(status: reqwest::StatusCode, call: &str) -> Error {
     Error::WalletError(format!("HTTP {status} for {call}: a redirect is refused"))
 }
+
+#[cfg(test)]
+#[path = "runtime_client_tests.rs"]
+mod runtime_client_tests;
 
 #[cfg(test)]
 mod tests {
