@@ -1,0 +1,464 @@
+//! [`TxSighashCache`], the owned midstates the interpreter shares, and the digest the node dispatches to: the original (pre-fork) digest and its scriptCode walk.
+
+use super::cache::bip143_preimage;
+use super::{
+    compute_hash_outputs, compute_hash_prevouts, compute_hash_sequence,
+    compute_sighash_for_signing, SighashParams, TxInput, TxOutput, SIGHASH_ANYONECANPAY,
+    SIGHASH_BASE_MASK, SIGHASH_CHRONICLE, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE,
+};
+use crate::primitives::encoding::Writer;
+use crate::primitives::hash::sha256d;
+use std::sync::OnceLock;
+
+#[cfg(any(feature = "script", test))]
+fn varint_size(n: u64) -> u64 {
+    match n {
+        0..=0xfc => 1,
+        0xfd..=0xffff => 3,
+        0x10000..=0xffffffff => 5,
+        _ => 9,
+    }
+}
+
+#[cfg(any(feature = "script", test))]
+pub(super) fn output_size(output: &TxOutput) -> u64 {
+    8 + varint_size(output.script.len() as u64) + output.script.len() as u64
+}
+
+/// [`SighashCache`](super::SighashCache)'s midstates over a transaction it owns, for sharing by
+/// reference or `Arc` among the spends of every input of that transaction
+/// (`Spend::with_transaction` in the script module): `hashPrevouts`,
+/// `hashSequence` and the ALL class's `hashOutputs` are each computed at
+/// most once per transaction, on first use, in the scope classes
+/// [`SighashCache`](super::SighashCache) caches them in. An in-range SINGLE's `hashOutputs` is the
+/// one output's and is not kept. `Sync`: the midstates are `OnceLock`s.
+///
+/// The digest reads no input's script, so the inputs may carry empty ones.
+#[derive(Debug, Clone)]
+pub struct TxSighashCache {
+    version: i32,
+    inputs: Vec<TxInput>,
+    outputs: Vec<TxOutput>,
+    locktime: u32,
+    hash_prevouts: OnceLock<[u8; 32]>,
+    hash_sequence: OnceLock<[u8; 32]>,
+    hash_outputs_all: OnceLock<[u8; 32]>,
+    #[cfg(any(feature = "script", test))]
+    output_bytes: u64,
+}
+
+impl TxSighashCache {
+    /// The cache over a transaction's parts; no midstate is computed yet.
+    pub fn new(version: i32, inputs: Vec<TxInput>, outputs: Vec<TxOutput>, locktime: u32) -> Self {
+        #[cfg(any(feature = "script", test))]
+        let output_bytes = outputs.iter().map(output_size).sum();
+        Self {
+            version,
+            inputs,
+            outputs,
+            locktime,
+            #[cfg(any(feature = "script", test))]
+            output_bytes,
+            hash_prevouts: OnceLock::new(),
+            hash_sequence: OnceLock::new(),
+            hash_outputs_all: OnceLock::new(),
+        }
+    }
+
+    /// The transaction's version.
+    pub fn version(&self) -> i32 {
+        self.version
+    }
+
+    /// The transaction's inputs.
+    pub fn inputs(&self) -> &[TxInput] {
+        &self.inputs
+    }
+
+    /// The transaction's outputs.
+    pub fn outputs(&self) -> &[TxOutput] {
+        &self.outputs
+    }
+
+    /// The transaction's lock time.
+    pub fn locktime(&self) -> u32 {
+        self.locktime
+    }
+
+    /// `hashPrevouts` for `scope`, as [`SighashCache::hash_prevouts`](super::SighashCache::hash_prevouts).
+    pub fn hash_prevouts(&self, scope: u32) -> [u8; 32] {
+        if (scope & SIGHASH_ANYONECANPAY) != 0 {
+            return [0u8; 32];
+        }
+        *self
+            .hash_prevouts
+            .get_or_init(|| compute_hash_prevouts(&self.inputs, scope))
+    }
+
+    /// `hashSequence` for `scope`, as [`SighashCache::hash_sequence`](super::SighashCache::hash_sequence).
+    pub fn hash_sequence(&self, scope: u32) -> [u8; 32] {
+        let base_type = scope & SIGHASH_BASE_MASK;
+        if (scope & SIGHASH_ANYONECANPAY) != 0
+            || base_type == SIGHASH_SINGLE
+            || base_type == SIGHASH_NONE
+        {
+            return [0u8; 32];
+        }
+        *self
+            .hash_sequence
+            .get_or_init(|| compute_hash_sequence(&self.inputs, scope))
+    }
+
+    /// `hashOutputs` for `(input_index, scope)`, as
+    /// [`SighashCache::hash_outputs`](super::SighashCache::hash_outputs).
+    pub fn hash_outputs(&self, input_index: usize, scope: u32) -> [u8; 32] {
+        let base_type = scope & SIGHASH_BASE_MASK;
+        if base_type != SIGHASH_SINGLE && base_type != SIGHASH_NONE {
+            *self
+                .hash_outputs_all
+                .get_or_init(|| compute_hash_outputs(&self.outputs, input_index, scope))
+        } else {
+            compute_hash_outputs(&self.outputs, input_index, scope)
+        }
+    }
+
+    /// Bytes the dispatched digest will hash, counted BEFORE hashing. Each
+    /// double hash includes its 32-byte second SHA-256 input. Shared BIP-143
+    /// cache hits cost zero; SINGLE outputs are not cached by this cache.
+    /// A concurrent cache fill may make this reservation conservative.
+    #[cfg(any(feature = "script", test))]
+    pub(crate) fn hashing_work(&self, input_index: usize, subscript: &[u8], scope: u32) -> u64 {
+        let base = scope & SIGHASH_BASE_MASK;
+        let anyone = scope & SIGHASH_ANYONECANPAY != 0;
+        if scope & SIGHASH_FORKID == 0 || scope & SIGHASH_CHRONICLE != 0 {
+            if input_index >= self.inputs.len()
+                || (base == SIGHASH_SINGLE && input_index >= self.outputs.len())
+            {
+                return 0; // The constant one, no hash.
+            }
+            let n_inputs = if anyone { 1 } else { self.inputs.len() as u64 };
+            let n_outputs = match base {
+                SIGHASH_NONE => 0,
+                SIGHASH_SINGLE => input_index as u64 + 1,
+                _ => self.outputs.len() as u64,
+            };
+            // Exactly the bytes write_script_code_original writes, including
+            // its declared length prefix on a truncated push.
+            let mut separators = 0;
+            let mut pc = 0;
+            loop {
+                let (op, next) = get_op(subscript, pc);
+                pc = next;
+                match op {
+                    Some(0xab) => separators += 1,
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            let script_bytes =
+                varint_size((subscript.len() - separators) as u64) + (pc - separators) as u64;
+            let outputs = match base {
+                SIGHASH_NONE => 0,
+                SIGHASH_SINGLE => input_index as u64 * 9 + output_size(&self.outputs[input_index]),
+                _ => self.output_bytes,
+            };
+            return 12 + varint_size(n_inputs) + n_inputs * 41 - 1
+                + script_bytes
+                + varint_size(n_outputs)
+                + outputs
+                + 32;
+        }
+        let mut bytes = 156 + varint_size(subscript.len() as u64) + subscript.len() as u64 + 32;
+        if !anyone && self.hash_prevouts.get().is_none() {
+            bytes += self.inputs.len() as u64 * 36 + 32;
+        }
+        if !anyone
+            && base != SIGHASH_SINGLE
+            && base != SIGHASH_NONE
+            && self.hash_sequence.get().is_none()
+        {
+            bytes += self.inputs.len() as u64 * 4 + 32;
+        }
+        if base != SIGHASH_SINGLE && base != SIGHASH_NONE {
+            if self.hash_outputs_all.get().is_none() {
+                bytes += self.output_bytes + 32;
+            }
+        } else if base == SIGHASH_SINGLE {
+            if let Some(output) = self.outputs.get(input_index) {
+                bytes += output_size(output) + 32;
+            }
+        }
+        bytes
+    }
+
+    /// The digest a signature over input `input_index` must verify against,
+    /// equal to [`compute_sighash_dispatched_for_signing`] over this
+    /// transaction: the BIP-143 digest from the shared midstates for a FORKID
+    /// scope without the CHRONICLE bit, the original digest otherwise (whose
+    /// serialization covers every input, as the reference's does).
+    ///
+    /// # Panics
+    ///
+    /// Under the BIP-143 digest, if `input_index` is out of range (the
+    /// contract of [`build_sighash_preimage`](super::build_sighash_preimage)).
+    #[allow(clippy::panic)] // #134: the documented `# Panics` contract; a Result here is a breaking change
+    pub fn sighash_dispatched_for_signing(
+        &self,
+        input_index: usize,
+        subscript: &[u8],
+        satoshis: u64,
+        scope: u32,
+    ) -> [u8; 32] {
+        if (scope & SIGHASH_FORKID) == 0 || (scope & SIGHASH_CHRONICLE) != 0 {
+            return compute_sighash_original_for_signing(&SighashParams {
+                version: self.version,
+                inputs: &self.inputs,
+                outputs: &self.outputs,
+                locktime: self.locktime,
+                input_index,
+                subscript,
+                satoshis,
+                scope,
+            });
+        }
+        let Some(input) = self.inputs.get(input_index) else {
+            panic!(
+                "input index {} out of range (transaction has {} inputs)",
+                input_index,
+                self.inputs.len()
+            )
+        };
+        let midstates = [
+            self.hash_prevouts(scope),
+            self.hash_sequence(scope),
+            self.hash_outputs(input_index, scope),
+        ];
+        sha256d(&bip143_preimage(
+            self.version,
+            input,
+            self.locktime,
+            midstates,
+            subscript,
+            satoshis,
+            scope,
+        ))
+    }
+}
+
+/// The constant the original digest returns instead of a hash when the input
+/// index is out of range or `SIGHASH_SINGLE` names an output the transaction
+/// does not have (`SignatureHashOriginal`, `interpreter.cpp:2089-2102`:
+/// `uint256S("0…01")`, the byte `0x01` first in the internal order a verifier
+/// consumes). A signature over it verifies, as it does on the reference.
+pub(super) const SIGHASH_ONE: [u8; 32] = {
+    let mut one = [0u8; 32];
+    one[0] = 1;
+    one
+};
+
+/// The digest a signature over `params` must verify against, dispatched as
+/// the reference's `SignatureHash` does with `SCRIPT_ENABLE_SIGHASH_FORKID`
+/// set (`interpreter.cpp:2118-2123`): the BIP143 digest when the scope
+/// carries the FORKID bit and not the CHRONICLE bit, the original digest
+/// otherwise. Internal byte order, as [`compute_sighash_for_signing`].
+pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32] {
+    if (params.scope & SIGHASH_FORKID) != 0 && (params.scope & SIGHASH_CHRONICLE) == 0 {
+        compute_sighash_for_signing(params)
+    } else {
+        compute_sighash_original_for_signing(params)
+    }
+}
+
+/// The original (pre-fork) digest, `SignatureHashOriginal`
+/// (`interpreter.cpp:2086-2110`): the constant `one` when the input index is out
+/// of range or the base type is `SIGHASH_SINGLE` and no output has that
+/// index, else the double SHA-256 of [`build_sighash_preimage_original()`].
+/// Internal byte order.
+pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32] {
+    let base = params.scope & SIGHASH_BASE_MASK;
+    if params.input_index >= params.inputs.len() {
+        return SIGHASH_ONE;
+    }
+    if base == SIGHASH_SINGLE && params.input_index >= params.outputs.len() {
+        return SIGHASH_ONE;
+    }
+    sha256d(&build_sighash_preimage_original(params))
+}
+
+/// The original serializer, `CTransactionSignatureSerializer::Serialize`
+/// (`interpreter.cpp:1841-1958`): the version; the inputs (only the signed one
+/// under ANYONECANPAY, `1897-1900`; the others with an empty script and, under
+/// SINGLE or NONE, a zero sequence, `1905-1915`; the signed one with the
+/// scriptCode as `SerializeScriptCode` writes it); the outputs (none
+/// under NONE; `input_index + 1` under SINGLE with the null output, value −1
+/// and an empty script, at every index but the signed one, `1923-1932`; all
+/// otherwise); the lock time; the 4-byte hash type. The caller handles the
+/// two `one` cases ([`compute_sighash_original_for_signing`]); here an input
+/// index or a SINGLE output index out of range is a bug and panics.
+pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8> {
+    let scope = params.scope;
+    let base = scope & SIGHASH_BASE_MASK;
+    let anyone_can_pay = (scope & SIGHASH_ANYONECANPAY) != 0;
+    let n_in = params.input_index;
+    assert!(
+        n_in < params.inputs.len(),
+        "input index {n_in} out of range"
+    );
+    let mut w = Writer::new();
+    w.write_i32_le(params.version);
+    let n_inputs = if anyone_can_pay {
+        1
+    } else {
+        params.inputs.len()
+    };
+    w.write_var_int(n_inputs as u64);
+    for i in 0..n_inputs {
+        let idx = if anyone_can_pay { n_in } else { i };
+        let input = &params.inputs[idx];
+        w.write_bytes(&input.txid);
+        w.write_u32_le(input.output_index);
+        if idx == n_in {
+            write_script_code_original(&mut w, params.subscript);
+        } else {
+            w.write_var_int(0);
+        }
+        if idx != n_in && (base == SIGHASH_SINGLE || base == SIGHASH_NONE) {
+            w.write_u32_le(0);
+        } else {
+            w.write_u32_le(input.sequence);
+        }
+    }
+    let n_outputs = if base == SIGHASH_NONE {
+        0
+    } else if base == SIGHASH_SINGLE {
+        n_in + 1
+    } else {
+        params.outputs.len()
+    };
+    w.write_var_int(n_outputs as u64);
+    // the slice, not `.take(n_outputs)`: a SINGLE index past the outputs panics, never a short list
+    for (o, output) in params.outputs[..n_outputs].iter().enumerate() {
+        if base == SIGHASH_SINGLE && o != n_in {
+            // `CTxOut()`: nValue −1, an empty script
+            w.write_u64_le(u64::MAX);
+            w.write_var_int(0);
+        } else {
+            w.write_u64_le(output.satoshis);
+            w.write_var_int(output.script.len() as u64);
+            w.write_bytes(&output.script);
+        }
+    }
+    w.write_u32_le(params.locktime);
+    w.write_u32_le(scope);
+    w.into_bytes()
+}
+
+/// `SerializeScriptCode` (`interpreter.cpp:1864-1892`): a length prefix of
+/// the scriptCode's size minus the `OP_CODESEPARATOR`s the parser reads, then
+/// the bytes of the opcodes the parser reads with the separators removed,
+/// stopping where `GetOp` fails (`script.h:164-195`: a push whose length
+/// bytes or payload are short leaves the iterator past the opcode and any
+/// whole length prefix it read, and the bytes written stop there while the
+/// prefix still counts the whole scriptCode).
+fn write_script_code_original(w: &mut Writer, script_code: &[u8]) {
+    const OP_CODESEPARATOR: u8 = 0xab;
+    let mut separators = 0usize;
+    let mut pc = 0usize;
+    while let (Some(op), next) = get_op(script_code, pc) {
+        if op == OP_CODESEPARATOR {
+            separators += 1;
+        }
+        pc = next;
+    }
+    w.write_var_int((script_code.len() - separators) as u64);
+    let mut begin = 0usize;
+    let mut pc = 0usize;
+    loop {
+        let (op, next) = get_op(script_code, pc);
+        match op {
+            Some(OP_CODESEPARATOR) => {
+                w.write_bytes(&script_code[begin..next - 1]);
+                begin = next;
+                pc = next;
+            }
+            Some(_) => pc = next,
+            None => {
+                pc = next;
+                break;
+            }
+        }
+    }
+    if begin != script_code.len() {
+        w.write_bytes(&script_code[begin..pc]);
+    }
+}
+
+/// The bytes of `script` after its last `OP_CODESEPARATOR` as the reference's
+/// parser reads it (`GetOp`, `script.h:164-195`: a `0xab` inside push data is
+/// data), the whole script when it has none. The walk stops where a push is
+/// truncated, as the interpreter's does (`interpreter.cpp:450-451`).
+///
+/// Its one caller is the script templates' signing path, so it compiles only
+/// with `script`: a slice without it (`primitives`, `block`, `compat`, `totp`)
+/// otherwise carries a dead function, and a consumer that denies warnings
+/// cannot build it (#115).
+#[cfg(feature = "script")]
+pub(crate) fn after_last_code_separator(script: &[u8]) -> &[u8] {
+    const OP_CODESEPARATOR: u8 = 0xab;
+    let mut begin = 0usize;
+    let mut pc = 0usize;
+    while let (Some(op), next) = get_op(script, pc) {
+        if op == OP_CODESEPARATOR {
+            begin = next;
+        }
+        pc = next;
+    }
+    script.get(begin..).unwrap_or(&[])
+}
+
+/// `CScript::GetOp2` (`script.h:164-195`): the opcode at `pc` and the
+/// position after it and its push data, or `None` with the position the
+/// reference's iterator is left at when the read fails (past the opcode, and
+/// past a length prefix that was whole).
+fn get_op(bytes: &[u8], mut pc: usize) -> (Option<u8>, usize) {
+    const OP_PUSHDATA1: u8 = 0x4c;
+    const OP_PUSHDATA2: u8 = 0x4d;
+    const OP_PUSHDATA4: u8 = 0x4e;
+    if pc >= bytes.len() {
+        return (None, pc);
+    }
+    let opcode = bytes[pc];
+    pc += 1;
+    if opcode <= OP_PUSHDATA4 {
+        let size: usize = if opcode < OP_PUSHDATA1 {
+            opcode as usize
+        } else if opcode == OP_PUSHDATA1 {
+            if bytes.len() - pc < 1 {
+                return (None, pc);
+            }
+            let n = bytes[pc] as usize;
+            pc += 1;
+            n
+        } else if opcode == OP_PUSHDATA2 {
+            if bytes.len() - pc < 2 {
+                return (None, pc);
+            }
+            let n = u16::from_le_bytes([bytes[pc], bytes[pc + 1]]) as usize;
+            pc += 2;
+            n
+        } else {
+            if bytes.len() - pc < 4 {
+                return (None, pc);
+            }
+            let n = u32::from_le_bytes([bytes[pc], bytes[pc + 1], bytes[pc + 2], bytes[pc + 3]])
+                as usize;
+            pc += 4;
+            n
+        };
+        if bytes.len() - pc < size {
+            return (None, pc);
+        }
+        pc += size;
+    }
+    (Some(opcode), pc)
+}
