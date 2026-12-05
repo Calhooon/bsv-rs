@@ -283,7 +283,8 @@ Key exports: `PrivateKey`, `PublicKey`, `SharedSecret`, `Signature`, `sign`, `ve
 | File | Lines | Purpose |
 |------|-------|---------|
 | `mod.rs` | 75 | Module exports |
-| `sighash.rs` | 623 | BIP-143 style sighash computation |
+| `sighash.rs` | 503 | BIP-143 style sighash computation: the parsed types, the free digest functions and the module's public paths |
+| `sighash/` | 1,348 | `cache.rs` (`SighashCache`, the BIP-143 preimage writer), `dispatch.rs` (`TxSighashCache`, the original digest and the dispatch), two unit-test files |
 | `tx_signature.rs` | 309 | Transaction signature encoding/decoding with sighash scope |
 | `schnorr.rs` | 413 | Schnorr zero-knowledge proofs for ECDH verification |
 | `shamir.rs` | 612 | BRC-140 Shamir backup (#854), the reference's writer and reader; `split_private_key_with` (bsv-rs#180) |

@@ -1590,36 +1590,16 @@ primitives/bsv/sighash.rs			pub const SIGHASH_FORKID: u32
 primitives/bsv/sighash.rs			pub const SIGHASH_NONE: u32
 primitives/bsv/sighash.rs			pub const SIGHASH_SINGLE: u32
 primitives/bsv/sighash.rs			pub fn build_sighash_preimage(params: &SighashParams) -> Vec<u8>
-primitives/bsv/sighash.rs			pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8>
 primitives/bsv/sighash.rs			pub fn compute_sighash(params: &SighashParams) -> [u8; 32]
-primitives/bsv/sighash.rs			pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32]
 primitives/bsv/sighash.rs			pub fn compute_sighash_for_signing(params: &SighashParams) -> [u8; 32]
 primitives/bsv/sighash.rs			pub fn compute_sighash_from_raw(raw_tx: &[u8], input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
-primitives/bsv/sighash.rs			pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32]
 primitives/bsv/sighash.rs			pub fn parse_transaction(raw: &[u8]) -> Result<RawTransaction>
+primitives/bsv/sighash.rs			pub use cache::SighashCache
+primitives/bsv/sighash.rs			pub use dispatch::{ build_sighash_preimage_original, compute_sighash_dispatched_for_signing, compute_sighash_original_for_signing, TxSighashCache}
 primitives/bsv/sighash.rs		#[derive(Debug)]	pub struct SighashParams<'a>
 primitives/bsv/sighash.rs		#[derive(Debug, Clone)]	pub struct RawTransaction
-primitives/bsv/sighash.rs		#[derive(Debug, Clone)]	pub struct SighashCache<'t>
 primitives/bsv/sighash.rs		#[derive(Debug, Clone)]	pub struct TxInput
 primitives/bsv/sighash.rs		#[derive(Debug, Clone)]	pub struct TxOutput
-primitives/bsv/sighash.rs		#[derive(Debug, Clone)]	pub struct TxSighashCache
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn hash_outputs(&self, input_index: usize, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn hash_prevouts(&self, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn hash_sequence(&self, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn inputs(&self) -> &[TxInput]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn locktime(&self) -> u32
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn new(version: i32, inputs: Vec<TxInput>, outputs: Vec<TxOutput>, locktime: u32) -> Self
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn outputs(&self) -> &[TxOutput]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn sighash_dispatched_for_signing(&self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl TxSighashCache		pub fn version(&self) -> i32
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn from_parts(version: i32, inputs: &'t [TxInput], outputs: &'t [TxOutput], locktime: u32) -> Self
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn hash_outputs(&mut self, input_index: usize, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn hash_prevouts(&mut self, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn hash_sequence(&mut self, scope: u32) -> [u8; 32]
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn new(tx: &'t RawTransaction) -> Self
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn preimage(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<Vec<u8>>
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn sighash(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
-primitives/bsv/sighash.rs	impl<'t> SighashCache<'t>		pub fn sighash_for_signing(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
 primitives/bsv/sighash.rs	struct RawTransaction		pub inputs: Vec<TxInput>
 primitives/bsv/sighash.rs	struct RawTransaction		pub locktime: u32
 primitives/bsv/sighash.rs	struct RawTransaction		pub outputs: Vec<TxOutput>
@@ -1638,6 +1618,28 @@ primitives/bsv/sighash.rs	struct TxInput		pub sequence: u32
 primitives/bsv/sighash.rs	struct TxInput		pub txid: [u8; 32]
 primitives/bsv/sighash.rs	struct TxOutput		pub satoshis: u64
 primitives/bsv/sighash.rs	struct TxOutput		pub script: Vec<u8>
+primitives/bsv/sighash/cache.rs		#[derive(Debug, Clone)]	pub struct SighashCache<'t>
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn from_parts(version: i32, inputs: &'t [TxInput], outputs: &'t [TxOutput], locktime: u32) -> Self
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn hash_outputs(&mut self, input_index: usize, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn hash_prevouts(&mut self, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn hash_sequence(&mut self, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn new(tx: &'t RawTransaction) -> Self
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn preimage(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<Vec<u8>>
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn sighash(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
+primitives/bsv/sighash/cache.rs	impl<'t> SighashCache<'t>		pub fn sighash_for_signing(&mut self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> Result<[u8; 32]>
+primitives/bsv/sighash/dispatch.rs			pub fn build_sighash_preimage_original(params: &SighashParams) -> Vec<u8>
+primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_dispatched_for_signing(params: &SighashParams) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs			pub fn compute_sighash_original_for_signing(params: &SighashParams) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs		#[derive(Debug, Clone)]	pub struct TxSighashCache
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_outputs(&self, input_index: usize, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_prevouts(&self, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn hash_sequence(&self, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn inputs(&self) -> &[TxInput]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn locktime(&self) -> u32
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn new(version: i32, inputs: Vec<TxInput>, outputs: Vec<TxOutput>, locktime: u32) -> Self
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn outputs(&self) -> &[TxOutput]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn sighash_dispatched_for_signing(&self, input_index: usize, subscript: &[u8], satoshis: u64, scope: u32) -> [u8; 32]
+primitives/bsv/sighash/dispatch.rs	impl TxSighashCache		pub fn version(&self) -> i32
 primitives/bsv/tx_signature.rs			impl std::fmt::Debug for TransactionSignature
 primitives/bsv/tx_signature.rs			impl std::fmt::Display for TransactionSignature
 primitives/bsv/tx_signature.rs			pub use crate::primitives::bsv::sighash::{ SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_NONE, SIGHASH_SINGLE}

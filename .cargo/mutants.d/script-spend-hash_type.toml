@@ -5,7 +5,7 @@ exclude_re = [
   # src/script/spend/hash_type.rs:35:52 and 35:69, `|` to `^` in
   # `Spend::check_signature_hash_type` (#705, the same run). The mask clears the three modifier
   # bits `SIGHASH_CHRONICLE | SIGHASH_FORKID | SIGHASH_ANYONECANPAY`, the disjoint single bits
-  # 0x20, 0x40 and 0x80 (primitives/bsv/sighash.rs:97,100,106; bitcoin-sv v1.2.3
+  # 0x20, 0x40 and 0x80 (primitives/bsv/sighash.rs:115,106,109; bitcoin-sv v1.2.3
   # sighashtype.h:16-21), so `^` and `|` give 0xe0 at either operator: the rule of
   # template.rs:235:36 (`script-template.toml`). Three independent reads accept the two as
   # equivalent.
