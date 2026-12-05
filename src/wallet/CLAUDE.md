@@ -51,7 +51,7 @@ Transport layer implementations for wallet communication (requires `http` featur
 ### wire/
 Wire protocol implementation for binary wallet communication:
 - `mod.rs` - Module definitions and re-exports
-- `encoding.rs` - Binary encoding/decoding for all wallet types (~2,395 lines)
+- `encoding.rs` - Binary encoding/decoding for all wallet types: `WireReader`, the `WireWriter` type; `writer.rs` the writer's methods; the unit tests in `encoding_scalar_tests.rs` and `encoding_record_tests.rs`
 - `txid_codec.rs` - `read_txid`/`write_txid`, the one pair that converts a `Txid` to and from the 32 display-order bytes the wallet wire and the certificate binary carry (#843, W1)
 - `calls.rs` - Call frame definitions for all 28 wallet operations; an unknown code refused as `Invalid call code: N`, the reference's words (#914)
 - `transceiver.rs` - Protocol transceiver (`WalletWireTransceiver`); `linkage.rs` its two linkage calls (#406)

@@ -529,12 +529,12 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/types.rs validate_protocol_name", |s| {
             wallet::validate_protocol_name(s)
         }),
-        door!("wallet/wire/encoding.rs write_outpoint_string", |s| {
+        door!("wallet/wire/writer.rs write_outpoint_string", |s| {
             wallet::wire::WireWriter::new()
                 .write_outpoint_string(s)
                 .is_ok()
         }),
-        door!("wallet/wire/encoding.rs write_txid_hex", |s| {
+        door!("wallet/wire/writer.rs write_txid_hex", |s| {
             wallet::wire::WireWriter::new().write_txid_hex(s).is_ok()
         }),
         door!("wallet/validation.rs validate_hex_string", |s| {
@@ -629,13 +629,13 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/transaction.rs add_hash_puzzle_output", |s| {
             transaction::Transaction::new().add_hash_puzzle_output(s, s, 1)
         }),
-        door!("wallet/wire/encoding.rs write_string", |s| {
+        door!("wallet/wire/writer.rs write_string", |s| {
             wallet::wire::WireWriter::new()
                 .write_string(s)
                 .as_bytes()
                 .len()
         }),
-        door!("wallet/wire/encoding.rs write_optional_string", |s| {
+        door!("wallet/wire/writer.rs write_optional_string", |s| {
             wallet::wire::WireWriter::new()
                 .write_optional_string(Some(s))
                 .as_bytes()

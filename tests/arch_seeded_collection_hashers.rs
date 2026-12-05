@@ -62,7 +62,7 @@ const CENSUS: &[(&str, usize)] = &[
     (OWN_NAME, 0),
     (OWN_CALL_VALUE, 0),
     (CALLERS_MAP, 21),
-    (PUBLIC_SHAPE, 10),
+    (PUBLIC_SHAPE, 11),
     (ALIAS, 3),
 ];
 
