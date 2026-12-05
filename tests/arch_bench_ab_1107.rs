@@ -22,6 +22,11 @@
 //! and, since #1247, the `lint` job of `ci.yml` on every pull request;
 //! this file holds the workflow's shape on every pull request. Read at the string level; no
 //! network, no environment.
+//!
+//! Since #1247 a dispatch can ask for the build alone (`bench_build_only`, off by default): it
+//! runs the two jobs a tag's call runs (the benches' build, the scoreboard), measures and
+//! compares nothing, and says so in one sentence of its summary. The weekly run dispatches it
+//! so; the nightly's bench leg and a hand dispatch keep the comparison (`build_only_refusals`).
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
 use std::path::Path;
@@ -568,8 +573,8 @@ fn a_planted_return_to_the_old_check_is_refused_1107() {
     }
 }
 
-/// What the two dispatchers of `bench.yml` (`weekly.yml`, `nightly.yml`) read of a run that
-/// concluded success: the conclusion of the job named as `bench.yml`'s `resolution` job is named,
+/// What a dispatcher of `bench.yml`'s comparison (`nightly.yml`; `weekly.yml` dispatches the
+/// build alone since #1247, `build_only_refusals`) reads of a run that concluded success: the conclusion of the job named as `bench.yml`'s `resolution` job is named,
 /// so a run whose A/B left rows unresolved is a warning there, never a silent pass.
 fn dispatcher_refusals(bench: &str, dispatchers: &[(&str, String)]) -> Vec<String> {
     let mut errors = Vec::new();
@@ -597,10 +602,8 @@ fn dispatcher_refusals(bench: &str, dispatchers: &[(&str, String)]) -> Vec<Strin
 #[test]
 fn the_dispatchers_read_an_unresolved_bench_run_as_a_warning_1107() {
     let bench = read(".github/workflows/bench.yml");
-    let dispatchers = vec![
-        ("weekly.yml", read(".github/workflows/weekly.yml")),
-        ("nightly.yml", read(".github/workflows/nightly.yml")),
-    ];
+    // The nightly's bench leg alone: the weekly run dispatches no comparison since #1247.
+    let dispatchers = vec![("nightly.yml", read(".github/workflows/nightly.yml"))];
     let errors = dispatcher_refusals(&bench, &dispatchers);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     // Planted: the job renamed in bench.yml, and each dispatcher's read removed.
@@ -756,7 +759,7 @@ fn the_default_base_is_the_newest_version_tag_among_the_heads_ancestors_1247() {
 /// The gate's warning on a pass that set rows apart, as its job's log carries it after the count.
 const APART_WARNING: &str = " A/B rows not comparable (the input differs)";
 
-/// What the two dispatchers say of a successful bench run whose `A/B every row resolved` job
+/// What a dispatcher of the comparison (`nightly.yml`) says of a successful bench run whose `A/B every row resolved` job
 /// did not succeed (#1247): they read the gate's log for its own warning's count, and a pass
 /// that set rows apart is announced as rows not comparable with that count, a run with rows
 /// unresolved as before, and a log they could not read as either, never as unresolved alone.
@@ -825,10 +828,8 @@ fn apart_refusals(bench: &str, dispatchers: &[(&str, String)]) -> Vec<String> {
 #[test]
 fn the_dispatchers_announce_a_pass_that_set_rows_apart_in_its_own_words_1247() {
     let bench = read(".github/workflows/bench.yml");
-    let dispatchers = vec![
-        ("weekly.yml", read(".github/workflows/weekly.yml")),
-        ("nightly.yml", read(".github/workflows/nightly.yml")),
-    ];
+    // The nightly's bench leg alone: the weekly run dispatches no comparison since #1247.
+    let dispatchers = vec![("nightly.yml", read(".github/workflows/nightly.yml"))];
     let errors = apart_refusals(&bench, &dispatchers);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     // Planted: the gate's warning reworded, and in each dispatcher the log's read removed, the
@@ -900,4 +901,216 @@ fn a_pull_request_runs_the_tools_own_tests_1247() {
     ] {
         assert_eq!(tool_tests_refusals(&copy).len(), 1);
     }
+}
+
+/// The one sentence a build-only run writes into its summary and its log.
+const BUILD_ONLY_SENTENCE: &str = "bench: BUILD ONLY at $GITHUB_SHA: every bench was built (cargo bench --no-run --all-features --locked) and the scoreboard ran, as a tag's run does; NO benchmark was measured and NO speed was compared, so this green says nothing about a regression (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md).";
+/// The gate's condition: never a tag, never a dispatch that asks for the build alone.
+const GATE_IF: &str =
+    "    if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.bench_build_only != true }}\n";
+const BUILD_ONLY_STEP: &str = "Say what a build-only run judged";
+
+/// The workflow's concurrency group: a baseline record and a build-only dispatch each marked.
+const BUILD_ONLY_GROUP: &str = "\nconcurrency:\n  group: bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ inputs.bench_build_only && 'build-only-' || '' }}${{ github.ref }}\n";
+
+/// A job's own `if:` line (indent 4), or none.
+fn job_if(job: &str) -> Option<&str> {
+    job.lines().find(|l| l.starts_with("    if: "))
+}
+
+/// Every way a build-only dispatch can stop being what a tag's call runs, stop saying what it
+/// did not judge, or be asked for by the wrong dispatcher (#1247), by name.
+fn build_only_refusals(bench: &str, weekly: &str, nightly: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    // the input: a boolean, off unless a dispatch sets it
+    let declared = bench
+        .split_once("\n      bench_build_only:\n")
+        .map(|(_, rest)| rest.lines().take(3).collect::<Vec<_>>());
+    match declared.as_deref() {
+        Some([d, "        type: boolean", "        default: false"])
+            if d.starts_with("        description: ") && d.contains("no speed compared") => {}
+        _ => errors.push(
+            "bench.yml must declare the dispatch input `bench_build_only`, a boolean whose default is false".into(),
+        ),
+    }
+    // the jobs: one condition turns the comparison off, on a tag and on a build-only dispatch,
+    // and the jobs that hang on the gate skip with it; the build and the scoreboard always run
+    let gate = job(bench, "benchmarks").unwrap_or_default();
+    if !gate.contains(GATE_IF) {
+        errors.push(
+            "the gate must not run on a tag nor on a dispatch with bench_build_only set".into(),
+        );
+    }
+    if job(bench, "benchmarks-build").is_none_or(|j| job_if(j).is_some()) {
+        errors.push("the benches' build must run on every run, a build-only one included".into());
+    }
+    let board = job(bench, "scoreboard").unwrap_or_default();
+    if job_if(board) != Some("    if: always()") {
+        errors.push("the scoreboard must run on every run, a build-only one included".into());
+    }
+    if !board.contains("    needs: [benchmarks, baseline, benchmarks-build]\n") {
+        errors.push(
+            "the scoreboard must need the benches' build, whose result the sentence's step reads"
+                .into(),
+        );
+    }
+    for (id, cond) in [
+        (
+            "baseline",
+            "    if: ${{ !cancelled() && needs.benchmarks.outputs.entry == 'true' }}",
+        ),
+        (
+            "resolution",
+            "    if: ${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}",
+        ),
+    ] {
+        let j = job(bench, id).unwrap_or_default();
+        if job_if(j) != Some(cond) || !j.contains("    needs: benchmarks\n") {
+            errors.push(format!(
+                "the `{id}` job must run only on what the gate measured, so it is skipped where the gate is"
+            ));
+        }
+    }
+    if bench.matches("inputs.bench_build_only").count() != 3 {
+        errors.push(
+            "bench_build_only must be read by the concurrency group, the gate's condition and the sentence's step alone"
+                .into(),
+        );
+    }
+    // its own concurrency mark: a build-only run never waits behind a comparison on the same ref
+    if !bench.contains(BUILD_ONLY_GROUP) {
+        errors.push(
+            "a build-only dispatch must have its own concurrency mark, so it never waits behind a comparison on its ref"
+                .into(),
+        );
+    }
+    // the sentence: the scoreboard job's last step, on a build-only run whose build succeeded
+    match steps(board).last() {
+        Some(s)
+            if s.contains(&format!("name: {BUILD_ONLY_STEP}\n"))
+                && s.contains("        if: ${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}\n")
+                && s.contains(&format!(
+                    "          echo \"{BUILD_ONLY_SENTENCE}\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n"
+                )) => {}
+        _ => errors.push(
+            "a build-only run must end by saying in its summary what was built and that no speed was compared".into(),
+        ),
+    }
+    // the dispatchers: the weekly run asks for the build alone and reads no A/B job; the
+    // nightly's leg keeps the comparison, so its plumbing is still run by a dispatcher
+    let starts = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("gh workflow run bench.yml "))
+            .map(str::to_owned)
+            .collect()
+    };
+    match starts(weekly).as_slice() {
+        [line] if line.ends_with(" --ref \"$LINE_REF\" -f bench_build_only=true") => {}
+        other => errors.push(format!(
+            "weekly.yml must dispatch bench.yml once, with `-f bench_build_only=true` and no other input: {other:?}"
+        )),
+    }
+    for name in ["A/B every row resolved", "Benchmark Regression Check"] {
+        if weekly.contains(name) {
+            errors.push(format!(
+                "weekly.yml must not read the job `{name}`, which its build-only dispatch never runs"
+            ));
+        }
+    }
+    match starts(nightly).as_slice() {
+        [line] if !line.contains("bench_build_only") && !line.contains(" -f ") => {}
+        other => errors.push(format!(
+            "nightly.yml must dispatch bench.yml once with the comparison on: {other:?}"
+        )),
+    }
+    errors
+}
+
+/// The weekly run's charter is what a tag's run calls (#1025), and a tag's call of `bench.yml`
+/// builds the benches and runs the scoreboard and never compares; the hosted A/B answered no
+/// `PASS` in nine two-attempt runs and named rows between trees of one measured source, and the
+/// week of 2026-12-05 was red on one such row with both tag-called jobs green (#1247). So a
+/// dispatch can ask for the build alone, off by default; the weekly run asks for it and reads
+/// no A/B job; the run says in one sentence that nothing was measured or compared.
+#[test]
+fn a_build_only_dispatch_runs_what_a_tags_call_runs_and_says_what_it_did_not_judge_1247() {
+    let bench = read(".github/workflows/bench.yml");
+    let weekly = read(".github/workflows/weekly.yml");
+    let nightly = read(".github/workflows/nightly.yml");
+    let errors = build_only_refusals(&bench, &weekly, &nightly);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let plant = |text: &str, from: &str, to: &str| {
+        assert!(text.contains(from), "the plant's anchor: {from}");
+        text.replacen(from, to, 1)
+    };
+    let input = "        type: boolean\n        default: false\n  workflow_call:";
+    let bench_plants = [
+        // the default on: a hand dispatch, the nightly and step 4's would compare nothing
+        (input, "        type: boolean\n        default: true\n  workflow_call:", "whose default is false"),
+        (input, "        type: string\n        default: false\n  workflow_call:", "whose default is false"),
+        // the comparison back on for a build-only dispatch, three ways
+        (" && inputs.bench_build_only != true }}", " }}", "must not run on a tag nor on a dispatch"),
+        ("inputs.bench_build_only != true }}", "inputs.bench_build_only == true }}", "must not run on a tag nor on a dispatch"),
+        ("!startsWith(github.ref, 'refs/tags/') && inputs", "inputs", "must not run on a tag nor on a dispatch"),
+        // a job that would run without the gate
+        ("    if: ${{ !cancelled() && needs.benchmarks.outputs.entry == 'true' }}", "    if: ${{ !cancelled() }}", "the `baseline` job must run only"),
+        ("needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0'", "needs.benchmarks.result != 'failure'", "the `resolution` job must run only"),
+        ("    name: scoreboard\n    if: always()\n", "    name: scoreboard\n    if: ${{ inputs.bench_build_only != true }}\n", "the scoreboard must run on every run"),
+        ("    name: Benchmarks Build\n", "    name: Benchmarks Build\n    if: ${{ inputs.bench_build_only != true }}\n", "the benches' build must run on every run"),
+        ("    needs: [benchmarks, baseline, benchmarks-build]\n", "    needs: [benchmarks, baseline]\n", "the scoreboard must need the benches' build"),
+        // the build-only run back in the comparison's concurrency group, or marked as a record is
+        ("${{ inputs.bench_build_only && 'build-only-' || '' }}", "", "must have its own concurrency mark"),
+        ("${{ inputs.bench_build_only && 'build-only-' || '' }}", "${{ inputs.bench_build_only && 'record-' || '' }}", "must have its own concurrency mark"),
+        // the sentence: gone silent, said of a build that failed, or saying less
+        ("        if: ${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}\n", "        if: ${{ false }}\n", "must end by saying"),
+        (" && needs.benchmarks-build.result == 'success' }}\n        run: |\n          echo \"bench: BUILD ONLY", " }}\n        run: |\n          echo \"bench: BUILD ONLY", "must end by saying"),
+        ("NO benchmark was measured and NO speed was compared, ", "", "must end by saying"),
+        ("so this green says nothing about a regression ", "", "must end by saying"),
+        (" | tee -a \"$GITHUB_STEP_SUMMARY\"\n", "\n", "must end by saying"),
+    ];
+    for (from, to, needle) in bench_plants {
+        let copy = if from == " | tee -a \"$GITHUB_STEP_SUMMARY\"\n" {
+            // the sentence's own line is the file's last use of the summary by `tee`
+            let at = bench.rfind(from).expect("the sentence's tee");
+            format!("{}{to}{}", &bench[..at], &bench[at + from.len()..])
+        } else {
+            plant(&bench, from, to)
+        };
+        let errors = build_only_refusals(&copy, &weekly, &nightly);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+    let weekly_plants = [
+        // the comparison turned back on by the week, three ways
+        (" -f bench_build_only=true", "", "weekly.yml must dispatch bench.yml once, with"),
+        (" -f bench_build_only=true", " -f bench_build_only=false", "weekly.yml must dispatch bench.yml once, with"),
+        (" -f bench_build_only=true", " -f bench_build_only=true -f bench_base=v0.9.0", "weekly.yml must dispatch bench.yml once, with"),
+        // the week reading a job its dispatch never runs
+        ("            success)\n", "            success)\n              gh run view \"$run\" --json jobs --jq '[.jobs[] | select(.name == \"A/B every row resolved\") | .conclusion][0]'\n", "weekly.yml must not read the job `A/B every row resolved`"),
+    ];
+    for (from, to, needle) in weekly_plants {
+        let copy = if from == "            success)\n" {
+            let at = weekly.rfind(from).expect("the bench leg's success arm");
+            format!("{}{to}{}", &weekly[..at], &weekly[at + from.len()..])
+        } else {
+            plant(&weekly, from, to)
+        };
+        let errors = build_only_refusals(&bench, &copy, &nightly);
+        assert!(
+            errors.iter().any(|e| e.contains(needle)),
+            "a plant refused for `{needle}`: {errors:?}"
+        );
+    }
+    // the nightly's leg given the build alone: no dispatcher would run the A/B's plumbing
+    let copy = plant(
+        &nightly,
+        "gh workflow run bench.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE\"",
+        "gh workflow run bench.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE\" -f bench_build_only=true",
+    );
+    assert!(build_only_refusals(&bench, &weekly, &copy)
+        .iter()
+        .any(|e| e.contains("nightly.yml must dispatch bench.yml once with the comparison on")));
 }

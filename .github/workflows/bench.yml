@@ -5,7 +5,10 @@ name: Bench
 # push run (ci.yml runs the required set, nothing more; the owner's word of 2026-10-27, the
 # keeper's ruling). On demand (`gh workflow run bench.yml --ref <line>`, a baseline record with
 # `-f bench_baseline_record=true`; benches/README.md) and called by release.yml on every version
-# tag before it publishes (build and scoreboard only; comparisons skip tag refs).
+# tag before it publishes (build and scoreboard only; comparisons skip tag refs). A dispatch
+# with `-f bench_build_only=true` runs what a tag's call runs, on a branch: the benches are built
+# and the scoreboard runs, no benchmark is measured and no speed is compared, and the summary
+# says so in one sentence (the weekly run's dispatch, weekly.yml; #1247).
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +20,10 @@ on:
         description: The A/B's base revision (default the newest v* tag by version among the head's ancestors, the head's own excepted)
         type: string
         default: ''
+      bench_build_only:
+        description: Build the benches and run the scoreboard alone, as a tag's call does - no benchmark measured, no speed compared, no baseline recorded (the weekly run sets it; off, the A/B runs)
+        type: boolean
+        default: false
   workflow_call:
     secrets:
       BSV_SCRIPT_CORPUS_TOKEN:
@@ -31,9 +38,10 @@ env:
   RUSTFLAGS: -Dwarnings
 
 # a newer dispatch on the same ref waits for the one running; a tag's call is never cancelled;
-# a baseline record has its own mark, so a record and a plain run never wait on each other
+# a baseline record and a build-only dispatch (#1247) each have their own mark, so neither waits
+# on a plain run nor a plain run on it (the week's four-minute build never queues behind an A/B)
 concurrency:
-  group: bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ github.ref }}
+  group: bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ inputs.bench_build_only && 'build-only-' || '' }}${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -70,8 +78,10 @@ jobs:
   benchmarks:
     name: Benchmark Regression Check
     # A reusable workflow sees its caller's ref: release.yml supplies refs/tags/v* (#515).
-    # Keep comparisons on branch dispatches and permit PR callers, never a tag (even dispatched).
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    # Keep comparisons on branch dispatches and permit PR callers, never a tag (even dispatched),
+    # and never a dispatch that asks for the build alone (bench_build_only, #1247: absent on a
+    # call, where it reads as not set, so only a dispatch that sets it turns the comparison off).
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.bench_build_only != true }}
     runs-on: ubuntu-24.04
     # The gate is an A/B on this one runner (#1107): the base (the bench_base input, a pull
     # request's merge base, else the newest v* tag by version among the head's ancestors, a tag
@@ -443,7 +453,7 @@ jobs:
   # Green only when the A/B compared every row and left none unresolved (#1107): with a row over
   # +5% in both attempts but not over 50 ns in both, which a hosted runner cannot tell from two
   # builds' layout, it is skipped, never green, and the rows are named in the gate's log and
-  # summary. Skipped as well where a pass set rows apart as not comparable (#1247). Skipped too where the A/B did not run (a tag's call, a baseline record) or the gate failed: a
+  # summary. Skipped as well where a pass set rows apart as not comparable (#1247). Skipped too where the A/B did not run (a tag's call, a build-only dispatch, a baseline record) or the gate failed: a
   # skip says the A/B left no green verdict, read the gate's log for which. Not a required context.
   resolution:
     name: A/B every row resolved
@@ -559,3 +569,11 @@ jobs:
           if report["errors"]:
               raise SystemExit("scoreboard: collection failed; see the JSON errors")
           PY
+
+      # A build-only dispatch (bench_build_only, the weekly run's, #1247) ran the two jobs a tag's
+      # call runs. One sentence in the summary and the log says what its green witnessed and what
+      # it did not, written only once the benches were built and the scoreboard above ran.
+      - name: Say what a build-only run judged
+        if: ${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}
+        run: |
+          echo "bench: BUILD ONLY at $GITHUB_SHA: every bench was built (cargo bench --no-run --all-features --locked) and the scoreboard ran, as a tag's run does; NO benchmark was measured and NO speed was compared, so this green says nothing about a regression (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md)." | tee -a "$GITHUB_STEP_SUMMARY"

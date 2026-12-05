@@ -520,7 +520,7 @@ const GROUPS: [(&str, &str, &str); 26] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
-    ("bench.yml", "concurrency/group", "bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ github.ref }}"),
+    ("bench.yml", "concurrency/group", "bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ inputs.bench_build_only && 'build-only-' || '' }}${{ github.ref }}"),
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "ci-${{ github.event_name }}-${{ github.ref }}"),
     ("docs.yml", "concurrency/cancel-in-progress", "false"),
@@ -595,7 +595,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 66] = [
+const TRIGGERS: [(&str, &str, &str); 68] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -623,6 +623,16 @@ const TRIGGERS: [(&str, &str, &str); 66] = [
     (
         "bench.yml",
         "on/workflow_dispatch/inputs/bench_baseline_record/type",
+        "boolean",
+    ),
+    (
+        "bench.yml",
+        "on/workflow_dispatch/inputs/bench_build_only/default",
+        "false",
+    ),
+    (
+        "bench.yml",
+        "on/workflow_dispatch/inputs/bench_build_only/type",
         "boolean",
     ),
     ("ci.yml", "on", "pull_request"),
@@ -980,7 +990,7 @@ const PERMISSIONS: [(&str, &str, &str); 74] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 498] = [
+static EXPRESSIONS: [(&str, &str, &str); 500] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -988,6 +998,7 @@ static EXPRESSIONS: [(&str, &str, &str); 498] = [
     ("bench.yml", "concurrency/group", "${{ github.event_name }}"),
     ("bench.yml", "concurrency/group", "${{ github.ref }}"),
     ("bench.yml", "concurrency/group", "${{ inputs.bench_baseline_record && 'record-' || '' }}"),
+    ("bench.yml", "concurrency/group", "${{ inputs.bench_build_only && 'build-only-' || '' }}"),
     ("bench.yml", "jobs/benchmarks-build/steps/[2]/with/key", "${{ hashFiles('**/Cargo.lock') }}"),
     ("bench.yml", "jobs/benchmarks-build/steps/[2]/with/key", "${{ runner.os }}"),
     ("bench.yml", "jobs/benchmarks-build/steps/[2]/with/path", "${{ runner.temp }}"),
@@ -999,7 +1010,7 @@ static EXPRESSIONS: [(&str, &str, &str); 498] = [
     ("bench.yml", "jobs/baseline/steps/[4]/env/MACHINE", "${{ needs.benchmarks.outputs.machine }}"),
     ("bench.yml", "jobs/baseline/steps/[5]/env/BUILD", "${{ steps.build.outcome }}"),
     ("bench.yml", "jobs/baseline/steps/[5]/if", "failure() && steps.compare.outputs.said != 'true'"),
-    ("bench.yml", "jobs/benchmarks/if", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
+    ("bench.yml", "jobs/benchmarks/if", "${{ !startsWith(github.ref, 'refs/tags/') && inputs.bench_build_only != true }}"),
     ("bench.yml", "jobs/benchmarks/outputs/entry", "${{ steps.entry.outputs.entry }}"),
     ("bench.yml", "jobs/benchmarks/outputs/machine", "${{ steps.entry.outputs.machine }}"),
     ("bench.yml", "jobs/benchmarks/outputs/unresolved", "${{ steps.ab2.outputs.unresolved || steps.ab1.outputs.unresolved }}"),
@@ -1026,6 +1037,7 @@ static EXPRESSIONS: [(&str, &str, &str); 498] = [
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_COMMIT", "${{ github.sha }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_REPOSITORY", "${{ github.repository }}"),
     ("bench.yml", "jobs/scoreboard/steps/[2]/env/SCOREBOARD_RUN", "${{ github.run_id }}"),
+    ("bench.yml", "jobs/scoreboard/steps/[3]/if", "${{ inputs.bench_build_only == true && needs.benchmarks-build.result == 'success' }}"),
     ("bench.yml", "jobs/resolution/if", "${{ !cancelled() && needs.benchmarks.result == 'success' && needs.benchmarks.outputs.unresolved == '0' }}"),
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "${{ github.event_name }}"),
@@ -1528,7 +1540,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "caf571781225249c"),
+    ("bench.yml", "jobs/benchmarks", "75ae7b998418f571"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
     ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),
@@ -1539,13 +1551,13 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("release.yml", "jobs/ci", "66b0d55aa2fdcd5a"),
     ("sibling-judge.yml", "jobs/report", "61c52fd4349f5faf"),
     ("sync-main-into-beta.yml", "jobs/sync", "0265d8d0c0b83384"),
-    ("weekly.yml", "jobs/bench", "2b57235d51a07fdd"),
+    ("weekly.yml", "jobs/bench", "dd4b4ebd56fa7f33"),
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),
     ("weekly.yml", "jobs/features", "5398918cd853ef14"),
     ("weekly.yml", "jobs/machete", "633e05a100ba3136"),
     ("weekly.yml", "jobs/msrv", "b4ea30173f9c5866"),
-    ("weekly.yml", "jobs/report", "887e6c0bacba6dfd"),
+    ("weekly.yml", "jobs/report", "94958ebc5bf97a98"),
 ];
 
 /// The literal text a group's name opens with, up to its earliest expression.

@@ -23,6 +23,10 @@
 //! - its order: one chain, each dispatch job needing the one before it and the `line` job, every
 //!   job under `!cancelled()` and the `line` job's success (a red run does not stop the next; a
 //!   refused line dispatches nothing), and the issue's job needing all six and the line;
+//! - the benchmark leg (#1247): `bench.yml` dispatched with `-f bench_build_only=true` and no
+//!   other input, the input `bench.yml` declares off by default and its gate's `if:` reads, so
+//!   the week runs what a tag's call runs (the benches' build, the scoreboard) and no
+//!   comparison; no other leg passes an input, and no job reads an A/B job of the run;
 //! - the issue: one job holding `issues: write`, titled `weekly: <line>`, opened or rewritten on
 //!   a red week and closed on a green one;
 //! - `RELEASING.md` step 14 (its numbered line and the paragraphs under it) naming the six as
@@ -45,6 +49,8 @@ const LINE_JOB: &str = "line";
 const TITLE: &str = "title=\"weekly: ${LINE_REF}\"";
 /// Every job after the line's: run unless the run is cancelled, and only on a line read.
 const AFTER_THE_LINE: &str = "${{ !cancelled() && needs.line.result == 'success' }}";
+/// The benchmark leg's one input (#1247): the build and the scoreboard, no comparison.
+const BUILD_ONLY: &str = "bench_build_only";
 /// The `line` job's step, byte for byte: the reader asked, its answer the ref the week measures.
 pub const LINE_STEP: &str = r#"      - name: Read the line on origin's main
         id: line
@@ -176,6 +182,35 @@ fn weekly_errors(
                     "weekly.yml {job}: `{line}` does not name `--ref \"$LINE_REF\"`"
                 ));
             }
+            // the inputs a dispatch passes (#1247): bench.yml's the build alone, the others none
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let passed: Vec<&str> = words
+                .windows(2)
+                .filter(|w| ["-f", "-F", "--field", "--raw-field"].contains(&w[0]))
+                .map(|w| w[1])
+                .chain(words.iter().copied().filter(|w| {
+                    w.starts_with("--field=") || w.starts_with("--raw-field=") || *w == "--json"
+                }))
+                .collect();
+            let build_only = format!("{BUILD_ONLY}=true");
+            let expected: &[&str] = if targets == ["bench.yml"] {
+                &[build_only.as_str()]
+            } else {
+                &[]
+            };
+            if passed != expected {
+                errors.push(format!(
+                    "weekly.yml {job}: its dispatch passes the inputs {passed:?}, not {expected:?}; bench.yml is dispatched as a tag's run calls it, with no comparison"
+                ));
+            }
+        }
+        if ["A/B every row resolved", "Benchmark Regression Check"]
+            .iter()
+            .any(|name| code(lines).iter().any(|l| l.contains(name)))
+        {
+            errors.push(format!(
+                "weekly.yml {job}: reads a job of the comparison, which the week's dispatch never runs"
+            ));
         }
         let waits: Vec<String> = code(lines)
             .into_iter()
@@ -231,6 +266,29 @@ fn weekly_errors(
         ));
     }
 
+    // the input the benchmark leg sets is bench.yml's own: declared off by default, and read by
+    // its gate's condition, so the dispatch above turns the comparison off and nothing else
+    let bench = others
+        .iter()
+        .find(|(name, _)| name == "bench.yml")
+        .map_or("", |(_, text)| text.as_str());
+    let declared = bench
+        .split_once(&format!("\n      {BUILD_ONLY}:\n"))
+        .is_some_and(|(_, rest)| {
+            rest.lines().skip(1).take(2).collect::<Vec<_>>()
+                == ["        type: boolean", "        default: false"]
+        });
+    let gated = block(bench, "jobs")
+        .iter()
+        .find(|(name, _)| name == "benchmarks")
+        .and_then(|(_, lines)| field(lines, "if"))
+        .is_some_and(|cond| cond.contains(&format!("&& inputs.{BUILD_ONLY} != true")));
+    if !declared || !gated {
+        errors.push(format!(
+            "bench.yml: `{BUILD_ONLY}` is not a dispatch input off by default that its comparison's `if:` reads, so the week's dispatch does not run what a tag's call runs"
+        ));
+    }
+
     // the issue
     match jobs.iter().find(|(name, _)| name == ISSUE_JOB) {
         None => errors.push(format!("weekly.yml: no job `{ISSUE_JOB}` opens the issue")),
@@ -266,6 +324,10 @@ fn weekly_errors(
                 (
                     "PATCH \"repos/$GITHUB_REPOSITORY/issues/$num\"",
                     "the rewrite of an open issue",
+                ),
+                (
+                    "no benchmark is measured and no speed is compared, by a tag's run or by this one",
+                    "the word that neither a tag's run nor the week compares a speed (#1247)",
                 ),
             ] {
                 if !text.contains(needle) {
@@ -405,7 +467,7 @@ fn everything_a_tags_run_calls_is_dispatched_on_the_line_every_week_1025() {
 #[test]
 fn a_planted_weekly_or_release_change_is_refused_1025() {
     let (weekly, release, releasing, all) = tree();
-    let plants: [(&str, &str, &str, &str); 21] = [
+    let plants: [(&str, &str, &str, &str); 28] = [
         ("weekly", "  schedule:\n    - cron: \"41 4 * * 0\"\n", "", "not a schedule and a dispatch alone"),
         ("weekly", "\"41 4 * * 0\"", "\"41 4 * * *\"", "not one cron that fires once a week"),
         ("weekly", "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches: [beta]\n", "not a schedule and a dispatch alone"),
@@ -429,6 +491,16 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("weekly", "gh workflow run docs.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo docs.yml", "where a tag's run calls"),
         ("releasing", "A prerelease's witness is all six", "A prerelease's witness is", "does not name `witness is all six`"),
         ("releasing", "\n\n   A prerelease's witness is all six", "\n\n15. A step between.\n\n   A prerelease's witness is all six", "does not name `weekly.yml`"),
+        // the benchmark leg (#1247): the comparison turned back on by the week (the input gone,
+        // set false), an input on another leg, the week reading a job of the comparison, and
+        // bench.yml's input on by default or unread by its comparison's condition
+        ("weekly", " -f bench_build_only=true", "", "its dispatch passes the inputs []"),
+        ("weekly", " -f bench_build_only=true", " -f bench_build_only=false", "its dispatch passes the inputs [\"bench_build_only=false\"]"),
+        ("weekly", "gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\" -f bench_build_only=true", "weekly.yml ci: its dispatch passes the inputs"),
+        ("weekly", "              # What a tag's run witnesses", "              gh run view \"$run\" --json jobs --jq '.jobs[] | select(.name == \"A/B every row resolved\")'\n              # What a tag's run witnesses", "reads a job of the comparison"),
+        ("bench", "        default: false\n  workflow_call:", "        default: true\n  workflow_call:", "is not a dispatch input off by default"),
+        ("bench", " && inputs.bench_build_only != true }}", " }}", "is not a dispatch input off by default"),
+        ("weekly", ": no benchmark is measured and no speed is compared, by a tag's run or by this one", "", "lacks the word that neither a tag's run nor the week compares a speed"),
     ];
     for (file, from, to, needle) in plants {
         let (mut w, mut r, mut s) = (weekly.clone(), release.clone(), releasing.clone());
@@ -436,11 +508,11 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         let text = match file {
             "weekly" => &mut w,
             "release" => &mut r,
-            "docs" => others
+            "docs" | "bench" => others
                 .iter_mut()
-                .find(|(name, _)| name == "docs.yml")
+                .find(|(name, _)| name.strip_suffix(".yml") == Some(file))
                 .map(|(_, text)| text)
-                .expect("docs.yml"),
+                .expect("the workflow"),
             _ => &mut s,
         };
         let planted = text.replacen(from, to, 1);

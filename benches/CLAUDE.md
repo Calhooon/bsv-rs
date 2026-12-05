@@ -190,8 +190,8 @@ counted as independent the rows expect 0.69 such false reds a run at +5% alone,
 one attempt, 29.2 ns in both). An unresolved row is printed with its two
 changes in percent and nanoseconds, the job warns with the count and lists the
 rows in the run's summary, and the `A/B every row resolved` job is skipped,
-never green (it runs only where the gate succeeded), and the two dispatchers
-(`weekly.yml`, `nightly.yml`) warn on such a run (a pass that set rows apart announced as rows not comparable with the count read from the gate's log, never as rows unresolved, #1247); measure that row's two commits on the quiet host to read it. Without `--ab` the tool compares
+never green (it runs only where the gate succeeded), and the comparison's dispatcher
+(`nightly.yml`'s bench leg; `weekly.yml` dispatches the build alone, `-f bench_build_only=true`, no benchmark measured and no speed compared, #1247) warns on such a run (a pass that set rows apart announced as rows not comparable with the count read from the gate's log, never as rows unresolved, #1247); measure that row's two commits on the quiet host to read it. Without `--ab` the tool compares
 a run's p99 with `benches/baseline.json` on matching hardware, the record the
 scoreboard reads (the workflow's `baseline` job, informational). The A/B judges
 the rows both runs measured on the same input (#1247): a `script_spend` row

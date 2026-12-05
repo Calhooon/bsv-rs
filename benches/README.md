@@ -124,10 +124,12 @@ only where the gate succeeded and no row is unresolved; a pass that set rows
 apart as not comparable leaves it skipped too, with a warning giving the
 count, and the summary's `A/B:` line carries the count and each row's line
 (#1247). The run concludes
-success either way, so `weekly.yml` and `nightly.yml` read that job of a
-successful run and warn when it is skipped or failed: they read the gate's
+success either way, so `nightly.yml`'s bench leg reads that job of a
+successful run and warns when it is skipped or failed: it reads the gate's
 log for its warning's count, and a pass that set rows apart is announced as
-rows not comparable with that count, never as rows unresolved (#1247). A row
+rows not comparable with that count, never as rows unresolved (#1247).
+`weekly.yml` reads no A/B job: it dispatches the build alone
+(`bench_build_only`, under "Recording and CI"). A row
 under 50 ns
 (about thirty of the 212) fails only once it more than doubles; under 1 us
 the floor, not 5%, decides.
@@ -254,6 +256,28 @@ word of 2026-10-27 took it off the push run). It runs on a dispatch
 calls the workflow beside the publish, which it does not hold, but only builds
 the benchmarks and collects the scoreboard: comparisons reject tag refs,
 including a tag selected for manual dispatch (#515).
+A dispatch can ask for the same on a branch
+(`gh workflow run bench.yml --ref <line> -f bench_build_only=true`, off by
+default; #1247): the benches are built and the scoreboard runs, the A/B, the
+record comparison and `A/B every row resolved` do not, and the run's summary
+ends with one sentence: `bench: BUILD ONLY at <sha>: every bench was built
+(cargo bench --no-run --all-features --locked) and the scoreboard ran, as a
+tag's run does; NO benchmark was measured and NO speed was compared, so this
+green says nothing about a regression (a comparison is a dispatch of
+bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md).`
+A build-only run has its own concurrency mark, so it never waits behind a
+comparison dispatched on the same ref.
+The weekly run (`weekly.yml`, #1025) dispatches it so: its charter is what a
+tag's run calls, and a tag's run never compares. The hosted A/B answered
+`PASS` in none of its nine two-attempt runs to 2026-12-05 (4 `FAIL`, 5
+`UNRESOLVED`) and named rows on all three pairs of trees whose measured
+sources were identical (runs 47424790375, 47437317247, 47454313198; the last
+a `FAIL` on `Memory/Shamir/recover_3_of_5` with the build and the scoreboard
+green), so the week's leg was red or warning by the runner and not by the
+line. The comparison still runs on a plain dispatch (before a tag,
+`RELEASING.md` step 4) and on `nightly.yml`'s bench leg (its `weekly` input),
+which exercise its plumbing (the base's choice, the corpus rule); a claim or
+a loss of speed is decided on the quiet host (`docs/SPEED-LOOP.md`).
 The job is the A/B above (#1107): its base is the dispatch's `bench_base`
 input (`gh workflow run bench.yml --ref <line> -f bench_base=<rev>`), else a
 pull request's merge base, else the newest `v*` tag by version among the
@@ -466,10 +490,10 @@ What they do not hold:
   its run's evidence; the review of a record's pull request does (the
   artifact's entry against the committed one, byte for byte).
 - Any pull request. (The workflow's A/B shape is held on every pull request
-  by `tests/arch_bench_ab_1107.rs`, a test of the crate.) The tool's tests run in `bench.yml` alone (its
-  `benchmarks` job, on a dispatch and before every tag), not in `ci.yml`, so a
-  hand edit to the file is caught at the next dispatch or tag, not by the
-  required set.
+  by `tests/arch_bench_ab_1107.rs`, a test of the crate.) The tool's tests run in `ci.yml`'s `lint` job on every pull request
+  (its ratchet step, #1247) and in `bench.yml`'s `benchmarks` job on a
+  dispatch that compares; a build-only dispatch and a tag's call skip that
+  job.
 
 ## Stack alignment
 
