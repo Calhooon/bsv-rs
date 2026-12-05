@@ -1,0 +1,1152 @@
+{
+ "census": "the interpreter at the tip, time and allocations by site, 2026-12-05 (S0 of docs/design/90-interpreter-speed.md)",
+ "record": "docs/a8/census-2026-12-05-script-spend.md",
+ "crate_commit": "d2b38cc103dddafe6bc19ab3af45e093cf7568ac",
+ "host": "a quiet machine (an Apple M1, 8 cores, 8 GB, macOS 26.6.2)",
+ "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+ "profiler": "macOS sample, 20 seconds at an interval of 1 millisecond asked; symbols demangled by llvm-cxxfilt; dhat 0.3.3 for the allocations",
+ "workloads": {
+  "seed": "the 10,000 inputs of the sibling seed corpus as benches/script_spend.rs runs them",
+  "corpus": "the 5,122 vectors of the conformance corpus as tests/conformance_scripts.rs evaluates them"
+ },
+ "time_by_site": {
+  "seed": {
+   "main_thread_samples": 15117,
+   "self": [
+    {
+     "function": "_xzm_free",
+     "library": "libsystem_malloc.dylib",
+     "samples": 2100,
+     "share": 0.13892
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::step",
+     "library": "seed",
+     "samples": 1501,
+     "share": 0.09929
+    },
+    {
+     "function": "_platform_memmove",
+     "library": "libsystem_platform.dylib",
+     "samples": 1103,
+     "share": 0.07296
+    },
+    {
+     "function": "_malloc_zone_malloc",
+     "library": "libsystem_malloc.dylib",
+     "samples": 1031,
+     "share": 0.0682
+    },
+    {
+     "function": "_xzm_xzone_malloc",
+     "library": "libsystem_malloc.dylib",
+     "samples": 976,
+     "share": 0.06456
+    },
+    {
+     "function": "_free",
+     "library": "libsystem_malloc.dylib",
+     "samples": 766,
+     "share": 0.05067
+    },
+    {
+     "function": "<bsv_rs::script::script::Script>::chunks_within",
+     "library": "seed",
+     "samples": 617,
+     "share": 0.04081
+    },
+    {
+     "function": "bsv_rs::script::chunk_budget::parse_chunks_within",
+     "library": "seed",
+     "samples": 581,
+     "share": 0.03843
+    },
+    {
+     "function": "<deduplicated_symbol>",
+     "library": "libsystem_malloc.dylib",
+     "samples": 518,
+     "share": 0.03427
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::push_stack",
+     "library": "seed",
+     "samples": 489,
+     "share": 0.03235
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::execute_opcode",
+     "library": "seed",
+     "samples": 484,
+     "share": 0.03202
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::op_small_integer",
+     "library": "seed",
+     "samples": 469,
+     "share": 0.03102
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::check_node_budget",
+     "library": "seed",
+     "samples": 456,
+     "share": 0.03016
+    },
+    {
+     "function": "<alloc::raw_vec::RawVecInner>::finish_grow",
+     "library": "seed",
+     "samples": 433,
+     "share": 0.02864
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::push_stack_copy",
+     "library": "seed",
+     "samples": 404,
+     "share": 0.02672
+    },
+    {
+     "function": "<bsv_rs::script::script::Script>::truncated_push",
+     "library": "seed",
+     "samples": 372,
+     "share": 0.02461
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::pre_genesis_after",
+     "library": "seed",
+     "samples": 279,
+     "share": 0.01846
+    },
+    {
+     "function": "DYLD-STUB$$free",
+     "library": "seed",
+     "samples": 188,
+     "share": 0.01244
+    },
+    {
+     "function": "<bsv_rs::script::spend::Spend>::validate",
+     "library": "seed",
+     "samples": 169,
+     "share": 0.01118
+    },
+    {
+     "function": "<hex::BytesToHexChars as core::iter::traits::iterator::Iterator>::next",
+     "library": "seed",
+     "samples": 156,
+     "share": 0.01032
+    }
+   ],
+   "by_library": {
+    "libsystem_malloc.dylib": 5531,
+    "seed": 8266,
+    "libsystem_platform.dylib": 1220,
+    "libsystem_kernel.dylib": 100
+   }
+  },
+  "corpus": {
+   "main_thread_samples": 14980,
+   "self": [
+    {
+     "function": "<deduplicated_symbol>",
+     "library": "corpus",
+     "samples": 2059,
+     "share": 0.13745
+    },
+    {
+     "function": "<k256::arithmetic::projective::ProjectivePoint>::add_assign",
+     "library": "corpus",
+     "samples": 1889,
+     "share": 0.1261
+    },
+    {
+     "function": "<k256::arithmetic::projective::ProjectivePoint as group::Group>::double",
+     "library": "corpus",
+     "samples": 1127,
+     "share": 0.07523
+    },
+    {
+     "function": "<k256::arithmetic::field::field_5x52::FieldElement5x52>::square",
+     "library": "corpus",
+     "samples": 964,
+     "share": 0.06435
+    },
+    {
+     "function": "_xzm_free",
+     "library": "libsystem_malloc.dylib",
+     "samples": 762,
+     "share": 0.05087
+    },
+    {
+     "function": "_platform_memmove",
+     "library": "libsystem_platform.dylib",
+     "samples": 485,
+     "share": 0.03238
+    },
+    {
+     "function": "sha2::sha256::compress256",
+     "library": "corpus",
+     "samples": 472,
+     "share": 0.03151
+    },
+    {
+     "function": "_xzm_xzone_malloc",
+     "library": "libsystem_malloc.dylib",
+     "samples": 374,
+     "share": 0.02497
+    },
+    {
+     "function": "<str as serde_json::value::index::Index>::index_into",
+     "library": "corpus",
+     "samples": 372,
+     "share": 0.02483
+    },
+    {
+     "function": "<hex::BytesToHexChars as core::iter::traits::iterator::Iterator>::next",
+     "library": "corpus",
+     "samples": 349,
+     "share": 0.0233
+    },
+    {
+     "function": "crypto_bigint::modular::safegcd::invert_odd_mod_precomp::<4, false>",
+     "library": "corpus",
+     "samples": 315,
+     "share": 0.02103
+    },
+    {
+     "function": "_platform_memcmp",
+     "library": "libsystem_platform.dylib",
+     "samples": 311,
+     "share": 0.02076
+    },
+    {
+     "function": "<alloc::string::String as core::iter::traits::collect::FromIterator<char>>::from_iter::<hex::BytesToHexChars>",
+     "library": "corpus",
+     "samples": 288,
+     "share": 0.01923
+    },
+    {
+     "function": "_malloc_zone_malloc",
+     "library": "libsystem_malloc.dylib",
+     "samples": 281,
+     "share": 0.01876
+    },
+    {
+     "function": "<deduplicated_symbol>",
+     "library": "libsystem_malloc.dylib",
+     "samples": 276,
+     "share": 0.01842
+    },
+    {
+     "function": "<alloc::vec::Vec<u8> as alloc::vec::spec_from_iter::SpecFromIter<u8, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Chunks<u8>>, <alloc::vec::Vec<u8> as hex::FromHex>::from_hex<&str>::{closure#0}>, core::result::Result<!, hex::error::FromHexError>>>>::from_iter",
+     "library": "corpus",
+     "samples": 276,
+     "share": 0.01842
+    },
+    {
+     "function": "_free",
+     "library": "libsystem_malloc.dylib",
+     "samples": 233,
+     "share": 0.01555
+    },
+    {
+     "function": "_platform_memset",
+     "library": "libsystem_platform.dylib",
+     "samples": 208,
+     "share": 0.01389
+    },
+    {
+     "function": "wnaf::wnaf_multi_exp::<k256::arithmetic::projective::ProjectivePoint, core::iter::adapters::map::Map<core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<([wnaf::base::WnafBase<k256::arithmetic::projective::ProjectivePoint, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>; 2], [wnaf::scalar::WnafScalar<k256::arithmetic::scalar::Scalar, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>; 2])>, core::iter::adapters::zip::Zip<core::slice::iter::Iter<wnaf::base::WnafBase<k256::arithmetic::projective::ProjectivePoint, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>, core::slice::iter::Iter<wnaf::scalar::WnafScalar<k256::arithmetic::scalar::Scalar, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>>, k256::arithmetic::mul::lincomb_vartime_glv_wnaf::{closure#0}>, <wnaf::base::WnafBase<k256::arithmetic::projective::ProjectivePoint, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>::multiscalar_mul<core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<([wnaf::base::WnafBase<k256::arithmetic::projective::ProjectivePoint, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>; 2], [wnaf::scalar::WnafScalar<k256::arithmetic::scalar::Scalar, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>; 2])>, core::iter::adapters::zip::Zip<core::slice::iter::Iter<wnaf::base::WnafBase<k256::arithmetic::projective::ProjectivePoint, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>, core::slice::iter::Iter<wnaf::scalar::WnafScalar<k256::arithmetic::scalar::Scalar, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>>, k256::arithmetic::mul::lincomb_vartime_glv_wnaf::{closure#0}>>::{closure#0}>>",
+     "library": "corpus",
+     "samples": 172,
+     "share": 0.01148
+    },
+    {
+     "function": "corpus::meas_eval",
+     "library": "corpus",
+     "samples": 139,
+     "share": 0.00928
+    }
+   ],
+   "by_library": {
+    "corpus": 11351,
+    "libsystem_platform.dylib": 1028,
+    "libsystem_malloc.dylib": 2491,
+    "libsystem_kernel.dylib": 110
+   }
+  }
+ },
+ "allocations_by_site": {
+  "seed": {
+   "total_bytes": 138176632,
+   "total_blocks": 778348,
+   "sites": [
+    {
+     "site": "bsv_rs::script::chunk_budget::reserve_chunk",
+     "at": "src/script/chunk_budget.rs:46:39",
+     "nearest_caller": "bsv_rs::script::chunk_budget::parse_chunks_within",
+     "bytes": 50225280,
+     "blocks": 23121,
+     "share_of_bytes": 0.36349,
+     "share_of_blocks": 0.02971
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::push_stack",
+     "at": "script/spend/stack.rs:35:14",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::push_stack_copy",
+     "bytes": 35697984,
+     "blocks": 11830,
+     "share_of_bytes": 0.25835,
+     "share_of_blocks": 0.0152
+    },
+    {
+     "site": "bsv_rs::script::spend::program::store_parsed",
+     "at": "script/spend/program.rs:166:19",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::materialise",
+     "bytes": 17244640,
+     "blocks": 20000,
+     "share_of_bytes": 0.1248,
+     "share_of_blocks": 0.0257
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::chunks_within",
+     "at": "src/script/script.rs:164:13",
+     "nearest_caller": "bsv_rs::script::spend::program::charge_program",
+     "bytes": 16924640,
+     "blocks": 19975,
+     "share_of_bytes": 0.12249,
+     "share_of_blocks": 0.02566
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::new",
+     "at": "script/spend/mod.rs:372:16",
+     "nearest_caller": "<seed_dhat::Case>::run",
+     "bytes": 2560000,
+     "blocks": 10000,
+     "share_of_bytes": 0.01853,
+     "share_of_blocks": 0.01285
+    },
+    {
+     "site": "<bsv_rs::script::script::cache::Cache as core::clone::Clone>::clone",
+     "at": "src/script/script_cache.rs:139:27",
+     "nearest_caller": "<bsv_rs::script::script::Script as core::clone::Clone>::clone",
+     "bytes": 2497305,
+     "blocks": 19975,
+     "share_of_bytes": 0.01807,
+     "share_of_blocks": 0.02566
+    },
+    {
+     "site": "bsv_rs::script::spend::limits::reserve_element",
+     "at": "script/spend/limits.rs:401:13",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::element_with_capacity",
+     "bytes": 2446934,
+     "blocks": 498550,
+     "share_of_bytes": 0.01771,
+     "share_of_blocks": 0.64052
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::to_binary",
+     "at": "src/script/script.rs:218:28",
+     "nearest_caller": "<bsv_rs::script::unlocking_script::UnlockingScript>::to_binary",
+     "bytes": 2433218,
+     "blocks": 9979,
+     "share_of_bytes": 0.01761,
+     "share_of_blocks": 0.01282
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::new",
+     "at": "script/spend/mod.rs:373:27",
+     "nearest_caller": "<seed_dhat::Case>::run",
+     "bytes": 2000000,
+     "blocks": 10000,
+     "share_of_bytes": 0.01447,
+     "share_of_blocks": 0.01285
+    },
+    {
+     "site": "bsv_rs::script::chunk_budget::copy_push_data",
+     "at": "src/script/chunk_budget.rs:68:10",
+     "nearest_caller": "bsv_rs::script::chunk_budget::parse_chunks_within",
+     "bytes": 1967754,
+     "blocks": 20521,
+     "share_of_bytes": 0.01424,
+     "share_of_blocks": 0.02636
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::chunks_within",
+     "at": "src/script/script.rs:170:26",
+     "nearest_caller": "bsv_rs::script::spend::program::charge_program",
+     "bytes": 1967754,
+     "blocks": 20521,
+     "share_of_bytes": 0.01424,
+     "share_of_blocks": 0.02636
+    },
+    {
+     "site": "bsv_rs::script::spend::stack::snapshot",
+     "at": "script/spend/stack.rs:180:13",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::error",
+     "bytes": 584232,
+     "blocks": 4149,
+     "share_of_bytes": 0.00423,
+     "share_of_blocks": 0.00533
+    },
+    {
+     "site": "<bsv_rs::script::spend::program::Program>::chunks",
+     "at": "script/spend/program.rs:52:21",
+     "nearest_caller": "bsv_rs::script::spend::program::select_program",
+     "bytes": 320000,
+     "blocks": 20000,
+     "share_of_bytes": 0.00232,
+     "share_of_blocks": 0.0257
+    },
+    {
+     "site": "<bsv_rs::primitives::bsv::sighash::TxOutput as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>",
+     "at": "src/slice.rs:425:31",
+     "nearest_caller": "<seed_dhat::Case>::run",
+     "bytes": 320000,
+     "blocks": 10000,
+     "share_of_bytes": 0.00232,
+     "share_of_blocks": 0.01285
+    },
+    {
+     "site": "<bsv_rs::script::evaluation_error::ScriptEvaluationError>::new::<&str, alloc::string::String>",
+     "at": "src/script/evaluation_error.rs:230:30",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::error",
+     "bytes": 289568,
+     "blocks": 4498,
+     "share_of_bytes": 0.0021,
+     "share_of_blocks": 0.00578
+    },
+    {
+     "site": "bsv_rs::primitives::encoding::to_hex",
+     "at": "src/primitives/encoding.rs:84:5",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::error",
+     "bytes": 287872,
+     "blocks": 4498,
+     "share_of_bytes": 0.00208,
+     "share_of_blocks": 0.00578
+    },
+    {
+     "site": "<bsv_rs::script::script_num::ScriptNum>::from_bytes",
+     "at": "src/script/script_num.rs:52:29",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::read_number_within",
+     "bytes": 138040,
+     "blocks": 16021,
+     "share_of_bytes": 0.001,
+     "share_of_blocks": 0.02058
+    },
+    {
+     "site": "<bsv_rs::script::script::cache::Cache as core::clone::Clone>::clone",
+     "at": "src/script/script_cache.rs:140:27",
+     "nearest_caller": "<bsv_rs::script::script::Script as core::clone::Clone>::clone",
+     "bytes": 128174,
+     "blocks": 9996,
+     "share_of_bytes": 0.00093,
+     "share_of_blocks": 0.01284
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::step",
+     "at": "script/spend/mod.rs:707:36",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::validate",
+     "bytes": 47288,
+     "blocks": 257,
+     "share_of_bytes": 0.00034,
+     "share_of_blocks": 0.00033
+    },
+    {
+     "site": "bsv_rs::script::spend::stack::snapshot",
+     "at": "script/spend/stack.rs:185:20",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::error",
+     "bytes": 32323,
+     "blocks": 20286,
+     "share_of_bytes": 0.00023,
+     "share_of_blocks": 0.02606
+    }
+   ]
+  },
+  "corpus": {
+   "total_bytes": 15669431,
+   "total_blocks": 181662,
+   "sites": [
+    {
+     "site": "bsv_rs::script::chunk_budget::reserve_chunk",
+     "at": "src/script/chunk_budget.rs:46:39",
+     "nearest_caller": "bsv_rs::script::chunk_budget::parse_chunks_within",
+     "bytes": 2339072,
+     "blocks": 7366,
+     "share_of_bytes": 0.14928,
+     "share_of_blocks": 0.04055
+    },
+    {
+     "site": "bsv_rs::primitives::encoding::from_hex",
+     "at": "src/primitives/encoding.rs:110:5",
+     "nearest_caller": "corpus_dhat::from_hex",
+     "bytes": 1394056,
+     "blocks": 22994,
+     "share_of_bytes": 0.08897,
+     "share_of_blocks": 0.12658
+    },
+    {
+     "site": "bsv_rs::script::spend::program::store_parsed",
+     "at": "script/spend/program.rs:166:19",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::materialise",
+     "bytes": 1051616,
+     "blocks": 6142,
+     "share_of_bytes": 0.06711,
+     "share_of_blocks": 0.03381
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::chunks_within",
+     "at": "src/script/script.rs:164:13",
+     "nearest_caller": "bsv_rs::script::spend::program::charge_program",
+     "bytes": 953344,
+     "blocks": 5872,
+     "share_of_bytes": 0.06084,
+     "share_of_blocks": 0.03232
+    },
+    {
+     "site": "corpus_dhat::crediting_txid (outside the crate)",
+     "at": "src/bin/corpus_dhat.rs:219:33",
+     "nearest_caller": "corpus_dhat::crediting_txid",
+     "bytes": 841536,
+     "blocks": 2922,
+     "share_of_bytes": 0.05371,
+     "share_of_blocks": 0.01608
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::new",
+     "at": "script/spend/mod.rs:372:16",
+     "nearest_caller": "corpus_dhat::run_node_script",
+     "bytes": 781312,
+     "blocks": 3052,
+     "share_of_bytes": 0.04986,
+     "share_of_blocks": 0.0168
+    },
+    {
+     "site": "<bsv_rs::primitives::encoding::Writer>::write_i32_le",
+     "at": "src/primitives/encoding.rs:907:19",
+     "nearest_caller": "bsv_rs::primitives::bsv::sighash::build_sighash_preimage_original",
+     "bytes": 697083,
+     "blocks": 8747,
+     "share_of_bytes": 0.04449,
+     "share_of_blocks": 0.04815
+    },
+    {
+     "site": "<bsv_rs::primitives::encoding::Writer>::write_u32_le",
+     "at": "src/primitives/encoding.rs:879:19",
+     "nearest_caller": "<bsv_rs::transaction::transaction::Transaction>::build_serialized_bytes",
+     "bytes": 683681,
+     "blocks": 10453,
+     "share_of_bytes": 0.04363,
+     "share_of_blocks": 0.05754
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::new",
+     "at": "script/spend/mod.rs:373:27",
+     "nearest_caller": "corpus_dhat::run_node_script",
+     "bytes": 614200,
+     "blocks": 3071,
+     "share_of_bytes": 0.0392,
+     "share_of_blocks": 0.01691
+    },
+    {
+     "site": "corpus_dhat::eval_node_script_vector (outside the crate)",
+     "at": "src/bin/corpus_dhat.rs:638:10",
+     "nearest_caller": "corpus_dhat::eval_node_script_vector",
+     "bytes": 609170,
+     "blocks": 2300,
+     "share_of_bytes": 0.03888,
+     "share_of_blocks": 0.01266
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::to_binary",
+     "at": "src/script/script.rs:218:28",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::active_script_code_base",
+     "bytes": 568580,
+     "blocks": 9794,
+     "share_of_bytes": 0.03629,
+     "share_of_blocks": 0.05391
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::push_stack",
+     "at": "script/spend/stack.rs:35:14",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::step",
+     "bytes": 391392,
+     "blocks": 2839,
+     "share_of_bytes": 0.02498,
+     "share_of_blocks": 0.01563
+    },
+    {
+     "site": "bsv_rs::primitives::encoding::to_hex",
+     "at": "src/primitives/encoding.rs:84:5",
+     "nearest_caller": "corpus_dhat::to_hex",
+     "bytes": 385576,
+     "blocks": 6025,
+     "share_of_bytes": 0.02461,
+     "share_of_blocks": 0.03317
+    },
+    {
+     "site": "<bsv_rs::script::spend::Spend>::script_code",
+     "at": "script/spend/script_code.rs:40:64",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::op_checkmultisig",
+     "bytes": 377388,
+     "blocks": 768,
+     "share_of_bytes": 0.02408,
+     "share_of_blocks": 0.00423
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::from_binary",
+     "at": "src/script/script.rs:89:49",
+     "nearest_caller": "<bsv_rs::script::spend::Spend>::script_code",
+     "bytes": 377277,
+     "blocks": 773,
+     "share_of_bytes": 0.02408,
+     "share_of_blocks": 0.00426
+    },
+    {
+     "site": "corpus_dhat::crediting_txid (outside the crate)",
+     "at": "src/bin/corpus_dhat.rs:219:46",
+     "nearest_caller": "corpus_dhat::crediting_txid",
+     "bytes": 350640,
+     "blocks": 2922,
+     "share_of_bytes": 0.02238,
+     "share_of_blocks": 0.01608
+    },
+    {
+     "site": "bsv_rs::primitives::bsv::sighash::parse_transaction",
+     "at": "primitives/bsv/sighash.rs:174:22",
+     "nearest_caller": "corpus_dhat::eval_node_sighash_vector::{closure#1}",
+     "bytes": 322880,
+     "blocks": 2000,
+     "share_of_bytes": 0.02061,
+     "share_of_blocks": 0.01101
+    },
+    {
+     "site": "<bsv_rs::script::script::Script>::from_hex",
+     "at": "src/script/script.rs:71:29",
+     "nearest_caller": "<bsv_rs::script::locking_script::LockingScript>::from_hex",
+     "bytes": 311696,
+     "blocks": 5792,
+     "share_of_bytes": 0.01989,
+     "share_of_blocks": 0.03188
+    },
+    {
+     "site": "corpus_dhat::crediting_txid (outside the crate)",
+     "at": "src/bin/corpus_dhat.rs:203:64",
+     "nearest_caller": "corpus_dhat::crediting_txid",
+     "bytes": 187008,
+     "blocks": 2922,
+     "share_of_bytes": 0.01193,
+     "share_of_blocks": 0.01608
+    },
+    {
+     "site": "<bsv_rs::script::script::cache::Cache as core::clone::Clone>::clone",
+     "at": "src/script/script_cache.rs:140:27",
+     "nearest_caller": "<bsv_rs::script::script::Script as core::clone::Clone>::clone",
+     "bytes": 180976,
+     "blocks": 2868,
+     "share_of_bytes": 0.01155,
+     "share_of_blocks": 0.01579
+    }
+   ]
+  }
+ },
+ "census_of_the_instrumented_copy": {
+  "seed": {
+   "passes": 20,
+   "wall_ns": 1100948709,
+   "groups": {
+    "opcode push (through the dispatch)": {
+     "events": 9569760,
+     "ns": 265057776
+    },
+    "opcode flow and NOPs": {
+     "events": 880,
+     "ns": 1169536
+    },
+    "opcode stack": {
+     "events": 19420,
+     "ns": 794686
+    },
+    "opcode splice": {
+     "events": 27220,
+     "ns": 3295787
+    },
+    "opcode bitwise and shifts": {
+     "events": 172040,
+     "ns": 7612291
+    },
+    "opcode hash": {
+     "events": 160,
+     "ns": 123958
+    },
+    "opcode signature": {
+     "events": 1580,
+     "ns": 124640
+    },
+    "opcode other": {
+     "events": 2420,
+     "ns": 1824946
+    },
+    "opcode arithmetic, longest operand 0 to 3 bytes": {
+     "events": 70320,
+     "ns": 9638866
+    },
+    "opcode arithmetic, longest operand 4 to 8 bytes": {
+     "events": 97080,
+     "ns": 14466535
+    },
+    "opcode arithmetic, longest operand 9 bytes and more": {
+     "events": 9480,
+     "ns": 1416985
+    },
+    "opcode arithmetic, too few operands": {
+     "events": 920,
+     "ns": 406440
+    },
+    "Spend::validate": {
+     "events": 200000,
+     "ns": 781967568
+    },
+    "Spend::new and Spend::with_transaction": {
+     "events": 200000,
+     "ns": 149206223
+    }
+   },
+   "arithmetic_by_longest_operand_bytes_0_to_32_then_33_and_more": [
+    1500,
+    15200,
+    15140,
+    38480,
+    7240,
+    22820,
+    1840,
+    220,
+    64960,
+    9360,
+    100,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    20,
+    0
+   ],
+   "numbers_read_by_bytes_0_to_32_then_33_and_more": [
+    5920,
+    55400,
+    36300,
+    75140,
+    10500,
+    33480,
+    1840,
+    280,
+    79020,
+    9460,
+    100,
+    20,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    20,
+    0
+   ],
+   "arithmetic_by_opcode": {
+    "0x8b": {
+     "events": 25220,
+     "ns": 2901182
+    },
+    "0x8c": {
+     "events": 10560,
+     "ns": 1227918
+    },
+    "0x8d": {
+     "events": 80,
+     "ns": 22085
+    },
+    "0x8e": {
+     "events": 60,
+     "ns": 29128
+    },
+    "0x8f": {
+     "events": 9460,
+     "ns": 983315
+    },
+    "0x90": {
+     "events": 10540,
+     "ns": 1090718
+    },
+    "0x91": {
+     "events": 40,
+     "ns": 9421
+    },
+    "0x92": {
+     "events": 40,
+     "ns": 5831
+    },
+    "0x93": {
+     "events": 9760,
+     "ns": 1651017
+    },
+    "0x94": {
+     "events": 10640,
+     "ns": 1764409
+    },
+    "0x95": {
+     "events": 9020,
+     "ns": 1843069
+    },
+    "0x96": {
+     "events": 9200,
+     "ns": 1596179
+    },
+    "0x97": {
+     "events": 9020,
+     "ns": 1601379
+    },
+    "0x9a": {
+     "events": 20,
+     "ns": 3250
+    },
+    "0x9b": {
+     "events": 60,
+     "ns": 22505
+    },
+    "0x9c": {
+     "events": 23280,
+     "ns": 3496637
+    },
+    "0x9e": {
+     "events": 9720,
+     "ns": 1458455
+    },
+    "0x9f": {
+     "events": 10600,
+     "ns": 1571581
+    },
+    "0xa0": {
+     "events": 10340,
+     "ns": 1481171
+    },
+    "0xa1": {
+     "events": 20,
+     "ns": 2457
+    },
+    "0xa2": {
+     "events": 20,
+     "ns": 12295
+    },
+    "0xa3": {
+     "events": 10640,
+     "ns": 1671232
+    },
+    "0xa4": {
+     "events": 9440,
+     "ns": 1476135
+    },
+    "0xa5": {
+     "events": 20,
+     "ns": 7457
+    }
+   },
+   "vectors_by_fixture_type": {},
+   "timer": {
+    "empty_interval_ns": 18.17,
+    "event_cost_ns": 48.84
+   }
+  },
+  "corpus": {
+   "passes": 20,
+   "wall_ns": 435788250,
+   "groups": {
+    "opcode push (through the dispatch)": {
+     "events": 48580,
+     "ns": 1769307
+    },
+    "opcode flow and NOPs": {
+     "events": 53840,
+     "ns": 1816207
+    },
+    "opcode stack": {
+     "events": 8520,
+     "ns": 754053
+    },
+    "opcode splice": {
+     "events": 3640,
+     "ns": 420571
+    },
+    "opcode bitwise and shifts": {
+     "events": 17880,
+     "ns": 1015690
+    },
+    "opcode hash": {
+     "events": 4360,
+     "ns": 1242448
+    },
+    "opcode signature": {
+     "events": 19000,
+     "ns": 153461954
+    },
+    "opcode other": {
+     "events": 3360,
+     "ns": 860068
+    },
+    "opcode arithmetic, longest operand 0 to 3 bytes": {
+     "events": 8160,
+     "ns": 1634723
+    },
+    "opcode arithmetic, longest operand 4 to 8 bytes": {
+     "events": 2180,
+     "ns": 410580
+    },
+    "opcode arithmetic, longest operand 9 bytes and more": {
+     "events": 0,
+     "ns": 0
+    },
+    "opcode arithmetic, too few operands": {
+     "events": 720,
+     "ns": 244299
+    },
+    "Spend::validate": {
+     "events": 61420,
+     "ns": 182220261
+    },
+    "Spend::new and Spend::with_transaction": {
+     "events": 61420,
+     "ns": 26855610
+    }
+   },
+   "arithmetic_by_longest_operand_bytes_0_to_32_then_33_and_more": [
+    1500,
+    3180,
+    3200,
+    280,
+    1580,
+    600,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "numbers_read_by_bytes_0_to_32_then_33_and_more": [
+    23460,
+    15300,
+    3960,
+    300,
+    1960,
+    600,
+    0,
+    0,
+    0,
+    80,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "arithmetic_by_opcode": {
+    "0x8b": {
+     "events": 400,
+     "ns": 82668
+    },
+    "0x8c": {
+     "events": 220,
+     "ns": 48796
+    },
+    "0x8d": {
+     "events": 20,
+     "ns": 9122
+    },
+    "0x8e": {
+     "events": 20,
+     "ns": 6499
+    },
+    "0x8f": {
+     "events": 160,
+     "ns": 30837
+    },
+    "0x90": {
+     "events": 120,
+     "ns": 23206
+    },
+    "0x91": {
+     "events": 1860,
+     "ns": 252976
+    },
+    "0x92": {
+     "events": 120,
+     "ns": 24290
+    },
+    "0x93": {
+     "events": 760,
+     "ns": 166752
+    },
+    "0x94": {
+     "events": 240,
+     "ns": 55755
+    },
+    "0x96": {
+     "events": 1160,
+     "ns": 260092
+    },
+    "0x97": {
+     "events": 1160,
+     "ns": 204783
+    },
+    "0x9a": {
+     "events": 340,
+     "ns": 92444
+    },
+    "0x9b": {
+     "events": 280,
+     "ns": 66327
+    },
+    "0x9c": {
+     "events": 840,
+     "ns": 222127
+    },
+    "0x9d": {
+     "events": 240,
+     "ns": 59172
+    },
+    "0x9e": {
+     "events": 240,
+     "ns": 57706
+    },
+    "0x9f": {
+     "events": 440,
+     "ns": 96043
+    },
+    "0xa0": {
+     "events": 440,
+     "ns": 87502
+    },
+    "0xa1": {
+     "events": 440,
+     "ns": 83468
+    },
+    "0xa2": {
+     "events": 440,
+     "ns": 82077
+    },
+    "0xa3": {
+     "events": 240,
+     "ns": 60290
+    },
+    "0xa4": {
+     "events": 240,
+     "ns": 60674
+    },
+    "0xa5": {
+     "events": 640,
+     "ns": 155996
+    }
+   },
+   "vectors_by_fixture_type": {
+    "node-script": {
+     "events": 58440,
+     "ns": 277745931
+    },
+    "node-sighash": {
+     "events": 40000,
+     "ns": 113584785
+    },
+    "node-transaction": {
+     "events": 2520,
+     "ns": 40328677
+    },
+    "misc": {
+     "events": 740,
+     "ns": 954484
+    },
+    "skipped": {
+     "events": 740,
+     "ns": 131879
+    }
+   },
+   "timer": {
+    "empty_interval_ns": 18.16,
+    "event_cost_ns": 48.84
+   }
+  }
+ },
+ "shared_handle_clone_and_drop_ns": [
+  9.841,
+  9.893,
+  9.817
+ ]
+}
