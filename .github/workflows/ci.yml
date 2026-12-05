@@ -482,6 +482,20 @@ jobs:
           # its sources and to the Release page's reader); here, a changelog-only pull request
           # being docs only, before that exit
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          # an entry of the changelog is a file of its own under changelog.d/, folded into
+          # CHANGELOG.md by the release commit (changelog_fragments.py): every fragment an
+          # entry named in the form, [Unreleased] holding the generated block alone, the
+          # manifest's version with its section; here, a fragment being docs only, before
+          # that exit
+          python3 -B .github/scripts/changelog_fragments.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
+          # the breaks' reader too: a pull request that adds a fragment alone is docs only, so
+          # the front-pages gate of `checks`, which runs this test, is skipped for it; here a
+          # break written in a fragment without a migration the notes read, or under a heading
+          # that does not say `(breaking)`, is refused on every pull request, as the same entry
+          # written into CHANGELOG.md was (tests/arch_ci_runs_every_test.rs holds the three
+          # lines' place: in this step, ahead of the plan)
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run
@@ -959,7 +973,9 @@ jobs:
       # cannot reach them, skips it as it skips every gate but secrets); beside them, every
       # breaking entry of the changelog's [Unreleased] section and of the line in progress's
       # dated sections carries a migration the notes' reader takes, under a heading that says
-      # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree)
+      # `(breaking)` (test_changelog_breaks.py, read on the whole changelog of the tree); a pull
+      # request that adds a fragment alone is docs only and skips this step, so the Test Suite's
+      # plan step runs the same test before its docs-only exit
       - name: front-pages
         id: front-pages
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
