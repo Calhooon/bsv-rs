@@ -30,7 +30,12 @@
 //! - the issue: one job holding `issues: write`, titled `weekly: <line>`, opened or rewritten on
 //!   a red week and closed on a green one;
 //! - `RELEASING.md` step 14 (its numbered line and the paragraphs under it) naming the six as
-//!   a prerelease's witness, and `weekly.yml`.
+//!   a prerelease's witness, and `weekly.yml`;
+//! - the arm64 macOS leg beside the six (#792): `macos-arm64.yml` is the one workflow the week
+//!   dispatches that no tag's run calls, dispatched last of the chain, and `release.yml` does not
+//!   call it; the issue's job counts the six red and never the leg, writes the leg's line into the
+//!   run's summary and the issue's body in words that say it gates nothing, and step 14 says the
+//!   same. The leg's own file is `arch_ci_macos_arm64_leg_792.rs`'.
 //!
 //! The wait's own rules (its budget under its timeout, its watch bounded, its list equal to its
 //! dispatch) are `support/nightly_cap_rules.rs`' over every workflow, with `weekly.yml`'s six
@@ -51,6 +56,10 @@ const TITLE: &str = "title=\"weekly: ${LINE_REF}\"";
 const AFTER_THE_LINE: &str = "${{ !cancelled() && needs.line.result == 'success' }}";
 /// The benchmark leg's one input (#1247): the build and the scoreboard, no comparison.
 const BUILD_ONLY: &str = "bench_build_only";
+/// The arm64 macOS leg (#792): the one workflow the week dispatches that no tag's run calls.
+const BESIDE: &str = "macos-arm64.yml";
+/// The words the leg's line carries wherever it is written.
+const LEG_LINE: &str = "(the arm64 macOS leg, gates nothing)";
 /// The `line` job's step, byte for byte: the reader asked, its answer the ref the week measures.
 pub const LINE_STEP: &str = r#"      - name: Read the line on origin's main
         id: line
@@ -258,11 +267,25 @@ fn weekly_errors(
             covered.extend(dispatch_calls(text));
         }
     }
-    let stray = started.iter().any(|s| !calls.contains(s));
+    let stray = started.iter().any(|s| !calls.contains(s) && s != BESIDE);
     let missed = calls.iter().any(|c| !covered.contains(c));
     if stray || missed {
         errors.push(format!(
             "weekly.yml: dispatches {started:?} on the line, reaching {covered:?}, where a tag's run calls {calls:?}"
+        ));
+    }
+
+    // the arm64 macOS leg (#792): beside the six, after them, and called by no tag's run
+    if calls.iter().any(|c| c == BESIDE) {
+        errors.push(format!(
+            "release.yml: a tag's run calls {BESIDE}, the arm64 leg, which gates nothing"
+        ));
+    }
+    if started.iter().filter(|s| *s == BESIDE).count() != 1
+        || started.last().map(String::as_str) != Some(BESIDE)
+    {
+        errors.push(format!(
+            "weekly.yml: does not dispatch {BESIDE}, the arm64 leg, once and last of the chain ({started:?})"
         ));
     }
 
@@ -314,6 +337,42 @@ fn weekly_errors(
                 ));
             }
             let text = lines.join("\n");
+            // the leg (#792): the red count walks the jobs of the six by name and no other, and
+            // the leg's line reaches the run's summary and the issue's body
+            let six: Vec<&str> = dispatchers
+                .iter()
+                .filter(|(_, l)| dispatches(l) != [BESIDE])
+                .map(|(n, _)| n.as_str())
+                .collect();
+            let counted = format!("          for job in {}; do", six.join(" "));
+            if lines.iter().filter(|l| l.contains("for job in ")).count() != 1
+                || !lines.contains(&counted.as_str())
+                || text.matches("red=1").count() != 1
+            {
+                errors.push(format!(
+                    "weekly.yml {ISSUE_JOB}: counts the arm64 leg red or leaves one of the six uncounted (its one loop is not `{}`, or `red=1` is set outside it)",
+                    counted.trim()
+                ));
+            }
+            for (needle, what) in [
+                (
+                    "          } >> \"$GITHUB_STEP_SUMMARY\"",
+                    "the leg's line in the run's summary",
+                ),
+                (
+                    "            printf '%s\\n' \"$leg\"",
+                    "the leg's line in the run's summary",
+                ),
+                (
+                    "            \"$leg\" \\",
+                    "the leg's line in the issue's body",
+                ),
+                (LEG_LINE, "the words that the arm64 leg gates nothing"),
+            ] {
+                if !text.contains(needle) {
+                    errors.push(format!("weekly.yml {ISSUE_JOB}: lacks {what} (`{needle}`)"));
+                }
+            }
             if !text.contains("      issues: write") {
                 errors.push(format!("weekly.yml {ISSUE_JOB}: no `issues: write`"));
             }
@@ -388,11 +447,12 @@ fn weekly_errors(
     // RELEASING.md step 14: its numbered line and the paragraphs under it, to the next
     // numbered step or heading
     let step = releasing_step(releasing, "14. ");
-    for name in calls
-        .iter()
-        .map(String::as_str)
-        .chain(["weekly.yml", "witness is all six"])
-    {
+    for name in calls.iter().map(String::as_str).chain([
+        "weekly.yml",
+        "witness is all six",
+        BESIDE,
+        "gates nothing",
+    ]) {
         if !step.contains(name) {
             errors.push(format!("RELEASING.md step 14: does not name `{name}`"));
         }
@@ -467,7 +527,7 @@ fn everything_a_tags_run_calls_is_dispatched_on_the_line_every_week_1025() {
 #[test]
 fn a_planted_weekly_or_release_change_is_refused_1025() {
     let (weekly, release, releasing, all) = tree();
-    let plants: [(&str, &str, &str, &str); 28] = [
+    let plants: [(&str, &str, &str, &str); 37] = [
         ("weekly", "  schedule:\n    - cron: \"41 4 * * 0\"\n", "", "not a schedule and a dispatch alone"),
         ("weekly", "\"41 4 * * 0\"", "\"41 4 * * *\"", "not one cron that fires once a week"),
         ("weekly", "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches: [beta]\n", "not a schedule and a dispatch alone"),
@@ -479,7 +539,7 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("weekly", "    needs: [line, ci]\n    if: ${{ !cancelled() && needs.line.result == 'success' }}\n", "    needs: [line, ci]\n    if: ${{ !cancelled() }}\n", "or a refused line dispatches"),
         ("weekly", "    name: docs.yml on ${{ needs.line.outputs.ref }}\n    needs: [line]\n", "    name: docs.yml on ${{ needs.line.outputs.ref }}\n", "so two of its runs can overlap"),
         ("weekly", "          LINE_REF: ${{ needs.line.outputs.ref }}\n", "          LINE_REF: beta\n", "does not take `LINE_REF` from the `line` job"),
-        ("weekly", "    needs: [line, docs, machete, msrv, features, ci, bench]\n", "    needs: [line, docs, machete, msrv, features, ci]\n", "not the six"),
+        ("weekly", "    needs: [line, docs, machete, msrv, features, ci, bench, macos-arm64]\n", "    needs: [line, docs, machete, msrv, features, ci, macos-arm64]\n", "not the six"),
         ("weekly", "title=\"weekly: ${LINE_REF}\"", "title=\"weekly: beta\"", "the title `weekly: <line>`"),
         ("weekly", "            one)\n", "            two)\n", "its step is not `LINE_STEP` byte for byte"),
         ("weekly", "  line:\n    name: One line or two\n", "  first:\n    name: One line or two\n", "no job `line` reads the line"),
@@ -501,6 +561,18 @@ fn a_planted_weekly_or_release_change_is_refused_1025() {
         ("bench", "        default: false\n  workflow_call:", "        default: true\n  workflow_call:", "is not a dispatch input off by default"),
         ("bench", " && inputs.bench_build_only != true }}", " }}", "is not a dispatch input off by default"),
         ("weekly", ": no benchmark is measured and no speed is compared, by a tag's run or by this one", "", "lacks the word that neither a tag's run nor the week compares a speed"),
+        // the arm64 macOS leg (#792): counted red, its line gone from the summary or the body, its
+        // words gone, a tag's run calling it, the week no longer dispatching it or dispatching
+        // it ahead of one of the six, and the release rules silent on it
+        ("weekly", "for job in docs machete msrv features ci bench; do", "for job in docs machete msrv features ci bench macos-arm64; do", "counts the arm64 leg red"),
+        ("weekly", "          printf '%s\\n' \"$leg\"\n", "          printf '%s\\n' \"$leg\"\n          [ \"$result\" = \"success\" ] || red=1\n", "counts the arm64 leg red"),
+        ("weekly", "          } >> \"$GITHUB_STEP_SUMMARY\"\n", "          } > /dev/null\n", "lacks the leg's line in the run's summary"),
+        ("weekly", "            printf '%s\\n' \"$leg\"\n          } >>", "          } >>", "lacks the leg's line in the run's summary"),
+        ("weekly", "            \"$leg\" \\\n", "", "lacks the leg's line in the issue's body"),
+        ("weekly", " (the arm64 macOS leg, gates nothing)", "", "lacks the words that the arm64 leg gates nothing"),
+        ("release", "  docs:\n", "  arm:\n    uses: ./.github/workflows/macos-arm64.yml\n  docs:\n", "a tag's run calls macos-arm64.yml"),
+        ("weekly", "gh workflow run macos-arm64.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$LINE_REF\"", "echo macos-arm64.yml", "once and last of the chain"),
+        ("releasing", "gates nothing", "gates", "does not name `gates nothing`"),
     ];
     for (file, from, to, needle) in plants {
         let (mut w, mut r, mut s) = (weekly.clone(), release.clone(), releasing.clone());

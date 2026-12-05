@@ -1,0 +1,95 @@
+name: macos-arm64
+
+# The test suite on a hosted arm64 macOS runner, beside the publish gate (#792). The Test Suite's
+# matrix in ci.yml reads the Intel macOS image: a tag's run waits on that matrix, and the hosted
+# arm64 macOS runners have dropped queued jobs when their capacity was short, so the arm64 cell
+# left the matrix. It runs here instead, where it can hold nothing: this workflow starts on a
+# dispatch alone (weekly.yml's, once a week on the line, or `gh workflow run macos-arm64.yml
+# --ref <line>` by hand), release.yml does not call it, no job of any workflow needs it, and
+# no pull request or push starts it, so no required check is one of its jobs. A red run of it,
+# or a runner that never arrives, is a line of the weekly run's summary and nothing more
+# (RELEASING.md step 14).
+#
+# What it runs is what the Test Suite's macOS cell runs on a dispatch: the whole suite, on
+# stable, with the same profile. The cargo commands are the Test Suite's own, held equal to
+# ci.yml's by tests/arch_ci_macos_arm64_leg_792.rs, which pins this file's shape. No cache is
+# restored or saved: one run a week builds its dependencies once.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer dispatch on the same ref waits for the one running
+concurrency:
+  group: macos-arm64-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    name: macOS arm64 suite (gates nothing)
+    runs-on: macos-15
+    # the weekly's wait gives up at 75 minutes; a run that got its runner ends inside 60
+    timeout-minutes: 60
+    # the Test Suite's profile (ci.yml): no debuginfo, no incremental state, the dependencies
+    # at opt-level 1 in the test profile
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_DEPENDENCIES_TEST_OPT_LEVEL: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      # the arm64 macOS image has no cargo home until cargo has run once (#789)
+      - name: Make the cargo home
+        shell: bash
+        run: mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+
+      - name: Optimize the dependencies in the test profile
+        shell: bash
+        run: printf '[profile.test.package."*"]\nopt-level = %s\n' "$CARGO_DEPENDENCIES_TEST_OPT_LEVEL" >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+
+      - name: Resolve dependencies when no lock is committed
+        run: test -f Cargo.lock || cargo generate-lockfile
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: nextest@0.9.150
+
+      - name: Run unit tests
+        run: cargo nextest run --lib --all-features --no-fail-fast --cargo-verbose
+
+      - name: Run unit tests on the shipped feature set
+        run: cargo nextest run --lib --features "full,http,websocket" --no-fail-fast --cargo-verbose
+
+      - name: Run every integration test
+        run: cargo nextest run --features "full,http,websocket" --test '*' --no-fail-fast --cargo-verbose
+
+      # one libtest thread in each test's process, as the Test Suite sets it (#372)
+      - name: Run the memory profiling tests
+        env:
+          RUST_TEST_THREADS: "1"
+        run: cargo nextest run --test memory_profiling --test script_read_in_place_peak_601 --all-features --no-fail-fast --cargo-verbose
+
+      - name: Run the tracing sink tests
+        run: cargo nextest run --all-features --test wire_tracing_sink --test wire_error_frames --test fixtures_replay --test script_read_in_place_differential_601 --no-fail-fast --cargo-verbose
+
+      # nextest runs no doc tests; the log is the next step's evidence (#819)
+      - name: Run doc tests
+        shell: bash
+        run: cargo test --doc --all-features 2>&1 | tee "$RUNNER_TEMP/doc-suite.log"
+
+      - name: Read every pin's lines in the doc suite
+        shell: bash
+        env:
+          BSV_DOC_SUITE_LOG: ${{ runner.temp }}/doc-suite.log
+        run: cargo test --all-features --test arch_non_exhaustive_pins_819 -- --ignored --exact the_doc_suite_ran_every_pinned_block_819
