@@ -1284,8 +1284,8 @@ impl Transaction {
 
     /// Signs the transaction by hydrating unlocking scripts from templates.
     ///
-    /// This method processes each input that has an `unlocking_script_template`
-    /// and generates the unlocking script by calling the template's sign method.
+    /// Each input that has an `unlocking_script_template` is signed by it, in
+    /// input order; a template that asks a wallet is awaited in its turn.
     ///
     /// # Errors
     ///
@@ -1296,7 +1296,9 @@ impl Transaction {
     ///   source, and that source has an input or a merkle path (#848, the
     ///   reference's refusal and words, `Transaction.ts:964-984`); no template
     ///   runs and no field moves
-    /// - Template signing fails
+    /// - Template signing fails: the signing ends at that input, the unlocking
+    ///   scripts of the inputs before it stay written, and every template stays
+    ///   on its input, so the transaction can be signed again
     pub async fn sign(&mut self) -> Result<()> {
         // Validate all outputs have amounts
         for output in self.outputs() {
@@ -1344,18 +1346,16 @@ impl Transaction {
                     })?
                     .clone();
 
-                // Take the template temporarily
-                let Some(template) = self.inputs_mut()[i].unlocking_script_template.take() else {
-                    continue;
-                };
-
+                // The template stays on its input: it begins the signing
+                // from the context, and what it answers is awaited after the
+                // borrow ends, one input after another (a wallet's signature).
                 let context =
                     SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
-                let unlocking = template.sign(&context)?;
-
-                let input = &mut self.inputs_mut()[i];
-                input.unlocking_script = Some(unlocking);
-                input.unlocking_script_template = Some(template);
+                let Some(template) = &self.inputs()[i].unlocking_script_template else {
+                    continue;
+                };
+                let signing = template.begin(&context);
+                self.inputs_mut()[i].unlocking_script = Some(signing.finish().await?);
             }
         }
 

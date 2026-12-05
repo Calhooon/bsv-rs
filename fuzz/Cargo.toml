@@ -140,6 +140,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_pushdrop_unlock_owned_wallet"
+path = "fuzz_targets/fuzz_pushdrop_unlock_owned_wallet.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_messages_encrypted"
 path = "fuzz_targets/fuzz_messages_encrypted.rs"
 test = false

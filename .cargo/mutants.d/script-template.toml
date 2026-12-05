@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/script/template.rs:233:36, `|` to `^` in compute_sighash_scope (#603, PR #624). The
+  # src/script/template.rs:235:36, `|` to `^` in compute_sighash_scope (#603, PR #624). The
   # operands' bits are disjoint under the sighash rule (a base type 1 to 3 against FORKID 0x40), so
   # `^` and `|` give the same word for every SignOutputs (bitcoin-sv v1.2.3 sighashtype.h:16-21,43,
   # 73-74,87; TransactionSignature.ts:240-245 and SignatureUtils.ts:44-62 at ts-stack@edf6e03;
@@ -11,5 +11,5 @@ exclude_re = [
   # and twelve signed and verified transactions byte-identical (EQUIVALENT, 0.97), the rule read
   # with the six scopes 0x41, 0xc1, 0x42, 0xc2, 0x43, 0xc3 equal on the tree and the mutant
   # (EQUIVALENT, 0.97).
-  '^src/script/template\.rs:233:36: replace \| with \^ in compute_sighash_scope$',
+  '^src/script/template\.rs:235:36: replace \| with \^ in compute_sighash_scope$',
 ]

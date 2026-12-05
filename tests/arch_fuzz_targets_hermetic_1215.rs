@@ -89,7 +89,7 @@ fn targets() -> Vec<(String, String)> {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fuzz/fuzz_targets");
     let mut out = Vec::new();
     sources(&base, &base, &mut out);
-    assert!(out.len() >= 38, "the fuzz targets are read: {}", out.len());
+    assert!(out.len() >= 39, "the fuzz targets are read: {}", out.len());
     out
 }
 

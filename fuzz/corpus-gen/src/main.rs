@@ -42,6 +42,8 @@ mod endpoint_constructors;
 mod totp;
 // `fuzz_pushdrop_lock_with_wallet`'s seeds (#816).
 mod pushdrop_lock_with_wallet;
+// `fuzz_pushdrop_unlock_owned_wallet`'s seeds (#816).
+mod pushdrop_unlock_owned_wallet;
 
 use bsv_rs::auth::transports::socketio::codec::{EngineIoPacket, SocketIoPacket};
 use bsv_rs::auth::transports::{HttpRequest, HttpResponse};
@@ -908,6 +910,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     endpoint_constructors::endpoint_constructors_corpus(base);
     totp::totp_corpus(base);
     pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);
+    pushdrop_unlock_owned_wallet::pushdrop_unlock_owned_wallet_corpus(base);
 }
 
 /// The DER reader's seeds (#842): every DER of `signature_der_842.json` (the

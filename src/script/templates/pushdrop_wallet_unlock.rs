@@ -15,13 +15,18 @@
 //! `Signature.fromDER` and pushes its DER and the scope byte (`:255-258`);
 //! `estimateLength` answers 73 (`:260`).
 //!
-//! Three choices of this crate's shape, stated: (a) the template is
+//! Three choices of this crate's shape, stated: (a) the borrowed template is
 //! [`PushDropWalletUnlock`], whose `sign` returns a future as the reference's
 //! returns a promise (the context by value, the future `Send`),
 //! and not a [`ScriptTemplateUnlock`](crate::script::ScriptTemplateUnlock),
-//! whose closure is synchronous and cannot await a wallet (the crate starts
-//! no runtime); so `Transaction::sign` does not drive it: a caller signs the
-//! input and sets its unlocking script. (b) The source amount and locking
+//! which owns what it holds: it borrows its wallet, so `Transaction::sign`
+//! does not drive it and a caller signs the input and sets its unlocking
+//! script. The owned form, [`PushDrop::unlock_with_owned_wallet`] (#816), is
+//! a `ScriptTemplateUnlock` whose signature is awaited: an input carries it,
+//! the fee model sizes it and `Transaction::sign` awaits it, the inputs one
+//! after another in input order, where the reference starts every input's
+//! template at once (`Promise.all`, `Transaction.ts:994` at
+//! `ts-stack@85a1a4a6`). (b) The source amount and locking
 //! script are the [`SigningContext`]'s, as at every template of this crate,
 //! where the reference takes them as two optional arguments or from the
 //! input's linked source and refuses a disagreement of the two
@@ -37,11 +42,14 @@
 
 use super::pushdrop::PushDrop;
 use crate::primitives::bsv::sighash::{parse_transaction, RawTransaction, SighashParams};
-use crate::script::template::{compute_sighash_scope, SignOutputs, SigningContext};
+use crate::script::template::{
+    compute_sighash_scope, ScriptTemplateUnlock, SignFuture, SignOutputs, SigningContext,
+};
 use crate::script::UnlockingScript;
 use crate::wallet::{Counterparty, Protocol, WalletInterface};
 use crate::{Error, Result};
 use std::future::Future;
+use std::sync::Arc;
 
 /// The reference's bound on a source amount, 21e14 satoshis
 /// (`MAX_SATOSHIS`, `SignatureUtils.ts:6`).
@@ -57,6 +65,10 @@ const ESTIMATED_LENGTH: usize = 73;
 ///
 /// It borrows the wallet and the originator, so it lives no longer than
 /// either; build it where the input is signed.
+///
+/// `Transaction::sign` does not drive it. The form an input carries as its
+/// `unlocking_script_template`, sized by `fee` and awaited by
+/// `Transaction::sign`, is [`PushDrop::unlock_with_owned_wallet`].
 pub struct PushDropWalletUnlock<'a, W: WalletInterface + ?Sized> {
     wallet: &'a W,
     originator: Option<&'a str>,
@@ -155,6 +167,111 @@ impl PushDrop {
             false,
         )
     }
+
+    /// [`unlock_with_wallet`](Self::unlock_with_wallet) over a wallet the
+    /// template owns, as a [`ScriptTemplateUnlock`]: the template an input
+    /// carries as its `unlocking_script_template`, so that
+    /// `Transaction::fee` sizes the input (73 bytes, the reference's
+    /// `estimateLength`) and `Transaction::sign` signs it, awaiting the
+    /// wallet. This is the reference's shape, where the template
+    /// `unlock` returns is set on the input and `tx.sign()` awaits its
+    /// `sign` (`packages/sdk/src/script/templates/PushDrop.ts:219-264`,
+    /// `packages/sdk/src/transaction/Transaction.ts:939-1043` at
+    /// `ts-stack@85a1a4a6`).
+    ///
+    /// The wallet is asked as [`PushDropWalletUnlock::sign`] asks it, with
+    /// the same refusals, and the unlocking script is byte for byte the one
+    /// that door writes for the same input. The source amount and locking
+    /// script are those of the input's spent output, which `Transaction::sign`
+    /// reads. Nothing is asked of the wallet until the transaction is signed.
+    ///
+    /// `Transaction::sign` awaits the inputs one after another, in input
+    /// order, each wallet answered before the next is asked, where the
+    /// reference starts every input's template at once (`Promise.all`,
+    /// `Transaction.ts:994`). An error ends the signing at its input: the
+    /// unlocking scripts of the inputs before it stay written, where the
+    /// reference writes none unless every template answers (`:994-1039`).
+    /// The template stays on its input, after an error too, so a
+    /// transaction can be signed again.
+    ///
+    /// A source amount past 21e14 is refused by the template, before the
+    /// wallet is asked, in the words of the reference's template
+    /// (`sourceSatoshis must be a valid number of satoshis`); the
+    /// reference's `sign` refuses a linked source's amount ahead of every
+    /// template in words of its own (`Transaction.ts:969`), and this
+    /// crate's `sign` judges no source amount itself.
+    ///
+    /// The template's own [`ScriptTemplateUnlock::sign`] is synchronous and
+    /// cannot await a wallet: it refuses this template, asking the wallet
+    /// nothing. That refusal names the door that signs the template and is
+    /// no verdict on a script.
+    ///
+    /// The future the template answers is `Send` and owns what it holds (the
+    /// wallet behind its `Arc`, the originator), on every target, as the
+    /// wallet trait's own futures are; so the future of `Transaction::sign`
+    /// stays `Send`.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use bsv_rs::script::template::SignOutputs;
+    /// use bsv_rs::script::templates::PushDrop;
+    /// use bsv_rs::transaction::{ChangeDistribution, Transaction};
+    /// use bsv_rs::wallet::{Counterparty, Protocol, ProtoWallet, SecurityLevel};
+    /// use std::sync::Arc;
+    ///
+    /// # async fn spend(wallet: Arc<ProtoWallet>, mut tx: Transaction) -> bsv_rs::Result<()> {
+    /// // Input 0 of `tx` spends a token; its source output is linked or held.
+    /// let template = PushDrop::unlock_with_owned_wallet(
+    ///     wallet,
+    ///     None,
+    ///     Protocol::new(SecurityLevel::Counterparty, "my tokens"),
+    ///     "1",
+    ///     Counterparty::Self_,
+    ///     SignOutputs::All,
+    ///     false,
+    /// );
+    /// tx.inputs_mut()[0].unlocking_script_template = Some(Box::new(template));
+    /// tx.fee(None, ChangeDistribution::Equal).await?;
+    /// tx.sign().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn unlock_with_owned_wallet<W: WalletInterface + ?Sized + 'static>(
+        wallet: Arc<W>,
+        originator: Option<String>,
+        protocol_id: Protocol,
+        key_id: &str,
+        counterparty: Counterparty,
+        sign_outputs: SignOutputs,
+        anyone_can_pay: bool,
+    ) -> ScriptTemplateUnlock {
+        let key_id = key_id.to_string();
+        let scope = compute_sighash_scope(sign_outputs, anyone_can_pay);
+        ScriptTemplateUnlock::awaited(
+            move |context: &SigningContext| -> SignFuture {
+                // Read before the future starts: it holds none of the context.
+                let read = Read::of(context);
+                let wallet = Arc::clone(&wallet);
+                let originator = originator.clone();
+                let (protocol_id, key_id) = (protocol_id.clone(), key_id.clone());
+                let counterparty = counterparty.clone();
+                Box::pin(async move {
+                    read?
+                        .sign(
+                            &*wallet,
+                            originator.as_deref(),
+                            protocol_id,
+                            key_id,
+                            counterparty,
+                            scope,
+                        )
+                        .await
+                })
+            },
+            || ESTIMATED_LENGTH,
+        )
+    }
 }
 
 impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
@@ -247,26 +364,16 @@ impl<W: WalletInterface + ?Sized> PushDropWalletUnlock<'_, W> {
     ) -> impl Future<Output = Result<UnlockingScript>> + Send + '_ {
         let read = Read::of(&context);
         async move {
-            let read = read?;
-            let script = crate::wallet::pushdrop::sign(
-                self.wallet,
-                &SighashParams {
-                    version: read.tx.version,
-                    inputs: &read.tx.inputs,
-                    outputs: &read.tx.outputs,
-                    locktime: read.tx.locktime,
-                    input_index: read.input_index,
-                    subscript: &read.subscript,
-                    satoshis: read.source_satoshis,
-                    scope: self.scope,
-                },
-                self.protocol_id.clone(),
-                self.key_id.clone(),
-                self.counterparty.clone(),
-                self.originator,
-            )
-            .await?;
-            UnlockingScript::from_binary(&script)
+            read?
+                .sign(
+                    self.wallet,
+                    self.originator,
+                    self.protocol_id.clone(),
+                    self.key_id.clone(),
+                    self.counterparty.clone(),
+                    self.scope,
+                )
+                .await
         }
     }
 
@@ -290,6 +397,38 @@ struct Read {
 }
 
 impl Read {
+    /// Asks `wallet` for the signature over what was read and writes the
+    /// unlocking script: one push of the DER signature and the scope byte.
+    async fn sign<W: WalletInterface + ?Sized>(
+        self,
+        wallet: &W,
+        originator: Option<&str>,
+        protocol_id: Protocol,
+        key_id: String,
+        counterparty: Counterparty,
+        scope: u32,
+    ) -> Result<UnlockingScript> {
+        let script = crate::wallet::pushdrop::sign(
+            wallet,
+            &SighashParams {
+                version: self.tx.version,
+                inputs: &self.tx.inputs,
+                outputs: &self.tx.outputs,
+                locktime: self.tx.locktime,
+                input_index: self.input_index,
+                subscript: &self.subscript,
+                satoshis: self.source_satoshis,
+                scope,
+            },
+            protocol_id,
+            key_id,
+            counterparty,
+            originator,
+        )
+        .await?;
+        UnlockingScript::from_binary(&script)
+    }
+
     fn of(context: &SigningContext<'_>) -> Result<Self> {
         let tx = parse_transaction(context.raw_tx)?;
         if context.input_index >= tx.inputs.len() {
