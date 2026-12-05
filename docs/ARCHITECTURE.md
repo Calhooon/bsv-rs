@@ -143,6 +143,11 @@ crates.io trusted publishing, nothing from a laptop: since 2026-11-12 the
 crate's setting on crates.io requires it, so no credential in the tree or on a
 host can publish this crate (`RELEASING.md` step 7). A prerelease tag is never
 admitted to the stack's line. [RELEASING.md](../RELEASING.md), [NORTH-STAR.md](NORTH-STAR.md).
+The Test Suite's macOS cell runs on the Intel image; the same suite on a hosted
+arm64 macOS runner is `macos-arm64.yml` (#792), started by a dispatch alone
+(`weekly.yml`'s, once a week, or by hand). It gates nothing: `release.yml` does
+not call it and no required check is one of its jobs
+(`tests/arch_ci_macos_arm64_leg_792.rs`).
 Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.
