@@ -201,7 +201,17 @@ canonical copy where it stands):
   and no tree, and the commit by its id, then asks `git merge-base --is-ancestor`: 0 is one line
   (main), 1 is two (beta), and any other exit, a shallow history or a failed fetch ends the job with
   `the judge's line cannot be read: ...` (no artifact, so no verdict). It then checks out the tip of
-  the line it named by sha to `judge/`.
+  the line it named by sha to `judge/`. The history is read in a scratch repository under
+  `$RUNNER_TEMP` (the trampoline's stands there too, fetched with git's defaults and never
+  removed), fetched here with git's automatic maintenance off
+  (`-c gc.auto=0 -c maintenance.auto=false`) and never removed: until 2026-12-05 the scratch
+  repository stood in the workspace and the step ended with `rm -rf line`, which by chance met the
+  detached `git maintenance run --auto` the fetch had started, still writing the commit-graph
+  (`rm: cannot remove 'line/.git': Directory not empty`, the judge then `NOT JUDGED: stage R ended
+  failure` on a sound head); the runner discards its temp folder, and nothing after the reads
+  uses the repository, so leaving it hides no fault (`tests/arch_ci_sibling_judge_97.rs` refuses a
+  removal by `rm`, by `find ... -delete` or by a `mv`, a scratch repository in the workspace, a
+  second fetch of the history and a fetch with the maintenance on).
 - The script asks GitHub (`line_of`): the comparison `compare/<ONE_LINE_COMMIT>...main` (one commit
   a page, its second page: the `status` alone is read, and that page carries no changed files) answers
   `ahead` or `identical` (main's history holds the commit: main) or `diverged` or `behind` (beta).
