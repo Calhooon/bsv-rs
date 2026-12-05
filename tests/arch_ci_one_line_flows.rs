@@ -430,7 +430,8 @@ fn every_flow_reads_the_line_first_on_mains_history_and_never_on_its_own_ref() {
     assert!(!code
         .iter()
         .any(|l| l.contains("--ref beta") || l.contains("--branch beta")));
-    assert_eq!(weekly.matches("--ref \"$LINE_REF\"").count(), 6);
+    // the six a tag's run calls and the arm64 macOS leg beside them (#792)
+    assert_eq!(weekly.matches("--ref \"$LINE_REF\"").count(), 7);
 }
 
 #[test]

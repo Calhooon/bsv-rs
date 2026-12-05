@@ -516,7 +516,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 26] = [
+const GROUPS: [(&str, &str, &str); 28] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -529,6 +529,8 @@ const GROUPS: [(&str, &str, &str); 26] = [
     ("features.yml", "concurrency/group", "features-${{ github.event_name }}-${{ github.ref }}"),
     ("machete.yml", "concurrency/cancel-in-progress", "false"),
     ("machete.yml", "concurrency/group", "machete-${{ github.event_name }}-${{ github.ref }}"),
+    ("macos-arm64.yml", "concurrency/cancel-in-progress", "false"),
+    ("macos-arm64.yml", "concurrency/group", "macos-arm64-${{ github.event_name }}-${{ github.ref }}"),
     ("msrv.yml", "concurrency/cancel-in-progress", "false"),
     ("msrv.yml", "concurrency/group", "msrv-${{ github.event_name }}-${{ github.ref }}"),
     ("nightly.yml", "concurrency/cancel-in-progress", "false"),
@@ -595,7 +597,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 69] = [
+const TRIGGERS: [(&str, &str, &str); 70] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -662,6 +664,7 @@ const TRIGGERS: [(&str, &str, &str); 69] = [
     ),
     ("machete.yml", "on", "workflow_call"),
     ("machete.yml", "on", "workflow_dispatch"),
+    ("macos-arm64.yml", "on", "workflow_dispatch"),
     ("msrv.yml", "on", "workflow_call"),
     ("msrv.yml", "on", "workflow_dispatch"),
     ("nightly.yml", "on", "workflow_dispatch"),
@@ -823,7 +826,7 @@ const TRIGGERS: [(&str, &str, &str); 69] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 76] = [
+const PERMISSIONS: [(&str, &str, &str); 78] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -838,6 +841,7 @@ const PERMISSIONS: [(&str, &str, &str); 76] = [
     ("features.yml", "permissions/contents", "read"),
     ("front-pages.yml", "permissions/contents", "read"),
     ("machete.yml", "permissions/contents", "read"),
+    ("macos-arm64.yml", "permissions/contents", "read"),
     ("msrv.yml", "permissions/contents", "read"),
     ("nightly.yml", "jobs/bench/permissions/actions", "write"),
     (
@@ -984,6 +988,11 @@ const PERMISSIONS: [(&str, &str, &str); 76] = [
     ("weekly.yml", "jobs/docs/permissions/actions", "write"),
     ("weekly.yml", "jobs/features/permissions/actions", "write"),
     ("weekly.yml", "jobs/line/permissions/contents", "read"),
+    (
+        "weekly.yml",
+        "jobs/macos-arm64/permissions/actions",
+        "write",
+    ),
     ("weekly.yml", "jobs/machete/permissions/actions", "write"),
     ("weekly.yml", "jobs/msrv/permissions/actions", "write"),
     ("weekly.yml", "jobs/report/permissions/issues", "write"),
@@ -993,7 +1002,7 @@ const PERMISSIONS: [(&str, &str, &str); 76] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 508] = [
+static EXPRESSIONS: [(&str, &str, &str); 517] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1221,6 +1230,9 @@ static EXPRESSIONS: [(&str, &str, &str); 508] = [
     ("front-pages.yml", "jobs/check/steps/[2]/env/WAIT", "${{ inputs.wait }}"),
     ("machete.yml", "concurrency/group", "${{ github.event_name }}"),
     ("machete.yml", "concurrency/group", "${{ github.ref }}"),
+    ("macos-arm64.yml", "concurrency/group", "${{ github.event_name }}"),
+    ("macos-arm64.yml", "concurrency/group", "${{ github.ref }}"),
+    ("macos-arm64.yml", "jobs/suite/steps/[12]/env/BSV_DOC_SUITE_LOG", "${{ runner.temp }}"),
     ("msrv.yml", "concurrency/group", "${{ github.event_name }}"),
     ("msrv.yml", "concurrency/group", "${{ github.ref }}"),
     ("nightly.yml", "concurrency/group", "${{ github.ref }}"),
@@ -1489,6 +1501,12 @@ static EXPRESSIONS: [(&str, &str, &str); 508] = [
     ("weekly.yml", "jobs/features/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
     ("weekly.yml", "jobs/features/steps/[0]/env/LINE_REF", "${{ needs.line.outputs.ref }}"),
     ("weekly.yml", "jobs/line/outputs/ref", "${{ steps.line.outputs.ref }}"),
+    ("weekly.yml", "jobs/macos-arm64/if", "${{ !cancelled() && needs.line.result == 'success' }}"),
+    ("weekly.yml", "jobs/macos-arm64/name", "${{ needs.line.outputs.ref }}"),
+    ("weekly.yml", "jobs/macos-arm64/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
+    ("weekly.yml", "jobs/macos-arm64/outputs/run", "${{ steps.watch.outputs.run }}"),
+    ("weekly.yml", "jobs/macos-arm64/steps/[0]/env/GH_TOKEN", "${{ github.token }}"),
+    ("weekly.yml", "jobs/macos-arm64/steps/[0]/env/LINE_REF", "${{ needs.line.outputs.ref }}"),
     ("weekly.yml", "jobs/machete/if", "${{ !cancelled() && needs.line.result == 'success' }}"),
     ("weekly.yml", "jobs/machete/name", "${{ needs.line.outputs.ref }}"),
     ("weekly.yml", "jobs/machete/outputs/conclusion", "${{ steps.watch.outputs.conclusion }}"),
@@ -1549,7 +1567,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
     ),
 ];
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
-const HOLDERS: [(&str, &str, &str); 19] = [
+const HOLDERS: [(&str, &str, &str); 20] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
     ("bench.yml", "jobs/benchmarks", "c9abbe455c67cac1"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
@@ -1566,9 +1584,10 @@ const HOLDERS: [(&str, &str, &str); 19] = [
     ("weekly.yml", "jobs/ci", "a9631b9fcfec3768"),
     ("weekly.yml", "jobs/docs", "6b182df2f166b0c3"),
     ("weekly.yml", "jobs/features", "5398918cd853ef14"),
+    ("weekly.yml", "jobs/macos-arm64", "89472cf50e9ddfca"),
     ("weekly.yml", "jobs/machete", "633e05a100ba3136"),
     ("weekly.yml", "jobs/msrv", "b4ea30173f9c5866"),
-    ("weekly.yml", "jobs/report", "94958ebc5bf97a98"),
+    ("weekly.yml", "jobs/report", "6eaf16fd57d557c0"),
 ];
 
 /// The literal text a group's name opens with, up to its earliest expression.

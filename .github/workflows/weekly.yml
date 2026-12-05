@@ -8,8 +8,11 @@ name: weekly
 # one after another (each job waits for its run before the next starts, so no two of its runs
 # overlap), bench.yml as a tag's run calls it (`-f bench_build_only=true`: the benches are built
 # and the scoreboard runs; no benchmark is measured and no speed is compared, which a tag's run
-# never does either, #1247), and a last job opens one issue, `weekly: <line>`, when any of them is red, rewrites
-# it while one stays red, and closes it after a week that is green.
+# never does either, #1247), then macos-arm64.yml, the suite on a hosted arm64 macOS runner
+# (#792), which no tag's run calls and which gates nothing: its wait gives up at 75 minutes, a
+# red run of it or a runner that never arrives is a line of the summary, and it opens no issue.
+# A last job opens one issue, `weekly: <line>`, when any of the six is red, rewrites it while one
+# stays red, and closes it after a week in which the six are green.
 #
 # A scheduled or dispatched workflow runs from the default branch's file alone (GitHub's
 # events page: "This event will only trigger a workflow run if the workflow file exists on
@@ -20,8 +23,9 @@ name: weekly
 # the file on `main` judges beta, and `--ref main` once main's history holds the 0.9.0 merge of
 # beta's and main is the only line, the issue then titled `weekly: main`. A refusal of the reader
 # fails the run in its words and nothing is dispatched.
-# Its load: one run a week, at the cost of one tag's six calls. Its token dispatches and reads
-# runs (`actions: write` on the six waiting jobs) and writes issues (the last job); it holds no
+# Its load: one run a week, at the cost of one tag's six calls and one run of the suite on a
+# hosted arm64 macOS runner (macos-arm64.yml, which gates nothing). Its token dispatches and reads
+# runs (`actions: write` on the seven waiting jobs) and writes issues (the last job); it holds no
 # secret, and ci.yml and bench.yml read their own on their dispatched runs.
 # tests/arch_ci_weekly_1025.rs pins its shape.
 on:
@@ -508,9 +512,87 @@ jobs:
               exit 1 ;;
           esac
 
+  macos-arm64:
+    name: macos-arm64.yml on ${{ needs.line.outputs.ref }}
+    needs: [line, bench]
+    if: ${{ !cancelled() && needs.line.result == 'success' }}
+    runs-on: ubuntu-latest
+    # the wait gives up at 75 minutes, inside the job's 80, and the report follows anyway: a
+    # runner that never arrives ends here as `in progress`, never as a longer wait
+    timeout-minutes: 80
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.watch.outputs.run }}
+      conclusion: ${{ steps.watch.outputs.conclusion }}
+    steps:
+      - name: Dispatch macos-arm64.yml on the line, wait for that run and read its conclusion
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE_REF: ${{ needs.line.outputs.ref }}
+        run: |
+          # The arm64 macOS leg (#792): no tag's run calls macos-arm64.yml and nothing needs it; this
+          # job is last of the chain, and the report reads its line without counting it red.
+          # The nightly's wait (nightly.yml's ci-full-beta, #682): the run is ours by identity
+          # (github-actions[bot], created after the list before the dispatch), the watch bounded
+          # by the budget, its exit read, the conclusion read.
+          set -euo pipefail
+          since="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow macos-arm64.yml --branch "$LINE_REF" \
+              --event workflow_dispatch --user 'github-actions[bot]' --created ">=$since" \
+              --limit 20 --json databaseId,createdAt
+          }
+          before="$(list)"
+          gh workflow run macos-arm64.yml --repo "$GITHUB_REPOSITORY" --ref "$LINE_REF"
+          run=""
+          for _ in $(seq 1 30); do
+            new="$(list | jq -c --argjson before "$before" \
+              '[.[] | select(.databaseId as $id | [$before[].databaseId] | index($id) | not)]')"
+            if [ "$(jq length <<<"$new")" -ge 1 ]; then
+              run="$(jq 'min_by(.createdAt) | .databaseId' <<<"$new")"
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$run" ]; then
+            echo "conclusion=not started" >> "$GITHUB_OUTPUT"
+            echo "::error::no new macos-arm64.yml dispatch run on ${LINE_REF} by github-actions[bot] in five minutes since $since"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "${LINE_REF}'s macos-arm64.yml run: $run"
+          budget="$((75 * 60 - SECONDS))"
+          [ "$budget" -gt 0 ] || budget=1
+          watched=0
+          timeout "$budget" gh run watch "$run" --repo "$GITHUB_REPOSITORY" \
+            --interval 60 > /dev/null || watched=$?
+          case "$watched" in
+            0 | 124) ;;
+            *)
+              echo "conclusion=not watched" >> "$GITHUB_OUTPUT"
+              echo "::error::watching ${LINE_REF}'s macos-arm64.yml run $run failed (exit $watched)"
+              exit 1 ;;
+          esac
+          conclusion="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          echo "conclusion=${conclusion:-in progress}" >> "$GITHUB_OUTPUT"
+          echo "${LINE_REF}'s macos-arm64.yml run $run: ${conclusion:-in progress}"
+          case "$conclusion" in
+            success) ;;
+            "")
+              # cancelled, so a run still queued holds no later dispatch of the leg's group
+              gh run cancel "$run" --repo "$GITHUB_REPOSITORY" || true
+              echo "::error::${LINE_REF}'s macos-arm64.yml run $run was still in progress at 75 minutes and was cancelled (no arm64 runner, or a run past its bound); the leg gates nothing"
+              exit 1 ;;
+            *)
+              echo "::error::${LINE_REF}'s macos-arm64.yml run $run concluded $conclusion; the leg gates nothing"
+              exit 1 ;;
+          esac
+
   report:
     name: Open, rewrite or close the weekly issue
-    needs: [line, docs, machete, msrv, features, ci, bench]
+    needs: [line, docs, machete, msrv, features, ci, bench, macos-arm64]
     if: ${{ !cancelled() && needs.line.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -541,6 +623,22 @@ jobs:
           done
           printf '%s' "$lines"
 
+          # The arm64 macOS leg (#792), beside the six: no tag's run calls it and it gates
+          # nothing, so its line is read and never counted red. It opens no issue and keeps none
+          # open; a red run of it, or a runner that never arrived, is this line of the summary.
+          result="$(jq -r '.["macos-arm64"].result' <<<"$NEEDS")"
+          run="$(jq -r '.["macos-arm64"].outputs.run // ""' <<<"$NEEDS")"
+          conclusion="$(jq -r '.["macos-arm64"].outputs.conclusion // ""' <<<"$NEEDS")"
+          where="${run:+$runs/$run}"
+          leg="- \`macos-arm64.yml\` (the arm64 macOS leg, gates nothing): ${conclusion:-$result}${where:+ ($where)}"
+          printf '%s\n' "$leg"
+          {
+            echo "### weekly: ${LINE_REF}"
+            echo
+            printf '%s' "$lines"
+            printf '%s\n' "$leg"
+          } >> "$GITHUB_STEP_SUMMARY"
+
           # Every page of the open issues, so an old issue is found again and never opened
           # twice; pull requests share the listing and are skipped.
           nums=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
@@ -562,6 +660,10 @@ jobs:
             "The weekly run of ${LINE_REF} found a workflow a tag's run calls red. Each was dispatched on \`${LINE_REF}\`, one after another:" \
             "" \
             "${lines%$'\n'}" \
+            "" \
+            "Beside the six, read and not counted: the arm64 macOS leg, which no tag's run calls and which holds no tag and no pull request." \
+            "" \
+            "$leg" \
             "" \
             "The weekly run: $run_url" \
             "" \
