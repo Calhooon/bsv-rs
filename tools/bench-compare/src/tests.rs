@@ -170,6 +170,24 @@ fn skipping_beef_stream_drops_its_rss_rows_too() {
     assert!(compare(&base, &run).unwrap());
 }
 
+/// A run's sampled rows are the four of before #91 whether or not the families' rows stand
+/// beside them: a baseline entry recorded before the families is still a valid run.
+#[test]
+fn the_families_rows_stand_beside_the_four_sampled_rows_91() {
+    let mut run = fixture();
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../tests/fixtures/memory_line_180673878.json")).unwrap();
+    run.memory.extend(rows);
+    assert!(validate_run(&run).is_ok());
+    assert!(compare(&fixture(), &run).unwrap());
+    // A sampled row gone, or a family's row gone, is refused.
+    let mut short = run.clone();
+    short.memory.remove(0);
+    assert!(validate_run(&short).is_err());
+    run.memory.pop();
+    assert!(validate_run(&run).is_err());
+}
+
 #[test]
 fn a_platform_with_no_baseline_entry_exits_three() {
     let run = fixture();
@@ -343,7 +361,18 @@ fn a_base_tree_lacking_a_bench_is_measured_without_it_1107() {
     assert!(!base.contains(&"wire_codec"));
     let skipped = bench_targets(&tree, &["script_spend".to_string()], false).unwrap();
     assert!(!skipped.contains(&"script_spend") && !skipped.contains(&"wire_codec"));
-    assert_eq!(bench_targets(&tree, &[], true).unwrap(), BENCHES.to_vec());
+    // The memory bench runs with `beef_stream` (#91): the head is handed it after the nine,
+    // a base tree only where it has the file, and no tree where `beef_stream` is skipped.
+    assert!(!base.contains(&MEMORY_BENCH));
+    let mut head = BENCHES.to_vec();
+    head.push(MEMORY_BENCH);
+    assert_eq!(bench_targets(&tree, &[], true).unwrap(), head);
+    let without = bench_targets(&tree, &["beef_stream".to_string()], true).unwrap();
+    assert!(!without.contains(&MEMORY_BENCH) && !without.contains(&"beef_stream"));
+    fs::write(benches.join(format!("{MEMORY_BENCH}.rs")), "").unwrap();
+    assert!(bench_targets(&tree, &[], false)
+        .unwrap()
+        .contains(&MEMORY_BENCH));
     fs::remove_dir_all(&benches).unwrap();
     fs::create_dir_all(&benches).unwrap();
     assert!(bench_targets(&tree, &[], false).is_err());
@@ -614,4 +643,48 @@ fn only_the_corpus_benchs_own_rows_are_set_apart_1247() {
     let head = other_corpus(&base);
     assert_eq!(input_differs(&base, &head), ["script_spend/seed_block"]);
     assert!(input_differs(&base, &base).is_empty());
+}
+
+fn memory_rows() -> Vec<Value> {
+    serde_json::from_str(include_str!("../tests/fixtures/memory_line_180673878.json")).unwrap()
+}
+
+/// A run whose memory line is not flat is never written as a baseline entry (#91): `--record`
+/// fails and leaves the file and the entries as they were; a flat one is written.
+#[test]
+fn a_run_whose_memory_line_is_not_flat_is_not_recorded_91() {
+    let dir = std::env::temp_dir().join(format!("bench-compare-record-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("baseline.json");
+    let mut baseline = Baseline {
+        schema_version: 1,
+        ..Baseline::default()
+    };
+    let run = fixture();
+    let key = machine_key(&run);
+    let outcome = record(&mut baseline, key.clone(), run.clone(), &path, true).unwrap();
+    assert_eq!(outcome, Outcome::Regression);
+    assert!(!path.exists());
+    assert!(baseline.platforms.is_empty());
+    let outcome = record(&mut baseline, key.clone(), run, &path, false).unwrap();
+    assert_eq!(outcome, Outcome::Pass);
+    assert!(path.is_file());
+    assert!(baseline.platforms.contains_key(&key));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A whole run that measured `beef_stream` and holds no memory row is refused (#91); with the
+/// rows, or with `beef_stream` skipped, it is accepted.
+#[test]
+fn a_whole_run_without_the_memory_rows_is_refused_91() {
+    let run = fixture();
+    let error = require_memory_rows(&run).unwrap_err().to_string();
+    assert_eq!(error, format!("{MEMORY_BENCH} printed no memory row"));
+    let mut with = run.clone();
+    with.memory.extend(memory_rows());
+    assert!(require_memory_rows(&with).is_ok());
+    let mut skipped = run;
+    skipped.skipped = vec!["beef_stream".to_string()];
+    assert!(require_memory_rows(&skipped).is_ok());
 }

@@ -14,12 +14,14 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `script_bench.rs` | Script parsing, templates, signing, and serialization benchmarks (5 groups) |
 | `memory_bench.rs` | Performance benchmarks with RSS memory tracking (4 groups) |
 | `beef_stream.rs` | 1 MB and 10 MB file-backed streams, script/structure timing and fresh-process RSS; `BSV_BEEF_REVERSED=1` adds `beef_stream_reversed`, the same chains written newest first (#240), outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it) |
+| `beef_stream_memory.rs` | The streaming reader's memory line (#91): dhat's peak for three families of BEEF (`count`, `bytes`, `outputs`) at 1, 10 and 100 MB in two modes each, printed as `BSV_BENCH_MEMORY` rows; times nothing; `tools/bench-compare` judges the rows (`README.md`, "The memory line"); `BSV_BEEF_PLANT=hold` plants a source that holds every byte, which the tool refuses |
+| `support/beef_fixture.rs` | The BEEF fixtures' writer the two benches above share: three families, exactly the bytes asked; a module, not a bench |
 | `merkle_path.rs` | 10,000 depth-20 proofs into one synthetic block |
 | `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
 | `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
 | `script_spend.rs` | External seed corpus through Spend under the block word |
 
-All nine are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main).
+All nine timed benches and `beef_stream_memory` are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main; the memory bench has a plain `main`).
 
 ## Benchmark Groups
 
@@ -177,7 +179,11 @@ cargo bench -- --baseline main
 ## CI Benchmark Regression Detection
 
 `tools/bench-compare` runs all nine benches with `--locked --features wallet`
-and reads Criterion samples. The gate (#1107) is an A/B on one runner: the
+and reads Criterion samples; with `beef_stream` it runs `beef_stream_memory`
+and judges the rows it prints (#91): a `bytes` row that is not flat, or an
+entry's cost in the `count` family over its pin, fails the run (exit 1) in
+every mode that compares, and a known row is printed `KNOWN NOT FLAT`, never
+passed in silence. The gate (#1107) is an A/B on one runner: the
 base's tree (`--measure --repo`) and the head's (`--measure`) measured back to
 back and their medians compared (`--ab`); a median increase greater than 5%
 in attempt 1 exits 4, the job measures again, the head before the base, and a row

@@ -14,6 +14,11 @@ A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
 
+A tenth bench, `beef_stream_memory`, times nothing: it prints the streaming
+BEEF reader's memory line, an allocator's peak for three families of BEEF at
+1, 10 and 100 MB (#91; "The memory line" below). The tool runs it with
+`beef_stream` and skips it with `beef_stream`.
+
 Build output and measurements must be outside this checkout:
 
 ```sh
@@ -148,7 +153,8 @@ can pass merely because a benchmark stopped being registered. The machine
 line contains only the CPU model and available logical core count. The run
 also records its platform, Rust version, source commit and sampling settings.
 
-`run.json` contains every p50/p99 in nanoseconds and the RSS observations;
+`run.json` contains every p50/p99 in nanoseconds, the RSS observations and the
+memory line's rows (in `memory`, each naming its `family`);
 `baseline.json` is the same run alone in the baseline's shape (the scoreboard
 job reads it from the artifact; it is never written over `benches/baseline.json`);
 `bench.log` contains the benchmark output. CI retains each measurement's
@@ -177,6 +183,89 @@ allocations; it is not an allocator-level peak. The memory slope is
 `(peak_10_MB - peak_1_MB) / 9_000_000` bytes of RSS per byte of BEEF, separately
 for each mode. The ancestry index grows with transaction count; this workload
 measures that growth rather than assuming constant memory.
+
+## The memory line
+
+`beef_stream_memory` (#91, step S1 of
+[docs/design/91-beef-streaming-memory.md](../docs/design/91-beef-streaming-memory.md))
+measures what the streaming reader holds, by an allocator's count, where the
+sampled RSS above cannot say it: a sampler misses a short allocation and its
+unit is a page. Three families, each at 1,000,000, 10,000,000 and 100,000,000
+bytes, written by `Beef::to_binary` (`benches/support/beef_fixture.rs`, the
+writer `beef_stream` shares) and removed once read. The rows read
+`StreamVerifier` and `verify_stream_two_pass`; `verify_stream_async` drives the
+same decoder and index from its caller's chunks and is not read here:
+
+| family | what grows with the size | modes |
+|---|---|---|
+| `count` | the count of 1 KB links (1,000, 10,000, 100,000): the index, one entry an element | `structure`, `scripts` |
+| `bytes` | the unlocking push of each of 1,000 transactions (1 KB, 10 KB, 100 KB a transaction): the bytes, not the element count | `structure`, `scripts` |
+| `outputs` | an output nothing spends in each of 1,000 transactions | `scripts` (one pass), `two_pass` (`verify_stream_two_pass`) |
+
+A row is one reading under a dhat profile of its own, opened before the
+source is opened and read at the verdict (`peak_alloc_bytes`: the most heap
+bytes live at once, with the source's 64 KiB buffer and the reader's 16 KiB
+chunk). The crate forbids `unsafe`, so the count is dhat's and not an
+allocator of the bench's own; under it a clock reads the profiler, so the row
+carries no time and the bench is a target of its own, apart from the timed
+one. The count repeats to the byte from run to run on one platform (two runs
+on the tree at `18067387`: the eighteen rows equal). A row is printed
+`BSV_BENCH_MEMORY {json}` with `family`, `bytes`, `mode`, `transactions`,
+`largest_element_bytes`, `peak_alloc_bytes`, `entries` and `verdict`. The
+bench takes about a minute and, at its largest, 100 MB of disk and more than
+200 MB of memory while that fixture is written (the BEEF held and its bytes
+beside it); a reading holds at most the 100 MB of the one-pass `outputs` row.
+
+The tool judges the rows of every run it compares (`--from-run`, the default
+comparison, `--record`, and the head of an `--ab`; `src/memory.rs`):
+
+- `bytes`: the peak at 100 MB less the peak at 1 MB is at most the largest
+  element, one chunk (16,384) and a slack of 65,536 bytes. A row past the
+  bound is printed `NOT FLAT bytes/<mode>: ...` with its figures and the run
+  exits 1, whatever its time rows read. The slack is measured: in `structure`
+  mode the peak grows 161,474 bytes for an element of 99,999 (45,091 over one
+  element and one chunk; the element is built in a vector that doubles).
+- A `bytes` row on the tool's list of known rows is printed
+  `KNOWN NOT FLAT bytes/<mode>: ...` and counted in the verdict's line, never
+  a silent pass. The list holds one row, `bytes/scripts`: while a
+  transaction's scripts run the reader holds several copies of it, and the
+  peak grows 490,547 bytes, 4.9 times the largest element. The row is held
+  under 6 elements (past that it is `NOT FLAT`), and it fails once it is
+  flat, so the entry leaves the list with the change that mends it.
+- `count`: the bytes an added entry costs, read against the 1 MB row, are at
+  most 400 at 10 MB and at 100 MB (the figure `tests/memory_profiling.rs`
+  holds an element to) and do not rise from the one to the other; else
+  `NOT FLAT PER ENTRY count/<mode>: ...` and exit 1. Measured: 250.9 and
+  205.3 bytes in both modes.
+- `outputs`: printed `MEASURED outputs/<mode>: ...` and judged by nothing.
+  Measured: one pass keeps every unspent output's script to the end, so its
+  peak is the body's (1,279,260, 10,290,475 and 100,372,445 bytes); two
+  passes keep none (483,208, 501,208 and 673,965). The `two_pass` row
+  (`verify_stream_two_pass`) is printed and not judged with them: the bound a
+  reading is held to is the next step of #91.
+
+The verdict's line is `PASS (memory line): <n> rows not flat; <n> rows known
+not flat` or `FAIL (memory line): ...`. A run with no row of the families (an
+entry of `benches/baseline.json` recorded before the bench, a base tree
+without its file, `--skip beef_stream`) is printed
+`MEMORY LINE NOT MEASURED: ...`: nothing of it was judged, neither a pass nor
+a failure. A fresh run of this tree that prints no row is a setup error.
+`--measure` writes the rows and judges nothing, as it compares nothing.
+`--record` of a run whose memory line fails writes nothing (`NOT RECORDED`,
+exit 1).
+
+`bench.yml`'s summary reads the tool's exit beside its verdict lines: a run
+whose medians pass and whose memory line fails is said
+`A/B: FAIL (memory line: ...)`, each `NOT FLAT` row is copied into the
+summary, and a verdict line the exit does not agree with is said
+`A/B: TOOLING FAILURE` with the exit (`tools/bench-compare/tests/summary.rs`
+runs the workflow's own steps over every way the tool ends).
+
+`BSV_BEEF_PLANT=hold` plants a source that keeps a copy of every byte it has
+handed out, as a reader that buffered the body would. Its rows
+(`tools/bench-compare/tests/fixtures/memory_line_planted_hold.json`, beside
+the tree's own, `memory_line_180673878.json`) fail both `bytes` rows and both
+`count` rows, and the tool's tests hold that.
 
 The proof fixture has 2^20 distinct synthetic leaves. All 10,000 paths belong
 to that single block. Building the tree and paths is excluded. The signing
@@ -429,8 +518,16 @@ paragraph above on `--record` printing them again).
 
 ## What the tests hold of the entries
 
-`tools/bench-compare` has thirty-eight tests, run by `bench.yml` and, since
-#1247, by the `lint` job of `ci.yml` on every pull request. Twenty-three (`src/tests.rs`) judge a
+`tools/bench-compare` has fifty-one tests, run by `bench.yml` and, since
+#1247, by the `lint` job of `ci.yml` on every pull request. Seven
+(`src/memory_tests.rs`) and five (`tests/memory_line.rs`) hold the memory
+line (#91) on the two recordings named under "The memory line": the tree's
+rows pass with `bytes/scripts` named as known, the planted rows fail, the
+bound and the known row's ceiling hold to the byte on both sides, a known row
+gone flat fails, an entry over its pin or dearer at the larger size fails, an
+incomplete or invalid set of rows is refused, a run without the rows says so,
+and the binary answers exit 1 for the planted run under `--from-run` and
+under `--ab`. Twenty-four (`src/tests.rs`) judge a
 fixture built in the test and never open `benches/baseline.json`; three of
 them hold the 50 ns floor (#1107's reopening): the red run's two tables
 (`tests/fixtures/run_46375297132_ab.json`, written from the job's log by
@@ -443,7 +540,9 @@ slowed asks for a second attempt and fails in two, a row over in one attempt
 alone is noise, the threshold is inclusive at +5% on the median, a move of the
 p99 alone passes, two machines are refused, and a row on one side
 alone is not compared; an eighth holds that a base tree lacking a bench's file
-is measured without it; four hold the rows whose input differs (#1247): two
+is measured without it (the memory bench handed to cargo with `beef_stream`
+alone); one holds that the families' rows stand beside the four sampled rows
+(#91); four hold the rows whose input differs (#1247): two
 trees whose script corpus differs are judged on every other row (a pass, a
 second attempt asked, a regression in two, noise in one) with the
 `script_spend` row judged at no median, a base tree without the corpus bench

@@ -18,7 +18,8 @@
 //!   workflow turns the tool's exit 3 into a success.
 //!
 //! The tool's verdicts (median, threshold, two attempts, both sides slowed alike) are pinned by
-//! `tools/bench-compare`'s own tests (`src/tests.rs`, `tests/ab.rs`), which `bench.yml` runs
+//! `tools/bench-compare`'s own tests (`src/tests.rs`, `src/memory_tests.rs`, `tests/ab.rs`,
+//! `tests/from_run.rs`, `tests/memory_line.rs`, `tests/summary.rs`), which `bench.yml` runs
 //! and, since #1247, the `lint` job of `ci.yml` on every pull request;
 //! this file holds the workflow's shape on every pull request. Read at the string level; no
 //! network, no environment.

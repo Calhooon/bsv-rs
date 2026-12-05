@@ -252,6 +252,12 @@ name = "beef_stream"
 harness = false
 required-features = ["transaction"]
 
+# The reader's memory line by dhat's count, three families at 1, 10 and 100 MB (#91); times nothing.
+[[bench]]
+name = "beef_stream_memory"
+harness = false
+required-features = ["transaction"]
+
 [[bench]]
 name = "merkle_path"
 harness = false
