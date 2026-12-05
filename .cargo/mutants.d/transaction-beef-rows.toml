@@ -1,0 +1,18 @@
+# The equivalence entries of src/transaction/beef/rows.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/transaction/beef/rows.rs:246:36, the guard `!index.twins && !index.at.contains_key(&new)`
+  # replaced by false in `sealed::Rows::replace` (#817, the same run). The arm re-keys a filled
+  # index in constant time where no two entries share a txid and no entry holds the new one;
+  # without it the next arm empties the index, which `position` fills again from the rows at the
+  # next lookup: the last position of each txid and `twins` false, the map and the flag the
+  # re-key leaves (no duplicate under that guard). Nothing reads the index but through that
+  # fill, the map is never walked, and `twins` is read by this guard alone, so every answer is
+  # the same and the cost alone moves (a fill over the entries at the lookup after each edit
+  # that changes a txid). The law (`find_txid` of a row's txid is the last row holding it) is
+  # held after every door by `tests/beef_rows_843b.rs` and `beef/index_817_tests.rs`, and the
+  # module's tokens by `tests/arch_field_writes_843.rs`. Three independent reads accept it as
+  # moving the cost alone.
+  '''^src/transaction/beef/rows\.rs:246:36: replace match guard !index\.twins && !index\.at\.contains_key\(&new\) with false in sealed::Rows::replace$''',
+]

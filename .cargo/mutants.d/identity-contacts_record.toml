@@ -1,0 +1,22 @@
+# The equivalence entries of src/identity/contacts_record.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/identity/contacts_record.rs:75:9 and 76:9, `&&` to `||` in `identity_key`'s shape check
+  # (#705, the complete run 46886154726 at 6d0e5577). The rule: the check has two steps that
+  # refuse in one sentence, the shape (66 bytes, `02` or `03`, lower-case hex) and the key read
+  # and written back as the same text (`PublicKey::from_hex(key).is_ok_and(|k| k.to_hex() ==
+  # key)`); `to_hex` is `hex::encode` of the 33 compressed bytes (primitives/ec/public_key.rs:
+  # 127-149), always `02` or `03` and 64 lower-case digits, so the second step holds only for a
+  # text of the shape, and a text of the shape passes either mutant's wider shape: the same Ok,
+  # Err and words on every text. `from_hex` reads bytes and slices under a matched length alone
+  # (public_key_forms.rs:26-79), so the texts a mutant newly hands it panic nowhere. The
+  # reference has the same two steps and one sentence (ContactsManager.ts:83-94 at
+  # ts-stack@edf6e03). The door's pin, in tests/identity_contacts_envelope_544.rs:
+  # `the_writer_takes_a_key_in_the_canonical_compressed_text_alone_705`,
+  # ten other texts a key is read from refused in the sentence, green under both mutants
+  # applied by hand, and every prefix, length 1 to 66, case, white space and multi-byte text
+  # tried against the source. Three independent reads accept the two as equivalent.
+  '^src/identity/contacts_record\.rs:75:9: replace && with \|\| in identity_key$',
+  '^src/identity/contacts_record\.rs:76:9: replace && with \|\| in identity_key$',
+]

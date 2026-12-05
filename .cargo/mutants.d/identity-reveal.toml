@@ -1,0 +1,16 @@
+# The equivalence entries of src/identity/reveal.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/identity/reveal.rs:209:21, `padding > 0` to `>=`, and 210:46, `4 - padding` to `4 +
+  # padding`, in base64_parameter (#705, the complete run 46886154726 at 6d0e5577). The loop admits
+  # `=` in the last two places alone, so the padding is 0 to 2, and the three clauses together
+  # refuse exactly a length that is no multiple of 4: with padding 0 the third clause does (a
+  # remainder of 1 to 3 is never 4), with padding 1 or 2 the second; `>=` makes the second clause
+  # `remainder != 0`, and `4 + padding` makes the third the same, so neither moves a verdict or a
+  # word. The reference's validateBase64Padding has the same three clauses
+  # (validationHelpers.ts:456-462 at ts-stack@edf6e03). Three independent reads accept the two as
+  # equivalent.
+  '^src/identity/reveal\.rs:190:21: replace > with >= in base64_parameter$',
+  '^src/identity/reveal\.rs:191:46: replace - with \+ in base64_parameter$',
+]

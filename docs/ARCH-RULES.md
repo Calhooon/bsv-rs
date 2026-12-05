@@ -290,7 +290,10 @@ their own events. The guard refuses, naming the job and the gate:
 The mutants-entries gate (#663) runs `.github/scripts/mutants_entries.py`
 (and, before it, the nightly run's own tests, `test_nightly_mutants.py`, so a file
 added to a measured surface is recounted on its own pull request):
-every `.cargo/mutants.toml` equivalence entry must name exactly one mutant
+every equivalence entry of `.cargo/mutants.d/<source-stem>.toml` (one file a
+measured source; `.cargo/mutants.toml` holds the tool's other settings and no
+entry, and the tool is given the two assembled, `mutants_entries.py --assemble`)
+must sit in its own source's file and name exactly one mutant
 of `cargo mutants --list --file <file> --no-config` (a listing, nothing
 built), at the nightly's `CARGO_MUTANTS_VERSION`. The same file's
 `every_mutants_entry_is_checked_in_checks_and_the_pin_job_at_one_version_663`

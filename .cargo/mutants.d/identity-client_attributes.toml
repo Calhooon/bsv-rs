@@ -1,0 +1,24 @@
+# The equivalence entries of src/identity/client_attributes.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/identity/client_attributes.rs:112:18, `c == '\r'` to `!=` in lines (#705). The mutant
+  # changes only whether a `\n` after a line break is consumed: the consumed character is always
+  # `\n`, itself a break, so the lines differ by empty lines alone; `lines` is read only by
+  # fuzzy_matches, whose tokens are never empty (`keeps` drops an empty expectation and any_matches
+  # asks two units), and no token is found in an empty line. The reference's split is
+  # identityUtils.ts:147 at ts-stack@edf6e03. Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:112:18: replace == with != in lines$',
+  # src/identity/client_attributes.rs:137:24, `unit < 128` to `<=` in canonical (#705). The two
+  # differ at U+0080 alone, whose upper case is itself, so the other arm (`*only >= 128`) holds and
+  # the unit is answered unchanged either way (ECMA-262 Canonicalize without `u`). Three independent
+  # reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:137:24: replace < with <= in canonical$',
+  # src/identity/client_attributes.rs:260:54, `raw.len() > 1` to `>=` in part_match (#705). The two
+  # differ only for the part `-` alone, which query_parts gives with no phrase (a quoted part is at
+  # least three bytes); its source is `-` under the tree and the empty text under the mutant, and
+  # text_tokens finds no token in either (`-` is Dash), so the part is neutral both ways
+  # (identityQueryPartMatch and identityTextTokens, identityUtils.ts:169-188 at ts-stack@edf6e03).
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_attributes\.rs:260:54: replace > with >= in part_match$',
+]

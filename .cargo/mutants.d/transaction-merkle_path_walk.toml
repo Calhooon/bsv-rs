@@ -1,0 +1,24 @@
+# The equivalence entries of src/transaction/merkle_path_walk.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/transaction/merkle_path_walk.rs:159:27 replaced by true, 159:27 replaced by false and
+  # 159:33 `!=` to `==` (line 142 until #843's typed leaf shortened the walk: the same guard on
+  # `MerkleHash`es), with 70:13 (the `shared` field deleted from `RootWalker::shared`; 73:13 until #843) (#603,
+  # PR #628; merkle_path.rs:652:27, 652:33 and 584:13 until the walker moved, #93 P0; 141 until
+  # #817 put the pairing's `?` on a line of its own).
+  # A node's hash at a level and offset is a function of its inputs, not of the walk that reaches
+  # it, and a walk whose root differs from the first is refused before any mark is read (BRC-74
+  # transactions/0074.md's root derivation; MerklePath.ts:242-261 at ts-stack@edf6e03;
+  # bsv-script-lean BUMP.lean:382-393): each changes only how much hashing a later walk does.
+  # Three reads: the cold read (0.92), the adversarial read (equivalent x4, 0.93), the rule read
+  # (equivalent x4, 0.95). 70:13 is declared on the same reads but has no line here:
+  # cargo-mutants 27.1.0 pushes a struct-field deletion without its name filter (src/visit.rs:
+  # 703-747 against collect_mutant's allows_mutant at :335), so no exclude_re entry removes it.
+  # Since #817's complete run (46886154726) 70:13 is caught inside the Merkle surface's selection
+  # by a count of the pairs hashed, no clock:
+  # `the_root_check_of_a_full_level_zero_hashes_pairs_linearly_817` (merkle_path_603_tests.rs).
+  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with true in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:159:27: replace match guard \*root != working_hash with false in RootWalker<'a>::root_from$''',
+  '''^src/transaction/merkle_path_walk\.rs:159:33: replace != with == in RootWalker<'a>::root_from$''',
+]

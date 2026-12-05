@@ -99,7 +99,48 @@ dequeued after #613 landed and measured `42a74f1b` while its `head_sha` named
 has no schedule; were one restored, its `github.sha` is the default branch's
 commit at the run's creation, so it would pin `main`, never `beta`.
 
-**The entries (#663).** An `exclude_re` entry of `.cargo/mutants.toml` names
+**The entries (#663).** The equivalence entries live one file a measured
+source, `.cargo/mutants.d/<source-stem>.toml`: the source's path under `src/`
+less `.rs`, with `-` for `/` (`src/script/spend/push.rs` is
+`script-spend-push.toml`), each file an `exclude_re` array of that source's
+entries with the rule of each above it, and nothing else. An entry for a
+source with no file yet adds the file; a source's last entry leaving removes
+it. So two changes that state mutants of two sources edit two files and never
+meet (until this form every such change appended to the one array of
+`.cargo/mutants.toml`, as 15 of the 39 pull requests merged before the move
+did, and a rebase could double or drop a row with no conflict). `.cargo/mutants.toml` keeps the rule of the list and
+any setting of the tool other than `exclude_re`, and no entry.
+
+cargo-mutants reads one file, so the entries are assembled for it:
+`mutants_entries.py --assemble` writes `.cargo/mutants.toml`'s settings and
+every entry to a scratch file and prints its path, and the tool is given it
+by its own `--config`. The run does this itself (`nightly_mutants.py`'s
+`with_config`, at each start of the tool: the listing, every pass, every
+re-run; the commands `run.json` stores carry no scratch path, so the judge
+compares the forms it compared before). By hand:
+
+```
+cargo mutants --config "$(python3 -B .github/scripts/mutants_entries.py --assemble)" \
+    --file src/script/chunk.rs
+```
+
+A bare `cargo mutants` reads `.cargo/mutants.toml` alone, excludes nothing and
+shows every stated mutant as a survivor. The assembled file gives the tool the
+listing the one file gave it: at the move, `cargo mutants --list` under each was
+the same 16,100 lines, byte for byte, with the same 108 entries.
+
+The move re-measures nothing, but the change that made it also edits
+`.github/scripts/nightly_mutants.py`, and the run now executes
+`.github/scripts/mutants_entries.py` (a row of the reach rule's "everything"
+since): the night after that change lands is planned as the complete run, every
+one of the 163 measured files once, 59 shards and about 229 shard hours by the
+plan's estimates. Dispatched at 01:00Z that is two waves of forty ending by
+08:59Z, inside the 01:00Z to 09:00Z window; started in the incremental night's
+07:00Z slot the opening wave is projected past the window, so the 59 shards run
+at twenty, three waves, about 11.9 hours. That is the script's change, not the
+entries' move.
+
+An `exclude_re` entry names
 one mutant by file, line, column and text; a line shift leaves it naming
 nothing, so it excludes nothing, the equivalent mutant runs and survives,
 and the file reads below its true figure (fifteen `script.rs` entries after
@@ -121,6 +162,12 @@ beta (the line moved under a landing the PR did not make) stays blocked at
 the captain, as #677 and #678 were) and the PR rebased; a red
 `mutants-entries` on beta's own push run means a bypass landed a stale entry,
 and the captain reads that run.
+`--fix` rewrites the stale entry's own file and no other. The same check
+refuses a fault of the folder's form: an entry in `.cargo/mutants.toml`
+(`ENTRIES in`), an entry in another source's file (`WRONG FILE entry in <file>`, with the file it belongs
+in), a file holding no entry (`EMPTY file`), a key other than `exclude_re` in
+an entries file (`SETTING in`) and a path of the folder that is no
+`<source-stem>.toml` (`STRAY path`).
 
 GitHub requires the workflow on the default branch (`main`) to enable manual
 dispatch, so the file lives on both lines, ported by `git cherry-pick -x`.
@@ -333,7 +380,7 @@ carried from earlier nights were judged in one pass, so a night's table can
 mix the two rules' figures.
 
 **A stated field deletion is no candidate (#705).** cargo-mutants 27.1.0 applies
-`.cargo/mutants.toml`'s `exclude_re` to every kind of mutant but one: a field
+the assembled configuration's `exclude_re` to every kind of mutant but one: a field
 deleted from a struct expression (`delete field <name> from struct <type>
 expression in <function>`, the tool's `StructField`) is listed and run whatever
 an entry says, as it is whatever `--re` says (above). The measuring run of
@@ -362,7 +409,7 @@ mismatch (1 planned, 2 tested)`; kept, it counts one caught and one missed).
 Nothing else is taken out:
 a mutant of another kind that an entry names and the tool lists all the same
 stays a candidate. An entry whose line has shifted matches no name and its
-mutant comes back as a survivor, the safe failure the file's header describes;
+mutant comes back as a survivor, the safe failure `.cargo/mutants.toml` describes;
 an entry Python's `re` cannot read stops the shard. `mutants_entries.py` lists
 without the configuration, so it holds such an entry to its one listed mutant
 as it holds any other.
@@ -915,9 +962,9 @@ sibling, the directory's `mod.rs` or the parent's `<dir>.rs`).
 | a test-only source under `src/` | the files it tests (never their callers) | its tests run against those files' mutants; it compiles into no caller |
 | a source under `src/<m>/` that is neither measured nor test-only | every measured file of `src/<m>/`, and (the callee rule, `CALLEE_RULE`, `callers`) every measured file whose text names `<m>` by a `crate::<m>` path or inside a `use crate::{...}` group, one level | the module's code, and the code that calls it |
 | `src/lib.rs`, `src/error.rs` | everything | the crate root (the unit-test skips are read from it) and the one `Error` every module returns |
-| `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/*` but `mutants.toml` | everything | a dependency, feature, profile or build change reaches every file that uses it |
-| `.cargo/mutants.toml` | the files its added or removed `exclude_re` entries name (`^src/...\.rs:`); any other setting, or an entry naming no file, everything | an exclusion moves its file's candidates alone |
-| `.github/workflows/nightly.yml`, `.github/scripts/nightly_mutants.py`, `.github/scripts/affected_tests.py`, `.github/scripts/test-runner-memory-ceiling.sh` | everything | the jobs, toolchain, corpus pin, selection (since #685 read through `affected_tests.py`), skips, score and the ceiling that decides a runaway mutant |
+| `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/*` but `mutants.toml` and `mutants.d/` | everything | a dependency, feature, profile or build change reaches every file that uses it |
+| `.cargo/mutants.toml`, `.cargo/mutants.d/<source-stem>.toml` | the files the added or removed `exclude_re` entries name (`^src/...\.rs:`), both sides read assembled (`assembled_at` for the complete run's commit, in the form that commit holds, so the entries' move into the folder re-measures nothing); any other setting, or an entry naming no file, everything | an exclusion moves its file's candidates alone |
+| `.github/workflows/nightly.yml`, `.github/scripts/nightly_mutants.py`, `.github/scripts/affected_tests.py`, `.github/scripts/mutants_entries.py`, `.github/scripts/test-runner-memory-ceiling.sh` | everything | the jobs, toolchain, corpus pin, selection (since #685 read through `affected_tests.py`), the assembly of the configuration the tool is given (`mutants_entries.py`, since the entries live in `.cargo/mutants.d/`), skips, score and the ceiling that decides a runaway mutant |
 | `docs/`, any other `.md` | nothing | never compiled |
 | anything else (`fuzz/`, `benches/`, `examples/`, `tools/`, other workflows, the scripts' own tests) | nothing | no selection compiles it |
 
