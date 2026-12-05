@@ -1,4 +1,6 @@
 //! File-backed BEEF streaming: decimal MB, with sampled RSS in fresh processes.
+//! The reader's memory line by an allocator's count, in three families at 1,
+//! 10 and 100 MB, is `beef_stream_memory`'s (#91).
 //!
 //! `BSV_BEEF_REVERSED=1` adds `beef_stream_reversed`: the same chains written
 //! newest first, the proven funding transaction last (bsv-rs#240: every link
@@ -9,88 +11,26 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bsv_rs::primitives::{from_hex, sha256d};
-use bsv_rs::script::{LockingScript, UnlockingScript};
-use bsv_rs::transaction::{
-    verify_stream, verify_stream_structure, Beef, MerklePath, Progress, StreamVerifier,
-    Transaction, TransactionInput, TransactionOutput,
-};
+use bsv_rs::primitives::from_hex;
+use bsv_rs::transaction::{verify_stream, verify_stream_structure, Beef, Progress, StreamVerifier};
 use criterion::{black_box, BenchmarkId, Criterion, Throughput};
 
-const HEIGHT: u64 = 800_000;
+// The fixtures' writer, shared with `beef_stream_memory` (#91).
+#[path = "support/beef_fixture.rs"]
+mod fixture;
+use fixture::{fixtures_dir, Family, HEIGHT};
+
 const SIZES: [usize; 2] = [1_000_000, 10_000_000];
 
-fn transaction(previous: String, payload: usize) -> Transaction {
-    let mut tx = Transaction::new();
-    let mut input = TransactionInput::new(previous.parse().unwrap(), 0);
-    // A push-only unlock; the lock consumes the padding, then leaves true.
-    let mut unlock = vec![0x4d]; // OP_PUSHDATA2
-    unlock.extend_from_slice(&(payload as u16).to_le_bytes());
-    unlock.resize(payload + 3, 0);
-    input.unlocking_script = Some(UnlockingScript::from_binary(&unlock).expect("padding push"));
-    tx.inputs_mut().push(input);
-    tx.outputs_mut().push(TransactionOutput::new(
-        1_000,
-        LockingScript::from_binary(&[0x75, 0x51]).expect("OP_DROP OP_TRUE"),
-    ));
-    tx
-}
-
-fn fixtures_dir() -> PathBuf {
-    let base = std::env::var_os("BSV_BENCH_ARTIFACT_DIR")
-        .or_else(|| std::env::var_os("CARGO_TARGET_DIR"))
-        .or_else(|| std::env::var_os("TMPDIR"))
-        .expect("set BSV_BENCH_ARTIFACT_DIR, CARGO_TARGET_DIR or TMPDIR outside the checkout");
-    let dir = PathBuf::from(base).join("beef-fixtures");
-    std::fs::create_dir_all(&dir).expect("create fixture directory");
-    dir
-}
-
+/// The `count` family's fixture, the one this bench times: its root.
 fn build_fixture(path: &Path, bytes: usize) -> [u8; 32] {
-    // One BUMP and a chain of roughly 1 KB transactions, all written by Beef.
-    // Neither fixture construction nor a resident byte vector is timed.
-    let sample = transaction("aa".repeat(32), 512);
-    let payload = 999 - sample.to_binary().len() + 512;
-    let funding = transaction("aa".repeat(32), payload);
-    let root = sha256d(&funding.to_binary());
-    let mut prev = funding.id();
-    // Through the merge doors (#843b: pushes onto the public `bumps` and
-    // `txs` until then), each entry appended in the chain's order.
-    let mut beef = Beef::new();
-    let index = beef.merge_bump(MerklePath::from_coinbase_txid(
-        prev.parse().expect("a txid"),
-        HEIGHT as u32,
-    ));
-    beef.merge_raw_tx(funding.to_binary(), Some(index))
-        .expect("the bytes are one transaction");
-    let count = bytes / 1_000;
-    for _ in 1..count - 1 {
-        let tx = transaction(prev, payload);
-        prev = tx.id();
-        beef.merge_raw_tx(tx.to_binary(), None)
-            .expect("the bytes are one transaction");
-    }
-    let tail = transaction(prev.clone(), payload);
-    let sized = beef
-        .merge_raw_tx(tail.to_binary(), None)
-        .expect("the bytes are one transaction")
-        .txid();
-    let overhead = beef.to_binary().expect("the BEEF is writable").len() - bytes;
-    // The tail again at the size that makes the frame `bytes` long.
-    let tail = transaction(prev, payload - overhead);
-    beef.retain_txs(|entry| entry.txid() != sized);
-    beef.merge_raw_tx(tail.to_binary(), None)
-        .expect("the bytes are one transaction");
-    let encoded = beef.to_binary().expect("the BEEF is writable");
-    assert_eq!(encoded.len(), bytes, "fixture byte count");
-    std::fs::write(path, encoded).expect("write fixture");
-    root
+    fixture::build_fixture(Family::Count, path, bytes).root
 }
 
 /// The chain at `forward` written newest first, at `path`.

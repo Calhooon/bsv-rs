@@ -46,6 +46,9 @@ const SAMPLES: usize = 100;
 /// name as their prefix. An A/B whose two runs report other corpora sets these rows apart and
 /// judges the rest (#1247).
 const CORPUS_BENCH: &str = "script_spend";
+/// The bench that prints the reader's memory line (#91). It times nothing, so it is none of
+/// [`BENCHES`]; it runs with `beef_stream` and is skipped with it.
+const MEMORY_BENCH: &str = "beef_stream_memory";
 const CALLS: [&str; 28] = [
     "createAction",
     "signAction",
@@ -266,6 +269,9 @@ fn options(repo: &Path) -> Result<Options> {
                     bench-compare --measure [--repo DIR] [--output DIR] [--skip BENCH]...\n\
                     bench-compare --ab BASE.json HEAD.json [--ab BASE2.json HEAD2.json]\n\
                     Default: run all nine benches and fail any p99 increase over 5% against the baseline entry.\n\
+                    Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
+                    beef_stream): a row of the bytes family that is not flat, or an entry's cost in the count\n\
+                    family over its pin, exits 1.\n\
                     --measure runs the benches of DIR (default this checkout) and writes run.json; it compares nothing.\n\
                     --ab compares the head's medians with the base's, measured on one runner: a row over +5% in the\n\
                     one attempt given exits 4 (measure again); given two attempts, a row fails only over +5% and\n\
@@ -481,7 +487,8 @@ fn validate_run(run: &Run) -> Result<()> {
         }
         return Ok(());
     }
-    if run.memory.len() != 4 {
+    memory::validate(&run.memory)?;
+    if run.memory.len() != 4 + memory::rows(&run.memory).len() {
         return Err("need both BEEF sizes in both modes for RSS".into());
     }
     for mode in ["structure", "scripts"] {
@@ -489,7 +496,7 @@ fn validate_run(run: &Run) -> Result<()> {
             let rows: Vec<_> = run
                 .memory
                 .iter()
-                .filter(|m| m["mode"] == mode && m["bytes"] == bytes)
+                .filter(|m| m.get("family").is_none() && m["mode"] == mode && m["bytes"] == bytes)
                 .collect();
             if rows.len() != 1 {
                 return Err("duplicate or missing BEEF RSS measurement".into());
@@ -551,6 +558,10 @@ fn bench_targets(repo: &Path, skip: &[String], full: bool) -> Result<Vec<&'stati
     }
     if targets.is_empty() {
         return Err("no bench to run in this tree".into());
+    }
+    let memory = repo.join("benches").join(format!("{MEMORY_BENCH}.rs"));
+    if targets.contains(&"beef_stream") && (full || memory.is_file()) {
+        targets.push(MEMORY_BENCH);
     }
     Ok(targets)
 }
@@ -648,6 +659,9 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<
     };
     if full {
         validate_run(&run)?;
+        if !run.skips("beef_stream") && memory::rows(&run.memory).is_empty() {
+            return Err(format!("{MEMORY_BENCH} printed no memory row").into());
+        }
     } else {
         validate_measured(&run)?;
     }
@@ -1024,7 +1038,15 @@ fn run() -> Result<Outcome> {
             .iter()
             .map(|(base, head)| Ok((read_run(base)?, read_run(head)?)))
             .collect::<Result<Vec<_>>>()?;
-        return ab_gate(&attempts);
+        let outcome = ab_gate(&attempts)?;
+        // The head's memory line, of the last attempt given: an allocator's count, which
+        // repeats, so one reading decides. A head that is not flat fails the A/B.
+        let head = attempts.last().map(|(_, head)| head.memory.as_slice());
+        return Ok(if memory::fails(head.unwrap_or_default())? {
+            Outcome::Regression
+        } else {
+            outcome
+        });
     }
     if opts.measure {
         let tree = match &opts.bench_repo {
@@ -1060,7 +1082,12 @@ fn run() -> Result<Outcome> {
         measured.machine.model, measured.machine.cores, measured.platform
     );
     for memory in &measured.memory {
-        println!("RSS: {memory}");
+        let kind = if memory.get("family").is_some() {
+            "MEMORY"
+        } else {
+            "RSS"
+        };
+        println!("{kind}: {memory}");
     }
     for mode in ["structure", "scripts"]
         .into_iter()
@@ -1070,7 +1097,7 @@ fn run() -> Result<Outcome> {
             measured
                 .memory
                 .iter()
-                .find(|m| m["mode"] == mode && m["bytes"] == bytes)
+                .find(|m| m.get("family").is_none() && m["mode"] == mode && m["bytes"] == bytes)
                 .and_then(|m| m["peak_rss_bytes"].as_u64())
                 .map(|n| n as f64)
                 .ok_or_else(|| "missing RSS observation".into())
@@ -1078,7 +1105,13 @@ fn run() -> Result<Outcome> {
         let slope = (peak(10_000_000)? - peak(1_000_000)?) / 9_000_000.0;
         println!("BEEF sampled RSS slope ({mode}): {slope:.6} bytes RSS / byte BEEF");
     }
+    // The memory line is a rule of the run itself, whatever it is compared with (#91).
+    let not_flat = memory::fails(&measured.memory)?;
     if opts.record {
+        if not_flat {
+            println!("NOT RECORDED: the memory line is not flat");
+            return Ok(Outcome::Regression);
+        }
         for (id, value) in &measured.benchmarks {
             println!(
                 "| {id} | p50 {:.2} ns | p99 {:.2} ns |",
@@ -1091,7 +1124,12 @@ fn run() -> Result<Outcome> {
         println!("RECORDED {} (explicit --record)", opts.baseline.display());
         Ok(Outcome::Pass)
     } else {
-        gate(&baseline, &measured)
+        let outcome = gate(&baseline, &measured)?;
+        Ok(if not_flat {
+            Outcome::Regression
+        } else {
+            outcome
+        })
     }
 }
 
@@ -1105,5 +1143,6 @@ fn main() {
     }
 }
 
+mod memory;
 #[cfg(test)]
 mod tests;
