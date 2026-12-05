@@ -19,7 +19,10 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 | `encoding/reader.rs` | `Reader` (the varint readers among its methods), `bounded_capacity`, the crate-private `fixed_bytes` | 352 |
 | `encoding/writer.rs` | `Writer`, `MAX_COMPACT_SIZE`, `var_int_len`, `to_var_int`, `from_var_int` | 262 |
 | `encoding/text_tests.rs`, `encoding/binary_tests.rs` | The module's unit tests: the text encodings; `Reader`, `Writer`, the varints and the TypeScript compatibility cases; each compiled only while `encoding.rs` declares it, which `tests/canonical_varint.rs` pins (`the_byte_encodings_declare_both_of_their_unit_test_files_1187`) | 251, 600 |
-| `bignum.rs` | Arbitrary-precision integers for EC scalars | 1550 |
+| `bignum.rs` | Arbitrary-precision integers for EC scalars: `BigNumber`, its construction, its byte and text forms and its traits; the module's `#[path]` children follow | 453 |
+| `bignum_arith.rs` | `BigNumber`'s arithmetic, comparisons, bit lengths, modular arithmetic, curve constants and conversions to primitive types; `#[path]` child of `bignum.rs`, moved from it for the file-size ratchet (#1187) | 334 |
+| `bignum_inner.rs` | `BigNumber`'s internal value, lent inside the crate alone under `script` (#843d23); `#[path]` child of `bignum.rs` | 27 |
+| `bignum_tests.rs`, `bignum_extended_tests.rs` | `BigNumber`'s unit tests, the base tests and the edge cases; `#[path]` test children of `bignum.rs`, moved from it for the file-size ratchet (#1187); each compiled only while `bignum.rs` declares it, which `tests/integration_tests.rs` pins (`bignum_declares_both_of_its_unit_test_files_1187`) | 447, 374 |
 | `drbg.rs` | HMAC-DRBG for RFC 6979 deterministic signatures | 201 |
 | `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature | 910 |
 | `ec/` | secp256k1: PrivateKey, PublicKey, Signature, ECDSA, BRC-42 | ~2157 |
