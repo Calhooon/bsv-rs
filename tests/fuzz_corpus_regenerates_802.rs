@@ -153,6 +153,7 @@ const KEPT: &[(&str, Family, usize, &str)] = &[
 const COUNTS: &[(&str, usize, usize)] = &[
     ("fuzz_auth_messages", 101, 2),
     ("fuzz_base58", 4, 0),
+    ("fuzz_beef_async_reader", 56, 0),
     ("fuzz_beef_parser", 69, 1),
     ("fuzz_bip32", 26, 0),
     ("fuzz_bip39", 276, 0),
