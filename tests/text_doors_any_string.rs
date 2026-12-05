@@ -402,7 +402,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("transaction/merkle_node.rs from_hex", |s| {
             transaction::MerkleHash::from_hex(s)
         }),
-        door!("transaction/beef.rs from_hex", |s| {
+        door!("transaction/beef/inherent.rs from_hex", |s| {
             transaction::Beef::from_hex(s)
         }),
         door!("primitives/encoding.rs from_hex", |s| primitives::from_hex(
