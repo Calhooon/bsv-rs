@@ -30,6 +30,8 @@ mod bigtx;
 mod bump_invalid;
 #[path = "../../../tests/transaction/vectors/bump_valid.rs"]
 mod bump_valid;
+// `fuzz_beef_async_reader`'s seeds.
+mod beef_async_reader;
 // `fuzz_overlay_admin_token`'s seeds (#1077).
 mod overlay_admin_token;
 #[path = "../../../tests/transaction/vectors/tx_valid.rs"]
@@ -907,6 +909,7 @@ pub fn generate(tree: &Path, base: &Path, sibling: Option<&Path>, rest: Option<&
     registry_corpus(base);
     lookup_corpus(base);
     cursor_corpus(base);
+    beef_async_reader::beef_async_reader_corpus(base);
     endpoint_constructors::endpoint_constructors_corpus(base);
     totp::totp_corpus(base);
     pushdrop_lock_with_wallet::pushdrop_lock_with_wallet_corpus(base);
