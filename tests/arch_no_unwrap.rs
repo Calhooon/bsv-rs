@@ -13,7 +13,7 @@ const CEILINGS: &[(&str, usize)] = &[
     ("src/primitives/hash.rs", 5),
     ("src/primitives/p256.rs", 3),
     ("src/primitives/symmetric.rs", 1),
-    ("src/transaction/beef_stream.rs", 23), // 24 until #347 found one gone
+    ("src/transaction/beef_stream/decoder.rs", 23), // 24 until #347 found one gone; in beef_stream.rs until its split (#1187)
     ("src/transaction/transaction/fields.rs", 2), // Clone's two (#134), moved from transaction.rs by #869's fold
     ("src/wallet/key_deriver.rs", 1),
 ];

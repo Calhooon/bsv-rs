@@ -171,7 +171,7 @@ const SPLIT_AT: &[(&str, usize)] = &[
     // a `Vec` of fields
     ("registry/token.rs", 1),
     // a reader's bytes
-    ("transaction/beef_stream.rs", 1),
+    ("transaction/beef_stream/decoder.rs", 1),
     // at a `find` of an ASCII byte: an edge
     ("util/debug_redact.rs", 3),
     // a compiled table's bytes

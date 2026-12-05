@@ -3007,20 +3007,9 @@ transaction/beef/rows.rs	impl Beef	#[cfg(any(test, feature = "internal-test-door
 transaction/beef/signing.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef_atomic.rs	impl Beef		pub fn to_binary_atomic(&mut self, txid: Txid) -> Result<Vec<u8>>
 transaction/beef_stream.rs			impl AtomicNode for TxEntry
-transaction/beef_stream.rs			impl Default for BeefDecoder
 transaction/beef_stream.rs			impl Default for BeefIndex
-transaction/beef_stream.rs			impl From<Refusal> for Stop
-transaction/beef_stream.rs			impl From<Refusal> for Verdict
-transaction/beef_stream.rs			impl From<Stop> for Verdict
 transaction/beef_stream.rs			impl fmt::Display for AsyncVerifyError
-transaction/beef_stream.rs			impl fmt::Display for Refusal
-transaction/beef_stream.rs			impl fmt::Display for SpendRefusal
 transaction/beef_stream.rs			impl std::error::Error for AsyncVerifyError
-transaction/beef_stream.rs			impl std::error::Error for Refusal
-transaction/beef_stream.rs			impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F>
-transaction/beef_stream.rs			impl<H: Headers + ?Sized> Headers for &H
-transaction/beef_stream.rs			impl<R: Read> Iterator for BeefStream<R>
-transaction/beef_stream.rs			impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash32, S>
 transaction/beef_stream.rs			pub async fn verify_stream_async<S: AsyncByteSource>(source: &mut S, tracker: &dyn ChainTracker, subject: Option<Hash32>) -> Result<Verdict, AsyncVerifyError>
 transaction/beef_stream.rs			pub fn display_hex(hash: &Hash32) -> String
 transaction/beef_stream.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
@@ -3031,83 +3020,35 @@ transaction/beef_stream.rs			pub fn verify_stream_two_pass<R: Read + Seek, H: He
 transaction/beef_stream.rs			pub struct AsyncStreamVerifier
 transaction/beef_stream.rs			pub struct BeefDecoder
 transaction/beef_stream.rs			pub struct BeefStream<R>
-transaction/beef_stream.rs			pub struct HeadersFn<F>(pub F)
 transaction/beef_stream.rs			pub struct StreamVerifier<R, H>
 transaction/beef_stream.rs			pub trait AsyncByteSource
-transaction/beef_stream.rs			pub trait Headers
 transaction/beef_stream.rs			pub use crate::primitives::Hash32
 transaction/beef_stream.rs			pub use cursor_tip::{CursorTip, TipProof}
+transaction/beef_stream.rs			pub use decoder::Step
+transaction/beef_stream.rs			pub use element::{Bump, Element, InputRef, Leaf, Node, OutputRef, Refusal, TxBody}
 transaction/beef_stream.rs			pub use evaluation::verify_stream_two_pass_with_chain_params
+transaction/beef_stream.rs			pub use headers::{Headers, HeadersFn}
 transaction/beef_stream.rs			pub use reason::{Kind, Reason}
+transaction/beef_stream.rs			pub use stream::StreamError
 transaction/beef_stream.rs			pub use tip::ChainTip
-transaction/beef_stream.rs		#[derive(Debug)]	pub enum Step
+transaction/beef_stream.rs			pub use verdict::{MiningCheck, SpendRefusal, Stop, Verdict}
 transaction/beef_stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum AsyncVerifyError
-transaction/beef_stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum StreamError
-transaction/beef_stream.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub enum Node
-transaction/beef_stream.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct Leaf
-transaction/beef_stream.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum MiningCheck
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Element
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Progress
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Timed
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct BeefIndex
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Bump
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Cursor
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct InputRef
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct OutputRef
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct TxBody
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum SpendRefusal
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Stop
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Verdict
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct Refusal
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq, Default)]	pub struct Referenced(SeededHashSet<(Hash32, u32)>)
 transaction/beef_stream.rs	enum AsyncVerifyError		Headers(ChainTrackerError)
 transaction/beef_stream.rs	enum AsyncVerifyError		Source(std::io::Error)
-transaction/beef_stream.rs	enum Element		Bump(Bump)
-transaction/beef_stream.rs	enum Element		Tx { offset: u64, txid: Hash32, bump_index: Option<u64>, body: TxBody}
-transaction/beef_stream.rs	enum Element		TxidOnly { offset: u64, txid: Hash32}
-transaction/beef_stream.rs	enum MiningCheck		CoinbaseMaturity
-transaction/beef_stream.rs	enum MiningCheck		Finality
-transaction/beef_stream.rs	enum Node		Duplicate
-transaction/beef_stream.rs	enum Node		Hash(Hash32)
 transaction/beef_stream.rs	enum Progress		Stepped
 transaction/beef_stream.rs	enum Progress		Verdict(Verdict)
-transaction/beef_stream.rs	enum SpendRefusal		CreatesValue
-transaction/beef_stream.rs	enum SpendRefusal		InputValueOutOfRange
-transaction/beef_stream.rs	enum SpendRefusal		NonFinal { lock_time: u32}
-transaction/beef_stream.rs	enum SpendRefusal		NotJudged { input: u32, cause: crate::script::NotJudgedCause}
-transaction/beef_stream.rs	enum SpendRefusal		OutputNotAvailable { vout: u32}
-transaction/beef_stream.rs	enum SpendRefusal		P2shOutput { vout: u32}
-transaction/beef_stream.rs	enum SpendRefusal		ParentIsTxidOnly
-transaction/beef_stream.rs	enum SpendRefusal		PrematureCoinbase { height: u64}
-transaction/beef_stream.rs	enum SpendRefusal		Resource(crate::script::ScriptResourceLimit)
-transaction/beef_stream.rs	enum SpendRefusal		Script(String)
-transaction/beef_stream.rs	enum Step		Done
-transaction/beef_stream.rs	enum Step		Element(Element)
-transaction/beef_stream.rs	enum Step		NeedMore
-transaction/beef_stream.rs	enum Stop		Invalid(Refusal)
-transaction/beef_stream.rs	enum Stop		Spend { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
-transaction/beef_stream.rs	enum Stop		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
-transaction/beef_stream.rs	enum StreamError		Io(std::io::Error)
-transaction/beef_stream.rs	enum StreamError		Refused(Refusal)
 transaction/beef_stream.rs	enum Timed		Paused
 transaction/beef_stream.rs	enum Timed		Progress(Progress)
-transaction/beef_stream.rs	enum Verdict		Invalid { offset: u64, kind: Kind, reason: Reason}
-transaction/beef_stream.rs	enum Verdict		NotJudged { offset: u64, txid: Hash32, input: u32, cause: crate::script::NotJudgedCause}
-transaction/beef_stream.rs	enum Verdict		SpendRefused { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
-transaction/beef_stream.rs	enum Verdict		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
-transaction/beef_stream.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
 transaction/beef_stream.rs	impl AsyncStreamVerifier		pub async fn run<S: AsyncByteSource>(&mut self, source: &mut S, tracker: &dyn ChainTracker) -> Result<Verdict, AsyncVerifyError>
 transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn cursor(&self) -> Cursor
 transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn new(subject: Option<Hash32>) -> Self
 transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn resume(cursor: Cursor) -> Self
 transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn structure_only(subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	impl BeefDecoder		pub fn elements_read(&self) -> u64
-transaction/beef_stream.rs	impl BeefDecoder		pub fn finish(&mut self) -> Result<(), Refusal>
-transaction/beef_stream.rs	impl BeefDecoder		pub fn new() -> Self
-transaction/beef_stream.rs	impl BeefDecoder		pub fn next(&mut self, input: &mut &[u8]) -> Result<Step, Refusal>
-transaction/beef_stream.rs	impl BeefDecoder		pub fn offset(&self) -> u64
-transaction/beef_stream.rs	impl BeefDecoder		pub fn subject(&self) -> Option<Hash32>
-transaction/beef_stream.rs	impl BeefDecoder		pub fn version(&self) -> Option<u32>
 transaction/beef_stream.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
 transaction/beef_stream.rs	impl BeefIndex		pub fn entries(&self) -> u64
 transaction/beef_stream.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
@@ -3121,20 +3062,14 @@ transaction/beef_stream.rs	impl BeefIndex		pub fn spec_size(&self) -> u64
 transaction/beef_stream.rs	impl BeefIndex		pub fn steps(&self) -> u64
 transaction/beef_stream.rs	impl BeefIndex		pub fn structure_only() -> Self
 transaction/beef_stream.rs	impl BeefIndex		pub fn wanted_outpoints(&self) -> Option<u64>
-transaction/beef_stream.rs	impl Bump		pub fn proven(&self) -> impl Iterator<Item = &Hash32>
 transaction/beef_stream.rs	impl Cursor		pub fn elements_read(&self) -> u64
 transaction/beef_stream.rs	impl Cursor		pub fn from_binary(bin: &[u8]) -> crate::Result<Self>
 transaction/beef_stream.rs	impl Cursor		pub fn index(&self) -> &BeefIndex
 transaction/beef_stream.rs	impl Cursor		pub fn input_reached(&self) -> Option<u32>
 transaction/beef_stream.rs	impl Cursor		pub fn offset(&self) -> u64
 transaction/beef_stream.rs	impl Cursor		pub fn to_binary(&self) -> Vec<u8>
-transaction/beef_stream.rs	impl Element		pub fn offset(&self) -> u64
-transaction/beef_stream.rs	impl Element		pub fn wire_len(&self) -> u64
 transaction/beef_stream.rs	impl Referenced		pub fn is_empty(&self) -> bool
 transaction/beef_stream.rs	impl Referenced		pub fn len(&self) -> usize
-transaction/beef_stream.rs	impl Refusal		pub fn kind(&self) -> Kind
-transaction/beef_stream.rs	impl Refusal		pub fn new(offset: u64, reason: Reason) -> Self
-transaction/beef_stream.rs	impl Verdict		pub fn is_valid(&self) -> bool
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn cursor(&self) -> Cursor
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn index(&self) -> &BeefIndex
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn new(source: R, headers: H, subject: Option<Hash32>) -> Self
@@ -3144,39 +3079,7 @@ transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub f
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step(&mut self) -> std::io::Result<Progress>
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed>
 transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn structure_only(source: R, headers: H, subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	impl<R: Read> BeefStream<R>		pub fn elements_read(&self) -> u64
-transaction/beef_stream.rs	impl<R: Read> BeefStream<R>		pub fn new(source: R) -> Self
-transaction/beef_stream.rs	impl<R: Read> BeefStream<R>		pub fn offset(&self) -> u64
-transaction/beef_stream.rs	impl<R: Read> BeefStream<R>		pub fn subject(&self) -> Option<Hash32>
-transaction/beef_stream.rs	impl<R: Read> BeefStream<R>		pub fn version(&self) -> Option<u32>
-transaction/beef_stream.rs	impl<R: Read> Iterator for BeefStream<R>		type Item = Result<Element, StreamError>
-transaction/beef_stream.rs	struct Bump		pub block_height: u64
-transaction/beef_stream.rs	struct Bump		pub levels: Vec<Vec<Leaf>>
-transaction/beef_stream.rs	struct Bump		pub offset: u64
-transaction/beef_stream.rs	struct Bump		pub root: Hash32
-transaction/beef_stream.rs	struct Bump		pub wire_len: u64
-transaction/beef_stream.rs	struct InputRef		pub at: u64
-transaction/beef_stream.rs	struct InputRef		pub prev: Hash32
-transaction/beef_stream.rs	struct InputRef		pub script: std::ops::Range<usize>
-transaction/beef_stream.rs	struct InputRef		pub sequence: u32
-transaction/beef_stream.rs	struct InputRef		pub vout: u32
-transaction/beef_stream.rs	struct Leaf		pub at: u64
-transaction/beef_stream.rs	struct Leaf		pub client: bool
-transaction/beef_stream.rs	struct Leaf		pub node: Node
-transaction/beef_stream.rs	struct Leaf		pub offset: u64
-transaction/beef_stream.rs	struct OutputRef		pub at: u64
-transaction/beef_stream.rs	struct OutputRef		pub satoshis: u64
-transaction/beef_stream.rs	struct OutputRef		pub script: std::ops::Range<usize>
-transaction/beef_stream.rs	struct Refusal		pub offset: u64
-transaction/beef_stream.rs	struct Refusal		pub reason: Reason
-transaction/beef_stream.rs	struct TxBody		pub inputs: Vec<InputRef>
-transaction/beef_stream.rs	struct TxBody		pub lock_time: u32
-transaction/beef_stream.rs	struct TxBody		pub outputs: Vec<OutputRef>
-transaction/beef_stream.rs	struct TxBody		pub raw: Vec<u8>
-transaction/beef_stream.rs	struct TxBody		pub version: u32
 transaction/beef_stream.rs	trait AsyncByteSource		fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>
-transaction/beef_stream.rs	trait Headers		fn carries(&self, height: u64, root: &Hash32) -> bool
-transaction/beef_stream.rs	trait Headers		fn mining_tip(&self) -> Option<ChainTip>
 transaction/beef_stream/ambiguous_length.rs	impl<R: Read> BeefStream<R>		pub fn next_element(&mut self) -> Result<Option<Element>, StreamError>
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_memory_limit(&mut self, limit: Option<usize>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_work_limit(&mut self, limit: Option<u64>)
@@ -3200,11 +3103,74 @@ transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn length(&self) -> u6
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn offset(&self) -> u64
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn proof(&self) -> TipProof
 transaction/beef_stream/cursor_tip.rs	impl CursorTip		pub fn txid(&self) -> Hash32
+transaction/beef_stream/decoder.rs			impl Default for BeefDecoder
+transaction/beef_stream/decoder.rs		#[derive(Debug)]	pub enum Step
+transaction/beef_stream/decoder.rs	enum Step		Done
+transaction/beef_stream/decoder.rs	enum Step		Element(Element)
+transaction/beef_stream/decoder.rs	enum Step		NeedMore
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn elements_read(&self) -> u64
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn finish(&mut self) -> Result<(), Refusal>
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn new() -> Self
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn next(&mut self, input: &mut &[u8]) -> Result<Step, Refusal>
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn offset(&self) -> u64
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn subject(&self) -> Option<Hash32>
+transaction/beef_stream/decoder.rs	impl BeefDecoder		pub fn version(&self) -> Option<u32>
 transaction/beef_stream/deferred.rs			impl TxFields for HeldTx
 transaction/beef_stream/deferred.rs			impl TxFields for TxBody
+transaction/beef_stream/element.rs			impl fmt::Display for Refusal
+transaction/beef_stream/element.rs			impl std::error::Error for Refusal
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub enum Node
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct Leaf
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Element
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Bump
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct InputRef
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct OutputRef
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct TxBody
+transaction/beef_stream/element.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct Refusal
+transaction/beef_stream/element.rs	enum Element		Bump(Bump)
+transaction/beef_stream/element.rs	enum Element		Tx { offset: u64, txid: Hash32, bump_index: Option<u64>, body: TxBody}
+transaction/beef_stream/element.rs	enum Element		TxidOnly { offset: u64, txid: Hash32}
+transaction/beef_stream/element.rs	enum Node		Duplicate
+transaction/beef_stream/element.rs	enum Node		Hash(Hash32)
+transaction/beef_stream/element.rs	impl Bump		pub fn proven(&self) -> impl Iterator<Item = &Hash32>
+transaction/beef_stream/element.rs	impl Element		pub fn offset(&self) -> u64
+transaction/beef_stream/element.rs	impl Element		pub fn wire_len(&self) -> u64
+transaction/beef_stream/element.rs	impl Refusal		pub fn kind(&self) -> Kind
+transaction/beef_stream/element.rs	impl Refusal		pub fn new(offset: u64, reason: Reason) -> Self
+transaction/beef_stream/element.rs	struct Bump		pub block_height: u64
+transaction/beef_stream/element.rs	struct Bump		pub levels: Vec<Vec<Leaf>>
+transaction/beef_stream/element.rs	struct Bump		pub offset: u64
+transaction/beef_stream/element.rs	struct Bump		pub root: Hash32
+transaction/beef_stream/element.rs	struct Bump		pub wire_len: u64
+transaction/beef_stream/element.rs	struct InputRef		pub at: u64
+transaction/beef_stream/element.rs	struct InputRef		pub prev: Hash32
+transaction/beef_stream/element.rs	struct InputRef		pub script: std::ops::Range<usize>
+transaction/beef_stream/element.rs	struct InputRef		pub sequence: u32
+transaction/beef_stream/element.rs	struct InputRef		pub vout: u32
+transaction/beef_stream/element.rs	struct Leaf		pub at: u64
+transaction/beef_stream/element.rs	struct Leaf		pub client: bool
+transaction/beef_stream/element.rs	struct Leaf		pub node: Node
+transaction/beef_stream/element.rs	struct Leaf		pub offset: u64
+transaction/beef_stream/element.rs	struct OutputRef		pub at: u64
+transaction/beef_stream/element.rs	struct OutputRef		pub satoshis: u64
+transaction/beef_stream/element.rs	struct OutputRef		pub script: std::ops::Range<usize>
+transaction/beef_stream/element.rs	struct Refusal		pub offset: u64
+transaction/beef_stream/element.rs	struct Refusal		pub reason: Reason
+transaction/beef_stream/element.rs	struct TxBody		pub inputs: Vec<InputRef>
+transaction/beef_stream/element.rs	struct TxBody		pub lock_time: u32
+transaction/beef_stream/element.rs	struct TxBody		pub outputs: Vec<OutputRef>
+transaction/beef_stream/element.rs	struct TxBody		pub raw: Vec<u8>
+transaction/beef_stream/element.rs	struct TxBody		pub version: u32
 transaction/beef_stream/evaluation.rs			pub fn verify_stream_two_pass_with_chain_params<R: Read + Seek, H: Headers>(source: R, headers: H, subject: Option<Hash32>, chain: &ChainParams) -> std::io::Result<Verdict>
 transaction/beef_stream/evaluation.rs	impl AsyncStreamVerifier		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
 transaction/beef_stream/evaluation.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_chain_params(mut self, chain: ChainParams) -> Self
+transaction/beef_stream/headers.rs			impl<F: Fn(u64, &Hash32) -> bool> Headers for HeadersFn<F>
+transaction/beef_stream/headers.rs			impl<H: Headers + ?Sized> Headers for &H
+transaction/beef_stream/headers.rs			impl<S: std::hash::BuildHasher> Headers for std::collections::HashMap<u64, Hash32, S>
+transaction/beef_stream/headers.rs			pub struct HeadersFn<F>(pub F)
+transaction/beef_stream/headers.rs			pub trait Headers
+transaction/beef_stream/headers.rs	trait Headers		fn carries(&self, height: u64, root: &Hash32) -> bool
+transaction/beef_stream/headers.rs	trait Headers		fn mining_tip(&self) -> Option<ChainTip>
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum Kind
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Reason
 transaction/beef_stream/reason.rs	enum Kind		BadFlag
@@ -3267,6 +3233,16 @@ transaction/beef_stream/reason.rs	impl Kind		pub const ALL: &'static [Kind]
 transaction/beef_stream/reason.rs	impl Reason		pub fn kind(&self) -> Kind
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold<H: Headers + ?Sized>(&mut self, element: &Element, headers: &H) -> Result<(), Stop>
 transaction/beef_stream/rederive.rs	impl BeefIndex		pub fn fold_bump(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop>
+transaction/beef_stream/stream.rs			impl<R: Read> Iterator for BeefStream<R>
+transaction/beef_stream/stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum StreamError
+transaction/beef_stream/stream.rs	enum StreamError		Io(std::io::Error)
+transaction/beef_stream/stream.rs	enum StreamError		Refused(Refusal)
+transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn elements_read(&self) -> u64
+transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn new(source: R) -> Self
+transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn offset(&self) -> u64
+transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn subject(&self) -> Option<Hash32>
+transaction/beef_stream/stream.rs	impl<R: Read> BeefStream<R>		pub fn version(&self) -> Option<u32>
+transaction/beef_stream/stream.rs	impl<R: Read> Iterator for BeefStream<R>		type Item = Result<Element, StreamError>
 transaction/beef_stream/stream_error.rs			impl From<Refusal> for StreamError
 transaction/beef_stream/stream_error.rs			impl From<std::io::Error> for StreamError
 transaction/beef_stream/stream_error.rs			impl fmt::Display for StreamError
@@ -3281,6 +3257,35 @@ transaction/beef_stream/tip.rs	struct ChainTip		pub genesis_height: u32
 transaction/beef_stream/tip.rs	struct ChainTip		pub height: u32
 transaction/beef_stream/tip.rs	struct ChainTip		pub median_time_past: u32
 transaction/beef_stream/tip.rs	struct ChainTip		pub next_block_time: Option<u32>
+transaction/beef_stream/verdict.rs			impl From<Refusal> for Stop
+transaction/beef_stream/verdict.rs			impl From<Refusal> for Verdict
+transaction/beef_stream/verdict.rs			impl From<Stop> for Verdict
+transaction/beef_stream/verdict.rs			impl fmt::Display for SpendRefusal
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum MiningCheck
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum SpendRefusal
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Stop
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Verdict
+transaction/beef_stream/verdict.rs	enum MiningCheck		CoinbaseMaturity
+transaction/beef_stream/verdict.rs	enum MiningCheck		Finality
+transaction/beef_stream/verdict.rs	enum SpendRefusal		CreatesValue
+transaction/beef_stream/verdict.rs	enum SpendRefusal		InputValueOutOfRange
+transaction/beef_stream/verdict.rs	enum SpendRefusal		NonFinal { lock_time: u32}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		NotJudged { input: u32, cause: crate::script::NotJudgedCause}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		OutputNotAvailable { vout: u32}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		P2shOutput { vout: u32}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		ParentIsTxidOnly
+transaction/beef_stream/verdict.rs	enum SpendRefusal		PrematureCoinbase { height: u64}
+transaction/beef_stream/verdict.rs	enum SpendRefusal		Resource(crate::script::ScriptResourceLimit)
+transaction/beef_stream/verdict.rs	enum SpendRefusal		Script(String)
+transaction/beef_stream/verdict.rs	enum Stop		Invalid(Refusal)
+transaction/beef_stream/verdict.rs	enum Stop		Spend { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
+transaction/beef_stream/verdict.rs	enum Stop		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
+transaction/beef_stream/verdict.rs	enum Verdict		Invalid { offset: u64, kind: Kind, reason: Reason}
+transaction/beef_stream/verdict.rs	enum Verdict		NotJudged { offset: u64, txid: Hash32, input: u32, cause: crate::script::NotJudgedCause}
+transaction/beef_stream/verdict.rs	enum Verdict		SpendRefused { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
+transaction/beef_stream/verdict.rs	enum Verdict		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
+transaction/beef_stream/verdict.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
+transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_valid(&self) -> bool
 transaction/beef_tx.rs			pub const ATOMIC_BEEF: u32
 transaction/beef_tx.rs			pub const BEEF_V1: u32
 transaction/beef_tx.rs			pub const BEEF_V2: u32
