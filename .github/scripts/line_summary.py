@@ -26,7 +26,8 @@ dependents meet each break), so the first screen of the notes is the breaks a ca
 The block lies between two marker comments that name the line. It is generated, never edited by
 hand: `python3 -B .github/scripts/line_summary.py` writes it (into `[Unreleased]`, after its
 heading, when the changelog holds none), `--check` exits 1 when the changelog's block is not
-what the sources give. Entries added under `[Unreleased]` beside the block are not the block's:
+what the sources give. The entries that land beside the block are fragments under `changelog.d/`
+(`changelog_fragments.py`), which the release's fold writes behind it; they are not the block's:
 they stand in the section the release carries already. `test_line_summary.py` holds the block to
 its sources and to the reader. No network.
 """

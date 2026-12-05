@@ -9,8 +9,12 @@ paragraph left under the entry's `### Notes` heading) is not read, so the releas
 would carry the break without its migration. The notes name a break by its heading, so a
 `BREAKING` line under a heading that does not say `(breaking)` reaches them as no break.
 
-The sections read are `[Unreleased]` and every dated section of the line in progress: the
-manifest's version less its prerelease (`0.9.0-beta.12` is the line `0.9.0`) names it, and
+The sections read are `[Unreleased]` and every dated section of the line in progress.
+Between releases an entry is a file of its own under `changelog.d/` and `CHANGELOG.md`'s
+`[Unreleased]` holds none, so the text read is the assembled one (`assembled()` of
+`changelog_fragments.py`: the file with its `[Unreleased]` as the fragments give it), and a
+break written in a fragment is judged as one written in the file was. The manifest's version
+less its prerelease (`0.9.0-beta.12` is the line `0.9.0`) names the line in progress, and
 each `## [<line>]` or `## [<line>-...]` heading is one of its sections, so a version commit
 that moves the entries under a dated heading leaves them read. The older line's sections,
 interleaved with these by date, are not read. A section with no breaking entry passes.
@@ -26,10 +30,10 @@ import re
 import tempfile
 import unittest
 
+import changelog_fragments as cf
 import front_pages as fp
 
 ROOT = Path(__file__).resolve().parents[2]
-CHANGELOG = ROOT / "CHANGELOG.md"
 MANIFEST = ROOT / "Cargo.toml"
 
 # a line that opens with `BREAKING`, as a paragraph, a bullet or a bold label writes it
@@ -228,6 +232,12 @@ Migration: call `u()`.
 """
 
 
+def tree_text():
+    """The repository's changelog as a reader of `[Unreleased]` reads it: the file, with the
+    fragments of `changelog.d/` under that heading."""
+    return cf.assembled(ROOT)
+
+
 def planted(text):
     with tempfile.TemporaryDirectory(prefix="changelog-breaks-") as folder:
         path = Path(folder) / "CHANGELOG.md"
@@ -237,7 +247,7 @@ def planted(text):
 
 class ChangelogBreaks(unittest.TestCase):
     def test_every_breaking_entry_of_the_line_carries_a_migration_the_notes_read(self):
-        text = CHANGELOG.read_text(encoding="utf-8")
+        text = tree_text()
         line = line_of(MANIFEST.read_text(encoding="utf-8"))
         # a section with no breaking entry passes: a version commit leaves [Unreleased] empty
         # and a patch carries none (the planted tests show the reader is asked)
@@ -250,7 +260,7 @@ class ChangelogBreaks(unittest.TestCase):
             "ahead of its `### Notes` heading):\n" + "\n".join(f"  {h}" for h in missing))
 
     def test_no_breaking_line_stands_under_a_heading_that_does_not_say_breaking(self):
-        text = CHANGELOG.read_text(encoding="utf-8")
+        text = tree_text()
         line = line_of(MANIFEST.read_text(encoding="utf-8"))
         _, _, unmarked = judge(text, line)
         self.assertEqual(
@@ -258,6 +268,31 @@ class ChangelogBreaks(unittest.TestCase):
             "a `BREAKING` line under a heading that does not say `(breaking)`: the notes would "
             "not call it a break (keep the kind word, add `(breaking)`):\n"
             + "\n".join(f"  {h}" for h in unmarked))
+
+    def test_a_break_written_in_a_fragment_is_read_as_one_written_in_the_file(self):
+        # the tree's own fragments are part of the text judged
+        text = tree_text()
+        for name, fragment in cf.fragments(ROOT):
+            self.assertIn(fragment.split("\n", 1)[0], fp.section(text, "Unreleased"), name)
+        # planted: [Unreleased] empty in the file, a fragment holding a break in the bold form
+        with tempfile.TemporaryDirectory(prefix="changelog-breaks-") as folder:
+            root = Path(folder)
+            (root / "CHANGELOG.md").write_text(RELEASED.replace(
+                "**Migration.** `early()`", "Migration: `early()`"), encoding="utf-8")
+            self.assertEqual(judge(cf.assembled(root), "0.2.0")[1:], ([], []))
+            (root / cf.FOLDER).mkdir()
+            (root / cf.FOLDER / "20260301T000000Z-a-door.md").write_text(
+                "### Changed (breaking): a door answers a `Result` (#1)\n\n"
+                "BREAKING: `door()` returns `Result<T>`.\n\n**Migration.** `door()` becomes `door()?`.\n",
+                encoding="utf-8")
+            (root / cf.FOLDER / "20260302T000000Z-a-fix.md").write_text(
+                "### Fixed: x (#4)\n\nBREAKING: y.\n\nMigration: z.\n", encoding="utf-8")
+            read, missing, unmarked = judge(cf.assembled(root), "0.2.0")
+            self.assertIn("[Unreleased] Changed (breaking): a door answers a `Result` (#1)", read)
+            self.assertEqual(missing, ["[Unreleased] Changed (breaking): a door answers a `Result` (#1)"])
+            self.assertEqual(unmarked, ["[Unreleased] Fixed: x (#4)"])
+            # the file alone, as the test read it before, holds neither
+            self.assertEqual(judge((root / "CHANGELOG.md").read_text(encoding="utf-8"), "0.2.0")[1:], ([], []))
 
     def test_a_migration_in_the_bold_form_or_under_the_notes_is_refused(self):
         missing = unmigrated(planted(PLANTED))

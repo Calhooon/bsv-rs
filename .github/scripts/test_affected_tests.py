@@ -117,6 +117,21 @@ class ReachTests(unittest.TestCase):
         self.assertTrue(affected.docs_only(plan, ["vec_e"]))
         self.assertFalse(affected.docs_only(plan, ["vec_e", "arch_f"]))
 
+    def test_a_changelog_fragment_reaches_nothing_and_is_docs_only_where_the_file_was_not(self):
+        # an entry is a file of its own under changelog.d/ (changelog_fragments.py): no test
+        # reads the folder, so a change that adds one builds nothing and is docs only for
+        # every job, where the same entry written into CHANGELOG.md reached the file's readers
+        fragment = "changelog.d/20261205T001500Z-a-change.md"
+        plan = self.plan([fragment, "docs/notes.md"])
+        self.assertEqual(plan["integration"], [])
+        self.assertEqual(plan["reasons"][fragment]["why"], "documentation no test reads")
+        self.assertFalse(plan["build"])
+        self.assertTrue(affected.docs_only(plan, ["vec_e", "arch_f"]))
+        self.assertEqual(self.plan(["CHANGELOG.md"])["integration"], ["arch_f"])
+        # beside code it changes nothing of what the code reaches
+        self.assertEqual(self.plan([fragment, "tests/tx_b.rs"])["integration"],
+                         self.plan(["tests/tx_b.rs"])["integration"])
+
     def test_code_the_measured_readme_or_nothing_is_no_docs_only_change(self):
         for changed in (["src/script/spend.rs"], ["docs/notes.md", "tests/tx_b.rs"],
                         ["Cargo.toml"], ["README.md"], ["docs/notes.md", ".github/x.yml"], []):

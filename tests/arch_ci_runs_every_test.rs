@@ -547,11 +547,20 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'",
             "the release's changelog section carries every break and advisory of its line, held to its sources and the notes' reader",
         ),
+        (
+            "python3 -B .github/scripts/changelog_fragments.py --check",
+            "every changelog fragment an entry and [Unreleased] holding the generated block alone",
+        ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'",
+            "the fragments' script's own tests: the refusals, the order, the fold",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
         }
     }
+    errors.extend(changelog_place_refusals(ci));
     if ci
         .lines()
         .take_while(|l| !l.starts_with("jobs:"))
@@ -560,6 +569,64 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
         errors.push(
             "ci.yml: a `labeled` trigger: a label starts a second run; the job reads the label live".to_owned(),
         );
+    }
+    errors
+}
+
+/// The changelog's lines of the plan step, held to their place as well as their presence.
+const CHANGELOG_PLAN_LINES: [&str; 3] = [
+    "python3 -B .github/scripts/changelog_fragments.py --check",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'",
+];
+
+/// The plan step's name in ci.yml.
+const PLAN_STEP: &str = "- name: Plan the targets the change reaches";
+
+/// A pull request that adds a changelog fragment alone is docs only: the plan it gets builds
+/// nothing and every later step and gate is skipped. So the three lines that judge a fragment
+/// (its form, the script's own tests, a break's migration) stand in the plan step itself, as
+/// commands of their own, after the `fi` that ends the path of a run that is no pull request
+/// and ahead of the plan (`affected_tests.py plan`), where every pull request runs them. A line
+/// the workflow holds elsewhere (behind the plan, in another step or job, in a comment) is
+/// refused by name; a line the workflow does not hold at all is the needle loop's refusal.
+fn changelog_place_refusals(ci: &str) -> Vec<String> {
+    let Some(at) = ci.find(PLAN_STEP) else {
+        return vec![format!("ci.yml: no step `{PLAN_STEP}`")];
+    };
+    let step = &ci[at..];
+    let step = step
+        .match_indices("\n      - name:")
+        .next()
+        .map_or(step, |(end, _)| &step[..end]);
+    let raw: Vec<&str> = step.lines().collect();
+    let lines: Vec<&str> = raw.iter().map(|l| l.trim()).collect();
+    // a command of the step itself stands at the depth of the event's `fi`: one nested in a
+    // later branch (the full-suite label's, ahead of its plan line) runs for some pull requests
+    let depth = |i: usize| raw[i].len() - raw[i].trim_start().len();
+    let event = lines
+        .iter()
+        .position(|l| l.starts_with("if [ \"$EVENT\" != pull_request ]"));
+    let from = event.and_then(|e| lines[e..].iter().position(|l| *l == "fi").map(|i| e + i));
+    let to = lines
+        .iter()
+        .position(|l| !l.starts_with('#') && l.contains("affected_tests.py plan "));
+    let (Some(from), Some(to)) = (from, to) else {
+        return vec![
+            "ci.yml: the plan step holds no `fi` of the event's path or no `affected_tests.py plan` line to place the changelog's lines between".to_owned(),
+        ];
+    };
+    let mut errors = Vec::new();
+    for needle in CHANGELOG_PLAN_LINES {
+        let placed = lines
+            .iter()
+            .position(|l| *l == needle)
+            .is_some_and(|i| from < i && i < to && depth(i) == depth(from));
+        if ci.contains(needle) && !placed {
+            errors.push(format!(
+                "ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that adds a changelog fragment alone is docs only and runs nothing after its plan"
+            ));
+        }
     }
     errors
 }
@@ -1082,8 +1149,15 @@ const REACHED_CI: &str = r#"
           python3 -B .github/scripts/public_surface.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
+          python3 -B .github/scripts/changelog_fragments.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'
+          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
           labels=$(gh api "repos/$REPOSITORY/pulls/$PR" --jq '[.labels[].name] | join(",")')
           if [[ ",$labels," == *",full-suite,"* ]]; then
+            python3 -B .github/scripts/affected_tests.py plan --whole "the landing run" --output "$plan"
+          else
+            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output "$plan"
+          fi
       - name: Check the reached set within the whole
         run: python3 -B .github/scripts/affected_tests.py check --plan p --metadata m
       - name: Run unit tests
@@ -1194,6 +1268,17 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
         reached_refusals(&unsummed, &table),
         ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'` (the release's changelog section carries every break and advisory of its line, held to its sources and the notes' reader)"]
     );
+    // the changelog's fragments left unchecked, or their script untested
+    let unchecked = REACHED_CI.replace("changelog_fragments.py --check", "changelog_fragments.py");
+    assert_eq!(
+        reached_refusals(&unchecked, &table),
+        ["ci.yml: no `python3 -B .github/scripts/changelog_fragments.py --check` (every changelog fragment an entry and [Unreleased] holding the generated block alone)"]
+    );
+    let unfolded = REACHED_CI.replace("'test_changelog_fragments.py'", "'test_fragments.py'");
+    assert_eq!(
+        reached_refusals(&unfolded, &table),
+        ["ci.yml: no `python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'` (the fragments' script's own tests: the refusals, the order, the fold)"]
+    );
     let unlabeled = REACHED_CI.replace("full-suite", "full");
     assert!(reached_refusals(&unlabeled, &table)
         .iter()
@@ -1211,6 +1296,89 @@ fn a_landing_or_a_push_that_could_run_a_subset_is_refused() {
     assert!(reached_refusals(&subset_only, &table)
         .iter()
         .any(|e| e.contains("a landing runs a subset")));
+}
+
+/// The plan step's own copy of the breaks' test, as `REACHED_CI` writes it (the front-pages
+/// gate's copy is the same line eight spaces deeper in a `run: |` of its own).
+const PLAN_BREAKS_LINE: &str = "          python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'\n          labels=";
+
+#[test]
+fn the_changelogs_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    let table = feature_table(MANIFEST);
+    assert_eq!(reached_refusals(REACHED_CI, &table), Vec::<String>::new());
+    let refusal = |needle: &str| {
+        format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that adds a changelog fragment alone is docs only and runs nothing after its plan")
+    };
+    let [check, tests, breaks] = CHANGELOG_PLAN_LINES;
+    // the breaks' test left to the front-pages gate alone, which a docs-only change skips: the
+    // workflow still holds the line, so its presence in the file says nothing
+    assert!(REACHED_CI.contains(PLAN_BREAKS_LINE));
+    let gate_only = REACHED_CI.replace(PLAN_BREAKS_LINE, "          labels=");
+    assert_eq!(gate_only.matches(breaks).count(), 1);
+    assert_eq!(reached_refusals(&gate_only, &table), [refusal(breaks)]);
+    // each of the three moved behind the plan: the place held is ahead of the docs-only exit,
+    // where no outcome of the plan and no later edit of its exit can skip the line
+    let plan_line = "            python3 -B .github/scripts/affected_tests.py plan --range HEAD^1..HEAD --output \"$plan\"\n          fi\n";
+    for needle in CHANGELOG_PLAN_LINES {
+        let line = format!("          {needle}\n");
+        let moved = REACHED_CI
+            .replacen(&line, "", 1)
+            .replace(plan_line, &format!("{plan_line}{line}"));
+        assert_ne!(moved, REACHED_CI);
+        assert_eq!(
+            moved.matches(needle).count(),
+            REACHED_CI.matches(needle).count()
+        );
+        assert_eq!(
+            reached_refusals(&moved, &table),
+            [refusal(needle)],
+            "{needle}"
+        );
+    }
+    // moved into the path of a run that is no pull request, ahead of its `fi`
+    let pushed = REACHED_CI
+        .replacen(&format!("          {check}\n"), "", 1)
+        .replace("          fi\n          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'", &format!("            {check}\n          fi\n          python3 -B -m unittest discover -s .github/scripts -p 'test_affected_tests.py'"));
+    assert_ne!(pushed, REACHED_CI);
+    assert_eq!(reached_refusals(&pushed, &table), [refusal(check)]);
+    // moved into a later step of the job, which a plan that builds nothing skips
+    let later = REACHED_CI
+        .replacen(&format!("          {tests}\n"), "", 1)
+        .replace("      - name: Run unit tests\n", &format!("      - name: Check the fragments\n        if: steps.plan.outputs.build == 'true'\n        run: {tests}\n      - name: Run unit tests\n"));
+    assert_ne!(later, REACHED_CI);
+    assert_eq!(reached_refusals(&later, &table), [refusal(tests)]);
+    // nested in the branch of the full-suite label, ahead of its plan line: run under the label alone
+    let branch = "          if [[ \",$labels,\" == *\",full-suite,\"* ]]; then\n";
+    assert!(REACHED_CI.contains(branch));
+    let labelled = REACHED_CI
+        .replacen(&format!("          {breaks}\n"), "", 1)
+        .replace(branch, &format!("{branch}            {breaks}\n"));
+    assert_ne!(labelled, REACHED_CI);
+    assert_eq!(reached_refusals(&labelled, &table), [refusal(breaks)]);
+    // a comment that names the plan ahead of the three lines is no plan line
+    let noted = REACHED_CI.replacen(
+        &format!("          {check}\n"),
+        &format!("          # ahead of affected_tests.py plan --range\n          {check}\n"),
+        1,
+    );
+    assert_ne!(noted, REACHED_CI);
+    assert_eq!(reached_refusals(&noted, &table), Vec::<String>::new());
+    // written as a comment of the plan step
+    let commented = REACHED_CI.replacen(
+        &format!("          {check}\n"),
+        &format!("          # {check}\n"),
+        1,
+    );
+    assert_eq!(reached_refusals(&commented, &table), [refusal(check)]);
+    // a plan step that cannot be placed against is a refusal of its own
+    let unplanned = REACHED_CI.replace("affected_tests.py plan ", "affected_tests.py make ");
+    assert!(reached_refusals(&unplanned, &table)
+        .iter()
+        .any(|e| e.contains("no `fi` of the event's path or no `affected_tests.py plan` line")));
+    let unnamed = REACHED_CI.replace(PLAN_STEP, "- name: Plan");
+    assert!(reached_refusals(&unnamed, &table)
+        .iter()
+        .any(|e| e == &format!("ci.yml: no step `{PLAN_STEP}`")));
 }
 
 #[test]
