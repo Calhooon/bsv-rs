@@ -1,72 +1,52 @@
 {
   "schema": 1,
-  "source_commit": "3d0e2d9b70482ab7b663559ad58b7199af47ca85",
+  "source_commit": "d2b38cc103dddafe6bc19ab3af45e093cf7568ac",
   "toolchain": "1.95.0",
   "metrics": {
-    "files_over_800": 38,
-    "unwrap_expect": 40,
-    "functions_over_60": 89,
+    "files_over_800": 29,
+    "unwrap_expect": 39,
+    "functions_over_60": 84,
     "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
-    "duplicate_windows_40": 8257,
-    "pedantic_warnings": 2661
+    "duplicate_windows_40": 7561,
+    "pedantic_warnings": 2470
   },
   "files_over_800": [
     {
-      "path": "src/auth/peer.rs",
-      "lines": 968
-    },
-    {
       "path": "src/auth/transports/http.rs",
-      "lines": 1245
+      "lines": 1092
     },
     {
       "path": "src/auth/utils/validation.rs",
-      "lines": 964
+      "lines": 891
     },
     {
       "path": "src/compat/bip32.rs",
-      "lines": 1512
+      "lines": 1505
     },
     {
       "path": "src/compat/bip39/mnemonic.rs",
-      "lines": 961
+      "lines": 959
     },
     {
       "path": "src/compat/ecies.rs",
-      "lines": 1164
+      "lines": 1158
     },
     {
       "path": "src/identity/client.rs",
-      "lines": 1793
-    },
-    {
-      "path": "src/identity/contacts.rs",
-      "lines": 1267
+      "lines": 1266
     },
     {
       "path": "src/identity/types.rs",
-      "lines": 886
-    },
-    {
-      "path": "src/kvstore/global.rs",
-      "lines": 838
-    },
-    {
-      "path": "src/kvstore/local.rs",
-      "lines": 1729
-    },
-    {
-      "path": "src/kvstore/types.rs",
-      "lines": 842
+      "lines": 827
     },
     {
       "path": "src/overlay/host_reputation_tracker.rs",
-      "lines": 986
+      "lines": 922
     },
     {
       "path": "src/overlay/lookup_resolver.rs",
-      "lines": 907
+      "lines": 835
     },
     {
       "path": "src/primitives/bignum.rs",
@@ -86,7 +66,7 @@
     },
     {
       "path": "src/primitives/p256.rs",
-      "lines": 925
+      "lines": 924
     },
     {
       "path": "src/primitives/symmetric.rs",
@@ -94,15 +74,11 @@
     },
     {
       "path": "src/registry/client.rs",
-      "lines": 1130
+      "lines": 846
     },
     {
       "path": "src/registry/types.rs",
-      "lines": 1666
-    },
-    {
-      "path": "src/script/flags.rs",
-      "lines": 872
+      "lines": 1125
     },
     {
       "path": "src/script/op.rs",
@@ -110,51 +86,39 @@
     },
     {
       "path": "src/script/script.rs",
-      "lines": 1297
-    },
-    {
-      "path": "src/script/templates/pushdrop.rs",
-      "lines": 825
-    },
-    {
-      "path": "src/totp/core.rs",
-      "lines": 930
+      "lines": 1167
     },
     {
       "path": "src/transaction/beef.rs",
-      "lines": 2956
+      "lines": 2920
     },
     {
       "path": "src/transaction/beef_stream.rs",
-      "lines": 3605
+      "lines": 3418
     },
     {
       "path": "src/transaction/merkle_path.rs",
-      "lines": 1463
+      "lines": 1289
     },
     {
       "path": "src/transaction/transaction.rs",
-      "lines": 2998
-    },
-    {
-      "path": "src/wallet/proto_wallet.rs",
-      "lines": 1286
+      "lines": 2674
     },
     {
       "path": "src/wallet/substrates/http_json.rs",
-      "lines": 1113
+      "lines": 1083
     },
     {
       "path": "src/wallet/types.rs",
-      "lines": 1912
+      "lines": 1769
     },
     {
       "path": "src/wallet/validation.rs",
-      "lines": 1113
+      "lines": 1036
     },
     {
       "path": "src/wallet/wire/encoding.rs",
-      "lines": 2490
+      "lines": 2350
     },
     {
       "path": "src/wallet/wire/processor.rs",
@@ -162,7 +126,7 @@
     },
     {
       "path": "src/wallet/wire/transceiver.rs",
-      "lines": 1643
+      "lines": 1461
     }
   ],
   "mutation_floors": {
