@@ -17,7 +17,7 @@ pub mod grown;
 /// A dispatch outside the nightly whose workflow a trigger other than a hand act starts:
 /// `(file, job, dispatched, reason)`. The rule refuses one missing here and an entry the
 /// workflows no longer carry.
-pub const STATED: [(&str, &str, &str, &str); 10] = [
+pub const STATED: [(&str, &str, &str, &str); 11] = [
     (
         "sync-main-into-beta.yml",
         "sync",
@@ -95,6 +95,14 @@ pub const STATED: [(&str, &str, &str, &str); 10] = [
         "a weekly schedule starts it (#1025: everything a tag's run calls, on the line); the six \
          sequenced inside weekly.yml by `needs:`, each waited for, not sequenced with the \
          nightly, which starts by hand alone",
+    ),
+    (
+        "weekly.yml",
+        "macos-arm64",
+        "macos-arm64.yml",
+        "a weekly schedule starts it (#792: the suite on a hosted arm64 macOS runner, beside the \
+         six and after them in the same `needs:` chain, waited for; no tag's run calls it and it \
+         gates nothing), not sequenced with the nightly, which starts by hand alone",
     ),
 ];
 
