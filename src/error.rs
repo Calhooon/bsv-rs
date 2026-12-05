@@ -2,6 +2,8 @@
 
 use thiserror::Error;
 
+mod decline;
+
 #[cfg(feature = "wallet")]
 mod wallet_fault;
 #[cfg(feature = "wallet")]
@@ -214,6 +216,16 @@ pub enum Error {
     /// door that returns `Result` surfaces this, so a caller tells a refusal
     /// apart from a malformed answer (`BeefError`) and from a missing txid. The
     /// bound is lifted with [`BeefLinkLimits::unbounded`](crate::transaction::BeefLinkLimits::unbounded).
+    ///
+    /// The same variant is the refusal of the opt-in parse budget
+    /// ([`BeefParseBudget`](crate::transaction::BeefParseBudget), new in 0.9 and
+    /// off unless a caller sets one) at every door that takes one, a raw
+    /// transaction's
+    /// (`Transaction::from_binary_with_parse_budget`) included, where nothing
+    /// is linked: its text then opens with `BEEF link resource limit` and
+    /// speaks of a BEEF, and is read as "not judged here" all the same. A
+    /// caller reads the class by the variant or by [`Error::is_decline`],
+    /// never by the words.
     #[cfg(feature = "transaction")]
     #[error("BEEF link resource limit: {0}")]
     BeefResourceLimit(String),

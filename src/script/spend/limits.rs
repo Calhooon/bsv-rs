@@ -10,6 +10,41 @@ use super::Spend;
 use std::cell::Cell;
 use std::collections::TryReserveError;
 
+/// The per-stack memory budget, in bytes, that the 0.8 line applied in the
+/// default evaluation mode when the caller set none: 32,000,000 bytes, each
+/// stack apart (0.8.17's private `DEFAULT_MEMORY_LIMIT`).
+///
+/// It is NOT a default here: in the default mode `memory_limit: None` is
+/// uncapped, as the reference's `Spend` is (bsv-rs#331, #1244). It is the
+/// figure by number, for a caller that passes it as its budget:
+/// `StreamVerifier::set_memory_limit`, the third parameter of
+/// `Transaction::verify`, the one-input door's `InputRules::with_memory_limit`
+/// or [`SpendParams::memory_limit`](crate::script::SpendParams::memory_limit).
+///
+/// Passed here it does not give the 0.8 line's answer on every script. It
+/// bounds what the stacks hold, so a script whose stack passes it is declined
+/// here as 0.8.17 declined it by default. It also bounds a single arithmetic
+/// step's or number read's working memory (#1244), which 0.8.17 asked of the
+/// allocator alone, never of this figure: an `OP_ADD` of two 9,000,000-byte
+/// operands, judged by 0.8.17 under its default, is declined here under this
+/// figure. A script that passes it is declined as a resource, never judged
+/// invalid.
+///
+/// ```
+/// # #[cfg(feature = "transaction")]
+/// # {
+/// use bsv_rs::script::LEGACY_DEFAULT_MEMORY_LIMIT;
+/// use bsv_rs::transaction::{MockChainTracker, StreamVerifier};
+///
+/// let beef: &[u8] = &[];
+/// let tracker = MockChainTracker::new(0);
+/// let mut reader = StreamVerifier::new(beef, &tracker, None);
+/// reader.set_memory_limit(Some(LEGACY_DEFAULT_MEMORY_LIMIT));
+/// assert_eq!(LEGACY_DEFAULT_MEMORY_LIMIT, 32_000_000);
+/// # }
+/// ```
+pub const LEGACY_DEFAULT_MEMORY_LIMIT: usize = 32_000_000;
+
 /// Maximum size of a single script element (1GB for BSV unlimited)
 pub(super) const MAX_SCRIPT_ELEMENT_SIZE: usize = 1024 * 1024 * 1024;
 

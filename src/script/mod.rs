@@ -123,7 +123,7 @@ pub use locking_script::LockingScript;
 pub use not_judged::NotJudgedCause;
 pub use script::Script;
 pub use script_num::ScriptNum;
-pub use spend::{Spend, SpendParams, TxSpendParams};
+pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAULT_MEMORY_LIMIT};
 pub use template::{
     chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs,
     SigningContext,

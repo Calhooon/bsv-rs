@@ -756,6 +756,8 @@ error.rs	enum Error	#[cfg(feature = "wallet")]	WalletFault(WalletFault)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletRefusal { class: WalletRefusalClass, message: String}
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletReviewActions(Box<crate::wallet::ReviewActionsRefusal>)
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletTransport { status: Option<u16>, detail: String}
+error/decline.rs			macro_rules! classed { ($value:expr; $($(#[$cfg:meta])? $answer:literal: $($variant:ident)|+;)+) => { match $value { $($(#[$cfg])? $(Error::$variant { .. })|+ => $answer)+ } }; }
+error/decline.rs	impl Error		pub fn is_decline(&self) -> bool
 error/wallet_fault.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum WalletFaultFamily
 error/wallet_fault.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)] #[non_exhaustive]	pub enum AbortKind
 error/wallet_fault.rs		#[derive(Error, Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct AbortAcceptance
@@ -2297,7 +2299,7 @@ script/mod.rs			pub use flags::{ProtocolEra, ScriptFlags, ScriptFlagsError}
 script/mod.rs			pub use locking_script::LockingScript
 script/mod.rs			pub use script::Script
 script/mod.rs			pub use script_num::ScriptNum
-script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams}
+script/mod.rs			pub use spend::{Spend, SpendParams, TxSpendParams, LEGACY_DEFAULT_MEMORY_LIMIT}
 script/mod.rs			pub use template::{ chronicle_unlocking_script_code, ScriptTemplate, ScriptTemplateUnlock, SignOutputs, SigningContext}
 script/mod.rs			pub use unlocking_script::UnlockingScript
 script/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use cursor::{ push_only_for_test as cursor_push_only_for_test, walk_for_test as cursor_walk_for_test, StepForTest as CursorStepForTest}
@@ -2625,6 +2627,7 @@ script/script_num.rs	impl ScriptNum		pub fn from_bytes(bytes: &[u8], require_min
 script/script_num.rs	impl ScriptNum		pub fn is_minimally_encoded(bytes: &[u8]) -> bool
 script/script_num.rs	impl ScriptNum		pub fn minimally_encode(bytes: &[u8]) -> Vec<u8>
 script/script_num.rs	impl ScriptNum		pub fn to_bytes(value: &BigNumber) -> Vec<u8>
+script/spend/limits.rs			pub const LEGACY_DEFAULT_MEMORY_LIMIT: usize
 script/spend/limits.rs	impl Spend		pub fn memory_limit(&self) -> usize
 script/spend/limits.rs	impl Spend		pub fn set_stack_memory_consensus(&mut self, bytes: usize)
 script/spend/limits.rs	impl Spend		pub fn set_stack_memory_policy(&mut self, bytes: usize)
@@ -2634,6 +2637,7 @@ script/spend/limits.rs	impl Spend		pub fn work_spent(&self) -> u64
 script/spend/mod.rs			pub struct Spend
 script/spend/mod.rs			pub struct SpendParams
 script/spend/mod.rs			pub struct TxSpendParams
+script/spend/mod.rs			pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT
 script/spend/mod.rs		#[cfg(all(feature = "a8-read-in-place", feature = "internal-test-doors"))]	pub use program::{read_in_place_agree_for_test, read_in_place_run_for_test}
 script/spend/mod.rs	impl Spend		pub fn new(params: SpendParams) -> Self
 script/spend/mod.rs	impl Spend		pub fn reset(&mut self)
@@ -3272,6 +3276,7 @@ transaction/beef_stream/verdict.rs	enum Verdict		NotJudged { offset: u64, txid: 
 transaction/beef_stream/verdict.rs	enum Verdict		SpendRefused { offset: u64, txid: Hash32, input: Option<u32>, why: SpendRefusal}
 transaction/beef_stream/verdict.rs	enum Verdict		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
 transaction/beef_stream/verdict.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
+transaction/beef_stream/verdict.rs	impl SpendRefusal		pub fn is_decline(&self) -> bool
 transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_valid(&self) -> bool
 transaction/beef_stream/verifier.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
 transaction/beef_stream/verifier.rs			pub fn resume<R: Read, H: Headers>(cursor: Cursor, source: R, headers: H) -> std::io::Result<Verdict>
