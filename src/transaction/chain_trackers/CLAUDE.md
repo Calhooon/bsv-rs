@@ -341,7 +341,7 @@ Note: Integration tests against the live APIs are marked `ignore` to avoid netwo
 - `../chain_tracker.rs` - The `ChainTracker` trait definition, `ChainTrackerError`, and mock implementations
 - `../CLAUDE.md` - Transaction module overview including SPV verification patterns
 - `../merkle_path.rs` - `MerklePath` for computing merkle roots from proofs
-- `../beef.rs` - BEEF format verification that uses `ChainTracker`
+- `../beef/inherent.rs` - BEEF verification (`Beef::verify_valid`, `verify_structure`); the roots it answers are what a `ChainTracker` is asked
 
 ## External References
 

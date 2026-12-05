@@ -1439,3 +1439,28 @@ fn a_beefs_debug_text_names_its_rows_its_header_and_its_marks_817() {
     assert!(!text.contains("txs: []"), "{text}");
     assert_ne!(empty, text);
 }
+
+/// #1187: `impl Beef` and the unit tests that stood in `beef.rs` live in five
+/// files beside it, each compiled only while `beef.rs` declares it; a test
+/// file's declaration dropped would drop its tests with no red run.
+#[test]
+fn beef_declares_its_impl_and_its_four_unit_test_files_1187() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/transaction");
+    let beef = std::fs::read_to_string(root.join("beef.rs")).unwrap();
+    assert!(beef.contains("\nmod inherent;\n"), "no `mod inherent;`");
+    for module in [
+        "equivalence_tests",
+        "reattach_tests",
+        "unit_ef_tests",
+        "unit_tests",
+    ] {
+        let declaration = format!("\n#[cfg(test)]\nmod {module};\n");
+        assert!(
+            beef.contains(&declaration),
+            "beef.rs does not declare {module}.rs"
+        );
+        let file = root.join("beef").join(format!("{module}.rs"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("#[test]"), "{module}.rs holds no test");
+    }
+}
