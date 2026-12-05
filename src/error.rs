@@ -7,6 +7,11 @@ mod wallet_fault;
 #[cfg(feature = "wallet")]
 pub use wallet_fault::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily};
 
+#[cfg(feature = "auth")]
+mod unresolved_payment;
+#[cfg(feature = "auth")]
+pub use unresolved_payment::UnresolvedPayment;
+
 #[cfg(feature = "wallet")]
 mod wallet_refusal;
 #[cfg(feature = "wallet")]
@@ -463,6 +468,21 @@ pub enum Error {
     #[cfg(feature = "auth")]
     #[error("authentication error: {0}")]
     AuthError(String),
+
+    /// A paid request gave up after its one payment action: the payment is
+    /// handed back to the caller ([`UnresolvedPayment`], #1060).
+    ///
+    /// The paid client stopped before an answer settled the payment: its
+    /// attempts spent, the server's payment requirements changed, or (with
+    /// `AuthFetchOptions::payment_wait_ceiling_ms` set) a signed 503 naming
+    /// a wait above that ceiling. The record holds the payment's id and the
+    /// `x-bsv-payment` header's text as sent, which the caller may present
+    /// again. Displays as [`Error::AuthError`] of the same words did before
+    /// this arm existed; the record is boxed to keep the unified error
+    /// compact.
+    #[cfg(feature = "auth")]
+    #[error("authentication error: {}", .0.message)]
+    PaymentUnresolved(Box<UnresolvedPayment>),
 
     /// Session not found.
     #[cfg(feature = "auth")]

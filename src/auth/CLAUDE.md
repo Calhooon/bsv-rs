@@ -32,7 +32,7 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 
 | File | Purpose |
 |---|---|
-| `clients/auth_fetch.rs` | Public constructors/options/fetch (`AuthFetchOptions` `#[non_exhaustive]` since #843d8a: `Default` and six `with_` setters), origin peers, retry counter, correlation and response deadline |
+| `clients/auth_fetch.rs` | Public constructors/options/fetch (`AuthFetchOptions` `#[non_exhaustive]` since #843d8a: `Default` and seven `with_` setters, `payment_wait_ceiling_ms` the opt-in wait of #1060), origin peers, retry counter, correlation and response deadline |
 | `clients/state.rs` | Shared session manager, certificate queue, 500 ms timer, requests and bounded drainable buffer |
 | `clients/request.rs` | Exact method/path/search/header/body payload and reference header collation; the content type signed and sent as `authenticatedContentType` at `ts-stack@57c5f130` has it (a `multipart/form-data` value whole, boundary and parameters bound; any other its media type), `request_multipart_1081_tests.rs` against the head's recorded payloads (#1081) |
 | `clients/response.rs` | Owned response and strict bounded answer parser; a mismatched ID is ignored |
@@ -40,6 +40,7 @@ This module provides peer-to-peer authentication using the BRC-31 (Authrite) pro
 | `clients/labels.rs` | Reference base64 label conversion and ECMAScript whitespace; AuthFetchOptions::payment_labels |
 | `clients/retry.rs` | One counter across nested fetch/payment backoff attempts |
 | `clients/payment.rs` | BRC-105 action, labels, known-txids, payment reuse and bounded retries; the server's identity key read as the counterparty through `wallet::validate_public_key` (#498, #582, `payment_key_strictness_498_tests.rs`); a 402's `x-bsv-payment-transports` read as the reference's head reads it, absent as `header`, a 402 naming no known transport or not `header` refused before any wallet call (#1084, `payment_transports_1084_tests.rs`) |
+| `clients/payment_wait.rs` | #1060: `named_wait`, the wait a signed 503 names in its body (`retryAfterSeconds` a non-negative integer, `retryable` not `false`), read only with `AuthFetchOptions::payment_wait_ceiling_ms` set and only from a signed answer, never a header; within the ceiling the paid loop waits and presents the identical `x-bsv-payment` header again inside the attempt limit, above it (or above 2^31 - 1 ms, the longest delay every target's timer holds) it gives up. Giving up (spent attempts, a wait above the ceiling, changed requirements) is `Error::PaymentUnresolved` with the payment's id (`payment_txid`: the wallet's, else an Atomic BEEF prefix's subject) and the header's text as sent, passed through a nested retry unchanged (`payment_wait_1060_tests.rs`, `tests/auth_fetch_payment_wait_1060.rs`) |
 | `clients/fallback.rs` | Fallback auth-header and status validation; native HTTP only |
 | `transports/fetch_client.rs` | Native fallback I/O, keeping network clients at the transport boundary; the alias `NativeFetchClient` is crate-private since #843dforeign (`AuthFetch::with_client` names `reqwest::Client`, the caller's own instance, the reference's `fetchClient`, `AuthFetch.ts:197`) |
 | `clients/shared_wallet.rs` | Internal Arc adapter forwarding the same wallet without requiring Clone |

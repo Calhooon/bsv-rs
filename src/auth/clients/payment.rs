@@ -1,7 +1,8 @@
 //! BRC-105 action, payment reuse and bounded retries (AuthFetch.ts:711-969).
 
 use super::{
-    auth_fetch::{AuthFetch, AuthFetchOptions},
+    auth_fetch::{Answer, AuthFetch, AuthFetchOptions},
+    payment_wait::{named_wait, payment_txid, NamedWait},
     response::words,
     retry::RetryBudget,
     state::wait,
@@ -16,7 +17,7 @@ use crate::wallet::{
 };
 use crate::{
     primitives::{to_base64, PublicKey},
-    Result,
+    Error, Result, UnresolvedPayment,
 };
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
@@ -81,8 +82,22 @@ struct PaymentData {
     prefix: String,
     suffix: String,
     transaction: String,
+    txid: Option<Txid>,
     attempts: u32,
     maximum: u32,
+}
+
+impl PaymentData {
+    /// The `x-bsv-payment` header's text: the same bytes at every
+    /// presentation of this payment, and the text handed back on giving up.
+    fn header(&self) -> Result<String> {
+        serde_json::to_string(&PaymentHeader {
+            derivation_prefix: &self.prefix,
+            derivation_suffix: &self.suffix,
+            transaction: &self.transaction,
+        })
+        .map_err(|error| words(&error.to_string()))
+    }
 }
 
 impl PaymentContext {
@@ -117,7 +132,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         response: Response,
         context: Option<PaymentContext>,
         retry: RetryBudget,
-    ) -> Result<Response> {
+    ) -> Result<Answer> {
         let (satoshis, server, prefix) = requirements(&response, options.method.as_deref())?;
         // A request authorizes one payment and reuses it while the answer's
         // requirements are unchanged. When a later answer carries different
@@ -132,7 +147,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             Some(context) => {
                 let held = context.snapshot();
                 if !requirements_match(&held, satoshis, server, prefix) {
-                    return Err(words(REQUIREMENTS_CHANGED));
+                    return Err(unresolved(&held, REQUIREMENTS_CHANGED.into()));
                 }
                 context
             }
@@ -142,14 +157,9 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             if payment.attempts >= payment.maximum {
                 return Err(failed(url, &payment));
             }
-            let header = PaymentHeader {
-                derivation_prefix: &payment.prefix,
-                derivation_suffix: &payment.suffix,
-                transaction: &payment.transaction,
-            };
-            let header =
-                serde_json::to_string(&header).map_err(|error| words(&error.to_string()))?;
-            options.headers.insert("x-bsv-payment".into(), header);
+            options
+                .headers
+                .insert("x-bsv-payment".into(), payment.header()?);
             retry.initialize();
             context.increment();
             match Box::pin(self.fetch_inner(
@@ -160,11 +170,33 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             ))
             .await
             {
-                Ok(response) => return Ok(response),
-                // A later answer whose requirements no longer match the payment
-                // already prepared stops the request; the held payment is not
-                // re-sent against requirements it cannot satisfy.
-                Err(error) if error == words(REQUIREMENTS_CHANGED) => return Err(error),
+                Ok(answer) => {
+                    // A signed 503 naming a wait the caller accepts: the same
+                    // payment is presented again after it, inside the attempt
+                    // limit (#1060). Any other answer is the caller's.
+                    let ceiling = options.payment_wait_ceiling_ms;
+                    match named_wait(&answer.response, answer.signed, ceiling) {
+                        NamedWait::None => return Ok(answer),
+                        NamedWait::Within(milliseconds) => {
+                            let current = context.snapshot();
+                            if current.attempts >= current.maximum {
+                                return Err(failed(url, &current));
+                            }
+                            wait(milliseconds).await;
+                        }
+                        NamedWait::Above(seconds) => {
+                            let current = context.snapshot();
+                            return Err(unresolved(
+                                &current,
+                                waits_too_long(url, &current, seconds, ceiling),
+                            ));
+                        }
+                    }
+                }
+                // A request that already gave up hands its payment out once:
+                // changed requirements, a wait above the ceiling or spent
+                // attempts in a nested retry are not retried here.
+                Err(error @ Error::PaymentUnresolved(_)) => return Err(error),
                 Err(_) => {
                     let current = context.snapshot();
                     if current.attempts >= current.maximum {
@@ -216,6 +248,7 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             server: server.into(),
             prefix: prefix.into(),
             suffix,
+            txid: payment_txid(action.txid, &transaction),
             transaction: to_base64(&transaction),
             attempts: 0,
             maximum: options
@@ -412,15 +445,42 @@ fn origin(url: &str) -> String {
     )
 }
 
-fn failed(url: &str, payment: &PaymentData) -> crate::Error {
-    words(&format!(
+/// Giving up with the payment made: the caller is handed its id and the
+/// header's text as sent, to present again (#1060).
+fn unresolved(payment: &PaymentData, message: String) -> Error {
+    // The header was written from these same fields at each presentation.
+    let header = payment.header().unwrap_or_default();
+    Error::PaymentUnresolved(Box::new(UnresolvedPayment::new(
+        payment.txid,
+        header,
+        message,
+    )))
+}
+
+fn failed(url: &str, payment: &PaymentData) -> Error {
+    let message = format!(
         "Paid request to {} failed after {}/{} attempts. Sent {} satoshis to {}.",
         origin(url),
         payment.attempts,
         payment.maximum,
         payment.satoshis,
         payment.server
-    ))
+    );
+    unresolved(payment, message)
+}
+
+fn waits_too_long(url: &str, payment: &PaymentData, seconds: u64, ceiling: Option<u64>) -> String {
+    format!(
+        "Paid request to {} was asked to wait {} seconds, above the {} milliseconds accepted, \
+         after {}/{} attempts. Sent {} satoshis to {}.",
+        origin(url),
+        seconds,
+        ceiling.unwrap_or_default(),
+        payment.attempts,
+        payment.maximum,
+        payment.satoshis,
+        payment.server
+    )
 }
 
 #[cfg(test)]

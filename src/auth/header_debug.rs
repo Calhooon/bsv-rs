@@ -58,6 +58,7 @@ impl Debug for AuthFetchOptions {
             .field("retry_counter", &self.retry_counter)
             .field("payment_retry_attempts", &self.payment_retry_attempts)
             .field("labels", &self.labels)
+            .field("payment_wait_ceiling_ms", &self.payment_wait_ceiling_ms)
             .finish()
     }
 }

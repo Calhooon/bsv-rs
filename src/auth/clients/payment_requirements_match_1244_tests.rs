@@ -17,6 +17,7 @@ fn prepared() -> PaymentData {
         prefix: "BAUG".into(),
         suffix: "c3VmZml4".into(),
         transaction: "dHg".into(),
+        txid: None,
         attempts: 0,
         maximum: 3,
     }
