@@ -4120,132 +4120,26 @@ wallet/substrates/result_values/wire.rs			impl WireResult for SignActionResult
 wallet/substrates/result_values/wire.rs			impl<'a> From<&'a WalletOutput> for Output<'a>
 wallet/substrates/result_values/wire.rs			impl<T: WireResult> WireResult for &T
 wallet/substrates/result_values/wire.rs			macro_rules! metadata_only { ($($ty:ty),+ $()?) => {$(impl WireResult for $ty { fn check(&self, call: &str, request: &Value, action: Option<&crate::wallet::CreateActionArgs>) -> Result<()> { check(call, self, request, Fields::default(), action) } })+}; }
-wallet/types.rs			impl From<SecurityLevel> for u8
-wallet/types.rs			impl TryFrom<u8> for SecurityLevel
 wallet/types.rs			impl serde::Serialize for Outpoint
 wallet/types.rs			impl std::fmt::Display for Outpoint
-wallet/types.rs			impl std::str::FromStr for OutputInclude
-wallet/types.rs			impl std::str::FromStr for QueryMode
 wallet/types.rs			impl<'de> serde::Deserialize<'de> for Outpoint
-wallet/types.rs			pub const MAX_SATOSHIS: u64
-wallet/types.rs			pub fn validate_description(desc: &str, name: &str) -> crate::Result<()>
-wallet/types.rs			pub fn validate_key_id(key_id: &str) -> crate::Result<()>
-wallet/types.rs			pub fn validate_protocol_name(name: &str) -> crate::Result<String>
-wallet/types.rs			pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64>
-wallet/types.rs			pub type SatoshiValue = u64
+wallet/types.rs			pub use action_args::{ AbortActionArgs, AbortActionResult, CreateActionArgs, ListActionsArgs, ListActionsResult, SignActionArgs, SignActionOptions, SignActionResult, SignActionSpend}
+wallet/types.rs			pub use actions::{ ActionStatus, CreateActionInput, CreateActionOptions, CreateActionOutput, CreateActionResult, ReviewActionResult, ReviewActionResultStatus, SendWithResult, SendWithResultStatus, SignableTransaction, TrustSelf, WalletAction, WalletActionInput, WalletActionOutput}
+wallet/types.rs			pub use basic::{Counterparty, Network, Protocol, SatoshiValue, SecurityLevel, MAX_SATOSHIS}
+wallet/types.rs			pub use certificates::{ AcquireCertificateArgs, AcquisitionProtocol, CertificateResult, DiscoverByAttributesArgs, DiscoverByIdentityKeyArgs, DiscoverCertificatesResult, IdentityCertificate, IdentityCertifier, KeyringRevealer, ListCertificatesArgs, ListCertificatesResult, ProveCertificateArgs, ProveCertificateResult, RelinquishCertificateArgs, RelinquishCertificateResult, WalletCertificate}
+wallet/types.rs			pub use chain::{ AuthenticatedResult, GetHeaderArgs, GetHeaderResult, GetHeightResult, GetNetworkResult, GetVersionResult}
 wallet/types.rs			pub use internalize_output::InternalizeOutput
 wallet/types.rs			pub use linkage::{ KeyLinkageResult, RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult}
-wallet/types.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct AcquireCertificateArgs
-wallet/types.rs		#[derive(Debug, Clone)]	pub enum KeyringRevealer
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]	pub enum Network
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]	pub enum QueryMode
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)] #[repr(u8)]	pub enum SecurityLevel
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[non_exhaustive]	pub enum ActionStatus
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[non_exhaustive]	pub enum OutputInclude
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum AcquisitionProtocol
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum ReviewActionResultStatus
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum SendWithResultStatus
-wallet/types.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum TrustSelf
-wallet/types.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct CreateActionOptions
-wallet/types.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct SignActionOptions
-wallet/types.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Counterparty
+wallet/types.rs			pub use modes::{OutputInclude, QueryMode}
+wallet/types.rs			pub use outputs::{ ListOutputsArgs, ListOutputsResult, RelinquishOutputArgs, RelinquishOutputResult, WalletOutput}
+wallet/types.rs			pub use validate::{ validate_description, validate_key_id, validate_protocol_name, validate_satoshis}
 wallet/types.rs		#[derive(Debug, Clone, PartialEq, Eq, Hash)]	pub struct Outpoint
-wallet/types.rs		#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]	pub struct Protocol
-wallet/types.rs		#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]	pub struct ReviewActionResult
-wallet/types.rs		#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]	pub struct SendWithResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AbortActionArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AbortActionResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AuthenticatedResult
 wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct BasketInsertion
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CertificateResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionInput
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionOutput
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByAttributesArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByIdentityKeyArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverCertificatesResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeaderArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeaderResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeightResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetNetworkResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetVersionResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertificate
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertifier
 wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct InternalizeActionArgs
 wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct InternalizeActionResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListActionsArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListActionsResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListOutputsArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListOutputsResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ProveCertificateArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ProveCertificateResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishCertificateArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishCertificateResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishOutputArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishOutputResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionArgs
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionResult
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionSpend
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignableTransaction
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletAction
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletActionInput
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletActionOutput
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletCertificate
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletOutput
 wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletPayment
-wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize, Default)]	pub struct CreateActionResult
-wallet/types.rs	enum AcquisitionProtocol		Direct
-wallet/types.rs	enum AcquisitionProtocol		Issuance
-wallet/types.rs	enum ActionStatus		Completed
-wallet/types.rs	enum ActionStatus		Failed
-wallet/types.rs	enum ActionStatus		NoSend
-wallet/types.rs	enum ActionStatus		NonFinal
-wallet/types.rs	enum ActionStatus		Sending
-wallet/types.rs	enum ActionStatus		Unprocessed
-wallet/types.rs	enum ActionStatus		Unproven
-wallet/types.rs	enum ActionStatus		Unsigned
-wallet/types.rs	enum Counterparty		Anyone
-wallet/types.rs	enum Counterparty		Other(PublicKey)
-wallet/types.rs	enum Counterparty		Self_
-wallet/types.rs	enum KeyringRevealer		Certifier
-wallet/types.rs	enum KeyringRevealer		PublicKey(PublicKey)
-wallet/types.rs	enum Network		Mainnet
-wallet/types.rs	enum Network		Testnet
-wallet/types.rs	enum OutputInclude		EntireTransactions
-wallet/types.rs	enum OutputInclude		LockingScripts
-wallet/types.rs	enum QueryMode		All
-wallet/types.rs	enum QueryMode		Any
-wallet/types.rs	enum ReviewActionResultStatus		DoubleSpend
-wallet/types.rs	enum ReviewActionResultStatus		InvalidTx
-wallet/types.rs	enum ReviewActionResultStatus		ServiceError
-wallet/types.rs	enum ReviewActionResultStatus		Success
-wallet/types.rs	enum SecurityLevel		App = 1
-wallet/types.rs	enum SecurityLevel		Counterparty = 2
-wallet/types.rs	enum SecurityLevel		Silent = 0
-wallet/types.rs	enum SendWithResultStatus		Failed
-wallet/types.rs	enum SendWithResultStatus		Sending
-wallet/types.rs	enum SendWithResultStatus		Unproven
-wallet/types.rs	enum TrustSelf		Known
-wallet/types.rs	impl ActionStatus		pub fn as_str(&self) -> &'static str
-wallet/types.rs	impl Counterparty		pub fn from_hex(hex: &str) -> crate::Result<Self>
-wallet/types.rs	impl Counterparty		pub fn is_anyone(&self) -> bool
-wallet/types.rs	impl Counterparty		pub fn is_self(&self) -> bool
-wallet/types.rs	impl Counterparty		pub fn public_key(&self) -> Option<&PublicKey>
-wallet/types.rs	impl Network		pub fn as_str(&self) -> &'static str
 wallet/types.rs	impl Outpoint		pub fn from_string(s: &str) -> crate::Result<Self>
 wallet/types.rs	impl Outpoint		pub fn new(txid: Txid, vout: u32) -> Self
-wallet/types.rs	impl OutputInclude		pub fn as_str(&self) -> &'static str
-wallet/types.rs	impl Protocol		pub fn from_tuple(tuple: (u8, &str)) -> Option<Self>
-wallet/types.rs	impl Protocol		pub fn new(security_level: SecurityLevel, protocol_name: impl Into<String>) -> Self
-wallet/types.rs	impl Protocol		pub fn to_tuple(&self) -> (u8, &str)
-wallet/types.rs	impl QueryMode		pub fn as_str(&self) -> &'static str
-wallet/types.rs	impl SecurityLevel		pub fn as_u8(&self) -> u8
-wallet/types.rs	impl SecurityLevel		pub fn from_u8(value: u8) -> Option<Self>
-wallet/types.rs	impl TryFrom<u8> for SecurityLevel		type Error = ()
-wallet/types.rs	impl std::str::FromStr for OutputInclude		type Err = crate::Error
-wallet/types.rs	impl std::str::FromStr for QueryMode		type Err = crate::Error
 wallet/types.rs	mod hex_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error> where D: Deserializer<'de>,
 wallet/types.rs	mod hex_bytes		pub fn serialize<S>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types.rs	mod hex_bytes_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> where D: Deserializer<'de>,
@@ -4254,207 +4148,277 @@ wallet/types.rs	mod hex_txid		pub fn deserialize<'de, D>(deserializer: D) -> Res
 wallet/types.rs	mod hex_txid		pub fn serialize<S>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types.rs	mod hex_txid_vec_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<Txid>>, D::Error> where D: Deserializer<'de>,
 wallet/types.rs	mod hex_txid_vec_option		pub fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-wallet/types.rs	struct AbortActionArgs		pub reference: String
-wallet/types.rs	struct AbortActionResult		pub aborted: bool
-wallet/types.rs	struct AcquireCertificateArgs		pub acquisition_protocol: AcquisitionProtocol
-wallet/types.rs	struct AcquireCertificateArgs		pub certificate_type: String
-wallet/types.rs	struct AcquireCertificateArgs		pub certifier: String
-wallet/types.rs	struct AcquireCertificateArgs		pub certifier_url: Option<String>
-wallet/types.rs	struct AcquireCertificateArgs		pub fields: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct AcquireCertificateArgs		pub keyring_for_subject: Option<crate::primitives::SeededIndexMap<String, String>>
-wallet/types.rs	struct AcquireCertificateArgs		pub keyring_revealer: Option<KeyringRevealer>
-wallet/types.rs	struct AcquireCertificateArgs		pub privileged: Option<bool>
-wallet/types.rs	struct AcquireCertificateArgs		pub privileged_reason: Option<String>
-wallet/types.rs	struct AcquireCertificateArgs		pub revocation_outpoint: Option<String>
-wallet/types.rs	struct AcquireCertificateArgs		pub serial_number: Option<String>
-wallet/types.rs	struct AcquireCertificateArgs		pub signature: Option<String>
-wallet/types.rs	struct AuthenticatedResult		pub authenticated: bool
 wallet/types.rs	struct BasketInsertion		pub basket: String
 wallet/types.rs	struct BasketInsertion		pub custom_instructions: Option<String>
 wallet/types.rs	struct BasketInsertion		pub tags: Option<Vec<String>>
-wallet/types.rs	struct CertificateResult		pub certificate: WalletCertificate
-wallet/types.rs	struct CertificateResult		pub keyring: Option<crate::primitives::SeededIndexMap<String, String>>
-wallet/types.rs	struct CertificateResult		pub verifier: Option<String>
-wallet/types.rs	struct CreateActionArgs		pub description: String
-wallet/types.rs	struct CreateActionArgs		pub input_beef: Option<Vec<u8>>
-wallet/types.rs	struct CreateActionArgs		pub inputs: Option<Vec<CreateActionInput>>
-wallet/types.rs	struct CreateActionArgs		pub labels: Option<Vec<String>>
-wallet/types.rs	struct CreateActionArgs		pub lock_time: Option<u32>
-wallet/types.rs	struct CreateActionArgs		pub options: Option<CreateActionOptions>
-wallet/types.rs	struct CreateActionArgs		pub outputs: Option<Vec<CreateActionOutput>>
-wallet/types.rs	struct CreateActionArgs		pub version: Option<u32>
-wallet/types.rs	struct CreateActionInput		pub input_description: String
-wallet/types.rs	struct CreateActionInput		pub outpoint: Outpoint
-wallet/types.rs	struct CreateActionInput		pub sequence_number: Option<u32>
-wallet/types.rs	struct CreateActionInput		pub unlocking_script: Option<Vec<u8>>
-wallet/types.rs	struct CreateActionInput		pub unlocking_script_length: Option<u32>
-wallet/types.rs	struct CreateActionOptions		pub accept_delayed_broadcast: Option<bool>
-wallet/types.rs	struct CreateActionOptions		pub known_txids: Option<Vec<Txid>>
-wallet/types.rs	struct CreateActionOptions		pub no_send: Option<bool>
-wallet/types.rs	struct CreateActionOptions		pub no_send_change: Option<Vec<Outpoint>>
-wallet/types.rs	struct CreateActionOptions		pub randomize_outputs: Option<bool>
-wallet/types.rs	struct CreateActionOptions		pub return_txid_only: Option<bool>
-wallet/types.rs	struct CreateActionOptions		pub send_with: Option<Vec<Txid>>
-wallet/types.rs	struct CreateActionOptions		pub sign_and_process: Option<bool>
-wallet/types.rs	struct CreateActionOptions		pub trust_self: Option<TrustSelf>
-wallet/types.rs	struct CreateActionOutput		pub basket: Option<String>
-wallet/types.rs	struct CreateActionOutput		pub custom_instructions: Option<String>
-wallet/types.rs	struct CreateActionOutput		pub locking_script: Vec<u8>
-wallet/types.rs	struct CreateActionOutput		pub output_description: String
-wallet/types.rs	struct CreateActionOutput		pub satoshis: SatoshiValue
-wallet/types.rs	struct CreateActionOutput		pub tags: Option<Vec<String>>
-wallet/types.rs	struct CreateActionResult		pub beef: Option<Vec<u8>>
-wallet/types.rs	struct CreateActionResult		pub input_type: Option<String>
-wallet/types.rs	struct CreateActionResult		pub inputs: Option<Vec<CreateActionInput>>
-wallet/types.rs	struct CreateActionResult		pub no_send_change: Option<Vec<Outpoint>>
-wallet/types.rs	struct CreateActionResult		pub reference_number: Option<String>
-wallet/types.rs	struct CreateActionResult		pub send_with_results: Option<Vec<SendWithResult>>
-wallet/types.rs	struct CreateActionResult		pub signable_transaction: Option<SignableTransaction>
-wallet/types.rs	struct CreateActionResult		pub tx: Option<Vec<u8>>
-wallet/types.rs	struct CreateActionResult		pub txid: Option<Txid>
-wallet/types.rs	struct DiscoverByAttributesArgs		pub attributes: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct DiscoverByAttributesArgs		pub limit: Option<u32>
-wallet/types.rs	struct DiscoverByAttributesArgs		pub offset: Option<u32>
-wallet/types.rs	struct DiscoverByAttributesArgs		pub seek_permission: Option<bool>
-wallet/types.rs	struct DiscoverByIdentityKeyArgs		pub identity_key: String
-wallet/types.rs	struct DiscoverByIdentityKeyArgs		pub limit: Option<u32>
-wallet/types.rs	struct DiscoverByIdentityKeyArgs		pub offset: Option<u32>
-wallet/types.rs	struct DiscoverByIdentityKeyArgs		pub seek_permission: Option<bool>
-wallet/types.rs	struct DiscoverCertificatesResult		pub certificates: Vec<IdentityCertificate>
-wallet/types.rs	struct DiscoverCertificatesResult		pub total_certificates: u32
-wallet/types.rs	struct GetHeaderArgs		pub height: u32
-wallet/types.rs	struct GetHeaderResult		pub header: String
-wallet/types.rs	struct GetHeightResult		pub height: u32
-wallet/types.rs	struct GetNetworkResult		pub network: Network
-wallet/types.rs	struct GetVersionResult		pub version: String
-wallet/types.rs	struct IdentityCertificate		pub certificate: WalletCertificate
-wallet/types.rs	struct IdentityCertificate		pub certifier_info: IdentityCertifier
-wallet/types.rs	struct IdentityCertificate		pub decrypted_fields: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct IdentityCertificate		pub publicly_revealed_keyring: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct IdentityCertifier		pub description: String
-wallet/types.rs	struct IdentityCertifier		pub icon_url: String
-wallet/types.rs	struct IdentityCertifier		pub name: String
-wallet/types.rs	struct IdentityCertifier		pub trust: u8
 wallet/types.rs	struct InternalizeActionArgs		pub description: String
 wallet/types.rs	struct InternalizeActionArgs		pub labels: Option<Vec<String>>
 wallet/types.rs	struct InternalizeActionArgs		pub outputs: Vec<InternalizeOutput>
 wallet/types.rs	struct InternalizeActionArgs		pub seek_permission: Option<bool>
 wallet/types.rs	struct InternalizeActionArgs		pub tx: Vec<u8>
 wallet/types.rs	struct InternalizeActionResult		pub accepted: bool
-wallet/types.rs	struct ListActionsArgs		pub include_input_source_locking_scripts: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub include_input_unlocking_scripts: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub include_inputs: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub include_labels: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub include_output_locking_scripts: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub include_outputs: Option<bool>
-wallet/types.rs	struct ListActionsArgs		pub label_query_mode: Option<QueryMode>
-wallet/types.rs	struct ListActionsArgs		pub labels: Vec<String>
-wallet/types.rs	struct ListActionsArgs		pub limit: Option<u32>
-wallet/types.rs	struct ListActionsArgs		pub offset: Option<u32>
-wallet/types.rs	struct ListActionsArgs		pub seek_permission: Option<bool>
-wallet/types.rs	struct ListActionsResult		pub actions: Vec<WalletAction>
-wallet/types.rs	struct ListActionsResult		pub total_actions: u32
-wallet/types.rs	struct ListCertificatesArgs		pub certifiers: Vec<String>
-wallet/types.rs	struct ListCertificatesArgs		pub limit: Option<u32>
-wallet/types.rs	struct ListCertificatesArgs		pub offset: Option<u32>
-wallet/types.rs	struct ListCertificatesArgs		pub privileged: Option<bool>
-wallet/types.rs	struct ListCertificatesArgs		pub privileged_reason: Option<String>
-wallet/types.rs	struct ListCertificatesArgs		pub types: Vec<String>
-wallet/types.rs	struct ListCertificatesResult		pub certificates: Vec<CertificateResult>
-wallet/types.rs	struct ListCertificatesResult		pub total_certificates: u32
-wallet/types.rs	struct ListOutputsArgs		pub basket: String
-wallet/types.rs	struct ListOutputsArgs		pub include: Option<OutputInclude>
-wallet/types.rs	struct ListOutputsArgs		pub include_custom_instructions: Option<bool>
-wallet/types.rs	struct ListOutputsArgs		pub include_labels: Option<bool>
-wallet/types.rs	struct ListOutputsArgs		pub include_tags: Option<bool>
-wallet/types.rs	struct ListOutputsArgs		pub limit: Option<u32>
-wallet/types.rs	struct ListOutputsArgs		pub offset: Option<i32>
-wallet/types.rs	struct ListOutputsArgs		pub seek_permission: Option<bool>
-wallet/types.rs	struct ListOutputsArgs		pub tag_query_mode: Option<QueryMode>
-wallet/types.rs	struct ListOutputsArgs		pub tags: Option<Vec<String>>
-wallet/types.rs	struct ListOutputsResult		pub beef: Option<Vec<u8>>
-wallet/types.rs	struct ListOutputsResult		pub outputs: Vec<WalletOutput>
-wallet/types.rs	struct ListOutputsResult		pub total_outputs: u64
 wallet/types.rs	struct Outpoint		pub txid: Txid
 wallet/types.rs	struct Outpoint		pub vout: u32
-wallet/types.rs	struct Protocol		pub protocol_name: String
-wallet/types.rs	struct Protocol		pub security_level: SecurityLevel
-wallet/types.rs	struct ProveCertificateArgs		pub certificate: WalletCertificate
-wallet/types.rs	struct ProveCertificateArgs		pub fields_to_reveal: Vec<String>
-wallet/types.rs	struct ProveCertificateArgs		pub privileged: Option<bool>
-wallet/types.rs	struct ProveCertificateArgs		pub privileged_reason: Option<String>
-wallet/types.rs	struct ProveCertificateArgs		pub verifier: String
-wallet/types.rs	struct ProveCertificateResult		pub certificate: Option<WalletCertificate>
-wallet/types.rs	struct ProveCertificateResult		pub keyring_for_verifier: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct ProveCertificateResult		pub verifier: Option<String>
-wallet/types.rs	struct RelinquishCertificateArgs		pub certificate_type: String
-wallet/types.rs	struct RelinquishCertificateArgs		pub certifier: String
-wallet/types.rs	struct RelinquishCertificateArgs		pub serial_number: String
-wallet/types.rs	struct RelinquishCertificateResult		pub relinquished: bool
-wallet/types.rs	struct RelinquishOutputArgs		pub basket: String
-wallet/types.rs	struct RelinquishOutputArgs		pub output: Outpoint
-wallet/types.rs	struct RelinquishOutputResult		pub relinquished: bool
-wallet/types.rs	struct ReviewActionResult		pub competing_beef: Option<Vec<u8>>
-wallet/types.rs	struct ReviewActionResult		pub competing_txs: Option<Vec<Txid>>
-wallet/types.rs	struct ReviewActionResult		pub status: ReviewActionResultStatus
-wallet/types.rs	struct ReviewActionResult		pub txid: Option<Txid>
-wallet/types.rs	struct SendWithResult		pub status: SendWithResultStatus
-wallet/types.rs	struct SendWithResult		pub txid: Txid
-wallet/types.rs	struct SignActionArgs		pub options: Option<SignActionOptions>
-wallet/types.rs	struct SignActionArgs		pub reference: String
-wallet/types.rs	struct SignActionArgs		pub spends: SpendsByInput
-wallet/types.rs	struct SignActionOptions		pub accept_delayed_broadcast: Option<bool>
-wallet/types.rs	struct SignActionOptions		pub no_send: Option<bool>
-wallet/types.rs	struct SignActionOptions		pub return_txid_only: Option<bool>
-wallet/types.rs	struct SignActionOptions		pub send_with: Option<Vec<Txid>>
-wallet/types.rs	struct SignActionResult		pub send_with_results: Option<Vec<SendWithResult>>
-wallet/types.rs	struct SignActionResult		pub tx: Option<Vec<u8>>
-wallet/types.rs	struct SignActionResult		pub txid: Option<Txid>
-wallet/types.rs	struct SignActionSpend		pub sequence_number: Option<u32>
-wallet/types.rs	struct SignActionSpend		pub unlocking_script: Vec<u8>
-wallet/types.rs	struct SignableTransaction		pub reference: Vec<u8>
-wallet/types.rs	struct SignableTransaction		pub tx: Vec<u8>
-wallet/types.rs	struct WalletAction		pub description: String
-wallet/types.rs	struct WalletAction		pub inputs: Option<Vec<WalletActionInput>>
-wallet/types.rs	struct WalletAction		pub is_outgoing: bool
-wallet/types.rs	struct WalletAction		pub labels: Option<Vec<String>>
-wallet/types.rs	struct WalletAction		pub lock_time: u32
-wallet/types.rs	struct WalletAction		pub outputs: Option<Vec<WalletActionOutput>>
-wallet/types.rs	struct WalletAction		pub satoshis: i64
-wallet/types.rs	struct WalletAction		pub status: ActionStatus
-wallet/types.rs	struct WalletAction		pub txid: Txid
-wallet/types.rs	struct WalletAction		pub version: u32
-wallet/types.rs	struct WalletActionInput		pub input_description: String
-wallet/types.rs	struct WalletActionInput		pub sequence_number: u32
-wallet/types.rs	struct WalletActionInput		pub source_locking_script: Option<Vec<u8>>
-wallet/types.rs	struct WalletActionInput		pub source_outpoint: Outpoint
-wallet/types.rs	struct WalletActionInput		pub source_satoshis: SatoshiValue
-wallet/types.rs	struct WalletActionInput		pub unlocking_script: Option<Vec<u8>>
-wallet/types.rs	struct WalletActionOutput		pub basket: String
-wallet/types.rs	struct WalletActionOutput		pub custom_instructions: Option<String>
-wallet/types.rs	struct WalletActionOutput		pub locking_script: Option<Vec<u8>>
-wallet/types.rs	struct WalletActionOutput		pub output_description: String
-wallet/types.rs	struct WalletActionOutput		pub output_index: u32
-wallet/types.rs	struct WalletActionOutput		pub satoshis: SatoshiValue
-wallet/types.rs	struct WalletActionOutput		pub spendable: bool
-wallet/types.rs	struct WalletActionOutput		pub tags: Vec<String>
-wallet/types.rs	struct WalletCertificate		pub certificate_type: String
-wallet/types.rs	struct WalletCertificate		pub certifier: String
-wallet/types.rs	struct WalletCertificate		pub fields: crate::primitives::SeededIndexMap<String, String>
-wallet/types.rs	struct WalletCertificate		pub revocation_outpoint: String
-wallet/types.rs	struct WalletCertificate		pub serial_number: String
-wallet/types.rs	struct WalletCertificate		pub signature: String
-wallet/types.rs	struct WalletCertificate		pub subject: String
-wallet/types.rs	struct WalletOutput		pub custom_instructions: Option<String>
-wallet/types.rs	struct WalletOutput		pub labels: Option<Vec<String>>
-wallet/types.rs	struct WalletOutput		pub locking_script: Option<Vec<u8>>
-wallet/types.rs	struct WalletOutput		pub outpoint: Outpoint
-wallet/types.rs	struct WalletOutput		pub satoshis: SatoshiValue
-wallet/types.rs	struct WalletOutput		pub spendable: bool
-wallet/types.rs	struct WalletOutput		pub tags: Option<Vec<String>>
 wallet/types.rs	struct WalletPayment		pub derivation_prefix: String
 wallet/types.rs	struct WalletPayment		pub derivation_suffix: String
 wallet/types.rs	struct WalletPayment		pub sender_identity_key: String
+wallet/types/action_args.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct SignActionOptions
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AbortActionArgs
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AbortActionResult
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionArgs
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListActionsArgs
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListActionsResult
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionArgs
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionResult
+wallet/types/action_args.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignActionSpend
+wallet/types/action_args.rs	struct AbortActionArgs		pub reference: String
+wallet/types/action_args.rs	struct AbortActionResult		pub aborted: bool
+wallet/types/action_args.rs	struct CreateActionArgs		pub description: String
+wallet/types/action_args.rs	struct CreateActionArgs		pub input_beef: Option<Vec<u8>>
+wallet/types/action_args.rs	struct CreateActionArgs		pub inputs: Option<Vec<CreateActionInput>>
+wallet/types/action_args.rs	struct CreateActionArgs		pub labels: Option<Vec<String>>
+wallet/types/action_args.rs	struct CreateActionArgs		pub lock_time: Option<u32>
+wallet/types/action_args.rs	struct CreateActionArgs		pub options: Option<CreateActionOptions>
+wallet/types/action_args.rs	struct CreateActionArgs		pub outputs: Option<Vec<CreateActionOutput>>
+wallet/types/action_args.rs	struct CreateActionArgs		pub version: Option<u32>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_input_source_locking_scripts: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_input_unlocking_scripts: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_inputs: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_labels: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_output_locking_scripts: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub include_outputs: Option<bool>
+wallet/types/action_args.rs	struct ListActionsArgs		pub label_query_mode: Option<QueryMode>
+wallet/types/action_args.rs	struct ListActionsArgs		pub labels: Vec<String>
+wallet/types/action_args.rs	struct ListActionsArgs		pub limit: Option<u32>
+wallet/types/action_args.rs	struct ListActionsArgs		pub offset: Option<u32>
+wallet/types/action_args.rs	struct ListActionsArgs		pub seek_permission: Option<bool>
+wallet/types/action_args.rs	struct ListActionsResult		pub actions: Vec<WalletAction>
+wallet/types/action_args.rs	struct ListActionsResult		pub total_actions: u32
+wallet/types/action_args.rs	struct SignActionArgs		pub options: Option<SignActionOptions>
+wallet/types/action_args.rs	struct SignActionArgs		pub reference: String
+wallet/types/action_args.rs	struct SignActionArgs		pub spends: SpendsByInput
+wallet/types/action_args.rs	struct SignActionOptions		pub accept_delayed_broadcast: Option<bool>
+wallet/types/action_args.rs	struct SignActionOptions		pub no_send: Option<bool>
+wallet/types/action_args.rs	struct SignActionOptions		pub return_txid_only: Option<bool>
+wallet/types/action_args.rs	struct SignActionOptions		pub send_with: Option<Vec<Txid>>
+wallet/types/action_args.rs	struct SignActionResult		pub send_with_results: Option<Vec<SendWithResult>>
+wallet/types/action_args.rs	struct SignActionResult		pub tx: Option<Vec<u8>>
+wallet/types/action_args.rs	struct SignActionResult		pub txid: Option<Txid>
+wallet/types/action_args.rs	struct SignActionSpend		pub sequence_number: Option<u32>
+wallet/types/action_args.rs	struct SignActionSpend		pub unlocking_script: Vec<u8>
+wallet/types/actions.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[non_exhaustive]	pub enum ActionStatus
+wallet/types/actions.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum ReviewActionResultStatus
+wallet/types/actions.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum SendWithResultStatus
+wallet/types/actions.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum TrustSelf
+wallet/types/actions.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub struct CreateActionOptions
+wallet/types/actions.rs		#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]	pub struct ReviewActionResult
+wallet/types/actions.rs		#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]	pub struct SendWithResult
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionInput
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CreateActionOutput
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct SignableTransaction
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletAction
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletActionInput
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletActionOutput
+wallet/types/actions.rs		#[derive(Debug, Clone, Serialize, Deserialize, Default)]	pub struct CreateActionResult
+wallet/types/actions.rs	enum ActionStatus		Completed
+wallet/types/actions.rs	enum ActionStatus		Failed
+wallet/types/actions.rs	enum ActionStatus		NoSend
+wallet/types/actions.rs	enum ActionStatus		NonFinal
+wallet/types/actions.rs	enum ActionStatus		Sending
+wallet/types/actions.rs	enum ActionStatus		Unprocessed
+wallet/types/actions.rs	enum ActionStatus		Unproven
+wallet/types/actions.rs	enum ActionStatus		Unsigned
+wallet/types/actions.rs	enum ReviewActionResultStatus		DoubleSpend
+wallet/types/actions.rs	enum ReviewActionResultStatus		InvalidTx
+wallet/types/actions.rs	enum ReviewActionResultStatus		ServiceError
+wallet/types/actions.rs	enum ReviewActionResultStatus		Success
+wallet/types/actions.rs	enum SendWithResultStatus		Failed
+wallet/types/actions.rs	enum SendWithResultStatus		Sending
+wallet/types/actions.rs	enum SendWithResultStatus		Unproven
+wallet/types/actions.rs	enum TrustSelf		Known
+wallet/types/actions.rs	impl ActionStatus		pub fn as_str(&self) -> &'static str
+wallet/types/actions.rs	struct CreateActionInput		pub input_description: String
+wallet/types/actions.rs	struct CreateActionInput		pub outpoint: Outpoint
+wallet/types/actions.rs	struct CreateActionInput		pub sequence_number: Option<u32>
+wallet/types/actions.rs	struct CreateActionInput		pub unlocking_script: Option<Vec<u8>>
+wallet/types/actions.rs	struct CreateActionInput		pub unlocking_script_length: Option<u32>
+wallet/types/actions.rs	struct CreateActionOptions		pub accept_delayed_broadcast: Option<bool>
+wallet/types/actions.rs	struct CreateActionOptions		pub known_txids: Option<Vec<Txid>>
+wallet/types/actions.rs	struct CreateActionOptions		pub no_send: Option<bool>
+wallet/types/actions.rs	struct CreateActionOptions		pub no_send_change: Option<Vec<Outpoint>>
+wallet/types/actions.rs	struct CreateActionOptions		pub randomize_outputs: Option<bool>
+wallet/types/actions.rs	struct CreateActionOptions		pub return_txid_only: Option<bool>
+wallet/types/actions.rs	struct CreateActionOptions		pub send_with: Option<Vec<Txid>>
+wallet/types/actions.rs	struct CreateActionOptions		pub sign_and_process: Option<bool>
+wallet/types/actions.rs	struct CreateActionOptions		pub trust_self: Option<TrustSelf>
+wallet/types/actions.rs	struct CreateActionOutput		pub basket: Option<String>
+wallet/types/actions.rs	struct CreateActionOutput		pub custom_instructions: Option<String>
+wallet/types/actions.rs	struct CreateActionOutput		pub locking_script: Vec<u8>
+wallet/types/actions.rs	struct CreateActionOutput		pub output_description: String
+wallet/types/actions.rs	struct CreateActionOutput		pub satoshis: SatoshiValue
+wallet/types/actions.rs	struct CreateActionOutput		pub tags: Option<Vec<String>>
+wallet/types/actions.rs	struct CreateActionResult		pub beef: Option<Vec<u8>>
+wallet/types/actions.rs	struct CreateActionResult		pub input_type: Option<String>
+wallet/types/actions.rs	struct CreateActionResult		pub inputs: Option<Vec<CreateActionInput>>
+wallet/types/actions.rs	struct CreateActionResult		pub no_send_change: Option<Vec<Outpoint>>
+wallet/types/actions.rs	struct CreateActionResult		pub reference_number: Option<String>
+wallet/types/actions.rs	struct CreateActionResult		pub send_with_results: Option<Vec<SendWithResult>>
+wallet/types/actions.rs	struct CreateActionResult		pub signable_transaction: Option<SignableTransaction>
+wallet/types/actions.rs	struct CreateActionResult		pub tx: Option<Vec<u8>>
+wallet/types/actions.rs	struct CreateActionResult		pub txid: Option<Txid>
+wallet/types/actions.rs	struct ReviewActionResult		pub competing_beef: Option<Vec<u8>>
+wallet/types/actions.rs	struct ReviewActionResult		pub competing_txs: Option<Vec<Txid>>
+wallet/types/actions.rs	struct ReviewActionResult		pub status: ReviewActionResultStatus
+wallet/types/actions.rs	struct ReviewActionResult		pub txid: Option<Txid>
+wallet/types/actions.rs	struct SendWithResult		pub status: SendWithResultStatus
+wallet/types/actions.rs	struct SendWithResult		pub txid: Txid
+wallet/types/actions.rs	struct SignableTransaction		pub reference: Vec<u8>
+wallet/types/actions.rs	struct SignableTransaction		pub tx: Vec<u8>
+wallet/types/actions.rs	struct WalletAction		pub description: String
+wallet/types/actions.rs	struct WalletAction		pub inputs: Option<Vec<WalletActionInput>>
+wallet/types/actions.rs	struct WalletAction		pub is_outgoing: bool
+wallet/types/actions.rs	struct WalletAction		pub labels: Option<Vec<String>>
+wallet/types/actions.rs	struct WalletAction		pub lock_time: u32
+wallet/types/actions.rs	struct WalletAction		pub outputs: Option<Vec<WalletActionOutput>>
+wallet/types/actions.rs	struct WalletAction		pub satoshis: i64
+wallet/types/actions.rs	struct WalletAction		pub status: ActionStatus
+wallet/types/actions.rs	struct WalletAction		pub txid: Txid
+wallet/types/actions.rs	struct WalletAction		pub version: u32
+wallet/types/actions.rs	struct WalletActionInput		pub input_description: String
+wallet/types/actions.rs	struct WalletActionInput		pub sequence_number: u32
+wallet/types/actions.rs	struct WalletActionInput		pub source_locking_script: Option<Vec<u8>>
+wallet/types/actions.rs	struct WalletActionInput		pub source_outpoint: Outpoint
+wallet/types/actions.rs	struct WalletActionInput		pub source_satoshis: SatoshiValue
+wallet/types/actions.rs	struct WalletActionInput		pub unlocking_script: Option<Vec<u8>>
+wallet/types/actions.rs	struct WalletActionOutput		pub basket: String
+wallet/types/actions.rs	struct WalletActionOutput		pub custom_instructions: Option<String>
+wallet/types/actions.rs	struct WalletActionOutput		pub locking_script: Option<Vec<u8>>
+wallet/types/actions.rs	struct WalletActionOutput		pub output_description: String
+wallet/types/actions.rs	struct WalletActionOutput		pub output_index: u32
+wallet/types/actions.rs	struct WalletActionOutput		pub satoshis: SatoshiValue
+wallet/types/actions.rs	struct WalletActionOutput		pub spendable: bool
+wallet/types/actions.rs	struct WalletActionOutput		pub tags: Vec<String>
+wallet/types/basic.rs			impl From<SecurityLevel> for u8
+wallet/types/basic.rs			impl TryFrom<u8> for SecurityLevel
+wallet/types/basic.rs			pub const MAX_SATOSHIS: u64
+wallet/types/basic.rs			pub type SatoshiValue = u64
+wallet/types/basic.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]	pub enum Network
+wallet/types/basic.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)] #[repr(u8)]	pub enum SecurityLevel
+wallet/types/basic.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Counterparty
+wallet/types/basic.rs		#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]	pub struct Protocol
+wallet/types/basic.rs	enum Counterparty		Anyone
+wallet/types/basic.rs	enum Counterparty		Other(PublicKey)
+wallet/types/basic.rs	enum Counterparty		Self_
+wallet/types/basic.rs	enum Network		Mainnet
+wallet/types/basic.rs	enum Network		Testnet
+wallet/types/basic.rs	enum SecurityLevel		App = 1
+wallet/types/basic.rs	enum SecurityLevel		Counterparty = 2
+wallet/types/basic.rs	enum SecurityLevel		Silent = 0
+wallet/types/basic.rs	impl Counterparty		pub fn from_hex(hex: &str) -> crate::Result<Self>
+wallet/types/basic.rs	impl Counterparty		pub fn is_anyone(&self) -> bool
+wallet/types/basic.rs	impl Counterparty		pub fn is_self(&self) -> bool
+wallet/types/basic.rs	impl Counterparty		pub fn public_key(&self) -> Option<&PublicKey>
+wallet/types/basic.rs	impl Network		pub fn as_str(&self) -> &'static str
+wallet/types/basic.rs	impl Protocol		pub fn from_tuple(tuple: (u8, &str)) -> Option<Self>
+wallet/types/basic.rs	impl Protocol		pub fn new(security_level: SecurityLevel, protocol_name: impl Into<String>) -> Self
+wallet/types/basic.rs	impl Protocol		pub fn to_tuple(&self) -> (u8, &str)
+wallet/types/basic.rs	impl SecurityLevel		pub fn as_u8(&self) -> u8
+wallet/types/basic.rs	impl SecurityLevel		pub fn from_u8(value: u8) -> Option<Self>
+wallet/types/basic.rs	impl TryFrom<u8> for SecurityLevel		type Error = ()
+wallet/types/basic.rs	struct Protocol		pub protocol_name: String
+wallet/types/basic.rs	struct Protocol		pub security_level: SecurityLevel
+wallet/types/certificates.rs		#[derive(Clone, Serialize, Deserialize)]	pub struct AcquireCertificateArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone)]	pub enum KeyringRevealer
+wallet/types/certificates.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[non_exhaustive]	pub enum AcquisitionProtocol
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct CertificateResult
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByAttributesArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverByIdentityKeyArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct DiscoverCertificatesResult
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertificate
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct IdentityCertifier
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListCertificatesResult
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ProveCertificateArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ProveCertificateResult
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishCertificateArgs
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishCertificateResult
+wallet/types/certificates.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletCertificate
+wallet/types/certificates.rs	enum AcquisitionProtocol		Direct
+wallet/types/certificates.rs	enum AcquisitionProtocol		Issuance
+wallet/types/certificates.rs	enum KeyringRevealer		Certifier
+wallet/types/certificates.rs	enum KeyringRevealer		PublicKey(PublicKey)
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub acquisition_protocol: AcquisitionProtocol
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub certificate_type: String
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub certifier: String
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub certifier_url: Option<String>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub fields: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub keyring_for_subject: Option<crate::primitives::SeededIndexMap<String, String>>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub keyring_revealer: Option<KeyringRevealer>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub privileged: Option<bool>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub privileged_reason: Option<String>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub revocation_outpoint: Option<String>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub serial_number: Option<String>
+wallet/types/certificates.rs	struct AcquireCertificateArgs		pub signature: Option<String>
+wallet/types/certificates.rs	struct CertificateResult		pub certificate: WalletCertificate
+wallet/types/certificates.rs	struct CertificateResult		pub keyring: Option<crate::primitives::SeededIndexMap<String, String>>
+wallet/types/certificates.rs	struct CertificateResult		pub verifier: Option<String>
+wallet/types/certificates.rs	struct DiscoverByAttributesArgs		pub attributes: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct DiscoverByAttributesArgs		pub limit: Option<u32>
+wallet/types/certificates.rs	struct DiscoverByAttributesArgs		pub offset: Option<u32>
+wallet/types/certificates.rs	struct DiscoverByAttributesArgs		pub seek_permission: Option<bool>
+wallet/types/certificates.rs	struct DiscoverByIdentityKeyArgs		pub identity_key: String
+wallet/types/certificates.rs	struct DiscoverByIdentityKeyArgs		pub limit: Option<u32>
+wallet/types/certificates.rs	struct DiscoverByIdentityKeyArgs		pub offset: Option<u32>
+wallet/types/certificates.rs	struct DiscoverByIdentityKeyArgs		pub seek_permission: Option<bool>
+wallet/types/certificates.rs	struct DiscoverCertificatesResult		pub certificates: Vec<IdentityCertificate>
+wallet/types/certificates.rs	struct DiscoverCertificatesResult		pub total_certificates: u32
+wallet/types/certificates.rs	struct IdentityCertificate		pub certificate: WalletCertificate
+wallet/types/certificates.rs	struct IdentityCertificate		pub certifier_info: IdentityCertifier
+wallet/types/certificates.rs	struct IdentityCertificate		pub decrypted_fields: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct IdentityCertificate		pub publicly_revealed_keyring: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct IdentityCertifier		pub description: String
+wallet/types/certificates.rs	struct IdentityCertifier		pub icon_url: String
+wallet/types/certificates.rs	struct IdentityCertifier		pub name: String
+wallet/types/certificates.rs	struct IdentityCertifier		pub trust: u8
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub certifiers: Vec<String>
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub limit: Option<u32>
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub offset: Option<u32>
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub privileged: Option<bool>
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub privileged_reason: Option<String>
+wallet/types/certificates.rs	struct ListCertificatesArgs		pub types: Vec<String>
+wallet/types/certificates.rs	struct ListCertificatesResult		pub certificates: Vec<CertificateResult>
+wallet/types/certificates.rs	struct ListCertificatesResult		pub total_certificates: u32
+wallet/types/certificates.rs	struct ProveCertificateArgs		pub certificate: WalletCertificate
+wallet/types/certificates.rs	struct ProveCertificateArgs		pub fields_to_reveal: Vec<String>
+wallet/types/certificates.rs	struct ProveCertificateArgs		pub privileged: Option<bool>
+wallet/types/certificates.rs	struct ProveCertificateArgs		pub privileged_reason: Option<String>
+wallet/types/certificates.rs	struct ProveCertificateArgs		pub verifier: String
+wallet/types/certificates.rs	struct ProveCertificateResult		pub certificate: Option<WalletCertificate>
+wallet/types/certificates.rs	struct ProveCertificateResult		pub keyring_for_verifier: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct ProveCertificateResult		pub verifier: Option<String>
+wallet/types/certificates.rs	struct RelinquishCertificateArgs		pub certificate_type: String
+wallet/types/certificates.rs	struct RelinquishCertificateArgs		pub certifier: String
+wallet/types/certificates.rs	struct RelinquishCertificateArgs		pub serial_number: String
+wallet/types/certificates.rs	struct RelinquishCertificateResult		pub relinquished: bool
+wallet/types/certificates.rs	struct WalletCertificate		pub certificate_type: String
+wallet/types/certificates.rs	struct WalletCertificate		pub certifier: String
+wallet/types/certificates.rs	struct WalletCertificate		pub fields: crate::primitives::SeededIndexMap<String, String>
+wallet/types/certificates.rs	struct WalletCertificate		pub revocation_outpoint: String
+wallet/types/certificates.rs	struct WalletCertificate		pub serial_number: String
+wallet/types/certificates.rs	struct WalletCertificate		pub signature: String
+wallet/types/certificates.rs	struct WalletCertificate		pub subject: String
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct AuthenticatedResult
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeaderArgs
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeaderResult
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetHeightResult
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetNetworkResult
+wallet/types/chain.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct GetVersionResult
+wallet/types/chain.rs	struct AuthenticatedResult		pub authenticated: bool
+wallet/types/chain.rs	struct GetHeaderArgs		pub height: u32
+wallet/types/chain.rs	struct GetHeaderResult		pub header: String
+wallet/types/chain.rs	struct GetHeightResult		pub height: u32
+wallet/types/chain.rs	struct GetNetworkResult		pub network: Network
+wallet/types/chain.rs	struct GetVersionResult		pub version: String
 wallet/types/internalize_output.rs			impl<'de> Deserialize<'de> for InternalizeOutput
 wallet/types/internalize_output.rs		#[derive(Debug, Clone, Serialize)]	pub struct InternalizeOutput
 wallet/types/internalize_output.rs	struct InternalizeOutput		pub insertion_remittance: Option<BasketInsertion>
@@ -4485,6 +4449,50 @@ wallet/types/linkage.rs	struct RevealSpecificKeyLinkageResult		pub key_id: Strin
 wallet/types/linkage.rs	struct RevealSpecificKeyLinkageResult		pub linkage: KeyLinkageResult
 wallet/types/linkage.rs	struct RevealSpecificKeyLinkageResult		pub proof_type: u8
 wallet/types/linkage.rs	struct RevealSpecificKeyLinkageResult		pub protocol: Protocol
+wallet/types/modes.rs			impl std::str::FromStr for OutputInclude
+wallet/types/modes.rs			impl std::str::FromStr for QueryMode
+wallet/types/modes.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]	pub enum QueryMode
+wallet/types/modes.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[non_exhaustive]	pub enum OutputInclude
+wallet/types/modes.rs	enum OutputInclude		EntireTransactions
+wallet/types/modes.rs	enum OutputInclude		LockingScripts
+wallet/types/modes.rs	enum QueryMode		All
+wallet/types/modes.rs	enum QueryMode		Any
+wallet/types/modes.rs	impl OutputInclude		pub fn as_str(&self) -> &'static str
+wallet/types/modes.rs	impl QueryMode		pub fn as_str(&self) -> &'static str
+wallet/types/modes.rs	impl std::str::FromStr for OutputInclude		type Err = crate::Error
+wallet/types/modes.rs	impl std::str::FromStr for QueryMode		type Err = crate::Error
+wallet/types/outputs.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListOutputsArgs
+wallet/types/outputs.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct ListOutputsResult
+wallet/types/outputs.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishOutputArgs
+wallet/types/outputs.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RelinquishOutputResult
+wallet/types/outputs.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletOutput
+wallet/types/outputs.rs	struct ListOutputsArgs		pub basket: String
+wallet/types/outputs.rs	struct ListOutputsArgs		pub include: Option<OutputInclude>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub include_custom_instructions: Option<bool>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub include_labels: Option<bool>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub include_tags: Option<bool>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub limit: Option<u32>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub offset: Option<i32>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub seek_permission: Option<bool>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub tag_query_mode: Option<QueryMode>
+wallet/types/outputs.rs	struct ListOutputsArgs		pub tags: Option<Vec<String>>
+wallet/types/outputs.rs	struct ListOutputsResult		pub beef: Option<Vec<u8>>
+wallet/types/outputs.rs	struct ListOutputsResult		pub outputs: Vec<WalletOutput>
+wallet/types/outputs.rs	struct ListOutputsResult		pub total_outputs: u64
+wallet/types/outputs.rs	struct RelinquishOutputArgs		pub basket: String
+wallet/types/outputs.rs	struct RelinquishOutputArgs		pub output: Outpoint
+wallet/types/outputs.rs	struct RelinquishOutputResult		pub relinquished: bool
+wallet/types/outputs.rs	struct WalletOutput		pub custom_instructions: Option<String>
+wallet/types/outputs.rs	struct WalletOutput		pub labels: Option<Vec<String>>
+wallet/types/outputs.rs	struct WalletOutput		pub locking_script: Option<Vec<u8>>
+wallet/types/outputs.rs	struct WalletOutput		pub outpoint: Outpoint
+wallet/types/outputs.rs	struct WalletOutput		pub satoshis: SatoshiValue
+wallet/types/outputs.rs	struct WalletOutput		pub spendable: bool
+wallet/types/outputs.rs	struct WalletOutput		pub tags: Option<Vec<String>>
+wallet/types/validate.rs			pub fn validate_description(desc: &str, name: &str) -> crate::Result<()>
+wallet/types/validate.rs			pub fn validate_key_id(key_id: &str) -> crate::Result<()>
+wallet/types/validate.rs			pub fn validate_protocol_name(name: &str) -> crate::Result<String>
+wallet/types/validate.rs			pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64>
 wallet/url_debug.rs			impl Debug for AcquireCertificateArgs
 wallet/validation.rs			impl Default for ValidCreateActionOptions
 wallet/validation.rs			pub fn is_hex_string(s: &str) -> bool
