@@ -990,7 +990,7 @@ const PERMISSIONS: [(&str, &str, &str); 74] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 500] = [
+static EXPRESSIONS: [(&str, &str, &str); 502] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1204,6 +1204,8 @@ static EXPRESSIONS: [(&str, &str, &str); 500] = [
     ("docs.yml", "jobs/doc-error-numbers/steps/[1]/with/toolchain", "${{ env.DOC_TOOLCHAIN }}"),
     ("features.yml", "concurrency/group", "${{ github.event_name }}"),
     ("features.yml", "concurrency/group", "${{ github.ref }}"),
+    ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_CONFORMANCE_DIR", "${{ github.workspace }}"),
+    ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
     ("features.yml", "jobs/wasm32-slices/name", "${{ matrix.consumer }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),

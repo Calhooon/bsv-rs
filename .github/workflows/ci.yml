@@ -28,7 +28,8 @@ permissions:
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other five wasm32 slices, the tests on a 32-bit target), machete.yml, docs.yml (actionlint).
+# other five wasm32 slices, the tests on a 32-bit target, the tests with the unstable
+# `a8-read-in-place` on), machete.yml, docs.yml (actionlint).
 # Documentation judges the commit
 # and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
 # `checks` since the small gates were bundled (docs/lanes/ci-speed-2.md).
@@ -765,6 +766,11 @@ jobs:
           # under `transaction` without `wallet`, and under `wallet` without the rest.
           cargo clippy --no-default-features --features "transaction,http" -- -D warnings
           cargo clippy --no-default-features --features "wallet,http" -- -D warnings
+          # The unstable `a8-read-in-place` without the test doors (#601): --all-features
+          # turns `internal-test-doors` on beside it, so code of the feature that only a
+          # test door reads is dead in this slice, the one a consumer would build, and in no other
+          # slice of this step.
+          cargo clippy --no-default-features --features "full,a8-read-in-place" -- -D warnings
 
       # all features, the Cloudflare slice and default features; every graph must pass. The three
       # checks named are functions of the tree; the fourth, the RustSec database's, follows an
@@ -1093,6 +1099,9 @@ jobs:
           trap 'if [ $? -eq 0 ]; then echo "PASS wasm32 (combined)"; else echo "FAIL wasm32 (combined)"; fi' EXIT
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES"
           cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm"
+          # the combined slice once more with the unstable `a8-read-in-place` (#601), which
+          # no consumer slice names: the in-place reader must build for a Worker too
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,a8-read-in-place"
           if cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES,http" 2> "$RUNNER_TEMP/http.log"; then
             echo '::error::the wasm32 build with http succeeded; build.rs no longer refuses it (#152)'
             exit 1
