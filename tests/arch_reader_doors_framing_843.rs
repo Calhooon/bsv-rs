@@ -512,7 +512,11 @@ const ROWS: &[(&str, &str, Class)] = &[
         "Transaction::from_binary_with_parse_budget",
         Probed,
     ),
-    ("transaction/beef_stream.rs", "Cursor::from_binary", Probed),
+    (
+        "transaction/beef_stream/cursor.rs",
+        "Cursor::from_binary",
+        Probed,
+    ),
     ("transaction/beef_tx.rs", "BeefTx::from_raw_tx", Probed),
     ("transaction/beef_tx.rs", "BeefTx::from_reader", Prefix),
     (

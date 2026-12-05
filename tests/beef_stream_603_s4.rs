@@ -1,4 +1,4 @@
-//! #603, shard S4 of `src/transaction/beef_stream.rs`: the judge and the
+//! #603, shard S4 of `src/transaction/beef_stream/`: the judge and the
 //! remainder. Each test kills surviving mutants of the widened run
 //! (`docs/census/mutants-2026-11-01.md`) from a rule and a vector the sibling
 //! definitions state: the rows of bsv-script-lean@5dc337e1 `corpus/wire`
@@ -448,7 +448,7 @@ fn the_leans_atomic_chain_row_has_the_leans_work_and_size_bsv_stack_lean_chain_1
 /// (bsv-stack-lean@5df1e0a3 `lean/BeefOfAnySize.lean:860-861`); `entries` is
 /// that count without the proven set's copy and, with no subject, without the
 /// edges (kept only under one: `entries`' own statement,
-/// `src/transaction/beef_stream.rs:1846-1848`). The vector: the
+/// `src/transaction/beef_stream/index.rs:83-85`). The vector: the
 /// recording's `two_bumps_one_root`, `beef-001` with its BUMP written twice
 /// (one txid carried by two BUMPs of one root), which the reference's
 /// `verifyValid` accepts (`Beef.ts:1112-1127,1153-1167`): two BUMPs of one

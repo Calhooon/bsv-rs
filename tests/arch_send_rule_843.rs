@@ -87,7 +87,7 @@ const UNSENT_FUTURES: &[(&str, &str, usize)] = &[
     // its implementor's, and the stream's two doors are `Send` when it is
     // (witnessed with a `Send` source). A `Send` sibling is additive.
     (
-        "src/transaction/beef_stream.rs",
+        "src/transaction/beef_stream/async_verifier.rs",
         "fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>;",
         1,
     ),

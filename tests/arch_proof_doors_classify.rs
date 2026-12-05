@@ -38,8 +38,12 @@ fn the_bump_index_proof_doors_judge_a_claim_through_the_shared_helper() {
 
     // The whole-bundle structure door and the streaming reader both route a
     // proof claim through it (BumpIndexNamesNoBump / TxidNotInBump refused
-    // before the set-aside). Both files exist on both release lines.
-    for door in ["src/transaction/beef.rs", "src/transaction/beef_stream.rs"] {
+    // before the set-aside). The streaming reader's fold is in
+    // `beef_stream/index.rs` since that reader's file was split (#1187).
+    for door in [
+        "src/transaction/beef.rs",
+        "src/transaction/beef_stream/index.rs",
+    ] {
         let text = src(door).unwrap_or_else(|| panic!("{door} must exist"));
         assert!(
             text.contains("classify_proof_claim"),

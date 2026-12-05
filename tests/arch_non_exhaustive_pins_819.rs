@@ -271,8 +271,8 @@ const LISTED: &[(&str, &str)] = &[
         "no pin yet: the type moved as it stood when its file was split (#1187); its pin is a change of its own",
     ),
     (
-        "src/transaction/beef_stream.rs:AsyncVerifyError",
-        "no pin yet: the file stands at its ratchet line ceiling and its mutant entries are pinned by line",
+        "src/transaction/beef_stream/async_verifier.rs:AsyncVerifyError",
+        "no pin yet: the type moved as it stood when its file was split (#1187); its pin is a change of its own",
     ),
     (
         "src/transaction/spending.rs:InputVerified",
@@ -291,7 +291,7 @@ const LISTED_KEYS: [&str; 7] = [
     "src/wallet/client.rs:SubstrateType",
     "src/transaction/beef_stream/verdict.rs:Stop",
     "src/transaction/beef_stream/verdict.rs:Verdict",
-    "src/transaction/beef_stream.rs:AsyncVerifyError",
+    "src/transaction/beef_stream/async_verifier.rs:AsyncVerifyError",
     "src/transaction/spending.rs:InputVerified",
     "src/transaction/spending.rs:InputRefusal",
 ];

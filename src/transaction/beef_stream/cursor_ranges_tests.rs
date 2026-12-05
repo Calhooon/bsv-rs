@@ -509,7 +509,7 @@ fn the_cursor_reader_reads_no_length_through_the_target_width_conversion() {
     // On a 64-bit host the shared reader and `var_bytes` answer alike, so the
     // call site is held by its text: the cursor reader reads an output script
     // through `var_bytes`, never through the reader's own conversion.
-    let src = include_str!("../beef_stream.rs");
+    let src = include_str!("cursor.rs");
     let start = src
         .find("pub fn from_binary(bin: &[u8]) -> crate::Result<Self>")
         .unwrap();

@@ -3433,12 +3433,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
     def test_705_set_mutants_were_listed_over_the_sets_of_the_tree(self):
         # A file joining a set without a recount of SET_MUTANTS turns this red, on its own
         # pull request since the `checks` job's mutants-entries step runs this file.
-        # #1187: the five files split off `beef_stream.rs` by moves alone joined the BEEF set
-        # (35 files to 40). The set's listing was taken before the move and after it: 1,525
-        # mutants both times, the same texts, so the move adds none; the 14 above the
-        # constant's 1,511 are older than the split and wait for the constant's next recount.
+        # #1187: the ten files split off `beef_stream.rs` by moves alone joined the BEEF set
+        # (35 files to 40, then to 45). The set's listing was taken before the moves and after
+        # each: 1,525 mutants every time, the same texts, so the moves add none; the 14 above
+        # the constant's 1,511 are older than the split and wait for the constant's next recount.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 57, "beef": 40, "merkle": 7, "wire": 18,
+                         {"script": 57, "beef": 45, "merkle": 7, "wire": 18,
                           "substrates": 23, "identity": 24})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
