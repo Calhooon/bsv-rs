@@ -145,6 +145,75 @@ async fn a_request_authorizes_one_payment_while_its_requirements_hold_423() {
 }
 
 #[tokio::test]
+async fn a_402_answering_a_presented_payment_makes_no_new_action_1270() {
+    // A request whose headers already carry an `x-bsv-payment` (a payment
+    // presented by the caller) and whose answer requires payment stops before
+    // any wallet call: the caller reconciles the presented payment rather than
+    // authorizing another for the same request, as `ts-stack@57c5f130`
+    // `AuthFetch.ts:1093-1098` does. No create_action is made.
+    let env = Environment::new("payment").await;
+    let options = bsv_rs::auth::clients::AuthFetchOptions::default().with_headers([(
+        "x-bsv-payment".to_string(),
+        "{\"derivationPrefix\":\"AAAA\",\"derivationSuffix\":\"BBBB\",\"transaction\":\"QUJD\"}"
+            .to_string(),
+    )]);
+    let result = env.client.fetch(&env.url(), options).await;
+    assert_eq!(
+        words(result),
+        "An existing payment was rejected. Reconcile it before authorizing another payment."
+    );
+    assert!(
+        env.actions.lock().unwrap().is_empty(),
+        "no payment action is authorized for a request that already presents one"
+    );
+}
+
+#[tokio::test]
+async fn a_mixed_case_presented_payment_header_makes_no_new_action_1270() {
+    // The presented-payment guard matches the header name without regard to
+    // case, as the reference's `name.toLowerCase() === 'x-bsv-payment'` does
+    // (`ts-stack@57c5f130` `AuthFetch.ts:1093-1098`): a request naming
+    // `X-Bsv-Payment` stops before any wallet call and authorizes no payment.
+    let env = Environment::new("payment").await;
+    let options = bsv_rs::auth::clients::AuthFetchOptions::default().with_headers([(
+        "X-Bsv-Payment".to_string(),
+        "{\"derivationPrefix\":\"AAAA\",\"derivationSuffix\":\"BBBB\",\"transaction\":\"QUJD\"}"
+            .to_string(),
+    )]);
+    let result = env.client.fetch(&env.url(), options).await;
+    assert_eq!(
+        words(result),
+        "An existing payment was rejected. Reconcile it before authorizing another payment."
+    );
+    assert!(
+        env.actions.lock().unwrap().is_empty(),
+        "no payment action is authorized for a presented header named in any case"
+    );
+}
+
+#[tokio::test]
+async fn a_payment_extension_request_header_does_not_trip_the_guard_1270() {
+    // The guard matches the header name `x-bsv-payment` exactly, as the
+    // reference's `=== 'x-bsv-payment'` does (`ts-stack@57c5f130`
+    // `AuthFetch.ts:1093-1098`): a request carrying only a payment-extension
+    // header (`x-bsv-payment-known-txids`) is not a presented payment, so the
+    // paid retry authorizes one payment as usual.
+    let env = Environment::new("payment").await;
+    let options = bsv_rs::auth::clients::AuthFetchOptions::default()
+        .with_headers([("x-bsv-payment-known-txids".to_string(), "QUJD".to_string())]);
+    let result = env.client.fetch(&env.url(), options).await;
+    assert!(
+        result.is_ok(),
+        "a payment-extension request header does not trip the presented-payment guard"
+    );
+    assert_eq!(
+        env.actions.lock().unwrap().len(),
+        1,
+        "one payment is authorized when only a payment-extension header is present"
+    );
+}
+
+#[tokio::test]
 async fn a_changed_required_amount_stops_the_request_423() {
     // The initial answer prepares one payment; the retried answer requires a
     // different amount, so the request stops and asks the caller to reconcile

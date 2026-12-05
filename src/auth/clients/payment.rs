@@ -28,6 +28,16 @@ use std::sync::{Arc, Mutex};
 const REQUIREMENTS_CHANGED: &str = "The server changed payment requirements after a payment was \
      prepared. Reconcile the existing payment before authorizing another.";
 
+/// Returned when a request already carries an `x-bsv-payment` header and its
+/// answer requires payment: a payment was presented and the answer did not
+/// accept it, so the caller reconciles that payment rather than authorizing a
+/// new one for the same request. This is the other half of the reference's
+/// guard, beside [`REQUIREMENTS_CHANGED`]: `createPaymentContext` refuses before
+/// any wallet call when the request's headers already name `x-bsv-payment`
+/// (`ts-stack@57c5f130` `AuthFetch.ts:1093-1098`).
+const EXISTING_PAYMENT_REJECTED: &str =
+    "An existing payment was rejected. Reconcile it before authorizing another payment.";
+
 /// Parses the optional `x-bsv-payment-known-txids` SDK extension.
 /// Malformed IDs are dropped; valid IDs (either case names the same id) are
 /// deduplicated in first appearance order and capped at 256. An empty result
@@ -185,6 +195,19 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         server: &str,
         prefix: &str,
     ) -> Result<PaymentContext> {
+        // Before any wallet call, refuse to authorize a payment for a request
+        // whose headers already name `x-bsv-payment`: a payment was presented
+        // and not accepted, and the caller reconciles it rather than
+        // authorizing a new one, as the reference does
+        // (`ts-stack@57c5f130` `AuthFetch.ts:1093-1098`, `createPaymentContext`;
+        // its other half, the changed-requirements stop, is above).
+        if options
+            .headers
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("x-bsv-payment"))
+        {
+            return Err(words(EXISTING_PAYMENT_REJECTED));
+        }
         let suffix = create_nonce(self.wallet.as_ref(), None, self.originator.as_deref()).await?;
         let output = self
             .payment_output(satoshis, server, prefix, &suffix)
