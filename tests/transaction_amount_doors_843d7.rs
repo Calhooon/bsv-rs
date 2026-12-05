@@ -119,7 +119,7 @@ fn a_json_output_amount_of_two_to_the_53_is_refused_843d7() {
         }
     }
     // Before the script is read, as the byte readers read the amount ahead
-    // of the script (`transaction.rs`, the output loop): a document whose
+    // of the script (`transaction/reader.rs`, the output loop): a document whose
     // output carries both faults answers the amount's words.
     let both = r#"{"inputs":[],"outputs":[{"satoshis":9007199254740992,"lockingScript":"zz"}],"version":1,"lockTime":0}"#;
     assert_eq!(Transaction::from_json(both).unwrap_err(), unsafe_read());

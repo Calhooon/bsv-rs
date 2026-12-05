@@ -572,53 +572,57 @@ const ROWS: &[(&str, &str, Class)] = &[
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/beef_doors.rs",
         "Transaction::from_atomic_beef",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/beef_doors.rs",
         "Transaction::from_atomic_beef_with_limits",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/beef_doors.rs",
         "Transaction::from_beef",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/beef_doors.rs",
         "Transaction::from_beef_subject",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/beef_doors.rs",
         "Transaction::from_beef_with_limits",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/reader.rs",
         "Transaction::from_binary",
         Probed,
     ),
-    ("transaction/transaction.rs", "Transaction::from_ef", Probed),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/reader.rs",
+        "Transaction::from_ef",
+        Probed,
+    ),
+    (
+        "transaction/transaction/reader.rs",
         "Transaction::from_hex",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/reader.rs",
         "Transaction::from_hex_ef",
         Probed,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/reader.rs",
         "Transaction::from_reader",
         Prefix,
     ),
     (
-        "transaction/transaction.rs",
+        "transaction/transaction/reader.rs",
         "Transaction::parse_script_offsets",
         Tested(
             TX840,

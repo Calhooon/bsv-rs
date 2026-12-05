@@ -3700,50 +3700,8 @@ transaction/transaction.rs		#[derive(Debug, Clone)]	pub struct ScriptOffsets
 transaction/transaction.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum ChangeDistribution
 transaction/transaction.rs	enum ChangeDistribution		Equal
 transaction/transaction.rs	enum ChangeDistribution		Random
-transaction/transaction.rs	impl Transaction		pub async fn fee(&mut self, fee_sats: Option<u64>, change_distribution: ChangeDistribution) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub async fn sign(&mut self) -> Result<()>
 transaction/transaction.rs	impl Transaction		pub async fn verify(&self, chain_tracker: &dyn super::ChainTracker, fee_model: Option<&dyn super::FeeModel>, memory_limit: Option<usize>) -> Result<bool>
-transaction/transaction.rs	impl Transaction		pub fn add_hash_puzzle_output(&mut self, secret: &str, public_key_hash: &str, satoshis: u64) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_input(&mut self, mut input: TransactionInput) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_input_from(&mut self, prev_txid: Txid, vout: u32, prev_locking_script: &LockingScript, satoshis: u64, template: crate::script::ScriptTemplateUnlock) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_input_from_tx(&mut self, source_tx: Transaction, vout: u32, template: crate::script::ScriptTemplateUnlock) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_op_return_output(&mut self, data: &[u8]) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_output(&mut self, output: TransactionOutput) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn add_p2pkh_output(&mut self, address: &str, satoshis: Option<u64>) -> Result<()>
-transaction/transaction.rs	impl Transaction		pub fn estimate_size(&self) -> usize
-transaction/transaction.rs	impl Transaction		pub fn from_atomic_beef(beef: &[u8]) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_atomic_beef_with_limits(beef: &[u8], limits: &BeefLinkLimits) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_beef(beef: &[u8], txid: Option<Txid>) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_beef_with_limits(beef: &[u8], txid: Option<Txid>, limits: &BeefLinkLimits) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_binary(bin: &[u8]) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_ef(ef: &[u8]) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_hex(hex: &str) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_hex_ef(hex: &str) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn from_reader(reader: &mut Reader) -> Result<Self>
-transaction/transaction.rs	impl Transaction		pub fn get_fee(&self) -> Result<u64>
-transaction/transaction.rs	impl Transaction		pub fn has_data_outputs(&self) -> bool
-transaction/transaction.rs	impl Transaction		pub fn hash(&self) -> [u8; 32]
-transaction/transaction.rs	impl Transaction		pub fn hash_hex(&self) -> String
-transaction/transaction.rs	impl Transaction		pub fn id(&self) -> String
-transaction/transaction.rs	impl Transaction		pub fn input_count(&self) -> usize
-transaction/transaction.rs	impl Transaction		pub fn is_coinbase(&self) -> bool
 transaction/transaction.rs	impl Transaction		pub fn new() -> Self
-transaction/transaction.rs	impl Transaction		pub fn output_count(&self) -> usize
-transaction/transaction.rs	impl Transaction		pub fn parse_script_offsets(bin: &[u8]) -> Result<ScriptOffsets>
-transaction/transaction.rs	impl Transaction		pub fn to_atomic_beef(&self, allow_partial: bool) -> Result<Vec<u8>>
-transaction/transaction.rs	impl Transaction		pub fn to_beef(&self, allow_partial: bool) -> Result<Vec<u8>>
-transaction/transaction.rs	impl Transaction		pub fn to_beef_v1(&self, allow_partial: bool) -> Result<Vec<u8>>
-transaction/transaction.rs	impl Transaction		pub fn to_binary(&self) -> Vec<u8>
-transaction/transaction.rs	impl Transaction		pub fn to_ef(&self) -> Result<Vec<u8>>
-transaction/transaction.rs	impl Transaction		pub fn to_hex(&self) -> String
-transaction/transaction.rs	impl Transaction		pub fn to_hex_ef(&self) -> Result<String>
-transaction/transaction.rs	impl Transaction		pub fn total_input_satoshis(&self) -> Result<u64>
-transaction/transaction.rs	impl Transaction		pub fn total_output_satoshis(&self) -> u64
-transaction/transaction.rs	impl Transaction		pub fn txid(&self) -> Txid
-transaction/transaction.rs	impl Transaction		pub fn update_metadata(&mut self, key: &str, value: Value)
 transaction/transaction.rs	impl Transaction		pub fn with_params(version: u32, inputs: Vec<TransactionInput>, outputs: Vec<TransactionOutput>, lock_time: u32) -> Self
 transaction/transaction.rs	struct ScriptOffset		pub index: usize
 transaction/transaction.rs	struct ScriptOffset		pub length: usize
@@ -3752,6 +3710,24 @@ transaction/transaction.rs	struct ScriptOffsets		pub inputs: Vec<ScriptOffset>
 transaction/transaction.rs	struct ScriptOffsets		pub outputs: Vec<ScriptOffset>
 transaction/transaction.rs	struct Transaction		pub merkle_path: Option<MerklePath>
 transaction/transaction.rs	struct Transaction		pub metadata: SeededHashMap<String, Value>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn from_atomic_beef(beef: &[u8]) -> Result<Self>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn from_atomic_beef_with_limits(beef: &[u8], limits: &BeefLinkLimits) -> Result<Self>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn from_beef(beef: &[u8], txid: Option<Txid>) -> Result<Self>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn from_beef_with_limits(beef: &[u8], txid: Option<Txid>, limits: &BeefLinkLimits) -> Result<Self>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn to_atomic_beef(&self, allow_partial: bool) -> Result<Vec<u8>>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn to_beef(&self, allow_partial: bool) -> Result<Vec<u8>>
+transaction/transaction/beef_doors.rs	impl Transaction		pub fn to_beef_v1(&self, allow_partial: bool) -> Result<Vec<u8>>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_hash_puzzle_output(&mut self, secret: &str, public_key_hash: &str, satoshis: u64) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_input(&mut self, mut input: TransactionInput) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_input_from(&mut self, prev_txid: Txid, vout: u32, prev_locking_script: &LockingScript, satoshis: u64, template: crate::script::ScriptTemplateUnlock) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_input_from_tx(&mut self, source_tx: Transaction, vout: u32, template: crate::script::ScriptTemplateUnlock) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_inputs_from_utxos(&mut self, utxos: &[super::input::Utxo]) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_op_return_output(&mut self, data: &[u8]) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_op_return_parts_output(&mut self, parts: &[&[u8]]) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_output(&mut self, output: TransactionOutput) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn add_p2pkh_output(&mut self, address: &str, satoshis: Option<u64>) -> Result<()>
+transaction/transaction/builder.rs	impl Transaction		pub fn update_metadata(&mut self, key: &str, value: Value)
 transaction/transaction/fields.rs			impl Clone for Transaction
 transaction/transaction/fields.rs			impl Default for TransactionParts
 transaction/transaction/fields.rs			impl std::fmt::Debug for Transaction
@@ -3781,6 +3757,30 @@ transaction/transaction/fields.rs	struct TransactionPartsMut<'a>		pub merkle_pat
 transaction/transaction/fields.rs	struct TransactionPartsMut<'a>		pub metadata: &'a mut SeededHashMap<String, Value>
 transaction/transaction/fields.rs	struct TransactionPartsMut<'a>		pub outputs: &'a mut Vec<TransactionOutput>
 transaction/transaction/fields.rs	struct TransactionPartsMut<'a>		pub version: &'a mut u32
+transaction/transaction/reader.rs	impl Transaction		pub fn from_binary(bin: &[u8]) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn from_ef(ef: &[u8]) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn from_hex(hex: &str) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn from_hex_ef(hex: &str) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn from_reader(reader: &mut Reader) -> Result<Self>
+transaction/transaction/reader.rs	impl Transaction		pub fn parse_script_offsets(bin: &[u8]) -> Result<ScriptOffsets>
+transaction/transaction/sign_fee.rs	impl Transaction		pub async fn fee(&mut self, fee_sats: Option<u64>, change_distribution: ChangeDistribution) -> Result<()>
+transaction/transaction/sign_fee.rs	impl Transaction		pub async fn sign(&mut self) -> Result<()>
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn estimate_size(&self) -> usize
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn get_fee(&self) -> Result<u64>
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn has_data_outputs(&self) -> bool
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn input_count(&self) -> usize
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn is_coinbase(&self) -> bool
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn output_count(&self) -> usize
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn total_input_satoshis(&self) -> Result<u64>
+transaction/transaction/sign_fee.rs	impl Transaction		pub fn total_output_satoshis(&self) -> u64
+transaction/transaction/writer.rs	impl Transaction		pub fn hash(&self) -> [u8; 32]
+transaction/transaction/writer.rs	impl Transaction		pub fn hash_hex(&self) -> String
+transaction/transaction/writer.rs	impl Transaction		pub fn id(&self) -> String
+transaction/transaction/writer.rs	impl Transaction		pub fn to_binary(&self) -> Vec<u8>
+transaction/transaction/writer.rs	impl Transaction		pub fn to_ef(&self) -> Result<Vec<u8>>
+transaction/transaction/writer.rs	impl Transaction		pub fn to_hex(&self) -> String
+transaction/transaction/writer.rs	impl Transaction		pub fn to_hex_ef(&self) -> Result<String>
+transaction/transaction/writer.rs	impl Transaction		pub fn txid(&self) -> Txid
 transaction/tx_json.rs	impl Transaction		pub fn from_json(json: &str) -> Result<Transaction>
 transaction/tx_json.rs	impl Transaction		pub fn to_json(&self) -> Result<String>
 transaction/tx_json.rs	impl Transaction		pub fn to_json_pretty(&self) -> Result<String>
