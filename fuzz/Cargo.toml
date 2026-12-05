@@ -236,6 +236,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "fuzz_beef_async_reader"
+path = "fuzz_targets/fuzz_beef_async_reader.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "fuzz_endpoint_constructors"
 path = "fuzz_targets/fuzz_endpoint_constructors.rs"
 test = false
