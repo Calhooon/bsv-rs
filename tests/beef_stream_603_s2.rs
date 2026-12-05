@@ -1,4 +1,4 @@
-//! #603 shard S2: `src/transaction/beef_stream.rs`'s index folds
+//! #603 shard S2: `src/transaction/beef_stream/`'s index folds
 //! (`BeefIndex::fold_bump`, `fold_tx`, `fold_txid_only`), their 35 survivors
 //! of the widened oracle (run 41327640129, `docs/census/mutants-2026-11-01.md`)
 //! each killed by a BEEF of the sibling's rows read through the stream.

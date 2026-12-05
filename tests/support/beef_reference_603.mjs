@@ -11,9 +11,9 @@
 // and `atomic-beef.jsonl` named below, copied by id with their bytes; every
 // expectation is the reference's `Beef.ts` (`packages/sdk/src/transaction/Beef.ts`
 // at edf6e03) on them. The tests are `src/transaction/beef/reference_603_tests.rs`
-// and, for the `stream_s2_*` cases (#603 shard S2 of `beef_stream.rs`, rows byte-identical
+// and, for the `stream_s2_*` cases (#603 shard S2 of `beef_stream/`, rows byte-identical
 // at bsv-script-lean@5dc337e1), `tests/beef_stream_603_s2.rs`; the `stream` cases
-// (beef_stream.rs's shard S1) are read by `tests/beef_stream_603_s1.rs`.
+// (beef_stream/'s shard S1) are read by `tests/beef_stream_603_s1.rs`.
 import fs from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
@@ -27,11 +27,11 @@ const ROWS = [
   'beef-001', 'beef-002', 'beef-003', 'beef-004', 'beef-014', 'beef-015', 'beef-023', 'beef-026',
   'beef-029', 'beef-030', 'atomic-beef-001'
 ]
-// Shard S4 of src/transaction/beef_stream.rs (the judge and the remainder):
+// Shard S4 of src/transaction/beef_stream/ (the judge and the remainder):
 // these rows join the recording; the cases below are `s4_*`, the tests
 // `tests/beef_stream_603_s4.rs`.
 ROWS.push('beef-031', 'atomic-beef-023', 'atomic-beef-025')
-// beef_stream.rs's shard S1 (the stream's cursor and element reading): these rows
+// beef_stream/'s shard S1 (the stream's cursor and element reading): these rows
 // join the recording (beef-026, beef-031 and atomic-beef-023 are above); the cases
 // below are `stream`, `stream_txids` and `bump_offset_outside_its_level`, the tests
 // `tests/beef_stream_603_s1.rs`.
@@ -223,7 +223,7 @@ cases.bump_index_names_no_bump = { row: 'beef-029', valid: read('beef-029').veri
   cases.reindex_guard_with_an_index_past_the_bumps = { rows: ['beef-002', 'beef-004'], bumps: b.bumps.length }
 }
 
-// #603 shard S2, src/transaction/beef_stream.rs's index folds (`BeefIndex::fold_bump`,
+// #603 shard S2, src/transaction/beef_stream/'s index folds (`BeefIndex::fold_bump`,
 // `fold_tx`, `fold_txid_only`): the BEEFs the stream reads in `tests/beef_stream_603_s2.rs`,
 // each with the reference's verdict (`verifyValid(true)`, :1054-1090) and the roots it
 // checked. A frame whose order the reference's sort would change is written entry by
@@ -389,7 +389,7 @@ const pEntry = () => BeefTx.fromRawTx(pRaw, 0)
   }
 }
 
-// ---- Shard S4 (src/transaction/beef_stream.rs's judge and remainder, #603) ----
+// ---- Shard S4 (src/transaction/beef_stream/'s judge and remainder, #603) ----
 
 // A chain tracker that answers every root with `carried` and fails a height read:
 // Beef.verify (:1020-1035) asks the tracker for the roots and nothing else.
@@ -457,7 +457,7 @@ cases.s4_named_subject_absent = {
 // A truncated BEEF (beef-031) is refused by the reader (Beef.fromBinary, :1240-1309).
 cases.s4_truncated = { row: 'beef-031', read: outcome(() => read('beef-031').toHex()) }
 
-// beef_stream.rs's shard S1: the reference's reading of each row, element by
+// beef_stream/'s shard S1: the reference's reading of each row, element by
 // element (Beef.fromReader, :1240-1284, its loop unrolled to keep the reader's
 // position after the header and after each BUMP and transaction it reads).
 {

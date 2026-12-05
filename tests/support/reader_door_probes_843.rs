@@ -524,7 +524,7 @@ pub fn run() -> Vec<Outcome> {
             |b| Transaction::from_binary_with_parse_budget(b, &pbudget).is_ok(),
         ),
         bytes(
-            "transaction/beef_stream.rs",
+            "transaction/beef_stream/cursor.rs",
             "Cursor::from_binary",
             &cursor,
             |b| Cursor::from_binary(b).is_ok(),

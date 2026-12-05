@@ -1,0 +1,600 @@
+//! `impl BeefIndex`: the constructors, the sizes and the folds, moved unchanged from `beef_stream.rs` (#1187).
+
+use crate::primitives::{saturating_usize, SeededHashMap, SeededHashSet};
+use crate::transaction::proof_ambiguity::{
+    classify_proof_claim, is_ambiguous_merkle_leaf, ProofClaim,
+};
+
+use super::budget::WorkSpent;
+use super::content::is_coinbase;
+use super::cursor_tip::{RawEntry, RawProof};
+use super::deferred::{Deferred, TxFields};
+use super::evaluation::Evaluation;
+use super::{
+    atomic_unreached, bump_root, check_transaction, live_of, BeefIndex, Bump, ChainTip, Element,
+    Folded, Hash32, Headers, MiningCheck, Reason, Referenced, Refusal, Retained, SpendRefusal,
+    Stop, TxEntry,
+};
+
+impl BeefIndex {
+    /// An empty index that checks spends.
+    pub fn new() -> Self {
+        Self::with_spend_checks(true)
+    }
+
+    /// An empty index for the BEEF's structure alone: the Lean's validity.
+    pub fn structure_only() -> Self {
+        Self::with_spend_checks(false)
+    }
+
+    pub(super) fn with_spend_checks(check_spends: bool) -> Self {
+        Self {
+            bumps: Vec::new(),
+            proven: SeededHashMap::default(),
+            proven_again: SeededHashSet::default(),
+            txs: SeededHashMap::default(),
+            last_raw: None,
+            subject_entry: None,
+            subject: None,
+            atomic: false,
+            inputs: 0,
+            steps: 0,
+            work: 0,
+            script_work: WorkSpent::default(),
+            check_spends,
+            wanted: None,
+            deferred: Deferred::default(),
+        }
+    }
+
+    /// An empty index that checks spends and keeps only the outputs
+    /// `referenced` names. With the set a first pass over the same stream
+    /// gave, the verdict is the verdict of [`BeefIndex::new`]; with any other
+    /// set an output a spend needs may be missing, which refuses the spend
+    /// and never accepts one.
+    pub fn retaining(referenced: Referenced) -> Self {
+        let mut index = Self::with_spend_checks(true);
+        index.wanted = Some(referenced.0);
+        index
+    }
+
+    /// The outpoints still waited for, when a first pass named them.
+    pub fn wanted_outpoints(&self) -> Option<u64> {
+        self.wanted.as_ref().map(|w| w.len() as u64)
+    }
+
+    /// The elements folded in.
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Keeps what the atomic rule needs: the txids each raw transaction's
+    /// inputs name, the edges of the subject's graph (0.8.1). The readers
+    /// call it when a subject is known (the caller's, or the prefix's once
+    /// the header is read), before the first element; a transaction folded
+    /// without it carries no edges, so [`finish`](Self::finish) under a
+    /// subject reaches less and refuses more, never accepts wrongly. The
+    /// readers set the `subject` field beside it so a fold can tell when it IS
+    /// the subject ([`Cursor::subject`](super::Cursor::subject)).
+    pub fn hold_to_subject(&mut self) {
+        self.atomic = true;
+    }
+
+    /// The entries the index holds: one per BUMP, one per transaction, one
+    /// per (level-0 txid, BUMP) pair, and, under a subject, one per input of
+    /// a raw transaction (its edge, 41 bytes or more on the wire).
+    pub fn entries(&self) -> u64 {
+        let edges: usize = self.txs.values().map(|e| e.prevs.len()).sum();
+        (self.bumps.len() + self.proven.len() + self.proven_again.len() + self.txs.len() + edges)
+            as u64
+    }
+
+    /// The Lean's `Index.size` for this state: its index keeps a BUMP's
+    /// level-0 txids twice (the BUMP's own set and the proven set) and one
+    /// edge per input of every raw transaction read, a repeat's again, with
+    /// or without a subject (0.8.1). So this is the BUMPs, the transactions,
+    /// the (level-0 txid, BUMP) pairs, the distinct proven txids once more,
+    /// and the inputs counted. The bound `memory_bounded_per_element` is
+    /// stated on this number; this index keeps the edges only under a
+    /// subject, and a repeat's once. The sum saturates at `u64::MAX`.
+    pub fn spec_size(&self) -> u64 {
+        let tables = self.bumps.len() + 2 * self.proven.len() + self.proven_again.len();
+        ((tables + self.txs.len()) as u64).saturating_add(self.inputs)
+    }
+
+    /// The Lean cost model's count for the elements folded in: one unit per
+    /// byte, per table operation and per hash (`Parsed.cost`). A count, for
+    /// comparison with the Lean's rows; not a measurement.
+    pub fn model_work(&self) -> u64 {
+        self.work
+    }
+
+    /// The outputs kept for later inputs, and their script bytes.
+    pub fn retained_outputs(&self) -> (u64, u64) {
+        let mut count = 0u64;
+        let mut bytes = 0u64;
+        for entry in self.txs.values() {
+            for out in entry.outputs.iter().flat_map(|o| o.iter()).flatten() {
+                count += 1;
+                bytes += out.script.len() as u64;
+            }
+        }
+        (count, bytes)
+    }
+
+    /// The transactions held for a parent not read yet (bsv-rs#240), and
+    /// the bytes their index entries hold: none for a BEEF in BRC-62's order
+    /// (parents before children); for one written children first, at most
+    /// every unproven transaction read, by its entry (56 bytes, 48 per
+    /// input, and with spends checked 8, the unlocking scripts and 16 per
+    /// output with its script), until its parents are in.
+    pub fn deferred(&self) -> (u64, u64) {
+        (self.deferred.held.len() as u64, self.deferred.bytes)
+    }
+
+    /// The roots checked, by BUMP position: height and root (wire order).
+    pub fn roots(&self) -> &[(u64, Hash32)] {
+        &self.bumps
+    }
+
+    /// BUMP `index` carries `txid` at level 0.
+    pub(super) fn bump_carries(&self, index: u64, txid: &Hash32) -> bool {
+        self.proven.get(txid) == Some(&index) || self.proven_again.contains(&(*txid, index))
+    }
+
+    /// Whether the source `txid` is a raw transaction of the ambiguous 64-byte
+    /// length whose path was set aside (CVE-2017-12842): its era read reads no
+    /// height, so a spend that follows it is judged as an unproven source's.
+    /// Its txid still sits in `proven` (a BUMP carries it), so a txid-only stub
+    /// of it stays proven and only the era read consults this.
+    pub(super) fn source_set_aside(&self, txid: &Hash32) -> bool {
+        self.txs.get(txid).is_some_and(|e| e.proof_set_aside)
+    }
+
+    /// [`fold`](Self::fold) for an element this crate's decoder yielded (the Lean's `fold`): its
+    /// root, its txid and its body trusted as computed while the bytes passed, where the public
+    /// door works them out again (#1033, `rederive.rs`). On a refusal the index is unchanged.
+    pub(crate) fn fold_decoded<H: Headers + ?Sized>(
+        &mut self,
+        element: &Element,
+        headers: &H,
+    ) -> Result<(), Stop> {
+        match element {
+            Element::Bump(bump) => {
+                let carried = headers.carries(bump.block_height, &bump.root);
+                self.fold_bump_decoded(bump, carried)
+            }
+            other => self.fold_checked(other, headers.mining_tip()),
+        }
+    }
+
+    /// [`fold_bump`](Self::fold_bump) for a decoder's BUMP, its root trusted.
+    pub(crate) fn fold_bump_decoded(&mut self, bump: &Bump, carried: bool) -> Result<(), Stop> {
+        if !carried {
+            return Err(Refusal::new(
+                bump.offset,
+                Reason::RootNotCarried {
+                    height: bump.block_height,
+                    root: bump.root,
+                },
+            )
+            .into());
+        }
+        bump_root(bump.offset, &bump.levels, true)?; // a proven txid's own-path step (BRC-240 3.2)
+        let position = self.bumps.len() as u64;
+        self.bumps.push((bump.block_height, bump.root));
+        let mut hashed = 0u64;
+        for txid in bump.proven() {
+            hashed += 1;
+            match self.proven.get(txid) {
+                None => {
+                    self.proven.insert(*txid, position);
+                }
+                Some(earliest) if *earliest != position => {
+                    self.proven_again.insert((*txid, position));
+                }
+                Some(_) => {}
+            }
+        }
+        let leaves: u64 = bump.levels.iter().map(|l| l.len() as u64).sum();
+        let walk = 2 * leaves + 6 * bump.levels.len() as u64 * hashed;
+        self.count_fold(bump.wire_len.saturating_add(walk + 1 + 2 * hashed));
+        Ok(())
+    }
+
+    /// A transaction or a txid-only entry, and every held transaction it
+    /// releases (bsv-rs#240), in wire order.
+    fn fold_checked(&mut self, element: &Element, tip: Option<ChainTip>) -> Result<(), Stop> {
+        let evaluation = Evaluation::NONE;
+        self.fold_checked_from(element, 0, &mut || false, &evaluation, tip)
+            .map(|paused| debug_assert!(paused.is_none(), "a budget never spent"))?;
+        while self
+            .release_one(0, &mut || false, &evaluation, tip)?
+            .is_some()
+        {}
+        Ok(())
+    }
+
+    /// [`fold_checked`](Self::fold_checked) with the scripts run from input
+    /// `from` and `spent` asked between inputs. `Ok(Some(i))` is a pause
+    /// before input `i`: the index is unchanged.
+    ///
+    /// An unproven transaction an input of which names a txid the index does
+    /// not hold yet is held ([`Deferred`], bsv-rs#240) and folded in when the
+    /// last such txid is: a BEEF is valid whatever its order on the wire.
+    /// The transactions an element releases are left ready, and the readers
+    /// fold them in one per step ([`release_one`](Self::release_one)), in
+    /// wire order, under the caller's budget, before the next element.
+    pub(super) fn fold_checked_from(
+        &mut self,
+        element: &Element,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+    ) -> Result<Option<u32>, Stop> {
+        match self.fold_one(element, from, spent, evaluation, tip)? {
+            Folded::Paused(input) => return Ok(Some(input)),
+            Folded::In { txid, new: true } => self.deferred.wake(&txid),
+            Folded::Held | Folded::In { new: false, .. } => {}
+        }
+        Ok(None)
+    }
+
+    /// One element folded in, or held ([`Folded`]).
+    pub(super) fn fold_one(
+        &mut self,
+        element: &Element,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+    ) -> Result<Folded, Stop> {
+        match element {
+            Element::Bump(_) => unreachable!("a BUMP is folded with its header answer"),
+            Element::TxidOnly { offset, txid } => self.fold_txid_only(*offset, txid),
+            Element::Tx {
+                offset,
+                txid,
+                bump_index,
+                body,
+            } => {
+                // CVE-2017-12842 (the fourth way): a transaction whose
+                // serialized length equals a merkle inner node's (two
+                // concatenated child hashes) has a txid that cannot be told
+                // from one, so its BUMP is not used as proof. The claim's
+                // consistency is judged through the one shared order
+                // (`classify_proof_claim`): the as-written index, WHATEVER the
+                // entry's length, so a 64-byte entry's false claim is refused
+                // here as any entry's is (`BumpIndexNamesNoBump`,
+                // `TxidNotInBump`), BEFORE the ambiguous-length rule sets a
+                // consistent 64-byte entry aside. The entry set aside is judged
+                // as an unproven transaction, exactly as if it carried no BUMP
+                // index: its inputs must name transactions of this BEEF (held
+                // until they are in, refused at the end if they never are) and
+                // its spends are checked. The structure reader applies the same
+                // rule, so both readers agree. The verify folds the as-written
+                // index (`BeefDecoder::next_raw`); the index external element
+                // readers see answers through the rule.
+                let as_written = *bump_index;
+                // An index past `usize` names no BUMP, saturated so the range
+                // check refuses it, as the collecting reader reads it
+                // (`beef/collect.rs`).
+                let bump_index: Option<u64> = match classify_proof_claim(
+                    as_written.map(saturating_usize),
+                    self.bumps.len(),
+                    body.raw.len(),
+                    |index| self.bump_carries(index as u64, txid),
+                ) {
+                    ProofClaim::IndexOutOfRange => {
+                        return Err(Refusal::new(
+                            *offset,
+                            Reason::BumpIndexNamesNoBump {
+                                index: as_written.unwrap_or(0),
+                            },
+                        )
+                        .into());
+                    }
+                    ProofClaim::NotCarried => {
+                        return Err(Refusal::new(
+                            *offset,
+                            Reason::TxidNotInBump {
+                                index: as_written.unwrap_or(0),
+                                txid: *txid,
+                            },
+                        )
+                        .into());
+                    }
+                    ProofClaim::SetAside => None,
+                    ProofClaim::Unclaimed => None,
+                    ProofClaim::Proven => as_written,
+                };
+                // Hand-built elements obey the decoder's mining byte checks
+                // in the same order, even when the index has seen this txid.
+                check_transaction(*offset, &body.inputs, &body.outputs, bump_index)?;
+                // The Lean's `checkTx`: with a BUMP index, the BUMP carries
+                // the txid (judged above) and its proof vouches for the inputs;
+                // without one, each input names a transaction of this BEEF,
+                // folded in ahead of it (bsv-rs#240: one read ahead of a parent
+                // is held until the parent is in, and refused at the end if it
+                // never is).
+                match bump_index {
+                    Some(_index) => {}
+                    None if self.held_for_a_parent(*offset, txid, body) => return Ok(Folded::Held),
+                    None => {}
+                }
+                let coinbase = is_coinbase(&body.inputs);
+                self.fold_tx(
+                    *offset, txid, bump_index, coinbase, body, from, spent, evaluation, tip,
+                )
+            }
+        }
+    }
+
+    /// A txid-only entry: a BUMP of the BEEF proves it.
+    fn fold_txid_only(&mut self, offset: u64, txid: &Hash32) -> Result<Folded, Stop> {
+        if !self.proven.contains_key(txid) {
+            return Err(Refusal::new(offset, Reason::StubNotProven { txid: *txid }).into());
+        }
+        let new = !self.txs.contains_key(txid);
+        self.txs.entry(*txid).or_insert(TxEntry {
+            at: offset,
+            prevs: Box::default(),
+            raw: false,
+            reached: false,
+            coinbase_height: None,
+            outputs: None,
+            live: 0,
+            proof_set_aside: false,
+        });
+        self.count_fold(32 + 3);
+        Ok(Folded::In { txid: *txid, new })
+    }
+
+    /// An unproven transaction whose inputs resolve, or a proven one, folded
+    /// in from its fields: read in order ([`TxBody`](super::TxBody)) or released from the
+    /// held set ([`HeldTx`](super::deferred::HeldTx)), one fold for both.
+    #[allow(clippy::too_many_arguments)] // The element's frame fields and its resumed spend.
+    pub(super) fn fold_tx<T: TxFields>(
+        &mut self,
+        offset: u64,
+        txid: &Hash32,
+        bump_index: Option<u64>,
+        coinbase: bool,
+        body: &T,
+        from: u32,
+        spent: &mut dyn FnMut() -> bool,
+        evaluation: &Evaluation,
+        tip: Option<ChainTip>,
+    ) -> Result<Folded, Stop> {
+        // A transaction read before was judged then; its bytes are the same
+        // bytes.
+        let seen = self.txs.get(txid).is_some_and(|e| e.raw);
+        let n_inputs = body.input_count();
+        if self.check_spends && !seen {
+            if bump_index.is_none() {
+                // [SRC] sibling@87f0461 Properties/P2SH.lean:198-204. Without
+                // chain parameters the default path reads the tip's Genesis
+                // height, mainnet's without a tip.
+                let genesis_height = evaluation.chain.as_ref().map_or_else(
+                    || {
+                        tip.map_or(crate::block::ChainParams::mainnet().genesis_height, |t| {
+                            t.genesis_height
+                        })
+                    },
+                    |chain| chain.genesis_height,
+                );
+                if tip.is_none_or(|t| u64::from(t.height) + 1 >= u64::from(genesis_height)) {
+                    for vout in 0..body.output_count() {
+                        let (at, _, script) = body.output(vout);
+                        if script.len() == 23
+                            && script[0] == 0xa9
+                            && script[1] == 0x14
+                            && script[22] == 0x87
+                        {
+                            return Err(Stop::Spend {
+                                offset: at,
+                                txid: *txid,
+                                input: None,
+                                why: SpendRefusal::P2shOutput {
+                                    vout: u32::try_from(vout).unwrap_or(u32::MAX),
+                                },
+                            });
+                        }
+                    }
+                }
+                // [SRC] sibling@87f0461 BLOCK-CONSENSUS.md:83-88,
+                // node@879fc8b42 validation.cpp:228-248 as cited there.
+                let lock_time = body.lock_time();
+                if lock_time != 0 && (0..n_inputs).any(|i| body.input(i).sequence != u32::MAX) {
+                    let unavailable = || Stop::Unverifiable {
+                        offset,
+                        txid: *txid,
+                        input: None,
+                        check: MiningCheck::Finality,
+                    };
+                    let context = tip.ok_or_else(unavailable)?;
+                    let next_height = u64::from(context.height) + 1;
+                    let limit = if lock_time < 500_000_000 {
+                        next_height
+                    } else if next_height >= u64::from(context.csv_height) {
+                        u64::from(context.median_time_past)
+                    } else {
+                        u64::from(context.next_block_time.ok_or_else(unavailable)?)
+                    };
+                    if u64::from(lock_time) >= limit {
+                        return Err(Stop::Spend {
+                            offset,
+                            txid: *txid,
+                            input: None,
+                            why: SpendRefusal::NonFinal { lock_time },
+                        });
+                    }
+                }
+                if let Some(next) =
+                    self.check_spends_of(offset, txid, body, from, spent, evaluation, tip)?
+                {
+                    return Ok(Folded::Paused(next));
+                }
+            }
+            for i in 0..n_inputs {
+                let input = body.input(i);
+                self.spend_output(&input.prev, input.vout);
+            }
+        }
+        self.inputs = self.inputs.saturating_add(n_inputs as u64);
+        let prevs = if self.atomic {
+            (0..n_inputs).map(|i| body.input(i).prev).collect()
+        } else {
+            Box::default()
+        };
+        let keep = |vout: usize| match &self.wanted {
+            Some(wanted) => u32::try_from(vout).is_ok_and(|v| wanted.contains(&(*txid, v))),
+            None => true,
+        };
+        let outputs = (self.check_spends && !seen)
+            .then(|| {
+                (0..body.output_count())
+                    .map(|vout| {
+                        keep(vout).then(|| {
+                            let (_, satoshis, script) = body.output(vout);
+                            Retained {
+                                satoshis,
+                                script: script.into(),
+                            }
+                        })
+                    })
+                    .collect::<Box<[_]>>()
+            })
+            .filter(|outputs| outputs.iter().any(Option::is_some));
+        let coinbase_height = if coinbase {
+            bump_index.map(|index| self.bumps[saturating_usize(index)].0)
+        } else {
+            None
+        };
+        // A set-aside 64-byte source (CVE-2017-12842): its path proves nothing,
+        // so the era read reads no height from it, judging a spend of it as an
+        // unproven source's. The entry reads no proof here (`bump_index` is
+        // `None`), yet its txid sits in `proven` because a BUMP carries it, and
+        // it is of the colliding length. Its txid stays in `proven`, so a stub
+        // of it is still proven and `bump_carries` still reports the BUMP; only
+        // the era read consults the mark. A held transaction released here is
+        // unproven, so this names it the same way from its retained wire length.
+        let set_aside = bump_index.is_none()
+            && usize::try_from(body.wire_len()).is_ok_and(is_ambiguous_merkle_leaf)
+            && self.proven.contains_key(txid);
+        let new = !self.txs.contains_key(txid);
+        match self.txs.get_mut(txid) {
+            Some(entry) => {
+                if !entry.raw {
+                    entry.raw = true;
+                    entry.prevs = prevs;
+                    entry.coinbase_height = coinbase_height;
+                    entry.live = live_of(&outputs);
+                    entry.outputs = outputs;
+                    entry.proof_set_aside = set_aside;
+                }
+            }
+            None => {
+                self.txs.insert(
+                    *txid,
+                    TxEntry {
+                        at: offset,
+                        prevs,
+                        raw: true,
+                        reached: false,
+                        coinbase_height,
+                        live: live_of(&outputs),
+                        outputs,
+                        proof_set_aside: set_aside,
+                    },
+                );
+            }
+        }
+        self.note_raw(
+            txid,
+            offset,
+            body.wire_len(),
+            RawProof::Recorded(bump_index),
+        );
+        self.count_fold(body.wire_len().saturating_add(5 + 2 * n_inputs as u64));
+        Ok(Folded::In { txid: *txid, new })
+    }
+
+    /// The last raw transaction on the wire, a held one included, with its
+    /// length and the verifier's fold-time proof decision (never derived
+    /// again); the subject's entry its latest copy, as the in-memory index.
+    pub(super) fn note_raw(&mut self, txid: &Hash32, offset: u64, length: u64, proof: RawProof) {
+        let entry = RawEntry::new(*txid, offset, length, proof);
+        let later = |held: Option<RawEntry>| held.is_none_or(|e| e.offset <= offset);
+        if later(self.last_raw) {
+            self.last_raw = Some(entry);
+        }
+        if self.subject == Some(*txid) && later(self.subject_entry) {
+            self.subject_entry = Some(entry);
+        }
+    }
+
+    /// The output an input names is spent: dropped, and its table with it
+    /// when it was the last.
+    fn spend_output(&mut self, prev: &Hash32, vout: u32) {
+        if let Some(wanted) = self.wanted.as_mut() {
+            wanted.remove(&(*prev, vout));
+        }
+        let Some(parent) = self.txs.get_mut(prev) else {
+            return;
+        };
+        let Some(outputs) = parent.outputs.as_mut() else {
+            return;
+        };
+        if let Some(slot) = outputs.get_mut(vout as usize) {
+            if slot.take().is_some() {
+                parent.live -= 1;
+            }
+        }
+        if parent.live == 0 {
+            parent.outputs = None;
+        }
+    }
+
+    /// The atomic check at the end (the Lean's `finish`), on the subject's
+    /// graph (BRC-95, 0.8.1): the subject is a raw transaction of the BEEF,
+    /// else `SubjectMissing` at `subject_at`; then one walk from the subject
+    /// over the inputs of raw entries (the `prevs` kept under the subject),
+    /// and every entry, raw or txid-only, must be reached. Position is not
+    /// judged. The entry a refusal names is the earliest the walk does not
+    /// reach in the Lean's trie order (the txid's bytes, each byte's bits
+    /// reversed, least first), at its offset.
+    ///
+    /// Ahead of it, a transaction still held for a parent that never came
+    /// (bsv-rs#240) is refused: the earliest held on the wire, at its
+    /// earliest input that names no transaction of the index,
+    /// [`Kind::InputNamesNoElement`](super::Kind::InputNamesNoElement).
+    pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal> {
+        if let Some((at, txid)) = self.deferred.unresolved(|t| self.txs.contains_key(t)) {
+            return Err(Refusal::new(at, Reason::InputNamesNoElement { txid }));
+        }
+        let Some(subject) = subject else {
+            return Ok(());
+        };
+        let unreached = atomic_unreached(subject, &mut self.txs)
+            .map_err(|_| Refusal::new(subject_at, Reason::SubjectMissing { subject: *subject }))?;
+        if let Some(txid) = unreached {
+            return Err(Refusal::new(
+                self.txs[&txid].at,
+                Reason::UnrelatedTransaction { txid },
+            ));
+        }
+        // The pass over the table and the walk's fuel three times (one per
+        // entry, one per edge, two for the subject).
+        let entries = self.txs.len() as u64;
+        self.count_end(entries);
+        Ok(())
+    }
+}
+
+impl Default for BeefIndex {
+    fn default() -> Self {
+        Self::new()
+    }
+}

@@ -1,4 +1,4 @@
-//! #603, shard S3: `src/transaction/beef_stream.rs`'s index sizes, roots and
+//! #603, shard S3: `src/transaction/beef_stream/`'s index sizes, roots and
 //! finish (`BeefIndex::spec_size`, `BeefIndex::finish`, `BeefIndex::roots`,
 //! `BeefIndex::deferred`, `bump_root`) against the sibling's rules and
 //! vectors, inside the BEEF surface's mutation selection.

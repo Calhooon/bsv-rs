@@ -64,7 +64,7 @@ impl AsyncByteSource for SendSource {
     }
 }
 
-// src/transaction/beef_stream.rs
+// src/transaction/beef_stream/async_verifier.rs
 fn beef_stream<V: Values>(v: &V) {
     let reader = v.any::<&mut AsyncStreamVerifier>();
     send(reader.run(v.any::<&mut SendSource>(), v.any()));

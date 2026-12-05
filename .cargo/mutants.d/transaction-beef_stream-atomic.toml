@@ -1,4 +1,4 @@
-# The equivalence entries of src/transaction/beef_stream.rs: each with its rule above it, as
+# The equivalence entries of src/transaction/beef_stream/atomic.rs: each with its rule above it, as
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
@@ -16,6 +16,7 @@ exclude_re = [
   # 0.98). At :2355:55 since the seed fold (#645), :2388:55 since the cursor accessors, :2391:55
   # since the full-width reading, :2198:55 since the public fold works an element out again
   # (#1033): the comparison walks the unreached txids in a `BTreeSet`, still one per map key, so
-  # the reason stands. At :1120:55 since the file's split (#1187), the function unmoved.
-  '^src/transaction/beef_stream\.rs:1120:55: replace < with <= in atomic_unreached$',
+  # the reason stands. In beef_stream/atomic.rs since the file's split (#1187), the function
+  # moved as it stood.
+  '^src/transaction/beef_stream/atomic\.rs:54:55: replace < with <= in atomic_unreached$',
 ]

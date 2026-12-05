@@ -1,4 +1,4 @@
-//! #603, `src/transaction/beef_stream.rs` shard S1: the stream's cursor and
+//! #603, `src/transaction/beef_stream/` shard S1: the stream's cursor and
 //! element reading, each surviving mutant of the widened oracle (run
 //! 41327640129) killed by a row of the sibling's corpus read as its rule reads
 //! it, or by a cursor of such a reading resumed to the same verdict.

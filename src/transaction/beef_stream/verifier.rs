@@ -1,0 +1,381 @@
+//! `impl Judge`, [`Progress`], [`Timed`], `impl StreamVerifier` and [`verify_stream`] with its siblings, moved unchanged from `beef_stream.rs` (#1187).
+
+use std::io::{Read, Seek};
+
+use crate::primitives::SeededHashSet;
+
+use super::evaluation::{self, Evaluation};
+use super::{
+    BeefDecoder, BeefIndex, BeefStream, Cursor, Element, Frame, Hash32, Headers, Judge, Pending,
+    Reason, Referenced, Refusal, StreamError, StreamVerifier, Verdict,
+};
+
+// ---------------------------------------------------------------------------
+// The verifier
+// ---------------------------------------------------------------------------
+
+impl Judge {
+    pub(super) fn new(subject: Option<Hash32>, mut index: BeefIndex) -> Self {
+        if subject.is_some() {
+            index.hold_to_subject();
+            index.subject = subject;
+        }
+        Self {
+            index,
+            subject,
+            subject_checked: false,
+            resume_at: None,
+        }
+    }
+
+    pub(super) fn resumed(cursor: Cursor) -> (Frame, Self) {
+        let mut judge = Self::new(cursor.subject, cursor.index);
+        if cursor.frame.subject.is_some() {
+            judge.index.hold_to_subject(); // `from_binary` seeded `index.subject`
+        }
+        judge.resume_at = cursor.pending;
+        (cursor.frame, judge)
+    }
+
+    pub(super) fn cursor(&self, decoder: &BeefDecoder) -> Cursor {
+        Cursor {
+            frame: decoder.frame.clone(),
+            index: self.index.clone(),
+            subject: self.subject,
+            pending: self.resume_at,
+        }
+    }
+
+    /// The input the scripts of `element` run from: the input a paused
+    /// reading reached, when `element` is the transaction it paused in, else
+    /// the first.
+    pub(super) fn start_of(&mut self, element: &Element) -> u32 {
+        match (self.resume_at.take(), element) {
+            (Some(p), Element::Tx { offset, txid, .. })
+                if p.offset == *offset && p.txid == *txid =>
+            {
+                p.input
+            }
+            _ => 0,
+        }
+    }
+
+    /// A subject the caller named and a prefix that names another: the 32
+    /// bytes at offset 4 are not the subject asked for.
+    pub(super) fn check_named_subject(&mut self, decoder: &BeefDecoder) -> Result<(), Refusal> {
+        if self.subject_checked || !decoder.header_read() {
+            return Ok(());
+        }
+        self.subject_checked = true;
+        // The header precedes the first element: a prefix's subject is known
+        // before anything is folded.
+        if decoder.subject().is_some() {
+            self.index.hold_to_subject();
+            // The caller's subject takes precedence; else the prefix's.
+            self.index.subject = self.subject.or(decoder.subject());
+        }
+        match (self.subject, decoder.subject()) {
+            (Some(named), Some(prefixed)) if named != prefixed => {
+                Err(Refusal::new(4, Reason::SubjectMissing { subject: named }))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The end of the stream: the atomic rule, then the verdict.
+    pub(super) fn conclude(&mut self, decoder: &BeefDecoder) -> Verdict {
+        if let Err(r) = self.check_named_subject(decoder) {
+            return r.into();
+        }
+        let subject = self.subject.or(decoder.subject());
+        // Where a missing subject is named (the prefix's 32 bytes, else the
+        // last raw transaction, else the stream's end): the public line on
+        // `Reason::SubjectMissing`.
+        let subject_at = if decoder.subject().is_some() {
+            4
+        } else {
+            self.index.last_raw.map_or(decoder.offset(), |e| e.offset)
+        };
+        match self.index.finish(subject.as_ref(), subject_at) {
+            Ok(()) => Verdict::Valid {
+                subject,
+                roots: self.index.bumps.clone(),
+            },
+            Err(r) => r.into(),
+        }
+    }
+}
+
+/// What one call to [`StreamVerifier::step`] came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    /// One element was read and folded in, or one transaction held for a
+    /// parent and released by an earlier step was (bsv-rs#240).
+    Stepped,
+    /// The reading is over.
+    Verdict(Verdict),
+}
+
+/// What one call to [`StreamVerifier::step_until`] came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Timed {
+    /// As [`StreamVerifier::step`].
+    Progress(Progress),
+    /// The budget was spent between two inputs of an unproven transaction:
+    /// [`StreamVerifier::cursor`] stands before the transaction (after the
+    /// last element read, for one held for a parent and released, bsv-rs#240)
+    /// and names the input reached ([`Cursor::input_reached`]).
+    Paused,
+}
+
+impl<R: Read, H: Headers> StreamVerifier<R, H> {
+    /// A reader at the start of a stream. `subject` holds the reading to the
+    /// atomic rule for that txid (wire order) whether or not the Atomic
+    /// prefix leads; `None` holds it to the prefix's subject when there is
+    /// one.
+    pub fn new(source: R, headers: H, subject: Option<Hash32>) -> Self {
+        Self::from_parts(
+            BeefDecoder::new(),
+            Judge::new(subject, BeefIndex::new()),
+            source,
+            headers,
+        )
+    }
+
+    /// The same reader for the BEEF's structure alone: no script is run and
+    /// no output is kept. Exactly the Lean's validity.
+    pub fn structure_only(source: R, headers: H, subject: Option<Hash32>) -> Self {
+        Self::from_parts(
+            BeefDecoder::new(),
+            Judge::new(subject, BeefIndex::structure_only()),
+            source,
+            headers,
+        )
+    }
+
+    /// The reader of [`new`](Self::new) that keeps only the outputs
+    /// `referenced` names: the second of two passes (see
+    /// [`referenced_outpoints`]).
+    pub fn retaining(
+        source: R,
+        headers: H,
+        subject: Option<Hash32>,
+        referenced: Referenced,
+    ) -> Self {
+        Self::from_parts(
+            BeefDecoder::new(),
+            Judge::new(subject, BeefIndex::retaining(referenced)),
+            source,
+            headers,
+        )
+    }
+
+    /// A reader resumed from a cursor. `source` is positioned at
+    /// [`Cursor::offset`]; the verdict is the verdict of the whole.
+    ///
+    /// A cursor paused inside a transaction is positioned at that
+    /// transaction: it is read again and its scripts run from the input
+    /// reached. Applying a work budget to an old or unmetered cursor replays
+    /// its prefix to recover charges; metered cursors retain them. One paused inside a
+    /// transaction held for a parent (bsv-rs#240) carries it: the source
+    /// continues after the last element read.
+    pub fn resume(cursor: Cursor, source: R, headers: H) -> Self {
+        let (frame, judge) = Judge::resumed(cursor);
+        Self::from_parts(BeefDecoder::at(frame), judge, source, headers)
+    }
+
+    fn from_parts(decoder: BeefDecoder, judge: Judge, source: R, headers: H) -> Self {
+        Self {
+            boundary: decoder.frame.clone(),
+            source: BeefStream::with_decoder(source, decoder),
+            judge,
+            headers,
+            verdict: None,
+            held: None,
+            evaluation: Evaluation::NONE,
+        }
+    }
+
+    /// The state after the elements read so far, or, paused inside a
+    /// transaction, the state before it and the input reached.
+    pub fn cursor(&self) -> Cursor {
+        match &self.held {
+            Some((Element::Tx { offset, txid, .. }, input)) => Cursor {
+                frame: self.boundary.clone(),
+                index: self.judge.index.clone(),
+                subject: self.judge.subject,
+                pending: Some(Pending {
+                    offset: *offset,
+                    txid: *txid,
+                    input: *input,
+                }),
+            },
+            _ => self.judge.cursor(&self.source.decoder),
+        }
+    }
+
+    /// The index.
+    pub fn index(&self) -> &BeefIndex {
+        &self.judge.index
+    }
+
+    /// Reads and folds one element, or ends the reading.
+    pub fn step(&mut self) -> std::io::Result<Progress> {
+        match self.step_until(&mut || false)? {
+            Timed::Progress(progress) => Ok(progress),
+            Timed::Paused => unreachable!("a budget never spent never pauses"),
+        }
+    }
+
+    /// [`step`](Self::step) under a budget: `spent` is asked between two
+    /// inputs of an unproven transaction, and when it answers `true` the
+    /// reading pauses there ([`Timed::Paused`]) with at least one input of
+    /// the step run. The next call continues the same transaction from the
+    /// input reached; so does a reader resumed from [`cursor`](Self::cursor).
+    /// Between two elements the caller asks its own clock.
+    pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed> {
+        if let Some(verdict) = &self.verdict {
+            return Ok(Timed::Progress(Progress::Verdict(verdict.clone())));
+        }
+        // A held transaction an earlier step released (bsv-rs#240): one per
+        // step, under the caller's budget, ahead of the next element.
+        if self.held.is_none() && self.judge.index.deferred.has_ready() {
+            let tip = self.headers.mining_tip();
+            return Ok(
+                match self.judge.release_next(spent, &self.evaluation, tip) {
+                    Some(Ok(true)) => Timed::Paused,
+                    Some(Err(stop)) => self.latch(stop.into()),
+                    Some(Ok(false)) | None => Timed::Progress(Progress::Stepped),
+                },
+            );
+        }
+        let (element, from) = match self.held.take() {
+            Some(held) => held,
+            None => {
+                let element = match self.source.next_element_raw() {
+                    Err(StreamError::Io(e)) => return Err(e),
+                    Err(StreamError::Refused(r)) => return Ok(self.latch(r.into())),
+                    Ok(element) => element,
+                };
+                if let Err(r) = self.judge.check_named_subject(&self.source.decoder) {
+                    return Ok(self.latch(r.into()));
+                }
+                let Some(element) = element else {
+                    let verdict = self.judge.conclude(&self.source.decoder);
+                    return Ok(self.latch(verdict));
+                };
+                let from = self.judge.start_of(&element);
+                (element, from)
+            }
+        };
+        let folded = match &element {
+            Element::Bump(_) => self
+                .judge
+                .index
+                .fold_decoded(&element, &self.headers)
+                .map(|()| None),
+            other => self.judge.index.fold_checked_from(
+                other,
+                from,
+                spent,
+                &self.evaluation,
+                self.headers.mining_tip(),
+            ),
+        };
+        match folded {
+            Ok(None) => {
+                self.boundary = self.source.decoder.frame.clone();
+                Ok(Timed::Progress(Progress::Stepped))
+            }
+            Ok(Some(next)) => {
+                self.held = Some((element, next));
+                Ok(Timed::Paused)
+            }
+            Err(stop) => Ok(self.latch(stop.into())),
+        }
+    }
+
+    fn latch(&mut self, verdict: Verdict) -> Timed {
+        self.verdict = Some(verdict.clone());
+        Timed::Progress(Progress::Verdict(verdict))
+    }
+
+    /// Reads to the end.
+    pub fn run(mut self) -> std::io::Result<Verdict> {
+        loop {
+            if let Progress::Verdict(verdict) = self.step()? {
+                return Ok(verdict);
+            }
+        }
+    }
+}
+
+/// Verifies a BEEF from a byte source in one pass: each BUMP's root checked
+/// against `headers` as it streams, each unproven transaction's inputs
+/// resolved against the index and their scripts executed against the parent
+/// output the index kept, the subject held to the atomic rule.
+///
+/// Memory is the one element in hand and the index, and the transactions
+/// held for a parent not read yet (none for a BEEF in BRC-62's order);
+/// nothing is refused for its size or its counts. `Err` is the source's
+/// failure and says nothing about the bytes.
+pub fn verify_stream<R: Read, H: Headers>(
+    source: R,
+    headers: H,
+    subject: Option<Hash32>,
+) -> std::io::Result<Verdict> {
+    StreamVerifier::new(source, headers, subject).run()
+}
+
+/// [`verify_stream`] for the BEEF's structure alone (no script is run).
+pub fn verify_stream_structure<R: Read, H: Headers>(
+    source: R,
+    headers: H,
+    subject: Option<Hash32>,
+) -> std::io::Result<Verdict> {
+    StreamVerifier::structure_only(source, headers, subject).run()
+}
+
+/// The first of two passes: the outpoints the unproven transactions of the
+/// stream spend. Nothing is verified; the stream is cut into its elements and
+/// each input of a transaction without a BUMP index is noted (36 bytes an
+/// input). A refusal here is the refusal the verifying pass would give for
+/// the frame.
+pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError> {
+    let mut referenced = SeededHashSet::default();
+    for element in BeefStream::new(source) {
+        if let Element::Tx {
+            bump_index: None,
+            body,
+            ..
+        } = element?
+        {
+            referenced.extend(body.inputs.iter().map(|i| (i.prev, i.vout)));
+        }
+    }
+    Ok(Referenced(referenced))
+}
+
+/// [`verify_stream`] in two passes over a source that can be read again (an
+/// object at rest): the first learns which outputs are spent, the second
+/// verifies and keeps those outputs alone until they are spent. One pass
+/// keeps every unspent output's script, which for transactions that carry
+/// large outputs nothing spends is their bytes; two passes keep one entry per
+/// element and one outpoint per input, never a script nothing spends.
+pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(
+    source: R,
+    headers: H,
+    subject: Option<Hash32>,
+) -> std::io::Result<Verdict> {
+    evaluation::two_pass(source, headers, subject, None)
+}
+
+/// Resumes a reading from a cursor over the rest of the stream (`source`
+/// positioned at [`Cursor::offset`]): the verdict of the whole.
+pub fn resume<R: Read, H: Headers>(
+    cursor: Cursor,
+    source: R,
+    headers: H,
+) -> std::io::Result<Verdict> {
+    StreamVerifier::resume(cursor, source, headers).run()
+}

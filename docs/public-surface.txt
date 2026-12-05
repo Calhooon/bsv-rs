@@ -3006,22 +3006,12 @@ transaction/beef/rows.rs	impl Beef		pub fn txs(&self) -> &[BeefTx]
 transaction/beef/rows.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn with_rows_for_test(version: u32, txs: Vec<BeefTx>, bumps: Vec<MerklePath>) -> Self
 transaction/beef/signing.rs	impl Beef		pub fn find_transaction_for_signing(&self, txid: Txid) -> Result<Option<Transaction>>
 transaction/beef_atomic.rs	impl Beef		pub fn to_binary_atomic(&mut self, txid: Txid) -> Result<Vec<u8>>
-transaction/beef_stream.rs			impl AtomicNode for TxEntry
-transaction/beef_stream.rs			impl Default for BeefIndex
-transaction/beef_stream.rs			impl fmt::Display for AsyncVerifyError
-transaction/beef_stream.rs			impl std::error::Error for AsyncVerifyError
-transaction/beef_stream.rs			pub async fn verify_stream_async<S: AsyncByteSource>(source: &mut S, tracker: &dyn ChainTracker, subject: Option<Hash32>) -> Result<Verdict, AsyncVerifyError>
 transaction/beef_stream.rs			pub fn display_hex(hash: &Hash32) -> String
-transaction/beef_stream.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
-transaction/beef_stream.rs			pub fn resume<R: Read, H: Headers>(cursor: Cursor, source: R, headers: H) -> std::io::Result<Verdict>
-transaction/beef_stream.rs			pub fn verify_stream<R: Read, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
-transaction/beef_stream.rs			pub fn verify_stream_structure<R: Read, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
-transaction/beef_stream.rs			pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
 transaction/beef_stream.rs			pub struct AsyncStreamVerifier
 transaction/beef_stream.rs			pub struct BeefDecoder
 transaction/beef_stream.rs			pub struct BeefStream<R>
 transaction/beef_stream.rs			pub struct StreamVerifier<R, H>
-transaction/beef_stream.rs			pub trait AsyncByteSource
+transaction/beef_stream.rs			pub use async_verifier::{verify_stream_async, AsyncByteSource, AsyncVerifyError}
 transaction/beef_stream.rs			pub use crate::primitives::Hash32
 transaction/beef_stream.rs			pub use cursor_tip::{CursorTip, TipProof}
 transaction/beef_stream.rs			pub use decoder::Step
@@ -3032,55 +3022,27 @@ transaction/beef_stream.rs			pub use reason::{Kind, Reason}
 transaction/beef_stream.rs			pub use stream::StreamError
 transaction/beef_stream.rs			pub use tip::ChainTip
 transaction/beef_stream.rs			pub use verdict::{MiningCheck, SpendRefusal, Stop, Verdict}
-transaction/beef_stream.rs		#[derive(Debug)] #[non_exhaustive]	pub enum AsyncVerifyError
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Progress
-transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Timed
+transaction/beef_stream.rs			pub use verifier::{ referenced_outpoints, resume, verify_stream, verify_stream_structure, verify_stream_two_pass, Progress, Timed}
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct BeefIndex
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Cursor
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq, Default)]	pub struct Referenced(SeededHashSet<(Hash32, u32)>)
-transaction/beef_stream.rs	enum AsyncVerifyError		Headers(ChainTrackerError)
-transaction/beef_stream.rs	enum AsyncVerifyError		Source(std::io::Error)
-transaction/beef_stream.rs	enum Progress		Stepped
-transaction/beef_stream.rs	enum Progress		Verdict(Verdict)
-transaction/beef_stream.rs	enum Timed		Paused
-transaction/beef_stream.rs	enum Timed		Progress(Progress)
-transaction/beef_stream.rs	impl AsyncStreamVerifier		pub async fn run<S: AsyncByteSource>(&mut self, source: &mut S, tracker: &dyn ChainTracker) -> Result<Verdict, AsyncVerifyError>
-transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn cursor(&self) -> Cursor
-transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn new(subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn resume(cursor: Cursor) -> Self
-transaction/beef_stream.rs	impl AsyncStreamVerifier		pub fn structure_only(subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
-transaction/beef_stream.rs	impl BeefIndex		pub fn entries(&self) -> u64
-transaction/beef_stream.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
-transaction/beef_stream.rs	impl BeefIndex		pub fn hold_to_subject(&mut self)
-transaction/beef_stream.rs	impl BeefIndex		pub fn model_work(&self) -> u64
-transaction/beef_stream.rs	impl BeefIndex		pub fn new() -> Self
-transaction/beef_stream.rs	impl BeefIndex		pub fn retained_outputs(&self) -> (u64, u64)
-transaction/beef_stream.rs	impl BeefIndex		pub fn retaining(referenced: Referenced) -> Self
-transaction/beef_stream.rs	impl BeefIndex		pub fn roots(&self) -> &[(u64, Hash32)]
-transaction/beef_stream.rs	impl BeefIndex		pub fn spec_size(&self) -> u64
-transaction/beef_stream.rs	impl BeefIndex		pub fn steps(&self) -> u64
-transaction/beef_stream.rs	impl BeefIndex		pub fn structure_only() -> Self
-transaction/beef_stream.rs	impl BeefIndex		pub fn wanted_outpoints(&self) -> Option<u64>
-transaction/beef_stream.rs	impl Cursor		pub fn elements_read(&self) -> u64
-transaction/beef_stream.rs	impl Cursor		pub fn from_binary(bin: &[u8]) -> crate::Result<Self>
-transaction/beef_stream.rs	impl Cursor		pub fn index(&self) -> &BeefIndex
-transaction/beef_stream.rs	impl Cursor		pub fn input_reached(&self) -> Option<u32>
-transaction/beef_stream.rs	impl Cursor		pub fn offset(&self) -> u64
-transaction/beef_stream.rs	impl Cursor		pub fn to_binary(&self) -> Vec<u8>
 transaction/beef_stream.rs	impl Referenced		pub fn is_empty(&self) -> bool
 transaction/beef_stream.rs	impl Referenced		pub fn len(&self) -> usize
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn cursor(&self) -> Cursor
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn index(&self) -> &BeefIndex
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn new(source: R, headers: H, subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn resume(cursor: Cursor, source: R, headers: H) -> Self
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn retaining(source: R, headers: H, subject: Option<Hash32>, referenced: Referenced) -> Self
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn run(mut self) -> std::io::Result<Verdict>
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step(&mut self) -> std::io::Result<Progress>
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed>
-transaction/beef_stream.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn structure_only(source: R, headers: H, subject: Option<Hash32>) -> Self
-transaction/beef_stream.rs	trait AsyncByteSource		fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>
 transaction/beef_stream/ambiguous_length.rs	impl<R: Read> BeefStream<R>		pub fn next_element(&mut self) -> Result<Option<Element>, StreamError>
+transaction/beef_stream/async_verifier.rs			impl fmt::Display for AsyncVerifyError
+transaction/beef_stream/async_verifier.rs			impl std::error::Error for AsyncVerifyError
+transaction/beef_stream/async_verifier.rs			pub async fn verify_stream_async<S: AsyncByteSource>(source: &mut S, tracker: &dyn ChainTracker, subject: Option<Hash32>) -> Result<Verdict, AsyncVerifyError>
+transaction/beef_stream/async_verifier.rs			pub trait AsyncByteSource
+transaction/beef_stream/async_verifier.rs		#[derive(Debug)] #[non_exhaustive]	pub enum AsyncVerifyError
+transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Headers(ChainTrackerError)
+transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Source(std::io::Error)
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub async fn run<S: AsyncByteSource>(&mut self, source: &mut S, tracker: &dyn ChainTracker) -> Result<Verdict, AsyncVerifyError>
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn cursor(&self) -> Cursor
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn new(subject: Option<Hash32>) -> Self
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn resume(cursor: Cursor) -> Self
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn structure_only(subject: Option<Hash32>) -> Self
+transaction/beef_stream/async_verifier.rs	trait AsyncByteSource		fn next_chunk(&mut self) -> impl Future<Output = std::io::Result<Option<Vec<u8>>>>
+transaction/beef_stream/atomic.rs			impl AtomicNode for TxEntry
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_memory_limit(&mut self, limit: Option<usize>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn set_work_limit(&mut self, limit: Option<u64>)
 transaction/beef_stream/budget.rs	impl AsyncStreamVerifier		pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self
@@ -3092,6 +3054,12 @@ transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_transaction_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn with_work_budget(mut self, limit: Option<u64>) -> Self
 transaction/beef_stream/budget.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn work_spent(&self) -> u64
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn elements_read(&self) -> u64
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn from_binary(bin: &[u8]) -> crate::Result<Self>
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn index(&self) -> &BeefIndex
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn input_reached(&self) -> Option<u32>
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn offset(&self) -> u64
+transaction/beef_stream/cursor.rs	impl Cursor		pub fn to_binary(&self) -> Vec<u8>
 transaction/beef_stream/cursor_tip.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub struct CursorTip
 transaction/beef_stream/cursor_tip.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum TipProof
 transaction/beef_stream/cursor_tip.rs	enum TipProof		NoProofVouches
@@ -3171,6 +3139,20 @@ transaction/beef_stream/headers.rs			pub struct HeadersFn<F>(pub F)
 transaction/beef_stream/headers.rs			pub trait Headers
 transaction/beef_stream/headers.rs	trait Headers		fn carries(&self, height: u64, root: &Hash32) -> bool
 transaction/beef_stream/headers.rs	trait Headers		fn mining_tip(&self) -> Option<ChainTip>
+transaction/beef_stream/index.rs			impl Default for BeefIndex
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn deferred(&self) -> (u64, u64)
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn entries(&self) -> u64
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn finish(&mut self, subject: Option<&Hash32>, subject_at: u64) -> Result<(), Refusal>
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn hold_to_subject(&mut self)
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn model_work(&self) -> u64
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn new() -> Self
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn retained_outputs(&self) -> (u64, u64)
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn retaining(referenced: Referenced) -> Self
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn roots(&self) -> &[(u64, Hash32)]
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn spec_size(&self) -> u64
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn steps(&self) -> u64
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn structure_only() -> Self
+transaction/beef_stream/index.rs	impl BeefIndex		pub fn wanted_outpoints(&self) -> Option<u64>
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum Kind
 transaction/beef_stream/reason.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Reason
 transaction/beef_stream/reason.rs	enum Kind		BadFlag
@@ -3286,6 +3268,26 @@ transaction/beef_stream/verdict.rs	enum Verdict		SpendRefused { offset: u64, txi
 transaction/beef_stream/verdict.rs	enum Verdict		Unverifiable { offset: u64, txid: Hash32, input: Option<u32>, check: MiningCheck}
 transaction/beef_stream/verdict.rs	enum Verdict		Valid { subject: Option<Hash32>, roots: Vec<(u64, Hash32)>}
 transaction/beef_stream/verdict.rs	impl Verdict		pub fn is_valid(&self) -> bool
+transaction/beef_stream/verifier.rs			pub fn referenced_outpoints<R: Read>(source: R) -> Result<Referenced, StreamError>
+transaction/beef_stream/verifier.rs			pub fn resume<R: Read, H: Headers>(cursor: Cursor, source: R, headers: H) -> std::io::Result<Verdict>
+transaction/beef_stream/verifier.rs			pub fn verify_stream<R: Read, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
+transaction/beef_stream/verifier.rs			pub fn verify_stream_structure<R: Read, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
+transaction/beef_stream/verifier.rs			pub fn verify_stream_two_pass<R: Read + Seek, H: Headers>(source: R, headers: H, subject: Option<Hash32>) -> std::io::Result<Verdict>
+transaction/beef_stream/verifier.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Progress
+transaction/beef_stream/verifier.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub enum Timed
+transaction/beef_stream/verifier.rs	enum Progress		Stepped
+transaction/beef_stream/verifier.rs	enum Progress		Verdict(Verdict)
+transaction/beef_stream/verifier.rs	enum Timed		Paused
+transaction/beef_stream/verifier.rs	enum Timed		Progress(Progress)
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn cursor(&self) -> Cursor
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn index(&self) -> &BeefIndex
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn new(source: R, headers: H, subject: Option<Hash32>) -> Self
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn resume(cursor: Cursor, source: R, headers: H) -> Self
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn retaining(source: R, headers: H, subject: Option<Hash32>, referenced: Referenced) -> Self
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn run(mut self) -> std::io::Result<Verdict>
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step(&mut self) -> std::io::Result<Progress>
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn step_until(&mut self, spent: &mut dyn FnMut() -> bool) -> std::io::Result<Timed>
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn structure_only(source: R, headers: H, subject: Option<Hash32>) -> Self
 transaction/beef_tx.rs			pub const ATOMIC_BEEF: u32
 transaction/beef_tx.rs			pub const BEEF_V1: u32
 transaction/beef_tx.rs			pub const BEEF_V2: u32
