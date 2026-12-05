@@ -282,7 +282,8 @@ pub enum Error {
     /// The SDK reports the server's promise; it cannot check it.
     /// `HttpWalletJson` reads it from the body's code (`STORE_BUSY`,
     /// `ERR_SERVER_BUSY`), never from the HTTP status; a 503 without that
-    /// code is [`Error::WalletTransport`].
+    /// code is [`Error::WalletTransport`], or, when it names a wait
+    /// (`Retry-After`), [`Error::TransportFault`] rate limited with it.
     #[cfg(feature = "wallet")]
     #[error("wallet busy: {detail}")]
     WalletBusy {
@@ -301,7 +302,9 @@ pub enum Error {
     /// did (the request may or may not have reached it), which is the one
     /// way it differs from [`Error::WalletBusy`]. `HttpWalletJson` answers it
     /// for a 502, 503 or 504 whose body carries no busy code and no numeric
-    /// wallet code, a connection error (refused, reset, DNS) and a timeout;
+    /// wallet code (a 503 carrying `Retry-After` excepted: it is
+    /// [`Error::TransportFault`], which holds the wait, #94), a connection
+    /// error (refused, reset, DNS) and a timeout;
     /// every other failure, and every refusal, stays [`Error::WalletError`].
     /// The crate never retries by itself.
     #[cfg(feature = "wallet")]
@@ -324,7 +327,9 @@ pub enum Error {
     /// error, a timeout, a body cut and an answer 429, 502, 503 or 504; the
     /// WebSocket transport for a failed connect and a failed frame write
     /// (#98); a chain tracker's fault carried into this type; the wallet
-    /// substrates for a 429 without a busy code (their other faults stay
+    /// substrates for a 429 without a busy code and, since #94, a 503
+    /// carrying `Retry-After` without the wallet's word, so the wait it names
+    /// is read from [`TransportFault::RateLimited`] (their other faults stay
     /// `Error::WalletTransport`). A caller may retry it after the wait of
     /// [`TransportFault::RateLimited`]; the crate never retries by itself.
     /// [`Error::transport_fault`] reads the class of either variant.

@@ -12,7 +12,7 @@
 
 use bsv_rs::wallet::substrates::HttpWalletJson;
 use bsv_rs::wallet::CreateActionArgs;
-use bsv_rs::{Error, WalletRefusalClass};
+use bsv_rs::{Error, TransportFault, WalletRefusalClass};
 use std::io::Read;
 use std::net::TcpListener;
 use std::time::Duration;
@@ -162,7 +162,9 @@ async fn a_busy_body_with_an_http_date_retry_after_has_no_delay() {
 
 #[tokio::test]
 async fn an_html_503_from_a_proxy_is_a_transport_fault() {
-    // A proxy's 503 promises nothing about the wallet: the status is not the word
+    // A proxy's 503 promises nothing about the wallet: the status is not the
+    // word. The wait it names is carried in the typed fault since #94
+    // (`WalletTransport`, which holds no wait, until then).
     let html = "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>";
     let err = create_action_against(
         ResponseTemplate::new(503)
@@ -172,7 +174,10 @@ async fn an_html_503_from_a_proxy_is_a_transport_fault() {
     .await;
     assert_eq!(
         err,
-        Error::WalletTransport {
+        Error::TransportFault {
+            fault: TransportFault::RateLimited {
+                retry_after_ms: Some(1000),
+            },
             status: Some(503),
             detail: format!("HTTP 503 Service Unavailable for createAction: {}", html),
         }

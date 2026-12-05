@@ -7,7 +7,7 @@ use crate::transaction::broadcasters::transport_fault as fault;
 use crate::wallet::validation::validate_originator;
 use crate::wallet::wire::{WalletCall, WalletWire};
 use crate::{Error, TransportFault};
-use reqwest::{Client, StatusCode};
+use reqwest::Client;
 
 /// HTTP transport for the WalletWire binary protocol.
 ///
@@ -63,7 +63,10 @@ const MAX_WALLET_WIRE_FRAME_BYTES: usize = super::byte_fields::MAX_BYTES;
 
 impl HttpWalletWire {
     /// Creates a wire to the wallet at `base_url` (default
-    /// `http://localhost:3301`) on a client that follows no redirect.
+    /// `http://localhost:3301`) on a client that follows no redirect: the
+    /// one pooled client every substrate `new` builds on a thread shares
+    /// (#94), so a wire built for each call reuses the connections of the
+    /// one before it.
     ///
     /// # Errors
     ///
@@ -203,17 +206,16 @@ impl WalletWire for HttpWalletWire {
             .unwrap_or_default();
             let detail = format!("HTTP {} for {}: {}", code, call_name, body);
             let status = Some(code.as_u16());
-            return Err(match (fault, code) {
-                (
-                    Some(fault @ TransportFault::RateLimited { .. }),
-                    StatusCode::TOO_MANY_REQUESTS,
-                ) => Error::TransportFault {
+            // A rate limit (a 429, or a 503 that names a wait, #94) keeps
+            // its wait in the typed fault
+            return Err(match fault {
+                Some(fault @ TransportFault::RateLimited { .. }) => Error::TransportFault {
                     fault,
                     status,
                     detail,
                 },
-                (Some(_), _) => Error::WalletTransport { status, detail },
-                (None, _) => Error::WalletError(detail),
+                Some(_) => Error::WalletTransport { status, detail },
+                None => Error::WalletError(detail),
             });
         }
 

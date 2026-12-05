@@ -99,7 +99,7 @@ const MAX_WALLET_JSON_REQUEST_BYTES: usize = 256 * 1024 * 1024;
 
 impl HttpWalletJson {
     /// Creates a client of the wallet at `base_url` (default
-    /// `http://localhost:3321`) on a client that follows no redirect.
+    /// `http://localhost:3321`) on its thread's one pooled no-redirect client (#94).
     ///
     /// # Errors
     ///

@@ -6,6 +6,7 @@
 use crate::wallet::validation::trim_js;
 use crate::Error;
 use reqwest::{Client, Url};
+use std::cell::RefCell;
 
 /// The base URL's bound in UTF-16 units, as the reference measures it.
 const MAX_BASE_URL_LENGTH: usize = 2048;
@@ -92,8 +93,34 @@ fn has_scheme(value: &str) -> bool {
 /// `with_client`; that client should follow no redirect either
 /// (`reqwest::redirect::Policy::none()`), as one that follows a redirect
 /// reaches its target before this crate's refusal reads the status.
+///
+/// It is one client a thread (#94): every substrate `new` builds on a
+/// thread holds a clone of that thread's client, and a clone shares its
+/// connection pool, so a substrate built for each call, and the three
+/// substrates a discovery probes, reuse the connections to one origin, where
+/// each stood on a pool of its own and opened a connection a call.
+///
+/// A thread, not the process: a pooled connection is driven by the runtime
+/// that opened it, so a pool shared by two runtimes hands one runtime's call
+/// a connection that stalls while the other runtime is not running and
+/// fails when it ends. A runtime of one thread has one pool; a runtime of
+/// several workers has at most one a worker, all driven by that runtime. A
+/// thread that runs one runtime after another keeps its client: a
+/// connection whose runtime has ended is closed with it and is not handed
+/// to a later call. A client that could not be built is not kept; the next
+/// `new` builds again.
 pub(super) fn default_client() -> Result<Client, Error> {
-    default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)
+    thread_local! {
+        static SHARED: RefCell<Option<Client>> = const { RefCell::new(None) };
+    }
+    SHARED.with(|shared| {
+        if let Some(client) = shared.borrow().as_ref() {
+            return Ok(client.clone());
+        }
+        let built = default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)?;
+        *shared.borrow_mut() = Some(built.clone());
+        Ok(built)
+    })
 }
 
 /// The default client's connect timeout, in milliseconds (30 s). Nothing after
