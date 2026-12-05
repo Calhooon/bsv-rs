@@ -3,11 +3,12 @@
 //! This module provides an HTTP-based implementation of the [`WalletWire`] trait,
 //! enabling wallet communication over HTTP using the efficient binary wire protocol.
 
+use super::origin::CallClient;
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::wallet::validation::validate_originator;
 use crate::wallet::wire::{WalletCall, WalletWire};
 use crate::{Error, TransportFault};
-use reqwest::{Client, StatusCode};
+use reqwest::Client;
 
 /// HTTP transport for the WalletWire binary protocol.
 ///
@@ -52,7 +53,7 @@ use reqwest::{Client, StatusCode};
 /// let version = wallet.get_version("myapp.example.com").await?;
 /// ```
 pub struct HttpWalletWire {
-    client: Client,
+    client: CallClient,
     base_url: String,
     originator: Option<String>,
 }
@@ -63,13 +64,20 @@ const MAX_WALLET_WIRE_FRAME_BYTES: usize = super::byte_fields::MAX_BYTES;
 
 impl HttpWalletWire {
     /// Creates a wire to the wallet at `base_url` (default
-    /// `http://localhost:3301`) on a client that follows no redirect.
+    /// `http://localhost:3301`) that follows no redirect.
+    ///
+    /// Calls made under one tokio runtime share that runtime's pooled
+    /// connections, whichever substrate built by `new` makes them; a call
+    /// under another runtime never takes them; a call with no runtime uses
+    /// a connection of its own (#94). A client passed to
+    /// [`Self::with_client`] is used as given and must not be shared across
+    /// runtimes.
     ///
     /// # Errors
     ///
     /// The originator and the base URL refused as the type's doc says.
     pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error> {
-        Self::with_client(super::origin::default_client()?, originator, base_url)
+        Self::validated(originator, base_url, CallClient::OfTheRuntime)
     }
 
     /// Creates a wire on `client`, used as given (its redirect policy too).
@@ -81,6 +89,16 @@ impl HttpWalletWire {
         client: Client,
         originator: Option<String>,
         base_url: Option<String>,
+    ) -> Result<Self, Error> {
+        Self::validated(originator, base_url, CallClient::Given(client))
+    }
+
+    /// The wire on `client`, the originator validated and then the base URL
+    /// normalized.
+    fn validated(
+        originator: Option<String>,
+        base_url: Option<String>,
+        client: CallClient,
     ) -> Result<Self, Error> {
         let originator = validate_originator(originator.as_deref())?;
         let base_url = base_url.as_deref().unwrap_or(super::DEFAULT_WIRE_URL);
@@ -168,6 +186,7 @@ impl WalletWire for HttpWalletWire {
         // The frame's originator raw, empty when it has none
         let request = self
             .client
+            .for_call()?
             .post(&url)
             .header("Content-Type", "application/octet-stream")
             .header("Origin", originator.unwrap_or_default())
@@ -203,17 +222,16 @@ impl WalletWire for HttpWalletWire {
             .unwrap_or_default();
             let detail = format!("HTTP {} for {}: {}", code, call_name, body);
             let status = Some(code.as_u16());
-            return Err(match (fault, code) {
-                (
-                    Some(fault @ TransportFault::RateLimited { .. }),
-                    StatusCode::TOO_MANY_REQUESTS,
-                ) => Error::TransportFault {
+            // A rate limit (a 429, or a 503 that names a wait, #94) keeps
+            // its wait in the typed fault
+            return Err(match fault {
+                Some(fault @ TransportFault::RateLimited { .. }) => Error::TransportFault {
                     fault,
                     status,
                     detail,
                 },
-                (Some(_), _) => Error::WalletTransport { status, detail },
-                (None, _) => Error::WalletError(detail),
+                Some(_) => Error::WalletTransport { status, detail },
+                None => Error::WalletError(detail),
             });
         }
 

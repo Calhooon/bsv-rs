@@ -1,7 +1,7 @@
 //! The wallet's answer read, moved out of `http_json.rs` (#339): an error
 //! status's body by its busy word, its code-5 results (`review_actions`),
-//! a 429's wait, its class by name or code (#137) and a gateway status, in
-//! that order; a success body's value checks (`result_values`, #408),
+//! a 429's wait, its class by name or code (#137) and a gateway status (a
+//! 503 naming a wait the typed fault that carries it, #94), in that order; a success body's value checks (`result_values`, #408),
 //! then its type, with #365's byte normalization on the fallback path.
 
 use super::review_actions::{self, ReviewRequest};
@@ -71,12 +71,23 @@ pub(super) async fn refusal(
     }
 
     // A gateway status without the wallet's word is the edge's
-    // answer: the way failed, and nothing is promised
-    if transport.is_some() {
-        return Error::WalletTransport {
-            status: Some(status.as_u16()),
-            detail,
-        };
+    // answer: the way failed, and nothing is promised. A 503 that names
+    // a wait keeps it, in the typed fault (#94)
+    match transport {
+        Some(fault @ TransportFault::RateLimited { .. }) => {
+            return Error::TransportFault {
+                fault,
+                status: Some(status.as_u16()),
+                detail,
+            };
+        }
+        Some(_) => {
+            return Error::WalletTransport {
+                status: Some(status.as_u16()),
+                detail,
+            };
+        }
+        None => {}
     }
 
     Error::WalletError(detail)

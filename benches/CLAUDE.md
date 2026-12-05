@@ -18,8 +18,9 @@ This module contains Criterion-based benchmarks for measuring the performance of
 | `transaction_sign_verify.rs` | Sign and verify a transaction with 100 P2PKH inputs |
 | `wire_codec.rs` | Four field codec operations for each of the 28 wallet calls, on #76's recorded frames (`tests/fixtures/wire/`); the layouts in `wire_codec/support.rs`, pinned by `tests/wire_codec_bench_bytes.rs` (#138) |
 | `script_spend.rs` | External seed corpus through Spend under the block word |
+| `wallet_http.rs` | 1,000 `getHeight` calls through `HttpWalletJson` against a local stub that counts its connections (#94): one substrate, a substrate built by `new` for each call (the runtime's one pooled client), and a stub that closes after every answer (a connection a call); needs `wallet` and `http`, so it is outside CI's inventory (`tools/bench-compare` and `baseline.json` do not carry it); the stub is `tests/support/wallet_stub_94.rs` |
 
-All nine are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main).
+All ten are declared as `[[bench]]` in `Cargo.toml` with `harness = false` (Criterion provides its own main).
 
 ## Benchmark Groups
 

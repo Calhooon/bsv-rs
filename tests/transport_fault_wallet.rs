@@ -21,6 +21,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[path = "support/body_stub.rs"]
 mod body_stub;
+#[path = "support/wallet_stub_94.rs"]
+mod wallet_stub;
 
 fn create_action_args() -> CreateActionArgs {
     CreateActionArgs {
@@ -148,6 +150,104 @@ async fn a_503_without_a_busy_code_is_a_wallet_transport_fault() {
     for (name, err) in both_answered(ResponseTemplate::new(503)).await {
         assert_transport(name, &err, Some(503));
     }
+}
+
+/// The answers of both substrates to one `503`, each a rate limit with
+/// `wait` and the status.
+fn assert_503_wait(answers: [(&'static str, Error); 2], wait: Option<u64>) {
+    let fault = TransportFault::RateLimited {
+        retry_after_ms: wait,
+    };
+    for (name, err) in answers {
+        match &err {
+            Error::TransportFault {
+                fault: got,
+                status,
+                detail,
+            } => {
+                assert_eq!(*got, fault, "{name}");
+                assert_eq!(*status, Some(503), "{name}");
+                assert!(
+                    detail.starts_with("HTTP 503 Service Unavailable for createAction: "),
+                    "{name}: {detail}"
+                );
+            }
+            other => panic!("{name}: expected TransportFault, got {other:?}"),
+        }
+        assert_eq!(err.transport_fault(), Some(fault), "{name}");
+    }
+}
+
+// #94: the wait a 503 names is read from its fault, where it is not the
+// busy answer (`WalletTransport`, which holds no wait, until then).
+#[tokio::test]
+async fn a_503_that_names_a_wait_carries_it_in_the_typed_fault_94() {
+    let answers = both_answered(
+        ResponseTemplate::new(503)
+            .insert_header("Retry-After", "5")
+            .set_body_raw("upstream busy", "text/plain"),
+    )
+    .await;
+    assert_503_wait(answers, Some(5000));
+}
+
+// A date already passed is a wait of nothing, read as the one classifier
+// reads a date at every door.
+#[tokio::test]
+async fn a_503_whose_wait_is_a_date_passed_carries_a_wait_of_zero_94() {
+    let answers = both_answered(
+        ResponseTemplate::new(503).insert_header("Retry-After", "Wed, 21 Oct 2015 07:28:00 GMT"),
+    )
+    .await;
+    assert_503_wait(answers, Some(0));
+}
+
+// An unparseable wait is no wait: never a guess.
+#[tokio::test]
+async fn a_503_whose_wait_is_unreadable_carries_no_wait_94() {
+    for value in ["soon", "-1", "1.5", ""] {
+        let answers =
+            both_answered(ResponseTemplate::new(503).insert_header("Retry-After", value)).await;
+        assert_503_wait(answers, None);
+    }
+}
+
+// A `Retry-After` that is not visible text is no `Retry-After`: the bare
+// 503's answer, never a panic.
+#[tokio::test]
+async fn a_503_whose_wait_is_not_text_is_the_bare_503_94() {
+    let stub = wallet_stub::WalletStub::answering(
+        b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: \xff\r\nContent-Length: 0\r\n\r\n"
+            .to_vec(),
+    );
+    for (name, err) in both_at(&stub.url, Duration::from_secs(30)).await {
+        assert_transport(name, &err, Some(503));
+    }
+}
+
+// The wallet's word on a 503 is read ahead of the status, wait or no wait:
+// a class's body stays the refusal it names.
+#[tokio::test]
+async fn a_503_that_names_a_wait_and_carries_the_wallets_refusal_stays_the_refusal_94() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/createAction"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "5")
+                .set_body_json(serde_json::json!({ "code": 6, "description": "bad args" })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = json_at(&server.uri(), Duration::from_secs(30)).await;
+    assert_eq!(
+        err,
+        Error::WalletRefusal {
+            class: bsv_rs::WalletRefusalClass::InvalidParameter,
+            message: "bad args".into(),
+        }
+    );
 }
 
 #[tokio::test]

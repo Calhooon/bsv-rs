@@ -13,6 +13,27 @@ A change made for speed is entered in [docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md
 | `transaction_sign_verify` | `Transaction::sign` or `Transaction::verify` for all 100 P2PKH inputs |
 | `wire_codec` | Encode or decode the recorded request or successful result frame of one wallet call (#76's `full` case), including the envelope |
 | `script_spend` | Visit every seed row's inputs in corpus order through `Spend::validate` under the block word |
+| `wallet_http` | 1,000 `getHeight` calls, one after another, through `HttpWalletJson` against a local stub (#94) |
+
+`wallet_http` stands outside the comparison below: it needs the `http`
+feature, the tool measures with `--features wallet` (a part of a baseline
+entry's identity), and its rows time a loopback socket, which judges the
+host's load more than the code. So `tools/bench-compare` does not run it and
+`benches/baseline.json` holds no row of it. What it shows is the connection
+pool's effect on 1,000 calls, as time and as a count: a batch on one
+substrate, a batch on a substrate built by `new` for each call (every call
+under a runtime takes that runtime's pooled client, so both open one
+connection), and a batch against a
+stub that closes after each answer, a connection a call. The stub
+(`tests/support/wallet_stub_94.rs`) binds an ephemeral loopback port and
+counts the connections it accepts; each row prints its count to stderr. The
+count itself is held by `tests/wallet_http_pool_94.rs`, where the host's
+load cannot move it. Run it by name, and keep the output where a record is
+wanted:
+
+```sh
+cargo bench --features "wallet,http" --bench wallet_http
+```
 
 Build output and measurements must be outside this checkout:
 

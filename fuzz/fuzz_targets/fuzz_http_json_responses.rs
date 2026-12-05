@@ -1,20 +1,27 @@
 #![no_main]
 //! Each call's response decoding in the HTTP JSON substrate
 //! (`HttpWalletJson`): the status, the busy word, the error body, the
-//! `Retry-After` reading and the JSON result, on arbitrary bytes. The answer
-//! comes from a loopback listener in this process (hermetic: no route leaves
-//! the host), so the substrate's whole decoding runs as it runs against a
-//! wallet, through `reqwest`.
+//! `Retry-After` reading and the JSON result, on arbitrary bytes; and the
+//! wire substrate's (`HttpWalletWire::transmit_to_wallet`) reading of the
+//! same answer: its status arm (a redirect, a rate limit with its wait, a
+//! gateway status, any other error with its body) and its bounded success
+//! body (#94). The answer comes from a loopback listener in this process
+//! (hermetic: no route leaves the host), so each substrate's whole decoding
+//! runs as it runs against a wallet, through `reqwest`.
 //!
-//! The input: byte 0 picks the call (the 26 the wire also carries, then the
-//! two key-linkage reveals), byte 1 the status, byte 2's low bit a
-//! `Retry-After` header whose value is the body's bytes up to the leading
-//! newline; the rest is the body. The assertion is that each call returns.
+//! The input: byte 0 picks the call (the 26 the wire also carries, the two
+//! key-linkage reveals, then the wire substrate's one door), byte 1 the
+//! status, byte 2's low bit a `Retry-After` header whose value is the body's
+//! bytes up to the leading newline, and its next five bits the wire frame's
+//! call code (a frame of that code and no originator; a code no call has is
+//! refused unsent); the rest is the body. The assertion is that each call
+//! returns.
 //!
 //! The wallet is built with the originator `fuzz.invalid`: the substrate
 //! refuses a call with none configured before any request (#323), which would
 //! fuzz nothing. The calls' own `originator` argument is not sent.
-use bsv_rs::wallet::substrates::HttpWalletJson;
+use bsv_rs::wallet::substrates::{HttpWalletJson, HttpWalletWire};
+use bsv_rs::wallet::wire::WalletWire;
 use libfuzzer_sys::fuzz_target;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -32,6 +39,7 @@ static ANSWER: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 struct Harness {
     runtime: tokio::runtime::Runtime,
     wallet: HttpWalletJson,
+    wire: HttpWalletWire,
 }
 
 fn serve(stream: TcpStream) {
@@ -87,13 +95,23 @@ fn harness() -> &'static Harness {
         // The substrate sends the constructor's originator and refuses a call
         // with none before any request (#323), so the harness names one; the
         // base URL is its own loopback, which the constructor accepts.
+        let wire = HttpWalletWire::with_client(
+            client.clone(),
+            None,
+            Some(format!("http://127.0.0.1:{port}")),
+        )
+        .expect("the harness's loopback base URL");
         let wallet = HttpWalletJson::with_client(
             client,
             Some("fuzz.invalid".to_string()),
             Some(format!("http://127.0.0.1:{port}")),
         )
         .expect("the harness's originator and loopback base URL");
-        Harness { runtime, wallet }
+        Harness {
+            runtime,
+            wallet,
+            wire,
+        }
     })
 }
 
@@ -140,7 +158,13 @@ fuzz_target!(|data: &[u8]| {
     let harness = harness();
     let wallet = &harness.wallet;
     harness.runtime.block_on(async {
-        match call % (support::SHARED_CALLS + 2) {
+        match call % (support::SHARED_CALLS + 3) {
+            28 => drop(
+                harness
+                    .wire
+                    .transmit_to_wallet(&[flags >> 1 & 0x1f, 0])
+                    .await,
+            ),
             26 => drop(
                 wallet
                     .reveal_counterparty_key_linkage(
