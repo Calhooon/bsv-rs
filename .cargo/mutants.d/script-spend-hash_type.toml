@@ -7,7 +7,7 @@ exclude_re = [
   # bits `SIGHASH_CHRONICLE | SIGHASH_FORKID | SIGHASH_ANYONECANPAY`, the disjoint single bits
   # 0x20, 0x40 and 0x80 (primitives/bsv/sighash.rs:97,100,106; bitcoin-sv v1.2.3
   # sighashtype.h:16-21), so `^` and `|` give 0xe0 at either operator: the rule of
-  # template.rs:233:36 (`script-template.toml`). Three independent reads accept the two as
+  # template.rs:235:36 (`script-template.toml`). Three independent reads accept the two as
   # equivalent.
   '^src/script/spend/hash_type\.rs:35:52: replace \| with \^ in Spend::check_signature_hash_type$',
   '^src/script/spend/hash_type\.rs:35:69: replace \| with \^ in Spend::check_signature_hash_type$',

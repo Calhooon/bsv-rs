@@ -106,7 +106,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("script/templates/pushdrop_wallet.rs", "lock_with_wallet", SENDS),
     (
         "script/templates/pushdrop_wallet_unlock.rs",
-        "unlock_with_wallet unlock_with_wallet_defaults",
+        "unlock_with_owned_wallet unlock_with_wallet unlock_with_wallet_defaults",
         SENDS,
     ),
     ("storage/downloader.rs", "resolve download download", URLS),

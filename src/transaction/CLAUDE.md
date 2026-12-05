@@ -312,7 +312,7 @@ impl Transaction {
     pub fn total_output_satoshis(&self) -> u64         // Sum of all output satoshis
 
     // Signing & Fees
-    pub async fn sign(&mut self) -> Result<()>
+    pub async fn sign(&mut self) -> Result<()>  // each templated input in input order, its template left in place; a template that asks a wallet (`PushDrop::unlock_with_owned_wallet`) awaited in its turn; an error ends the signing at its input, the scripts of the inputs before it written (#816)
     pub async fn fee(&mut self, fee_sats: Option<u64>, change_distribution: ChangeDistribution) -> Result<()>  // refuses as the reference does (#871)
     pub fn get_fee(&self) -> Result<u64>  // every output's amount required; 0 where the reference is negative
     pub fn estimate_size(&self) -> usize

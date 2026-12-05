@@ -21,6 +21,8 @@ use crate::primitives::bsv::TransactionSignature;
 use crate::primitives::ec::PrivateKey;
 use crate::script::{LockingScript, UnlockingScript};
 use crate::Result;
+#[cfg(feature = "wallet")]
+use std::{future::Future, pin::Pin};
 
 // Re-export for convenience
 pub use crate::script::Script;
@@ -268,13 +270,56 @@ pub trait ScriptTemplate {
     fn lock(&self, params: &[u8]) -> Result<LockingScript>;
 }
 
+/// The future an asynchronous unlock answers: owned (`'static`) and `Send`
+/// on every target, so the `Transaction::sign` that awaits it stays `Send`.
+#[cfg(feature = "wallet")]
+pub(crate) type SignFuture = Pin<Box<dyn Future<Output = Result<UnlockingScript>> + Send>>;
+
+/// How a template signs: at once, or by a future that asks a wallet.
+#[allow(clippy::type_complexity)]
+enum SignArm {
+    /// The closure answers the unlocking script.
+    Now(Box<dyn Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync>),
+    /// The closure reads the context and answers a future that holds none of
+    /// it; `Transaction::sign` awaits the future.
+    #[cfg(feature = "wallet")]
+    Awaited(Box<dyn Fn(&SigningContext) -> SignFuture + Send + Sync>),
+}
+
+/// A signing begun by [`ScriptTemplateUnlock::begin`]: the script already, or
+/// the future that answers it. `Transaction::sign`'s alone, so built with it.
+#[cfg(feature = "transaction")]
+pub(crate) enum Signing {
+    /// The synchronous arm's answer.
+    Done(Result<UnlockingScript>),
+    /// The asynchronous arm's future, to await.
+    #[cfg(feature = "wallet")]
+    Awaited(SignFuture),
+}
+
+#[cfg(feature = "transaction")]
+impl Signing {
+    /// The unlocking script, awaiting the future where there is one.
+    pub(crate) async fn finish(self) -> Result<UnlockingScript> {
+        match self {
+            Self::Done(answer) => answer,
+            #[cfg(feature = "wallet")]
+            Self::Awaited(future) => future.await,
+        }
+    }
+}
+
 /// Return type for template unlock methods.
 ///
 /// Contains functions to sign a transaction input and estimate the
 /// unlocking script length.
-#[allow(clippy::type_complexity)]
+///
+/// A template that asks a wallet for its signature
+/// (`PushDrop::unlock_with_owned_wallet`) signs by a future, which the
+/// asynchronous `Transaction::sign` awaits; [`sign`](Self::sign), which is
+/// synchronous, refuses such a template.
 pub struct ScriptTemplateUnlock {
-    sign_fn: Box<dyn Fn(&SigningContext) -> Result<UnlockingScript> + Send + Sync>,
+    sign: SignArm,
     estimate_length_fn: Box<dyn Fn() -> usize + Send + Sync>,
 }
 
@@ -291,8 +336,34 @@ impl ScriptTemplateUnlock {
         E: Fn() -> usize + Send + Sync + 'static,
     {
         Self {
-            sign_fn: Box::new(sign_fn),
+            sign: SignArm::Now(Box::new(sign_fn)),
             estimate_length_fn: Box::new(estimate_length_fn),
+        }
+    }
+
+    /// A template whose signature is awaited: `sign_fn` reads the context
+    /// and answers a future that holds none of it, which
+    /// `Transaction::sign` awaits with the template left on its input.
+    #[cfg(feature = "wallet")]
+    pub(crate) fn awaited<S, E>(sign_fn: S, estimate_length_fn: E) -> Self
+    where
+        S: Fn(&SigningContext) -> SignFuture + Send + Sync + 'static,
+        E: Fn() -> usize + Send + Sync + 'static,
+    {
+        Self {
+            sign: SignArm::Awaited(Box::new(sign_fn)),
+            estimate_length_fn: Box::new(estimate_length_fn),
+        }
+    }
+
+    /// Begins signing the context's input: the synchronous arm runs here,
+    /// the asynchronous one reads the context and hands back its future.
+    #[cfg(feature = "transaction")]
+    pub(crate) fn begin(&self, context: &SigningContext) -> Signing {
+        match &self.sign {
+            SignArm::Now(sign) => Signing::Done(sign(context)),
+            #[cfg(feature = "wallet")]
+            SignArm::Awaited(sign) => Signing::Awaited(sign(context)),
         }
     }
 
@@ -305,8 +376,26 @@ impl ScriptTemplateUnlock {
     /// # Returns
     ///
     /// The unlocking script, or an error if signing fails.
+    ///
+    /// # Errors
+    ///
+    /// The template's own signing error. A template that asks a wallet for
+    /// its signature (`PushDrop::unlock_with_owned_wallet`) cannot be signed
+    /// without awaiting the wallet, so it is refused here as
+    /// [`Error::CryptoError`](crate::Error::CryptoError), the class a
+    /// template answers when it makes no signature (as
+    /// [`SigningContext::compute_sighash`] does), before the context is read
+    /// and with nothing asked of the wallet: sign its input through
+    /// `Transaction::sign`. The refusal is no verdict on a script: the
+    /// script was not run, and the words name the door that signs it.
     pub fn sign(&self, context: &SigningContext) -> Result<UnlockingScript> {
-        (self.sign_fn)(context)
+        match &self.sign {
+            SignArm::Now(sign) => sign(context),
+            #[cfg(feature = "wallet")]
+            SignArm::Awaited(_) => Err(crate::Error::CryptoError(
+                AWAITED_TEMPLATE_REFUSAL.to_string(),
+            )),
+        }
     }
 
     /// Estimates the unlocking script length in bytes.
@@ -316,6 +405,11 @@ impl ScriptTemplateUnlock {
         (self.estimate_length_fn)()
     }
 }
+
+/// The synchronous `sign`'s refusal of a template whose signature is awaited.
+#[cfg(feature = "wallet")]
+const AWAITED_TEMPLATE_REFUSAL: &str = "This unlocking template asks a wallet for its signature, \
+     which the synchronous sign cannot await. Sign the input through Transaction::sign.";
 
 impl std::fmt::Debug for ScriptTemplateUnlock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -411,5 +505,33 @@ mod tests {
         assert!(text.starts_with("ScriptTemplateUnlock"), "{text}");
         assert!(text.contains("estimate_length: 74"), "{text}");
         assert!(text.contains(".."), "the opaque rest is not elided: {text}");
+    }
+
+    /// The synchronous `sign` refuses an awaited template before its closure
+    /// reads the context: the closure is never called.
+    #[cfg(feature = "wallet")]
+    #[test]
+    fn the_synchronous_sign_refuses_an_awaited_template_before_its_closure_runs_816() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let read = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&read);
+        let template = ScriptTemplateUnlock::awaited(
+            move |_context: &SigningContext| -> SignFuture {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(UnlockingScript::new()) })
+            },
+            || 73,
+        );
+        let lock = LockingScript::new();
+        let refused = template
+            .sign(&SigningContext::new(&[0xff], 9, 1000, lock.as_script()))
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            crate::Error::CryptoError(AWAITED_TEMPLATE_REFUSAL.to_string())
+        );
+        assert_eq!(read.load(Ordering::SeqCst), 0, "the context is not read");
+        assert_eq!(template.estimate_length(), 73);
     }
 }
