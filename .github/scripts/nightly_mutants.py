@@ -24,6 +24,8 @@ import time
 import tomllib
 import zipfile
 
+import mutants_entries
+
 
 # Each surface's globs. Its tests are no list of its own since #685: a measured file's
 # are the integration targets the reach rule names for it (`selection`).
@@ -496,9 +498,42 @@ DEADLINE = None
 STOP_GRACE_SECONDS = 120
 
 
+# The one configuration the tool is given. The entries live one file a measured source
+# (`.cargo/mutants.d/<source-stem>.toml`) and cargo-mutants reads one file, so every
+# execution of the tool here passes it the assembled file by its own `--config`
+# (`mutants_entries.write_assembled`: the settings of `.cargo/mutants.toml`, then every
+# entry; a tree older than the folder is given its `.cargo/mutants.toml` as it stands).
+# The option is added where the tool is started and never to a stored command: a
+# shard's `command` in `run.json`, a stage's and a re-run's are the forms the judge
+# compares, and the scratch path is the runner's, no part of them.
+ASSEMBLED = {}
+
+
+def tool_config():
+    """The assembled configuration's path, written once a process and tree."""
+    here = str(Path.cwd())
+    if here not in ASSEMBLED:
+        try:
+            ASSEMBLED[here] = mutants_entries.write_assembled()
+        except (ValueError, tomllib.TOMLDecodeError) as fault:
+            raise SystemExit(f"the mutants' entries cannot be assembled: {fault}")
+        print(f"cargo-mutants is given --config {ASSEMBLED[here]}: the settings of "
+              f"{mutants_entries.CONFIG} and the entries of {mutants_entries.entries_dir()}",
+              flush=True)
+    return ASSEMBLED[here]
+
+
+def with_config(command):
+    """A cargo-mutants command as it is started: `--config <the assembled file>` after
+    `cargo mutants`. Any other command is returned as given."""
+    if list(command[:2]) != ["cargo", "mutants"]:
+        return command
+    return [*command[:2], "--config", str(tool_config()), *command[2:]]
+
+
 def stated_apart(candidates, config_text):
     """The listed candidates less the `StructField` mutants an `exclude_re` entry of
-    `.cargo/mutants.toml` names, and those mutants' names (#705).
+    the assembled configuration names, and those mutants' names (#705).
 
     cargo-mutants 27.1.0 applies `exclude_re` to every genre but `StructField`: a
     field-deletion mutant an entry states equivalent is listed and run all the same (run
@@ -544,6 +579,7 @@ def bounded_run(command, environment, where):
     """One cargo-mutants pass under the shard's deadline, when `run` set one: a pass the
     deadline reaches is stopped (`stop_pass`: the tool interrupted, then its session
     killed) and the shard stops with it, `where` naming the pass."""
+    command = with_config(command)
     if DEADLINE is None:
         return subprocess.run(command, check=False, env=environment)
     left = DEADLINE - time.monotonic()
@@ -610,14 +646,17 @@ def run_shard(args, metadata):
     print(shlex.join(command), flush=True)
     # A separate manifest exists even if the baseline or a worker fails.
     with (root / "candidates.json").open("w") as dest:
-        subprocess.run(command + ["--list", "--json"], stdout=dest, check=True, env=environment)
+        subprocess.run(with_config(command) + ["--list", "--json"], stdout=dest, check=True,
+                       env=environment)
     if probe and not (root / "candidates.json").read_text().strip():
         # cargo-mutants 27.1.0 prints nothing when the diff meets no mutant (`NoMutants`,
         # exit 0, before the listing): no candidate.
         (root / "candidates.json").write_text("[]\n")
     candidates = json.loads((root / "candidates.json").read_text())
-    config = Path(".cargo/mutants.toml")
-    kept, stated = stated_apart(candidates, config.read_text() if config.exists() else "")
+    try:
+        kept, stated = stated_apart(candidates, mutants_entries.assembled_text())
+    except (ValueError, tomllib.TOMLDecodeError) as fault:
+        raise SystemExit(f"the mutants' entries cannot be assembled: {fault}")
     if stated and stages == CONFIRMATION_STAGES:
         # #705: the stated `StructField` mutants the tool listed all the same are no
         # candidates, so no stage is given them and the judge counts none of them (a stage
@@ -1657,6 +1696,7 @@ EVERYTHING = {
     ".github/workflows/nightly.yml": "the oracle's jobs, toolchain, corpus pin, timeouts and memory ceiling",
     ".github/scripts/nightly_mutants.py": "the selection, the skips and the score",
     ".github/scripts/affected_tests.py": "the reach rule's reading of the targets that test a file (#685)",
+    ".github/scripts/mutants_entries.py": "the assembly of the one configuration the tool is given: every file's exclusions",
     ".github/scripts/test-runner-memory-ceiling.sh": "the ceiling decides a runaway mutant's outcome",
 }
 
@@ -1784,8 +1824,12 @@ def row_reach(row, measured, root=Path(".")):
     return {file for file in measured if file.split("/")[1] in modules}
 
 
+MUTANTS_SETTINGS = ".cargo/mutants.toml"
+MUTANTS_ENTRIES = ".cargo/mutants.d/"
+
+
 def mutants_exclusions(text):
-    """`.cargo/mutants.toml`'s exclude_re entries and every other key, apart."""
+    """The assembled configuration's exclude_re entries and every other key, apart."""
     config = tomllib.loads(text) if text else {}
     excluded = set(config.pop("exclude_re", []))
     return excluded, config
@@ -1936,10 +1980,14 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
             return reach_rows()
         if is_doc(path):
             return set(), "documentation: never compiled"
-        if path == ".cargo/mutants.toml":
+        if path == MUTANTS_SETTINGS or path.startswith(MUTANTS_ENTRIES):
+            # The settings file or one source's entries file: both sides are read assembled
+            # (`mutants_entries.assembled`), so the move of the entries into the folder, and
+            # of an entry between the two forms, reaches nothing by itself.
             base_ex, base_rest = mutants_exclusions(base_mutants)
             head_ex, head_rest = mutants_exclusions(
-                (root / path).read_text() if head_mutants is None else head_mutants)
+                mutants_entries.assembled_text(root / MUTANTS_SETTINGS)
+                if head_mutants is None else head_mutants)
             if base_rest != head_rest:
                 return None, "a cargo-mutants setting other than exclude_re: every file's mutants"
             files = {excluded_file(p) for p in base_ex ^ head_ex}
@@ -2361,6 +2409,23 @@ def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo, text=True)
 
 
+def assembled_at(repo, commit):
+    """The assembled configuration of a commit's tree (`mutants_entries.assembled`): its
+    `.cargo/mutants.toml` and the files of its `.cargo/mutants.d`, read from git; a commit
+    older than the folder gives its `.cargo/mutants.toml` as it stood, one with neither
+    the empty text."""
+    def shown(path):
+        found = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True,
+                               capture_output=True, check=False)
+        return found.stdout if found.returncode == 0 else None
+
+    listed = subprocess.run(["git", "ls-tree", "--name-only", commit, MUTANTS_ENTRIES],
+                            cwd=repo, text=True, capture_output=True, check=False)
+    names = [n for n in listed.stdout.split("\n") if n.endswith(".toml")]
+    files = {Path(n).name: shown(n) for n in names} if names else None
+    return mutants_entries.assembled(shown(MUTANTS_SETTINGS), files)
+
+
 def probe_diff(repo, base, commit, measured=None):
     """A probe's diff (#705): `base` (a ref or a sha) resolved, its merge base with `commit`,
     the diff of `src/` from that merge base to `commit` (deleted files left out; renames not
@@ -2501,10 +2566,7 @@ def plan(args):
             changed = git(repo, "diff", "--name-only", "--no-renames",
                           f"{base['commit']}..{commit}").split()
             result["changed"] = changed
-            try:
-                base_mutants = git(repo, "show", f"{base['commit']}:.cargo/mutants.toml")
-            except subprocess.CalledProcessError:
-                base_mutants = ""
+            base_mutants = assembled_at(repo, base["commit"])
             try:
                 base_rows = git(repo, "show", f"{base['commit']}:tests/CLAUDE.md")
             except subprocess.CalledProcessError:

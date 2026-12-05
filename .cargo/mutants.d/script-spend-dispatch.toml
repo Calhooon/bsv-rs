@@ -1,0 +1,21 @@
+# The equivalence entries of src/script/spend/dispatch.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/script/spend/dispatch.rs:25:13 (the `OP_0` arm of `Spend::execute_opcode` deleted) and
+  # 27:13 (its data-push arm deleted), with `Spend::op_0` and `Spend::op_push_data` of
+  # src/script/spend/push.rs each replaced by `Ok(())` (their two entries are that source's,
+  # in `script-spend-push.toml`, which names their lines) (#705, the complete run
+  # 46886154726 at 6d0e5577). The rule: `execute_opcode` is never entered with an opcode at or
+  # below OP_PUSHDATA4 (0x4e). `Spend::step` (spend/mod.rs:729-742), its one caller, pushes an
+  # executed opcode at or below OP_PUSHDATA4 itself and calls `execute_opcode` only for an
+  # executed opcode above it or, in a branch not executed, for OP_IF to OP_ENDIF (0x63 to 0x68);
+  # the node's loop pushes in the same place, ahead of its switch (bitcoin-sv v1.2.3
+  # interpreter.cpp:473-484), as the reference's does (Spend.ts:961 at ts-stack@edf6e03). The two arms are the
+  # dispatch's fallback and `op_0` and `op_push_data` have no other caller, on the `Chunks` and
+  # the `Bytes` program alike (one `step`). Three independent reads accept the four as equivalent. The
+  # entries are removed when `step` sends an executed push to `execute_opcode`, where every
+  # interpreter suite kills all four.
+  '^src/script/spend/dispatch\.rs:25:13: delete match arm OP_0 in Spend::execute_opcode$',
+  '^src/script/spend/dispatch\.rs:27:13: delete match arm 0x01\.\.= 0x4b \| OP_PUSHDATA1 \| OP_PUSHDATA2 \| OP_PUSHDATA4 in Spend::execute_opcode$',
+]

@@ -1,0 +1,21 @@
+# The equivalence entries of src/transaction/beef_raw_frame.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/transaction/beef_raw_frame.rs:42:14, `n > MAX_SAFE` to `>=` and to `==` in Scan::skip, and
+  # 73:76, `|` to `^` in Scan::var_int (#817, the complete run 46809018009 at e83693d1). The
+  # rules: `skip`'s two clauses return one refusal, EXCEEDS, and the second, `n > left`, holds
+  # for every n at or past 2^53 - 1, since `left` is the bytes remaining of a slice, below 2^53
+  # on any machine that runs this crate (a slice may hold up to isize::MAX bytes, but no address
+  # space maps 8 PiB; below 2^32 on 32 bits), so `>=` (which differs at n = 2^53 - 1
+  # alone) and `==` (which lets n past 2^53 - 1 fall to the second clause) give the same Ok, Err
+  # and words; `var_int` caps every length it returns at 2^53 - 1 besides. `(v << 8)` has its
+  # low eight bits zero and `u64::from(x)` only those, so `^` equals `|` on every input. The
+  # reference's `skipBytes` refuses an unsafe length and one past the buffer in one sentence
+  # (BeefTx.ts:16-19 at ts-stack@edf6e03) and its `readVarIntNumStrict` reads the same
+  # little-endian value. Three reads: the cold read (EQUIVALENT x3, 0.9 and 0.97), the
+  # adversarial read (EQUIVALENT x3, 0.95 and 0.99), the rule read (EQUIVALENT x3, 0.95).
+  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with >= in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:42:14: replace > with == in Scan<'_>::skip$''',
+  '''^src/transaction/beef_raw_frame\.rs:73:76: replace \| with \^ in Scan<'_>::var_int$''',
+]

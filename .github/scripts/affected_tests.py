@@ -40,7 +40,7 @@ EVERYTHING = {
 }
 EVERYTHING_UNDER = {
     "src/error/": "the Error enum's parts",
-    ".cargo/config": "cargo's configuration: every build (`.cargo/mutants.toml` is the night's alone)",
+    ".cargo/config": "cargo's configuration: every build (`.cargo/mutants.toml` and `.cargo/mutants.d/` are the night's alone)",
     ".config/": "nextest's configuration",
 }
 # Run apart from the integration step, each by a step of its own (tests/arch_ci_runs_every_test.rs).

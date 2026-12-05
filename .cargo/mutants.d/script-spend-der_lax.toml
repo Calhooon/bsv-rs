@@ -1,0 +1,30 @@
+# The equivalence entries of src/script/spend/der_lax.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/script/spend/der_lax.rs:94:26, `>` to `==` and to `>=` (the sequence's long-form length
+  # against the input), 106:13, `>` to `==` and to `>=`, and 106:27, `-` to `+` (R's length against
+  # the bytes left), all in `parse` (#705, the complete run 46886154726 at 6d0e5577). The rule:
+  # after either bound the next read is a tag, `input.get(pos) != Some(&0x02)` (der_lax.rs:100,
+  # 112), which answers `None` for every position at or past the input's end, the answer the
+  # bound gives; the node's parse has the same shape (bitcoin-sv v1.2.2 pubkey.cpp:55-65,95-105,
+  # `pos == inputlen || input[pos] != 0x02` after each bound). So a bound that also refuses at
+  # equality (`>=`), one that refuses at equality alone (`==`) and one that refuses less often
+  # (`+`) each leave every input's answer as it is: where the forms differ the position is at or
+  # past the end and the tag read returns `None`. `pos` is at most the input's length there
+  # (`integer_length` advances only past bytes it read), so the subtraction never wraps. The
+  # sums cannot overflow where `usize` is 64 bits: the sequence's count is at most 127 and an
+  # integer's length below 2^56 (seven length bytes, der_lax.rs:53). 106:13's `==` form is
+  # equivalent on those targets alone, the mutation run's: where `usize` is 32 bits a length that
+  # saturates makes its `pos += rlen` overflow, and
+  # `an_r_length_past_the_input_is_refused_at_any_size_705` (der_lax_tests.rs) fails under it
+  # there; 94:26's two forms and 106:13's `>=` hold at either width, and 106:27's `+` at either
+  # width for every input under 1,431,655,765 bytes (a 32-bit `pos + rlen` wraps only past that,
+  # and the interpreter hands the parse a signature of at most 73 bytes). Three independent reads
+  # accept the five as equivalent where `usize` is 64 bits.
+  '^src/script/spend/der_lax\.rs:94:26: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:94:26: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with == in parse$',
+  '^src/script/spend/der_lax\.rs:106:13: replace > with >= in parse$',
+  '^src/script/spend/der_lax\.rs:106:27: replace - with \+ in parse$',
+]

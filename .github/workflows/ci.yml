@@ -946,8 +946,9 @@ jobs:
         if: steps.plan.outputs.docs_only != 'true'
         run: test -f Cargo.lock || cargo generate-lockfile
 
-      # every .cargo/mutants.toml equivalence entry names exactly one listed mutant (#663): a
-      # stale entry excludes nothing and its file reads below its true figure in the nightly.
+      # every equivalence entry of .cargo/mutants.d/ names exactly one listed mutant and sits in
+      # its own source's file (#663): a stale entry excludes nothing and its file reads below its
+      # true figure in the nightly.
       # A listing builds nothing (seven files, about six seconds). cargo-mutants is the
       # nightly's version, installed as the nightly installs it (`cargo install --locked`) into
       # the cargo home; the cache above keeps ~/.cargo/bin and its key carries the job's

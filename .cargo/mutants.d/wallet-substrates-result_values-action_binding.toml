@@ -1,0 +1,14 @@
+# The equivalence entries of src/wallet/substrates/result_values/action_binding.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # The complete run of 2026-12-02 (`nightly.yml` run 46886154726 at `6d0e5577`, #705), five
+  # survivors of the HTTP JSON result checks that cannot change an answer, read against
+  # WalletResultValidation.ts:1118-1150 and 1430-1441 and the toolbox's identityUtils.ts:177-213
+  # and 252-283 at ts-stack@edf6e03. Three independent reads accept the five as equivalent.
+  # src/wallet/substrates/result_values/action_binding.rs:274:28, `requested_count > 1` to `>=`
+  # in `outputs`: with one requested output the slice match finds it or misses, and the count
+  # the mutant also builds holds no entry the slice match missed, so the refusal and its words
+  # are the same; with none the loop never runs. Only the hashing moves.
+  '^src/wallet/substrates/result_values/action_binding\.rs:274:28: replace > with >= in outputs$',
+]

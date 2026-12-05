@@ -1,0 +1,13 @@
+# The equivalence entries of src/identity/client_door_args.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/identity/client_door_args.rs:36:5, contact_key replaced by `Ok(())` (#705). Its one caller,
+  # resolve_by_identity_key with contacts (client.rs), calls ContactsManager::get_contact next,
+  # which runs the same contact_identity_key check ahead of everything else, before any wallet call
+  # (contacts.rs), so the same refusal in the same words comes back with nothing done between;
+  # tests/identity_door_args_818b.rs pins the refusal at that door and
+  # tests/contacts_key_arguments.rs get_contact's. The entry goes if get_contact's order changes.
+  # Three independent reads accept it as equivalent.
+  '^src/identity/client_door_args\.rs:36:5: replace contact_key -> Result<\(\)> with Ok\(\(\)\)$',
+]

@@ -17,6 +17,18 @@ from unittest.mock import patch
 
 import nightly_mutants as nightly
 
+
+def setUpModule():
+    """Every assembled configuration a test's run writes (`nightly.tool_config`, by way of
+    `mutants_entries.write_assembled`) goes to a scratch folder of this module's, removed
+    at its end, never to the host's own temporary folder."""
+    scratch = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(scratch.cleanup)
+    held = patch.object(nightly.mutants_entries.tempfile, "gettempdir",
+                        return_value=scratch.name)
+    held.start()
+    unittest.addModuleCleanup(held.stop)
+
 # #791: a plan's hour, inside this crate's window and outside every window.
 INSIDE = datetime(2026, 11, 5, 7, 0, tzinfo=timezone.utc)
 OUTSIDE = datetime(2026, 11, 5, 12, 30, tzinfo=timezone.utc)
@@ -1136,6 +1148,21 @@ class ReachRuleFixture(unittest.TestCase):
             self.assertEqual(reasons[path]["files"], "everything")
             self.assertEqual(len(files), 8)
 
+    def test_a_change_to_the_assembling_script_re_measures_everything(self):
+        # The run gives the tool the configuration `mutants_entries.py` assembles: a change
+        # to that script alone can change every file's exclusions, so it is no night of
+        # nothing to measure.
+        path = ".github/scripts/mutants_entries.py"
+        everything, reasons, files = self.reach(path)
+        self.assertEqual(everything, path)
+        self.assertEqual(reasons[path]["files"], "everything")
+        self.assertEqual(len(files), 8)
+        self.land(path, "# changed\n")
+        planned = self.plan()
+        self.assertEqual(planned["reach"][path]["files"], "everything")
+        self.assertEqual(sum(len(f) for f in planned["files"].values()), 8)
+        self.assertEqual(planned["carried"], [])
+
     def test_documentation_re_measures_nothing(self):
         self.assertEqual(self.files("docs/NIGHTLY.md", "CHANGELOG.md", "src/script/CLAUDE.md",
                                     "tests/CLAUDE.md", "fuzz/fuzz_targets/x.rs",
@@ -1152,6 +1179,90 @@ class ReachRuleFixture(unittest.TestCase):
         everything, _, _ = self.reach(".cargo/mutants.toml",
                                       head_mutants=head.replace("^src", "src", 1))
         self.assertEqual(everything, ".cargo/mutants.toml")
+
+    BEEF_ENTRY = "'^src/transaction/beef\\.rs:9:9: replace < with <='"
+
+    def folder(self, **files):
+        """The fixture tree moved to the folder's form: the settings file holding no
+        entry, `files` the folder's (name to its entries)."""
+        (self.repo / ".cargo/mutants.toml").write_text("# the rule of the list\n")
+        (self.repo / ".cargo/mutants.d").mkdir(exist_ok=True)
+        for name, entries in files.items():
+            (self.repo / ".cargo/mutants.d" / f"{name}.toml").write_text(
+                "exclude_re = [\n" + "".join(f"  {e},\n" for e in entries) + "]\n")
+
+    def test_the_move_of_the_entries_into_the_folder_re_measures_nothing(self):
+        # The base holds its entry in `.cargo/mutants.toml`, the head the same entry in the
+        # folder: both read assembled, the set is the same.
+        self.folder(**{"script-script": ["'^src/script/script\\.rs:1:1: replace parse'"]})
+        self.assertEqual(self.files(".cargo/mutants.toml", ".cargo/mutants.d/script-script.toml"),
+                         set())
+
+    def test_a_changed_entries_file_re_measures_the_file_its_entries_name(self):
+        self.folder(**{"script-script": ["'^src/script/script\\.rs:1:1: replace parse'"],
+                       "transaction-beef": [self.BEEF_ENTRY]})
+        everything, reasons, files = self.reach(".cargo/mutants.d/transaction-beef.toml")
+        self.assertEqual((everything, files), (None, {"src/transaction/beef.rs"}))
+        self.assertEqual(reasons[".cargo/mutants.d/transaction-beef.toml"]["why"],
+                         "the exclusions added or removed name these files")
+        # A removed file (its last entry gone) re-measures its source the same way.
+        (self.repo / ".cargo/mutants.d/script-script.toml").unlink()
+        self.assertEqual(self.files(".cargo/mutants.d/script-script.toml",
+                                    ".cargo/mutants.d/transaction-beef.toml"),
+                         {"src/script/script.rs", "src/transaction/beef.rs"})
+
+    def test_a_setting_beside_the_folder_re_measures_everything(self):
+        self.folder(**{"script-script": ["'^src/script/script\\.rs:1:1: replace parse'"]})
+        (self.repo / ".cargo/mutants.toml").write_text("timeout_multiplier = 2\n")
+        everything, _, _ = self.reach(".cargo/mutants.toml")
+        self.assertEqual(everything, ".cargo/mutants.toml")
+
+    def test_a_commits_configuration_is_read_assembled_in_either_form(self):
+        old = self.FILES[".cargo/mutants.toml"]
+        self.assertEqual(nightly.assembled_at(self.repo, self.base), old)
+        self.folder(**{"script-script": ["'^src/script/script\\.rs:1:1: replace parse'"],
+                       "transaction-beef": [self.BEEF_ENTRY]})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the entries one file a source")
+        head = self.git("rev-parse", "HEAD")
+        read = nightly.assembled_at(self.repo, head)
+        self.assertEqual(read, nightly.mutants_entries.assembled_text(
+            self.repo / ".cargo/mutants.toml"))
+        self.assertEqual(nightly.mutants_exclusions(read), (
+            {"^src/script/script\\.rs:1:1: replace parse",
+             "^src/transaction/beef\\.rs:9:9: replace < with <="}, {}))
+        self.git("rm", "-q", "-r", ".cargo")
+        self.git("commit", "-q", "-m", "no configuration")
+        self.assertEqual(nightly.assembled_at(self.repo, self.git("rev-parse", "HEAD")), "")
+
+    def test_the_plan_reads_the_complete_runs_entries_in_the_form_its_commit_holds(self):
+        # The complete run's commit holds the old form; the night's tree the folder, with
+        # one entry more: the plan re-measures that entry's file and no other.
+        self.folder(**{"script-script": ["'^src/script/script\\.rs:1:1: replace parse'"],
+                       "transaction-beef": [self.BEEF_ENTRY]})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the entries one file a source, and one more")
+        planned = self.plan()
+        self.assertEqual(planned["files"], {"beef": ["src/transaction/beef.rs"]})
+        self.assertEqual(planned["reach"][".cargo/mutants.toml"]["files"],
+                         ["src/transaction/beef.rs"])
+
+    def test_the_plan_reads_a_complete_run_whose_commit_holds_the_folder(self):
+        # The complete run's commit holds the folder's form too; the night's tree adds one
+        # entry in another source's file: the plan re-measures that file and no other (a
+        # base read as its `.cargo/mutants.toml` alone would read every entry as added).
+        script = ["'^src/script/script\\.rs:1:1: replace parse'"]
+        self.folder(**{"script-script": script})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the complete run's commit, the entries in the folder")
+        self.base = self.git("rev-parse", "HEAD")
+        self.folder(**{"script-script": script, "transaction-beef": [self.BEEF_ENTRY]})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "one entry more, in a file of its own")
+        planned = self.plan()
+        self.assertEqual(planned["files"], {"beef": ["src/transaction/beef.rs"]})
+        self.assertEqual(planned["reach"][".cargo/mutants.d/transaction-beef.toml"]["files"],
+                         ["src/transaction/beef.rs"])
 
     def plan(self, mode="incremental", record=True, at=OUTSIDE, max_parallel=None, probe=None):
         commit = self.git("rev-parse", "HEAD")
@@ -3300,15 +3411,16 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
         self.assertIn("an exclude_re entry is no pattern here", str(stop.exception))
 
     def test_705_every_entry_of_the_tree_is_a_pattern_here(self):
-        text = (self.ROOT / ".cargo/mutants.toml").read_text()
-        excluded, _ = nightly.mutants_exclusions(text)
+        text = nightly.mutants_entries.assembled_text(self.ROOT / ".cargo/mutants.toml")
+        excluded, rest = nightly.mutants_exclusions(text)
         self.assertTrue(excluded)
+        self.assertEqual(rest, {})
         self.assertEqual(nightly.stated_apart([], text), ([], []))
 
     def test_705_the_trees_three_field_entries_name_the_runs_three_survivors(self):
         # The run named them at 404:21, 405:21 and 406:21 (83b68c4e); the release's later
         # changes to the file moved the three lines, and the entries with them, to 447 to 449.
-        text = (self.ROOT / ".cargo/mutants.toml").read_text()
+        text = nightly.mutants_entries.assembled_text(self.ROOT / ".cargo/mutants.toml")
         names = [self.FIELD.replace(":404:21:", ":447:21:"),
                  self.FIELD.replace(":404:21:", ":448:21:").replace("protocol_id", "key_id"),
                  self.FIELD.replace(":404:21:", ":449:21:").replace("protocol_id",
@@ -3333,7 +3445,7 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
              "crate::wallet::GetPublicKeyArgs expression in IdentityClient<W>::get_identity_key")
     WHOLE = ["t_a", "t_b"]
 
-    def shard(self, listing, stages):
+    def shard(self, listing, stages, folder=False):
         """`run` on a shard of `src/identity/client.rs` whose listing is `listing`, the
         tool faked as cargo-mutants 27.1.0 behaves on a real listing: the one pass (no
         `--re`, no `--in-diff`) tests every listed mutant; a pass of names and lines tests
@@ -3347,7 +3459,13 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         os.chdir(temp.name)
         Path(".cargo").mkdir()
-        Path(".cargo/mutants.toml").write_text(self.config(self.ENTRY))
+        if folder:
+            Path(".cargo/mutants.toml").write_text("# the rule of the list\n")
+            Path(".cargo/mutants.d").mkdir()
+            Path(".cargo/mutants.d/identity-client.toml").write_text(self.config(self.ENTRY))
+        else:
+            Path(".cargo/mutants.toml").write_text(self.config(self.ENTRY))
+        self.listings, self.configs = [], {}
         file = "src/identity/client.rs"
         Path(file).parent.mkdir(parents=True)
         Path(file).write_text("".join(f"line {n}\n" for n in range(1, 411)))
@@ -3358,7 +3476,11 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
         output, passes = Path(temp.name) / "run", []
 
         def cargo(command, stdout=None, **_):
+            if "--config" in command:
+                given = command[command.index("--config") + 1]
+                self.configs[given] = Path(given).read_text()
             if "--list" in command:
+                self.listings.append(command)
                 stdout.write(json.dumps(listing))
                 return subprocess.CompletedProcess(command, 0)
             passes.append(command)
@@ -3393,6 +3515,41 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
         return (status, passes, json.loads((output / "run.json").read_text()),
                 json.loads((output / "candidates.json").read_text()), printed.getvalue(),
                 nightly.collect(artifact, None, {}))
+
+    def test_every_pass_is_started_with_the_assembled_configuration_and_none_stores_it(self):
+        # The tree in the folder's form: the stated field deletion is read from its source's
+        # file; the listing and each pass are given `--config <the assembled file>` and the
+        # commands `run.json` keeps (the forms the judge compares) carry no scratch path.
+        other, field = self.listed(self.OTHER), self.listed(self.FIELD)
+        status, passes, metadata, candidates, printed, judged = self.shard(
+            [other, field], 2, folder=True)
+        self.assertEqual((status, candidates, metadata["stated"]), (0, [other], [self.FIELD]))
+        self.assertEqual(judged["errors"], [])
+        started = [*self.listings, *passes]
+        self.assertEqual(len(self.listings), 1)
+        for command in started:
+            self.assertEqual(command[:3], ["cargo", "mutants", "--config"])
+            self.assertEqual(command.count("--config"), 1)
+        given = {command[3] for command in started}
+        self.assertEqual(len(given), 1)
+        self.assertEqual(self.configs, {given.pop(): nightly.mutants_entries.assembled(
+            "# the rule of the list\n",
+            {"identity-client.toml": self.config(self.ENTRY)})})
+        self.assertNotIn("--config", metadata["command"])
+        for stage in metadata["stages"]:
+            self.assertNotIn("--config", stage["command"])
+        self.assertIn("cargo-mutants is given --config ", printed)
+
+    def test_a_tree_older_than_the_folder_is_given_its_own_file(self):
+        status, passes, metadata, _, _, _ = self.shard(
+            [self.listed(self.OTHER), self.listed(self.FIELD)], 2)
+        self.assertEqual((status, metadata["stated"]), (0, [self.FIELD]))
+        self.assertEqual(list(self.configs.values()), [self.config(self.ENTRY)])
+
+    def test_a_command_that_is_not_the_tools_is_started_as_given(self):
+        self.assertEqual(nightly.with_config(["git", "status"]), ["git", "status"])
+        self.assertEqual(nightly.with_config(["cargo", "test", "--lib"]),
+                         ["cargo", "test", "--lib"])
 
     def test_705_the_two_stages_are_given_no_stated_field_deletion(self):
         other, field = self.listed(self.OTHER), self.listed(self.FIELD)

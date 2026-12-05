@@ -1,0 +1,27 @@
+# The equivalence entries of src/script/flags.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/script/flags.rs:189:35, `<<` to `>>` in `P2SH`'s constant, and the nine `|` to `^` of the
+  # two flag sets: 291:13 to 296:13 (`STANDARD_ONLY`) and 361:13 to 363:13 (`MEMPOOL_ONLY`) (#705,
+  # the complete run 46886154726 at 6d0e5577). The rules: `1 << 0` and `1 >> 0` are both 1
+  # (bitcoin-sv v1.2.2 script_flags.h, `SCRIPT_VERIFY_P2SH = (1U << 0)`); every named flag is one
+  # bit and no two share one (flags.rs:189-228, the node's bit values), so over the operands of
+  # either set `^` and `|` give one word at each of the nine sites, whatever the precedence, each
+  # sub-expression being of disjoint bits. The invariant's own pin is
+  # `every_named_flag_is_one_bit_of_its_own_705` (flags_tests.rs), which also holds both sets'
+  # values; the `&` forms of the same sites are not equivalent and are killed (the six of
+  # `STANDARD_ONLY` by the words' reference values, the three of `MEMPOOL_ONLY` by
+  # `a_word_is_a_mempool_word_only_with_all_four_mempool_bits_705`). Three independent reads
+  # accept the ten as equivalent.
+  '^src/script/flags\.rs:189:35: replace << with >>$',
+  '^src/script/flags\.rs:291:13: replace \| with \^$',
+  '^src/script/flags\.rs:292:13: replace \| with \^$',
+  '^src/script/flags\.rs:293:13: replace \| with \^$',
+  '^src/script/flags\.rs:294:13: replace \| with \^$',
+  '^src/script/flags\.rs:295:13: replace \| with \^$',
+  '^src/script/flags\.rs:296:13: replace \| with \^$',
+  '^src/script/flags\.rs:361:13: replace \| with \^$',
+  '^src/script/flags\.rs:362:13: replace \| with \^$',
+  '^src/script/flags\.rs:363:13: replace \| with \^$',
+]

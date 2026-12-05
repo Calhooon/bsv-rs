@@ -1,0 +1,15 @@
+# The equivalence entries of src/script/spend/script_code.rs: each with its rule above it, as
+# `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
+# source's file (`mutants_entries.py` refuses it here).
+exclude_re = [
+  # src/script/spend/script_code.rs:102:26, `<` to `<=` in `next_op` (#705, the same run). The
+  # mutant differs only for an instruction that ends exactly at the script's end, answering
+  # `None` where the walk answers the end. Its one caller, `find_and_delete`, looks for the
+  # pattern at an instruction's start before it reads the instruction, and appends the bytes from
+  # the last position read to the end after the walk: the original copies that last instruction
+  # on one more turn and appends nothing, the mutant stops and appends the same bytes, `found`
+  # the same (bitcoin-sv v1.2.3 script.h:192,201-224, the same walk and tail; the unit cases of
+  # src/script/spend/script_code_tests.rs hold the walk). Three independent reads accept it as
+  # equivalent.
+  '^src/script/spend/script_code\.rs:102:26: replace < with <= in next_op$',
+]

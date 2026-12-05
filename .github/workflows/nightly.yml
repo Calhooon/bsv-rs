@@ -437,7 +437,7 @@ jobs:
         with:
           toolchain: stable
 
-      # #663: every .cargo/mutants.toml equivalence entry names exactly one
+      # #663: every equivalence entry of .cargo/mutants.d/ names exactly one
       # mutant of the pin's listing (`cargo mutants --list`, nothing built), or
       # the run is refused before any shard: a stale entry excludes nothing, its
       # mutant runs and survives, and the file reads below its true figure. The
