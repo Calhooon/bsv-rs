@@ -1,6 +1,6 @@
-"""`rows_from_sources.py` writes back the rows it read (the rows lane, 2026-11-12).
+"""`rows_from_sources.py` writes back the rows it read (2026-11-12).
 
-The fix-817 lane ran the writer without `--check` and saw two rows of `tests/CLAUDE.md`
+A run of the writer without `--check` saw two rows of `tests/CLAUDE.md`
 rewritten: `shamir_backup_854.rs`'s `||` inside backticks and `front_page.rs`'s `|` inside
 backticks were read as cell boundaries (`affected_tests.row_cells`, a split on every
 unescaped `|`) and written back as `` ` |  | ` `` and `` ` | ` ``. The invariant is the
@@ -93,9 +93,10 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(files, [("a.rs", "a"), ("b.rs", "b")])
 
     def test_the_two_rows_the_finder_saw_are_read_whole(self):
-        text = (REPO / "tests" / "CLAUDE.md").read_text(encoding="utf-8")
         for stem in ("shamir_backup_854", "front_page"):
-            [line] = [line for line in text.split("\n") if line.startswith(f"| `{stem}.rs` |")]
+            text = (REPO / "tests" / "rows" / f"{stem}.md").read_text(encoding="utf-8")
+            [line] = text.splitlines()
+            self.assertTrue(line.startswith(f"| `{stem}.rs` |"), stem)
             self.assertEqual(len(affected.row_cells(line)), 5, stem)
 
 
@@ -136,8 +137,9 @@ def tree_copy(target):
     vectors (no reading of a row looks into them)."""
     shutil.copy2(REPO / "Cargo.toml", target / "Cargo.toml")
     shutil.copytree(REPO / "src", target / "src")
+    data = {"vectors", "sibling", "chain_vectors"}  # under `tests/` itself: no source of a binary
     shutil.copytree(REPO / "tests", target / "tests",
-                    ignore=shutil.ignore_patterns("vectors", "sibling", "chain_vectors"))
+                    ignore=lambda folder, names: data & set(names) if Path(folder) == REPO / "tests" else ())
 
 
 class GeneratorIdentity(unittest.TestCase):
@@ -147,42 +149,192 @@ class GeneratorIdentity(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", str(SCRIPT), "--root", str(root), *extra],
                               capture_output=True, text=True, check=False)
 
+    @staticmethod
+    def rows_of(root):
+        return {p.name: p.read_bytes() for p in sorted((root / "tests" / "rows").iterdir())}
+
     def test_the_writer_is_the_identity_on_the_tree(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             tree_copy(root)
-            before = (root / "tests" / "CLAUDE.md").read_bytes()
+            before = self.rows_of(root)
+            guide = (root / "tests" / "CLAUDE.md").read_bytes()
+            self.assertGreater(len(before), 500)
             check = self.run_writer(root, "--check")
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             wrote = self.run_writer(root)
             self.assertEqual(wrote.returncode, 0, wrote.stdout + wrote.stderr)
-            after = (root / "tests" / "CLAUDE.md").read_bytes()
+            after = self.rows_of(root)
+            self.assertEqual((root / "tests" / "CLAUDE.md").read_bytes(), guide)
             if after != before:
-                old, new = before.decode("utf-8").split("\n"), after.decode("utf-8").split("\n")
-                moved = [(i + 1, a[:120], b[:120]) for i, (a, b) in enumerate(zip(old, new)) if a != b]
-                self.fail(f"the writer rewrote {len(moved)} lines of a tree --check passes "
-                          f"(lines {len(old)} -> {len(new)}): {moved[:3]}")
+                moved = [name for name in sorted(set(before) | set(after))
+                         if before.get(name) != after.get(name)]
+                self.fail(f"the writer rewrote {len(moved)} row files of a tree --check passes "
+                          f"({len(before)} -> {len(after)} files): {moved[:3]}")
 
     def test_the_writer_keeps_crlf_spacing_and_non_ascii_text(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "src" / "script").mkdir(parents=True)
-            (root / "Cargo.toml").write_text('[package]\nname = "bsv-rs"\n')
-            (root / "src" / "lib.rs").write_text("pub mod script;\n")
-            (root / "src" / "script" / "mod.rs").write_text("pub fn run() {}\n")
-            (root / "tests").mkdir()
-            (root / "tests" / "a.rs").write_text("use bsv_rs::script::run;\n")
-            (root / "tests" / "b.rs").write_text("use bsv_rs::script::run;\n")
-            table = ("# tests\r\n\r\n## Files\r\n\r\n"
-                     "| File | Tests | Feature Gate | Modules | Description |\r\n"
-                     "|------|------:|---|---|---|\r\n"
-                     "| `a.rs` |1| none |  `script`  | é `x || y` \\| ``a`|`b`` &#10; 😀 |\r\n"
-                     "| `b.rs` | 1 | none | none | needs `script` |\r\n")
-            (root / "tests" / "CLAUDE.md").write_bytes(table.encode("utf-8"))
+            fixture_tree(root)
+            a = "| `a.rs` |1| none |  `script`  | é `x || y` \\| ``a`|`b`` &#10; 😀 |\r\n"
+            b = "| `b.rs` | 1 | none | none | needs `script` |\r\n"
+            (root / "tests" / "rows" / "a.md").write_bytes(a.encode("utf-8"))
+            (root / "tests" / "rows" / "b.md").write_bytes(b.encode("utf-8"))
             self.assertEqual(self.run_writer(root).returncode, 0)
-            after = (root / "tests" / "CLAUDE.md").read_bytes().decode("utf-8")
-            self.assertEqual(after, table.replace("| none | needs", "| `script` | needs"))
+            self.assertEqual((root / "tests" / "rows" / "a.md").read_bytes().decode("utf-8"), a)
+            self.assertEqual((root / "tests" / "rows" / "b.md").read_bytes().decode("utf-8"),
+                             b.replace("| none | needs", "| `script` | needs"))
             self.assertEqual(self.run_writer(root, "--check").returncode, 0)
+
+
+def fixture_tree(root):
+    """A crate of one module and two binaries of one test each, with no row yet."""
+    (root / "src" / "script").mkdir(parents=True)
+    (root / "Cargo.toml").write_text('[package]\nname = "bsv-rs"\n')
+    (root / "src" / "lib.rs").write_text("pub mod script;\n")
+    (root / "src" / "script" / "mod.rs").write_text("pub fn run() {}\n")
+    (root / "tests" / "rows").mkdir(parents=True)
+    (root / "tests" / "a.rs").write_text("use bsv_rs::script::run;\n#[test]\nfn a() { run() }\n")
+    (root / "tests" / "b.rs").write_text("use bsv_rs::script::run;\n#[test]\nfn b() { run() }\n")
+    (root / "tests" / "CLAUDE.md").write_text("# tests\n\n## Files\n\nThe rows: `tests/rows/`.\n")
+
+
+def row(stem, tests="1", words="d"):
+    return f"| `{stem}.rs` | {tests} | none | `script` | {words} |\n"
+
+
+class OneRowAFile(unittest.TestCase):
+    """One row a file: a binary's row is the one line of
+    `tests/rows/<stem>.md`, and `--check` refuses a folder of another form."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        fixture_tree(self.root)
+        self.rows = self.root / "tests" / "rows"
+        (self.rows / "a.md").write_text(row("a"))
+        (self.rows / "b.md").write_text(row("b"))
+
+    def test_a_folder_of_one_row_a_binary_passes_and_prints_as_the_table(self):
+        self.assertEqual(rows.check(self.root), [])
+        self.assertEqual(rows.table(self.root), rows.HEADER + row("a") + row("b"))
+        self.assertEqual(sorted(nightly.test_rows(self.root)), ["a", "b"])
+
+    def test_a_binary_with_no_row_file_is_refused(self):
+        (self.rows / "b.md").unlink()
+        self.assertEqual(rows.check(self.root), [
+            f"tests/b.rs: no row in tests/rows/ (its row is the one line of tests/rows/b.md); "
+            f"{rows.SENTENCE}"])
+
+    def test_a_row_file_with_no_binary_is_refused(self):
+        (self.rows / "gone.md").write_text(row("gone"))
+        self.assertEqual(rows.check(self.root), [
+            "tests/rows/gone.md: its row names `gone.rs`, which is no file of the tree; a row "
+            "file with no test binary is removed with it"])
+        # a file a binary declares and a directory are files of the tree
+        (self.root / "tests" / "support").mkdir()
+        (self.root / "tests" / "support" / "gone.rs").write_text("pub fn h() {}\n")
+        (self.root / "tests" / "data").mkdir()
+        (self.rows / "gone.md").write_text("| `support/gone.rs` | 1 (in `a`) | none | none | d |\n")
+        (self.rows / "data.md").write_text("| `data/` | none | none | none | d |\n")
+        (self.rows / "run.md").write_text("| `src/script/run.rs` | 1 | none | none | d |\n")
+        (self.root / "src" / "script" / "run.rs").write_text("fn t() {}\n")
+        self.assertEqual(rows.check(self.root), [])
+
+    def test_a_row_file_is_one_row_line_named_by_its_stem(self):
+        form = ("a row file is one line, its binary's table row (`| `<stem>.rs` | ... |`), "
+                "ending in a newline")
+        missing = [f"tests/a.rs: no row in tests/rows/ (its row is the one line of "
+                   f"tests/rows/a.md); {rows.SENTENCE}"]
+        for text, unread in ((row("a") + row("a"), []), (row("a")[:-1], []), ("", missing),
+                             ("the row of a\n", missing), (row("a") + "\n", []),
+                             ("words that end as a row does |\n", missing),
+                             (row("a")[:-3] + "\n", [f"tests/a.rs: its row does not name script; "
+                                                     f"{rows.SENTENCE}"])):
+            (self.rows / "a.md").write_text(text)
+            self.assertEqual(rows.check(self.root), [f"tests/rows/a.md: {form}"] + unread, repr(text))
+        # one line by every separator a reader splits at: a second row behind a bare carriage
+        # return, a line or paragraph separator in a description (the readers' row ends there)
+        for text in (row("a")[:-1] + "\r" + row("b"), row("a", words="d\u2028e"),
+                     row("a", words="d\u2029e"), row("a", words="d\x0ce"), row("a")[:-1] + "\r\r\n"):
+            (self.rows / "a.md").write_bytes(text.encode("utf-8"))
+            self.assertEqual(rows.check(self.root)[0], f"tests/rows/a.md: {form}", repr(text))
+        # a row ending in a carriage return and a newline is one line, kept as written
+        (self.rows / "a.md").write_bytes((row("a")[:-1] + "\r\n").encode("utf-8"))
+        self.assertEqual(rows.check(self.root), [])
+        (self.rows / "a.md").write_text(row("a"))
+        # a directory of a row file's name is no row file, and no reader opens it
+        (self.rows / "dir.md").mkdir()
+        self.assertEqual(rows.check(self.root), [
+            "tests/rows/dir.md: not a row file; the folder holds `<stem>.md` files alone"])
+        self.assertEqual(rows.table(self.root), rows.HEADER + row("a") + row("b"))
+        self.assertEqual(rows.write(self.root)[0], {})
+        (self.rows / "dir.md").rmdir()
+        # a row is named by its File cell's opening name, its last component less `.rs` alone
+        for cell, name in (("`a.rs`", "a"), ("`support/a.rs`, `b.rs`", "a"), ("`transaction/`", "transaction"),
+                           ("`data/x.json`", "x.json"), ("none", None)):
+            self.assertEqual(rows.row_name(f"| {cell} | 1 | none | none | d |"), name, cell)
+        (self.rows / "notes.txt").write_text("x\n")
+        (self.rows / "c.md").write_text(row("b"))
+        (self.rows / "b.md").unlink()
+        self.assertEqual(rows.check(self.root), [
+            "tests/rows/c.md: its row's File cell opens with `b`; a row file is named by its "
+            "row's stem (tests/rows/b.md)",
+            "tests/rows/notes.txt: not a row file; the folder holds `<stem>.md` files alone"])
+
+    def test_a_row_written_into_the_guide_is_refused(self):
+        """What a rebase of a change older than the move would leave: a row line in the
+        guide's `## Files` section, which no reader reads."""
+        (self.root / "tests" / "CLAUDE.md").write_text(
+            "# tests\n\n## Files\n\n" + row("b") + "\n## Test Vectors\n\n| `v.json` | d |\n")
+        self.assertEqual(rows.check(self.root), [
+            "tests/CLAUDE.md:5: a row in the guide's ## Files section; a binary's row is the one "
+            "line of tests/rows/<stem>.md"])
+
+    def test_the_writer_sets_the_count_of_tests_and_keeps_the_words_after_it(self):
+        (self.root / "tests" / "a.rs").write_text(
+            "use bsv_rs::script::run;\n#[test]\nfn a() { run() }\n#[tokio::test]\nasync fn b() {}\n"
+            "#[tokio::test(flavor = \"current_thread\")]\nasync fn c() {}\n"
+            "#[test]\n#[ignore = \"a recorder\"]\nfn record() {}\n"
+            "// #[test] in a comment\nconst FIXTURE: &str = r#\"\n#[test]\nfn planted() {}\n\"#;\n")
+        (self.rows / "a.md").write_text(row("a", "1 (+1 ignored recorder)"))
+        self.assertEqual(rows.test_count(self.root, "a"), (3, 1))
+        self.assertEqual(rows.check(self.root), [
+            "tests/a.rs: its row's Tests cell reads `1 (+1 ignored recorder)` and its source holds "
+            "3 tests that run; the writer sets the cell (python3 -B .github/scripts/rows_from_sources.py)"])
+        moved, counts = rows.write(self.root)
+        self.assertEqual({p.name: t for p, t in moved.items()},
+                         {"a.md": row("a", "3 (+1 ignored recorder)")})
+        self.assertEqual(counts["test counts read from the source"], 2)
+        (self.rows / "a.md").write_text(moved[self.rows / "a.md"])
+        self.assertEqual(rows.check(self.root), [])
+        self.assertEqual(rows.write(self.root)[0], {})
+
+    def test_a_count_the_source_does_not_say_is_the_author_s(self):
+        (self.rows / "a.md").write_text(row("a", "40"))
+        for source in ("macro_rules! case { ($n:ident) => { #[test]\nfn $n() {} }; }\ncase!(x);\n",
+                       "include!(\"support/cases.rs\");\n#[test]\nfn a() {}\n",
+                       "#[cfg(target_pointer_width = \"32\")]\n#[test]\nfn narrow() {}\n"):
+            (self.root / "tests" / "a.rs").write_text("use bsv_rs::script::run;\n" + source)
+            self.assertIsNone(rows.test_count(self.root, "a"), source)
+            self.assertEqual(rows.check(self.root), [], source)
+            self.assertEqual(rows.write(self.root)[0], {}, source)
+        # a macro that emits no test hides nothing, and a module file the code declares counts
+        (self.root / "tests" / "support").mkdir()
+        (self.root / "tests" / "support" / "more.rs").write_text("#[test]\nfn more() {}\n")
+        (self.root / "tests" / "a.rs").write_text(
+            "use bsv_rs::script::run;\nmacro_rules! key { () => { 1 }; }\n"
+            "#[path = \"support/more.rs\"]\nmod more;\nconst T: &str = \"mod b;\";\n"
+            "#[test]\nfn a() { run() }\n")
+        self.assertEqual(rows.test_count(self.root, "a"), (2, 0))
+        # a cell that opens with no integer and a row of two files are left as written
+        (self.rows / "a.md").write_text(row("a", "none"))
+        self.assertEqual(rows.check(self.root), [])
+        (self.rows / "b.md").unlink()
+        (self.rows / "a.md").write_text(
+            "| `a.rs`, `b.rs` | 9 each | none | `a.rs`: `script`; `b.rs`: `script` | d |\n")
+        self.assertEqual(rows.check(self.root), [])
 
 
 if __name__ == "__main__":

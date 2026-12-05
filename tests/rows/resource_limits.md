@@ -1,0 +1,1 @@
+| `resource_limits.rs` | 10 | default | `script` | A local interpreter budget is a `ScriptResourceLimit`, never a verdict; `OP_NUM2BIN` refuses before allocating (0.3.23); the default mode's budget, in CI since 0.3.30 |

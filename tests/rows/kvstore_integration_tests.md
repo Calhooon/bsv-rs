@@ -1,0 +1,1 @@
+| `kvstore_integration_tests.rs` | 93 | `kvstore` | `kvstore`, `primitives`, `script`, `transaction`, `wallet` | LocalKVStore: config, entries, queries, batch ops; #344 corrects the empty/zero-byte tag-field expectations to match the recorded reference refusals |

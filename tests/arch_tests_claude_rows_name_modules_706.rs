@@ -1,10 +1,14 @@
-//! Every `tests/CLAUDE.md` row names the modules its file reaches (#706).
+//! Every test binary's row (`tests/rows/<stem>.md`) names the modules its file reaches (#706).
 //!
 //! The nightly's run selection (#685) gives a measured file's mutants the binaries that
-//! name its module: a `bsv_rs::<m>` path, a crate-root re-export, or the binary's row in
-//! `tests/CLAUDE.md`'s `## Files` table naming it in its Modules cell
-//! (`.github/scripts/affected_tests.py`, `used_modules` and `row_modules`). This guard
-//! reads the table, `src/lib.rs`'s re-exports, the module directories under `src/` and
+//! name its module: a `bsv_rs::<m>` path, a crate-root re-export, or the binary's row
+//! naming it in its Modules cell (`.github/scripts/affected_tests.py`, `used_modules` and
+//! `row_modules`). The rows live one a file, `tests/rows/<stem>.md`, each one line (so
+//! that two changes that each add or rewrite a row touch two
+//! files), and this guard holds the folder's form with the script, in its words
+//! (`form_refusals`: a row file of another form, one named otherwise than by its row's stem,
+//! one naming a file the tree does not hold, a row line left in `tests/CLAUDE.md`). This guard
+//! reads the folder, `src/lib.rs`'s re-exports, the module directories under `src/` and
 //! every top-level `tests/*.rs` with the module files it declares (nothing else; no
 //! network, no environment) and refuses, naming the file and the missing modules, a
 //! binary without a row and a row whose Modules cell names fewer modules than the
@@ -358,50 +362,99 @@ fn stem(name: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
-/// `tests/CLAUDE.md`'s `## Files` rows: each row's line number, its text and its File cell's
-/// `.rs` names, the one reading of the table for `test_rows` and `doubled_rows` (#712).
-fn table_rows(text: &str) -> Vec<(usize, &str, Vec<String>)> {
+/// The rows' folder: one file a row, `tests/rows/<stem>.md`, its one line the row.
+const ROWS: &str = "tests/rows";
+
+/// One row: where it is written (its row file's path; a fixture table's line number), its
+/// text and its File cell's `.rs` names.
+type Row = (String, String, Vec<String>);
+
+/// A row's File cell's `.rs` names.
+fn row_names(line: &str) -> Vec<String> {
+    let file_cell = cells(line).into_iter().next().unwrap_or_default();
+    ticked(&file_cell)
+        .into_iter()
+        .filter(|n| n.ends_with(".rs"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The `## Files` rows of a text holding them as a table (a fixture; `tests/CLAUDE.md` until
+/// the rows moved to `tests/rows/`): each row's line number, its text and its names.
+fn table_rows(text: &str) -> Vec<Row> {
     let (mut rows, mut inside) = (Vec::new(), false);
     for (index, line) in text.lines().enumerate() {
         if line.starts_with("## ") {
             inside = line.trim() == "## Files";
         } else if inside && line.starts_with("| `") {
-            let file_cell = cells(line).into_iter().next().unwrap_or_default();
-            let names = ticked(&file_cell)
-                .into_iter()
-                .filter(|n| n.ends_with(".rs"))
-                .map(str::to_string);
-            rows.push((index + 1, line, names.collect()));
+            rows.push(((index + 1).to_string(), line.to_string(), row_names(line)));
         }
     }
     rows
 }
 
-/// `tests/CLAUDE.md`'s file table: each test file's stem to its row.
+/// The files of `tests/rows/`, by name.
+fn row_files_of(root: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(root.join(ROWS))
+        .map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// `tests/rows/`'s rows in file-name order: each row file's path, its row (the file's
+/// opening line) and the row's names, the one reading of the rows for `test_rows` and
+/// `doubled_rows` (#712). The folder's form is `form_refusals`'.
+fn folder_rows(root: &Path) -> Vec<Row> {
+    row_files_of(root)
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "md") && p.is_file())
+        .map(|path| {
+            let text = read(path);
+            let line = text.lines().next().unwrap_or_default().to_string();
+            let names = row_names(&line);
+            (format!("{ROWS}/{}", file_name(path)), line, names)
+        })
+        .collect()
+}
+
+/// Each test file's stem to its row.
+fn keyed(rows: &[Row]) -> BTreeMap<String, String> {
+    let mut keyed = BTreeMap::new();
+    for (_, line, names) in rows {
+        for name in names {
+            keyed.insert(stem(name).to_string(), line.clone());
+        }
+    }
+    keyed
+}
+
+/// A fixture table's rows, each test file's stem to its row.
 fn test_rows(text: &str) -> BTreeMap<String, String> {
-    let mut rows = BTreeMap::new();
-    for (_, line, names) in table_rows(text) {
-        for name in names {
-            rows.insert(stem(&name).to_string(), line.to_string());
-        }
-    }
-    rows
+    keyed(&table_rows(text))
 }
 
-/// The stems named in two or more rows of the table (#712): every reader keys the rows by
-/// the stem (`test_rows` here, `rows[Path(name).stem]` in the scripts) and keeps the last, so
-/// an edit to another copy is never read, `support/a.rs` beside `a.rs` included. One refusal
-/// per stem, naming its files and each row's line in `tests/CLAUDE.md`.
-fn doubled_rows(text: &str) -> Vec<String> {
-    let mut seen: BTreeMap<String, (Vec<String>, Vec<usize>)> = BTreeMap::new();
-    for (number, _, names) in table_rows(text) {
+/// The stems named in two or more rows (#712): every reader keys the rows by the stem
+/// (`keyed` here, `rows[Path(name).stem]` in the scripts) and keeps the last, so an edit to
+/// another copy is never read, `support/a.rs` beside `a.rs` included. One refusal per stem,
+/// naming its files and each row's file.
+fn doubled_rows(rows: &[Row]) -> Vec<String> {
+    let mut seen: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    for (place, _, names) in rows {
         for name in names {
-            let (files, at) = seen.entry(stem(&name).to_string()).or_default();
-            if !files.contains(&name) {
-                files.push(name);
+            let (files, at) = seen.entry(stem(name).to_string()).or_default();
+            if !files.contains(name) {
+                files.push(name.clone());
             }
-            if at.last() != Some(&number) {
-                at.push(number);
+            if at.last() != Some(place) {
+                at.push(place.clone());
             }
         }
     }
@@ -409,17 +462,110 @@ fn doubled_rows(text: &str) -> Vec<String> {
         .filter(|(_, (_, at))| at.len() > 1)
         .map(|(stem, (files, at))| {
             let files: Vec<String> = files.iter().map(|f| format!("tests/{f}")).collect();
-            let at: Vec<String> = at.iter().map(usize::to_string).collect();
+            let at: Vec<&str> = at
+                .iter()
+                .map(|a| a.rsplit('/').next().unwrap_or(a))
+                .collect();
             format!(
-                "{}: {} rows of the stem `{stem}` in tests/CLAUDE.md's ## Files table, at \
-                 lines {}; one row per stem (the readers key the rows by the stem and keep \
-                 the last)",
+                "{}: {} rows of the stem `{stem}` in {ROWS}/, in {}; one row per stem (the \
+                 readers key the rows by the stem and keep the last)",
                 files.join(" and "),
                 at.len(),
                 at.join(" and ")
             )
         })
         .collect()
+}
+
+/// The stem a row's file is named by: the opening name of its File cell, its last path
+/// component less `.rs` (`support/a.rs` and `a.rs` are `a`, `transaction/` is `transaction`).
+fn row_name(line: &str) -> Option<String> {
+    let file_cell = cells(line).into_iter().next().unwrap_or_default();
+    let name = ticked(&file_cell).into_iter().next()?;
+    Some(stem(name.trim_end_matches('/')).to_string())
+}
+
+/// The characters a reader of the rows ends a line at (Python's `str.splitlines`, the
+/// scripts' reading): a row file holding one before its closing newline is two lines to them.
+const LINE_ENDS: [char; 10] = [
+    '\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// The folder's rows and its refusals: its form (`form_refusals`), then a stem named by two
+/// rows (`doubled_rows`). The tree's test and the scratch tree's read the folder through it.
+fn folder_refusals(root: &Path) -> (Vec<Row>, Vec<String>) {
+    let folder = folder_rows(root);
+    let mut refused = form_refusals(root);
+    refused.extend(doubled_rows(&folder));
+    (folder, refused)
+}
+
+/// The folder's form (one row a file), in `rows_from_sources.py`'s
+/// words: a row file is one line, a table row, ending in a newline; it is named by its row's
+/// stem; every file its File cell names exists (a top-level name a test binary, a path under
+/// `tests/` or the tree); and `tests/CLAUDE.md`'s `## Files` section holds no row, which a
+/// rebase of a change older than the move would put back there unread.
+fn form_refusals(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in row_files_of(root) {
+        let place = format!("{ROWS}/{}", file_name(&path));
+        if path.extension().is_none_or(|e| e != "md") || !path.is_file() {
+            out.push(format!(
+                "{place}: not a row file; the folder holds `<stem>.md` files alone"
+            ));
+            continue;
+        }
+        let text = read(&path);
+        let line = text.strip_suffix('\n').unwrap_or(&text);
+        let body = line.strip_suffix('\r').unwrap_or(line);
+        let one_row = text.ends_with('\n')
+            && !body.contains(LINE_ENDS)
+            && line.starts_with("| `")
+            && body.ends_with('|');
+        if !one_row {
+            out.push(format!(
+                "{place}: a row file is one line, its binary's table row (`| `<stem>.rs` | ... \
+                 |`), ending in a newline"
+            ));
+            continue;
+        }
+        let named = row_name(line).unwrap_or_default();
+        if Some(named.as_str()) != path.file_stem().and_then(|s| s.to_str()) {
+            out.push(format!(
+                "{place}: its row's File cell opens with `{named}`; a row file is named by its \
+                 row's stem ({ROWS}/{named}.md)"
+            ));
+        }
+        let file_cell = cells(line).into_iter().next().unwrap_or_default();
+        for name in ticked(&file_cell) {
+            let nested = name.contains('/');
+            let under_tests = root.join("tests").join(name);
+            let under_root = root.join(name);
+            let held = under_tests.is_file()
+                || (nested
+                    && (under_tests.is_dir() || under_root.is_file() || under_root.is_dir()));
+            if !held {
+                out.push(format!(
+                    "{place}: its row names `{name}`, which is no file of the tree; a row file \
+                     with no test binary is removed with it"
+                ));
+            }
+        }
+    }
+    let guide = fs::read_to_string(root.join("tests/CLAUDE.md")).unwrap_or_default();
+    let mut inside = false;
+    for (index, line) in guide.split('\n').enumerate() {
+        if line.starts_with("## ") {
+            inside = line.trim() == "## Files";
+        } else if inside && line.starts_with("| `") {
+            out.push(format!(
+                "tests/CLAUDE.md:{}: a row in the guide's ## Files section; a binary's row is \
+                 the one line of {ROWS}/<stem>.md",
+                index + 1
+            ));
+        }
+    }
+    out
 }
 
 /// A shared row's Modules cell, file by file (`` `a.rs`: `m`, `n`; `b.rs`: none ``): each
@@ -505,7 +651,8 @@ fn refusals(
     for (binary, used) in sources {
         let Some(row) = rows.get(binary) else {
             out.push(format!(
-                "tests/{binary}.rs: no row in tests/CLAUDE.md's ## Files table; {CONVENTION}"
+                "tests/{binary}.rs: no row in {ROWS}/ (its row is the one line of \
+                 {ROWS}/{binary}.md); {CONVENTION}"
             ));
             continue;
         };
@@ -580,11 +727,11 @@ fn every_tests_claude_row_names_the_modules_its_source_names_706() {
         "the walk found {} binaries",
         sources.len()
     );
-    let table = read(&root.join("tests/CLAUDE.md"));
-    let rows = test_rows(&table);
+    let (folder, mut refused) = folder_refusals(&root);
+    assert!(folder.len() > 250, "{ROWS}/ holds {} rows", folder.len());
+    let rows = keyed(&folder);
     let pinned = frozen(&read(&root.join(FROZEN)));
     assert!(pinned.len() >= 6, "{FROZEN} holds {} pairs", pinned.len());
-    let mut refused = doubled_rows(&table);
     refused.extend(refusals(&sources, &rows, &modules, &pinned));
     assert!(
         refused.is_empty(),
@@ -686,7 +833,10 @@ fn a_row_naming_fewer_and_a_binary_without_a_row_are_refused() {
         refusals(&sources, &rows, &fixture_modules(), &BTreeMap::new()),
         [
             format!("tests/a.rs: its row does not name wallet; {CONVENTION}"),
-            format!("tests/c.rs: no row in tests/CLAUDE.md's ## Files table; {CONVENTION}"),
+            format!(
+                "tests/c.rs: no row in tests/rows/ (its row is the one line of \
+                 tests/rows/c.md); {CONVENTION}"
+            ),
         ]
     );
 }
@@ -828,21 +978,21 @@ fn the_crate_root_re_exports_resolve_to_their_modules() {
 }
 
 #[test]
-fn a_file_named_in_two_rows_is_refused_with_both_lines_712() {
+fn a_file_named_in_two_rows_is_refused_with_both_places_712() {
     let text = "| `a.rs` | 1 | d | `script` | d |\n## Files\n| File | Tests |\n\
         | `a.rs` | 1 | d | `script` | d |\n| `b.rs`, `a.rs` | 1 each | d | `b.rs`: none; `a.rs`: none | d |\n\
         | `c.rs` | 1 | d | none | names `a.rs` in its description |\n| `c.rs` | 1 | d | none | d |\n\
         ## Next\n| `c.rs` | 1 | d | none | d |\n";
     assert_eq!(
-        doubled_rows(text),
+        doubled_rows(&table_rows(text)),
         [
-            "tests/a.rs: 2 rows of the stem `a` in tests/CLAUDE.md's ## Files table, at lines \
-             4 and 5; one row per stem (the readers key the rows by the stem and keep the last)",
-            "tests/c.rs: 2 rows of the stem `c` in tests/CLAUDE.md's ## Files table, at lines \
-             6 and 7; one row per stem (the readers key the rows by the stem and keep the last)",
+            "tests/a.rs: 2 rows of the stem `a` in tests/rows/, in 4 and 5; one row per stem \
+             (the readers key the rows by the stem and keep the last)",
+            "tests/c.rs: 2 rows of the stem `c` in tests/rows/, in 6 and 7; one row per stem \
+             (the readers key the rows by the stem and keep the last)",
         ]
     );
-    assert!(doubled_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n").is_empty());
+    assert!(doubled_rows(&table_rows("## Files\n| `a.rs` | 1 |\n| `b.rs` | 1 |\n")).is_empty());
 }
 
 #[test]
@@ -853,13 +1003,172 @@ fn a_support_file_beside_a_top_level_file_of_its_stem_is_two_rows_712() {
     assert_eq!(test_rows(text).len(), 2);
     assert!(test_rows(text)["a"].starts_with("| `support/a.rs`"));
     assert_eq!(
-        doubled_rows(text),
+        doubled_rows(&table_rows(text)),
         [
-            "tests/a.rs and tests/support/a.rs: 2 rows of the stem `a` in tests/CLAUDE.md's \
-             ## Files table, at lines 2 and 4; one row per stem (the readers key the rows by the \
-             stem and keep the last)"
+            "tests/a.rs and tests/support/a.rs: 2 rows of the stem `a` in tests/rows/, in 2 and \
+             4; one row per stem (the readers key the rows by the stem and keep the last)"
         ]
     );
+}
+
+/// A scratch tree under the system's temporary directory, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("bsv-rs-rows-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(ROWS)).expect("the scratch folder");
+        Scratch(dir)
+    }
+
+    fn put(&self, path: &str, text: &str) {
+        let path = self.0.join(path);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("the parent");
+        fs::write(path, text).expect("the file");
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_row_is_read_from_its_file_and_the_folder_s_form_is_held() {
+    // One row a file, `tests/rows/<stem>.md`.
+    let tree = Scratch::new("form");
+    tree.put("tests/a.rs", "");
+    tree.put("tests/b.rs", "");
+    tree.put("tests/support/h.rs", "");
+    tree.put("tests/data/x.bin", "");
+    tree.put("src/m/unit_tests.rs", "");
+    tree.put(
+        "tests/CLAUDE.md",
+        "# tests\n\n## Files\n\nThe rows: `tests/rows/`.\n",
+    );
+    tree.put(
+        "tests/rows/a.md",
+        "| `a.rs`, `b.rs` | 1 each | d | `a.rs`: none; `b.rs`: none | d |\n",
+    );
+    tree.put(
+        "tests/rows/h.md",
+        "| `support/h.rs` | 1 (in `a`) | d | none | d |\n",
+    );
+    tree.put("tests/rows/data.md", "| `data/` | 0 | d | none | d |\n");
+    // a directory of the tree, named by its path from the root
+    tree.put("tests/rows/m.md", "| `src/m/` | 0 | d | none | d |\n");
+    tree.put(
+        "tests/rows/unit_tests.md",
+        "| `src/m/unit_tests.rs` | 1 | d | none | d |\n",
+    );
+    assert_eq!(form_refusals(&tree.0), Vec::<String>::new());
+    let rows = folder_rows(&tree.0);
+    let places: Vec<&str> = rows.iter().map(|(place, _, _)| place.as_str()).collect();
+    assert_eq!(
+        places,
+        [
+            "tests/rows/a.md",
+            "tests/rows/data.md",
+            "tests/rows/h.md",
+            "tests/rows/m.md",
+            "tests/rows/unit_tests.md"
+        ]
+    );
+    assert_eq!(
+        keyed(&rows).keys().collect::<Vec<_>>(),
+        ["a", "b", "h", "unit_tests"]
+    );
+    assert!(doubled_rows(&rows).is_empty());
+    assert_eq!(folder_refusals(&tree.0).1, Vec::<String>::new());
+
+    // each plant is refused, in the script's words
+    tree.put("tests/rows/gone.md", "| `gone.rs` | 1 | d | none | d |\n");
+    tree.put("tests/rows/c.md", "| `b.rs` | 1 | d | none | d |\n");
+    tree.put(
+        "tests/rows/two.md",
+        "| `a.rs` | 1 | d | none | d |\n| `b.rs` | 1 | d | none | d |\n",
+    );
+    tree.put("tests/rows/open.md", "| `a.rs` | 1 | d | none | d |");
+    tree.put("tests/rows/notes.txt", "x\n");
+    // a line that is no row: words alone, and a row cut before its closing pipe
+    tree.put("tests/rows/prose.md", "words of no row\n");
+    tree.put("tests/rows/pipe.md", "words that end as a row does |\n");
+    tree.put("tests/rows/cut.md", "| `b.rs` | 1 | d | none | d\n");
+    // two lines to a reader that splits at every separator: a second row behind a bare
+    // carriage return, a line separator inside a description
+    tree.put(
+        "tests/rows/cr.md",
+        "| `a.rs` | 1 | d | none | d |\r| `b.rs` | 1 | d | none | d |\n",
+    );
+    tree.put(
+        "tests/rows/sep.md",
+        "| `a.rs` | 1 | d | none | d\u{2028}e |\n",
+    );
+    // a row ending in a carriage return and a newline is one line
+    tree.put(
+        "tests/rows/unit_tests.md",
+        "| `src/m/unit_tests.rs` | 1 | d | none | d |\r\n",
+    );
+    // a directory of a row file's name is no row file, and no reader opens it
+    tree.put("tests/rows/dir.md/held", "");
+    tree.put(
+        "tests/CLAUDE.md",
+        "# tests\n\n## Files\n\n| `b.rs` | 1 | d | none | d |\n\n## Vectors\n\n| `v.json` | d |\n",
+    );
+    let form = "a row file is one line, its binary's table row (`| `<stem>.rs` | ... |`), \
+                ending in a newline";
+    assert_eq!(
+        form_refusals(&tree.0),
+        [
+            "tests/rows/c.md: its row's File cell opens with `b`; a row file is named by its \
+             row's stem (tests/rows/b.md)"
+                .to_string(),
+            format!("tests/rows/cr.md: {form}"),
+            format!("tests/rows/cut.md: {form}"),
+            "tests/rows/dir.md: not a row file; the folder holds `<stem>.md` files alone"
+                .to_string(),
+            "tests/rows/gone.md: its row names `gone.rs`, which is no file of the tree; a row \
+             file with no test binary is removed with it"
+                .to_string(),
+            "tests/rows/notes.txt: not a row file; the folder holds `<stem>.md` files alone"
+                .to_string(),
+            format!("tests/rows/open.md: {form}"),
+            format!("tests/rows/pipe.md: {form}"),
+            format!("tests/rows/prose.md: {form}"),
+            format!("tests/rows/sep.md: {form}"),
+            format!("tests/rows/two.md: {form}"),
+            "tests/CLAUDE.md:5: a row in the guide's ## Files section; a binary's row is the \
+             one line of tests/rows/<stem>.md"
+                .to_string(),
+        ]
+    );
+    // the rows are read from the `.md` files alone
+    let rows = folder_rows(&tree.0);
+    assert_eq!(rows.len(), 14);
+    assert!(rows
+        .iter()
+        .all(|(place, _, _)| place.ends_with(".md") && place != "tests/rows/dir.md"));
+    // a second file naming a stem is two rows of it
+    let doubled = "tests/a.rs: 5 rows of the stem `a` in tests/rows/, in a.md and cr.md and \
+                   open.md and sep.md and two.md; one row per stem (the readers key the rows by \
+                   the stem and keep the last)";
+    assert_eq!(doubled_rows(&rows)[0], doubled);
+    // the tree's test reads both: the folder's form, then the doubled stems
+    let (_, refused) = folder_refusals(&tree.0);
+    assert!(refused.contains(&format!("tests/rows/prose.md: {form}")));
+    assert!(refused.contains(&doubled.to_string()));
+    // each separator of the scripts' reading, alone inside a description, is a second line
+    let held = format!("tests/rows/b.md: {form}");
+    assert!(!form_refusals(&tree.0).contains(&held));
+    for end in "\r\u{b}\u{c}\u{1c}\u{1d}\u{1e}\u{85}\u{2028}\u{2029}".chars() {
+        tree.put(
+            "tests/rows/b.md",
+            &format!("| `b.rs` | 1 | d | none | d{end}e |\n"),
+        );
+        assert!(form_refusals(&tree.0).contains(&held), "{end:?}");
+    }
 }
 
 #[test]

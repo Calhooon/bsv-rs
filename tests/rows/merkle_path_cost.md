@@ -1,0 +1,1 @@
+| `merkle_path_cost.rs` | 5 | `transaction` | `primitives`, `script`, `transaction` | A stranger's BUMP that costs a parser minutes, a tree height that panics a debug build, and `{:?}` of a linked chain (bsv-stack-lean #57, P0-5c); a cost check |

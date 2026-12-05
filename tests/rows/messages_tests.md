@@ -1,0 +1,1 @@
+| `messages_tests.rs` | 41 | `messages` | `messages`, `primitives` | BRC-77 signing, BRC-78 encryption, cross-SDK vectors; `sign_with` and `encrypt_with` write the plain forms' bytes given the key id and IV read back from them, and the same bytes for fixed values (bsv-rs#180) |

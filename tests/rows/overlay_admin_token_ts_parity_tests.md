@@ -1,0 +1,1 @@
+| `overlay_admin_token_ts_parity_tests.rs` | 2 | `overlay` | `overlay`, `primitives` | Byte-exact parity of `create_signed_overlay_admin_token` with `@bsv/sdk 1.10.1`'s `pushdrop.lock` output (`overlay_admin_token_ts_parity.json`, 5 cases) |

@@ -1,0 +1,1 @@
+| `auth_hmac_issuance_379.rs` | 2 + 1 ignored recorder | `auth` | `auth`, `primitives`, `wallet` | A fresh certificate's minimal-key HMAC; a Rust-issued certificate's signature and HMAC verified by ts-stack `9a2787b8c`, its master and verifier keyrings decrypted there and here, with a leading-zero AES derivation on each side |

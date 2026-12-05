@@ -1,0 +1,1 @@
+| `auth_certificate_der_roundtrip_375.rs` | 5 (+1 ignored) | `auth` | `auth`, `primitives`, `transaction`, `wallet` | #375: a certificate's valid high-S signature and its DER encodings kept on write and read, as `ts-stack@edf6e03` keeps them (`Certificate.ts:309-311,395-397`), where the Go certificate adapter rewrites them |

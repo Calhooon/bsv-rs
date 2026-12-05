@@ -1,0 +1,1 @@
+| `beef_stream_linear_spend.rs` | 4 (+1 ignored) | `transaction` | `primitives`, `script`, `transaction` | The spend of a wide transaction is linear in its inputs (bsv-low #591, LOW's R400-H1 and R403-H1): a proven parent with `n` `OP_TRUE` outputs spent by one transaction; a cost check |

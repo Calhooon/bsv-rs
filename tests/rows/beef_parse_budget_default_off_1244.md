@@ -1,0 +1,1 @@
+| `beef_parse_budget_default_off_1244.rs` | 2 | `transaction` | `script`, `transaction` | #1244: with no budget set (the default), a large honest bundle is admitted through every in-memory reader door exactly as its plain sibling reads it, the atomic door too |

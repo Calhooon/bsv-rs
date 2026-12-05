@@ -1,0 +1,1 @@
+| `canonical_varint.rs` | 6 | `primitives` | `primitives`, `transaction` | Canonical varint reading: bitcoin-sv@6504a3af `src/serialize.h:315-340`, through bsv-script-lean@50d437b `lean/BsvScript/Tx.lean:45-57` |

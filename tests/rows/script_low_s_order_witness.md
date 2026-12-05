@@ -1,0 +1,1 @@
+| `script_low_s_order_witness.rs` | 3 | default | `primitives`, `script` | A signature with `s` at the curve order is the zero signature for the low-S check and NULLFAIL under version 1, as on the reference (0.3.28, Calhooon/bsv-rs#14) |

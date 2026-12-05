@@ -1,0 +1,1 @@
+| `wire_u32_field_bounds_tests.rs` | 10 | `wallet` | `primitives`, `transaction`, `wallet` | The wallet wire's `u32` fields read at their bound (#122): the sequence numbers, the version, the lock time and BRC-100's `u32` fields |

@@ -1,0 +1,1 @@
+| `auth_fetch_423_payment.rs` | 7 | `auth,http,wallet` | `auth`, `primitives`, `transaction`, `wallet` | BRC-105 action, labels, known-txids, reused transaction, both exhausted budgets, and one payment authorized per request while its requirements hold (a later answer with a changed derivation prefix or a changed amount stops the request; RED before the fix as a second payment) |

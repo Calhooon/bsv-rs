@@ -1,0 +1,1 @@
+| `kvstore_options_342.rs` | 2 | `kvstore` | `kvstore`, `overlay`, `primitives`, `script`, `transaction`, `wallet` | Both stores' additive with_accept_delayed_broadcast and global with_no_send setters, on new/update/removal, equal the reference recordings; exhaustive KVStoreConfig literals still compile and send the recorded defaults. |

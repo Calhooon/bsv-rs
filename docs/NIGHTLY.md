@@ -327,7 +327,7 @@ other binary of its module that cargo runs ahead of them: the kills carried 80
 percent of the complete run's mutant minutes (3,496 of 4,369, run 41753882105).
 Since #705 a shard runs in two stages. Stage one is `--lib` and each file's
 reaching rows: the binaries of the file's direct set (and its surface's
-`SURFACE_TESTS`) whose `tests/CLAUDE.md` row names the file's path or file name,
+`SURFACE_TESTS`) whose row (`tests/rows/<stem>.md`) names the file's path or file name,
 or whose source names one of the file's own items (a top-level `pub` item, or
 the file's module name) in a `bsv_rs::` path or a `bsv_rs::...::{...}` group
 (`stage_one`, the plan's `stage_one` member; 0 to 227 binaries a file at
@@ -619,8 +619,10 @@ identity 995.
 every integration binary that names its module, with `--lib`: the direct
 reading (`Tree.direct` in `affected_tests.py`, the run's alone), the binaries
 whose sources name the module by a `bsv_rs::<m>` path or a crate-root
-re-export, or whose `tests/CLAUDE.md` row names it in its Modules cell (since
-#706; a row named it or a file of it anywhere in its text before). A pull
+re-export, or whose row names it in its Modules cell (since
+#706; a row named it or a file of it anywhere in its text before; a binary's
+row is the one line of `tests/rows/<stem>.md` since the rows moved one a file,
+and `tests/CLAUDE.md`, "One row a file", is its manual). A pull
 request's plan (`reach`, #680) reads `Tree.users` instead: those binaries and,
 one level, the binaries of the modules whose library code names `crate::<m>`;
 the run does not take the callers' level, where a build and not a run per
@@ -953,10 +955,10 @@ sibling, the directory's `mod.rs` or the parent's `<dir>.rs`).
 | Changed path | Re-measures | Why |
 | --- | --- | --- |
 | a measured file under `src/<m>/` | itself, and (the callee rule) every measured file whose text names `<m>` by a `crate::<m>` path or inside a `use crate::{...}` group, one level, its own module's included | its own mutants, and the code that calls its module |
-| `tests/<name>.rs` in a file's selection, at the head or at the complete run's sha | the measured files its `tests/CLAUDE.md` row names (`## Files` table), within the files whose selection runs it, a test-only file it names counting as the files that file tests; a row naming a module (`src/<m>/`, `` `<m>::` ``), every measured file of the module; no row, or a row naming neither, every file whose selection runs it (#685: the selection read with the binary's text and row at both commits) | a test reaches the files it tests |
-| `tests/<name>.rs` deleted | the same, judged by the base: the files whose selection held it at the complete run's sha (its text's `bsv_rs::` paths and its row in that sha's `tests/CLAUDE.md`) | the mutants it killed are measured again without it |
+| `tests/<name>.rs` in a file's selection, at the head or at the complete run's sha | the measured files its row names (`tests/rows/<name>.md`; the `## Files` table of `tests/CLAUDE.md` at a commit older than the rows' move), within the files whose selection runs it, a test-only file it names counting as the files that file tests; a row naming a module (`src/<m>/`, `` `<m>::` ``), every measured file of the module; no row, or a row naming neither, every file whose selection runs it (#685: the selection read with the binary's text and row at both commits) | a test reaches the files it tests |
+| `tests/<name>.rs` deleted | the same, judged by the base: the files whose selection held it at the complete run's sha (its text's `bsv_rs::` paths and its row at that sha: `tests/rows/`, or the table `tests/CLAUDE.md` held, `base_rows_text`) | the mutants it killed are measured again without it |
 | `tests/<name>.rs` in no selection (a cost check, a binary run apart, one naming no module) | nothing | it never runs against a mutant, so no score can move |
-| `tests/CLAUDE.md` | for each binary whose row changed, the files whose selection the change moves: those its row's modules at the head select and those at the base do not, or the reverse (#685) | a row's modules decide a binary's selection; a row whose words change and whose modules do not moves nothing |
+| a row file `tests/rows/<stem>.md` (and `tests/CLAUDE.md`, which held the rows until they moved one a file) | for each binary whose row changed, the files whose selection the change moves: those its row's modules at the head select and those at the base do not, or the reverse (#685) | a row's modules decide a binary's selection; a row whose words change and whose modules do not moves nothing |
 | a `.rs` file elsewhere under `tests/` (`support/`, `chain_vectors/`, ...) | what the sources that compile it in reach, followed through: a `#[path]` or `include!` string resolving to it, or the `mod` line of its parent module (`mod binary;` in `support/fixtures/mod.rs`); compiled in by none, nothing | a support module reaches a mutant only through the test that includes it; a bare word (`fixtures`, `binary`) in a source is not an inclusion |
 | any other file under `tests/` (`vectors/`, `fixtures/`, `support/*.mjs`, ...) | what the compiled sources naming it reach, followed through: its name whole in a source's text (`vectors/sighash.json`, not `tx-sequence-zero-sighash.json`), or its directory's path when that is two or more deep under `tests/` (`fixtures/wire/`, read through `format!("{}/tests/fixtures/wire/{call}.json")`); named by none, nothing | a vector reaches a mutant only through the test that reads it; a recorder (`.mjs`, `.lean`) is never compiled; a one-deep directory (`vectors/`) is every vector's, so it names none |
 | a test-only source under `src/` | the files it tests (never their callers) | its tests run against those files' mutants; it compiles into no caller |

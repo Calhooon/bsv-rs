@@ -1,0 +1,1 @@
+| `auth_fetch_423_fallback.rs` | 4 | `auth,http` | `auth`, `primitives`, `wallet` | Three direct fallback helper cases, fixed-length/chunked limits at eight/nine bytes (RED before the fold), and the recorded 404 handshake refusal with its empty reason phrase; all 24 client vector cases now exercised |

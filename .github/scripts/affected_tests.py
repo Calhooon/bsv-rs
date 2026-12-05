@@ -178,7 +178,7 @@ def shared_cell(cell):
 
 
 def row_modules(row, modules, stem=None):
-    """The modules a `tests/CLAUDE.md` row names: the backticked names of its Modules cell
+    """The modules a binary's row (`tests/rows/<stem>.md`) names: the backticked names of its Modules cell
     (#706). A path in the description (`src/<m>/`, `` `<m>::` ``) names nothing: the rows
     point at other files' witnesses that way (`src/identity/client_field_value_261_tests.rs`
     in an auth binary's row), which put a binary in a module it never reaches. A row of
@@ -305,8 +305,8 @@ class Tree:
 
     def direct(self, module):
         """The binaries that name `module` themselves: a `bsv_rs::<module>` path, a crate-root
-        re-export of it, or their `tests/CLAUDE.md` row naming it or a file of it. The night's
-        selection for its files (#685, the keeper's word of 2026-11-03 16:1xZ)."""
+        re-export of it, or their row (`tests/rows/<stem>.md`) naming it or a file of it. The
+        night's selection for its files (#685, decided 2026-11-03)."""
         return {b for b, used in self.uses.items() if module in used}
 
     def users(self, module):
@@ -329,9 +329,20 @@ class Tree:
 
 
 def changed_rows(base_rows, head_rows):
-    """The binaries whose `tests/CLAUDE.md` row text differs between the base and the head."""
+    """The binaries whose row (`tests/rows/<stem>.md`) differs between the base and the head."""
     return {stem for stem in set(base_rows) | set(head_rows)
             if base_rows.get(stem) != head_rows.get(stem)}
+
+
+def row_stems(path, base_rows, head_rows):
+    """The stems a changed rows path can move: every stem for `tests/CLAUDE.md` (the rows
+    lived there until they moved to `tests/rows/`), and for a row file the stem it is named
+    by with every stem its row names at the base and at the head (a shared row's files)."""
+    if path == "tests/CLAUDE.md":
+        return set(base_rows) | set(head_rows)
+    own = Path(path).stem
+    rows = [table.get(own, "") for table in (base_rows, head_rows)]
+    return {own} | {stem for row in rows for _, stem in nightly.row_names(row)}
 
 
 def reach(changed, root=Path("."), base_rows=None, tree=None):
@@ -340,7 +351,8 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
     Returns the plan: `everything` (the path that reaches every target, or None),
     `lib`, `doc`, `binaries` (each to the changed paths and reasons that reach it)
     and `reasons` (each changed path to what it reaches and why). `base_rows` is the
-    base's `tests/CLAUDE.md` text: a changed row reaches its binary, and the rows
+    base's rows as a table's text (`nightly.base_rows_text`): a changed row reaches its
+    binary (a row file by the stems its row names, `row_stems`), and the rows
     decide nothing else here than which binaries a library change reaches, which the
     head's rows decide (None when the base has none: every row is new). `tree` is the
     head tree's readings when the caller holds them already (the night's selection, #685).
@@ -353,6 +365,7 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
             if b in tree.binaries:
                 plan["binaries"].setdefault(b, []).append(f"{path}: {why}")
 
+    moved = None
     for path in sorted(changed):
         whole = EVERYTHING.get(path) or next(
             (why for prefix, why in EVERYTHING_UNDER.items() if path.startswith(prefix)), None)
@@ -380,8 +393,11 @@ def reach(changed, root=Path("."), base_rows=None, tree=None):
                 plan["everything"] = path
                 plan["reasons"][path] = {"reaches": "everything", "why": "a crate-root source"}
                 continue
-        elif path == "tests/CLAUDE.md":
-            rows = changed_rows(nightly.test_rows(root, base_rows or ""), tree.rows)
+        elif nightly.is_rows_path(path):
+            if moved is None:
+                base_table = nightly.test_rows(root, base_rows or "")
+                moved = changed_rows(base_table, tree.rows), base_table
+            rows = moved[0] & row_stems(path, moved[1], tree.rows)
             reached |= rows
             why.append(f"the test rows: the {len(rows)} binaries whose row changed")
         elif path.startswith("tests/") and path.count("/") == 1 and path.endswith(".rs"):
@@ -482,8 +498,8 @@ def show(repo, revision, path):
 def plan_command(args):
     root, history = args.repo, args.git or args.repo
     changed = [] if args.whole else changed_files(history, args.range)
-    base_rows = None if args.whole else show(history, base_of(history, args.range),
-                                             "tests/CLAUDE.md")
+    base_rows = None if args.whole else nightly.base_rows_text(history,
+                                                               base_of(history, args.range))
     result = finish(reach(changed, root, base_rows) if not args.whole else
                     {"everything": None, "lib": True, "doc": True, "binaries": {},
                      "reasons": {}, "all_binaries": binaries(root)}, changed, args.whole)

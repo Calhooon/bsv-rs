@@ -1,0 +1,1 @@
+| `wire_header_frame.rs` | 2 | `wallet` | `wallet` | getHeaderForHeight's result is the error byte and the header's 80 raw bytes (bsv-rs#178): the processor's frame equals the shared vector's, the transceiver reads both to the header, the version byte leading |

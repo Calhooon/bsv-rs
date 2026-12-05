@@ -1,0 +1,1 @@
+| `compat_bip39_wordlist_files.rs` | 10 | `compat` | `compat`, `primitives` | The BIP-39 wordlists are data files parsed at compile time (#89): each `src/compat/bip39/wordlists/<language>.txt` pinned by its sha256 and the public `static` equal to its lines |

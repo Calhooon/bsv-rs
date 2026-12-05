@@ -1,0 +1,1 @@
+| `arch_parse_budget_readers_1244.rs` | 2 | `transaction` | `transaction` | #1244: a source read holding the parse budget to its shape: the module names no default or recommended figure (its `Default` is the unbounded form, the per-element weights the `size_of` of the structures the reader builds), and every in-memory reader keeps a budget door |

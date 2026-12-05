@@ -1,0 +1,1 @@
+| `beef_stream_pause.rs` | 5 | `transaction` | `primitives`, `transaction` | A clock between inputs (bsv-low #591): the reader consults the caller's budget between the inputs of an unproven transaction, its cursor able to stand inside one; a cost check |

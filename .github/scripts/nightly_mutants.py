@@ -183,7 +183,7 @@ def write_json(path, value):
 # integration target that names its module, the direct reading `affected_tests.py`
 # makes for a pull request that changes the file (#680) before its callers' step:
 # the binaries whose sources name the module (a `bsv_rs::<m>` path, a crate-root
-# re-export) or whose `tests/CLAUDE.md` row names it or a file of it
+# re-export) or whose row (`tests/rows/<stem>.md`) names it or a file of it
 # (`Tree.direct`), with `--lib`. The callers' level (one level of the modules
 # naming `crate::<module>`, `Tree.users`) is the plan's and a pull request's, where
 # a build and not a run per mutant is the cost; in the run it put 216 of the 283
@@ -263,7 +263,7 @@ def shard_tests(chosen, files):
 
 # #705: a survivor is confirmed in two stages. Stage one runs `--lib` and a measured
 # file's reaching rows, the binaries of its direct set (`selection`, with the surface's
-# own `SURFACE_TESTS`) that name the FILE rather than its module: a `tests/CLAUDE.md` row
+# own `SURFACE_TESTS`) that name the FILE rather than its module: a row (`tests/rows/<stem>.md`)
 # naming its path or its file name, or a source naming one of the file's own items (a
 # top-level `pub` item, or the file's module name) inside a `bsv_rs::` path or a
 # `bsv_rs::{...}` group. Stage two runs only on the mutants stage one did not catch, with
@@ -319,7 +319,7 @@ def crate_names(text):
 
 
 def row_names_file(row, path):
-    """True when a `tests/CLAUDE.md` row names `path`: the whole path, or its file name
+    """True when a binary's row (`tests/rows/<stem>.md`) names `path`: the whole path, or its file name
     (`mod.rs` and the other generic names never by the name alone)."""
     import affected_tests
     name = Path(path).name
@@ -1789,23 +1789,79 @@ def row_cells(row):
     return [row[a:b].strip() for a, b in cell_spans(row)]
 
 
+def row_names(line):
+    """A row's File cell's files as `(name, stem)`, the stem the key every reader of the rows
+    uses (#712)."""
+    names = re.findall(r"`([^`]+)\.rs`", (row_cells(line) or [""])[0])
+    return [(f"{name}.rs", Path(name).stem) for name in names]
+
+
 def table_rows(text):
-    """`tests/CLAUDE.md`'s `## Files` rows: each row's line number, its text and its File
-    cell's files as `(name, stem)`, the stem the key every reader of the table uses (#712)."""
+    """The `## Files` rows of a text holding them as a table (`tests/CLAUDE.md` until the rows
+    moved to `tests/rows/`, and `base_rows_text` of any commit): each row's line number, its
+    text and its File cell's files (`row_names`)."""
     inside = False
     for number, line in enumerate(text.splitlines(), 1):
         if line.startswith("## "):
             inside = line.strip() == "## Files"
         elif inside and line.startswith("| `"):
-            names = re.findall(r"`([^`]+)\.rs`", (row_cells(line) or [""])[0])
-            yield number, line, [(f"{name}.rs", Path(name).stem) for name in names]
+            yield number, line, row_names(line)
+
+
+# The tests' guide, one row a file: `tests/rows/<stem>.md` holds one line, the row.
+ROWS_DIR = "tests/rows"
+
+
+def is_rows_path(path):
+    """A changed path that can move a row: a row file, or `tests/CLAUDE.md`, which held the
+    rows until they moved (a base older than the move still holds them there)."""
+    return path == "tests/CLAUDE.md" or path.startswith(f"{ROWS_DIR}/")
+
+
+def folder_rows(root=Path(".")):
+    """`tests/rows/`'s rows in file-name order: each row file's path, its row (the file's
+    opening line) and the row's files (`row_names`). The folder's form (one line a file, the
+    file named by the row's stem) is `rows_from_sources.check`'s to refuse."""
+    folder = root / ROWS_DIR
+    for path in sorted(p for p in folder.glob("*.md") if p.is_file()):
+        line = (path.read_bytes().decode("utf-8").splitlines() or [""])[0]
+        yield f"{ROWS_DIR}/{path.name}", line, row_names(line)
 
 
 def test_rows(root=Path("."), text=None):
-    """`tests/CLAUDE.md`'s file table: each test file's stem to the text of its row."""
+    """Each test file's stem to the text of its row: the rows of `tests/rows/`, or of `text`
+    (a table, `table_rows`) when one is given."""
     if text is None:
-        text = (root / "tests" / "CLAUDE.md").read_text()
+        return {stem: line for _, line, files in folder_rows(root) for _, stem in files}
     return {stem: line for _, line, files in table_rows(text) for _, stem in files}
+
+
+def base_rows_text(repo, commit):
+    """The rows of `commit` as one text `table_rows` reads: `tests/CLAUDE.md` as it stood (a
+    commit older than the move holds the table there) and after it every line of
+    `tests/rows/` under a `## Files` heading of its own. Empty when the commit has neither.
+    The folder is read by git's plumbing (`ls-tree -z`, then `cat-file --batch`), whose
+    output no configuration of a host changes (a `grep.lineNumber`, a `grep.patternType`
+    or a colour setting would rewrite or drop the lines a `git grep` prints)."""
+    old = subprocess.run(["git", "show", f"{commit}:tests/CLAUDE.md"], cwd=repo, text=True,
+                         capture_output=True, check=False)
+    text = old.stdout if old.returncode == 0 else ""
+    listed = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", commit, "--",
+                             f"{ROWS_DIR}/"], cwd=repo, capture_output=True, check=False)
+    paths = sorted(p for p in listed.stdout.split(b"\0") if p) if listed.returncode == 0 else []
+    if not paths:
+        return text
+    asked = b"".join(commit.encode() + b":" + path + b"\n" for path in paths)
+    blobs = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, input=asked,
+                           capture_output=True, check=True).stdout
+    lines, at = [], 0
+    for _ in paths:
+        end = blobs.index(b"\n", at)
+        size = int(blobs[at:end].split()[2])
+        lines.append(blobs[end + 1:end + 1 + size].decode("utf-8"))
+        at = end + 1 + size + 1
+    return text + "\n## Files\n\n" + "".join(
+        line if line.endswith("\n") else line + "\n" for line in lines)
 
 
 def row_reach(row, measured, root=Path(".")):
@@ -1875,6 +1931,7 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
         callee = CALLEE_RULE
     measured = measured_files(root)
     rows = test_rows(root)
+    asked = {}
     tree = affected_tests.Tree(root)
     texts = {}
 
@@ -1953,12 +2010,15 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
         named = (row_reach(row_table[stem], measured, root) & scope
                  if stem in row_table else set())
         if named:
-            return named, f"{removed}its tests/CLAUDE.md row, within the {surfaces} selection"
+            return named, f"{removed}its row ({ROWS_DIR}/), within the {surfaces} selection"
         return scope, (f"{removed}in the {surfaces} selection; its row names "
                        f"no measured file or module")
 
     def reach_rows():
-        """#685: a changed row moves the files whose selection its modules decide."""
+        """#685: a changed row moves the files whose selection its modules decide. Read once
+        a call of `reach`: every changed row file asks it, and the answer is the rows'."""
+        if "rows" in asked:
+            return asked["rows"]
         base_table = test_rows(root, base_rows) if base_rows is not None else rows
         found = set()
         for stem in affected_tests.changed_rows(base_table, rows):
@@ -1968,7 +2028,9 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
             found |= (selecting(own | affected_tests.row_modules(rows.get(stem, ""), tree.modules, stem))
                       ^ selecting(own | affected_tests.row_modules(base_table.get(stem, ""),
                                                                    tree.modules, stem)))
-        return found, "the rows whose modules changed: the files whose selection they decide"
+        asked["rows"] = (found, "the rows whose modules changed: the files whose selection "
+                                "they decide")
+        return asked["rows"]
 
     def reach_one(path, seen):
         if path in seen:
@@ -1976,7 +2038,7 @@ def reach(changed, root=Path("."), base_mutants="", head_mutants=None, base_rows
         seen.add(path)
         if path in EVERYTHING:
             return None, EVERYTHING[path]
-        if path == "tests/CLAUDE.md":
+        if is_rows_path(path):
             return reach_rows()
         if is_doc(path):
             return set(), "documentation: never compiled"
@@ -2567,10 +2629,7 @@ def plan(args):
                           f"{base['commit']}..{commit}").split()
             result["changed"] = changed
             base_mutants = assembled_at(repo, base["commit"])
-            try:
-                base_rows = git(repo, "show", f"{base['commit']}:tests/CLAUDE.md")
-            except subprocess.CalledProcessError:
-                base_rows = ""
+            base_rows = base_rows_text(repo, base["commit"])
             def base_text(path, at=base["commit"]):
                 shown = subprocess.run(["git", "show", f"{at}:{path}"], cwd=repo, text=True,
                                        capture_output=True, check=False)

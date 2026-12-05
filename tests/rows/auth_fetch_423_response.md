@@ -1,0 +1,1 @@
+| `auth_fetch_423_response.rs` | 5 | `auth` | `auth` | 54 strict parser recordings, seven known-txids inputs and eight label conversions; ID match before parsing; sorted Fetch header iteration (RED before the fold) |

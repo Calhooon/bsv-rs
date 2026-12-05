@@ -1,0 +1,1 @@
+| `script_flags_witnesses.rs` | 9 | default | `primitives`, `script` | The flag words (`ScriptFlags::block` / `standard`, the default mode) on seven witness transactions: policy-as-consensus at version 1 (five), the NULLDUMMY version gate, NULLFAIL (Calhooon/bsv-rs#10) |

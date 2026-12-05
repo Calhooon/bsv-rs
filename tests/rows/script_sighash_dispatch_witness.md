@@ -1,0 +1,1 @@
+| `script_sighash_dispatch_witness.rs` | 6 | default | `primitives`, `script` | The signature hash dispatched on the CHRONICLE bit (0x20) to the original digest, as the reference's `SignatureHash` does, on the witness and the 21-row table of the class; the bit illegal under a pre-Chronicle word (Calhooon/bsv-rs#22) |
