@@ -453,10 +453,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
             compat::bip32::ExtendedKey::from_string(s)
         }),
         door!("compat/bip32.rs derive_path", |s| master.derive_path(s)),
-        door!("compat/bip32.rs derive_addresses_for_path", |s| {
+        door!("compat/bip32_helpers.rs derive_addresses_for_path", |s| {
             compat::bip32::derive_addresses_for_path(master, s, 0, 1, true)
         }),
-        door!("compat/bip32.rs derive_public_keys_for_path", |s| {
+        door!("compat/bip32_helpers.rs derive_public_keys_for_path", |s| {
             compat::bip32::derive_public_keys_for_path(master, s, 0, 1)
         }),
         door!("compat/bip39/mnemonic.rs from_phrase", |s| {
