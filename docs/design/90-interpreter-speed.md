@@ -51,7 +51,7 @@ Not on record (named, never estimated): a `script_spend` number at the tip (both
 
 - No factor exists: the base is not measured at the tip, on a quiet host, on one toolchain.
 - The seed measures construction, dispatch and one error on 47% of rows, not signature checks or long scripts, where `script_code.rs` copies most.
-- Nothing attributes the 3 µs: the steps are ranked from reading; S0 decides the order.
+- Nothing attributes the 3 µs: the steps are ranked from reading; S0 decides the order. (S0 was taken on 2026-12-05: `docs/a8/census-2026-12-05-script-spend.md`.)
 - #601's discipline (a flag, the old path the oracle) and NORTH-STAR's loop (a refactor on identical harness runs) are two gates for the same lines: Q90.1.
 - The identical-verdict proof is local until #97.
 
