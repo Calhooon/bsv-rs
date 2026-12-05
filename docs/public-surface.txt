@@ -976,6 +976,7 @@ kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_broadca
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_no_send(mut self, no_send: bool) -> Self
 kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: LookupResolver) -> Self
+kvstore/global.rs	impl<W: WalletInterface> GlobalKVStore<W>		pub fn with_shared_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: Arc<LookupResolver>) -> Self
 kvstore/interpreter.rs			pub struct KVStoreInterpreter
 kvstore/interpreter.rs		#[derive(Debug, Clone)]	pub struct KVStoreFields
 kvstore/interpreter.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct KVStoreContext

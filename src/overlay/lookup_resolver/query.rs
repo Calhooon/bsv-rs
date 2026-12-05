@@ -43,7 +43,21 @@ impl LookupResolver {
     /// reading 0 for it (#818). To read both, the identity client is built
     /// by `IdentityClient::with_resolver` over an `Arc<LookupResolver>` the
     /// caller keeps: one built by `IdentityClient::new` owns its resolver
-    /// and has no door to this count.
+    /// and has no door to this count. A key-value store's caller reads it
+    /// the same way, from the resolver it shares: the store is built by
+    /// `GlobalKVStore::with_shared_resolver` over an `Arc<LookupResolver>`
+    /// the caller keeps, and has no accessor to its resolver and no count of
+    /// its own (#815); the store's own broadcaster discovers its hosts
+    /// through the same resolver, so those `ls_ship` lookups are in the
+    /// count too.
+    ///
+    /// The count is one cumulative number for the resolver's life: it names
+    /// no host and no outpoint and has no reset (#815). The reference
+    /// records none of the three, dropping a disagreeing output at its merge
+    /// with nothing written anywhere. A caller that must name the host asks
+    /// one host at a time (a resolver whose host overrides name that host
+    /// alone) and reads the count's difference across the query, with no
+    /// other query of that resolver in flight.
     pub fn txid_hint_contradictions(&self) -> u64 {
         self.hint_contradictions.load(Ordering::Relaxed)
     }

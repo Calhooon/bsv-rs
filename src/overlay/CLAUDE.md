@@ -169,7 +169,7 @@ impl LookupResolver {
     pub async fn find_competent_hosts(&self, service: &str) -> Result<Vec<String>>
     pub async fn prune_tx_memo_cache(&self) -> usize
     pub async fn tx_memo_cache_size(&self) -> usize
-    pub fn txid_hint_contradictions(&self) -> u64   // #796: outputs merged whose hint disagreed
+    pub fn txid_hint_contradictions(&self) -> u64   // #796: outputs merged whose hint disagreed; one cumulative number for the resolver's life, with no host, outpoint or reset, as the reference records none (#815: a caller that must name the host asks one host at a time and reads the difference, with no other query of that resolver in flight; a key-value store's caller reads it from the resolver it shares, `GlobalKVStore::with_shared_resolver`, the store's lookups and its own broadcaster's `ls_ship` discovery in it)
 }
 ```
 
