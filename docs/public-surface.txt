@@ -561,11 +561,8 @@ compat/bip32.rs			pub const HARDENED_KEY_START: u32
 compat/bip32.rs			pub const MAX_SEED_BYTES: usize
 compat/bip32.rs			pub const MIN_SEED_BYTES: usize
 compat/bip32.rs			pub const RECOMMENDED_SEED_LEN: usize
-compat/bip32.rs			pub fn derive_addresses_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32, mainnet: bool) -> Result<Vec<String>>
-compat/bip32.rs			pub fn derive_public_keys_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32) -> Result<Vec<PublicKey>>
-compat/bip32.rs			pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedKey>
 compat/bip32.rs			pub fn generate_hd_key_from_mnemonic(mnemonic: &super::bip39::Mnemonic, passphrase: &str, network: Network) -> Result<ExtendedKey>
-compat/bip32.rs			pub fn generate_key_pair_strings(seed_length: usize, network: Network) -> Result<(String, String)>
+compat/bip32.rs			pub use helpers::{ derive_addresses_for_path, derive_public_keys_for_path, generate_hd_key, generate_key_pair_strings}
 compat/bip32.rs		#[derive(Clone)]	pub struct ExtendedKey
 compat/bip32.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)]	pub enum Network
 compat/bip32.rs	enum Network		Mainnet
@@ -587,6 +584,10 @@ compat/bip32.rs	impl ExtendedKey		pub fn private_key(&self) -> Result<PrivateKey
 compat/bip32.rs	impl ExtendedKey		pub fn public_key(&self) -> Result<PublicKey>
 compat/bip32_format.rs			impl std::fmt::Debug for ExtendedKey
 compat/bip32_format.rs			impl std::fmt::Display for ExtendedKey
+compat/bip32_helpers.rs			pub fn derive_addresses_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32, mainnet: bool) -> Result<Vec<String>>
+compat/bip32_helpers.rs			pub fn derive_public_keys_for_path(key: &ExtendedKey, base_path: &str, start: u32, count: u32) -> Result<Vec<PublicKey>>
+compat/bip32_helpers.rs			pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedKey>
+compat/bip32_helpers.rs			pub fn generate_key_pair_strings(seed_length: usize, network: Network) -> Result<(String, String)>
 compat/bip39/mnemonic.rs			impl NfkdNormalize for String
 compat/bip39/mnemonic.rs			impl NfkdNormalize for str
 compat/bip39/mnemonic.rs		#[derive(Clone)]	pub struct Mnemonic
