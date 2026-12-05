@@ -40,7 +40,7 @@ the side (`compat`, `totp`) that stand on `primitives` alone. `block` sits in
 the chain, under `transaction` since 0.6.0 (`Cargo.toml`'s `[features]` table
 is the source). The wasm32 line runs
 through `primitives`, `script`, `block`, `transaction`, `wallet`, `messages`,
-`auth` and `overlay`: the six consumer slices CI builds on
+`auth` and `overlay`: the seven consumer slices CI builds on
 `wasm32-unknown-unknown` ([ARCH-RULES.md](ARCH-RULES.md), "Feature and wasm
 builds") are drawn from those eight. Every module, the four above `overlay`
 and `auth` and the two side modules included, is type-checked on wasm32 by
@@ -232,7 +232,7 @@ Suite's plan step and `tests/arch_public_surface_843.rs` (#843).
 network clients only in the four transport directories and the facilitator
 file, `unwrap`/`expect` ceilings per file, no text classification of a
 transport error (the facilitators', the storage doors', the fallback's and the fee policy's homes scanned since #98), no `std::env`, no `SystemTime` or `thread::spawn` outside
-`src/util/` or a native cfg; plus `cargo hack check --each-feature` and the six
+`src/util/` or a native cfg; plus `cargo hack check --each-feature` and the seven
 wasm32 slices. [ARCH-RULES.md](ARCH-RULES.md).
 
 **The fixtures.** `tests/fixtures/` records what the crate writes and reads

@@ -28,7 +28,7 @@ permissions:
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
 # scoreboard; comparisons only on a branch), msrv.yml, features.yml (each feature alone, the
-# other five wasm32 slices, the tests on a 32-bit target, the tests with the unstable
+# other six wasm32 slices, the tests on a 32-bit target, the tests with the unstable
 # `a8-read-in-place` on), machete.yml, docs.yml (actionlint).
 # Documentation judges the commit
 # and joins the required set on both lines (#515, the keeper's word of 2026-10-30), a step of
@@ -1083,7 +1083,7 @@ jobs:
           cargo doc --no-deps --all-features
 
       # The combined library slice the Workers consume (the slice CLAUDE.md rule 6 names), on
-      # every event; the other five slices are features.yml's. A step, not a matrix: one consumer
+      # every event; the other six slices are features.yml's. A step, not a matrix: one consumer
       # here. Keep dead code in a diagnostic cdylib so the size is not an empty module; #96 will
       # define the deployment artifact and its size budget. `http` is native-only (#152): the
       # slice with it stops at build.rs, one message. Then every module `full` names on the same

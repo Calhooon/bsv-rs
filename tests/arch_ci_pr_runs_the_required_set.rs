@@ -150,7 +150,7 @@ const NOT_ON_THE_FULL_SET: &[(&str, &str, &str)] = &[
 ];
 
 /// The cells of each matrix job on the full set (`wasm32 (combined)` is a step of `checks`; the
-/// five other wasm32 slices are features.yml's).
+/// six other wasm32 slices are features.yml's).
 const FULL_MATRIX: &[(&str, usize)] = &[("test", 6)];
 
 fn read(path: &str) -> String {

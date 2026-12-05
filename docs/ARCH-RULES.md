@@ -412,10 +412,10 @@ cargo hack check --each-feature --no-dev-deps
 ```
 
 It checks all 21 declared features, plus cargo-hack's empty and all-feature
-cases, without dev-dependency feature unification. The six `wasm32` slices
+cases, without dev-dependency feature unification. The seven `wasm32` slices
 (`wasm32 (combined)`, a step of `ci.yml`'s `checks` on every event, which also builds
 `full,wasm` since #96 and the combined slice with the unstable `a8-read-in-place` since #601's
-build step 5; the other five in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
+build step 5; the other six in `features.yml`) use `--target wasm32-unknown-unknown --no-default-features`:
 
 | Consumer | Features |
 | --- | --- |
@@ -425,6 +425,7 @@ build step 5; the other five in `features.yml`) use `--target wasm32-unknown-unk
 | Chaintracks | `block` |
 | Overlay | `overlay,wasm` |
 | Relay | `auth,socketio,wasm` |
+| Storage | `auth,wallet,transaction,overlay,wasm` |
 
 Every row runs `cargo build --lib` and then `cargo rustc --lib --crate-type
 cdylib` with `-C link-dead-code=yes`, printing the resulting `.wasm` byte
