@@ -22,7 +22,8 @@
 //!
 //! The same merges double a row of a guide's Files table. Every guide the
 //! repository carries (each `CLAUDE.md` at the root and under `src/`,
-//! `tests/` and `benches/`, and `docs/ARCH-RULES.md`) is read too: inside one
+//! `tests/` and `benches/`, `fuzz/fuzz_targets/CLAUDE.md`, and
+//! `docs/ARCH-RULES.md`) is read too: inside one
 //! section (the text between two headings, a fenced block skipped) that holds
 //! a table whose header opens with `File`, `Path` or `Module`, no two table rows carry
 //! the same first cell, a row separated from its table by a blank line
@@ -31,6 +32,24 @@
 //! seen, stated: one file named under two spellings of its cell (a path and a
 //! bare name), and a table whose header opens otherwise, where a repeated
 //! first cell can be the table's shape (one row per pair of two columns).
+//!
+//! The same merges double a list row of a module guide, a line of the root
+//! guide's Features block and an entry of a released changelog section. Every
+//! guide but the root is read once more: inside one section no two list rows
+//! carry one bold title, and no two rows without a bold title share their
+//! opening [`PREFIX_CHARS`] characters. In the root guide's Features block no
+//! two lines open with one feature's name. In `CHANGELOG.md` no two entries of
+//! one `## ` section are one heading and one body. Seven rows stood twice that
+//! way (five of the transaction guide, one of the tests' guide, one line of
+//! the Features block), each beside a plain earlier wording of itself, and
+//! three entries of the `0.9.0-beta.3` section byte for byte. Not seen,
+//! stated: an entry kept twice in two wordings (the `0.9.0-beta.3` section
+//! holds four such, released history), two rows of one matter under two
+//! headings, two list rows of one matter whose titles or openings differ, a
+//! list row without a bold title shorter than [`PREFIX_CHARS`] characters (517
+//! of the 1,205 flat `- ` rows of the guides read, by a count made once), a
+//! numbered or an indented row, and a feature that is not the leading name of
+//! its line of the Features block.
 
 #![allow(clippy::expect_used, clippy::panic)] // Source reads are test assertions.
 
@@ -276,7 +295,11 @@ fn guides() -> Vec<PathBuf> {
         }
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut out = vec![root.join("CLAUDE.md"), root.join("docs/ARCH-RULES.md")];
+    let mut out = vec![
+        root.join("CLAUDE.md"),
+        root.join("docs/ARCH-RULES.md"),
+        root.join("fuzz/fuzz_targets/CLAUDE.md"),
+    ];
     for dir in ["src", "tests", "benches"] {
         walk(&root.join(dir), &mut out);
     }
@@ -323,4 +346,188 @@ fn a_table_of_another_header_may_repeat_its_first_cell_375() {
                 ```text\n| `a.rs` | in a fenced block |\n```\n\n\
                 ## Next\n\n| File | Purpose |\n|---|---|\n| `a.rs` | another section |\n";
     assert_eq!(files_table_faults("sample", text), Vec::<String>::new());
+}
+
+/// A list row's bold title: the text between `- **` and the next `**`.
+fn bold_title(row: &str) -> Option<&str> {
+    row.strip_prefix("- **")?.split("**").next()
+}
+
+/// The list rows of `text` that stand twice in one section (the text between
+/// two headings, a fenced block skipped), one line a fault: two rows of one
+/// bold title, or two rows with no bold title that share their opening
+/// [`PREFIX_CHARS`] characters.
+fn list_row_faults(name: &str, text: &str) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut seen: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut fenced = false;
+    let mut flush = |seen: &mut BTreeMap<String, Vec<usize>>| {
+        for (key, lines) in std::mem::take(seen) {
+            if lines.len() > 1 {
+                faults.push(format!(
+                    "{name}: lines {lines:?} of one section are list rows of {key}: one matter is one row"
+                ));
+            }
+        }
+    };
+    for (i, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if line.starts_with('#') {
+            flush(&mut seen);
+            continue;
+        }
+        if !line.starts_with("- ") {
+            continue;
+        }
+        let key = match bold_title(line) {
+            Some(title) => format!("the title {title:?}"),
+            None if line.chars().count() >= PREFIX_CHARS => {
+                let opening: String = line.chars().take(PREFIX_CHARS).collect();
+                format!("the opening {opening:?}")
+            }
+            None => continue,
+        };
+        seen.entry(key).or_default().push(i + 1);
+    }
+    flush(&mut seen);
+    faults
+}
+
+#[test]
+fn no_list_row_of_a_guide_stands_twice_in_one_section() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    // the root guide's list is held by its own rule above, families and all
+    for path in guides().iter().filter(|p| **p != root.join("CLAUDE.md")) {
+        let text = std::fs::read_to_string(path).expect("a guide reads");
+        let name = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        found.extend(list_row_faults(&name, &text));
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn a_list_row_kept_beside_its_earlier_wording_is_refused() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/transaction/CLAUDE.md");
+    let guide = std::fs::read_to_string(path).expect("the transaction guide reads");
+    for opening in [
+        "- One reader (bsv-rs#86): ",
+        "- **MerklePath root check**: ",
+    ] {
+        let row = guide
+            .lines()
+            .find(|l| l.starts_with(opening))
+            .expect("the guide holds the row");
+        let mut cut = row.len() - 40;
+        while !row.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        assert!(cut > PREFIX_CHARS, "{opening}");
+        let earlier = format!("{} in an earlier wording.", &row[..cut]);
+        let twice = guide.replacen(row, &format!("{earlier}\n{row}"), 1);
+        let found = list_row_faults("src/transaction/CLAUDE.md", &twice);
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+    let apart = "## A\n\n- **Batch**: one\n\n## B\n\n- **Batch**: another section\n\n\
+                 ```text\n- **Batch**: in a fenced block\n```\n";
+    assert_eq!(list_row_faults("sample", apart), Vec::<String>::new());
+}
+
+/// The heading of the root guide's Features section.
+const FEATURES_HEADING: &str = "\n## Features\n";
+
+/// The lines of the Features block of `guide` (the fenced block under
+/// [`FEATURES_HEADING`]) that open with one feature's name (the text before
+/// the leading ` = ` of the line), one line a fault.
+fn feature_line_faults(guide: &str) -> Vec<String> {
+    let at = guide
+        .find(FEATURES_HEADING)
+        .expect("the root guide has its Features section");
+    let section = &guide[at + FEATURES_HEADING.len()..];
+    let section = section.split("\n## ").next().unwrap_or(section);
+    let block = section.split("```").nth(1).unwrap_or_default();
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for line in block.lines() {
+        if let Some((name, _)) = line.split_once(" = ") {
+            *seen.entry(name.trim()).or_default() += 1;
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(name, count)| {
+            format!("{count} lines of the Features block open with `{name} = `: one feature is one line")
+        })
+        .collect()
+}
+
+#[test]
+fn no_feature_line_of_the_root_guide_stands_twice() {
+    let guide = root_guide();
+    assert!(
+        guide.contains("\ninternal-test-doors = ") && guide.contains("\ndefault = "),
+        "the Features block is found"
+    );
+    let found = feature_line_faults(&guide);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    let line = guide
+        .lines()
+        .find(|l| l.starts_with("tracing = "))
+        .expect("the block names the tracing feature");
+    let earlier = "tracing = [\"dep:tracing\"]   # an earlier wording";
+    let twice = guide.replacen(line, &format!("{line}\n{earlier}"), 1);
+    let found = feature_line_faults(&twice);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`tracing = `"), "{found:?}");
+}
+
+/// The entries of `changelog` (a `### ` heading and the text under it) that
+/// stand twice in one `## ` section with the same heading and the same body.
+fn entry_faults(changelog: &str) -> Vec<String> {
+    let mut faults = Vec::new();
+    for section in changelog.split("\n## ").skip(1) {
+        let name = section.lines().next().unwrap_or_default();
+        let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+        for entry in section.split("\n### ").skip(1) {
+            *seen.entry(entry.trim_end()).or_default() += 1;
+        }
+        for (entry, count) in seen {
+            if count > 1 {
+                let heading = entry.lines().next().unwrap_or_default();
+                faults.push(format!(
+                    "## {name}: {count} entries are `### {heading}` with one body: one change is one entry"
+                ));
+            }
+        }
+    }
+    faults
+}
+
+#[test]
+fn no_changelog_entry_stands_twice_byte_for_byte_in_one_section() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("CHANGELOG.md");
+    let changelog = std::fs::read_to_string(path).expect("the changelog reads");
+    assert!(
+        changelog.matches("\n### ").count() > 1000,
+        "the entries are found"
+    );
+    let found = entry_faults(&changelog);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    let twice = "# Changelog\n\n## [1.0.0]\n\n### Notes: parity\n\nwords\n\n### Fixed: a\n\nb\n\n\
+                 ### Notes: parity\n\nwords\n\n## [0.9.0]\n\n### Notes: parity\n\nwords\n";
+    let found = entry_faults(twice);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("[1.0.0]") && found[0].contains("Notes: parity"),
+        "{found:?}"
+    );
 }
