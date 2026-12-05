@@ -222,7 +222,7 @@ async fn bytes_of(field: Field, value: Option<i64>) -> Vec<u8> {
 }
 
 // ============================================================================
-// The writers: transceiver.rs and encoding.rs
+// The writers: transceiver.rs and writer.rs
 // ============================================================================
 
 #[tokio::test]
@@ -412,5 +412,28 @@ fn the_shared_vectors_present_limits_and_offsets_read_as_written() {
             "{name}"
         );
         assert_eq!(reader.read_optional_var_int().unwrap(), offset, "{name}");
+    }
+}
+
+// ============================================================================
+// The codec's unit test files (#1187)
+// ============================================================================
+
+/// #1187: the codec's unit tests live in two files beside `encoding.rs`, each
+/// compiled only while `encoding.rs` declares it; a declaration dropped would
+/// drop its tests with no red run.
+#[test]
+fn the_codec_declares_both_of_its_unit_test_files_1187() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/wallet/wire/encoding.rs");
+    let encoding = std::fs::read_to_string(path).unwrap();
+    for (file, module) in [
+        ("encoding_scalar_tests.rs", "scalar_tests"),
+        ("encoding_record_tests.rs", "record_tests"),
+    ] {
+        let declaration = format!("#[cfg(test)]\n#[path = \"{file}\"]\nmod {module};\n");
+        assert!(
+            encoding.contains(&declaration),
+            "encoding.rs does not declare {file}"
+        );
     }
 }

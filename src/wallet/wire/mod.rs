@@ -98,6 +98,7 @@ mod results;
 mod transceiver;
 mod txid_codec;
 mod validation;
+mod writer;
 
 pub use calls::WalletCall;
 #[doc(hidden)]
@@ -112,8 +113,8 @@ use crate::primitives::{PublicKey, SeededIndexMap, SeededState};
 use crate::wallet::types::{Counterparty, Protocol};
 use crate::Error;
 
-// The u32 field readers live here, not in encoding.rs: that file is held at
-// its recorded line limit by the ratchet (docs/RATCHETS.md).
+// The u32 field readers live here, not in encoding.rs: that file is held
+// under the ratchet's line ceiling (docs/RATCHETS.md).
 impl WireReader<'_> {
     /// Reads an unsigned varint carrying a `u32` field: an output or input
     /// index, a sequence number, a version, a lock time, a height, a total.

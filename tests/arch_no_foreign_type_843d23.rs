@@ -563,7 +563,7 @@ const ALLOWED: &[(&str, &str, &str, &str)] = &[
         "ordered record: a wire string map in the order read or written, the reference's `Record` (`WalletWireTransceiver.ts:1389`, #385)",
     ),
     (
-        "src/wallet/wire/encoding.rs",
+        "src/wallet/wire/writer.rs",
         "fn WireWriter::write_string_map",
         "indexmap",
         "ordered record: a wire string map in the order read or written, the reference's `Record` (`WalletWireTransceiver.ts:1389`, #385)",

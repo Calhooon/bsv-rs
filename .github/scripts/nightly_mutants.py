@@ -2157,7 +2157,9 @@ SHARD_BOUND_MINUTES = RUNNER_LIMIT_MINUTES * 2 // 3
 # five files had joined the sets: `spend/conditional.rs` 29 mutants,
 # `beef/parse_budget.rs` 54, `beef_stream/bump_root.rs` 21, `beef_stream/content.rs` 24,
 # `identity/display_validation.rs` 55; the figures until then 2,556, 1,449, 175, 747,
-# 1,162 and 981). A surface's count reads the larger of
+# 1,162 and 981; listed again at #1187's split of the wire codec, where
+# `wire/writer.rs` joined the wire set with 88 of `wire/encoding.rs`'s 187, the set's
+# 746 unmoved). A surface's count reads the larger of
 # this and its measurement's mutants, so a set that grew since its measurement (the BEEF
 # surface from 765 to 1,449, the Merkle from 87 to 175, identity from 235 to 981 when the
 # split files came in) takes the shards its listing needs, not its last run's. Recounted

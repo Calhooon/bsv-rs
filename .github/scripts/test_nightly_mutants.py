@@ -3434,9 +3434,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # A file joining a set without a recount of SET_MUTANTS turns this red, on its own
         # pull request since the `checks` job's mutants-entries step runs this file.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 57, "beef": 35, "merkle": 7, "wire": 17,
+                         {"script": 57, "beef": 35, "merkle": 7, "wire": 18,
                           "substrates": 23, "identity": 24})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
+        # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
+        # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved.
         self.assertEqual(nightly.SET_MUTANTS, {"script": 2548, "beef": 1511, "merkle": 222,
                                                "wire": 746, "substrates": 1153, "identity": 995})
 

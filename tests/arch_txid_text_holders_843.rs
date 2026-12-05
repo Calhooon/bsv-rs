@@ -67,7 +67,7 @@ const TEXT: &[(&str, &str, usize)] = &[
     ),
     // The wire codec's text doors: `#[doc(hidden)]`, no part of the public
     // contract (#843's removals).
-    ("src/wallet/wire/encoding.rs", "fn write_txid_hex(txid)", 1),
+    ("src/wallet/wire/writer.rs", "fn write_txid_hex(txid)", 1),
     ("src/wallet/wire/encoding.rs", "fn read_txid_hex -> text", 1),
     // No public path: the fields of two `pub(super)` records of the result
     // validator's own BEEF reading (read as public by this scan), the text

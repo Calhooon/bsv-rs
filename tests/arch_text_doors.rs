@@ -137,7 +137,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("wallet/validation/crypto.rs", "validate_result_public_key", UNREACHED),
     ("wallet/wire/discovery.rs", "discover_by_identity_key discover_by_attributes", SENDS),
-    ("wallet/wire/encoding.rs", "write_signed_var_int", NAMES),
     (
         "wallet/wire/linkage.rs",
         "reveal_counterparty_key_linkage reveal_specific_key_linkage",
@@ -148,6 +147,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate get_header wait_for_authentication",
         SENDS,
     ),
+    ("wallet/wire/writer.rs", "write_signed_var_int", NAMES),
 ];
 
 /// `.split_at(` per file of `src/`, each read: an offset from `find` or a

@@ -4690,56 +4690,8 @@ wallet/wire/calls.rs	impl WalletCall		pub fn as_u8(self) -> u8
 wallet/wire/calls.rs	impl WalletCall		pub fn method_name(self) -> &'static str
 wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn discover_by_attributes(&self, args: DiscoverByAttributesArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
 wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn discover_by_identity_key(&self, args: DiscoverByIdentityKeyArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
-wallet/wire/encoding.rs			impl Default for WireWriter
 wallet/wire/encoding.rs			pub struct WireReader<'a>
 wallet/wire/encoding.rs			pub struct WireWriter
-wallet/wire/encoding.rs	impl WireWriter		pub fn as_bytes(&self) -> &[u8]
-wallet/wire/encoding.rs	impl WireWriter		pub fn into_bytes(self) -> Vec<u8>
-wallet/wire/encoding.rs	impl WireWriter		pub fn is_empty(&self) -> bool
-wallet/wire/encoding.rs	impl WireWriter		pub fn len(&self) -> usize
-wallet/wire/encoding.rs	impl WireWriter		pub fn new() -> Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn with_capacity(capacity: usize) -> Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_action_status(&mut self, status: Option<ActionStatus>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_basket_insertion(&mut self, insertion: &BasketInsertion) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_bytes(&mut self, data: &[u8]) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_counterparty(&mut self, counterparty: Option<&Counterparty>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_i8(&mut self, val: i8) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_identity_certificate(&mut self, cert: &IdentityCertificate) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_internalize_output(&mut self, output: &InternalizeOutput) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_basket_insertion(&mut self, insertion: Option<&BasketInsertion>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_bool(&mut self, val: Option<bool>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_bytes(&mut self, data: Option<&[u8]>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_protocol_id(&mut self, protocol: Option<&Protocol>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_query_mode(&mut self, mode: Option<QueryMode>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_string(&mut self, s: Option<&str>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_string_array(&mut self, strings: Option<&[String]>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_var_int(&mut self, val: Option<u64>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_wallet_certificate(&mut self, cert: Option<&WalletCertificate>) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_optional_wallet_payment(&mut self, payment: Option<&WalletPayment>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_outpoint(&mut self, outpoint: &Outpoint) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_outpoint_string(&mut self, outpoint: &str) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_protocol_id(&mut self, protocol: &Protocol) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_send_with_result(&mut self, result: &SendWithResult) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_send_with_result_array(&mut self, results: Option<&[SendWithResult]>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_send_with_result_status(&mut self, status: SendWithResultStatus) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_sign_action_spend(&mut self, spend: &SignActionSpend) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_sign_action_spends(&mut self, spends: &HashMap<u32, SignActionSpend>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_signed_var_int(&mut self, field: &str, val: i64) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_string(&mut self, s: &str) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_string_array(&mut self, strings: &[String]) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_string_map<S: std::hash::BuildHasher>(&mut self, map: &indexmap::IndexMap<String, String, S>) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_txid_hex(&mut self, txid: &str) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_u16_le(&mut self, val: u16) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_u32_le(&mut self, val: u32) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_u64_le(&mut self, val: u64) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_u8(&mut self, val: u8) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_var_int(&mut self, val: u64) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_action(&mut self, action: &WalletAction) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_action_input(&mut self, input: &WalletActionInput) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_action_output(&mut self, output: &WalletActionOutput) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_certificate(&mut self, cert: &WalletCertificate) -> Result<&mut Self, Error>
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_output(&mut self, output: &WalletOutput) -> &mut Self
-wallet/wire/encoding.rs	impl WireWriter		pub fn write_wallet_payment(&mut self, payment: &WalletPayment) -> &mut Self
 wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_action_status(&mut self) -> Result<Option<ActionStatus>, Error>
 wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_basket_insertion(&mut self) -> Result<BasketInsertion, Error>
 wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_counterparty(&mut self) -> Result<Option<Counterparty>, Error>
@@ -4843,3 +4795,51 @@ wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub asy
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub fn new(wire: T) -> Self
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub fn wire(&self) -> &T
 wallet/wire/validation.rs			impl From<Error> for Refusal
+wallet/wire/writer.rs			impl Default for WireWriter
+wallet/wire/writer.rs	impl WireWriter		pub fn as_bytes(&self) -> &[u8]
+wallet/wire/writer.rs	impl WireWriter		pub fn into_bytes(self) -> Vec<u8>
+wallet/wire/writer.rs	impl WireWriter		pub fn is_empty(&self) -> bool
+wallet/wire/writer.rs	impl WireWriter		pub fn len(&self) -> usize
+wallet/wire/writer.rs	impl WireWriter		pub fn new() -> Self
+wallet/wire/writer.rs	impl WireWriter		pub fn with_capacity(capacity: usize) -> Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_action_status(&mut self, status: Option<ActionStatus>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_basket_insertion(&mut self, insertion: &BasketInsertion) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_bytes(&mut self, data: &[u8]) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_counterparty(&mut self, counterparty: Option<&Counterparty>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_i8(&mut self, val: i8) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_identity_certificate(&mut self, cert: &IdentityCertificate) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_internalize_output(&mut self, output: &InternalizeOutput) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_basket_insertion(&mut self, insertion: Option<&BasketInsertion>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_bool(&mut self, val: Option<bool>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_bytes(&mut self, data: Option<&[u8]>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_protocol_id(&mut self, protocol: Option<&Protocol>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_query_mode(&mut self, mode: Option<QueryMode>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_string(&mut self, s: Option<&str>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_string_array(&mut self, strings: Option<&[String]>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_var_int(&mut self, val: Option<u64>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_wallet_certificate(&mut self, cert: Option<&WalletCertificate>) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_optional_wallet_payment(&mut self, payment: Option<&WalletPayment>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_outpoint(&mut self, outpoint: &Outpoint) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_outpoint_string(&mut self, outpoint: &str) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_protocol_id(&mut self, protocol: &Protocol) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_send_with_result(&mut self, result: &SendWithResult) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_send_with_result_array(&mut self, results: Option<&[SendWithResult]>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_send_with_result_status(&mut self, status: SendWithResultStatus) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_sign_action_spend(&mut self, spend: &SignActionSpend) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_sign_action_spends(&mut self, spends: &HashMap<u32, SignActionSpend>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_signed_var_int(&mut self, field: &str, val: i64) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_string(&mut self, s: &str) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_string_array(&mut self, strings: &[String]) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_string_map<S: std::hash::BuildHasher>(&mut self, map: &indexmap::IndexMap<String, String, S>) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_txid_hex(&mut self, txid: &str) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_u16_le(&mut self, val: u16) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_u32_le(&mut self, val: u32) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_u64_le(&mut self, val: u64) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_u8(&mut self, val: u8) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_var_int(&mut self, val: u64) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_action(&mut self, action: &WalletAction) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_action_input(&mut self, input: &WalletActionInput) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_action_output(&mut self, output: &WalletActionOutput) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_certificate(&mut self, cert: &WalletCertificate) -> Result<&mut Self, Error>
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_output(&mut self, output: &WalletOutput) -> &mut Self
+wallet/wire/writer.rs	impl WireWriter		pub fn write_wallet_payment(&mut self, payment: &WalletPayment) -> &mut Self
