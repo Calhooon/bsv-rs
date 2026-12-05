@@ -1740,62 +1740,64 @@ primitives/ec/signature.rs	impl Signature		pub fn to_der(&self) -> Vec<u8>
 primitives/ec/signature.rs	impl Signature		pub fn to_low_s(&self) -> Signature
 primitives/ec/signature.rs	impl Signature		pub fn verify(&self, msg_hash: &[u8; 32], public_key: &super::PublicKey) -> bool
 primitives/encoding.rs			pub const BASE58_ALPHABET: &str
-primitives/encoding.rs			pub const MAX_COMPACT_SIZE: u64
-primitives/encoding.rs			pub const fn var_int_len(value: u64) -> usize
-primitives/encoding.rs			pub fn bounded_capacity(count: usize, remaining: usize, min_elem_bytes: usize) -> usize
 primitives/encoding.rs			pub fn from_base58(s: &str) -> Result<Vec<u8>>
 primitives/encoding.rs			pub fn from_base58_check(s: &str) -> Result<(Vec<u8>, Vec<u8>)>
 primitives/encoding.rs			pub fn from_base58_check_with_prefix_length(s: &str, prefix_length: usize) -> Result<(Vec<u8>, Vec<u8>)>
 primitives/encoding.rs			pub fn from_base64(s: &str) -> Result<Vec<u8>>
 primitives/encoding.rs			pub fn from_hex(s: &str) -> Result<Vec<u8>>
 primitives/encoding.rs			pub fn from_utf8_bytes(data: &[u8]) -> Result<String>
-primitives/encoding.rs			pub fn from_var_int(bytes: &[u8]) -> Result<(u64, usize)>
 primitives/encoding.rs			pub fn to_base58(data: &[u8]) -> String
 primitives/encoding.rs			pub fn to_base58_check(payload: &[u8], version: &[u8]) -> String
 primitives/encoding.rs			pub fn to_base64(data: &[u8]) -> String
 primitives/encoding.rs			pub fn to_hex(data: &[u8]) -> String
 primitives/encoding.rs			pub fn to_utf8_bytes(s: &str) -> Vec<u8>
-primitives/encoding.rs			pub fn to_var_int(value: u64) -> Vec<u8>
-primitives/encoding.rs		#[derive(Debug, Clone)]	pub struct Reader<'a>
-primitives/encoding.rs		#[derive(Debug, Clone, Default)]	pub struct Writer
-primitives/encoding.rs	impl Writer		pub fn as_bytes(&self) -> &[u8]
-primitives/encoding.rs	impl Writer		pub fn into_bytes(self) -> Vec<u8>
-primitives/encoding.rs	impl Writer		pub fn is_empty(&self) -> bool
-primitives/encoding.rs	impl Writer		pub fn len(&self) -> usize
-primitives/encoding.rs	impl Writer		pub fn new() -> Self
-primitives/encoding.rs	impl Writer		pub fn with_capacity(capacity: usize) -> Self
-primitives/encoding.rs	impl Writer		pub fn write_bytes(&mut self, data: &[u8]) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_compact_size(&mut self, value: u64) -> Result<&mut Self>
-primitives/encoding.rs	impl Writer		pub fn write_i16_le(&mut self, val: i16) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_i32_le(&mut self, val: i32) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_i64_le(&mut self, val: i64) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_i8(&mut self, val: i8) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_u16_le(&mut self, val: u16) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_u32_le(&mut self, val: u32) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_u64_le(&mut self, val: u64) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_u8(&mut self, val: u8) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_var_bytes(&mut self, data: &[u8]) -> &mut Self
-primitives/encoding.rs	impl Writer		pub fn write_var_int(&mut self, val: u64) -> &mut Self
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn consumed_since(&self, from_pos: usize) -> &'a [u8]
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn is_empty(&self) -> bool
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn new(data: &'a [u8]) -> Self
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn position(&self) -> usize
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_compact_size(&mut self) -> Result<u64>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_i16_le(&mut self) -> Result<i16>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_i32_le(&mut self) -> Result<i32>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_i64_le(&mut self) -> Result<i64>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_i8(&mut self) -> Result<i8>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_remaining(&mut self) -> &'a [u8]
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_u16_le(&mut self) -> Result<u16>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_u32_le(&mut self) -> Result<u32>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_u64_le(&mut self) -> Result<u64>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_u8(&mut self) -> Result<u8>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_var_bytes(&mut self) -> Result<&'a [u8]>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_var_int(&mut self) -> Result<u64>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_var_int_lenient(&mut self) -> Result<u64>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn read_var_int_num(&mut self) -> Result<usize>
-primitives/encoding.rs	impl<'a> Reader<'a>		pub fn remaining(&self) -> usize
+primitives/encoding.rs			pub use reader::{bounded_capacity, Reader}
+primitives/encoding.rs			pub use writer::{from_var_int, to_var_int, var_int_len, Writer, MAX_COMPACT_SIZE}
+primitives/encoding/reader.rs			pub fn bounded_capacity(count: usize, remaining: usize, min_elem_bytes: usize) -> usize
+primitives/encoding/reader.rs		#[derive(Debug, Clone)]	pub struct Reader<'a>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn consumed_since(&self, from_pos: usize) -> &'a [u8]
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn is_empty(&self) -> bool
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn new(data: &'a [u8]) -> Self
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn position(&self) -> usize
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_compact_size(&mut self) -> Result<u64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_i16_le(&mut self) -> Result<i16>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_i32_le(&mut self) -> Result<i32>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_i64_le(&mut self) -> Result<i64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_i8(&mut self) -> Result<i8>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_remaining(&mut self) -> &'a [u8]
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u16_le(&mut self) -> Result<u16>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u32_le(&mut self) -> Result<u32>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u64_le(&mut self) -> Result<u64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_u8(&mut self) -> Result<u8>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_bytes(&mut self) -> Result<&'a [u8]>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int(&mut self) -> Result<u64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int_lenient(&mut self) -> Result<u64>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn read_var_int_num(&mut self) -> Result<usize>
+primitives/encoding/reader.rs	impl<'a> Reader<'a>		pub fn remaining(&self) -> usize
+primitives/encoding/writer.rs			pub const MAX_COMPACT_SIZE: u64
+primitives/encoding/writer.rs			pub const fn var_int_len(value: u64) -> usize
+primitives/encoding/writer.rs			pub fn from_var_int(bytes: &[u8]) -> Result<(u64, usize)>
+primitives/encoding/writer.rs			pub fn to_var_int(value: u64) -> Vec<u8>
+primitives/encoding/writer.rs		#[derive(Debug, Clone, Default)]	pub struct Writer
+primitives/encoding/writer.rs	impl Writer		pub fn as_bytes(&self) -> &[u8]
+primitives/encoding/writer.rs	impl Writer		pub fn into_bytes(self) -> Vec<u8>
+primitives/encoding/writer.rs	impl Writer		pub fn is_empty(&self) -> bool
+primitives/encoding/writer.rs	impl Writer		pub fn len(&self) -> usize
+primitives/encoding/writer.rs	impl Writer		pub fn new() -> Self
+primitives/encoding/writer.rs	impl Writer		pub fn with_capacity(capacity: usize) -> Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_bytes(&mut self, data: &[u8]) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_compact_size(&mut self, value: u64) -> Result<&mut Self>
+primitives/encoding/writer.rs	impl Writer		pub fn write_i16_le(&mut self, val: i16) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_i32_le(&mut self, val: i32) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_i64_le(&mut self, val: i64) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_i8(&mut self, val: i8) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_u16_le(&mut self, val: u16) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_u32_le(&mut self, val: u32) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_u64_le(&mut self, val: u64) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_u8(&mut self, val: u8) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_var_bytes(&mut self, data: &[u8]) -> &mut Self
+primitives/encoding/writer.rs	impl Writer		pub fn write_var_int(&mut self, val: u64) -> &mut Self
 primitives/hash.rs			impl std::fmt::Debug for Sha256
 primitives/hash.rs			impl std::fmt::Debug for Sha256d
 primitives/hash.rs			pub const HKDF_SHA256_MAX_OKM: usize
