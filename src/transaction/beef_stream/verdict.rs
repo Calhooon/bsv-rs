@@ -52,6 +52,36 @@ pub enum SpendRefusal {
 }
 }
 
+impl SpendRefusal {
+    /// `true` when this refusal is a DECLINE: the evaluator stopped at a local
+    /// resource budget ([`SpendRefusal::Resource`]) or the input fell outside
+    /// the verifier's scope or work budget ([`SpendRefusal::NotJudged`]), so
+    /// the spend was not judged, valid or invalid. Every other arm is a
+    /// verdict on the transaction and answers `false`. The same reading as
+    /// [`Error::is_decline`](crate::Error::is_decline); one match names every
+    /// arm, so an arm added here does not compile until it is classed.
+    ///
+    /// ```
+    /// use bsv_rs::transaction::beef_stream::SpendRefusal;
+    ///
+    /// assert!(!SpendRefusal::CreatesValue.is_decline());
+    /// ```
+    #[must_use]
+    pub fn is_decline(&self) -> bool {
+        match self {
+            Self::Resource(_) | Self::NotJudged { .. } => true,
+            Self::ParentIsTxidOnly
+            | Self::OutputNotAvailable { .. }
+            | Self::Script(_)
+            | Self::CreatesValue
+            | Self::InputValueOutOfRange
+            | Self::P2shOutput { .. }
+            | Self::NonFinal { .. }
+            | Self::PrematureCoinbase { .. } => false,
+        }
+    }
+}
+
 /// The refusal as one sentence (#213): the interpreter's words for a script,
 /// the interpreter's resource sentence for a decline, each other arm its
 /// rule. The texts are pinned (`tests/beef_stream.rs`,

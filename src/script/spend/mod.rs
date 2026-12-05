@@ -121,6 +121,7 @@ mod flow;
 mod hash_type;
 mod key_point;
 mod limits;
+pub use limits::LEGACY_DEFAULT_MEMORY_LIMIT;
 mod num;
 mod pre_genesis;
 // The program a Spend runs: the parsed chunk list, or (behind the unstable
