@@ -124,6 +124,12 @@ NAMED_CRATE = (
     ".github/workflows/sync-main-into-beta.yml",
     "tests/arch_ci_pr_runs_the_required_set.rs",
 )
+# the folders whose Markdown files, directly under them, are words (class N) as the documents they
+# were lines of are: a changelog entry between releases (changelog_fragments.py), a line of
+# CHANGELOG.md until it became a file; a row of the tests' guide (rows_from_sources.py), a line of
+# tests/CLAUDE.md until it became one. So each rides with the pin or the judge. No build reads one:
+# tests/arch_ci_sibling_judge_97.rs refuses an include of either folder under src/ or in build.rs.
+WORD_FOLDERS = ("changelog.d/", "tests/rows/")
 
 
 def class_of(path):
@@ -133,6 +139,10 @@ def class_of(path):
     if path == COLUMN_PATH:
         return "W"
     if path == "CHANGELOG.md" or path.startswith("docs/") or path.rsplit("/", 1)[-1] == "CLAUDE.md":
+        return "N"
+    # words that are a file each: Markdown directly under a folder of WORD_FOLDERS
+    if path.endswith(".md") and any(
+            path.startswith(folder) and path.count("/") == folder.count("/") for folder in WORD_FOLDERS):
         return "N"
     if path in JUDGE_FILES:
         return "J"

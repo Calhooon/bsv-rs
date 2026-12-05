@@ -379,7 +379,7 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    |---|---|
    | P | `tests/sibling/PIN` |
    | W | `tests/sibling/column.json` |
-   | N | `CHANGELOG.md`, `docs/**`, every `CLAUDE.md` |
+   | N | `CHANGELOG.md`, `docs/**`, every `CLAUDE.md`, a Markdown file directly under `changelog.d/` (a changelog entry between releases, `changelog_fragments.py`), a Markdown file directly under `tests/rows/` (a row of the tests' guide, `rows_from_sources.py`); in either folder a file that is not Markdown (the suffix `.md`, read case for case) and a deeper path are C |
    | J | `.github/workflows/sibling-run.yml`, `.github/workflows/sibling-judge.yml`, every path under `.github/scripts/` whose file name or a directory name carries `sibling_`, every other path under `tests/sibling/`, `tests/arch_ci_sibling_judge_97.rs` |
    | C | every other path, `.github/workflows/ci.yml`, `.github/workflows/sync-main-into-beta.yml` and `tests/arch_ci_pr_runs_the_required_set.rs` among them |
 
@@ -396,7 +396,11 @@ pin reads `REFUSED` and never `NOT JUDGED`):
    The second row's artifact is what the head's own stage R file wrote, so no agreement in it is the
    judge's (`test_a_head_whose_own_stage_r_file_differs_from_betas_is_a_failure_titled_judge_change_97`). N cannot move a verdict:
    `tests/arch_ci_sibling_judge_97.rs` refuses an `include_str!`, `include_bytes!` or
-   `include!` of such a file under `src/` or in `build.rs`.
+   `include!` of such a file (`CHANGELOG.md`, a path under `docs/`, `changelog.d/` or
+   `tests/rows/`, a `CLAUDE.md`) under `src/` or in `build.rs`. A row file is read by the guide's
+   own tools (`rows_from_sources.py`, the nightly's and a pull request's test selection) and by the
+   `arch_*` tests that check the guide, as the table of `tests/CLAUDE.md` it was a line of was;
+   stage R builds the crate's library alone, so no row reaches an entry the judge compares.
 5. **The pin.** The head's PIN blob is `^[0-9a-f]{40}\n$`, the line's unless the class is P, and
    `repos/Calhooon/bsv-script-lean/compare/<pin>...main` answers `behind_by` 0 (a commit only a
    fork of the sibling carries, which GitHub serves by sha through the parent, is refused).

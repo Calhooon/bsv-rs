@@ -551,10 +551,48 @@ class Classes(Base):
                      ".github/workflows/sibling-run.yml", ".github/workflows/sibling-judge.yml",
                      "tests/sibling/other.txt", "tests/arch_ci_sibling_judge_97.rs"):
             self.assertEqual(sj.class_of(path), "J", path)
-        for path in ("CHANGELOG.md", "docs/lanes/x.md", "docs/ratchets.json", "src/script/CLAUDE.md"):
+        for path in ("CHANGELOG.md", "docs/lanes/x.md", "docs/ratchets.json", "src/script/CLAUDE.md",
+                     "changelog.d/20261205T001500Z-a-change.md", "changelog.d/entry.md",
+                     "tests/rows/arch_ci_sibling_judge_97.md", "tests/rows/a.md", "tests/rows/CLAUDE.md"):
             self.assertEqual(sj.class_of(path), "N", path)
-        for path in (".github/scripts/json.py", "README.md", "src/lib.rs", "build.rs"):
+        for path in (".github/scripts/json.py", "README.md", "src/lib.rs", "build.rs",
+                     "changelog.d/build.rs", "changelog.d/sub/entry.md", "src/changelog.d/entry.md",
+                     "changelog.d.md", ".github/scripts/changelog_fragments.py",
+                     "tests/rows/a.rs", "tests/rows/sub/a.md", "src/tests/rows/a.md", "tests/rows.md",
+                     ".github/scripts/rows_from_sources.py"):
             self.assertEqual(sj.class_of(path), "C", path)
+
+    def test_the_word_folders_are_read_by_their_whole_prefix_their_depth_and_the_suffix(self):
+        # each path is one edit away from a changelog fragment or a row file of the tests' guide and
+        # is the crate's (C): a clause of the folders' line that is dropped or loosened reads one as N
+        for path, clause in (
+                ("tests/entry.md", "the folder's prefix (a Markdown file one level deep elsewhere)"),
+                ("benches/README.md", "the folder's prefix"),
+                ("rows/a.md", "the folder's prefix (the last component alone)"),
+                ("old-changelog.d/entry.md", "the folder at the path's start"),
+                ("contests/rows/a.md", "the folder at the path's start"),
+                ("changelog.dx/entry.md", "the folder's closing slash"),
+                ("tests/rowsx/a.md", "the folder's closing slash"),
+                ("tests/rows-old/a.md", "the folder's closing slash"),
+                ("changelog.d/entrymd", "the suffix's dot"),
+                ("tests/rows/amd", "the suffix's dot"),
+                ("changelog.d/entry.md.rs", "the suffix at the end"),
+                ("tests/rows/a.md.rs", "the suffix at the end"),
+                ("changelog.d/a/b.md", "the depth"),
+                ("tests/rows/a/b.md", "the depth"),
+                ("tests/a.md", "the depth (a level above the rows' folder)"),
+                # the suffix is read case for case: the fragments' tool names a fragment by a lower-case
+                # `.md` and a row file is `<stem>.md`, so a name in upper case is no file either tool
+                # reads as an entry or a row, and a path no rule names is the crate's
+                ("changelog.d/ENTRY.MD", "the suffix's case"),
+                ("tests/rows/A.MD", "the suffix's case"),
+                ("changelog.d/entry.Md", "the suffix's case"),
+                ("CHANGELOG.D/entry.md", "the folder's case"),
+                ("tests/ROWS/a.md", "the folder's case")):
+            self.assertEqual(sj.class_of(path), "C", f"{path}: {clause}")
+        # and each folder's own file is words whatever its name holds
+        for path in ("changelog.d/.md", "tests/rows/.md", "changelog.d/a b.md", "tests/rows/a.b.md"):
+            self.assertEqual(sj.class_of(path), "N", path)
 
     def refused(self, head, needle):
         check, gh, _ = self.judged(head=head, files=self.world.raw_files(head=head))
@@ -602,6 +640,62 @@ class Classes(Base):
         self.refused(w.head_on({"tests/sibling/PIN": f"{w.pins[2]}\n",
                                 "tests/sibling/column.json": sh.column_text(w.column(2)), "src/lib.rs": "y\n"}),
                      "the pin and the crate")
+
+    def test_a_changelog_fragment_is_words_and_rides_with_the_judge(self):
+        # an entry of the changelog is a file of its own under changelog.d/: read as the crate
+        # (C), a pin or a judge change that carried its entry was refused for changing two
+        fragment = {"changelog.d/20261205T001500Z-a-change.md": "### Fixed: a change (#1)\n\nText.\n"}
+        w = self.world
+        head = w.head_on(fragment)
+        check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), check.text)
+        head = w.head_on({".github/workflows/sibling-judge.yml": "changed\n", **fragment})
+        check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+        self.assertEqual((check.post, check.conclusion, check.title),
+                         ("yes", "success", "JUDGE CHANGE: .github/workflows/sibling-judge.yml"), check.text)
+        # a file under the folder that is not Markdown is the crate's, and so is refused beside the judge
+        self.refused(w.head_on({".github/workflows/sibling-judge.yml": "changed\n", "changelog.d/build.rs": "x\n"}),
+                     "the judge and the crate")
+
+    def test_a_row_file_of_the_tests_guide_is_words_and_rides_with_the_judge(self):
+        # a row of the tests' guide is a file of its own, tests/rows/<stem>.md, holding the words the
+        # table of tests/CLAUDE.md held (N by that file's name): read as the crate (C), a judge
+        # change that carried the row of its own test file was refused for changing two
+        row = {"tests/rows/arch_ci_sibling_judge_97.md": "| `arch_ci_sibling_judge_97.rs` | 14 | none | none | Words. |\n"}
+        w = self.world
+        head = w.head_on(row)
+        check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+        self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), check.text)
+        head = w.head_on({".github/workflows/sibling-judge.yml": "changed\n", **row})
+        check, _, _ = self.judged(head=head, files=w.raw_files(head=head))
+        self.assertEqual((check.post, check.conclusion, check.title),
+                         ("yes", "success", "JUDGE CHANGE: .github/workflows/sibling-judge.yml"), check.text)
+        # a file of the folder that is not Markdown, a deeper path and a name in upper case are the crate's
+        for other in ("tests/rows/a.rs", "tests/rows/sub/a.md", "tests/rows/A.MD", "changelog.d/ENTRY.MD"):
+            with self.subTest(other):
+                self.refused(w.head_on({".github/workflows/sibling-judge.yml": "changed\n", other: "x\n"}),
+                             "the judge and the crate")
+
+    def test_a_changelog_fragment_and_a_row_file_ride_with_the_pin(self):
+        # a pin move recorded at the new pin is GREEN (Pin.test_a_pin_move_recorded_at_the_new_pin_is_green);
+        # the same head with an entry of the changelog, with a row of the tests' guide and with both
+        # is judged as that pin move is, where the folders read as the crate refused each
+        w = self.world
+        pin = {"tests/sibling/PIN": f"{w.pins[2]}\n", "tests/sibling/column.json": sh.column_text(w.column(2))}
+        fragment = {"changelog.d/20261205T001500Z-a-change.md": "### Fixed: a change (#1)\n\nText.\n"}
+        row = {"tests/rows/a.md": "| `a.rs` | 1 | none | none | Words. |\n"}
+        for name, words in (("no words", {}), ("a fragment", fragment), ("a row file", row),
+                            ("both", {**fragment, **row})):
+            with self.subTest(name):
+                head = w.head_on({**pin, **words})
+                check, _, _ = self.judged(head=head, files=w.raw_files(kind=2, head=head))
+                self.assertEqual((check.conclusion, check.title), ("success", "GREEN"), check.text)
+        # beside the pin a file of either folder that is not Markdown, a deeper path and a name in
+        # upper case are the crate's
+        for other in ("changelog.d/build.rs", "changelog.d/sub/entry.md", "changelog.d/ENTRY.MD",
+                      "tests/rows/a.rs", "tests/rows/sub/a.md", "tests/rows/A.MD"):
+            with self.subTest(other):
+                self.refused(w.head_on({**pin, other: "x\n"}), "the pin and the crate")
 
     def test_words_alone_is_judged_and_green(self):
         head = self.world.head_on({"CHANGELOG.md": "# Changelog\n\nmore\n"})
