@@ -66,6 +66,34 @@ the wasm tracker matches the monitor, `block` is chaintracks, and
 `auth,socketio,wasm` relay slice. Each dependent here takes its own manifest's
 features; the current messagebox manifest requests auth/wallet/transaction/wasm.
 
+### The wasm32 cells and the lines they hold
+
+Each consumer line below is the feature list a production manifest asks for
+(received 2026-12-05), and each is held by the build named beside it: a wasm32
+cell of `features.yml` (`--no-default-features`, run on a dispatch and before
+every tag) or the combined step of `ci.yml`'s `checks`. Default features add
+nothing to these sets: `default` is `primitives,script`, and `transaction`
+implies both, so a list that names `transaction` resolves to the same set with
+default features on or off (`tests/arch_wasm32_consumer_cells.rs` fails if
+`default` gains a feature `transaction` does not imply, and holds each line's
+resolved set equal to its cell's).
+
+| Consumer line | Its features | Held by |
+| --- | --- | --- |
+| The auth and wallet Workers (bsv-wallet-infra-cloudflare, bsv-messagebox-cloudflare, bsv-middleware-cloudflare, bsv-agent-template, and the agent crates) | default + `auth,wallet,transaction,wasm` | `wasm32 (watchtower)`: `wallet,auth,transaction,wasm` |
+| The storage Worker (bsv-storage-cloudflare) | default + `auth,wallet,transaction,script,overlay,wasm` | `wasm32 (storage)`: `auth,wallet,transaction,overlay,wasm` |
+| The chain tracker's Worker (chaintracks-cloudflare) | `block`, no defaults | `wasm32 (chaintracks)`: `block` |
+| Two library crates, built natively and into the auth and wallet Workers above | default + `auth,wallet,transaction` | natively by the `features` job's `cargo hack` run of `auth` alone and by the test matrix; on wasm32 inside the Workers by `wasm32 (watchtower)` |
+| A native tool | `full` | the test matrix and Clippy (`--all-features`) |
+
+The other cells hold lines of the tables below: `wasm32 (monitor)`,
+`transaction,wasm`, the wasm tracker (bsv-tracker); `wasm32 (overlay)`,
+`overlay,wasm`, the overlay worker (bsv-overlay-cloudflare); `wasm32 (relay)`,
+`auth,socketio,wasm`, a relay slice no row asks for; and `wasm32 (combined)`,
+`auth,wallet,transaction,overlay,socketio,wasm`, on every event. No line names
+`socketio`, so before the storage cell no build held the storage Worker's set,
+`auth` and `overlay` together without it.
+
 The pin table's rows for the lock's consumers were read again on 2026-11-28,
 at 01:0xZ, each at its branch's live tip on GitHub with `gh api`
 (the tip from `repos/<owner>/<repo>/commits/<branch>`, the manifests the lock's
