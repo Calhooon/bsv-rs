@@ -78,6 +78,7 @@ fn auth_fetch_options_default_is_unchanged_843d8a() {
     assert!(options.retry_counter.is_none());
     assert!(options.payment_retry_attempts.is_none());
     assert!(options.labels.is_empty());
+    assert!(options.payment_wait_ceiling_ms.is_none());
 }
 
 #[test]
@@ -92,26 +93,30 @@ fn every_auth_fetch_options_setter_sets_its_field_843d8a() {
         .with_body(Some(vec![1, 2, 3]))
         .with_retry_counter(Some(4))
         .with_payment_retry_attempts(Some(5))
-        .with_labels(vec!["app".into()]);
+        .with_labels(vec!["app".into()])
+        .with_payment_wait_ceiling_ms(Some(6));
     assert_eq!(options.method.as_deref(), Some("POST"));
     assert_eq!(options.headers, headers);
     assert_eq!(options.body.as_deref(), Some(&[1u8, 2, 3][..]));
     assert_eq!(options.retry_counter, Some(4));
     assert_eq!(options.payment_retry_attempts, Some(5));
     assert_eq!(options.labels, ["app"]);
+    assert_eq!(options.payment_wait_ceiling_ms, Some(6));
     let options = options
         .with_method(None)
         .with_headers(IndexMap::new())
         .with_body(None)
         .with_retry_counter(None)
         .with_payment_retry_attempts(None)
-        .with_labels(vec![]);
+        .with_labels(vec![])
+        .with_payment_wait_ceiling_ms(None);
     assert!(options.method.is_none());
     assert!(options.headers.is_empty());
     assert!(options.body.is_none());
     assert!(options.retry_counter.is_none());
     assert!(options.payment_retry_attempts.is_none());
     assert!(options.labels.is_empty());
+    assert!(options.payment_wait_ceiling_ms.is_none());
 }
 
 #[cfg(feature = "websocket")]

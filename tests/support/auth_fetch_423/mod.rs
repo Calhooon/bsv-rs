@@ -48,6 +48,8 @@ pub fn words<T>(result: Result<T>) -> String {
         Error::AuthError(text) | Error::WalletError(text) => text,
         // #98: a fault of the way keeps the reference's words in its detail
         Error::TransportFault { detail, .. } => detail,
+        // #1060: giving up hands the payment out; the words are the message's.
+        Error::PaymentUnresolved(payment) => payment.message,
         e => e.to_string(),
     }
 }
@@ -107,6 +109,28 @@ impl Transport for RecordingTransport {
     }
 }
 
+/// One scripted answer to a paid presentation (#1060): the request after the
+/// 402 takes the script's opening step, the next the one after; past the script,
+/// and at `Row`, the row's own frame answers.
+#[derive(Clone)]
+pub enum Reply {
+    Row,
+    /// The row's frame with this status and body, signed.
+    Signed {
+        status: u16,
+        body: Vec<u8>,
+        /// An HTTP `Retry-After` beside the signed answer, outside the
+        /// signed header set.
+        retry_after: Option<u64>,
+    },
+    /// A bare HTTP answer with no authentication header.
+    Unsigned {
+        status: u16,
+        body: Vec<u8>,
+        retry_after: Option<u64>,
+    },
+}
+
 pub struct Environment {
     pub mock: MockServer,
     pub client: AuthFetch<TestWallet, RecordingTransport>,
@@ -115,9 +139,15 @@ pub struct Environment {
     pub actions: Arc<Mutex<Vec<Value>>>,
     pub payment_keys: Arc<Mutex<Vec<String>>>,
     pub nonces: Arc<Mutex<usize>>,
+    /// The txid the wallet reports for its next action (#1060).
+    pub reported_txid: Arc<Mutex<Option<bsv_rs::wallet::Txid>>>,
 }
 
 impl Environment {
+    /// The row's server, its answers to the paid presentations scripted (#1060).
+    pub async fn scripted(name: &str, script: Vec<Reply>) -> Self {
+        Self::build(name, None, None, None, None, script).await
+    }
     pub async fn new(name: &str) -> Self {
         Self::with_response_body(name, None).await
     }
@@ -155,6 +185,16 @@ impl Environment {
         payment_header: Option<(String, String)>,
         flip: Option<(String, String)>,
     ) -> Self {
+        Self::build(name, body, status, payment_header, flip, Vec::new()).await
+    }
+    async fn build(
+        name: &str,
+        body: Option<Vec<u8>>,
+        status: Option<u16>,
+        payment_header: Option<(String, String)>,
+        flip: Option<(String, String)>,
+        script: Vec<Reply>,
+    ) -> Self {
         let row = row(name);
         let mock = MockServer::start().await;
         // The prefix flip is the default requirement change for this row, kept
@@ -175,6 +215,7 @@ impl Environment {
             status,
             payment_header,
             flip,
+            script,
         });
         Mock::given(wiremock::matchers::any())
             .respond_with(move |request: &Request| state.respond(request))
@@ -186,6 +227,7 @@ impl Environment {
         let actions = Arc::clone(&wallet.actions);
         let payment_keys = Arc::clone(&wallet.payment_keys);
         let nonces = Arc::clone(&wallet.nonces);
+        let reported_txid = Arc::clone(&wallet.reported_txid);
         let policy = (name == "receive_certificates")
             .then(|| serde_json::from_value(vector()["policy"].clone()).unwrap());
         let handler = name == "certificate_handler";
@@ -205,6 +247,7 @@ impl Environment {
             actions,
             payment_keys,
             nonces,
+            reported_txid,
         }
     }
     pub fn url(&self) -> String {
@@ -276,6 +319,7 @@ struct ServerState {
     status: Option<u16>,
     payment_header: Option<(String, String)>,
     flip: Option<(String, String)>,
+    script: Vec<Reply>,
 }
 impl ServerState {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -287,6 +331,28 @@ impl ServerState {
             return ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(10));
         }
         let index = self.general.fetch_add(1, Ordering::SeqCst);
+        let step = index.checked_sub(1).and_then(|i| self.script.get(i));
+        let retry_after = |response: ResponseTemplate, seconds: &Option<u64>| match seconds {
+            Some(seconds) => response.insert_header("retry-after", seconds.to_string().as_str()),
+            None => response,
+        };
+        if let Some(Reply::Unsigned {
+            status,
+            body,
+            retry_after: seconds,
+        }) = step
+        {
+            let response = ResponseTemplate::new(*status).set_body_bytes(body.clone());
+            return retry_after(response, seconds);
+        }
+        let (scripted_body, scripted_status, scripted_wait) = match step {
+            Some(Reply::Signed {
+                status,
+                body,
+                retry_after,
+            }) => (Some(body.clone()), Some(*status), *retry_after),
+            _ => (self.body.clone(), self.status, None),
+        };
         if name == "payment_network" && index > 0 {
             let fault = self.row["responses"]
                 .as_array()
@@ -319,17 +385,23 @@ impl ServerState {
         headers.insert("x-bsv-auth-request-id".into(), request_id.clone().into());
         let ours = self.nonce.lock().unwrap().clone();
         headers.insert("x-bsv-auth-your-nonce".into(), ours.clone().into());
+        // A scripted answer is a message of its own: the row's frame keeps
+        // its recorded nonce, which a second use of the frame would replay.
+        if matches!(step, Some(Reply::Signed { .. })) {
+            let mut nonce = [0x60; 32];
+            nonce[0] = index as u8;
+            headers.insert("x-bsv-auth-nonce".into(), to_base64(&nonce).into());
+        }
         let mut payload = hex::decode(frame["frame_hex"].as_str().unwrap()).unwrap();
         payload[..32].copy_from_slice(&from_base64(&request_id).unwrap());
-        let body = self
-            .body
+        let body = scripted_body
             .clone()
             .unwrap_or_else(|| hex::decode(frame["body_hex"].as_str().unwrap()).unwrap());
-        if self.body.is_some() || self.status.is_some() {
+        if scripted_body.is_some() || scripted_status.is_some() {
             let mut response =
                 bsv_rs::auth::transports::HttpResponse::from_payload(&payload).unwrap();
             response.body = body.clone();
-            response.status = self.status.unwrap_or(response.status);
+            response.status = scripted_status.unwrap_or(response.status);
             payload = response.to_payload();
         }
         // The retried answer of this row carries a changed payment requirement,
@@ -372,10 +444,10 @@ impl ServerState {
             hex::encode(sign(payload, key_id)).into(),
         );
         let mut response = ResponseTemplate::new(
-            self.status
-                .unwrap_or(frame["status"].as_u64().unwrap() as u16),
+            scripted_status.unwrap_or(frame["status"].as_u64().unwrap() as u16),
         )
         .set_body_bytes(body);
+        response = retry_after(response, &scripted_wait);
         for (name, value) in headers {
             response = response.insert_header(name.as_str(), value.as_str().unwrap());
         }

@@ -15,6 +15,8 @@ pub struct TestWallet {
     /// The `server hmac` HMACs asked for: the handshake's nonces and a
     /// payment's derivation suffix (#1084).
     pub nonces: Arc<Mutex<usize>>,
+    /// The txid `create_action` reports beside its bytes (#1060); none by default.
+    pub reported_txid: Arc<Mutex<Option<Txid>>>,
 }
 impl TestWallet {
     pub fn new(row: Value) -> Self {
@@ -24,6 +26,7 @@ impl TestWallet {
             actions: Arc::default(),
             payment_keys: Arc::default(),
             nonces: Arc::default(),
+            reported_txid: Arc::default(),
         }
     }
 }
@@ -125,6 +128,7 @@ impl WalletInterface for TestWallet {
                 .push(serde_json::to_value(args).unwrap());
             Ok(CreateActionResult {
                 tx: Some(vec![1, 2, 3]),
+                txid: *self.reported_txid.lock().unwrap(),
                 ..Default::default()
             })
         }

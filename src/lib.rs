@@ -57,6 +57,8 @@ pub mod error;
 extern crate self as bsv_rs;
 #[cfg(feature = "transaction")]
 pub use error::TransportFault;
+#[cfg(feature = "auth")]
+pub use error::UnresolvedPayment;
 #[cfg(feature = "wallet")]
 pub use error::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily, WalletRefusalClass};
 pub use error::{Error, Result};

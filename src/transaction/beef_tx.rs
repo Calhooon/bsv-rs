@@ -32,6 +32,15 @@ pub const BEEF_V2: u32 = 0xEFBE0002;
 /// Atomic BEEF format marker.
 pub const ATOMIC_BEEF: u32 = 0x01010101;
 
+/// The subject an Atomic BEEF names in its prefix (`01010101`, then the
+/// subject's 32 bytes in wire order), read from the prefix alone: the frame
+/// behind it is not parsed. `None` for bytes that carry no such prefix.
+#[cfg(feature = "auth")]
+pub(crate) fn atomic_prefix_subject(bytes: &[u8]) -> Option<super::Txid> {
+    let subject = bytes.strip_prefix(&ATOMIC_BEEF.to_le_bytes())?.get(..32)?;
+    Some(super::Txid::from_wire_bytes(subject.try_into().ok()?))
+}
+
 /// Transaction data format in BEEF.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

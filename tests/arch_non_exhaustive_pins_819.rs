@@ -755,7 +755,7 @@ fn macro_file_refusals(text: &str) -> Vec<String> {
 /// is the pins found under `src/` (the test below holds it so), and each
 /// entry must have exactly one `compile fail ... ok` line and at least one
 /// plain `... ok` line in the doc suite's log.
-const DOC_PINS: [&str; 100] = [
+const DOC_PINS: [&str; 101] = [
     "src/auth/certificates/certificate.rs - auth::certificates::certificate::Certificate",
     "src/auth/clients/auth_fetch.rs - auth::clients::auth_fetch::AuthFetchOptions",
     "src/auth/clients/response.rs - auth::clients::response::Response",
@@ -772,6 +772,7 @@ const DOC_PINS: [&str; 100] = [
     "src/block/target.rs - block::target::PowError",
     "src/compat/bip39/mnemonic.rs - compat::bip39::mnemonic::Language",
     "src/error.rs - error::TransportFault",
+    "src/error/unresolved_payment.rs - error::unresolved_payment::UnresolvedPayment",
     "src/error/wallet_fault.rs - error::wallet_fault::AbortAcceptance",
     "src/error/wallet_fault.rs - error::wallet_fault::AbortKind",
     "src/error/wallet_fault.rs - error::wallet_fault::WalletFault",

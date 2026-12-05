@@ -3,6 +3,7 @@
 mod fallback;
 mod labels;
 mod payment;
+mod payment_wait;
 mod request;
 mod response;
 mod retry;
