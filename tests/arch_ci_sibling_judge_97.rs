@@ -367,11 +367,11 @@ fn witness_refusals(run: &str, script: &str) -> Vec<String> {
     }
     for want in [
         "refuse() { echo \"::error::the judge's line cannot be read: $1\"; exit 1; }",
-        "git -C line fetch -q --no-tags --filter=tree:0 \"$url\" \\",
+        "git -C \"$RUNNER_TEMP/line\" -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags --filter=tree:0 \"$url\" \\",
         "+refs/heads/main:refs/line/main \"$ONE_LINE_COMMIT\" || refuse \"the fetch of refs/heads/main and $ONE_LINE_COMMIT failed\"",
-        "[ \"$(git -C line rev-parse --is-shallow-repository)\" = false ] || refuse \"the repository is shallow\"",
+        "[ \"$(git -C \"$RUNNER_TEMP/line\" rev-parse --is-shallow-repository)\" = false ] || refuse \"the repository is shallow\"",
         "rc=0",
-        "git -C line merge-base --is-ancestor \"$ONE_LINE_COMMIT\" refs/line/main || rc=$?",
+        "git -C \"$RUNNER_TEMP/line\" merge-base --is-ancestor \"$ONE_LINE_COMMIT\" refs/line/main || rc=$?",
         "0) name=main ;;",
         "1) name=beta ;;",
         "*) refuse \"git merge-base --is-ancestor exited $rc\" ;;",
@@ -404,9 +404,47 @@ fn witness_refusals(run: &str, script: &str) -> Vec<String> {
             errors.push(format!("{r}: the step `Check out the line` falls back (`{l}`): a line that cannot be read ends the job"));
         }
     }
+    // the scratch repository is quiet and is never removed: a fetch ends by starting `git
+    // maintenance run --auto --detach`, and the removal that raced its writes under `.git/objects`
+    // ended the step by chance (`rm: cannot remove 'line/.git': Directory not empty`). A fetch is
+    // any line that names git and the word, whatever stands before the command (an environment
+    // prefix); the continuation line of the one fetch names no git. A removal is any of the words
+    // below as a word of the line (`find ... -delete` and a `mv` of the repository among them;
+    // never `gc`, which the fetch's own `gc.auto=0` holds); the list is not a proof: the byte pin
+    // of the file is what refuses a spelling it does not read
+    let scratch = "git -C \"$RUNNER_TEMP/line\" ";
+    let fetches: Vec<&&str> = step
+        .iter()
+        .filter(|l| {
+            l.contains("git ") && l.contains(" fetch ") && !l.starts_with("git -C judge fetch ")
+        })
+        .collect();
+    if fetches.len() != 1
+        || !fetches[0]
+            .starts_with(format!("{scratch}-c gc.auto=0 -c maintenance.auto=false fetch ").as_str())
+    {
+        errors.push(format!("{r}: the step `Check out the line` does not fetch main's history once, into the scratch repository under `$RUNNER_TEMP`, with git's automatic maintenance off (`-c gc.auto=0 -c maintenance.auto=false`): {fetches:?}"));
+    }
+    for l in &step {
+        let removes = l
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|w| {
+                matches!(
+                    w,
+                    "rm" | "rmdir" | "unlink" | "trash" | "mv" | "delete" | "clean" | "prune"
+                )
+            });
+        let in_the_workspace = l.contains("-C line ")
+            || l.contains("-C \"line\" ")
+            || l.ends_with("init -q line")
+            || l.ends_with("init -q \"line\"");
+        if removes || in_the_workspace {
+            errors.push(format!("{r}: the step `Check out the line` removes its scratch repository or keeps it in the workspace (`{l}`): it lives under `$RUNNER_TEMP` and is left there, so no removal can end the step"));
+        }
+    }
     if step
         .iter()
-        .filter(|l| l.starts_with("git -C line merge-base"))
+        .filter(|l| l.starts_with("git -C \"$RUNNER_TEMP/line\" merge-base"))
         .count()
         != 1
     {
@@ -487,15 +525,32 @@ fn the_judges_line_is_read_by_the_witness_at_stage_r_and_in_the_script_97() {
     let old = "# The line: the judge's line is `main` if the tree at the tip of `refs/heads/main` contains the path `.github/scripts/sibling_judge.py`, else `beta`.";
     let run_plants: &[(&str, &str, String, &str)] = &[
         ("the old sentence", "jobs:\n", format!("{old}\njobs:\n"), "a file of main's tree"),
-        ("main's tree read", "rc=0\n", "if [ -n \"$(git -C line ls-tree refs/line/main -- .github/scripts/sibling_judge.py)\" ]; then :; fi\n          rc=0\n".into(), "names `ls-tree`"),
+        ("main's tree read", "rc=0\n", "if [ -n \"$(git -C \"$RUNNER_TEMP/line\" ls-tree refs/line/main -- .github/scripts/sibling_judge.py)\" ]; then :; fi\n          rc=0\n".into(), "names `ls-tree`"),
         ("another commit", &format!("ONE_LINE_COMMIT={THE_WITNESS}"), "ONE_LINE_COMMIT=74826e5604fe3b3359a66473dedbe7e3d48d671a".into(), "does not carry"),
         ("the constant twice", &format!("          ONE_LINE_COMMIT={THE_WITNESS}\n"), format!("          ONE_LINE_COMMIT={THE_WITNESS}\n          ONE_LINE_COMMIT={THE_WITNESS}\n"), "does not carry"),
         ("HEAD read", "merge-base --is-ancestor \"$ONE_LINE_COMMIT\" refs/line/main", "merge-base --is-ancestor \"$ONE_LINE_COMMIT\" HEAD".into(), "never HEAD"),
         ("the merge ref read", "+refs/heads/main:refs/line/main \"$ONE_LINE_COMMIT\"", "+refs/pull/1/merge:refs/line/main \"$ONE_LINE_COMMIT\"".into(), "never HEAD or a pull request's ref"),
         ("a fallback to beta", "*) refuse \"git merge-base --is-ancestor exited $rc\" ;;", "*) name=beta ;;".into(), "falls back"),
         ("a failed fetch passed over", "|| refuse \"the fetch of refs/heads/main and $ONE_LINE_COMMIT failed\"", "|| true".into(), "falls back"),
-        ("the shallow check gone", "          [ \"$(git -C line rev-parse --is-shallow-repository)\" = false ] || refuse \"the repository is shallow\"\n", String::new(), "lacks"),
+        ("the shallow check gone", "          [ \"$(git -C \"$RUNNER_TEMP/line\" rev-parse --is-shallow-repository)\" = false ] || refuse \"the repository is shallow\"\n", String::new(), "lacks"),
         ("a refusal that does not end the job", "exit 1; }", "return 0; }".into(), "lacks"),
+        ("the maintenance left on", " -c gc.auto=0 -c maintenance.auto=false fetch ", " fetch ".into(), "automatic maintenance off"),
+        ("the maintenance half off", " -c gc.auto=0 -c maintenance.auto=false fetch ", " -c gc.auto=0 fetch ".into(), "automatic maintenance off"),
+        ("a second fetch of the history", "          rc=0\n", "          git -C \"$RUNNER_TEMP/line\" fetch -q \"$url\"\n          rc=0\n".into(), "automatic maintenance off"),
+        ("the removal put back", "          git init -q judge\n", "          rm -rf line\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch removed under the temp folder", "          git init -q judge\n", "          rm -rf \"$RUNNER_TEMP/line\"\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch back in the workspace", "git init -q \"$RUNNER_TEMP/line\"", "git init -q line".into(), "so no removal can end the step"),
+        ("the scratch deleted by find", "          git init -q judge\n", "          find \"$RUNNER_TEMP/line\" -delete\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch moved away", "          git init -q judge\n", "          mv \"$RUNNER_TEMP/line\" \"$RUNNER_TEMP/gone\"\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("a second fetch behind a variable", "          rc=0\n", "          GIT_TRACE=0 git -C \"$RUNNER_TEMP/line\" fetch -q \"$url\"\n          rc=0\n".into(), "automatic maintenance off"),
+        ("the scratch back in the workspace, quoted", "git init -q \"$RUNNER_TEMP/line\"", "git init -q \"line\"".into(), "so no removal can end the step"),
+        ("the scratch cleaned by git", "          git init -q judge\n", "          git -C \"$RUNNER_TEMP/line\" clean -fdx\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch's worktrees pruned", "          git init -q judge\n", "          git -C \"$RUNNER_TEMP/line\" worktree prune\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the ancestry asked in the workspace, quoted", "git -C \"$RUNNER_TEMP/line\" merge-base", "git -C \"line\" merge-base".into(), "so no removal can end the step"),
+        ("the ancestry asked in the workspace", "git -C \"$RUNNER_TEMP/line\" merge-base", "git -C line merge-base".into(), "so no removal can end the step"),
+        ("the scratch removed by rmdir", "          git init -q judge\n", "          rmdir \"$RUNNER_TEMP/line\"\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch unlinked", "          git init -q judge\n", "          unlink \"$RUNNER_TEMP/line\"\n          git init -q judge\n".into(), "so no removal can end the step"),
+        ("the scratch trashed", "          git init -q judge\n", "          trash \"$RUNNER_TEMP/line\"\n          git init -q judge\n".into(), "so no removal can end the step"),
     ];
     for (what, from, to, refusal) in run_plants {
         assert!(run.contains(from), "{what}: the plant's anchor is gone");
@@ -749,7 +804,12 @@ jobs:
       # history or a failed fetch ends the job with its words. The tip of the line it names is
       # checked out by sha to `judge/`: the line's scripts run on the head's tree, the head's own
       # .github/scripts is never executed (git alone, no credential kept and no expression, so stage
-      # R's steps and their expressions are those of before)
+      # R's steps and their expressions are those of before). The history is read in a scratch
+      # repository under the runner's temp folder, where the trampoline's stands, and here fetched
+      # with git's automatic maintenance off and never removed: a fetch ends by starting `git
+      # maintenance run --auto --detach`, which was still writing the commit-graph under
+      # `.git/objects` when this step removed the repository (`rm: cannot remove 'line/.git':
+      # Directory not empty`)
       - name: Check out the line
         shell: bash
         run: |
@@ -757,24 +817,23 @@ jobs:
           ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
           refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git init -q line
-          git -C line fetch -q --no-tags --filter=tree:0 "$url" \
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags --filter=tree:0 "$url" \
             +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
-          [ "$(git -C line rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
           rc=0
-          git -C line merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
           case "$rc" in
             0) name=main ;;
             1) name=beta ;;
             *) refuse "git merge-base --is-ancestor exited $rc" ;;
           esac
           if [ "$name" = main ]; then
-            tip="$(git -C line rev-parse refs/line/main)"
+            tip="$(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main)"
           else
             tip="$(git ls-remote "$url" refs/heads/beta | cut -f1)" || refuse "the read of refs/heads/beta failed"
           fi
           [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || refuse "the tip of $name does not read as a commit"
-          rm -rf line
           git init -q judge
           git -C judge fetch -q --no-tags --depth 1 "$url" "$tip"
           git -C judge checkout -q --detach "$tip"
@@ -1997,7 +2056,7 @@ fn stage_r_holds_its_named_rules_97() {
         ("the tip unchecked", "          test \"$(git -C judge rev-parse HEAD)\" = \"$tip\"\n", "".into(), "is not the line's checkout"),
         ("main's history unread", "+refs/heads/main:refs/line/main", "+refs/heads/beta:refs/line/main".into(), "is not the line's checkout"),
         ("the line's witness unstated", "# The line: one line", "# The line, once: one line".into(), "the line's witness is not stated"),
-        ("the head's script named", "          rm -rf line\n", "          rm -rf line\n          python3 head/.github/scripts/x.py\n".into(), "runs a script outside"),
+        ("the head's script named", "          git init -q judge\n", "          python3 head/.github/scripts/x.py\n          git init -q judge\n".into(), "runs a script outside"),
         ("permissions widened", "permissions:\n  contents: read\n", "permissions:\n  contents: write\n".into(), "is not `contents: read` alone"),
         ("a job's permissions", "    timeout-minutes: 15\n", "    timeout-minutes: 15\n    permissions:\n      contents: read\n".into(), "a job widens"),
         ("a secret", "          PULL_REQUEST: ${{ github.event.pull_request.number }}\n", "          PULL_REQUEST: ${{ github.event.pull_request.number }}\n          T: ${{ secrets.X }}\n".into(), "names a secret"),

@@ -51,7 +51,12 @@ jobs:
       # history or a failed fetch ends the job with its words. The tip of the line it names is
       # checked out by sha to `judge/`: the line's scripts run on the head's tree, the head's own
       # .github/scripts is never executed (git alone, no credential kept and no expression, so stage
-      # R's steps and their expressions are those of before)
+      # R's steps and their expressions are those of before). The history is read in a scratch
+      # repository under the runner's temp folder, where the trampoline's stands, and here fetched
+      # with git's automatic maintenance off and never removed: a fetch ends by starting `git
+      # maintenance run --auto --detach`, which was still writing the commit-graph under
+      # `.git/objects` when this step removed the repository (`rm: cannot remove 'line/.git':
+      # Directory not empty`)
       - name: Check out the line
         shell: bash
         run: |
@@ -59,24 +64,23 @@ jobs:
           ONE_LINE_COMMIT=d3aec0f0fbb38d6e56d51453aef24835d555f548
           refuse() { echo "::error::the judge's line cannot be read: $1"; exit 1; }
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git init -q line
-          git -C line fetch -q --no-tags --filter=tree:0 "$url" \
+          git init -q "$RUNNER_TEMP/line"
+          git -C "$RUNNER_TEMP/line" -c gc.auto=0 -c maintenance.auto=false fetch -q --no-tags --filter=tree:0 "$url" \
             +refs/heads/main:refs/line/main "$ONE_LINE_COMMIT" || refuse "the fetch of refs/heads/main and $ONE_LINE_COMMIT failed"
-          [ "$(git -C line rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
+          [ "$(git -C "$RUNNER_TEMP/line" rev-parse --is-shallow-repository)" = false ] || refuse "the repository is shallow"
           rc=0
-          git -C line merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
+          git -C "$RUNNER_TEMP/line" merge-base --is-ancestor "$ONE_LINE_COMMIT" refs/line/main || rc=$?
           case "$rc" in
             0) name=main ;;
             1) name=beta ;;
             *) refuse "git merge-base --is-ancestor exited $rc" ;;
           esac
           if [ "$name" = main ]; then
-            tip="$(git -C line rev-parse refs/line/main)"
+            tip="$(git -C "$RUNNER_TEMP/line" rev-parse refs/line/main)"
           else
             tip="$(git ls-remote "$url" refs/heads/beta | cut -f1)" || refuse "the read of refs/heads/beta failed"
           fi
           [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || refuse "the tip of $name does not read as a commit"
-          rm -rf line
           git init -q judge
           git -C judge fetch -q --no-tags --depth 1 "$url" "$tip"
           git -C judge checkout -q --detach "$tip"
