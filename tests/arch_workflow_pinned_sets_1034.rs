@@ -1542,7 +1542,7 @@ const SECRETS: [(&str, &str, &str); 7] = [
 /// Every job holding a grant or a secret the file does not bound, by a digest of its pairs.
 const HOLDERS: [(&str, &str, &str); 19] = [
     ("advisories.yml", "jobs/advisories", "2ec253284acac6a2"),
-    ("bench.yml", "jobs/benchmarks", "75ae7b998418f571"),
+    ("bench.yml", "jobs/benchmarks", "c9abbe455c67cac1"),
     ("ci.yml", "jobs/dependent-check", "6238fa4f892e0205"),
     ("ci.yml", "jobs/dependents-plan", "af2ecb812e805302"),
     ("nightly.yml", "jobs/bench", "ef55e49d53dc0fcb"),

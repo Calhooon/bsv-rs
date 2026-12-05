@@ -1,0 +1,427 @@
+//! What `bench.yml` says in its summary for every way this tool ends (#91): the workflow's own
+//! step scripts, read from `.github/workflows/bench.yml` and run under `bash -e` as a runner
+//! runs a `run:` block, with this tool on saved runs in place of a measurement. `cargo` is a
+//! script of this test's own on the `PATH`: `--measure` copies the run planted for its output,
+//! and any other call runs this tool, so every verdict line and exit here is the tool's.
+//!
+//! Every scenario holds two things: the summary says the verdict the tool's exit gives, and a
+//! run whose A/B ends red is never said to pass (`A/B: PASS`). The scenarios are the table of
+//! the tool's ends: an attempt's exit 0, 1, 2 (before and after a verdict line) and 4, two
+//! attempts' 0, 1 and 5, each with the memory line passed, failed or not measured where it
+//! can be, a measurement that never reached the tool, and the baseline job's exits 0, 1, 2
+//! and 3. No network; `bash` and `python3` are the runner's.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // checked fixtures for the gate itself
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+fn manifest() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn fixture(name: &str) -> Vec<Value> {
+    let path = manifest().join("tests/fixtures").join(name);
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// The committed baseline's one entry, used as a saved run: recorded before the families.
+fn recorded() -> Value {
+    let path = manifest().join("../../benches/baseline.json");
+    let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    baseline["platforms"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone()
+}
+
+fn with_rows(mut run: Value, rows: Vec<Value>) -> Value {
+    run["memory"].as_array_mut().unwrap().extend(rows);
+    run
+}
+
+/// The tree's memory line as recorded: it passes, with its one known row.
+fn flat() -> Value {
+    with_rows(recorded(), fixture("memory_line_180673878.json"))
+}
+
+/// The planted reader that keeps every byte: the memory line fails.
+fn not_flat() -> Value {
+    with_rows(recorded(), fixture("memory_line_planted_hold.json"))
+}
+
+/// Every row's median and p99 multiplied by `factor`; `only` limits it to the row named.
+fn scaled(run: &Value, factor: f64, only: Option<&str>) -> Value {
+    let mut out = run.clone();
+    for (id, m) in out["benchmarks"].as_object_mut().unwrap() {
+        if only.is_some_and(|o| o != id) {
+            continue;
+        }
+        for key in ["p50_ns", "p99_ns"] {
+            let v = m[key].as_f64().unwrap() * factor;
+            m[key] = json!(v);
+        }
+    }
+    out
+}
+
+/// The `run:` block of the step named `name`, as a runner hands it to its shell.
+fn step_script(workflow: &str, name: &str) -> String {
+    let start = workflow
+        .find(&format!("      - name: {name}\n"))
+        .unwrap_or_else(|| panic!("no step {name}"));
+    let rest = &workflow[start..];
+    let run = rest.find("        run: |\n").unwrap() + "        run: |\n".len();
+    let mut script = String::new();
+    for line in rest[run..].split_inclusive('\n') {
+        if line.trim().is_empty() {
+            script.push('\n');
+        } else if let Some(body) = line.strip_prefix("          ") {
+            script.push_str(body);
+        } else {
+            break;
+        }
+    }
+    script
+}
+
+const FAKE_CARGO: &str = r#"#!/usr/bin/env bash
+# `cargo run ... -- ARGS`: a measurement copies the run planted for its output; any other call
+# is the tool's own.
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+case " $* " in
+  *" --measure "*)
+    while [ "$#" -gt 0 ] && [ "$1" != "--output" ]; do shift; done
+    mkdir -p "$2"
+    cp "$FAKE_RUNS/$(basename "$2").json" "$2/run.json"
+    ;;
+  *) exec "$BENCH_COMPARE" "$@" ;;
+esac
+"#;
+
+/// A runner's folders for one scenario: the planted runs, the results, the summary.
+struct Runner {
+    dir: PathBuf,
+    path: String,
+}
+
+impl Runner {
+    fn new(name: &str) -> Runner {
+        let dir = std::env::temp_dir().join(format!(
+            "bench-compare-summary-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["bin", "runs", "results"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let cargo = dir.join("bin/cargo");
+        std::fs::write(&cargo, FAKE_CARGO).unwrap();
+        std::fs::set_permissions(&cargo, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let path = format!(
+            "{}:{}",
+            dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        Runner { dir, path }
+    }
+
+    /// The run a measurement of `output` (`base1`, `head1`, `base2`, `head2`) gives.
+    fn plant(&self, output: &str, run: &Value) {
+        std::fs::write(
+            self.dir.join("runs").join(format!("{output}.json")),
+            serde_json::to_vec(run).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// Runs the step `name` of `bench.yml`: its exit.
+    fn step(&self, name: &str) -> i32 {
+        let workflow =
+            std::fs::read_to_string(manifest().join("../../.github/workflows/bench.yml")).unwrap();
+        let script = self.dir.join("step.sh");
+        std::fs::write(&script, step_script(&workflow, name)).unwrap();
+        let status = Command::new("bash")
+            .arg("-e")
+            .arg(&script)
+            .current_dir(manifest().join("../.."))
+            .env("PATH", &self.path)
+            .env("FAKE_RUNS", self.dir.join("runs"))
+            .env("BENCH_COMPARE", env!("CARGO_BIN_EXE_bench-compare"))
+            .env("RESULTS", self.dir.join("results"))
+            .env("RUNNER_TEMP", &self.dir)
+            .env("BASE_TARGET_DIR", self.dir.join("base-target"))
+            .env("GITHUB_OUTPUT", self.dir.join("output"))
+            .env("GITHUB_STEP_SUMMARY", self.dir.join("summary"))
+            .env("MACHINE", "the runner's key")
+            .env_remove("BENCH_SKIP")
+            .output()
+            .unwrap();
+        status.status.code().unwrap()
+    }
+
+    fn summary(&self) -> String {
+        std::fs::read_to_string(self.dir.join("summary")).unwrap_or_default()
+    }
+
+    fn outputs(&self) -> String {
+        std::fs::read_to_string(self.dir.join("output")).unwrap_or_default()
+    }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The A/B job as the workflow runs it: attempt 1; attempt 2 where attempt 1 asks for it; the
+/// summary's step. Returns whether the job ended red and the summary.
+fn ab_job(name: &str, attempts: &[(Value, Value)]) -> (bool, String) {
+    let runner = Runner::new(name);
+    for (i, (base, head)) in attempts.iter().enumerate() {
+        runner.plant(&format!("base{}", i + 1), base);
+        runner.plant(&format!("head{}", i + 1), head);
+    }
+    let mut red = runner.step("A/B attempt 1, the base then the head") != 0;
+    if runner.outputs().contains("again=true\n") {
+        red |= runner.step("A/B attempt 2, the head then the base") != 0;
+    }
+    assert_eq!(runner.step("Say the A/B's verdict in the summary"), 0);
+    let summary = runner.summary();
+    // The class (#91): a red A/B is never said to pass, whatever the tool printed.
+    if red {
+        assert!(
+            !summary.contains("A/B: PASS"),
+            "a red run said to pass:\n{summary}"
+        );
+    }
+    (red, summary)
+}
+
+/// The verdict line: the summary's last line (the rows set apart follow it, none here).
+fn said(summary: &str) -> &str {
+    summary.lines().last().unwrap_or("")
+}
+
+#[test]
+fn an_attempt_that_passes_is_said_to_pass_with_its_memory_line_91() {
+    let (red, summary) = ab_job("pass", &[(recorded(), flat())]);
+    assert!(!red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line PASS: 0 rows not flat; 1 rows known not flat"
+    );
+    let (red, summary) = ab_job("unmeasured", &[(recorded(), recorded())]);
+    assert!(!red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: PASS (0 rows over in attempt 1; 0 unresolved); memory line not measured"
+    );
+}
+
+/// The finding: the medians pass, the memory line fails, the tool exits 1, and the summary
+/// said `A/B: PASS` on the red run.
+#[test]
+fn an_attempt_whose_memory_line_fails_is_said_to_fail_whatever_its_medians_91() {
+    let (red, summary) = ab_job("memory", &[(recorded(), not_flat())]);
+    assert!(red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: FAIL (memory line: 4 rows not flat; 0 rows known not flat)"
+    );
+    // Each failing row is in the summary too, ahead of the verdict.
+    assert!(
+        summary.contains("\nNOT FLAT bytes/structure: ")
+            || summary.starts_with("NOT FLAT bytes/structure: ")
+    );
+    // An attempt that would ask for another, with the memory line failed, ends there: exit 1.
+    let slow = scaled(&not_flat(), 1.2, None);
+    let (red, summary) = ab_job("memory-again", &[(recorded(), slow)]);
+    assert!(red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: FAIL (memory line: 4 rows not flat; 0 rows known not flat)"
+    );
+}
+
+#[test]
+fn two_attempts_are_said_as_the_tool_ends_them_with_the_memory_line_91() {
+    let slow = scaled(&recorded(), 1.2, None);
+    // Over in attempt 1 alone: a pass over two attempts.
+    let (red, summary) = ab_job(
+        "two-pass",
+        &[
+            (
+                recorded(),
+                with_rows(slow.clone(), fixture("memory_line_180673878.json")),
+            ),
+            (recorded(), flat()),
+        ],
+    );
+    assert!(!red, "{summary}");
+    assert!(
+        said(&summary).starts_with(
+            "A/B: PASS (0 rows over in both attempts; 0 unresolved); memory line PASS: "
+        ),
+        "{summary}"
+    );
+    // The same with the last head's memory line failed: exit 1.
+    let (red, summary) = ab_job(
+        "two-pass-memory",
+        &[(recorded(), slow.clone()), (recorded(), not_flat())],
+    );
+    assert!(red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: FAIL (memory line: 4 rows not flat; 0 rows known not flat)"
+    );
+    // Over in both: a failure, with the memory line after it, passed or failed.
+    let slow_flat = with_rows(slow.clone(), fixture("memory_line_180673878.json"));
+    let (red, summary) = ab_job(
+        "two-fail",
+        &[(recorded(), slow.clone()), (recorded(), slow_flat)],
+    );
+    assert!(red, "{summary}");
+    assert!(said(&summary).starts_with("A/B: FAIL ("), "{summary}");
+    assert!(
+        said(&summary).contains(" rows over in both attempts; "),
+        "{summary}"
+    );
+    assert!(
+        said(&summary).ends_with("; memory line PASS: 0 rows not flat; 1 rows known not flat"),
+        "{summary}"
+    );
+    let slow_hold = scaled(&not_flat(), 1.2, None);
+    let (red, summary) = ab_job(
+        "two-fail-memory",
+        &[(recorded(), slow.clone()), (recorded(), slow_hold)],
+    );
+    assert!(red, "{summary}");
+    assert!(said(&summary).starts_with("A/B: FAIL ("), "{summary}");
+    assert!(
+        said(&summary).ends_with("; memory line FAIL: 4 rows not flat; 0 rows known not flat"),
+        "{summary}"
+    );
+    // Over +5% in both and not over 50 ns in both: unresolved (exit 5, the step's success).
+    let small = scaled(&recorded(), 1.2, Some("sha256"));
+    let small_flat = with_rows(small.clone(), fixture("memory_line_180673878.json"));
+    let (red, summary) = ab_job(
+        "two-unresolved",
+        &[(recorded(), small.clone()), (recorded(), small_flat)],
+    );
+    assert!(!red, "{summary}");
+    assert!(
+        said(&summary).starts_with("A/B: UNRESOLVED (0 rows over in both attempts; 1 unresolved)"),
+        "{summary}"
+    );
+    // Unresolved medians and a failed memory line: exit 1, a failure.
+    let small_hold = scaled(&not_flat(), 1.2, Some("sha256"));
+    let (red, summary) = ab_job(
+        "two-unresolved-memory",
+        &[(recorded(), small), (recorded(), small_hold)],
+    );
+    assert!(red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: FAIL (memory line: 4 rows not flat; 0 rows known not flat)"
+    );
+}
+
+#[test]
+fn an_end_with_no_verdict_or_a_verdict_the_exit_denies_is_a_tooling_failure_91() {
+    // Exit 2 before any verdict: an A/B of two runners.
+    let mut other = flat();
+    other["machine"]["model"] = json!("another cpu");
+    let (red, summary) = ab_job("setup", &[(recorded(), other)]);
+    assert!(red, "{summary}");
+    assert_eq!(
+        said(&summary),
+        "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+    );
+    // Exit 2 after the medians' verdict line: the count family holds no more entries at 10 MB
+    // than at 1 MB, an error of the memory line's judgment, read after `PASS (A/B attempt 1)`.
+    let mut rows = fixture("memory_line_180673878.json");
+    for row in rows
+        .iter_mut()
+        .filter(|r| r["family"] == "count" && r["bytes"] == 10_000_000)
+    {
+        row["entries"] = json!(1002);
+    }
+    let (red, summary) = ab_job("late-error", &[(recorded(), with_rows(recorded(), rows))]);
+    assert!(red, "{summary}");
+    assert!(
+        said(&summary).starts_with("A/B: TOOLING FAILURE (the tool ended with exit 2 beside the verdict line `PASS (A/B attempt 1)"),
+        "{summary}"
+    );
+    // A measurement that never reached the tool: no run planted for the head.
+    let runner = Runner::new("no-run");
+    runner.plant("base1", &recorded());
+    assert_ne!(runner.step("A/B attempt 1, the base then the head"), 0);
+    assert_eq!(runner.step("Say the A/B's verdict in the summary"), 0);
+    assert_eq!(
+        said(&runner.summary()),
+        "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+    );
+    // Attempt 1 asks for another (exit 4) and attempt 2 never reached the tool.
+    let runner = Runner::new("no-second");
+    runner.plant("base1", &recorded());
+    runner.plant("head1", &scaled(&flat(), 1.2, None));
+    assert_eq!(runner.step("A/B attempt 1, the base then the head"), 0);
+    assert!(runner.outputs().contains("again=true\n"));
+    assert_ne!(runner.step("A/B attempt 2, the head then the base"), 0);
+    assert_eq!(runner.step("Say the A/B's verdict in the summary"), 0);
+    assert_eq!(
+        said(&runner.summary()),
+        "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+    );
+}
+
+/// The baseline job's comparison of the head's saved run with this runner's entry: its line
+/// for each exit, a memory line that failed named in it.
+#[test]
+fn the_baseline_job_says_each_exit_and_a_failed_memory_line_91() {
+    let compare = |name: &str, head: &Value| {
+        let runner = Runner::new(name);
+        let dir = runner.dir.join("evidence/bench-results/head1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("run.json"), serde_json::to_vec(head).unwrap()).unwrap();
+        let code = runner.step("Compare the head's p99 with this runner's entry");
+        (code, runner.summary().trim_end().to_string())
+    };
+    let (code, line) = compare("baseline-pass", &flat());
+    assert_eq!(code, 0, "{line}");
+    assert!(
+        line.starts_with("baseline: compared (") && line.ends_with("rows; none over +5% in p99)"),
+        "{line}"
+    );
+    let (code, line) = compare("baseline-memory", &not_flat());
+    assert_eq!(code, 0, "{line}");
+    assert!(
+        line.ends_with("0 over +5% in p99, informational; memory line failed: 1)"),
+        "{line}"
+    );
+    let (code, line) = compare("baseline-p99", &scaled(&flat(), 1.2, None));
+    assert_eq!(code, 0, "{line}");
+    assert!(
+        line.ends_with("over +5% in p99, informational; memory line failed: 0)"),
+        "{line}"
+    );
+    let mut other = flat();
+    other["machine"]["model"] = json!("another cpu");
+    let (code, line) = compare("baseline-entry", &other);
+    assert_eq!(code, 3, "{line}");
+    assert_eq!(line, "baseline: NO ENTRY for the runner's key");
+    let mut short = fixture("memory_line_180673878.json");
+    short.pop();
+    let (code, line) = compare("baseline-tooling", &with_rows(recorded(), short));
+    assert_eq!(code, 2, "{line}");
+    assert_eq!(line, "baseline: TOOLING FAILURE (bench-compare exit 2)");
+}

@@ -225,6 +225,10 @@ jobs:
           "${tool[@]}" --ab "$RESULTS/base1/run.json" "$RESULTS/head1/run.json" | tee "$RESULTS/ab1.out"
           status=${PIPESTATUS[0]}
           set -e
+          # The summary's step reads the tool's exit beside its lines: a verdict line the exit
+          # does not agree with is never said as the verdict (#91).
+          echo "$status" > "$RESULTS/ab1.status"
+          awk '/^NOT FLAT /' "$RESULTS/ab1.out" >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -eq 4 ]; then
             echo "again=true" >> "$GITHUB_OUTPUT"
             echo "::notice::A/B attempt 1 put rows over +5%; attempt 2 measures the head then the base"
@@ -291,7 +295,8 @@ jobs:
             --ab "$RESULTS/base2/run.json" "$RESULTS/head2/run.json" | tee "$RESULTS/ab2.out"
           status=${PIPESTATUS[0]}
           set -e
-          awk '/^(REGRESSION|UNRESOLVED) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
+          echo "$status" > "$RESULTS/ab2.status"
+          awk '/^(REGRESSION|UNRESOLVED|NOT FLAT) /' "$RESULTS/ab2.out" >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -eq 5 ]; then
             count=$(awk '/^UNRESOLVED [^(]/ { n++ } END { print n + 0 }' "$RESULTS/ab2.out")
             echo "unresolved=$count" >> "$GITHUB_OUTPUT"
@@ -321,11 +326,16 @@ jobs:
       # One line in the run's summary says the A/B's verdict, apart from the baseline job's line:
       # a measured regression (FAIL), rows a hosted runner cannot resolve (UNRESOLVED), or a
       # tool or build that ended before either attempt judged (TOOLING FAILURE). It reads the
-      # tool's own verdict lines and changes no step's conclusion. It runs whenever the A/B was
-      # meant to run, so a step that failed before attempt 1 (the tool's own tests, the choice of
-      # the base) still leaves its line. Under a verdict it names each row the A/B set apart
-      # because its input differs (#1247), with their count in the line, a blank line between
-      # the rows so the summary shows one a line.
+      # tool's own verdict lines and its exit, and changes no step's conclusion. It runs whenever
+      # the A/B was meant to run, so a step that failed before attempt 1 (the tool's own tests,
+      # the choice of the base) still leaves its line. The tool's exit decides (#91): a verdict
+      # line is said only where the exit agrees with it, so a run whose medians pass and whose
+      # memory line fails is said `A/B: FAIL (memory line: ...)`, and any other exit beside a
+      # verdict line is a TOOLING FAILURE naming the exit; the memory line's own verdict follows
+      # the A/B's. Under a verdict it names each row the A/B set apart because its input
+      # differs (#1247), with their count in the line, a blank line between the rows so the
+      # summary shows one a line. Every way the tool ends is pinned against this line by
+      # tools/bench-compare/tests/summary.rs.
       - name: Say the A/B's verdict in the summary
         if: ${{ !cancelled() && inputs.bench_baseline_record != true }}
         run: |
@@ -336,29 +346,30 @@ jobs:
 
           results = Path(os.environ["RESULTS"])
 
-          def verdict(name):
+          def lines_of(name):
               path = results / name
               if not path.is_file():
-                  return None
+                  return []
+              return path.read_text(errors="replace").splitlines()
+
+          def verdict(name):
               lines = [
                   line
-                  for line in path.read_text(errors="replace").splitlines()
+                  for line in lines_of(name)
                   if re.match(r"(PASS|FAIL|UNRESOLVED|AGAIN) \(A/B", line)
               ]
               return lines[-1] if lines else None
 
           def apart(name):
-              path = results / name
-              if not path.is_file():
-                  return []
-              return [
-                  line
-                  for line in path.read_text(errors="replace").splitlines()
-                  if line.startswith("NOT COMPARABLE ")
-              ]
+              return [line for line in lines_of(name) if line.startswith("NOT COMPARABLE ")]
+
+          def exit_of(name):
+              text = "".join(lines_of(name)).strip()
+              return int(text) if text.isdigit() else None
 
           two = verdict("ab2.out")
           one = verdict("ab1.out")
+          last = "ab2" if (results / "ab2.out").is_file() else "ab1"
           counts = re.search(r"(\d+) rows over in both; (\d+) rows unresolved", two or "")
           if two and counts:
               word = two.split()[0]
@@ -367,6 +378,27 @@ jobs:
               line = "A/B: PASS (0 rows over in attempt 1; 0 unresolved)"
           else:
               line = "A/B: TOOLING FAILURE (no attempt reached a verdict; read the gate's log)"
+          # The tool's exit decides: 0 a pass, 1 a failure, 5 unresolved; 2, 3 and 4 never end
+          # a step with a verdict, and a missing exit is a step that did not finish.
+          code = exit_of(last + ".status")
+          said = line.split()[1]
+          memory = [
+              text
+              for text in lines_of(last + ".out")
+              if re.match(r"(PASS|FAIL) \(memory line\): ", text)
+          ]
+          not_measured = any(text.startswith("MEMORY LINE NOT MEASURED") for text in lines_of(last + ".out"))
+          memory_failed = bool(memory) and memory[-1].startswith("FAIL ")
+          if code == 1 and memory_failed and said != "FAIL":
+              line = "A/B: FAIL (memory line: " + memory[-1].removeprefix("FAIL (memory line): ") + ")"
+          elif said != "TOOLING" and {0: "PASS", 1: "FAIL", 5: "UNRESOLVED"}.get(code) != said:
+              exit_text = "no exit recorded" if code is None else f"exit {code}"
+              line = f"A/B: TOOLING FAILURE (the tool ended with {exit_text} beside the verdict line `{two or one}`; read the gate's log)"
+          if not line.startswith("A/B: TOOLING FAILURE"):
+              if memory and not line.startswith("A/B: FAIL (memory line: "):
+                  line += "; memory line " + memory[-1].replace(" (memory line): ", ": ", 1)
+              elif not memory and not_measured:
+                  line += "; memory line not measured"
           named = apart("ab2.out" if two else "ab1.out")
           if named and not line.startswith("A/B: TOOLING FAILURE"):
               line += f"; {len(named)} rows not comparable (the input differs), not judged"
@@ -425,16 +457,19 @@ jobs:
           set -e
           rows=$(awk '/^\| .* \| (PASS|REGRESSION) \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
           over=$(awk '/^\| .* \| REGRESSION \|$/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
+          # The tool fails a run whose memory line is not flat (#91) by the same exit 1: the
+          # line says whether it failed (1) or not (0), the rows themselves in the log above it.
+          memory=$(awk '/^FAIL \(memory line\)/ { n++ } END { print n + 0 }' "$RUNNER_TEMP/baseline.out")
           case "$status" in
             0) line="baseline: compared ($rows rows; none over +5% in p99)" ;;
-            1) line="baseline: compared ($rows rows; $over over +5% in p99, informational)" ;;
+            1) line="baseline: compared ($rows rows; $over over +5% in p99, informational; memory line failed: $memory)" ;;
             3) line="baseline: NO ENTRY for $MACHINE" ;;
             *) line="baseline: TOOLING FAILURE (bench-compare exit $status)" ;;
           esac
           echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "said=true" >> "$GITHUB_OUTPUT"
           if [ "$status" -eq 1 ]; then
-            echo "::warning::a p99 is over +5% against the record; the A/B is the gate, this comparison is informational"
+            echo "::warning::$over p99 rows over +5% against the record; memory line failed: $memory; the A/B is the gate, this comparison is informational"
             exit 0
           fi
           exit "$status"

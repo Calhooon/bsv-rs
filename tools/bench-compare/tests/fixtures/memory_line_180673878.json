@@ -1,0 +1,20 @@
+[
+  {"bytes": 1000000, "entries": 1002, "family": "count", "largest_element_bytes": 999, "mode": "structure", "peak_alloc_bytes": 407342, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 1000000, "entries": 1002, "family": "count", "largest_element_bytes": 999, "mode": "scripts", "peak_alloc_bytes": 407792, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": 10002, "family": "count", "largest_element_bytes": 999, "mode": "structure", "peak_alloc_bytes": 2665262, "transactions": 10000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": 10002, "family": "count", "largest_element_bytes": 999, "mode": "scripts", "peak_alloc_bytes": 2665288, "transactions": 10000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": 100002, "family": "count", "largest_element_bytes": 999, "mode": "structure", "peak_alloc_bytes": 20728622, "transactions": 100000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": 100002, "family": "count", "largest_element_bytes": 999, "mode": "scripts", "peak_alloc_bytes": 20728648, "transactions": 100000, "verdict": "Valid"},
+  {"bytes": 1000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 999, "mode": "structure", "peak_alloc_bytes": 407342, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 1000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 999, "mode": "scripts", "peak_alloc_bytes": 407368, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 9999, "mode": "structure", "peak_alloc_bytes": 425342, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 9999, "mode": "scripts", "peak_alloc_bytes": 425368, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 99999, "mode": "structure", "peak_alloc_bytes": 568816, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": 1002, "family": "bytes", "largest_element_bytes": 99999, "mode": "scripts", "peak_alloc_bytes": 897915, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 1000000, "entries": 1002, "family": "outputs", "largest_element_bytes": 999, "mode": "scripts", "peak_alloc_bytes": 1279260, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 1000000, "entries": null, "family": "outputs", "largest_element_bytes": 999, "mode": "two_pass", "peak_alloc_bytes": 483208, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": 1002, "family": "outputs", "largest_element_bytes": 9999, "mode": "scripts", "peak_alloc_bytes": 10290475, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 10000000, "entries": null, "family": "outputs", "largest_element_bytes": 9999, "mode": "two_pass", "peak_alloc_bytes": 501208, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": 1002, "family": "outputs", "largest_element_bytes": 99999, "mode": "scripts", "peak_alloc_bytes": 100372445, "transactions": 1000, "verdict": "Valid"},
+  {"bytes": 100000000, "entries": null, "family": "outputs", "largest_element_bytes": 99999, "mode": "two_pass", "peak_alloc_bytes": 673965, "transactions": 1000, "verdict": "Valid"}
+]
