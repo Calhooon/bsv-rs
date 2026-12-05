@@ -10,7 +10,11 @@ This module provides BSV blockchain-specific operations including transaction si
 | File | Lines | Purpose |
 |------|-------|---------|
 | `mod.rs` | 75 | Module declarations and re-exports |
-| `sighash.rs` | 623 | BIP-143 style sighash computation for transaction signing |
+| `sighash.rs` | 503 | BIP-143 style sighash computation for transaction signing: the constants, the parsed types, `parse_transaction`, `SighashParams`, the three midstate functions, the free digest functions; the module's public paths (it re-exports what its files below hold) |
+| `sighash/cache.rs` | 285 | `SighashCache` (the midstates over a borrowed transaction) and `bip143_preimage`, the one writer of the BIP-143 preimage |
+| `sighash/dispatch.rs` | 464 | `TxSighashCache` (the owned midstates the interpreter shares, `hashing_work`), the dispatch to the digest the node checks, the original (pre-fork) digest and its scriptCode walk, `after_last_code_separator` |
+| `sighash/midstate_tests.rs` | 157 | Unit tests: parsing, the constants, the three midstate functions |
+| `sighash/cache_tests.rs` | 442 | Unit tests of both caches against the free functions, the work reservation, and the original digest's scriptCode walk |
 | `tx_signature.rs` | 309 | Transaction signatures with sighash scope (checksig format) |
 | `schnorr.rs` | 413 | Schnorr ZK proofs for ECDH shared secret verification |
 | `polynomial.rs` | 469 | Polynomial operations for Lagrange interpolation, `value_at` with one modular inverse for the whole call (#880); `PointInFiniteField::from_string` the reference's bounded canonical reading (#854) |
@@ -493,7 +497,8 @@ A share whose tag is 4 base58 characters (`...2.GuMr`) was written by bsv-rs 0.8
 
 | File | Tests | Coverage |
 |------|-------|----------|
-| `sighash.rs` | 8 unit tests | Parsing, constants, hash component conditions, output modes |
+| `sighash/midstate_tests.rs` | 8 unit tests | Parsing, constants, hash component conditions, output modes |
+| `sighash/cache_tests.rs` | 10 unit tests | Both caches equal to the free functions for every scope, the work reservation, a push ending the scriptCode written whole |
 | `tx_signature.rs` | 6 unit tests | Roundtrip, blank sig, scope values, low-S |
 | `schnorr.rs` | 7 unit tests | Roundtrip, wrong inputs, mutual verification, deterministic challenge |
 | `polynomial.rs` | 8 unit tests | Linear/quadratic/constant polys, large numbers, string roundtrip, invalid format |
