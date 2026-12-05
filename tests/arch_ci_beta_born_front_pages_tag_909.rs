@@ -935,7 +935,7 @@ fn standing(ci: &str) -> Vec<String> {
         ];
     };
     let mut errors = Vec::new();
-    if !job.contains("    if: github.event_name == 'pull_request' && github.base_ref == 'main'\n") {
+    if !job.contains("    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'\n") {
         errors.push("beta-born: the job does not run on every pull request into main".to_owned());
     }
     let code: Vec<&str> = step
@@ -1018,9 +1018,9 @@ fn the_tag_step_stands_in_beta_born_and_absorbs_nothing_909() {
         ["beta-born: no step asks a tag on beta of a front pages' workflow file"]
     );
     let off_main = ci.replacen(
-        "    if: github.event_name == 'pull_request' && github.base_ref == 'main'\n",
-        "    if: github.event_name == 'pull_request' && github.base_ref == 'beta'\n",
-        ci.matches("    if: github.event_name == 'pull_request' && github.base_ref == 'main'\n")
+        "    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'\n",
+        "    if: (github.event_name == 'pull_request' && github.base_ref == 'beta') || github.event_name == 'merge_group'\n",
+        ci.matches("    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'\n")
             .count(),
     );
     assert!(standing(&off_main)

@@ -292,8 +292,8 @@ fn beta_born(ci: &str) -> Vec<String> {
                 "the check's context is named `beta-born`",
             ),
             (
-                "if: github.event_name == 'pull_request' && github.base_ref == 'main'",
-                "it runs on every PR into main",
+                "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
+                "it runs on every PR into main and on every group of main's merge queue",
             ),
             ("fetch-depth: 0", "the link reading needs the whole history"),
             (
@@ -975,12 +975,22 @@ fn a_ci_yml_without_a_job_its_link_or_its_allowance_is_refused() {
         .iter()
         .any(|e| e.contains("Cargo.toml and CHANGELOG.md alone")));
     let off_main = ci.replace(
-        "if: github.event_name == 'pull_request' && github.base_ref == 'main'",
-        "if: github.event_name == 'pull_request' && github.base_ref == 'beta'",
+        "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
+        "if: (github.event_name == 'pull_request' && github.base_ref == 'beta') || github.event_name == 'merge_group'",
     );
+    assert_ne!(off_main, ci);
     assert!(beta_born(&off_main)
         .iter()
         .any(|e| e.contains("every PR into main")));
+    // off a group of main's merge queue: its required context would never be reported there
+    let off_the_queue = ci.replace(
+        "if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'",
+        "if: github.event_name == 'pull_request' && github.base_ref == 'main'",
+    );
+    assert_ne!(off_the_queue, ci);
+    assert!(beta_born(&off_the_queue)
+        .iter()
+        .any(|e| e.contains("every group of main's merge queue")));
 }
 
 #[test]
@@ -2092,6 +2102,8 @@ const BUNDLES: &[(&str, &[(&str, &str)])] = &[
             ("fixtures", "fixtures"),
             ("front-page", "front page"),
             ("secrets", "secrets"),
+            // the landing commit of a group of main's merge queue (landing_commit.py)
+            ("landing-commit", "landing commit"),
             ("docs", "Documentation"),
             ("wasm32", "wasm32 (combined)"),
         ],

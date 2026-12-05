@@ -5,6 +5,12 @@ on:
     branches: [main, beta]
   pull_request:
     branches: [main, beta]
+  # a pull request queued for main is tested once more as a group of the queue: the line's tip,
+  # the pull requests queued ahead of it and itself, on a branch under gh-readonly-queue/main/;
+  # every check of main's required set answers on the group, or the queue cannot merge it (the
+  # contexts ci.yml reports answer here; sibling-judge, the App's check, is not one of them)
+  merge_group:
+    branches: [main]
   # sync-main-into-beta.yml starts the suite on its PR's branch: a PR or a push made with the
   # GITHUB_TOKEN starts no workflow, a workflow_dispatch does
   workflow_dispatch:
@@ -23,7 +29,10 @@ permissions:
 # protection (and the jobs `dependents` needs to decide), one test cell, `lint` and `checks`
 # among them; a push to beta or main runs the same set for its line, less the jobs that read a
 # pull request (`semver`, `beta-born`), plus the seed of `semver`'s tool cache (#696), which
-# judges nothing. A dispatch (the nightly's on each line, the sync's on its
+# judges nothing. A group of main's merge queue (`merge_group`) runs the contexts of main's
+# required set ci.yml reports (sibling-judge, the App's, is not one of them):
+# the whole suite with no label, the ratchet, the secrets scan and `semver` against the group's
+# base commit, `beta-born` and `dependents` as on a push to main. A dispatch (the nightly's on each line, the sync's on its
 # branch) and a tag's call from release.yml add the five other test cells and run `dependents` on
 # any line. Every job that judges something other than the commit is in a workflow of its own,
 # run on dispatch and called by release.yml before a tag: bench.yml (benchmark builds and the
@@ -196,7 +205,7 @@ jobs:
   # steps' opening lines in order (STEP_HEADS) and its checkout (CHECKOUT_STEP), comments aside.
   semver:
     name: semver
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     # pull-requests: read for the label read below (#886); release.yml's call grants the same,
     # a nested job asking more than its caller grants never starts (RELEASING.md step 22)
@@ -275,6 +284,12 @@ jobs:
       # with the newest stable tag behind it, a version of the baseline's major.minor held to
       # `--release-type patch`, any other move inferred by the tool from the version.
       #
+      # On a group of the merge queue the base is the group's base commit, read from the event
+      # (a group's head is rebased onto its base, with no merge ref, and its HEAD^1 is the pull
+      # request queued ahead of it): the step merges the head onto that base first, so every
+      # line below reads HEAD^1 as on a pull request. The label rule cannot judge a group, which
+      # may hold several pull requests, and a group on a prerelease base is refused.
+      #
       # The base is read once, as `HEAD^1` of the merge ref the job checks out: the rule's choice,
       # the label rule's baseline and the stable rule's tag are all read from that commit, the one
       # the pull request is tested on. The event's `pull_request.base.sha` (BASE_REV, printed
@@ -303,6 +318,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_REV: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
           BREAKING_LINE: 0.9.0
@@ -312,6 +328,24 @@ jobs:
           rustup target add wasm32-unknown-unknown
           # shellcheck source=/dev/null
           . .github/scripts/semver_rule.sh
+          if [ -n "$GROUP_BASE" ]; then
+            # a group of main's merge queue: its head is the line's tip with the queued pull
+            # requests rebased onto it, so HEAD^1 is a pull request queued ahead. A merge of the
+            # head onto the group's base (the event's) gives HEAD^1 the base and HEAD the group's
+            # tree, as a pull request's merge ref has them. A group runs for main alone
+            # (`merge_group`'s branches), where the base branch is no `beta`; a base whose
+            # manifest reads a prerelease would take the label rule, which reads one pull
+            # request's label and cannot judge a group, so it is refused here.
+            case "$(manifest_version "$GROUP_BASE")" in
+              *-*)
+                echo "::error::A group of the merge queue on a prerelease base: the api-break label is read from one pull request and cannot judge a group; land a change of a line that may break outside the queue."
+                exit 1
+                ;;
+            esac
+            head="$(git rev-parse HEAD)"
+            git checkout --quiet --detach "$GROUP_BASE"
+            git -c user.name=semver -c user.email=semver@users.noreply.github.com merge --quiet --no-ff --no-edit "$head"
+          fi
           rule="$(semver_rule "$BASE_REF" "$(git rev-parse HEAD^1)")"
           echo "rule: $rule (base branch $BASE_REF)"
           if [ "$rule" = label ]; then
@@ -799,7 +833,7 @@ jobs:
           RUSTFLAGS: ""
           CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-ratchet-target
           TMPDIR: ${{ runner.temp }}
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS ratchet"; else echo "FAIL ratchet"; fi' EXIT
           # the measurement tool itself
@@ -855,6 +889,11 @@ jobs:
   checks:
     name: checks
     runs-on: ubuntu-latest
+    # pull-requests: read for the landing commit's read of the queued pull request; release.yml's
+    # call grants the same, a nested job asking more than its caller grants never starts
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
       # the node's fixtures and flag sources, read in place by tests/conformance_node_words_1059.rs
@@ -1051,7 +1090,8 @@ jobs:
       # fingerprint in .gitleaksignore or, for test material that is not a secret, by reason in
       # .gitleaks.toml. On a pull request the scan covers the PR's own commits (what decides the
       # merge; gitleaks's default is every ref of the checkout, so a literal on any pushed branch
-      # failed every PR, bsv-rs#272); on a push and on a dispatch the line's full history.
+      # failed every PR, bsv-rs#272); on a group of the merge queue the commits the group brings
+      # onto its base; on a push and on a dispatch the line's full history.
       # gitleaks is built from its release source, the tarball pinned by sha256 (no third-party action)
       - name: Scan the commits the event brings
         id: secrets
@@ -1060,6 +1100,7 @@ jobs:
           GITLEAKS_VERSION: 8.30.1
           GITLEAKS_SHA256: e90fb266d75837e75894c778bf594ab8e2787f12dce5a62651f21b893eaf9abb
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           trap 'if [ $? -eq 0 ]; then echo "PASS secrets"; else echo "FAIL secrets"; fi' EXIT
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/archive/refs/tags/v${GITLEAKS_VERSION}.tar.gz"
@@ -1068,10 +1109,30 @@ jobs:
           (cd "$RUNNER_TEMP/gitleaks-${GITLEAKS_VERSION}" && go build -o "$RUNNER_TEMP/bin/gitleaks" .)
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${PR_BASE_SHA}" ]; then
             log_opts="${PR_BASE_SHA}..HEAD"
+          elif [ "${GITHUB_EVENT_NAME}" = "merge_group" ] && [ -n "${GROUP_BASE_SHA}" ]; then
+            log_opts="${GROUP_BASE_SHA}..HEAD"
           else
             log_opts="HEAD"
           fi
           "$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .
+
+      # The landing commit (.github/scripts/landing_commit.py). The merge queue lands each
+      # pull request by REBASE, which carries its commit as written, and takes no message at the
+      # merge, so on a group of the queue the pull request the group was built for (named by the
+      # group's branch, its title read live) is one commit whose subject is its title and whose
+      # last line is the trailer every landing writes, or the group fails, saying how to mend
+      # it. On a pull request it judges nothing (its commits are rewritten into that one commit
+      # when it lands) and its tests run alone.
+      - name: The queued pull request is one commit carrying its landing message
+        id: landing-commit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          trap 'if [ $? -eq 0 ]; then echo "PASS landing commit"; else echo "FAIL landing commit"; fi' EXIT
+          python3 -B -m unittest discover -s .github/scripts -p 'test_landing_commit.py'
+          python3 -B .github/scripts/landing_commit.py check --event "$GITHUB_EVENT_PATH" --event-name "$GITHUB_EVENT_NAME" --repository "$REPOSITORY"
 
       - name: Documentation
         id: docs
@@ -1127,6 +1188,7 @@ jobs:
             ${{ steps.fixtures.outcome }} fixtures
             ${{ steps.front-page.outcome }} front page
             ${{ steps.secrets.outcome }} secrets
+            ${{ steps.landing-commit.outcome }} landing commit
             ${{ steps.docs.outcome }} Documentation
             ${{ steps.wasm32.outcome }} wasm32 (combined)
         run: |
@@ -1171,7 +1233,7 @@ jobs:
   sibling:
     name: sibling
     if: >-
-      (github.event_name != 'pull_request' || github.base_ref == 'beta') &&
+      (github.event_name != 'pull_request' || github.base_ref == 'beta') && github.event_name != 'merge_group' &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
@@ -1326,7 +1388,7 @@ jobs:
   # a commit the tip lacks is named beside the merge)
   beta-born:
     name: beta-born
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
