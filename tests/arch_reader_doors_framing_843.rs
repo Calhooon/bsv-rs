@@ -342,11 +342,6 @@ const ROWS: &[(&str, &str, Class)] = &[
         Probed,
     ),
     ("primitives/ec/signature.rs", "Signature::from_der", Probed),
-    (
-        "primitives/encoding.rs",
-        "Reader::new",
-        NotAReader("opens the cursor the prefix doors read from"),
-    ),
     ("primitives/encoding.rs", "from_base58", AllValue(DIGITS)),
     ("primitives/encoding.rs", "from_base58_check", Probed),
     (
@@ -361,7 +356,12 @@ const ROWS: &[(&str, &str, Class)] = &[
         "from_utf8_bytes",
         AllValue("every byte is a byte of the text"),
     ),
-    ("primitives/encoding.rs", "from_var_int", Prefix),
+    (
+        "primitives/encoding/reader.rs",
+        "Reader::new",
+        NotAReader("opens the cursor the prefix doors read from"),
+    ),
+    ("primitives/encoding/writer.rs", "from_var_int", Prefix),
     ("primitives/p256.rs", "P256PrivateKey::from_bytes", Probed),
     ("primitives/p256.rs", "P256PrivateKey::from_hex", Probed),
     ("primitives/p256.rs", "P256PublicKey::from_bytes", Probed),

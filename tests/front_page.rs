@@ -1351,9 +1351,9 @@ const PRODUCERS: &[(&str, &str, Producer)] = &[
             let fuzz = read("fuzz/Cargo.toml")?;
             let targets = fuzz.lines().filter(|l| l.trim() == "[[bin]]").count() as u64;
             require(
-                &read("src/primitives/encoding.rs")?,
+                &read("src/primitives/encoding/reader.rs")?,
                 "pub fn bounded_capacity(",
-                "src/primitives/encoding.rs",
+                "src/primitives/encoding/reader.rs",
             )?;
             Ok(vec![targets])
         },

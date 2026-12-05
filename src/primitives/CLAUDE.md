@@ -15,7 +15,10 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 | `hash.rs` | SHA-1, SHA-256, SHA-512, RIPEMD-160, HMAC, PBKDF2, HKDF (RFC 5869) | 800 |
 | `hash_state.rs` | `SeededState`, the crate's public per-process `BuildHasher` (SipHash-1-3; a state takes its key at its first hash, never when it is built: the key drawn once per process from `getrandom`, or, where the host refuses the draw then, a key derived from the one the standard hasher takes there, kept by that state alone for its life, never a panic; the module's documentation states the contract and what a caller on a hosted target does; opaque, `Debug` shows no key), and the `SeededHashMap`/`SeededHashSet`/`SeededIndexMap` aliases carried by every hashed collection the library holds; `clippy.toml`'s `disallowed-types`, denied in `src/lib.rs`, refuses the standard ones but at a site allowed with a listed reason (#1166, `tests/arch_seeded_collection_hashers.rs`) | ~600 |
 | `symmetric.rs` | AES-256-GCM encryption (32-byte nonce for BSV SDK compatibility) | 972 |
-| `encoding.rs` | Hex, Base58, Base58Check, Base64, UTF-8, Reader/Writer | 1696 |
+| `encoding.rs` | Hex, Base58, Base58Check, Base64, UTF-8; the module's public paths (it re-exports what `encoding/` holds) | 460 |
+| `encoding/reader.rs` | `Reader` (the varint readers among its methods), `bounded_capacity`, the crate-private `fixed_bytes` | 352 |
+| `encoding/writer.rs` | `Writer`, `MAX_COMPACT_SIZE`, `var_int_len`, `to_var_int`, `from_var_int` | 262 |
+| `encoding/text_tests.rs`, `encoding/binary_tests.rs` | The module's unit tests: the text encodings; `Reader`, `Writer`, the varints and the TypeScript compatibility cases | 251, 600 |
 | `bignum.rs` | Arbitrary-precision integers for EC scalars | 1550 |
 | `drbg.rs` | HMAC-DRBG for RFC 6979 deterministic signatures | 201 |
 | `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature | 910 |
