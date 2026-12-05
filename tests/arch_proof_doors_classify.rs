@@ -39,9 +39,10 @@ fn the_bump_index_proof_doors_judge_a_claim_through_the_shared_helper() {
     // The whole-bundle structure door and the streaming reader both route a
     // proof claim through it (BumpIndexNamesNoBump / TxidNotInBump refused
     // before the set-aside). The streaming reader's fold is in
-    // `beef_stream/index.rs` since that reader's file was split (#1187).
+    // `beef_stream/index.rs` since that reader's file was split (#1187), and
+    // the structure door's in `beef/inherent.rs` since `impl Beef` moved there.
     for door in [
-        "src/transaction/beef.rs",
+        "src/transaction/beef/inherent.rs",
         "src/transaction/beef_stream/index.rs",
     ] {
         let text = src(door).unwrap_or_else(|| panic!("{door} must exist"));
@@ -137,18 +138,16 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
     // index, is named here. A new such site — in any module — fails this test
     // until it is added, so the rule cannot be escaped by a new door that reads
     // the raw index or assigns the raw path without routing through the shared
-    // rule. The lists are the UNION over both release lines (the 0.9 line
-    // splits `beef.rs` into submodules); a file absent on a line is simply not
-    // scanned there.
+    // rule. A file absent from the tree is simply not scanned.
     const PATH_ASSIGN_DOORS: &[&str] = &[
         // The ONE door that assigns a transaction's path from a bundle's BUMP.
         "src/transaction/beef/link.rs",
     ];
     const AS_WRITTEN_READERS: &[&str] = &[
         "src/transaction/beef_tx_bump_index.rs", // defines `bump_index_as_written`
-        "src/transaction/beef.rs",
+        // `impl Beef`, moved whole from `beef.rs` (#1187).
+        "src/transaction/beef/inherent.rs",
         "src/transaction/beef_atomic.rs",
-        "src/transaction/beef/in_memory.rs",
         "src/transaction/beef/index.rs",
         "src/transaction/beef/merge_graph.rs",
         // The rows re-point every entry's index as written (#843b).
@@ -190,8 +189,8 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
         }
     }
 
-    // The path-assign door is present on both lines; at least one as-written
-    // reader (its definition in beef_tx.rs) is always present.
+    // The path-assign door is present; at least one as-written reader (its
+    // definition in beef_tx_bump_index.rs) is always present.
     assert!(path_sites >= 1, "the link door was scanned");
     assert!(reader_sites >= 1, "the as-written readers were scanned");
 }

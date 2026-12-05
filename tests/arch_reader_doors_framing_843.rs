@@ -474,9 +474,9 @@ const ROWS: &[(&str, &str, Class)] = &[
         "impl<'de> Deserialize<'de> for RequiredHeaders",
         AllValue(SERDE),
     ),
-    ("transaction/beef.rs", "Beef::from_binary", Probed),
-    ("transaction/beef.rs", "Beef::from_hex", Probed),
-    ("transaction/beef.rs", "Beef::from_reader", Prefix),
+    ("transaction/beef/inherent.rs", "Beef::from_binary", Probed),
+    ("transaction/beef/inherent.rs", "Beef::from_hex", Probed),
+    ("transaction/beef/inherent.rs", "Beef::from_reader", Prefix),
     (
         "transaction/beef/link.rs",
         "Transaction::from_beef_with_budget",
