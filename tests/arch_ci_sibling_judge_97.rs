@@ -8,8 +8,9 @@
 //! `sibling_judge.py` imports the standard library alone and loads `sibling_harness.py` by its
 //! file path, with no `sys.path` write, no `extractall` and no `download-artifact`; no
 //! `include_str!`, `include_bytes!` or `include!` under `src/` or in `build.rs` names
-//! `CHANGELOG.md`, a path under `docs/` or a `CLAUDE.md` (what makes the judge's class N, words
-//! no verdict reads, a class that cannot move a verdict); and `REQUIRED_ON_MAIN` of
+//! `CHANGELOG.md`, a path under `docs/`, `changelog.d/` or `tests/rows/` or a `CLAUDE.md` (what
+//! makes the judge's class N, words no verdict reads, a class that cannot move a verdict); and
+//! `REQUIRED_ON_MAIN` of
 //! `tests/arch_ci_pr_runs_the_required_set.rs` never names `sibling-judge` (the constant is the
 //! tree's set, each entry a job of ci.yml, and no job of ci.yml reports the App's check; main's
 //! PROTECTION names it from the minor's merge). Since the line's change (#97): the judge's line is
@@ -212,8 +213,20 @@ fn judge_script_refusals(source: &str) -> Vec<String> {
     errors
 }
 
+/// What an include's argument holds when it names a file of the judge's class N: `CHANGELOG.md`, a
+/// path under `docs/`, a `CLAUDE.md`, a changelog entry (`changelog.d/`) or a row of the tests'
+/// guide (`tests/rows/`).
+const CLASS_N_NEEDLES: [&str; 5] = [
+    "CHANGELOG.md",
+    "docs/",
+    "CLAUDE.md",
+    "changelog.d/",
+    "tests/rows/",
+];
+
 /// Every `include_str!`, `include_bytes!` and `include!` of a file, its argument to the closing
-/// parenthesis (across lines), refused when it names `CHANGELOG.md`, `docs/` or `CLAUDE.md`.
+/// parenthesis (across lines), refused when it names `CHANGELOG.md`, `docs/`, `changelog.d/`,
+/// `tests/rows/` or `CLAUDE.md` ([`CLASS_N_NEEDLES`]).
 fn include_refusals(file: &str, text: &str) -> Vec<String> {
     let mut errors = Vec::new();
     for macro_name in ["include_str!", "include_bytes!", "include!"] {
@@ -242,10 +255,7 @@ fn include_refusals(file: &str, text: &str) -> Vec<String> {
                 }
             }
             let argument = &rest[open..end];
-            if ["CHANGELOG.md", "docs/", "CLAUDE.md"]
-                .iter()
-                .any(|w| argument.contains(w))
-            {
+            if CLASS_N_NEEDLES.iter().any(|w| argument.contains(w)) {
                 let line = text[..start].matches('\n').count() + 1;
                 errors.push(format!(
                     "{file}:{line}: {macro_name}{}) names a file of class N; words no verdict reads must stay unread by the crate",
@@ -632,6 +642,9 @@ fn no_include_under_src_or_in_build_rs_names_a_file_of_class_n_97() {
         "#![doc = include_str!(\n    \"../docs/ARCHITECTURE.md\"\n)]\n",
         "const B: &[u8] = include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/script/CLAUDE.md\"));\n",
         "include!(\"../docs/x.rs\");\n",
+        "const F: &str = include_str!(\"../changelog.d/20261205T001500Z-a-change.md\");\n",
+        "const R: &str = include_str!(\"../tests/rows/arch_ci_sibling_judge_97.md\");\n",
+        "const S: &[u8] = include_bytes!(concat!(\n    env!(\"CARGO_MANIFEST_DIR\"),\n    \"/tests/rows/a.md\"\n));\n",
     ] {
         let errors = include_refusals("src/x.rs", planted);
         assert_eq!(errors.len(), 1, "{planted:?}: {errors:?}");
@@ -642,6 +655,15 @@ fn no_include_under_src_or_in_build_rs_names_a_file_of_class_n_97() {
         "const V: &str = include_str!(\"../tests/vectors/a.json\");\n"
     )
     .is_empty());
+    // a path that holds a folder's name less its slash, or as a part of another name, is no file of
+    // the class
+    for kept in [
+        "const V: &str = include_str!(\"../tests/vectors/rows.json\");\n",
+        "const V: &str = include_str!(\"../tests/vectors/changelog.d.json\");\n",
+        "const V: &str = include_str!(\"../tests/vectors/rows/a.json\");\n",
+    ] {
+        assert!(include_refusals("src/x.rs", kept).is_empty(), "{kept:?}");
+    }
 }
 
 #[test]
