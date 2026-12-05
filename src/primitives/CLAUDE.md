@@ -16,7 +16,10 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 | `hash_state.rs` | `SeededState`, the crate's public per-process `BuildHasher` (SipHash-1-3; a state takes its key at its first hash, never when it is built: the key drawn once per process from `getrandom`, or, where the host refuses the draw then, a key derived from the one the standard hasher takes there, kept by that state alone for its life, never a panic; the module's documentation states the contract and what a caller on a hosted target does; opaque, `Debug` shows no key), and the `SeededHashMap`/`SeededHashSet`/`SeededIndexMap` aliases carried by every hashed collection the library holds; `clippy.toml`'s `disallowed-types`, denied in `src/lib.rs`, refuses the standard ones but at a site allowed with a listed reason (#1166, `tests/arch_seeded_collection_hashers.rs`) | ~600 |
 | `symmetric.rs` | AES-256-GCM encryption (32-byte nonce for BSV SDK compatibility) | 972 |
 | `encoding.rs` | Hex, Base58, Base58Check, Base64, UTF-8, Reader/Writer | 1696 |
-| `bignum.rs` | Arbitrary-precision integers for EC scalars | 1550 |
+| `bignum.rs` | Arbitrary-precision integers for EC scalars: `BigNumber`, its construction, its byte and text forms and its traits; the module's `#[path]` children follow | 453 |
+| `bignum_arith.rs` | `BigNumber`'s arithmetic, comparisons, bit lengths, modular arithmetic, curve constants and conversions to primitive types; `#[path]` child of `bignum.rs`, moved from it for the file-size ratchet (#1187) | 334 |
+| `bignum_inner.rs` | `BigNumber`'s internal value, lent inside the crate alone under `script` (#843d23); `#[path]` child of `bignum.rs` | 27 |
+| `bignum_tests.rs`, `bignum_extended_tests.rs` | `BigNumber`'s unit tests, the base tests and the edge cases; `#[path]` test children of `bignum.rs`, moved from it for the file-size ratchet (#1187) | 447, 374 |
 | `drbg.rs` | HMAC-DRBG for RFC 6979 deterministic signatures | 201 |
 | `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature | 910 |
 | `ec/` | secp256k1: PrivateKey, PublicKey, Signature, ECDSA, BRC-42 | ~2157 |
