@@ -18,7 +18,7 @@ Both implementations maintain cross-SDK compatibility with the TypeScript and Go
 | `types.rs` | Core types (Config, Entry, Token, Query, KvProtocolFields, TTL encoding); `KVStoreConfig` `#[non_exhaustive]` since #843d8c (built by `new()`/`default()` and its six setters, as before) | 703 |
 | `options.rs` | `KVStoreGetOptions`, `KVStoreSetOptions`, `KVStoreRemoveOptions`, moved from `types.rs` by #843d8c for its line ceiling and re-exported there; each `#[non_exhaustive]`, built by `new()`/`default()` and the setters it had | 179 |
 | `local.rs` | LocalKVStore with single-attempt mutations; tests in local_tests.rs | 545 |
-| `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`), and a key, value or tags its reader would refuse (`token_validation::writable`), before the wallet is asked | 634 |
+| `global.rs` | GlobalKVStore implementation with SyncHistorian history building; `set` refuses an empty value (`KvStoreInvalidValue`), and a key, value or tags its reader would refuse (`token_validation::writable`), before the wallet is asked; the broadcaster it builds for itself is handed the store's resolver (#815) | 725 |
 | `bound.rs`, `bound/action.rs`, `bound/checks.rs` | Shared owned create/sign boundary: request and signer binding, result validation, carried options and abort (#341/#342) | 50 / 177 / 206 |
 | `global_actions.rs` | #343: exact authenticated namespace, merged token BEEF, reference writer; #340: one replacement script and fresh selection on each shared-rule retry; #816: the token locked through `PushDrop::lock_with_wallet`, the key asked and read before the signature (`GlobalKVStore.ts:298-304`) | 229 |
 | `local_actions.rs` | #343: replace/remove every listed token; #340: one attempt per removal batch; #478: reference descriptions and unique-token result; #479: refuse an empty page under a positive total; #483: cap at two rounds (at most three listings and two spends for any wallet), with the shrinking guard beneath (one current token per key plus one written during the first round); #479 and #483 both stated reference divergences | 199 |
@@ -160,6 +160,19 @@ impl<W: WalletInterface> GlobalKVStore<W> {
 
     /// Create with custom network preset
     pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self;
+
+    /// Create with a caller-built resolver, which the store then owns; the store's
+    /// lookups and its own broadcaster's host discovery ask it
+    pub fn with_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: LookupResolver) -> Self;
+
+    /// Create over a resolver the caller keeps a handle to (#815): the caller reads
+    /// `LookupResolver::txid_hint_contradictions` from the kept `Arc` after the store's
+    /// lookups (`get`, `query`, the read of the current tokens of `set` and `remove`,
+    /// and the `ls_ship` discovery of the store's own broadcaster); the number is the
+    /// resolver's, every other query through the same `Arc` in it, and 0 is no finding
+    /// that a host was honest; the store has no accessor to its resolver and no count
+    /// of its own (`tests/kvstore_shared_resolver_815.rs`)
+    pub fn with_shared_resolver(wallet: W, config: KVStoreConfig, network: NetworkPreset, resolver: Arc<LookupResolver>) -> Self;
 
     /// Set acceptDelayedBroadcast (default: false)
     pub fn with_accept_delayed_broadcast(self, accept: bool) -> Self;
@@ -654,7 +667,10 @@ the competing transactions. Global set and remove repeat lookup and input
 selection inside the key lock, aborting the failed reference before obtaining
 another. `GlobalKVStore::with_broadcaster` supplies an injectable broadcaster
 for synchronization and completed broadcasts; its default uses the configured
-topics and network.
+topics and network and, since #815, the store's own resolver for its `ls_ship`
+host discovery, as the reference hands its one resolver to its broadcaster
+(`ts-stack@85a1a4a6d` `kvstore/GlobalKVStore.ts:137-147`; a resolver built for
+the network preset until then).
 
 The local store does not retry, as the reference's does not. Local set makes
 one bound action; local removal makes one bound action per batch and stops on

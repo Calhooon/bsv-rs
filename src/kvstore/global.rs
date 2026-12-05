@@ -75,19 +75,51 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// Create with a caller-built [`LookupResolver`] (a custom facilitator,
     /// pinned SLAP trackers, host overrides, or a test double). `network` is
     /// what the store reports and broadcasts under; the resolver is used as
-    /// given.
+    /// given, for the store's lookups and, unless
+    /// [`with_broadcaster`](Self::with_broadcaster) supplies a broadcaster,
+    /// for the host discovery of the store's broadcasts too.
     pub fn with_resolver(
         wallet: W,
         config: KVStoreConfig,
         network: NetworkPreset,
         resolver: LookupResolver,
     ) -> Self {
+        Self::with_shared_resolver(wallet, config, network, Arc::new(resolver))
+    }
+
+    /// Create over a [`LookupResolver`] the caller keeps a handle to. Every
+    /// lookup of this store asks this resolver and no copy of it: the
+    /// lookups of the store's lookup service (a `get`, a `query`, the tag
+    /// and controller reads, and the read of the current tokens a `set` or
+    /// a `remove` makes before it spends) and the `ls_ship` host discovery
+    /// of the broadcast a `set` or a `remove` ends with, the store's
+    /// broadcaster being built over the same resolver, as the reference
+    /// hands its one resolver to both (`ts-stack@85a1a4a6d`
+    /// `kvstore/GlobalKVStore.ts:137-147`). A broadcaster given through
+    /// [`with_broadcaster`](Self::with_broadcaster) discovers through its
+    /// own resolver instead, and on [`NetworkPreset::Local`] a broadcast
+    /// makes no discovery.
+    ///
+    /// So what the resolver records is read from the kept `Arc`:
+    /// [`LookupResolver::txid_hint_contradictions`] counts the outputs
+    /// those lookups merged whose host's `txid` hint disagreed with the
+    /// BEEF's subject. The number is the resolver's, not the store's: every
+    /// other query made through the same `Arc` is in it, and 0 is no
+    /// finding that a host was honest. The store has no door to its
+    /// resolver and no count of its own; `network` and the resolver are
+    /// used as [`with_resolver`](Self::with_resolver) uses them.
+    pub fn with_shared_resolver(
+        wallet: W,
+        config: KVStoreConfig,
+        network: NetworkPreset,
+        resolver: Arc<LookupResolver>,
+    ) -> Self {
         Self {
             wallet,
             config,
             action_options: ActionOptions::default(),
             broadcaster: None,
-            resolver: Arc::new(resolver),
+            resolver,
             network_preset: network,
             cached_identity_key: Arc::new(Mutex::new(None)),
             key_locks: Arc::new(Mutex::new(SeededHashMap::default())),
@@ -97,6 +129,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
     /// Uses a caller-built broadcaster for completed transactions and conflict synchronization.
     ///
     /// Its resolver, facilitator, topics and acknowledgment requirements are used as given.
+    /// Without one the store builds a broadcaster over its own resolver for each broadcast.
     #[must_use]
     pub fn with_broadcaster(mut self, broadcaster: TopicBroadcaster) -> Self {
         self.broadcaster = Some(Arc::new(broadcaster));
@@ -397,6 +430,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             self.config.topics.clone(),
             TopicBroadcasterConfig {
                 network_preset: self.network_preset,
+                resolver: Some(Arc::clone(&self.resolver)),
                 ..Default::default()
             },
         )
