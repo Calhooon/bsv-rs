@@ -134,3 +134,19 @@ fn streaming_noncanonical_refusal_survives_every_chunk_boundary() {
         }
     }
 }
+
+/// #1187: the byte encodings' unit tests live in two files under
+/// `src/primitives/encoding/`, each compiled only while `encoding.rs` declares
+/// it; a declaration dropped would drop its tests with no red run.
+#[test]
+fn the_byte_encodings_declare_both_of_their_unit_test_files_1187() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/primitives/encoding.rs");
+    let encoding = std::fs::read_to_string(path).unwrap();
+    for module in ["text_tests", "binary_tests"] {
+        let declaration = format!("#[cfg(test)]\nmod {module};\n");
+        assert!(
+            encoding.contains(&declaration),
+            "encoding.rs does not declare {module}.rs"
+        );
+    }
+}
