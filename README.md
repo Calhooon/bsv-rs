@@ -229,8 +229,9 @@ last step names every gate that failed. The checks that judge something other th
 run on dispatch and before every tag, each in its own workflow: [bench.yml](.github/workflows/bench.yml) (the benchmark
 build and the scoreboard on tags; regression comparisons on branch dispatches),
 [msrv.yml](.github/workflows/msrv.yml),
-[features.yml](.github/workflows/features.yml) (each feature alone and the
-other wasm32 slices), [machete.yml](.github/workflows/machete.yml) (unused
+[features.yml](.github/workflows/features.yml) (each feature alone, the
+other wasm32 slices, the tests on a 32-bit target and the tests with the unstable
+`a8-read-in-place` on), [machete.yml](.github/workflows/machete.yml) (unused
 dependencies) and [docs.yml](.github/workflows/docs.yml) (workflow lint).
 The `checks` job's Documentation step runs `cargo doc --no-deps --all-features`
 with warnings denied (#515).

@@ -1,8 +1,9 @@
 name: Features
 
 # Every feature builds alone, the five wasm32 library slices other than the required
-# `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), and the unit and
-# integration tests run on a 32-bit target (#96). Off the push run (ci.yml runs the required
+# `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), the unit and
+# integration tests run on a 32-bit target (#96), and the same tests run with the unstable
+# `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
 # --ref <line>`) and called by release.yml on every version tag before it publishes.
 on:
@@ -152,3 +153,83 @@ jobs:
             if [ -n "$name" ]; then skips+=(--skip "$name"); fi
           done <<< "$excluded"
           cargo test --target "$TARGET_32" --features full --lib --tests --no-fail-fast -- "${skips[@]}"
+
+  # The whole unit and integration suite with the unstable `a8-read-in-place` on (#601, build
+  # step 5): the feature is off by default and outside `full`, so no consumer build and no
+  # other whole-suite run compiles the interpreter's in-place path. With it on every
+  # source-bytes script of every test runs the Bytes program, the conformance census and the
+  # node's fixtures among them (their pinned totals are the same with the feature off), and
+  # `internal-test-doors` beside it builds the differential and the peak pins. The corpus and
+  # the node's fixtures are checked out at the commits ci.yml's `checks` job reads them at
+  # (tests/arch_ci_a8_read_in_place_601.rs holds the two equal) and asserted present, since
+  # the conformance files skip without them. Then the two wasm32 slices a pull request builds,
+  # with the feature. Not a required check: it runs on a dispatch and before a tag; a pull
+  # request's guard is two commands in ci.yml (Clippy on `full,a8-read-in-place`, the
+  # combined wasm32 slice with the feature). No test is excluded
+  tests-a8-read-in-place:
+    name: tests (a8-read-in-place)
+    runs-on: ubuntu-latest
+    # A test that hangs ends the job long before a tag's run would wait six hours on it
+    timeout-minutes: 90
+    env:
+      # the warnings of a test build are the lint job's; this job judges the tests' verdicts
+      RUSTFLAGS: ""
+      A8_FEATURES: full,http,websocket,a8-read-in-place,internal-test-doors
+      BSV_CONFORMANCE_DIR: ${{ github.workspace }}/ts-stack/conformance
+      BSV_NODE_DIR: ${{ github.workspace }}/bitcoin-sv
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check out the ts-stack conformance corpus
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bsv-blockchain/ts-stack
+          ref: 57c5f13055b555b83c1ef368fff3650abd21b6ef
+          path: ts-stack
+          sparse-checkout: conformance
+          persist-credentials: false
+
+      - name: Check out the node's fixtures and flag sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: bitcoin-sv/bitcoin-sv
+          ref: 6504a3aff65ba97c0f6c80962b033e35ecbfed4b
+          path: bitcoin-sv
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/test/data/script_tests.json
+            /src/test/data/sighash.json
+            /src/test/scriptflags.cpp
+            /src/script/opcodes.h
+            /src/script/opcodes.cpp
+            /src/script/script_flags.h
+            /src/script/standard.h
+            /src/policy/policy.h
+            /src/verify_script_flags.cpp
+
+      - name: Put build output in runner scratch
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/bsv-rs-a8" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: The corpus and the node's fixtures are present
+        run: |
+          test -f "$BSV_CONFORMANCE_DIR/META.json"
+          test -f "$BSV_NODE_DIR/src/test/data/script_tests.json"
+
+      - name: Run the unit and integration tests with the flag
+        run: cargo test --features "$A8_FEATURES" --lib --tests --no-fail-fast
+
+      - name: Build the wasm32 slices with the flag
+        env:
+          RUSTFLAGS: -Dwarnings
+        run: |
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "auth,wallet,transaction,overlay,socketio,wasm,a8-read-in-place"
+          cargo build --lib --target wasm32-unknown-unknown --no-default-features --features "full,wasm,a8-read-in-place"
