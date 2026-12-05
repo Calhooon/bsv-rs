@@ -202,7 +202,7 @@ fn merkle_root_from_display_txids(txids: &[&str]) -> String {
 /// with "Mismatched roots"; since #167 the parse is the BEEF reader's BUMP
 /// decoder, which refuses it earlier: the leaf at offset 2 lies outside a
 /// level of a tree of height 1, `OffsetOutsideTree { level: 0, offset: 2 }`
-/// at byte 71, its offset varint. src/transaction/beef_stream.rs (the
+/// at byte 71, its offset varint. src/transaction/beef_stream/decoder.rs (the
 /// decoder's offset rule). ***
 const MP_KNOWN_FAILURES: &[(&str, &str)] = &[(
     "mp-compound-001",
