@@ -259,7 +259,6 @@ Transaction test vectors in `tests/transaction/vectors/`:
 - **`storage_url_forms_1072_1073.rs`**: the Go SDK's URL forms at `normalize_url` (#1072) and the exact decoded length at `get_hash_from_url` (#1073)
 
 ### Storage HTTP (`storage`+`http` features, wiremock)
-- **`storage_http_tests.rs`** — Two-step upload flow (POST /upload → PUT presigned URL), custom retention, required headers, error handling (400/401/413/500), find_file, list_uploads, renew_file, request body verification, MIME type headers, downloader URL validation (invalid/empty/HTTP/bad checksum URLs), timeout config
 - **`storage_http_tests.rs`**: downloader URL validation (invalid/empty/HTTP/bad checksum URLs), timeout config; the uploader's flows (two-step upload, retention, headers, errors, find, list, renew, request bodies, MIME types) are unit tests in `src/storage/uploader_http_tests.rs` and `_b.rs` since #1066, the PUT's content type (#1068) and the route's required headers in `uploader_content_type_1068_tests.rs` and `uploader_required_headers_tests.rs`
 
 ### Identity (`identity` feature)
