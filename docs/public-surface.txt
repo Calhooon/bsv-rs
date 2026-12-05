@@ -1498,12 +1498,6 @@ primitives/bignum.rs			impl fmt::Debug for BigNumber
 primitives/bignum.rs			impl fmt::Display for BigNumber
 primitives/bignum.rs			impl std::hash::Hash for BigNumber
 primitives/bignum.rs		#[derive(Clone, PartialEq, Eq)]	pub struct BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn abs(&self) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn add(&self, other: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn bit_length(&self) -> usize
-primitives/bignum.rs	impl BigNumber		pub fn byte_length(&self) -> usize
-primitives/bignum.rs	impl BigNumber		pub fn compare(&self, other: &BigNumber) -> Ordering
-primitives/bignum.rs	impl BigNumber		pub fn div(&self, other: &BigNumber) -> BigNumber
 primitives/bignum.rs	impl BigNumber		pub fn from_bytes_be(bytes: &[u8]) -> Self
 primitives/bignum.rs	impl BigNumber		pub fn from_bytes_le(bytes: &[u8]) -> Self
 primitives/bignum.rs	impl BigNumber		pub fn from_dec_str(s: &str) -> Result<Self, Error>
@@ -1511,34 +1505,40 @@ primitives/bignum.rs	impl BigNumber		pub fn from_hex(s: &str) -> Result<Self, Er
 primitives/bignum.rs	impl BigNumber		pub fn from_i64(val: i64) -> Self
 primitives/bignum.rs	impl BigNumber		pub fn from_signed_bytes_be(bytes: &[u8]) -> Self
 primitives/bignum.rs	impl BigNumber		pub fn from_u64(val: u64) -> Self
-primitives/bignum.rs	impl BigNumber		pub fn gcd(&self, other: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn is_even(&self) -> bool
-primitives/bignum.rs	impl BigNumber		pub fn is_negative(&self) -> bool
-primitives/bignum.rs	impl BigNumber		pub fn is_odd(&self) -> bool
-primitives/bignum.rs	impl BigNumber		pub fn is_positive(&self) -> bool
-primitives/bignum.rs	impl BigNumber		pub fn is_zero(&self) -> bool
-primitives/bignum.rs	impl BigNumber		pub fn mod_floor(&self, other: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn mod_inverse(&self, modulus: &BigNumber) -> Option<BigNumber>
-primitives/bignum.rs	impl BigNumber		pub fn mod_pow(&self, exp: &BigNumber, modulus: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn modulo(&self, other: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn mul(&self, other: &BigNumber) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn neg(&self) -> BigNumber
 primitives/bignum.rs	impl BigNumber		pub fn one() -> Self
-primitives/bignum.rs	impl BigNumber		pub fn pow(&self, exp: u32) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn secp256k1_order() -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn secp256k1_prime() -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn shl_bits(&self, bits: u64) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn shr_bits_toward_zero(&self, bits: u64) -> BigNumber
-primitives/bignum.rs	impl BigNumber		pub fn sub(&self, other: &BigNumber) -> BigNumber
 primitives/bignum.rs	impl BigNumber		pub fn to_bytes_be(&self, len: usize) -> Vec<u8>
 primitives/bignum.rs	impl BigNumber		pub fn to_bytes_be_min(&self) -> Vec<u8>
 primitives/bignum.rs	impl BigNumber		pub fn to_bytes_le(&self, len: usize) -> Vec<u8>
 primitives/bignum.rs	impl BigNumber		pub fn to_bytes_le_min(&self) -> Vec<u8>
 primitives/bignum.rs	impl BigNumber		pub fn to_dec_string(&self) -> String
 primitives/bignum.rs	impl BigNumber		pub fn to_hex(&self) -> String
-primitives/bignum.rs	impl BigNumber		pub fn to_i64(&self) -> Option<i64>
-primitives/bignum.rs	impl BigNumber		pub fn to_u64(&self) -> Option<u64>
 primitives/bignum.rs	impl BigNumber		pub fn zero() -> Self
+primitives/bignum_arith.rs	impl BigNumber		pub fn abs(&self) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn add(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn bit_length(&self) -> usize
+primitives/bignum_arith.rs	impl BigNumber		pub fn byte_length(&self) -> usize
+primitives/bignum_arith.rs	impl BigNumber		pub fn compare(&self, other: &BigNumber) -> Ordering
+primitives/bignum_arith.rs	impl BigNumber		pub fn div(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn gcd(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn is_even(&self) -> bool
+primitives/bignum_arith.rs	impl BigNumber		pub fn is_negative(&self) -> bool
+primitives/bignum_arith.rs	impl BigNumber		pub fn is_odd(&self) -> bool
+primitives/bignum_arith.rs	impl BigNumber		pub fn is_positive(&self) -> bool
+primitives/bignum_arith.rs	impl BigNumber		pub fn is_zero(&self) -> bool
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_floor(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_inverse(&self, modulus: &BigNumber) -> Option<BigNumber>
+primitives/bignum_arith.rs	impl BigNumber		pub fn mod_pow(&self, exp: &BigNumber, modulus: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn modulo(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn mul(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn neg(&self) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn pow(&self, exp: u32) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_order() -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn secp256k1_prime() -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn shl_bits(&self, bits: u64) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn shr_bits_toward_zero(&self, bits: u64) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn sub(&self, other: &BigNumber) -> BigNumber
+primitives/bignum_arith.rs	impl BigNumber		pub fn to_i64(&self) -> Option<i64>
+primitives/bignum_arith.rs	impl BigNumber		pub fn to_u64(&self) -> Option<u64>
 primitives/bsv/mod.rs			pub mod polynomial
 primitives/bsv/mod.rs			pub mod schnorr
 primitives/bsv/mod.rs			pub mod shamir
