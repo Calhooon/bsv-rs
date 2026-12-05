@@ -1,0 +1,1 @@
+| `overlay_mock_tests.rs` | 20 | `full` | `overlay`, `primitives`, `transaction` | Mock facilitator tests for LookupResolver/TopicBroadcaster; since #815 the two resolver tests over freeform hosts assert the empty output list, as the reference's `query` answers |

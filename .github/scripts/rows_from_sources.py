@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Each `tests/CLAUDE.md` row's Modules cell from its binary's source (#706).
+"""Each test binary's row (`tests/rows/<stem>.md`, one line) held to its source (#706).
+
+The rows live one a file: `tests/rows/<stem>.md`
+holds the binary's table row and nothing else, so two changes that each add or rewrite a row
+touch two files (`tests/CLAUDE.md`, "One row a file"). This script reads the folder, checks
+its form and writes two cells of a row from the binary's source.
 
 A row names, in its Modules cell, at least the modules its file's source names
 (`affected_tests.used_modules` over the binary and the module files it declares: a
@@ -11,29 +16,37 @@ exercises it (`CALLER_WORDS`); otherwise the row is left to the convention, and 
 writer counts what it left.
 
 The caller clause is a judgment: the words above applied it once, and the pairs it decided
-are frozen in `tests/caller_modules_706.txt` (`FROZEN`), which the writer always writes and
-`--check` and the guard both read, so no edit drops one with CI green (#708 fold).
+are frozen in `tests/caller_modules_706.txt` (`FROZEN`), which `--check` and the guard both
+read, so no edit drops one with CI green (#708 fold).
 
 A row shared by several files (the #537 and #544 rows) carries one part per file in its
 Modules cell (`` `a.rs`: `m`, `n`; `b.rs`: none ``), each from that file's own source: the
 row's union is no file's reading (#708 fold, the cold read's: the union put all twelve
 binaries in modules their sources never name).
 
-Without `--check` the script writes the cells (adding the column to the table when it
-has none) and keeps every module a cell already names for the file (a shared row's union
-cell is not kept: it is no file's); it never writes a description, so a binary without a
-row is printed, not added. With `--check` it writes nothing and refuses a binary without a
-row, a stem named in two rows (#712), a row naming fewer modules than its source, a shared
-row without a part per file and a row dropping a frozen module: the reading `tests/arch_tests_claude_rows_name_modules_706.rs`
-pins in the Rust suite, and CI runs `--check` beside the plan's own tests.
+A row's Tests cell opens with the count of its binary's tests that run, where the source
+says it (`test_count`): the writer sets that integer and keeps the words after it, so a
+count is never edited by hand.
 
-On a tree `--check` passes the writer is the identity, byte for byte (the rows lane): it
-rewrites only a Modules cell that moves (`with_cell`), a `|` inside a code span or escaped
-is text to the reader (`affected_tests.cell_spans`), and the file is read and written as
-UTF-8 bytes; `test_rows_from_sources.py` holds it, run in the plan step beside `--check`.
+Without `--check` the script writes the cells and keeps every module a cell already names
+for the file (a shared row's union cell is not kept: it is no file's); it never writes a
+description, so a binary without a row is printed, not added. With `--check` it writes
+nothing and refuses the folder's form (`form_refusals`), a binary without a row, a stem
+named in two rows (#712), a row naming fewer modules than its source, a shared row without
+a part per file, a row dropping a frozen module and a Tests cell the writer would move: the
+reading `tests/arch_tests_claude_rows_name_modules_706.rs` pins in the Rust suite (the
+count apart, which is this script's alone), and CI runs `--check` beside the plan's own
+tests. `--table` prints the rows as one table.
+
+On a tree `--check` passes the writer is the identity, byte for byte (since
+2026-11-12): it rewrites only a cell that moves (`with_cell`), a `|` inside a code span or
+escaped is text to the reader (`affected_tests.cell_spans`), and a row file is read and
+written as UTF-8 bytes; `test_rows_from_sources.py` holds it, run in the plan step beside
+`--check`.
 """
 
 import argparse
+import os
 from pathlib import Path
 import re
 import sys
@@ -63,6 +76,100 @@ CALLER_WORDS = {
 FROZEN = Path("tests") / "caller_modules_706.txt"
 SENTENCE = ("a row names, in its Modules cell, at least the modules its file's source names "
             "by a `bsv_rs::` path or a crate-root re-export (tests/CLAUDE.md, ## Files)")
+# The rows' folder: one file a row (`nightly_mutants.ROWS_DIR`).
+ROWS = affected.nightly.ROWS_DIR
+
+
+# The Tests cell (the second): a binary's tests counted from its sources, since the rows
+# live in `tests/rows/`. A `#[test]` or `#[tokio::test]` attribute outside comments and
+# literals is one test, less the ones under `#[ignore]`.
+TESTS_CELL = 2
+TEST_ATTRIBUTE = re.compile(r"#\[\s*(?:tokio\s*::\s*)?test\s*(?:\([^\]]*\))?\s*\]")
+ATTRIBUTE_RUN = re.compile(r"(?:\s*#\[[^\]]*\])*")
+MACRO = re.compile(r"\bmacro_rules\s*!\s*\w+\s*([({\[])")
+INCLUDE = re.compile(r"\binclude\s*!")
+CLOSING = {"(": ")", "{": "}", "[": "]"}
+
+
+def code(text):
+    """Rust source less its comments, with every string and character literal emptied
+    (`affected.TOKEN`): an attribute written inside a fixture's text is no attribute."""
+    return affected.TOKEN.sub(lambda m: "" if m.group(0).startswith("/") else '""', text)
+
+
+def without_macros(text):
+    """`text` less the body of every `macro_rules!` definition, and whether one of them
+    holds a test attribute (written once there, a test at each expansion)."""
+    out, at, emits = [], 0, False
+    for match in MACRO.finditer(text):
+        if match.start() < at:
+            continue
+        opening, depth, end = match.group(1), 1, match.end()
+        while end < len(text) and depth:
+            depth += (text[end] == opening) - (text[end] == CLOSING[opening])
+            end += 1
+        emits = emits or bool(TEST_ATTRIBUTE.search(text, match.end(), end))
+        out.append(text[at:match.start()])
+        at = end
+    return "".join(out) + text[at:], emits
+
+
+PATH_ATTRIBUTE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
+DECLARATION = re.compile(
+    r"(?:#\[path = <([^>]+)>\]\s*)?(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z0-9_]+)\s*;")
+
+
+def declared_sources(root, file):
+    """`file` and every module file its code declares, transitively: `affected.module_sources`
+    read over the code alone (`code`), so a `mod x;` written in a fixture's text declares
+    nothing. (The modules' reading keeps the wider walk: a module too many names no test.)"""
+    seen, todo = [], [Path(file)]
+    while todo:
+        path = todo.pop()
+        if path in seen or not (root / path).is_file():
+            continue
+        seen.append(path)
+        text = code(PATH_ATTRIBUTE.sub(r"#[path = <\1>]", (root / path).read_text(errors="replace")))
+        is_root = path.parent == Path("tests") and path.suffix == ".rs"
+        home = path.parent if is_root or path.name == "mod.rs" else path.with_suffix("")
+        for attribute, name in DECLARATION.findall(text):
+            if attribute:
+                todo.append(Path(os.path.normpath(path.parent / attribute)))
+            else:
+                todo += [home / f"{name}.rs", home / name / "mod.rs"]
+    return seen
+
+
+def test_count(root, stem):
+    """The tests of the binary `tests/<stem>.rs` with the module files it declares, counted
+    from the source: `(run, ignored)`, or None where the source does not say: an `include!`,
+    a `macro_rules!` whose body holds a test attribute (the count is its expansions'), a test
+    under a `cfg` of the target (the count is the host's)."""
+    run = ignored = 0
+    for source in declared_sources(root, f"tests/{stem}.rs"):
+        text, emits = without_macros(code((root / source).read_text(errors="replace")))
+        if emits or INCLUDE.search(text):
+            return None
+        for match in TEST_ATTRIBUTE.finditer(text):
+            before = re.search(r"(?:#\[[^\]]*\]\s*)*$", text[max(0, match.start() - 600):match.start()])
+            around = before.group(0) + ATTRIBUTE_RUN.match(text, match.end()).group(0)
+            if re.search(r"#\[\s*cfg\b[^\]]*\btarget_", around):
+                return None
+            if re.search(r"#\[\s*ignore\b", around):
+                ignored += 1
+            else:
+                run += 1
+    return run, ignored
+
+
+def counted_cell(cell, count):
+    """A Tests cell with its opening integer set to `count`'s tests that run; the words
+    after it (the ignored ones, a feature's share) are the author's and kept. None where the
+    cell opens with no integer or the count is not read (`test_count`)."""
+    opening = re.match(r"\d+", cell)
+    if count is None or opening is None:
+        return None
+    return str(count[0]) + cell[opening.end():]
 
 
 def frozen(root):
@@ -139,7 +246,7 @@ def read_row(row):
 def with_cell(row, index, text):
     """`row` with its cell `index` (zero-based) replaced by `text`, every other byte kept: the
     cell's own edge white space too, so a row the writer has nothing to change for comes back
-    byte for byte (the identity on a tree `--check` passes; the rows lane)."""
+    byte for byte (the identity on a tree `--check` passes, since 2026-11-12)."""
     start, end = affected.cell_spans(row)[index]
     old = row[start:end]
     lead = old[:len(old) - len(old.lstrip())]
@@ -148,98 +255,164 @@ def with_cell(row, index, text):
 
 
 def read_rows_file(path):
-    """`tests/CLAUDE.md` as written: UTF-8 bytes, no newline translation (a `\r\n` kept)."""
+    """A row file as written: UTF-8 bytes, no newline translation (a `\r\n` kept)."""
     return path.read_bytes().decode("utf-8")
 
 
+def row_name(row):
+    """The stem a row's file is named by: the opening name of its File cell, its last path
+    component less `.rs` (`support/a.rs` and `a.rs` are `a`, `transaction/` is `transaction`).
+    None when the cell opens with no backticked name."""
+    names = re.findall(r"`([^`]+)`", (affected.row_cells(row) or [""])[0])
+    name = names[0].rstrip("/") if names else None
+    return (name[:-3] if name.endswith(".rs") else name).rsplit("/", 1)[-1] if name else None
+
+
 def write(root):
-    """The rows rewritten; returns the new text and the counts. Only a row whose Modules
-    cell changes is touched, and only that cell's text in it (`with_cell`)."""
-    path = root / "tests" / "CLAUDE.md"
-    lines = read_rows_file(path).split("\n")
-    start, end = files_section(lines)
+    """The rows rewritten: each row file's path to its new text, where it moves, and the
+    counts. Only a row whose Modules or Tests cell changes is touched, and only that cell's
+    text in it (`with_cell`): the Modules cell from the file's modules, the Tests cell's
+    opening integer from the binary's tests where the source says them (`test_count`)."""
     reading = Reading(root)
     pinned = frozen(root)
+    moved = {}
     counts = {"rows": 0, "naming none before": 0, "naming none after": 0,
               "through callers": {m: 0 for m in CALLER_WORDS},
-              "left to the convention": {m: 0 for m in CALLER_WORDS}}
-    for i in range(start, end):
-        line = lines[i]
-        if not line.startswith("|"):
-            continue
+              "left to the convention": {m: 0 for m in CALLER_WORDS},
+              "test counts read from the source": 0, "test counts left to the author": 0}
+    for path in sorted(p for p in (root / affected.nightly.ROWS_DIR).glob("*.md") if p.is_file()):
+        text = read_rows_file(path)
+        line = text.split("\n", 1)[0]
         cells = affected.row_cells(line)
         if not cells:
             continue
-        if cells[0] == "File":
-            if "Modules" not in cells:
-                cells.insert(affected.MODULES_CELL - 1, "Modules")
-                lines[i] = join_row(cells)
-        elif set(cells[0]) <= set("-: "):
-            if len(cells) < affected.MODULES_CELL + 1:
-                cells.insert(affected.MODULES_CELL - 1, "-------")
-                lines[i] = join_row(cells)
-        else:
-            had = len(cells) > affected.MODULES_CELL
-            names = row_files(line)
-            per_file = had and affected.shared_cell(cells[affected.MODULES_CELL - 1]) is not None
-            parts = []
-            for name in names:
-                stem = Path(name).stem
-                # a file's own part is kept; a shared row's union cell is no file's (#708 fold)
-                held = (affected.row_modules(line, reading.named, stem)
-                        if had and (len(names) == 1 or per_file) else set())
-                own = reading.source(name)
-                # a shared row's description is every file's, so its words say of no one file
-                # that it exercises a caller's module: a shared row's part is its file's source
-                added = reading.through_callers(name, cells[-1]) if len(names) == 1 else set()
-                for m in CALLER_WORDS:
-                    counts["through callers"][m] += m in added
-                    reached = m not in own and bool(own & reading.callers[m])
-                    counts["left to the convention"][m] += reached and m not in added | held
-                parts.append((stem, held | own | added | pinned.get(stem, set())))
-            counts["rows"] += 1
-            counts["naming none before"] += not (had and affected.row_modules(line, reading.named))
-            counts["naming none after"] += not any(m for _, m in parts)
-            text = shared(parts) if len(parts) > 1 else cell(parts[0][1] if parts else set())
-            if not had:
-                cells.insert(affected.MODULES_CELL - 1, text)
-                lines[i] = join_row(cells)
-            elif cells[affected.MODULES_CELL - 1] != text:
-                lines[i] = with_cell(line, affected.MODULES_CELL - 1, text)
-    return "\n".join(lines), counts
+        had = len(cells) > affected.MODULES_CELL
+        names = row_files(line)
+        per_file = had and affected.shared_cell(cells[affected.MODULES_CELL - 1]) is not None
+        parts = []
+        for name in names:
+            stem = Path(name).stem
+            # a file's own part is kept; a shared row's union cell is no file's (#708 fold)
+            held = (affected.row_modules(line, reading.named, stem)
+                    if had and (len(names) == 1 or per_file) else set())
+            own = reading.source(name)
+            # a shared row's description is every file's, so its words say of no one file
+            # that it exercises a caller's module: a shared row's part is its file's source
+            added = reading.through_callers(name, cells[-1]) if len(names) == 1 else set()
+            for m in CALLER_WORDS:
+                counts["through callers"][m] += m in added
+                reached = m not in own and bool(own & reading.callers[m])
+                counts["left to the convention"][m] += reached and m not in added | held
+            parts.append((stem, held | own | added | pinned.get(stem, set())))
+        counts["rows"] += 1
+        counts["naming none before"] += not (had and affected.row_modules(line, reading.named))
+        counts["naming none after"] += not any(m for _, m in parts)
+        modules = shared(parts) if len(parts) > 1 else cell(parts[0][1] if parts else set())
+        new = line
+        if not had:
+            cells.insert(affected.MODULES_CELL - 1, modules)
+            new = join_row(cells)
+        elif cells[affected.MODULES_CELL - 1] != modules:
+            new = with_cell(line, affected.MODULES_CELL - 1, modules)
+        tests = counted(root, new, reading.tree.binaries)
+        counts["test counts read from the source" if tests else "test counts left to the author"] += 1
+        if tests and tests != affected.row_cells(new)[TESTS_CELL - 1]:
+            new = with_cell(new, TESTS_CELL - 1, tests)
+        if new != line:
+            moved[path] = new + text[len(line):]
+    return moved, counts
 
 
-def doubled_rows(text):
-    """The stems named in two or more rows of the `## Files` table (#712): every reader keys
-    the rows by the stem (`nightly.table_rows`, this check's reading too) and keeps the last,
-    so an edit to another copy is never read, `support/a.rs` beside `a.rs` included. One
-    refusal per stem, naming its files and each row's line in `tests/CLAUDE.md`."""
+def counted(root, row, binaries):
+    """The Tests cell `row` must carry, or None where it is the author's: a row of one
+    binary whose cell opens with an integer and whose source says its tests (`test_count`)."""
+    names, cells = row_files(row), affected.row_cells(row)
+    if len(names) != 1 or "/" in names[0] or names[0] not in binaries or len(cells) < TESTS_CELL:
+        return None
+    return counted_cell(cells[TESTS_CELL - 1], test_count(root, names[0]))
+
+
+def doubled_rows(rows):
+    """The stems named in two or more rows of `tests/rows/` (#712): every reader keys the
+    rows by the stem (`nightly.test_rows`, this check's reading too) and keeps the last, so
+    an edit to another copy is never read, `support/a.rs` beside `a.rs` included. `rows` is
+    `nightly.folder_rows`'s. One refusal per stem, naming its files and each row's file."""
     seen = {}
-    for number, _, files in affected.nightly.table_rows(text):
+    for where, _, files in rows:
         for name, stem in files:
             names, at = seen.setdefault(stem, ([], []))
             if name not in names:
                 names.append(name)
-            if not at or at[-1] != number:
-                at.append(number)
+            if not at or at[-1] != where:
+                at.append(where)
     return [f"{' and '.join(f'tests/{name}' for name in names)}: {len(at)} rows of the stem "
-            f"`{stem}` in tests/CLAUDE.md's ## Files table, at lines "
-            f"{' and '.join(map(str, at))}; one row per stem (the readers key the rows by the "
-            f"stem and keep the last)"
+            f"`{stem}` in {ROWS}/, in {' and '.join(str(w).rsplit('/', 1)[-1] for w in at)}; one row per "
+            f"stem (the readers key the rows by the stem and keep the last)"
             for stem, (names, at) in sorted(seen.items()) if len(at) > 1]
 
 
+def form_refusals(root):
+    """The folder's form (one row a file): a row file is one line, a table row, ending in a
+    newline; it is named by its row's stem (`row_name`); every file its File cell names
+    exists (a top-level name a test binary, a path under `tests/` or the tree); and
+    `tests/CLAUDE.md`'s `## Files` section holds no row, which a rebase of an older change
+    would put back there unread."""
+    refusals = []
+    folder = root / ROWS
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        where = f"{ROWS}/{path.name}"
+        if path.suffix != ".md" or not path.is_file():
+            refusals.append(f"{where}: not a row file; the folder holds `<stem>.md` files alone")
+            continue
+        text = read_rows_file(path)
+        line = text[:-1] if text.endswith("\n") else text
+        # one line by every separator a reader of the rows splits at (`str.splitlines`)
+        if len(text.splitlines()) != 1 or not text.endswith("\n") or not (
+                line.startswith("| `") and line.rstrip("\r").endswith("|")):
+            refusals.append(f"{where}: a row file is one line, its binary's table row "
+                            f"(`| `<stem>.rs` | ... |`), ending in a newline")
+            continue
+        if row_name(line) != path.stem:
+            refusals.append(f"{where}: its row's File cell opens with `{row_name(line)}`; a row "
+                            f"file is named by its row's stem ({ROWS}/{row_name(line)}.md)")
+        for name in re.findall(r"`([^`]+)`", affected.row_cells(line)[0]):
+            here = [root / "tests" / name] + ([root / name] if "/" in name else [])
+            if not any(p.is_file() or ("/" in name and p.is_dir()) for p in here):
+                refusals.append(f"{where}: its row names `{name}`, which is no file of the tree; "
+                                f"a row file with no test binary is removed with it")
+    guide = root / "tests" / "CLAUDE.md"
+    lines = read_rows_file(guide).split("\n") if guide.is_file() else []
+    if any(line.strip() == "## Files" for line in lines):
+        start, end = files_section(lines)
+        refusals += [f"tests/CLAUDE.md:{i + 1}: a row in the guide's ## Files section; a "
+                     f"binary's row is the one line of {ROWS}/<stem>.md"
+                     for i in range(start, end) if lines[i].startswith("| `")]
+    return refusals
+
+
+HEADER = ("| File | Tests | Feature Gate | Modules | Description |\n"
+          "| ------ | ------: | ------------- | ------- | ------------- |\n")
+
+
+def table(root):
+    """The rows as the one table they were: the header, then each row file's line in
+    file-name order (for a reader; no machine reads it)."""
+    return HEADER + "".join(f"{line}\n" for _, line, _ in affected.nightly.folder_rows(root))
+
+
 def check(root):
-    """The refusals: a stem named in two rows (#712), a binary without a row, a row naming fewer modules than its source, a
-    shared row without a part for the file, a row dropping a frozen module, a frozen pair
-    naming no binary."""
+    """The refusals: the folder's form (`form_refusals`), a stem named in two rows (#712), a
+    binary without a row, a row naming fewer modules than its source, a shared row without a
+    part for the file, a row dropping a frozen module, a frozen pair naming no binary, a
+    Tests cell that is not its binary's count where the source says it."""
     reading = Reading(root)
     rows = reading.tree.rows
     pinned = frozen(root)
-    refusals = doubled_rows(read_rows_file(root / "tests" / "CLAUDE.md"))
+    refusals = form_refusals(root) + doubled_rows(affected.nightly.folder_rows(root))
     for binary in reading.tree.binaries:
         if binary not in rows:
-            refusals.append(f"tests/{binary}.rs: no row in tests/CLAUDE.md's ## Files table; {SENTENCE}")
+            refusals.append(f"tests/{binary}.rs: no row in {ROWS}/ (its row is the one line of "
+                            f"{ROWS}/{binary}.md); {SENTENCE}")
             continue
         row = rows[binary]
         cells = affected.row_cells(row)
@@ -258,6 +431,12 @@ def check(root):
         if dropped:
             refusals.append(f"tests/{binary}.rs: its row drops {', '.join(sorted(dropped))}, frozen "
                             f"in {FROZEN.as_posix()} (the caller clause's judgment)")
+        tests = counted(root, row, reading.tree.binaries)
+        if tests and tests != cells[TESTS_CELL - 1]:
+            refusals.append(f"tests/{binary}.rs: its row's Tests cell reads `{cells[TESTS_CELL - 1]}` "
+                            f"and its source holds {test_count(root, binary)[0]} "
+                            f"tests that run; the writer sets the cell "
+                            f"(python3 -B .github/scripts/rows_from_sources.py)")
     for stem in sorted(set(pinned) - set(reading.tree.binaries)):
         refusals.append(f"{FROZEN.as_posix()}: {stem} names no integration binary")
     return refusals
@@ -267,15 +446,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--check", action="store_true", help="refuse, write nothing")
+    parser.add_argument("--table", action="store_true",
+                        help="print the rows as one table, in file-name order; write nothing")
     args = parser.parse_args()
+    if args.table:
+        sys.stdout.write(table(args.root))
+        return 0
     if args.check:
         refusals = check(args.root)
         for refusal in refusals:
             print(refusal)
         print(f"{len(refusals)} refusals")
         return 1 if refusals else 0
-    text, counts = write(args.root)
-    (args.root / "tests" / "CLAUDE.md").write_bytes(text.encode("utf-8"))
+    moved, counts = write(args.root)
+    for path, text in moved.items():
+        path.write_bytes(text.encode("utf-8"))
+        print(f"rewrote {path.relative_to(args.root).as_posix()}")
     for key, value in counts.items():
         print(f"{key}: {value}")
     missing = sorted(set(Reading(args.root).tree.binaries) - set(affected.Tree(args.root).rows))

@@ -1,0 +1,1 @@
+| `wallet_hmac_issuance_379.rs` | 4 | `wallet` | `primitives`, `wallet` | Standard and legacy names, async issuance over all six vectors, and the issued certificate's HMAC verified in the reference; compiles on the rebased pre-fix code for behavioral RED evidence |

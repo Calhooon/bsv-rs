@@ -1,0 +1,1 @@
+| `auth_response_order_400.rs` | 3 | `auth` | `auth` | #400: the reference re-stringifies a certificateResponse before signing or verifying it, in JavaScript's numeric property order (the paragraph above this table) |

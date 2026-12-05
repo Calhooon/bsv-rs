@@ -1,0 +1,1 @@
+| `beef_stream_deep.rs` | 7 | `transaction` | `primitives`, `script`, `transaction` | The big honest shapes through the streaming reader (bsv-stack-lean NL-3): the P0-5 deep chain at 1,000, 10,000 and 100,000 links and the P0-5c wide BUMP at 8,192 and 16,384 leaves, each accepted; a cost check |

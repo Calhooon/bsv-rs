@@ -1,0 +1,1 @@
+| `live_policy_http_tests.rs` | 21 | `transaction`+`http` | `transaction` | LivePolicy dynamic fee model with wiremock; a `LivePolicy` built without a URL (`default()`, a config from `Default`) refuses `refresh` before any request, the deprecated `new()` still ARC's URL (#350) |

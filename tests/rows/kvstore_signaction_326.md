@@ -1,0 +1,1 @@
+| `kvstore_signaction_326.rs` | 4 | `kvstore` | `kvstore`, `overlay`, `primitives`, `script`, `transaction`, `wallet` | Both stores retain the wallet's base64 reference and the recorded options on update/removal; #343 now checks the global update against the recorded update input and signer set. The resolver and wallet are injected; untagged reading is fixed by #344. |

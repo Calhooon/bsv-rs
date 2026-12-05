@@ -1,0 +1,1 @@
+| `support/script_invalid_allowlist.rs` | 1 (in `script_vectors_tests`) | `script` | none | #429 adds historical invalid rows 408/409 to the explicit accepted set (12 → 14 of 432); both reference defaults accept their failed CHECKMULTISIG followed by NOT. The recorded bytes are checked against the untouched historical fixture; the regression is RED on ff08faa3 |

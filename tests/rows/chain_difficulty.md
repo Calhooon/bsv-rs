@@ -1,0 +1,1 @@
+| `chain_difficulty.rs` | 10 | `block` | `block`, `primitives` | The difficulty rule (`next_work_required`) on bitcoin-sv v1.2.3's `pow_tests.cpp` tables, the regimes' edges and the real testnet run 1602530..=1602710 (`chain_vectors/test_1602530_1602710.bin`, sha256 pinned) |

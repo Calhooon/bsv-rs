@@ -1,0 +1,1 @@
+| `wire_signed_varint_tests.rs` | 12 | `wallet` | `primitives`, `transaction`, `wallet` | The wallet wire's optional and signed varints in the reference's form (#149): BRC-100 writes each as a `VarInt` with `-1` for absence |

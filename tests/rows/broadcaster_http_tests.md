@@ -1,0 +1,1 @@
+| `broadcaster_http_tests.rs` | 27 | `transaction`+`http` | `script`, `transaction` | ARC, WoC, Teranode broadcasters with wiremock; the ARC 2xx verdict vector served through wiremock (bsv-stack-lean #35, P0-2); the ARC tests under `#[allow(deprecated)]`, ARC's wire (#350) |

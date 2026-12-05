@@ -1,0 +1,1 @@
+| `hash_stream.rs` | 3 | default | `primitives` | `Sha256` and `Sha256d` equal `sha256` and `sha256d` for every row of bsv-stack-lean's BEEF-of-any-size corpus (`vectors/beef_of_any_size/`, 47 committed rows, the 5 generated ones from `$BSV_RS_BEEF_ROWS_DIR`) in chunks of 1, 7, 64 KiB, whole and seeded random, and for generated buffers of 0 to 300,000 bytes |

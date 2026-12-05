@@ -1,0 +1,1 @@
+| `kvstore_global_tests.rs` | 85 | `kvstore` | `kvstore`, `overlay`, `primitives`, `script`, `transaction`, `wallet` | GlobalKVStore: construction, CRUD, batch, interpreter; every operation uses an injected resolver with no hosts or trackers. |

@@ -1,0 +1,1 @@
+| `merkle_path_lone_leaf.rs` | 6 | `transaction` | `primitives`, `transaction` | L2-offset0: owned vectors in bsv-stack-lean `conformance/merkle-path-lone-leaf.json`, a lone leaf at an offset other than 0 refused |

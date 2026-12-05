@@ -1,0 +1,1 @@
+| `auth_fetch_423_limits.rs` | 5 | `auth,http` | `auth`, `primitives`, `wallet` | Both native constructors apply lower/raised body limits, including a signed body above 16 MiB; Peer send/intake payload bounds; identity committed on matching ID before a status refusal. All five RED before the fold |

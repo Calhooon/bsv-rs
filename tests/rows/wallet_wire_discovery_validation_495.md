@@ -1,0 +1,1 @@
+| `wallet_wire_discovery_validation_495.rs` | 9 | `wallet` | `primitives`, `wallet` | Seven shared discovery-row regressions RED on #487 base, accepting frames for both calls green on base and tip; SDK writer frames and uncoded refusal words recorded twice byte-identically |

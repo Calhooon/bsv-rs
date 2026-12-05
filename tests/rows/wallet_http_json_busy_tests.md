@@ -1,0 +1,1 @@
+| `wallet_http_json_busy_tests.rs` | 17 | `wallet`+`http` | `wallet` | The HTTP JSON substrate's busy answer (bsv-wallet-cli#44): `STORE_BUSY` or `ERR_SERVER_BUSY` at any status reads back as `Error::WalletBusy` with `Retry-After`; a bare 502, 503 or 504, a connection error or a timeout as `Error::WalletTransport` (#73) |

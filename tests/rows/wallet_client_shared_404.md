@@ -1,0 +1,1 @@
+| `wallet_client_shared_404.rs` | 1 | `wallet` | `primitives`, `script`, `transaction`, `wallet` | Calls through `&WalletClient` and `Arc<WalletClient>` return the instance's version and forward the configured originator; both calls are compile errors on #335 with `wallet,http` (the old receivers require mutable access). No discovery or HTTP request |

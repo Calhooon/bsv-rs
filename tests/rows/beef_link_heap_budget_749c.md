@@ -1,0 +1,1 @@
+| `beef_link_heap_budget_749c.rs` | 1 | `transaction` | `script`, `transaction` | #749 fold-c: measured with `dhat::Alloc` as the global allocator, the default's heap bound holds a declined-late wide fan-in's peak live heap inside the 56 MiB envelope (where the wire-only meter held hundreds of MB), refuse-before-the-clone |

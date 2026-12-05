@@ -1,0 +1,1 @@
+| `kvstore_local_error_470.rs` | 2 | `kvstore` | `kvstore`, `overlay`, `primitives`, `script`, `transaction`, `wallet` | Replays four #340 local failures and three added count/key witnesses: set counts 0/2 authenticated outputs, removal counts the reported 7 although its page has 2. Both RED on the base. |

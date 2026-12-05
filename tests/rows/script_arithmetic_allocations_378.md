@@ -1,0 +1,1 @@
+| `script_arithmetic_allocations_378.rs` | 1 | default | `script` | A single-digit OP_MUL allocates only its two decode buffers and result, with no heap allocation for arithmetic guard metadata (#378) |

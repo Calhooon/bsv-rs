@@ -1034,17 +1034,20 @@ class ReachRuleFixture(unittest.TestCase):
         "src/wallet/wire/mod.rs": "fn wire() {}\n",
         "src/wallet/substrates/mod.rs": "fn substrates() {}\n",
         "src/primitives/hash.rs": "fn sha256() {}\n",
+        # the rows, one a file (`tests/rows/<stem>.md`); the guide keeps none
         "tests/CLAUDE.md": "\n".join([
-            "# Tests", "", "## Files", "",
-            "| File | Tests | Feature Gate | Description |",
-            "|------|------:|-------------|-------------|",
-            "| `script_parse_603.rs` | 2 | default | #603: `src/script/script.rs`'s survivors |",
-            "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow |",
-            "| `script_row_less.rs` | 1 | default | a witness that names no file |",
-            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs` |",
+            "# Tests", "", "## Files", "", "Each binary's row is `tests/rows/<stem>.md`.",
             "", "## Test Vectors", "", "| File | Contents |", "|---|---|",
             "| `script_parse_603.rs` | a vectors table never read as a test row: `src/wallet/wire/mod.rs` |",
             ""]),
+        "tests/rows/script_parse_603.md":
+            "| `script_parse_603.rs` | 2 | default | #603: `src/script/script.rs`'s survivors |\n",
+        "tests/rows/script_flow_603.md":
+            "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow |\n",
+        "tests/rows/script_row_less.md":
+            "| `script_row_less.rs` | 1 | default | a witness that names no file |\n",
+        "tests/rows/unrelated_tests.md":
+            "| `unrelated_tests.rs` | 1 | default | `src/transaction/broadcaster.rs` |\n",
         "tests/script_parse_603.rs": "// reads vectors/script_parse_603.json, recorded by support/script_parse_603.mjs\n",
         "tests/script_flow_603.rs": "#[test] fn flow() {}\n",
         "tests/script_row_less.rs": "use bsv_rs::script::Script;\n#[test] fn row_less() {}\n",
@@ -1111,6 +1114,9 @@ class ReachRuleFixture(unittest.TestCase):
 
     def test_a_changed_test_re_measures_the_files_its_row_names(self):
         self.assertEqual(self.files("tests/script_parse_603.rs"), {"src/script/script.rs"})
+        _, reasons, _ = self.reach("tests/script_parse_603.rs")
+        self.assertEqual(reasons["tests/script_parse_603.rs"]["why"],
+                         "its row (tests/rows/), within the script selection")
 
     def test_a_row_naming_a_module_re_measures_the_modules_files(self):
         self.assertEqual(self.files("tests/script_flow_603.rs"), self.SCRIPT)
@@ -1625,10 +1631,9 @@ class ReachRuleFixture(unittest.TestCase):
                  'fn flow() {}\n#[cfg(test)]\n#[path = "flow_room_tests.rs"]\nmod tests;\n')
         self.put("src/script/spend/flow_room_tests.rs", "#![cfg(test)]\nuse super::*;\n")
         self.put("tests/script_room_374.rs", "#[test] fn room() {}\n")
-        self.put("tests/CLAUDE.md", self.FILES["tests/CLAUDE.md"].replace(
-            "| `unrelated_tests.rs`",
-            "| `script_room_374.rs` | 1 | default | its vectors in "
-            "`src/script/spend/flow_room_tests.rs` |\n| `unrelated_tests.rs`"))
+        self.put("tests/rows/script_room_374.md",
+                 "| `script_room_374.rs` | 1 | default | its vectors in "
+                 "`src/script/spend/flow_room_tests.rs` |\n")
         self.assertEqual(self.files("tests/script_room_374.rs"), {"src/script/spend/flow.rs"})
 
     def test_fold_5_a_test_only_module_is_a_test_of_its_surface_never_measured(self):
@@ -1759,17 +1764,100 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertEqual(self.files("tests/wire_tracing_sink.rs"), {"src/wallet/wire/mod.rs"})
 
     def test_685_a_row_whose_modules_change_re_measures_the_files_they_select(self):
-        self.land("tests/CLAUDE.md", self.FILES["tests/CLAUDE.md"].replace(
-            "| `unrelated_tests.rs`",
-            "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n| `unrelated_tests.rs`"))
+        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
         planned = self.plan()
         self.assertEqual(planned["files"], {"wire": ["src/wallet/wire/mod.rs"],
                                             "substrates": ["src/wallet/substrates/mod.rs"]})
         # A row whose words change and whose modules do not moves no selection.
         self.base = self.git("rev-parse", "HEAD")
-        self.land("tests/CLAUDE.md", (self.repo / "tests/CLAUDE.md").read_text().replace(
-            "lints `src/wallet/` docs", "lints the `src/wallet/` docs"))
+        self.land("tests/rows/doc_lint.md",
+                  "| `doc_lint.rs` | 1 | default | lints the `src/wallet/` docs |\n")
         self.assertEqual(self.plan()["files"], {})
+
+    def test_rows_a_row_is_read_from_its_file_and_the_guide_holds_none(self):
+        """One row a file: the readers read `tests/rows/`, one row a file, and a row line
+        written into the guide's `## Files` section is no row of theirs."""
+        self.assertEqual(sorted(nightly.test_rows(self.repo)),
+                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
+        self.assertEqual([where for where, _, _ in nightly.folder_rows(self.repo)],
+                         [f"tests/rows/{stem}.md" for stem in (
+                             "script_flow_603", "script_parse_603", "script_row_less",
+                             "unrelated_tests")])
+        self.put("tests/CLAUDE.md", "# Tests\n\n## Files\n\n"
+                                    "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
+        self.assertNotIn("doc_lint", nightly.test_rows(self.repo))
+        self.assertTrue(nightly.is_rows_path("tests/rows/doc_lint.md"))
+        self.assertTrue(nightly.is_rows_path("tests/CLAUDE.md"))
+        self.assertFalse(nightly.is_rows_path("tests/rows.md"))
+
+    def test_rows_a_base_older_than_the_move_is_read_from_the_table_it_held(self):
+        """Across the rows' move: the complete run's commit holds the rows as a table in the guide
+        and the head holds them one a file. The move itself re-measures nothing (each row is
+        compared with itself), and a row whose modules then change re-measures as before."""
+        rows = [(self.repo / f"tests/rows/{stem}.md").read_text() for stem in (
+            "script_parse_603", "script_flow_603", "script_row_less", "unrelated_tests")]
+        self.git("rm", "-q", "-r", "tests/rows")
+        self.land("tests/CLAUDE.md", "# Tests\n\n## Files\n\n"
+                                     "| File | Tests | Feature Gate | Description |\n"
+                                     "|------|------:|-------------|-------------|\n" + "".join(rows))
+        self.base = self.git("rev-parse", "HEAD")
+        self.assertEqual(sorted(nightly.test_rows(text=nightly.base_rows_text(self.repo, self.base))),
+                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
+        for stem, row in zip(("script_parse_603", "script_flow_603", "script_row_less",
+                              "unrelated_tests"), rows):
+            self.put(f"tests/rows/{stem}.md", row)
+        self.land("tests/CLAUDE.md", "# Tests\n\n## Files\n\nEach binary's row is a file.\n")
+        self.assertEqual(self.plan()["files"], {})
+        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
+        self.assertEqual(self.plan()["files"], {"wire": ["src/wallet/wire/mod.rs"],
+                                                "substrates": ["src/wallet/substrates/mod.rs"]})
+        # a base that holds the folder is read from it: the next night compares file with file
+        self.base = self.git("rev-parse", "HEAD")
+        self.assertIn("doc_lint", nightly.test_rows(text=nightly.base_rows_text(self.repo, self.base)))
+        self.assertEqual(self.plan()["files"], {})
+
+    def test_rows_a_base_s_folder_is_read_the_same_under_any_git_configuration(self):
+        """The base's rows are read by git's plumbing: a host whose configuration numbers or
+        colours the lines `git grep` prints, or reads its pattern as a fixed string, reads
+        the same rows (each line of such a `git grep` is no row, and every row would read as
+        new)."""
+        plain = nightly.base_rows_text(self.repo, self.base)
+        self.assertEqual(sorted(nightly.test_rows(text=plain)),
+                         ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
+        for key, value in (("grep.lineNumber", "true"), ("grep.column", "true"),
+                           ("color.grep", "always"), ("grep.patternType", "fixed"),
+                           ("grep.fullName", "true")):
+            self.git("config", key, value)
+            self.assertEqual(nightly.base_rows_text(self.repo, self.base), plain, key)
+            self.git("config", "--unset", key)
+        # the rows in file-name order, each a line, under a heading of their own
+        self.assertEqual(plain.split("\n## Files\n\n")[-1], "".join(
+            (self.repo / f"tests/rows/{stem}.md").read_text() for stem in (
+                "script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests")))
+        # a row file a base holds without its closing newline is still a row of its own
+        self.land("tests/rows/script_flow_603.md",
+                  (self.repo / "tests/rows/script_flow_603.md").read_text().rstrip("\n"))
+        self.assertEqual(sorted(nightly.test_rows(text=nightly.base_rows_text(
+            self.repo, self.git("rev-parse", "HEAD")))),
+            ["script_flow_603", "script_parse_603", "script_row_less", "unrelated_tests"])
+        # a commit that holds neither the guide nor the folder has no row
+        self.git("rm", "-q", "-r", "tests/rows", "tests/CLAUDE.md")
+        self.git("commit", "-q", "-m", "no rows")
+        self.assertEqual(nightly.base_rows_text(self.repo, self.git("rev-parse", "HEAD")), "")
+
+    def test_rows_the_changed_rows_are_read_once_a_reach(self):
+        """Every changed row file asks `reach` for the rows that moved; the answer is read
+        once a call, whatever the count of row files the change holds."""
+        self.land("tests/rows/doc_lint.md", "| `doc_lint.rs` | 1 | default | lints `src/wallet/` docs |\n")
+        self.land("tests/rows/script_flow_603.md",
+                  "| `script_flow_603.rs` | 1 | default | the interpreter's `script::spend` flow, again |\n")
+        import affected_tests
+        with patch.object(affected_tests, "changed_rows", wraps=affected_tests.changed_rows) as read:
+            _, _, files = nightly.reach(["tests/rows/doc_lint.md", "tests/rows/script_flow_603.md"],
+                                        self.repo, self.FILES[".cargo/mutants.toml"], None,
+                                        nightly.base_rows_text(self.repo, self.base))
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(files, {"src/wallet/wire/mod.rs", "src/wallet/substrates/mod.rs"})
 
     def test_685_the_timeout_scales_with_the_shard_s_baseline_over_the_old_floor(self):
         self.assertEqual(nightly.MINIMUM_TEST_TIMEOUT,

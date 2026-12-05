@@ -22,7 +22,8 @@
 //!   cell opens with its number (an entry that names the issue in passing
 //!   is not that issue's entry);
 //! - `benches/README.md`, `benches/CLAUDE.md`, the root guide and
-//!   `tests/CLAUDE.md` point at the record.
+//!   the tests' guide (this binary's row, `tests/rows/arch_speed_loop_record_1183.md`) point
+//!   at the record.
 //!
 //! `a_record_out_of_form_is_refused_1183` plants each refusal above on the
 //! tree's own document, so a check that is taken out of `refusals` turns it
@@ -602,7 +603,11 @@ fn the_bench_guide_and_the_root_guide_point_at_the_speed_record_1183() {
         ("benches/README.md", "../docs/SPEED-LOOP.md"),
         ("benches/CLAUDE.md", "`docs/SPEED-LOOP.md`"),
         ("CLAUDE.md", "`docs/SPEED-LOOP.md`"),
-        ("tests/CLAUDE.md", "`docs/SPEED-LOOP.md`"),
+        // the tests' guide names the record in this binary's row, one row a file
+        (
+            "tests/rows/arch_speed_loop_record_1183.md",
+            "`docs/SPEED-LOOP.md`",
+        ),
     ] {
         assert!(read(file).contains(name), "{file} names {name}");
     }

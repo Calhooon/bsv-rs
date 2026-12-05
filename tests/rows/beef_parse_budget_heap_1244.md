@@ -1,0 +1,1 @@
+| `beef_parse_budget_heap_1244.rs` | 1 | `transaction` | `script`, `transaction` | #1244: a `dhat::Alloc` pin (the global allocator, the relative-measurement idiom of `beef_link_heap_budget_749c.rs`): a parse a budget refuses holds only the count-only pre-scan's heap, far below the budget, refuse-before-the-allocation |

@@ -1,0 +1,1 @@
+| `src/overlay/wallet_retry_tests.rs` | 5 | `overlay` | none | The shared #340 wallet-evidence rule's classification, incomplete/duplicate evidence, counts, lazy broadcaster acquisition and synchronization error category; identity's nine existing revocation verdict tests remain green through the shared rule. |
