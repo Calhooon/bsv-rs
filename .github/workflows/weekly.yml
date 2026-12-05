@@ -6,7 +6,9 @@ name: weekly
 # prerelease tags beta's line had gone 198 commits without them, and the next tag's run was the
 # one that found what they find. Once a week this workflow dispatches each of the six on the line,
 # one after another (each job waits for its run before the next starts, so no two of its runs
-# overlap), and a last job opens one issue, `weekly: <line>`, when any of them is red, rewrites
+# overlap), bench.yml as a tag's run calls it (`-f bench_build_only=true`: the benches are built
+# and the scoreboard runs; no benchmark is measured and no speed is compared, which a tag's run
+# never does either, #1247), and a last job opens one issue, `weekly: <line>`, when any of them is red, rewrites
 # it while one stays red, and closes it after a week that is green.
 #
 # A scheduled or dispatched workflow runs from the default branch's file alone (GitHub's
@@ -460,7 +462,8 @@ jobs:
               --limit 20 --json databaseId,createdAt
           }
           before="$(list)"
-          gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "$LINE_REF"
+          # As a tag's run calls it (#1247): the benches built and the scoreboard run, no A/B.
+          gh workflow run bench.yml --repo "$GITHUB_REPOSITORY" --ref "$LINE_REF" -f bench_build_only=true
           run=""
           for _ in $(seq 1 30); do
             new="$(list | jq -c --argjson before "$before" \
@@ -495,22 +498,8 @@ jobs:
           echo "${LINE_REF}'s bench.yml run $run: ${conclusion:-in progress}"
           case "$conclusion" in
             success)
-              # A run whose A/B left rows unresolved (#1107), or passed with rows set apart as not
-              # comparable (#1247), concludes success with its `A/B every row resolved` job
-              # skipped: never read as a pass. The gate's own warning in its log says which.
-              resolved="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.name == "A/B every row resolved") | .conclusion][0] // ""')"
-              if [ -n "$resolved" ] && [ "$resolved" != "success" ]; then
-                gate="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.name == "Benchmark Regression Check") | .databaseId][0] // ""')"
-                apart=unread
-                if [ -n "$gate" ] && gh run view "$run" --repo "$GITHUB_REPOSITORY" --job "$gate" --log > "$RUNNER_TEMP/bench-gate.log" 2> /dev/null; then
-                  apart="$(sed -n 's/.*##\[warning\]\([0-9][0-9]*\) A\/B rows not comparable (the input differs).*/\1/p' "$RUNNER_TEMP/bench-gate.log" | sed -n '$p')"
-                fi
-                case "$apart" in
-                  unread) echo "::warning::${LINE_REF}'s bench.yml run $run left A/B rows unresolved or not comparable, its gate's log not read (A/B every row resolved: $resolved); read its summary" ;;
-                  "") echo "::warning::${LINE_REF}'s bench.yml run $run left A/B rows unresolved (A/B every row resolved: $resolved); read its summary" ;;
-                  *) echo "::warning::${LINE_REF}'s bench.yml run $run passed on the rows it compared and set $apart A/B rows apart as not comparable (the input differs), not judged (A/B every row resolved: $resolved); read its summary" ;;
-                esac
-              fi ;;
+              # What a tag's run witnesses and no more (#1247): nothing was measured or compared.
+              echo "${LINE_REF}'s bench.yml run $run built every bench and ran the scoreboard, as a tag's run does; no benchmark was measured and no speed was compared (a comparison is a dispatch of bench.yml without bench_build_only, or the speed loop, docs/SPEED-LOOP.md)" ;;
             "")
               echo "::error::${LINE_REF}'s bench.yml run $run was still in progress at 55 minutes"
               exit 1 ;;
@@ -576,7 +565,7 @@ jobs:
             "" \
             "The weekly run: $run_url" \
             "" \
-            "A tag's run calls the same six (\`RELEASING.md\` step 14), so this issue is closed before the next tag of ${LINE_REF}, by a fix in a pull request of its own. It is rewritten by each weekly run while one stays red and closed by the next green one.")
+            "A tag's run calls the same six (\`RELEASING.md\` step 14), \`bench.yml\` for its benches' build and its scoreboard alone: no benchmark is measured and no speed is compared, by a tag's run or by this one. So this issue is closed before the next tag of ${LINE_REF}, by a fix in a pull request of its own. It is rewritten by each weekly run while one stays red and closed by the next green one.")
 
           if [ -n "$num" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$num" --silent -f body="$body"

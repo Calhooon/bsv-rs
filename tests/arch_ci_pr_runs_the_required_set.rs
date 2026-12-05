@@ -835,14 +835,20 @@ fn documentation_is_a_pr_and_push_gate_with_warnings_denied() {
 
 #[test]
 fn benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers() {
-    let all = jobs(&read(".github/workflows/bench.yml"));
-    for (event, expected) in [
+    // A dispatch's `bench_build_only` (#1247) is read at a value: `Some(false)` a dispatch that
+    // sets nothing (the declared default, pinned by `arch_bench_ab_1107.rs`), `Some(true)` the
+    // weekly run's; `None` reads the text as it is (a tag's call and a pull request carry no
+    // dispatch input). The build and the scoreboard run on every row, a build-only one included.
+    let text = read(".github/workflows/bench.yml");
+    assert!(text.contains("inputs.bench_build_only"));
+    for (event, build_only, expected) in [
         (
             Event {
                 name: "push",
                 base_ref: "",
                 git_ref: "refs/tags/v0.9.0-beta.4",
             },
+            None,
             false,
         ),
         (
@@ -851,6 +857,7 @@ fn benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers() 
                 base_ref: "",
                 git_ref: "refs/tags/v0.9.0-beta.4",
             },
+            Some(false),
             false,
         ),
         (
@@ -859,6 +866,7 @@ fn benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers() 
                 base_ref: "",
                 git_ref: "refs/heads/beta",
             },
+            Some(false),
             true,
         ),
         (
@@ -867,11 +875,25 @@ fn benchmark_comparisons_skip_tags_and_allow_branch_dispatches_and_pr_callers() 
                 base_ref: "",
                 git_ref: "refs/heads/main",
             },
+            Some(false),
             true,
         ),
-        (pull_request("beta"), true),
-        (pull_request("main"), true),
+        (
+            Event {
+                name: "workflow_dispatch",
+                base_ref: "",
+                git_ref: "refs/heads/main",
+            },
+            Some(true),
+            false,
+        ),
+        (pull_request("beta"), None, true),
+        (pull_request("main"), None, true),
     ] {
+        let all = jobs(&match build_only {
+            Some(set) => text.replace("inputs.bench_build_only", &set.to_string()),
+            None => text.clone(),
+        });
         let ran = runs(&all, &event);
         assert_eq!(
             ran.get("benchmarks"),
