@@ -39,9 +39,10 @@ fn the_bump_index_proof_doors_judge_a_claim_through_the_shared_helper() {
     // The whole-bundle structure door and the streaming reader both route a
     // proof claim through it (BumpIndexNamesNoBump / TxidNotInBump refused
     // before the set-aside). The streaming reader's fold is in
-    // `beef_stream/index.rs` since that reader's file was split (#1187).
+    // `beef_stream/index.rs` since that reader's file was split (#1187), and
+    // the structure door's in `beef/inherent.rs` since `impl Beef` moved there.
     for door in [
-        "src/transaction/beef.rs",
+        "src/transaction/beef/inherent.rs",
         "src/transaction/beef_stream/index.rs",
     ] {
         let text = src(door).unwrap_or_else(|| panic!("{door} must exist"));
@@ -147,6 +148,8 @@ fn the_as_written_index_and_path_from_bundle_sites_are_a_counted_allowlist() {
     const AS_WRITTEN_READERS: &[&str] = &[
         "src/transaction/beef_tx_bump_index.rs", // defines `bump_index_as_written`
         "src/transaction/beef.rs",
+        // `impl Beef`, moved whole from `beef.rs` (#1187).
+        "src/transaction/beef/inherent.rs",
         "src/transaction/beef_atomic.rs",
         "src/transaction/beef/in_memory.rs",
         "src/transaction/beef/index.rs",

@@ -471,11 +471,14 @@ pub fn run() -> Vec<Outcome> {
             "00",
             |t| bsv_rs::script::bip276::decode_bip276(t).is_ok(),
         ),
-        bytes("transaction/beef.rs", "Beef::from_binary", &beef, |b| {
-            Beef::from_binary(b).is_ok()
-        }),
+        bytes(
+            "transaction/beef/inherent.rs",
+            "Beef::from_binary",
+            &beef,
+            |b| Beef::from_binary(b).is_ok(),
+        ),
         text(
-            "transaction/beef.rs",
+            "transaction/beef/inherent.rs",
             "Beef::from_hex",
             &to_hex(&beef),
             "00",

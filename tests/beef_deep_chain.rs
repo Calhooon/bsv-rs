@@ -572,7 +572,7 @@ fn a_reversed_deep_chain_is_valid_on_the_three_readers_in_linear_time_on_a_small
 }
 
 /// The 0.3.21 regression's shape (`a_deep_diamond_chain_links_and_verifies_in_linear_time`
-/// in `src/transaction/beef.rs`): 24 levels, each spending both outputs of the
+/// in `src/transaction/beef/reattach_tests.rs`): 24 levels, each spending both outputs of the
 /// level below. Linking it by cloning every input in full is 2^24 subtrees.
 #[test]
 fn a_24_deep_diamond_parses_and_links_in_under_a_second_on_a_small_stack() {

@@ -2912,23 +2912,6 @@ transaction/beef.rs			pub use link_limits::BeefLinkLimits
 transaction/beef.rs			pub use parse_budget::BeefParseBudget
 transaction/beef.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct BeefValidationResult
 transaction/beef.rs		#[derive(Debug, Clone, Default)] #[non_exhaustive]	pub struct SortResult
-transaction/beef.rs	impl Beef		pub fn clone_shallow(&self) -> Self
-transaction/beef.rs	impl Beef		pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath>
-transaction/beef.rs	impl Beef		pub fn from_binary(bin: &[u8]) -> Result<Self>
-transaction/beef.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Self>
-transaction/beef.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
-transaction/beef.rs	impl Beef		pub fn is_atomic(&self) -> bool
-transaction/beef.rs	impl Beef		pub fn is_valid(&mut self, allow_txid_only: bool) -> bool
-transaction/beef.rs	impl Beef		pub fn make_txid_only(&mut self, txid: Txid) -> Option<&BeefTx>
-transaction/beef.rs	impl Beef		pub fn merge_bump(&mut self, bump: MerklePath) -> usize
-transaction/beef.rs	impl Beef		pub fn merge_txid_only(&mut self, txid: Txid) -> &BeefTx
-transaction/beef.rs	impl Beef		pub fn new() -> Self
-transaction/beef.rs	impl Beef		pub fn sort_txs(&mut self) -> SortResult
-transaction/beef.rs	impl Beef		pub fn to_log_string(&mut self) -> String
-transaction/beef.rs	impl Beef		pub fn trim_known_proven(&mut self)
-transaction/beef.rs	impl Beef		pub fn verify_structure(&mut self) -> std::result::Result<std::collections::HashMap<u32, String>, Kind>
-transaction/beef.rs	impl Beef		pub fn verify_valid(&mut self, allow_txid_only: bool) -> BeefValidationResult
-transaction/beef.rs	impl Beef		pub fn with_version(version: u32) -> Self
 transaction/beef.rs	impl BeefValidationResult		pub fn new(valid: bool, roots: RootsByHeight) -> Self
 transaction/beef.rs	impl SortResult		pub fn new() -> Self
 transaction/beef.rs	impl SortResult		pub fn with_missing_inputs(mut self, txids: Vec<Txid>) -> Self
@@ -2949,6 +2932,23 @@ transaction/beef/in_memory.rs			impl AtomicNode for AtomicEntry
 transaction/beef/in_memory.rs	impl Bump		pub fn to_merkle_path(&self) -> crate::Result<MerklePath>
 transaction/beef/index.rs	impl Beef		pub fn edit_tx<R>(&mut self, txid: Txid, edit: impl FnOnce(&mut Transaction) -> R) -> Result<R>
 transaction/beef/index.rs	impl Beef		pub fn find_txid(&self, txid: Txid) -> Option<&BeefTx>
+transaction/beef/inherent.rs	impl Beef		pub fn clone_shallow(&self) -> Self
+transaction/beef/inherent.rs	impl Beef		pub fn find_bump(&self, txid: Txid) -> Option<&MerklePath>
+transaction/beef/inherent.rs	impl Beef		pub fn from_binary(bin: &[u8]) -> Result<Self>
+transaction/beef/inherent.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Self>
+transaction/beef/inherent.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
+transaction/beef/inherent.rs	impl Beef		pub fn is_atomic(&self) -> bool
+transaction/beef/inherent.rs	impl Beef		pub fn is_valid(&mut self, allow_txid_only: bool) -> bool
+transaction/beef/inherent.rs	impl Beef		pub fn make_txid_only(&mut self, txid: Txid) -> Option<&BeefTx>
+transaction/beef/inherent.rs	impl Beef		pub fn merge_bump(&mut self, bump: MerklePath) -> usize
+transaction/beef/inherent.rs	impl Beef		pub fn merge_txid_only(&mut self, txid: Txid) -> &BeefTx
+transaction/beef/inherent.rs	impl Beef		pub fn new() -> Self
+transaction/beef/inherent.rs	impl Beef		pub fn sort_txs(&mut self) -> SortResult
+transaction/beef/inherent.rs	impl Beef		pub fn to_log_string(&mut self) -> String
+transaction/beef/inherent.rs	impl Beef		pub fn trim_known_proven(&mut self)
+transaction/beef/inherent.rs	impl Beef		pub fn verify_structure(&mut self) -> std::result::Result<std::collections::HashMap<u32, String>, Kind>
+transaction/beef/inherent.rs	impl Beef		pub fn verify_valid(&mut self, allow_txid_only: bool) -> BeefValidationResult
+transaction/beef/inherent.rs	impl Beef		pub fn with_version(version: u32) -> Self
 transaction/beef/link.rs			impl Default for BeefLinkBudget
 transaction/beef/link.rs			impl Deref for LinkedTransaction
 transaction/beef/link.rs		#[derive(Debug)]	pub struct LinkedTransaction
