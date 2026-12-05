@@ -173,7 +173,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`avatar_url`, `badge_*_url`: the contact record's published image and link",
     ),
     (
-        "src/wallet/types.rs",
+        "src/wallet/types/certificates.rs",
         "IdentityCertifier",
         "`icon_url`: a certifier's published icon (BRC-100 discovery result)",
     ),

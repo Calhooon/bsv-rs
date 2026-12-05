@@ -12,7 +12,15 @@ This module provides the wallet interface, key derivation, and cryptographic ope
 | `../error/wallet_fault.rs` | `WalletFaultFamily`, `WalletFault`, `AbortAcceptance` (#439), `AbortKind` (#604): port extensions beyond the reference, re-exported from `error` and the crate root; unchanged strings, original abort refusal class, typed abort-guard refusal and optional context; `AbortAccepted` boxes the record to keep `Error` compact and frames as the corresponding refusal; no existing emissions changed; each type's `#[non_exhaustive]` pinned so that an addition cannot make the pin stale (#819's fold): the two enums defined in `non_exhaustive_enum!` (`src/util/non_exhaustive.rs`), which writes the every-variant `compile_fail` match and its twin from the definition, the two structs by a `compile_fail` functional update naming no field; the enums' `Hash` and value derives and the structs' `Error + Clone + Eq + Debug` by `tests/wallet_fault_shapes_819.rs`; the class by `tests/arch_non_exhaustive_pins_819.rs` | ~199 |
 | `mod.rs` | Module root with feature-gated exports and re-exports | ~253 |
 | `url_debug.rs` | `AcquireCertificateArgs`' hand-written `Debug`, `certifier_url` through `crate::util::debug_redact::OptionUrl` (the secret Debug lane's second fold; beside `types.rs` at its ratchet line) | 29 |
-| `types.rs` | Core wallet type definitions (70+ types, hex serde helpers); `InternalizeOutput` re-exported from its JSON reader module (#393); `ListOutputsResult::total_outputs` a `u64`, the reference's `PositiveInteger64OrZero` at its head (`ts-stack@11faa7d16`): a count, or a BRC-112 balance query's balance (#843; `tests/wallet_list_outputs_total64_843.rs`); every transaction id a `Txid` since #843's W1 (the `TxId` alias removed); its unit tests in `types_tests.rs` since #843d9 | 1717 |
+| `types.rs` | The wallet types' module: its docs, the four hex serde helper modules, `Outpoint`, the crate-private `SpendsByInput`, the internalizeAction records (`WalletPayment`, `BasketInsertion`, `InternalizeActionArgs`, `InternalizeActionResult`, beside their reader module `internalize_output`), and the `mod` and `pub use` lines of the files under `types/`, which hold the other types since #1187 (every public path as before: `wallet::types::<Name>`); `InternalizeOutput` re-exported from its JSON reader module (#393); `ListOutputsResult::total_outputs` a `u64`, the reference's `PositiveInteger64OrZero` at its head (`ts-stack@11faa7d16`): a count, or a BRC-112 balance query's balance (#843; `tests/wallet_list_outputs_total64_843.rs`); every transaction id a `Txid` since #843's W1 (the `TxId` alias removed); its unit tests in `types_tests.rs` since #843d9 | 393 |
+| `types/basic.rs` | `SatoshiValue`, `MAX_SATOSHIS`, `Network`, `SecurityLevel`, `Protocol` and `Counterparty` with their impls, moved unchanged from `types.rs` (#1187) | 203 |
+| `types/actions.rs` | `ActionStatus`, the createAction records (`CreateActionInput`, `CreateActionOutput`, `CreateActionOptions`, `TrustSelf`), the action results (`SendWithResult`, `ReviewActionResult`, `SignableTransaction`, `CreateActionResult`) and the listed action records (`WalletAction`, `WalletActionInput`, `WalletActionOutput`), moved unchanged from `types.rs` (#1187) | 432 |
+| `types/outputs.rs` | `WalletOutput` and the listOutputs and relinquishOutput records, moved unchanged from `types.rs` (#1187) | 118 |
+| `types/certificates.rs` | `AcquisitionProtocol`, `KeyringRevealer`, `WalletCertificate`, the certificate calls' records and the discovery records, moved unchanged from `types.rs` (#1187) | 274 |
+| `types/modes.rs` | `QueryMode` and `OutputInclude` with their `FromStr`, moved unchanged from `types.rs` (#1187) | 95 |
+| `types/action_args.rs` | `CreateActionArgs` and the signAction, abortAction and listActions records, moved unchanged from `types.rs` (#1187) | 184 |
+| `types/chain.rs` | `AuthenticatedResult` and the chain results (`GetHeightResult`, `GetHeaderArgs`, `GetHeaderResult`, `GetNetworkResult`, `GetVersionResult`), moved unchanged from `types.rs` (#1187) | 61 |
+| `types/validate.rs` | `validate_satoshis`, `validate_description`, `validate_key_id`, `validate_protocol_name`, moved unchanged from `types.rs` (#1187) | 89 |
 | `balance_query.rs` | `is_balance_query`, the reference's `isBalanceQuery` (`moduleBalanceQuery.ts:1,19-21` at `ts-stack@11faa7d16`): a basket of `balance <basket>` or `p <module> balance <basket>`; read by the wire's listOutputs reader and the shared result check (#843); crate-private | 58 |
 | `types/internalize_output.rs` | `InternalizeOutput` and its JSON reader (#393): missing and null remittances distinguished during intake, null refused in the reference's protocol/presence/object-check order; public fields and serialized shape unchanged | 75 |
 | `types/json_forms.rs` | The JSON forms of #105 that are neither serde's default nor the hex helpers: `hex_txid_option` (over `Option<Txid>` since #843's W1), `review_txid` (#843: `ReviewActionResult.txid`, the id's hex or the empty text for `None`, the member required), `base64_bytes` (the signable reference) and `KeyringRevealer`'s serde (`"certifier"` or the key's hex) | ~95 |
@@ -226,7 +234,7 @@ not this validation layer.
 | `verify_signature` | `validateVerifySignatureArgs`: common encryption checks, exclusive data/hash and their bytes, signature <=72 bytes, canonical DER with scalars in 1..n-1, forSelf boolean | Shared validator before cryptography; hash/forSelf types enforced (#415) |
 
 Common encryption checks run in this order: raw protocol name 5..400 UTF-8
-bytes, key ID 1..800 bytes, optional counterparty, privilege. A counterparty given as hex that is not a key is refused when the `Counterparty` is built (`src/wallet/types.rs:321`), before any call exists, so a call with both a bad protocol and a bad hex counterparty is refused for the counterparty here where the reference names the protocol. A present
+bytes, key ID 1..800 bytes, optional counterparty, privilege. A counterparty given as hex that is not a key is refused when the `Counterparty` is built (`src/wallet/types/basic.rs:182`), before any call exists, so a call with both a bad protocol and a bad hex counterparty is refused for the counterparty here where the reference names the protocol. A present
 privileged reason needs 5..50 UTF-8 bytes even without privilege; true
 privilege requires a reason. All argument refusals are `WalletRefusal` of
 class `InvalidParameter`, code 6, with the reference's words. The five wire
@@ -288,7 +296,7 @@ The `validation` module (`validation.rs`) provides 40+ validation functions for 
 | Actions | `validate_create_action_args`, `validate_create_action_input` (`validation/create_action_input.rs`), `validate_create_action_output`, `validate_create_action_options`, `validate_sign_action_spend`; an input's empty `unlockingScript` refused in the reference's words (`The unlockingScript parameter must be hexadecimal string.`, `validationHelpers.ts:595` at `ts-stack@edf6e03`) and an `unlockingScriptLength` of 0 as BRC-100's positive integer (`0100.md:649`; the reference permits it, `:598`), both `WalletRefusal` of class `InvalidParameter` (#282) |
 | Internalize | `validate_internalize_action_args` (`validation/internalize.rs`): per output in the reference's `validateInternalizeOutput` order (`validationHelpers.ts:966-984`, #384), the protocol `wallet payment` or `basket insertion`, then its one remittance and no other (`WERR_INVALID_PARAMETER` in the reference's words, `The output remittance parameter must be only paymentRemittance for wallet payment` and the twin), then the insertion's `customInstructions` at most 1,000 UTF-8 bytes (BRC-100 at `5119a9b`, TS's `validateBasketInsertion`; #117), called by `ProtoWallet`, `WalletClient`, `HttpWalletJson` and `WalletWireTransceiver` before they act or send; the createAction output's copy stays unbounded |
 | Certificates | `validate_certificate_fields` (1-50 byte field names, walked in the map's order: the first bad name given refused, #385), `validate_keyring_revealer` ("certifier" or 66-char hex pubkey) |
-| Protocol | `validate_protocol_tuple`, `validate_query_mode` (answers the wallet's one `QueryMode`, the type of `types.rs` re-exported at `validation::QueryMode` since #843, so the answer goes into `ListOutputsArgs`/`ListActionsArgs` as it is; `tests/wallet_query_mode_one_type_843.rs`) |
+| Protocol | `validate_protocol_tuple`, `validate_query_mode` (answers the wallet's one `QueryMode`, the type of `types/modes.rs` re-exported at `validation::QueryMode` since #843, so the answer goes into `ListOutputsArgs`/`ListActionsArgs` as it is; `tests/wallet_query_mode_one_type_843.rs`) |
 
 Validated structs (used after validation):
 - `ValidCreateActionInput`, `ValidCreateActionOutput`, `ValidCreateActionOptions`, `ValidCreateActionArgs`
@@ -323,7 +331,7 @@ The certificate and key-linkage shapes are BRC-100's and the reference's `HTTPWa
 
 **ActionStatus** - Transaction status: `Completed`, `Unprocessed`, `Sending`, `Unproven`, `Unsigned`, `NoSend`, `NonFinal`, `Failed`.
 
-**QueryMode** - Filter mode for lists: `Any` (default) or `All`. Declared once, in `types.rs`; `validation::QueryMode` is a re-export of it (#843), never a second enum.
+**QueryMode** - Filter mode for lists: `Any` (default) or `All`. Declared once, in `types/modes.rs`; `validation::QueryMode` is a re-export of it (#843), never a second enum.
 
 **OutputInclude** - What to include in output listings: `LockingScripts` or `EntireTransactions`.
 
@@ -454,7 +462,7 @@ ProtoWallet operations use dedicated argument/result structs:
 | `reveal_counterparty_key_linkage` | `RevealCounterpartyKeyLinkageArgs` | `RevealCounterpartyKeyLinkageResult` |
 | `reveal_specific_key_linkage` | `RevealSpecificKeyLinkageArgs` | `RevealSpecificKeyLinkageResult` |
 
-Additional types in `types.rs` cover all wallet operations (actions, outputs, certificates, discovery).
+Additional types in `types.rs` and the files under `types/` cover all wallet operations (actions, outputs, certificates, discovery).
 
 ## Error Types
 
