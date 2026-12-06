@@ -7,6 +7,92 @@ mod tests {
     use super::*;
     use crate::primitives::encoding::from_hex;
 
+    // The BIP-32 key-order checks and the child reduction `(IL + parent) mod n`
+    // moved from `BigNumber` to the curve library's scalar field. This
+    // differential pins that the move preserves every answer: the validity
+    // verdict (key in [1, n)), the `IL >= n` refusal (IL may be zero), the
+    // reduced child's 32 big-endian bytes and the child-zero refusal are the
+    // same on both paths.
+    #[test]
+    fn the_bip32_scalar_checks_and_child_match_the_bignumber_path_1457() {
+        use crate::primitives::hash::sha256;
+        use crate::primitives::BigNumber;
+        use std::cmp::Ordering;
+
+        fn to_32(value: &BigNumber) -> [u8; 32] {
+            value.to_bytes_be(32).try_into().expect("32 bytes")
+        }
+
+        let n = BigNumber::secp256k1_order();
+        let mut values = vec![
+            [0u8; 32],
+            to_32(&BigNumber::one()),
+            to_32(&n.sub(&BigNumber::one())), // n - 1
+            to_32(&n),                        // n
+            to_32(&n.add(&BigNumber::one())), // n + 1
+            [0xffu8; 32],                     // 2^256 - 1
+        ];
+        for i in 0..64u32 {
+            values.push(sha256(
+                &[b"bip32-seed-9999".as_ref(), &i.to_be_bytes()].concat(),
+            ));
+        }
+
+        // The validity predicate: canonical (< n) and non-zero, as the old
+        // `key.is_zero() || key.compare(&n) != Less` refusal.
+        for bytes in &values {
+            let value = BigNumber::from_bytes_be(bytes);
+            let old_valid = !(value.is_zero() || value.compare(&n) != Ordering::Less);
+            assert_eq!(
+                canonical_nonzero_scalar(bytes).is_some(),
+                old_valid,
+                "validity for {bytes:?}"
+            );
+        }
+
+        let parents: Vec<[u8; 32]> = values
+            .iter()
+            .copied()
+            .filter(|b| canonical_nonzero_scalar(b).is_some())
+            .collect();
+
+        // The child reduction `(IL + parent) mod n`, where IL may be zero and
+        // parent is a valid key in [1, n); `IL >= n` is refused on both paths.
+        for il_bytes in &values {
+            let il_opt = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(*il_bytes)));
+            let il_below_n = BigNumber::from_bytes_be(il_bytes).compare(&n) == Ordering::Less;
+            assert_eq!(il_opt.is_some(), il_below_n, "IL refusal for {il_bytes:?}");
+            let Some(il_scalar) = il_opt else { continue };
+            for parent_bytes in &parents {
+                let parent_scalar =
+                    canonical_nonzero_scalar(parent_bytes).expect("parent is a valid key");
+                let child = il_scalar + parent_scalar;
+                let oracle = BigNumber::from_bytes_be(il_bytes)
+                    .add(&BigNumber::from_bytes_be(parent_bytes))
+                    .modulo(&n);
+                assert_eq!(bool::from(child.is_zero()), oracle.is_zero());
+                assert_eq!(
+                    child.to_bytes().as_slice(),
+                    oracle.to_bytes_be(32).as_slice()
+                );
+            }
+        }
+
+        // The child is exactly zero when IL + parent == n: both paths refuse.
+        for parent_bytes in &parents {
+            let parent_value = BigNumber::from_bytes_be(parent_bytes);
+            let il_bytes = to_32(&n.sub(&parent_value)); // in (0, n)
+            let il_scalar = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(il_bytes)))
+                .expect("n - parent < n");
+            let parent_scalar = canonical_nonzero_scalar(parent_bytes).expect("valid");
+            assert!(bool::from((il_scalar + parent_scalar).is_zero()));
+            assert!(BigNumber::from_bytes_be(&il_bytes)
+                .add(&parent_value)
+                .modulo(&n)
+                .is_zero());
+        }
+    }
+
     // BIP-32 Test Vector 1
     // Seed: 000102030405060708090a0b0c0d0e0f
     #[test]

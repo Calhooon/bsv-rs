@@ -89,7 +89,10 @@ pub struct ExtendedKey {
     pub fn new_master(seed: &[u8], network: Network) -> Result<Self>
     pub fn from_string(s: &str) -> Result<Self>
 
-    // Derivation
+    // Derivation (the child reduction `(IL + parent) mod n` and the key-order
+    // checks run on `k256::Scalar`, the curve library's scalar field, which
+    // reduces modulo the order in constant time, not the general `BigNumber`;
+    // #1457, `tests/arch_secret_scalar_arithmetic_1457.rs`)
     pub fn derive_child(&self, index: u32) -> Result<Self>
     pub fn derive_path(&self, path: &str) -> Result<Self>
     pub fn neuter(&self) -> Result<Self>  // Convert private to public

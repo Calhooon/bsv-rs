@@ -318,6 +318,7 @@ let recovered: PublicKey = serde_json::from_str(&json).unwrap();
 - **Constant-Time Comparison**: PrivateKey, SharedSecret and (since #912) PublicKey equality use `subtle::ConstantTimeEq`
 - **The scalar in a multiplication** (#912): a point is multiplied by a private key through the crate-private `PublicKey::mul_secret`, which reads `PrivateKey::secret_scalar()` (`Zeroizing<NonZeroScalar>`); no internal site passes `to_bytes()` to `mul_scalar`, and `Schnorr::generate_proof`'s `z = r + e*a` and the RPuzzle signer read their scalars through `secret_scalar` too (`tests/arch_ecdh_secret_hygiene_912.rs`). `SharedSecret`'s point is not wiped on drop
 - **ECDH result**: `SharedSecret`'s `Debug` writes `SharedSecret { .. }`; the secret leaves only through `to_compressed`, `x` and `to_point` (#843d6)
+- **Key-derivation scalar arithmetic** (#1457): BRC-42's `(self + hmac) mod n` (`private_key.rs`, `public_key.rs`) runs on `k256::Scalar`, the curve library's scalar field, which reduces modulo the order in constant time, not on the general `BigNumber`; `self`'s scalar is lent through `secret_scalar` (wiped on drop) and the HMAC is reduced into the field. `tests/arch_secret_scalar_arithmetic_1457.rs` holds that the key-derivation files name no `BigNumber`, and inline differentials pin that the move preserves every answer
 - **RFC 6979**: Deterministic nonce prevents k-reuse vulnerabilities
 - **BIP 62 Low-S**: Prevents transaction malleability; S normalized to <= n/2
 
@@ -325,7 +326,7 @@ let recovered: PublicKey = serde_json::from_str(&json).unwrap();
 
 - `k256` - secp256k1 elliptic curve operations (RustCrypto)
 - `subtle` - Constant-time operations
-- Internal: `BigNumber` for BRC-42 scalar arithmetic, `hash::sha256_hmac` for HMAC
+- Internal: `k256::Scalar` (the curve library's scalar field, which reduces modulo the order `n`) for BRC-42 scalar arithmetic, `hash::sha256_hmac` for HMAC
 
 ## Trait Implementations
 

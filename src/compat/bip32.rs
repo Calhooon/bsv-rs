@@ -31,15 +31,24 @@
 //! assert!(xprv.starts_with("xprv"));
 //! ```
 
-use std::cmp::Ordering;
-
 #[cfg(test)]
 use super::bip39;
 use crate::error::{Error, Result};
 use crate::primitives::ec::{PrivateKey, PublicKey};
 use crate::primitives::encoding::{fixed_bytes, from_base58, to_base58};
 use crate::primitives::hash::{hash160, sha256d, sha512_hmac};
-use crate::primitives::BigNumber;
+use k256::elliptic_curve::PrimeField;
+use k256::{FieldBytes, Scalar};
+
+/// A 32-byte big-endian value as a curve-order scalar when it is a valid
+/// private key: canonical (below the order `n`) and non-zero. Read on the
+/// curve library's scalar field (constant-time), as a BIP-32 key is checked
+/// against the order (`BIP32: ki = parse256(IL) + kpar (mod n)`, with
+/// `parse256(IL) >= n` or `ki == 0` invalid).
+fn canonical_nonzero_scalar(bytes: &[u8; 32]) -> Option<Scalar> {
+    let scalar = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(*bytes)))?;
+    (!bool::from(scalar.is_zero())).then_some(scalar)
+}
 
 /// Start index for hardened key derivation (2^31).
 pub const HARDENED_KEY_START: u32 = 0x8000_0000;
@@ -137,10 +146,8 @@ impl ExtendedKey {
         let secret_key: [u8; 32] = fixed_bytes(il)?;
         let chain_code: [u8; 32] = fixed_bytes(ir)?;
 
-        // Verify the key is valid (not zero and less than curve order)
-        let key_num = BigNumber::from_bytes_be(&secret_key);
-        let order = BigNumber::secp256k1_order();
-        if key_num.is_zero() || key_num.compare(&order) != Ordering::Less {
+        // Verify the key is valid (not zero and less than curve order).
+        if canonical_nonzero_scalar(&secret_key).is_none() {
             return Err(Error::InvalidExtendedKey(
                 "Derived master key is invalid".to_string(),
             ));
@@ -222,10 +229,8 @@ impl ExtendedKey {
         // Validate key
         if is_private {
             // Private key: first byte is 0x00, remaining 32 bytes are the key
-            let key_bytes = &key_data[1..33];
-            let key_num = BigNumber::from_bytes_be(key_bytes);
-            let order = BigNumber::secp256k1_order();
-            if key_num.is_zero() || key_num.compare(&order) != Ordering::Less {
+            let key_bytes: [u8; 32] = fixed_bytes(&key_data[1..33])?;
+            if canonical_nonzero_scalar(&key_bytes).is_none() {
                 return Err(Error::InvalidExtendedKey(
                     "Invalid private key value".to_string(),
                 ));
@@ -347,26 +352,34 @@ impl ExtendedKey {
         let hmac = sha512_hmac(&self.chain_code, &data);
         let (il, ir) = hmac.split_at(32);
 
-        let il_num = BigNumber::from_bytes_be(il);
-        let order = BigNumber::secp256k1_order();
+        let il_bytes: [u8; 32] = fixed_bytes(il)?;
 
-        // Validate IL is valid (< curve order)
-        if il_num.compare(&order) != Ordering::Less {
+        // Validate IL is valid (< curve order), on the curve library's scalar
+        // field (constant-time). IL may be zero here; only IL >= n is refused.
+        let Some(il_scalar) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(il_bytes)))
+        else {
             return Err(Error::InvalidExtendedKey(
                 "Derived key is invalid".to_string(),
             ));
-        }
+        };
 
         // Child chain code is IR
         let child_chain_code: [u8; 32] = fixed_bytes(ir)?;
 
         // Derive child key
         let (child_key, child_is_private) = if self.is_private {
-            // Private key derivation: child_key = (IL + parent_key) mod n
-            let parent_key_num = BigNumber::from_bytes_be(&self.key[1..33]);
-            let child_key_num = il_num.add(&parent_key_num).modulo(&order);
+            // Private key derivation: child_key = (IL + parent_key) mod n.
+            // The parent key is already a canonical non-zero scalar: every
+            // `ExtendedKey` constructor validates its key into `[1, n)`, so this
+            // re-read never fails for a constructed key; it keeps the scalar
+            // addition total and answer-preserving.
+            let parent_bytes: [u8; 32] = fixed_bytes(&self.key[1..33])?;
+            let parent_scalar = canonical_nonzero_scalar(&parent_bytes).ok_or_else(|| {
+                Error::InvalidExtendedKey("Invalid private key value".to_string())
+            })?;
+            let child_scalar = il_scalar + parent_scalar;
 
-            if child_key_num.is_zero() {
+            if bool::from(child_scalar.is_zero()) {
                 return Err(Error::InvalidExtendedKey(
                     "Derived key is invalid".to_string(),
                 ));
@@ -374,8 +387,7 @@ impl ExtendedKey {
 
             let mut key = [0u8; 33];
             key[0] = 0x00;
-            let key_bytes = child_key_num.to_bytes_be(32);
-            key[1..33].copy_from_slice(&key_bytes);
+            key[1..33].copy_from_slice(&child_scalar.to_bytes());
 
             (key, true)
         } else {
@@ -383,7 +395,6 @@ impl ExtendedKey {
             let parent_pubkey = PublicKey::from_bytes(&self.key)?;
 
             // Compute G * IL
-            let il_bytes: [u8; 32] = fixed_bytes(il)?;
             let offset_point = PublicKey::from_scalar_mul_generator(&il_bytes)?;
 
             // Add to parent public key
