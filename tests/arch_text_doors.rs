@@ -103,9 +103,10 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     ("primitives/ec/private_key.rs", "derive_child", DERIVES),
     ("primitives/ec/public_key.rs", "derive_child", DERIVES),
+    ("registry/types.rs", "to_pushdrop_fields", WRITES),
     (
-        "registry/types.rs",
-        "to_pushdrop_fields to_pushdrop_fields to_pushdrop_fields to_pushdrop_fields",
+        "registry/types/definitions.rs",
+        "to_pushdrop_fields to_pushdrop_fields to_pushdrop_fields",
         WRITES,
     ),
     ("script/templates/pushdrop_wallet.rs", "lock_with_wallet", SENDS),

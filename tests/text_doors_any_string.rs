@@ -642,9 +642,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
                 .as_bytes()
                 .len()
         }),
-        door!("registry/types.rs deserialize_wallet_protocol", |s| {
-            registry::types::deserialize_wallet_protocol(s)
-        }),
+        door!(
+            "registry/types/definitions.rs deserialize_wallet_protocol",
+            |s| { registry::types::deserialize_wallet_protocol(s) }
+        ),
         door!("auth/utils/nonce.rs validate_nonce_format", |s| {
             auth::utils::validate_nonce_format(s)
         }),
