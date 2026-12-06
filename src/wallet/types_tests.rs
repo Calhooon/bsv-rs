@@ -216,3 +216,30 @@ fn every_output_include_of_the_definition_reads_back_from_its_text_843d9() {
         assert_eq!(include.as_str().parse::<OutputInclude>().unwrap(), include);
     }
 }
+
+/// `Counterparty::public_key`, `SecurityLevel::try_from` and
+/// `ActionStatus::as_str` answer by their variant (#1187: no test read
+/// these three when it was written).
+#[test]
+fn the_conversions_no_test_read_answer_by_their_variant_1187() {
+    let key = crate::primitives::PrivateKey::random().public_key();
+    assert_eq!(Counterparty::Other(key.clone()).public_key(), Some(&key));
+    assert_eq!(Counterparty::Self_.public_key(), None);
+    assert_eq!(Counterparty::Anyone.public_key(), None);
+
+    assert_eq!(SecurityLevel::try_from(2), Ok(SecurityLevel::Counterparty));
+    assert_eq!(SecurityLevel::try_from(3), Err(()));
+
+    for (status, text) in [
+        (ActionStatus::Completed, "completed"),
+        (ActionStatus::Unprocessed, "unprocessed"),
+        (ActionStatus::Sending, "sending"),
+        (ActionStatus::Unproven, "unproven"),
+        (ActionStatus::Unsigned, "unsigned"),
+        (ActionStatus::NoSend, "nosend"),
+        (ActionStatus::NonFinal, "nonfinal"),
+        (ActionStatus::Failed, "failed"),
+    ] {
+        assert_eq!(status.as_str(), text);
+    }
+}
