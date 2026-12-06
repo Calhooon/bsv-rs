@@ -17,7 +17,7 @@ pub(crate) mod hex_txid_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the id as one hex string, or none.
-    pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -28,7 +28,7 @@ pub(crate) mod hex_txid_option {
     }
 
     /// Deserializes one hex string of 32 bytes, or none, into the id.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error>
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -50,7 +50,7 @@ pub(crate) mod review_txid {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the id as one hex string, or the empty text for none.
-    pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -62,7 +62,7 @@ pub(crate) mod review_txid {
 
     /// Deserializes one hex string of 32 bytes into the id, the empty text
     /// into none; any other text is refused as `hex_txid` refuses it.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error>
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -80,7 +80,7 @@ pub(crate) mod base64_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one base64 string.
-    pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -88,7 +88,7 @@ pub(crate) mod base64_bytes {
     }
 
     /// Deserializes one base64 string into the bytes.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -139,13 +139,18 @@ pub(crate) mod byte_array_option {
     use std::fmt;
 
     /// Serializes the bytes as one array of byte numbers, or none.
-    pub fn serialize<S: Serializer>(value: &Option<Vec<u8>>, to: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn serialize<S: Serializer>(
+        value: &Option<Vec<u8>>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
         value.serialize(to)
     }
 
     /// Deserializes an array of byte numbers, or the older hex text, or
     /// none, into the bytes.
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<u8>>, D::Error> {
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<Vec<u8>>, D::Error> {
         from.deserialize_option(OptionalBytes)
     }
 

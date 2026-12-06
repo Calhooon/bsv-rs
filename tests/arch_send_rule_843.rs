@@ -100,12 +100,10 @@ const UNSENT_FUTURES: &[(&str, &str, usize)] = &[
     ),
 ];
 
-/// A `pub async fn` the witnesses cannot name, each with its reason.
-const NOT_NAMEABLE: &[(&str, &str)] = &[
-    // A method of `PeerState`, `pub(super)` in a private module: reached
-    // through `AuthFetch`'s doors alone, which are witnessed.
-    ("src/auth/clients/state.rs", "wait_for_certificates"),
-];
+/// A `pub async fn` the witnesses cannot name, each with its reason. Empty: the
+/// library denies `unreachable_pub` (#1331), so a door no caller reaches is
+/// written `pub(super)` or `pub(crate)` and is no door here.
+const NOT_NAMEABLE: &[(&str, &str)] = &[];
 
 /// The attributes a witness file may carry: a feature gate of an item that
 /// exists only under it. Any other could compile a witness out unseen.
@@ -792,14 +790,7 @@ fn a_planted_future_without_send_is_refused_843() {
 fn a_planted_door_without_its_witness_is_refused_843() {
     let door = |text: &str| source("src/overlay/planted.rs", text);
     let witness = |text: &str| source("src/send_rule/overlay.rs", text);
-    let census = |door: Source, witness: Source| {
-        // NOT_NAMEABLE's own file beside them, so its entry is not stale here
-        let state = source(
-            "src/auth/clients/state.rs",
-            "impl PeerState {\n    pub async fn wait_for_certificates(&self) {}\n}\n",
-        );
-        census_refusals(&[door, witness, state])
-    };
+    let census = |door: Source, witness: Source| census_refusals(&[door, witness]);
     let two = "impl Resolver {\n    pub async fn query(&self) {}\n    #[cfg(feature = \"http\")]\n    \
                pub async fn fetch(&self) {}\n    #[cfg(not(feature = \"http\"))]\n    pub async fn \
                fetch(&self) {}\n    pub(crate) async fn private(&self) {}\n    async fn inner(&self) {}\n}\n";

@@ -88,7 +88,9 @@ Paths under "reference" are `src/` of `ts-sdk@9e3ede6` unless marked
 
 Across every module: one `Error` enum ([`src/error.rs`](../src/error.rs),
 `Clone + PartialEq + Eq`, `#[non_exhaustive]`, so tests assert on it and a
-variant is additive); `TransportFault` and `WalletRefusalClass` (#137) re-exported at the crate root; the
+variant is additive; its variants, and those whose payload is an untyped
+`String`, held to a cap by `tests/arch_error_variants_1331.rs`, so a module's
+new errors arrive as a typed enum carried by one variant); `TransportFault` and `WalletRefusalClass` (#137) re-exported at the crate root; the
 `http` feature for reqwest (ARC, WhatsOnChain, the headers service, the HTTP
 substrates, the overlay hosts), `websocket` opt-in and outside `full`, `wasm`
 for the JS RNG and timers; the 40 fuzz targets of
@@ -251,7 +253,11 @@ slice a Worker builds. What it has no lint for (a retyped parameter, field
 or return) moves a line of `docs/public-surface.txt`, every item the sources
 declare `pub` with its whole signature, written by
 `.github/scripts/public_surface.py` and held to the sources by the Test
-Suite's plan step and `tests/arch_public_surface_843.rs` (#843).
+Suite's plan step and `tests/arch_public_surface_843.rs` (#843). The library
+denies `unreachable_pub`, so a `pub` item is one a caller reaches, and the
+count of the text's item lines is held to a budget that moves only in the
+commit adding or removing an item (`tests/arch_public_surface_budget_1331.rs`,
+[ARCH-RULES.md](ARCH-RULES.md) rule 12).
 [DEPENDENTS.md](DEPENDENTS.md).
 
 **The arch tests.** Five lexical guards over every file under `src/`:

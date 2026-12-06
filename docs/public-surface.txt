@@ -34,16 +34,8 @@ auth/certificates/certificate.rs	struct Certificate		pub signature: Option<Vec<u
 auth/certificates/certificate.rs	struct Certificate		pub subject: PublicKey
 auth/certificates/certificate_json.rs			impl Serialize for Certificate
 auth/certificates/certificate_json.rs			impl<'de> Deserialize<'de> for Certificate
-auth/certificates/certificate_json.rs	mod base64_32_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error> where D: Deserializer<'de>,
-auth/certificates/certificate_json.rs	mod base64_32_bytes		pub fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-auth/certificates/certificate_json.rs	mod certificate_type_base64		pub fn deserialize<'de, D>(deserializer: D) -> Result<CertificateType, D::Error> where D: Deserializer<'de>,
-auth/certificates/certificate_json.rs	mod certificate_type_base64		pub fn serialize<S>(cert_type: &CertificateType, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json		impl<'de> Visitor<'de> for Read
-auth/certificates/certificate_json.rs	mod revocation_outpoint_json		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Outpoint>, D::Error> where D: Deserializer<'de>,
-auth/certificates/certificate_json.rs	mod revocation_outpoint_json		pub fn serialize<S>(outpoint: &Option<Outpoint>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 auth/certificates/certificate_json.rs	mod revocation_outpoint_json :: impl<'de> Visitor<'de> for Read		type Value = Option<Outpoint>
-auth/certificates/certificate_json.rs	mod signature_hex		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> where D: Deserializer<'de>,
-auth/certificates/certificate_json.rs	mod signature_hex		pub fn serialize<S>(signature: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 auth/certificates/certificate_type.rs			impl AsRef<[u8]> for CertificateType
 auth/certificates/certificate_type.rs			impl From<[u8; CertificateType::LEN]> for CertificateType
 auth/certificates/certificate_type.rs			impl PartialEq<CertificateType> for [u8; CertificateType::LEN]
@@ -138,15 +130,10 @@ auth/clients/response.rs	impl Response		pub fn new(status: u16, headers: impl In
 auth/clients/response.rs	struct Response		pub body: Vec<u8>
 auth/clients/response.rs	struct Response		pub headers: SeededIndexMap<String, String>
 auth/clients/response.rs	struct Response		pub status: u16
-auth/clients/retry.rs	impl RetryBudget		pub fn enter(&self) -> Result<()>
-auth/clients/retry.rs	impl RetryBudget		pub fn initialize(&self)
-auth/clients/retry.rs	impl RetryBudget		pub fn new(counter: Option<u32>) -> Self
-auth/clients/retry.rs	impl RetryBudget		pub fn spent(&self) -> bool
 auth/clients/shared_wallet.rs		#[async_trait::async_trait]	impl<W: WalletInterface> WalletInterface for SharedWallet<W>
 auth/clients/state.rs			impl Drop for CertificatePending<'_>
 auth/clients/state.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub async fn send_certificate_request(&self, base_url: &str, certificates_to_request: RequestedCertificateSet) -> Result<Vec<VerifiableCertificate>>
 auth/clients/state.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub fn consume_received_certificates(&self) -> Vec<VerifiableCertificate>
-auth/clients/state.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> PeerState<W, T>		pub async fn wait_for_certificates(&self) -> Result<()>
 auth/clients/transport.rs		#[async_trait::async_trait]	impl<T: Transport> Transport for FetchTransport<T>
 auth/header_debug.rs			impl Debug for AuthFetchOptions
 auth/header_debug.rs			impl Debug for HttpRequest
@@ -945,9 +932,6 @@ identity/types.rs	impl KnownCertificateType		pub fn all() -> &'static [Self]
 identity/types.rs	impl KnownCertificateType		pub fn from_type_id(type_id: &str) -> Option<Self>
 identity/types.rs	impl KnownCertificateType		pub fn name(&self) -> &'static str
 identity/types.rs	impl KnownCertificateType		pub fn type_id(&self) -> &'static str
-identity/types.rs	impl RevealedCertificate		pub fn certifier_hex(&self) -> String
-identity/types.rs	impl RevealedCertificate		pub fn subject_hex(&self) -> String
-identity/types.rs	impl RevealedCertificate		pub fn type_base64(&self) -> String
 identity/types.rs	impl StaticAvatarUrls		pub const ANYONE: &'static str
 identity/types.rs	impl StaticAvatarUrls		pub const EMAIL: &'static str
 identity/types.rs	impl StaticAvatarUrls		pub const PHONE: &'static str
@@ -1145,7 +1129,7 @@ kvstore/types.rs	struct KVStoreToken		pub output_index: u32
 kvstore/types.rs	struct KVStoreToken		pub satoshis: u64
 kvstore/types.rs	struct KVStoreToken		pub txid: Txid
 lib.rs			pub use error::{Error, Result}
-lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))] #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))] #![cfg_attr(not(test), deny(clippy::uninlined_format_args, clippy::cast_lossless, clippy::redundant_closure_for_method_calls, clippy::map_unwrap_or, clippy::single_match_else, clippy::explicit_iter_loop, clippy::if_not_else, clippy::semicolon_if_nothing_returned, clippy::implicit_clone, clippy::elidable_lifetime_names, clippy::redundant_else, clippy::unnested_or_patterns))]	pub mod error
+lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))] #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))] #![cfg_attr(not(test), deny(clippy::uninlined_format_args, clippy::cast_lossless, clippy::redundant_closure_for_method_calls, clippy::map_unwrap_or, clippy::single_match_else, clippy::explicit_iter_loop, clippy::if_not_else, clippy::semicolon_if_nothing_returned, clippy::implicit_clone, clippy::elidable_lifetime_names, clippy::redundant_else, clippy::unnested_or_patterns))] #![cfg_attr(not(test), deny(unreachable_pub))]	pub mod error
 lib.rs		#[cfg(all(doctest, feature = "wallet"))]	pub struct WalletCallMacroDocTests
 lib.rs		#[cfg(feature = "auth")]	pub mod auth
 lib.rs		#[cfg(feature = "auth")]	pub use auth::{ AuthMessage, Certificate, MasterCertificate, MessageType, Peer, PeerOptions, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, SessionManager, SessionManagerHandle, SimplifiedFetchTransport, Transport, VerifiableCertificate}
@@ -4152,8 +4136,6 @@ wallet/substrates/mod.rs			pub const DEFAULT_WIRE_URL: &str
 wallet/substrates/mod.rs			pub const SECURE_JSON_URL: &str
 wallet/substrates/mod.rs		#[cfg(feature = "http")]	pub use http_json::HttpWalletJson
 wallet/substrates/mod.rs		#[cfg(feature = "http")]	pub use http_wire::HttpWalletWire
-wallet/substrates/result_values/beef.rs	impl Envelope		pub fn subject(mut self, expected: Option<&str>) -> Option<Transaction>
-wallet/substrates/result_values/beef.rs	impl Input		pub fn outpoint(&self) -> String
 wallet/substrates/result_values/bytes.rs			impl<'de> DeserializeSeed<'de> for ByteArray
 wallet/substrates/result_values/bytes.rs			impl<'de> Visitor<'de> for ByteArray
 wallet/substrates/result_values/bytes.rs	impl<'de> DeserializeSeed<'de> for ByteArray		type Value = (Option<Vec<u8>>, usize)
@@ -4186,14 +4168,6 @@ wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct Inte
 wallet/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct WalletPayment
 wallet/types.rs	impl Outpoint		pub fn from_string(s: &str) -> crate::Result<Self>
 wallet/types.rs	impl Outpoint		pub fn new(txid: Txid, vout: u32) -> Self
-wallet/types.rs	mod hex_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error> where D: Deserializer<'de>,
-wallet/types.rs	mod hex_bytes		pub fn serialize<S>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-wallet/types.rs	mod hex_bytes_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> where D: Deserializer<'de>,
-wallet/types.rs	mod hex_bytes_option		pub fn serialize<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-wallet/types.rs	mod hex_txid		pub fn deserialize<'de, D>(deserializer: D) -> Result<Txid, D::Error> where D: Deserializer<'de>,
-wallet/types.rs	mod hex_txid		pub fn serialize<S>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-wallet/types.rs	mod hex_txid_vec_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<Txid>>, D::Error> where D: Deserializer<'de>,
-wallet/types.rs	mod hex_txid_vec_option		pub fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types.rs	struct BasketInsertion		pub basket: String
 wallet/types.rs	struct BasketInsertion		pub custom_instructions: Option<String>
 wallet/types.rs	struct BasketInsertion		pub tags: Option<Vec<String>>
@@ -4473,23 +4447,13 @@ wallet/types/internalize_output.rs	struct InternalizeOutput		pub payment_remitta
 wallet/types/internalize_output.rs	struct InternalizeOutput		pub protocol: String
 wallet/types/json_forms.rs			impl Serialize for KeyringRevealer
 wallet/types/json_forms.rs			impl<'de> Deserialize<'de> for KeyringRevealer
-wallet/types/json_forms.rs	mod base64_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error> where D: Deserializer<'de>,
-wallet/types/json_forms.rs	mod base64_bytes		pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for Bytes
 wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for OptionalBytes
-wallet/types/json_forms.rs	mod byte_array_option		pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<u8>>, D::Error>
-wallet/types/json_forms.rs	mod byte_array_option		pub fn serialize<S: Serializer>(value: &Option<Vec<u8>>, to: S) -> Result<S::Ok, S::Error>
 wallet/types/json_forms.rs	mod byte_array_option :: impl<'de> Visitor<'de> for Bytes		type Value = Vec<u8>
 wallet/types/json_forms.rs	mod byte_array_option :: impl<'de> Visitor<'de> for OptionalBytes		type Value = Option<Vec<u8>>
-wallet/types/json_forms.rs	mod hex_txid_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
-wallet/types/json_forms.rs	mod hex_txid_option		pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
-wallet/types/json_forms.rs	mod review_txid		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
-wallet/types/json_forms.rs	mod review_txid		pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct KeyLinkageResult
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RevealCounterpartyKeyLinkageResult
 wallet/types/linkage.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct RevealSpecificKeyLinkageResult
-wallet/types/linkage.rs	mod protocol_tuple		pub fn deserialize<'de, D>(deserializer: D) -> Result<Protocol, D::Error> where D: Deserializer<'de>,
-wallet/types/linkage.rs	mod protocol_tuple		pub fn serialize<S>(protocol: &Protocol, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/linkage.rs	struct KeyLinkageResult		pub counterparty: PublicKey
 wallet/types/linkage.rs	struct KeyLinkageResult		pub encrypted_linkage: Vec<u8>
 wallet/types/linkage.rs	struct KeyLinkageResult		pub encrypted_linkage_proof: Vec<u8>
@@ -4806,18 +4770,6 @@ wallet/wire/mod.rs			pub use encoding::{WireReader, WireWriter}
 wallet/wire/mod.rs			pub use processor::WalletWireProcessor
 wallet/wire/mod.rs			pub use transceiver::WalletWireTransceiver
 wallet/wire/mod.rs		#[async_trait::async_trait]	pub trait WalletWire: Send + Sync
-wallet/wire/mod.rs	mod counterparty_codes		pub const ANYONE: u8
-wallet/wire/mod.rs	mod counterparty_codes		pub const SELF: u8
-wallet/wire/mod.rs	mod counterparty_codes		pub const UNDEFINED: u8
-wallet/wire/mod.rs	mod status_codes		pub const COMPLETED: i8
-wallet/wire/mod.rs	mod status_codes		pub const FAILED: i8
-wallet/wire/mod.rs	mod status_codes		pub const NONFINAL: i8
-wallet/wire/mod.rs	mod status_codes		pub const NOSEND: i8
-wallet/wire/mod.rs	mod status_codes		pub const SENDING: i8
-wallet/wire/mod.rs	mod status_codes		pub const UNKNOWN: i8
-wallet/wire/mod.rs	mod status_codes		pub const UNPROCESSED: i8
-wallet/wire/mod.rs	mod status_codes		pub const UNPROVEN: i8
-wallet/wire/mod.rs	mod status_codes		pub const UNSIGNED: i8
 wallet/wire/mod.rs	trait WalletWire: Send + Sync		async fn transmit_to_wallet(&self, message: &[u8]) -> Result<Vec<u8>, Error>
 wallet/wire/processor.rs			pub struct WalletWireProcessor<W: WalletInterface>
 wallet/wire/processor.rs	impl<W: WalletInterface> WalletWireProcessor<W>		pub async fn process_message(&self, message: &[u8]) -> Result<Vec<u8>, Error>

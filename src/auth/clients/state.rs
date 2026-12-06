@@ -27,7 +27,7 @@ pub(super) async fn wait(milliseconds: u64) {
 }
 
 impl<W: WalletInterface + 'static, T: Transport + 'static> PeerState<W, T> {
-    pub async fn wait_for_certificates(&self) -> Result<()> {
+    pub(super) async fn wait_for_certificates(&self) -> Result<()> {
         let start = crate::util::time::current_time_ms();
         while self.pending_certificates.load(Ordering::Acquire) > 0 {
             if crate::util::time::current_time_ms().saturating_sub(start) > 30_000 {

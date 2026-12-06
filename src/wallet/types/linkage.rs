@@ -63,14 +63,14 @@ mod protocol_tuple {
     use super::{Protocol, SecurityLevel};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    pub fn serialize<S>(protocol: &Protocol, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(protocol: &Protocol, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         protocol.to_tuple().serialize(serializer)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Protocol, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Protocol, D::Error>
     where
         D: Deserializer<'de>,
     {

@@ -177,20 +177,22 @@ websocket (opt-in, not in full)
 
 ## Adding New Errors
 
-When adding errors for a new module:
+`Error` grows by typed payloads (`docs/ARCH-RULES.md`, the rule "The `Error` enum grows by typed payloads", #1331). When adding errors for a new module:
 
-1. Add a section comment in `error.rs`
-2. Define variants with `#[error("...")]` messages
-3. Gate with `#[cfg(feature = "module_name")]` if feature-specific
-4. Follow naming pattern: `ModuleSpecificError(String)` or structured variants
+1. Define the module's errors as a typed payload of the module (an enum, or a struct with named fields), in the module's own file
+2. Carry it in `error.rs` by one variant with an `#[error("...")]` message, under a section comment
+3. Gate the variant with `#[cfg(feature = "module_name")]` if feature-specific
+4. Raise `ERROR_VARIANTS` in `tests/arch_error_variants_1331.rs` in the same commit. A variant whose payload is an untyped `String` (a tuple of one `String`, or a struct variant whose one field is one) is held by a second cap, `STRING_VARIANTS`, which only falls: a new one fails the test, which names it
+
+The variant that carries the script chunk budget's decline, as `error.rs` holds it:
 
 ```rust
-// ===================
-// New module errors
-// ===================
-#[cfg(feature = "new_module")]
-#[error("new module error: {0}")]
-NewModuleError(String),
+#[cfg(feature = "script")]
+#[error(
+    "script chunk materialisation declined: {} budget {} bytes, attempted {} bytes",
+    .0.resource, .0.limit, .0.attempted
+)]
+ScriptResourceLimit(crate::script::ScriptResourceLimit),
 ```
 
 ## Dependencies

@@ -82,14 +82,17 @@ mod certificate_type_base64 {
     use super::CertificateType;
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub fn serialize<S>(cert_type: &CertificateType, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(
+        cert_type: &CertificateType,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         serializer.serialize_str(&cert_type.to_base64())
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<CertificateType, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<CertificateType, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -110,14 +113,14 @@ mod certificate_type_base64 {
 mod base64_32_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         serializer.serialize_str(&crate::primitives::to_base64(bytes))
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -208,7 +211,10 @@ mod revocation_outpoint_json {
     /// The binary form's sentinel as text: the null txid at index 0.
     const NO_OUTPOINT: &str = "0000000000000000000000000000000000000000000000000000000000000000.0";
 
-    pub fn serialize<S>(outpoint: &Option<Outpoint>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(
+        outpoint: &Option<Outpoint>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -218,7 +224,7 @@ mod revocation_outpoint_json {
         }
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Outpoint>, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Outpoint>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -231,7 +237,10 @@ mod revocation_outpoint_json {
 mod signature_hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub fn serialize<S>(signature: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(
+        signature: &Option<Vec<u8>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -241,7 +250,7 @@ mod signature_hex {
         }
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
     where
         D: Deserializer<'de>,
     {

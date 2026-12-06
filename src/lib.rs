@@ -72,6 +72,12 @@
         clippy::unnested_or_patterns
     )
 )]
+// A `pub` item of the library is one a caller outside the crate can reach:
+// an item only the crate uses is written `pub(super)` or `pub(crate)`, so
+// every `pub` item is a line of `docs/public-surface.txt` a caller sees, held
+// to its budget by `tests/arch_public_surface_budget_1331.rs` (#1331). The
+// unit tests' own items (`cfg(test)`) are outside the lint.
+#![cfg_attr(not(test), deny(unreachable_pub))]
 
 // Error types (shared across modules)
 pub mod error;

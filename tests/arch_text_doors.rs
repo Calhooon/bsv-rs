@@ -134,7 +134,6 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate discover_by_identity_key discover_by_attributes get_header wait_for_authentication reveal_counterparty_key_linkage reveal_specific_key_linkage",
         SENDS,
     ),
-    ("wallet/substrates/result_values/beef.rs", "subject", KEYS),
     ("wallet/types/validate.rs", "validate_satoshis", NAMES),
     (
         "wallet/validation.rs",

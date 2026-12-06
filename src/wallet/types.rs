@@ -27,7 +27,7 @@ pub(crate) mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string.
-    pub fn serialize<S>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -35,7 +35,7 @@ pub(crate) mod hex_bytes {
     }
 
     /// Deserializes one hex string into the bytes.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -51,7 +51,7 @@ pub(crate) mod hex_bytes_option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serializes the bytes as one hex string, or none.
-    pub fn serialize<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -62,7 +62,7 @@ pub(crate) mod hex_bytes_option {
     }
 
     /// Deserializes one hex string, or none, into the bytes.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -94,7 +94,7 @@ pub(crate) mod hex_txid {
     }
 
     /// Serializes the id as one hex string.
-    pub fn serialize<S>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S>(txid: &Txid, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -102,7 +102,7 @@ pub(crate) mod hex_txid {
     }
 
     /// Deserializes one hex string of 32 bytes into the id.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Txid, D::Error>
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Txid, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -117,7 +117,7 @@ pub(crate) mod hex_txid_vec_option {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     /// Serializes each id as a hex string, or none.
-    pub fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(txids: &Option<Vec<Txid>>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -131,7 +131,7 @@ pub(crate) mod hex_txid_vec_option {
     }
 
     /// Deserializes an array of hex strings of 32 bytes each, or none, into the ids.
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<Txid>>, D::Error>
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<Txid>>, D::Error>
     where
         D: Deserializer<'de>,
     {

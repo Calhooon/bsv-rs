@@ -605,17 +605,17 @@ pub(crate) struct RevealedCertificate {
 
 impl RevealedCertificate {
     /// Get the certificate type as a base64 string.
-    pub fn type_base64(&self) -> String {
+    pub(super) fn type_base64(&self) -> String {
         self.certificate.certificate.type_base64()
     }
 
     /// Get the subject's public key as hex.
-    pub fn subject_hex(&self) -> String {
+    pub(super) fn subject_hex(&self) -> String {
         self.certificate.subject().to_hex()
     }
 
     /// Get the certifier's public key as hex.
-    pub fn certifier_hex(&self) -> String {
+    pub(super) fn certifier_hex(&self) -> String {
         self.certificate.certifier().to_hex()
     }
 }
