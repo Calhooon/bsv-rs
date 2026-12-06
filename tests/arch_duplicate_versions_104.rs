@@ -61,9 +61,9 @@ const CI: &str = ".github/workflows/ci.yml";
 const ROWS: usize = 11;
 
 /// The rows naming each graph, in the list's order of graphs: `cargo deny`'s duplicate
-/// warnings on the same lockfile for `all`, `wasm32` and `default` (11, 3 and 5 on
-/// 2026-11-14), `native` (`full,http,websocket`) the same eleven as `all`.
-const TOTALS: [(&str, usize); 4] = [("all", 11), ("native", 11), ("wasm32", 3), ("default", 5)];
+/// warnings on the same lockfile for `all`, `wasm32` and `default` (11, 2 and 3 since the
+/// cipher crates share `crypto-common` and `cpufeatures` with the rest of the graph), `native` (`full,http,websocket`) the same eleven as `all`.
+const TOTALS: [(&str, usize); 4] = [("all", 11), ("native", 11), ("wasm32", 2), ("default", 3)];
 
 /// The lines the rows hold, summed over the rows (eleven pairs on 2026-11-14): a row that
 /// admits a third line moves this, so it cannot be widened in the list alone.
@@ -360,7 +360,7 @@ fn a_duplicate_row_added_dropped_or_widened_without_its_total_is_refused_104() {
     assert_eq!(
         list_errors(&widened),
         [format!(
-            "{LIST}: 4 rows name `wasm32`, pinned 3: read the change, then move TOTALS in the same diff"
+            "{LIST}: 3 rows name `wasm32`, pinned 2: read the change, then move TOTALS in the same diff"
         )]
     );
 

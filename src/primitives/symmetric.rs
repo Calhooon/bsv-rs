@@ -34,7 +34,7 @@
 //! assert_eq!(plaintext, &decrypted[..]);
 //! ```
 
-use aes_gcm::aead::generic_array::typenum::U32;
+use aes_gcm::aead::consts::U32;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::aes::Aes256;
 use aes_gcm::{AesGcm, Nonce};
@@ -188,30 +188,13 @@ impl SymmetricKey {
     /// assert_eq!(ciphertext.len(), 32 + 11 + 16);
     /// ```
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
-        // Create cipher
-        let cipher = Aes256Gcm32::new_from_slice(&self.key)
-            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
-
         // Generate random 32-byte IV
         let mut iv = [0u8; IV_SIZE];
         getrandom::getrandom(&mut iv)
             .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {e}")))?;
 
-        #[allow(deprecated)]
-        let nonce = Nonce::<U32>::from_slice(&iv);
-
-        // Encrypt (aes-gcm appends the auth tag to the ciphertext)
-        let ciphertext_with_tag = cipher
-            .encrypt(nonce, plaintext)
-            .map_err(|_| Error::CryptoError("Encryption failed".to_string()))?;
-
-        // Build output: IV || ciphertext || tag
-        // Note: aes-gcm returns ciphertext || tag, so we just prepend IV
-        let mut result = Vec::with_capacity(IV_SIZE + ciphertext_with_tag.len());
-        result.extend_from_slice(&iv);
-        result.extend_from_slice(&ciphertext_with_tag);
-
-        Ok(result)
+        // The same cipher and output layout, with the IV drawn above
+        self.encrypt_with_iv(&iv, plaintext)
     }
 
     /// Encrypts plaintext using AES-256-GCM with a **caller-supplied** 32-byte IV.
@@ -247,11 +230,10 @@ impl SymmetricKey {
         let cipher = Aes256Gcm32::new_from_slice(&self.key)
             .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
 
-        #[allow(deprecated)]
-        let nonce = Nonce::<U32>::from_slice(iv);
+        let nonce = Nonce::<U32>::from(*iv);
 
         let ciphertext_with_tag = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|_| Error::CryptoError("Encryption failed".to_string()))?;
 
         let mut result = Vec::with_capacity(IV_SIZE + ciphertext_with_tag.len());
@@ -301,14 +283,13 @@ impl SymmetricKey {
         let cipher = Aes256Gcm32::new_from_slice(&self.key)
             .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
 
-        // Extract IV and ciphertext (including tag)
+        // Extract IV and ciphertext (including tag); the length is checked above
         let (iv, ciphertext_with_tag) = data.split_at(IV_SIZE);
-        #[allow(deprecated)]
-        let nonce = Nonce::<U32>::from_slice(iv);
+        let nonce = Nonce::<U32>::try_from(iv).map_err(|_| Error::DecryptionFailed)?;
 
         // Decrypt (aes-gcm expects ciphertext || tag format)
         cipher
-            .decrypt(nonce, ciphertext_with_tag)
+            .decrypt(&nonce, ciphertext_with_tag)
             .map_err(|_| Error::DecryptionFailed)
     }
 }

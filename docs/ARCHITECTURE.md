@@ -205,8 +205,8 @@ from the resolved lockfile (the three above and `full,http,websocket`) and
 fails on a crate held in two versions that
 [duplicate-versions.txt](duplicate-versions.txt) does not hold, on a row
 whose semver lines moved and on a row whose pair ended; the list is one row
-a crate with its graphs, lines and reason, its totals (11 rows; 11, 11, 3
-and 5 a graph; 22 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
+a crate with its graphs, lines and reason, its totals (11 rows; 11, 11, 2
+and 3 a graph; 22 lines over the rows) pinned by `tests/arch_duplicate_versions_104.rs`, so a row
 added or widened is a change of that test in the same diff. The table below is the
 census the list was written from, the same eleven on 2026-11-14 at
 `80532565`.
@@ -226,6 +226,10 @@ the wasm32 slice, five in the defaults; the census in
 | crypto-common | 0.1.7, 0.2.2 | all, wasm32, default | aead 0.5, cipher 0.4, universal-hash 0.5 (aes-gcm 0.10, aes 0.8, cbc 0.1), digest 0.10 (all) | in this crate | aes-gcm 0.11 (no default features), aes 0.9, cbc 0.2 clear wasm32 and the defaults; all also needs tokio-tungstenite 0.30 |
 | cpufeatures | 0.2.17, 0.3.1 | all, default | aes 0.8.4, polyval 0.6.2, sha1 0.10.7 (all) | in this crate | the same two moves |
 | sha1, digest, block-buffer | 0.10, 0.11/0.12 | all | tungstenite 0.24 (the `websocket` feature) | partly | tokio-tungstenite 0.30 clears the three and brings rand and thiserror pairs into all |
+
+Since the census the cipher crates are on aes-gcm 0.11 (no default features), aes 0.9
+and cbc 0.2, which share `crypto-common` and `cpufeatures` with the curves and hashes: the
+two pairs are left in `all` and `native` alone, through sha1 0.10 under tungstenite 0.24.
 
 **Semver.** `cargo-semver-checks` on every pull request that changes code,
 one step for both lines, its rule chosen by the pull request's base

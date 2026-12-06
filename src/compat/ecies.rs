@@ -54,7 +54,7 @@ use crate::error::{Error, Result};
 use crate::primitives::ec::{PrivateKey, PublicKey};
 use crate::primitives::encoding::fixed_bytes;
 use crate::primitives::hash::{sha256_hmac, sha512};
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 
 /// AES-128-CBC encryptor type
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
@@ -548,28 +548,28 @@ pub fn decrypt_shared_base64(
 /// Encrypts data using AES-128-CBC with PKCS7 padding.
 fn aes_128_cbc_encrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes128CbcEnc::new(key.into(), iv.into());
-    Ok(cipher.encrypt_padded_vec_mut::<Pkcs7>(data))
+    Ok(cipher.encrypt_padded_vec::<Pkcs7>(data))
 }
 
 /// Decrypts data using AES-128-CBC with PKCS7 padding.
 fn aes_128_cbc_decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes128CbcDec::new(key.into(), iv.into());
     cipher
-        .decrypt_padded_vec_mut::<Pkcs7>(data)
+        .decrypt_padded_vec::<Pkcs7>(data)
         .map_err(|_| Error::EciesDecryptionFailed("AES decryption failed".to_string()))
 }
 
 /// Encrypts data using AES-256-CBC with PKCS7 padding.
 fn aes_256_cbc_encrypt(data: &[u8], key: &[u8; 32], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes256CbcEnc::new(key.into(), iv.into());
-    Ok(cipher.encrypt_padded_vec_mut::<Pkcs7>(data))
+    Ok(cipher.encrypt_padded_vec::<Pkcs7>(data))
 }
 
 /// Decrypts data using AES-256-CBC with PKCS7 padding.
 fn aes_256_cbc_decrypt(data: &[u8], key: &[u8; 32], iv: &[u8; 16]) -> Result<Vec<u8>> {
     let cipher = Aes256CbcDec::new(key.into(), iv.into());
     cipher
-        .decrypt_padded_vec_mut::<Pkcs7>(data)
+        .decrypt_padded_vec::<Pkcs7>(data)
         .map_err(|_| Error::EciesDecryptionFailed("AES decryption failed".to_string()))
 }
 
