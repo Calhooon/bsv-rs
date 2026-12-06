@@ -67,6 +67,18 @@ OUTSIDE_SETS = {
     "src/transaction/beef_stream/cursor_ranges_tests/held.rs":
         "tests: a child module of the test-only `cursor_ranges_tests`",
 }
+# #1187: a probe of a diff measures every file under `src/` it changes. A file no surface
+# names (outside every surface's home, not a test-only module) is measured in the probe's
+# own shard, `rest`, which no complete run, night or record holds: SURFACES and their
+# figures (COMPLETE_SHARDS, the rates, the floors) are the six surfaces' alone, so the
+# complete run's matrix and cost are what they were. A `rest` file whose whole set holds no
+# binary (no test names its module, its row or one of its items) is refused by name, never
+# measured against `--lib` alone; one whose stage one alone is empty runs `--lib` and then
+# its set in stage two, as a surface's file does.
+PROBE_REST = "rest"
+# The rest's shard builds the Test Suite's word: the WebSocket transport is `websocket`'s,
+# outside `full`, and under `full,http` alone its mutants would rewrite unbuilt text.
+PROBE_REST_FEATURES = "full,http,websocket"
 # The surfaces the 80 percent floor holds whatever the record says (#602).
 GATE_SURFACES = ("script", "beef", "merkle")
 # #602: 80 percent caught on the interpreter and the BEEF and Merkle readers,
@@ -83,6 +95,13 @@ OUTCOMES = {
 
 def test_skips(surface):
     """Keep the relevant unit namespace and leave cost checks to the full gate."""
+    if surface == PROBE_REST:
+        # #1187: the rest spans every module, so no unit namespace is skipped; the
+        # wall-clock bound and the Merkle randomized equivalence runs are left to the full
+        # gate, as on every surface that keeps them.
+        return ["the_whole_path_walks_a_wide_bump_in_linear_time",
+                "transaction::merkle_path::linear_unit_tests::linear_root_equivalence_tests::"]
+
     def modules(path):
         return [name for name in re.findall(
             r"^(?:pub(?:\([^)]*\))? )?mod (\w+)\s*[;{]", Path(path).read_text(), re.MULTILINE)
@@ -240,6 +259,8 @@ SURFACE_TESTS = {"wire": ["wire_tracing_sink"],
 
 def surface_features(surface):
     """The surface's `--features` word: `full,http` unless it names its own (#603)."""
+    if surface == PROBE_REST:
+        return PROBE_REST_FEATURES
     return SURFACE_FEATURES.get(surface, "full,http")
 
 
@@ -250,10 +271,16 @@ def selection(files, root=Path("."), tree=None):
     tree = tree or affected_tests.Tree(root)
     by_module = {}
     for file in files:
-        module = file.split("/")[1]
+        module = module_of(file)
         if module not in by_module:
             by_module[module] = sorted(tree.direct(module) - affected_tests.APART - COST_CHECKS)
-    return {file: by_module[file.split("/")[1]] for file in sorted(files)}
+    return {file: by_module[module_of(file)] for file in sorted(files)}
+
+
+def module_of(file):
+    """A source's top module: `src/<m>/...` is `m`, a crate-root `src/<m>.rs` is `m` (#1187:
+    a probe reaches `src/error.rs`, the module `error`)."""
+    return file.split("/")[1].removesuffix(".rs")
 
 
 def shard_tests(chosen, files):
@@ -354,7 +381,7 @@ def stage_one(chosen, root=Path("."), tree=None, surfaces=None):
 def mutation_args(surface, shard, files=(), tests=None):
     """The shard's cargo-mutants command; `tests` the plan's union for it, else the union
     of the selections of the surface's measured files that `files` (paths or globs) name."""
-    patterns = SURFACES[surface]
+    patterns = SURFACES.get(surface, [])
     if tests is None:
         named = {str(p) for pattern in files for p in Path().glob(pattern)}
         measured = [f for f, s in measured_files().items()
@@ -615,14 +642,19 @@ def run(args):
 
 
 def run_shard(args, metadata):
+    plan_path = getattr(args, "plan", None)
+    night = None if plan_path is None else json.loads(Path(plan_path).read_text())
+    if getattr(args, "surface", None) == PROBE_REST and (
+            night is None or night.get("probe_base") is None):
+        # #1187: the rest shard is a probe's alone; a night's or a complete run's plan holds
+        # no file of it, so neither runs one, and no folder is left behind.
+        raise SystemExit("the rest shard runs from a probe's plan alone (#1187)")
     root = args.output.resolve()
     # Never let an interrupted retry inherit an older run's successful evidence.
     root.mkdir(parents=True, exist_ok=False)
     files, allow_empty, tests = list(args.file), False, None
-    plan_path = getattr(args, "plan", None)
-    if plan_path is not None:
+    if night is not None:
         # Cut 7: an incremental plan names the files to mutate; a complete one, the globs.
-        night = json.loads(Path(plan_path).read_text())
         if night["mode"] in ("incremental", PROBE_MODE):
             files, allow_empty = night["files"].get(args.surface, []), True
             if not files:
@@ -721,7 +753,9 @@ def run_shard(args, metadata):
 
 def timeout_args(surface):
     """The shard's limits, the same for its pass and each lone re-run."""
-    return ["--minimum-test-timeout", str(MINIMUM_TEST_TIMEOUT[surface]),
+    minimum = (max(MINIMUM_TEST_TIMEOUT.values()) if surface == PROBE_REST
+               else MINIMUM_TEST_TIMEOUT[surface])
+    return ["--minimum-test-timeout", str(minimum),
             "--timeout-multiplier", str(TEST_TIMEOUT_MULTIPLIER), "--build-timeout", "300",
             "--jobs", "1"]
 
@@ -1734,6 +1768,31 @@ def measured_files(root=Path(".")):
             if not is_test_only(str(p.relative_to(root)), root)}
 
 
+def probe_files(root=Path(".")):
+    """Every file a probe of a diff can measure, with its surface (#1187): the measured files,
+    and every other `.rs` under `src/` outside the surfaces' homes that is no test-only module,
+    in the probe's own `rest`."""
+    found = measured_files(root)
+    homes = [h for paths in SURFACE_HOMES.values() for h in paths]
+    for p in sorted((root / "src").rglob("*.rs")):
+        path = str(p.relative_to(root))
+        if (path not in found and not any(path.startswith(h) for h in homes)
+                and not is_test_only(path, root)):
+            found[path] = PROBE_REST
+    return found
+
+
+def no_test_set(files, sets):
+    """The probe's refusal (#1187): each `rest` file of `files` whose whole set holds no
+    binary. A file whose stage one alone is empty is no refusal: it runs `--lib`, and its
+    survivors its set in stage two, as a surface's file does."""
+    unreached = [f for f in sorted(files) if not sets.get(f)]
+    if unreached:
+        raise SystemExit("a probe measures no file against --lib alone (#1187): "
+                         + "; ".join(f"{f}: no test in its set (no binary names its module, "
+                                     f"its row or one of its items)" for f in unreached))
+
+
 def tested_by(path, measured, root=Path(".")):
     """The measured files a test-only source tests (#666 fold, F1 and F2): its directory's
     measured files and the module whose `mod` line (or `#[path]`) declares it."""
@@ -2418,7 +2477,7 @@ def timing(args):
         row["mutant_minutes"] = round(one + two, 1)
         row["fixed_minutes"] = (round(row["job_minutes"] - row["mutant_minutes"], 1)
                                 if row["ended"] == "complete" else None)
-    shards.sort(key=lambda r: (list(SURFACES).index(r["surface"]),
+    shards.sort(key=lambda r: ([*SURFACES, PROBE_REST].index(r["surface"]),
                                int(r["shard"].split("/")[0])))
     write_json(args.output, {"schema": "shard-minutes/1", "run_id": args.run_id,
                              "commit": args.commit, "shards": shards})
@@ -2445,9 +2504,18 @@ def shard_matrix(files_by_surface, mode, base_files=None, surface_targets=None, 
     (`derived_shards`, each row's estimate its surface's expected longest shard), else
     COMPLETE_SHARDS; the night's by its estimated minutes."""
     matrix = []
-    for surface in SURFACES:
+    for surface in [*SURFACES, PROBE_REST]:
         files = files_by_surface.get(surface, [])
         if not files:
+            continue
+        if surface == PROBE_REST:
+            # #1187: the probe's one shard of the rest, estimated at the dearest surface's
+            # rate a mutant, 20 mutants a file, and the minutes of its set's binaries.
+            targets = (surface_targets or {}).get(surface, 0)
+            minutes = len(files) * 20 * (max(MINUTES_PER_MUTANT.values())
+                                         + targets * MINUTES_PER_TARGET)
+            matrix.append({"surface": surface, "shard": "0/1", "label": f"{surface}-0-1",
+                           "estimated_minutes": round(minutes)})
             continue
         minutes = surface_minutes(surface, files, mode, base_files,
                                   (surface_targets or {}).get(surface))
@@ -2511,7 +2579,7 @@ def probe_diff(repo, base, commit, measured=None):
     options = ["--no-color", "--no-ext-diff", "--no-renames", "--diff-filter=d",
                "--src-prefix=a/", "--dst-prefix=b/", merge_base, commit, "--", "src/"]
     src_files = sorted(git(repo, "diff", "--name-only", *options).split())
-    measured = measured_files(repo) if measured is None else measured
+    measured = probe_files(repo) if measured is None else measured
     return {"ref": base, "base_commit": base_commit, "merge_base": merge_base,
             "src_files": src_files, "files": [f for f in src_files if f in measured],
             "diff": git(repo, "diff", *options)}
@@ -2525,15 +2593,37 @@ def probe_diff_text(found):
                 f"file is left out): nothing to mutate, no shard runs.")
     if not found["files"]:
         named = ", ".join(f"`{f}`" for f in found["src_files"])
-        return (f"Mode: a probe of {against}: it changes {named}, no measured file (the six "
-                f"surfaces' globs): nothing to mutate, no shard runs.")
-    return (f"Mode: a probe of {against}: {len(found['files'])} measured files, "
+        return (f"Mode: a probe of {against}: it changes {named}, no file a probe measures "
+                f"(each a test-only module): nothing to mutate, no shard runs.")
+    return (f"Mode: a probe of {against}: {len(found['files'])} files a probe measures (#1187), "
             + ", ".join(f"`{f}`" for f in found["files"]) + ".")
 
 
+def rest_refusal(repo, files, tree=None):
+    """#1187: the `rest` files among a diff's, each to its set and its stage one; a file whose
+    set is empty refused (`no_test_set`) before any shard is planned."""
+    import affected_tests
+    probed = probe_files(repo)
+    rest = [f for f in files if probed.get(f) == PROBE_REST]
+    if not rest:
+        return {}, {}
+    tree = tree or affected_tests.Tree(repo)
+    # A file of a module directory, or a crate-root file a directory of `src/` shares its
+    # name with: its module's direct set (#685). Any other crate-root file is no module the
+    # tests' graph keys by: its set is the binaries naming it, its row or one of its items,
+    # read by stage one over every binary.
+    nested = [f for f in rest if module_of(f) in tree.modules]
+    every = sorted(set(tree.texts) - affected_tests.APART - COST_CHECKS)
+    chosen = {**selection(nested, repo, tree), **{f: every for f in rest if f not in nested}}
+    stage_sets = stage_one(chosen, repo, tree, {f: PROBE_REST for f in rest})
+    sets = {f: (s if f in nested else stage_sets[f]) for f, s in chosen.items()}
+    no_test_set(rest, sets)
+    return sets, stage_sets
+
+
 def probe_diff_step(args):
-    """The pin job's read of a probe's diff (#705): a diff that changes no measured
-    file says so and skips every later step (`skip=true`), so the run ends green unbuilt.
+    """The pin job's read of a probe's diff (#705): a diff that changes no file a probe
+    measures (#1187) says so and skips every later step (`skip=true`), so the run ends green unbuilt.
     The plan's refusals of the dispatch come first, so a refused dispatch is never a skip."""
     if (getattr(args, "probe", None) or "").strip():
         raise SystemExit("a probe measures one file or one diff: dispatch probe_file or "
@@ -2542,6 +2632,7 @@ def probe_diff_step(args):
         raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
                          "incremental mode")
     found = probe_diff(args.repo, args.base, args.commit)
+    rest_refusal(args.repo, found["files"])
     text = probe_diff_text(found)
     skip = not found["files"]
     print(text)
@@ -2596,13 +2687,13 @@ def plan(args):
         result["probe"] = probe
         files = {probe}
     elif probe_base is not None:
-        # The probe of a diff (#705): the measured files the diff changes, each shard listing
+        # The probe of a diff (#705): the files a probe measures (#1187) the diff changes, each shard listing
         # only the mutants on its lines; the reach rule and the record unread, as a probe's.
         if args.mode == "complete":
             raise SystemExit("a probe of a diff measures its diff: dispatch it with the "
                              "incremental mode")
         base_record = None
-        found = probe_diff(repo, probe_base, commit, measured)
+        found = probe_diff(repo, probe_base, commit, probe_files(repo))
         diff_path = Path(args.output).parent / PROBE_DIFF
         diff_path.parent.mkdir(parents=True, exist_ok=True)
         diff_path.write_bytes(found["diff"].encode())
@@ -2659,16 +2750,20 @@ def plan(args):
         result.update(mode="incremental", lockfile="carry")
     by_surface = {}
     for file in sorted(files):
-        by_surface.setdefault(measured[file], []).append(file)
+        by_surface.setdefault(measured.get(file, PROBE_REST), []).append(file)
     result["files"] = by_surface
     # #685: each measured file's targets, and each surface's union over tonight's files.
     import affected_tests
     tree = affected_tests.Tree(repo)
     chosen = selection(measured, repo, tree)
+    # #1187: a probe's `rest` files, their sets and stage one beside the measured files'.
+    rest_chosen, rest_stages = rest_refusal(repo, by_surface.get(PROBE_REST, []), tree)
+    chosen = {**chosen, **rest_chosen}
     result["selection"] = chosen
     # #705: each file's stage one, the reaching rows of its set; stage two is the shard's set.
     result["confirmation"] = CONFIRMATION_STAGES
-    result["stage_one"] = stage_one(chosen, repo, tree, measured)
+    result["stage_one"] = {**stage_one({f: s for f, s in chosen.items() if f in measured},
+                                       repo, tree, measured), **rest_stages}
     result["surface_tests"] = {s: shard_tests(chosen, f) for s, f in by_surface.items()}
     result["lib_only"] = sorted(f for f in measured if not chosen[f])
     # #705's six-hour finding: a complete run's counts from the measured minutes in the tree.
@@ -3108,7 +3203,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="operation", required=True)
     runner = subs.add_parser("run")
-    runner.add_argument("--surface", choices=SURFACES, required=True)
+    runner.add_argument("--surface", choices=[*SURFACES, PROBE_REST], required=True)
     runner.add_argument("--shard", default="0/1")
     runner.add_argument("--file", action="append", default=[])
     runner.add_argument("--output", type=Path, required=True)

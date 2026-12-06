@@ -3098,9 +3098,10 @@ class ProbeOfADiff705(unittest.TestCase):
         self.assertEqual(out.read_text(), "skip=true\n")
         self.assertIn("adds or changes no line of `src/` (a deleted file is left out): "
                       "nothing to mutate", summary.read_text())
-        # A line of `src/` outside the six surfaces: said by name, no shard either.
-        self.edit("src/lib.rs", "// a comment\n")
-        self.fixture.git("commit", "-q", "-am", "the crate root")
+        # A line of `src/` in a test-only module alone: said by name, no shard either
+        # (#1187: a file outside the six surfaces is probed, `ProbeReachesEveryFile1187`).
+        self.edit("src/transaction/beef/reference_tests.rs", "// a comment\n")
+        self.fixture.git("commit", "-q", "-am", "a unit test")
         out.unlink()
         with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}), \
                 patch("sys.stdout", new=io.StringIO()):
@@ -3108,7 +3109,8 @@ class ProbeOfADiff705(unittest.TestCase):
                 base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
                 probe=None, mode="incremental"))
         self.assertEqual(out.read_text(), "skip=true\n")
-        self.assertIn("`src/lib.rs`, no measured file", summary.read_text())
+        self.assertIn("`src/transaction/beef/reference_tests.rs`, no file a probe measures",
+                      summary.read_text())
 
     def test_705_both_probe_inputs_at_once_are_refused(self):
         with self.assertRaisesRegex(SystemExit, "dispatch probe_file or probe_base, not both"):
@@ -3151,6 +3153,202 @@ class ProbeOfADiff705(unittest.TestCase):
         self.assertNotEqual(planned["probe_base"]["base_commit"], self.fixture.base)
         self.assertEqual(planned["files"], {"script": ["src/script/script.rs"]})
         self.assertNotIn("beef", (self.repo / "plan" / "probe.diff").read_text())
+
+
+class ProbeReachesEveryFile1187(unittest.TestCase):
+    """#1187: a probe of a diff measures every file under `src/` it changes, not the six
+    surfaces' alone. A file no surface names is measured in the probe's own shard, `rest`,
+    which no complete run, night or record holds; a file of it whose whole set holds no
+    binary is refused by name, never measured against nothing, and one whose stage one alone
+    is empty is probed by its set, as a surface's file is."""
+
+    def setUp(self):
+        self.diff = ProbeOfADiff705("test_705_a_diff_of_two_files_plans_their_mutants_in_one_shard")
+        self.diff.setUp()
+        self.addCleanup(self.diff.doCleanups)
+        self.fixture, self.repo = self.diff.fixture, self.diff.repo
+
+    def commit(self, *edits):
+        self.fixture.git("checkout", "-q", "-b", "change")
+        for path, line in edits:
+            self.diff.edit(path, line)
+        self.fixture.git("commit", "-q", "-am", "the pull request")
+
+    def pin_step(self):
+        out = self.repo / "github_output"
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": ""}), \
+                patch("sys.stdout", new=io.StringIO()) as printed:
+            nightly.probe_diff_step(argparse.Namespace(
+                base="beta", commit=self.fixture.git("rev-parse", "HEAD"), repo=self.repo,
+                probe=None, mode="incremental"))
+        return out.read_text(), printed.getvalue()
+
+    def test_a_changed_file_outside_the_six_surfaces_is_probed_1187(self):
+        self.commit(("src/transaction/broadcaster.rs", "pub fn sent() -> bool { true }\n"))
+        skip, printed = self.pin_step()
+        self.assertEqual(skip, "skip=false\n")
+        self.assertIn("`src/transaction/broadcaster.rs`", printed)
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/transaction/broadcaster.rs"]})
+        self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]],
+                         [("rest", "0/1")])
+        self.assertEqual(planned["probe_base"]["files"], ["src/transaction/broadcaster.rs"])
+        # Its first stage is the row naming it, its second the module's direct set.
+        self.assertEqual(planned["stage_one"]["src/transaction/broadcaster.rs"],
+                         ["unrelated_tests"])
+        self.assertEqual(planned["surface_tests"]["rest"],
+                         ["transaction_tests", "unrelated_tests"])
+        # The record's measured files stay the six surfaces'.
+        self.assertNotIn("src/transaction/broadcaster.rs", planned["measured"])
+
+    def test_a_diff_across_a_surface_and_the_rest_plans_a_shard_for_each_1187(self):
+        self.commit(("src/script/script.rs", "pub fn added() -> bool { true }\n"),
+                    ("src/transaction/broadcaster.rs", "pub fn sent() -> bool { true }\n"))
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"script": ["src/script/script.rs"],
+                                            "rest": ["src/transaction/broadcaster.rs"]})
+        self.assertEqual([(m["surface"], m["shard"]) for m in planned["matrix"]],
+                         [("script", "0/1"), ("rest", "0/1")])
+
+    def test_a_file_whose_set_is_empty_is_refused_by_name_1187(self):
+        # No binary names `primitives`: the file's whole set is empty.
+        self.commit(("src/primitives/hash.rs", "pub fn sha512() {}\n"),
+                    ("src/transaction/broadcaster.rs", "pub fn sent() -> bool { true }\n"))
+        words = "src/primitives/hash.rs: no test in its set"
+        with self.assertRaisesRegex(SystemExit, re.escape(words)) as refused:
+            self.diff.plan("beta")
+        # The file with a set is not named.
+        self.assertNotIn("broadcaster", str(refused.exception))
+        # The pin step refuses it too, and writes no skip: the run is red, never green.
+        out = self.repo / "github_output"
+        with self.assertRaisesRegex(SystemExit, re.escape(words)):
+            self.pin_step()
+        self.assertFalse(out.exists())
+
+    def test_a_file_with_an_empty_stage_one_is_probed_by_its_whole_set_1187(self):
+        # A file of `transaction` no row names and no test names an item of: its stage one
+        # is empty, its set the module's, so it runs `--lib` and then that set.
+        (self.repo / "src/transaction/fee.rs").write_text("fn fee() {}\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "a fee module")
+        self.commit(("src/transaction/fee.rs", "pub fn rate() -> u64 { 1 }\n"))
+        skip, _ = self.pin_step()
+        self.assertEqual(skip, "skip=false\n")
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/transaction/fee.rs"]})
+        self.assertEqual(planned["stage_one"]["src/transaction/fee.rs"], [])
+        self.assertEqual(planned["selection"]["src/transaction/fee.rs"],
+                         ["transaction_tests", "unrelated_tests"])
+        self.assertEqual(planned["surface_tests"]["rest"],
+                         ["transaction_tests", "unrelated_tests"])
+
+    def test_a_crate_root_file_is_read_by_the_tests_naming_it_1187(self):
+        # `src/error/` is no directory of the fixture: its set is the binaries naming it.
+        (self.repo / "tests/rows/error_words.md").write_text(
+            "| `error_words.rs` | 1 | default | `src/error.rs`'s words |\n")
+        (self.repo / "tests/error_words.rs").write_text("use bsv_rs::error::Error;\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "a row for the error module")
+        self.commit(("src/error.rs", "pub fn words() {}\n"))
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/error.rs"]})
+        self.assertEqual(planned["stage_one"]["src/error.rs"], ["error_words"])
+        self.assertEqual(planned["surface_tests"]["rest"], ["error_words"])
+
+    def test_a_crate_root_file_with_a_module_directory_takes_its_module_s_set_1187(self):
+        # `src/error/` exists: `src/error.rs` is the module `error`, its set that module's
+        # direct set (no row names the file).
+        (self.repo / "src/error").mkdir()
+        (self.repo / "src/error/decline.rs").write_text("fn decline() {}\n")
+        (self.repo / "tests/error_kinds.rs").write_text("use bsv_rs::error::Kind;\n")
+        self.fixture.git("add", "-A")
+        self.fixture.git("commit", "-q", "-m", "the error module's directory")
+        self.commit(("src/error.rs", "pub fn words() {}\n"))
+        planned = self.diff.plan("beta")
+        self.assertEqual(planned["files"], {"rest": ["src/error.rs"]})
+        self.assertEqual(planned["selection"]["src/error.rs"], ["error_kinds"])
+        self.assertEqual(planned["surface_tests"]["rest"], ["error_kinds"])
+
+    def test_the_rest_shard_refuses_to_run_without_a_probe_s_plan_1187(self):
+        out = self.repo / "rest-out"
+        with self.assertRaisesRegex(SystemExit, re.escape("from a probe's plan alone")):
+            nightly.run_shard(argparse.Namespace(surface="rest", shard="0/1", file=[],
+                                                 output=out, plan=None), {})
+        self.assertFalse(out.exists())
+
+    def test_the_rest_shard_refuses_a_plan_that_is_not_a_probe_s_1187(self):
+        # A night's plan (or a complete run's) carries no `probe_base`: a `rest` shard is
+        # refused from it in the same words, ahead of any folder, whatever files it names.
+        with tempfile.TemporaryDirectory() as scratch:
+            for night in ({"mode": "incremental", "files": {"rest": ["src/public_address.rs"]},
+                           "surface_tests": {"rest": ["--lib"]}},
+                          {"mode": "complete", "files": {}, "surface_tests": {}}):
+                plan = Path(scratch) / "plan.json"
+                nightly.write_json(plan, night)
+                out = Path(scratch) / "rest-out"
+                with self.assertRaisesRegex(SystemExit, re.escape("from a probe's plan alone")):
+                    nightly.run_shard(argparse.Namespace(surface="rest", shard="0/1", file=[],
+                                                         output=out, plan=plan), {})
+                self.assertFalse(out.exists())
+
+    def test_timing_reads_a_probe_s_rest_shard_1187(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            jobs = []
+            for surface in ("rest", "beef"):
+                where = root / "art" / f"mutants-{surface}-0-1" / "run"
+                nightly.write_json(where / "run.json", {"surface": surface, "shard": "0/1",
+                                                        "confirmation": 2})
+                nightly.write_json(where / "candidates.json", [{"name": "m0"}])
+                nightly.write_json(where / "stage/1/0" / "outcomes.json", {"outcomes": [
+                    {"scenario": "Baseline", "summary": "Success",
+                     "phase_results": [{"duration": 60}]},
+                    {"scenario": {"Mutant": {"name": "m0"}}, "summary": "CaughtMutant",
+                     "phase_results": [{"duration": 60}]}]})
+                jobs.append({"name": f"Mutants ({surface}, 0/1)", "conclusion": "success",
+                             "startedAt": "2026-12-02T01:00:00Z",
+                             "completedAt": "2026-12-02T02:00:00Z"})
+            nightly.write_json(root / "jobs.json", {"jobs": jobs})
+            nightly.timing(argparse.Namespace(artifacts=root / "art", jobs=root / "jobs.json",
+                                              run_id="1", commit="c" * 40,
+                                              output=root / "timing.json"))
+            rows = json.loads((root / "timing.json").read_text())["shards"]
+        self.assertEqual([r["surface"] for r in rows], ["beef", "rest"])
+
+    def test_a_test_only_module_is_still_no_file_to_measure_1187(self):
+        self.commit(("src/transaction/beef/reference_tests.rs", "// a comment\n"))
+        skip, printed = self.pin_step()
+        self.assertEqual(skip, "skip=true\n")
+        self.assertIn("no file a probe measures", printed)
+
+    def test_the_rest_shard_runs_the_whole_library_under_the_test_suite_s_word_1187(self):
+        args = nightly.mutation_args("rest", "0/1", ["src/transaction/broadcaster.rs"], ["t"])
+        self.assertEqual(args[args.index("--features") + 1], "full,http,websocket")
+        self.assertEqual(args[args.index("--file") + 1], "src/transaction/broadcaster.rs")
+        self.assertEqual(args.count("--file"), 1)
+        skips = [a.split("--skip=", 1)[1] for a in args if a.startswith("--cargo-test-arg=--skip=")]
+        self.assertEqual(skips, [
+            "the_whole_path_walks_a_wide_bump_in_linear_time",
+            "transaction::merkle_path::linear_unit_tests::linear_root_equivalence_tests::"])
+        limits = nightly.timeout_args("rest")
+        self.assertEqual(limits[limits.index("--minimum-test-timeout") + 1],
+                         str(max(nightly.MINIMUM_TEST_TIMEOUT.values())))
+        # The run step takes the shard's surface.
+        seen = []
+        with patch.object(nightly, "run", side_effect=lambda a: seen.append(a.surface) or 0), \
+                patch("sys.argv", ["nightly_mutants.py", "run", "--surface", "rest",
+                                   "--output", "out"]):
+            status = nightly.main()
+        self.assertEqual((status, seen), (0, ["rest"]))
+
+    def test_no_complete_run_or_night_measures_the_rest_1187(self):
+        self.assertNotIn("rest", nightly.SURFACES)
+        self.assertNotIn("src/transaction/broadcaster.rs", nightly.measured_files(self.repo))
+        self.assertIn("src/transaction/broadcaster.rs", nightly.probe_files(self.repo))
+        self.assertEqual(nightly.probe_files(self.repo)["src/transaction/broadcaster.rs"], "rest")
+        planned = self.diff.plan(None, mode="complete")
+        self.assertNotIn("rest", planned["files"])
+        self.assertNotIn("rest", {m["surface"] for m in planned["matrix"]})
 
 
 class ProbeOfADiffShard705(unittest.TestCase):

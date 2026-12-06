@@ -436,12 +436,12 @@ read as added, so every mutant in it is listed whatever its text. The pin job
 reads the diff of `src/` before anything is installed (`nightly_mutants.py
 probe-diff`), after the plan's refusals of the dispatch (`probe_file` and
 `probe_base` together, `probe_base` with the complete mode, a base that names
-no commit); a diff that adds or changes no line of a measured file says so in
-the summary and skips every later step and job, so the run ends green there
-with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
+no commit); a diff that adds or changes no line of a file a probe measures
+says so in the summary and skips every later step and job, so the run ends
+green there with nothing built. Otherwise the plan (`--probe-base`, mode `probe`) writes
 the diff beside `plan.json` with its digest, one shard per surface the diff
-touches, and each shard lists its candidates by cargo-mutants' own `--in-diff`
-of it (27.1.0), then runs the two stages and the lone re-run as a night's
+touches (and the `rest` shard, below), and each shard lists its candidates
+by cargo-mutants' own `--in-diff` of it (27.1.0), then runs the two stages and the lone re-run as a night's
 shard does. A surface's mutants run in one shard whatever their number, under
 the job's 360 minutes: a diff across many files of one surface may need a
 complete run instead. The score job lists each missed mutant (its file, the
@@ -450,6 +450,31 @@ counts, judges no floor (the floors judge complete runs alone), checks that
 each shard ran on the plan's diff by its digest, and is red only on missing or
 broken evidence; no record is written, and the fuzz stage, both full-set
 dispatches and the bench skip.
+
+**Every file under `src/` is in a probe's reach (#1187).** A probe of a diff
+measures every `.rs` file under `src/` the diff changes: a file no surface names
+(outside every surface's home, `SURFACE_HOMES`, and no test-only module) is
+measured in a shard of its own, `rest 0/1`, beside the surfaces' shards
+(`probe_files`). The `rest` shard builds the Test Suite's word,
+`full,http,websocket` (the WebSocket transport is outside `full`), skips no
+unit-test module (it spans every module) but the cost checks every surface
+leaves to the full gate, takes the largest surface's minimum test timeout, and
+runs the two stages as a surface's shard does. A file of a module directory,
+or a crate-root file a directory of `src/` shares its name with (`src/error.rs`
+takes the module `error`'s set), takes its module's direct set (#685); any
+other crate-root file (`src/lib.rs`, `src/public_address.rs`) is no module the
+tests' graph keys by, so its set is the binaries naming it, by its row or one
+of its items. A `rest` file whose set holds no binary (no test names its
+module, its row or one of its items) is refused by name, in the pin job and
+again in the plan, so the run is red and the file is never measured against
+`--lib` alone; a file whose stage one alone is empty (stage one, below: no row
+under `tests/rows/` names it and no test names one of its items) runs stage one
+on `--lib` and sends its survivors to stage two with the shard's whole set, as
+a surface's file does. `rest` is the probe's alone: it is no surface of
+`SURFACES`, so no complete run, night, record, floor or `surface` dispatch
+holds it (and `nightly_mutants.py run --surface rest` refuses to run from any
+plan but a probe's), and the complete run's matrix and cost are what they were.
+`probe_file` still names a measured file of the six surfaces.
 
 **The probed head (`probe_head`).** Empty by default (the dispatched commit),
 or a branch of this repository or a full sha on one: the pin job reads the
@@ -491,7 +516,8 @@ The full sets' and the bench's dispatches, whose runs read the repository's
 secrets (the dependents' read token, the bench's corpus token), skip under
 either probe.
 
-A probe holds one slot a surface its diff touches, at most six. A full run's
+A probe holds one slot a surface its diff touches, the `rest` shard
+counted as one, at most seven. A full run's
 concurrency group is the dispatched ref's (`nightly-<ref>`), one run at a time,
 never cancelled in progress. A probe's group carries the head it measures and
 its file after a space (`nightly-<ref> probe <head> <file>`: its `probe_head`,
