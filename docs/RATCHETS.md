@@ -69,7 +69,14 @@ Use `--record` only in a PR that explicitly says it records a new baseline.
 Keep that baseline update in its own commit. `--record` requires committed
 sources, unless `--revision COMMIT` explicitly selects a committed snapshot.
 It replaces the whole baseline and records the measured commit, rather than
-editing individual limits. CI compares the proposed baseline with the PR
+editing individual limits. The record is written on a tree whose parent is
+already on the line: a landing prepared ahead of the one before it writes the
+record again once that one has merged, so the commit it names is one the line
+holds. `--check` refuses a record whose `source_commit` is not in the history
+of the commit it checks, naming that commit (exit 2); in a shallow checkout,
+where that history cannot be read, it says so in one line and refuses nothing.
+CI's `lint` job checks out the whole history (`fetch-depth: 0`), so the check
+is read there at no extra cost. CI compares the proposed baseline with the PR
 base (or previous push; `ratchet` is a required context, so it stays on every
 push when the measurements leave it, 2026-10-27) using `--against`, so raising a recorded limit cannot
 hide an increase in code. An ancestor without a baseline is the bootstrap
@@ -86,8 +93,9 @@ The record was lowered to the tree at `d2b38cc103dddafe6bc19ab3af45e093cf7568ac`
 (8,257), 2,470 pedantic warnings (2,661), one function over the complexity
 bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
 7 stood; none was new. The record was written again from the tree at
-`d08f6623723fe45dfb581c8eaff954e121f204a7` (#1316), after the splits of #1187
-had taken 27 of those files under 800 lines: 2 files over 800 lines
+`1be26401a99ec373058cecb34e61cfe0a269618d` (#1316), after the splits of #1187
+had taken 27 of those files under 800 lines (the record of #1372 named a commit
+with the same tree that the line does not hold): 2 files over 800 lines
 (`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
 its limit), the other six counters as before. Where each counter's weight sits
 by module, the 56

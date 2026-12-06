@@ -158,15 +158,56 @@ fn working_copy(root: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn materialize(root: &Path, revision: Option<&str>) -> Result<Tree> {
+/// The commit `revision` names (`HEAD` when `None`), as its full id.
+pub fn commit_of(root: &Path, revision: Option<&str>) -> Result<String> {
     let rev = format!("{}^{{commit}}", revision.unwrap_or("HEAD"));
     let commit = String::from_utf8(git(
         root,
         &["rev-parse", "--verify", "--end-of-options", &rev],
     )?)?;
+    Ok(commit.trim().into())
+}
+
+/// Whether the record's `source` commit is in the history of `commit`, the commit checked.
+///
+/// `Ok(None)`: it is. `Err`: it is not, the refusal naming `source`. `Ok(Some(line))`: the
+/// checkout is shallow, so the history cannot be read in full; the line says so and nothing
+/// is refused.
+pub fn source_in_history(root: &Path, source: &str, commit: &str) -> Result<Option<String>> {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "merge-base",
+            "--is-ancestor",
+            "--end-of-options",
+            source,
+            commit,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if status.success() {
+        return Ok(None);
+    }
+    let shallow = String::from_utf8(git(root, &["rev-parse", "--is-shallow-repository"])?)?;
+    if shallow.trim() == "true" {
+        return Ok(Some(format!(
+            "the checkout is shallow, so whether the record's source_commit {source} is in \
+             the history of {commit} is not read"
+        )));
+    }
+    Err(format!(
+        "the record's source_commit {source} is not in the history of the checked commit \
+         {commit}; write the record again with --record on a commit of the line"
+    )
+    .into())
+}
+
+pub fn materialize(root: &Path, revision: Option<&str>) -> Result<Tree> {
     let tree = Tree {
         path: scratch(root)?,
-        commit: commit.trim().into(),
+        commit: commit_of(root, revision)?,
     };
     if revision.is_some() {
         let archive = git(root, &["archive", "--format=tar", &tree.commit])?;
@@ -964,6 +1005,81 @@ mod tests {
             folder,
             commit: commit.trim().into(),
         })
+    }
+
+    /// Runs `git` in `dir` with no user or system configuration and a fixed identity.
+    fn fixture_git(dir: &Path, args: &[&str]) -> Result<String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=ratchet test",
+                "-c",
+                "user.email=ratchet@test.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()?;
+        if !output.status.success() {
+            return Err(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        Ok(String::from_utf8(output.stdout)?.trim().into())
+    }
+
+    #[test]
+    fn a_record_naming_a_commit_outside_the_history_is_refused_and_named() -> Result<()> {
+        let repository = new_repository(None)?;
+        let dir = repository.folder.0.as_path();
+        let line = repository.commit.as_str();
+        // A commit with the same tree and another message: the shape of a landing whose
+        // record was written before the commit under it was rebuilt.
+        let aside = fixture_git(dir, &["commit-tree", "HEAD^{tree}", "-m", "rebuilt"])?;
+        std::fs::write(dir.join("src/lib.rs"), "//! fixture, edited\n")?;
+        fixture_git(dir, &["commit", "--quiet", "--all", "--message", "next"])?;
+        let checked = fixture_git(dir, &["rev-parse", "HEAD"])?;
+        assert_ne!(aside, line);
+
+        assert!(source_in_history(dir, line, &checked)?.is_none());
+        assert!(source_in_history(dir, &checked, &checked)?.is_none());
+        for planted in [aside.clone(), "b".repeat(40)] {
+            let Err(error) = source_in_history(dir, &planted, &checked) else {
+                return Err(format!("a record naming {planted} was taken").into());
+            };
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the record's source_commit {planted} is not in the history of the \
+                     checked commit {checked}; write the record again with --record on a \
+                     commit of the line"
+                )
+            );
+        }
+
+        // A shallow checkout cannot read the history beyond its cut: one line, no refusal.
+        let shallow = Folder(crate::test_support::folder("ratchet-shallow")?);
+        let url = format!("file://{}", dir.display());
+        let clone = shallow.0.join("clone");
+        let clone_path = clone.to_str().ok_or("a scratch path that is no text")?;
+        fixture_git(
+            &shallow.0,
+            &["clone", "--quiet", "--depth", "1", &url, clone_path],
+        )?;
+        let note = source_in_history(&clone, line, &checked)?
+            .ok_or("a shallow checkout refused a commit beyond its cut")?;
+        assert!(note.starts_with("the checkout is shallow"), "{note}");
+        assert!(note.contains(line), "{note}");
+        Ok(())
     }
 
     /// Materializes the repository both ways the tool does (a commit through

@@ -102,6 +102,10 @@ fn run() -> Result<bool> {
     let baseline = if mode == Mode::Check {
         let baseline: Snapshot = serde_json::from_slice(&std::fs::read(&baseline_path)?)?;
         baseline.validate()?;
+        let checked = tree::commit_of(&root, revision.as_deref())?;
+        if let Some(line) = tree::source_in_history(&root, &baseline.source_commit, &checked)? {
+            eprintln!("ratchet: {line}");
+        }
         Some(baseline)
     } else {
         None
