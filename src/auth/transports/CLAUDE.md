@@ -9,17 +9,17 @@ This module provides transport layer implementations for sending and receiving a
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `mod.rs` | Module root with exports and usage examples | ~49 |
-| `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering; the default client bounds its connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`; after a body's last chunk until the answer's first byte, the gap plus `min(body length, 16 MiB) / 8,000 B/s` for the buffered bytes to drain), no total, a caller's client (`AuthFetch::with_client`) under its own bounds alone (#1162); its tests `fetch_client_tests.rs` | 132 |
-| `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | 1066 |
-| `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` | 85 |
+| `mod.rs` | Module root with exports and usage examples | 66 |
+| `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering; the default client bounds its connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`; after a body's last chunk until the answer's first byte, the gap plus `min(body length, 16 MiB) / 8,000 B/s` for the buffered bytes to drain), no total, a caller's client (`AuthFetch::with_client`) under its own bounds alone (#1162); its tests `fetch_client_tests.rs` | 159 |
+| `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types | 1,066 |
+| `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` | 138 |
 | `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) | 92 |
 | `http/body.rs` | #416: streaming caps, Content-Length check, 1 MiB handshake / 16 MiB application defaults, configurable through positive-safe-integer builders | 99 |
 | `http/response_bounds.rs` | #416: bounded hex signature, through the one form check `decode_signature_header` of `http.rs` (#1313); optional canonical 32-byte request ID; signed headers: 512, name 1–1,024 bytes, value ≤32,768 bytes, total ≤262,144 bytes; fetch's joined UTF-8 text; its tests `response_bounds_tests.rs` (#1313) | 127 |
-| `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) | 138 |
-| `http/json_syntax.rs` | Node 22 JSON syntax diagnostics after serde refuses; iterative, input-bounded states, no fixed depth cutoff, 20-unit context (#410) | ~310 |
-| `http/unauthenticated.rs` | A general answer's authentication (`http` feature, #354): `head` (the status, the status line's own reason phrase from hyper's `ext::ReasonPhrase`, the headers), `refuse_unauthenticated`, `sender` (the answer's identity key), the reference's `#validateResponseAuthentication` and `#createUnauthenticatedResponseError` with its body preview, an unsigned 429, 502, 503 or 504 a transport fault by `status_fault` | ~226 |
-| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature); `WebSocketTransportOptions` and `WebSocketTransport` print `base_url` through `crate::util::debug_redact::Url` (the secret Debug lane's second fold) | ~599 |
+| `http/general.rs` | General exchange moved from `http.rs`; applies response checks, preserves `certificateRequest`, omits an absent request ID; retains certificate header text for the Peer's JSON.stringify preimage (#426) | 140 |
+| `http/json_syntax.rs` | Node 22 JSON syntax diagnostics after serde refuses; iterative, input-bounded states, no fixed depth cutoff, 20-unit context (#410) | 308 |
+| `http/unauthenticated.rs` | A general answer's authentication (`http` feature, #354): `head` (the status, the status line's own reason phrase from hyper's `ext::ReasonPhrase`, the headers), `refuse_unauthenticated`, `sender` (the answer's identity key), the reference's `#validateResponseAuthentication` and `#createUnauthenticatedResponseError` with its body preview, an unsigned 429, 502, 503 or 504 a transport fault by `status_fault` | 255 |
+| `websocket_transport.rs` | WebSocket transport (requires `websocket` feature); `WebSocketTransportOptions` and `WebSocketTransport` print `base_url` through `crate::util::debug_redact::Url` (the secret Debug lane's second fold) | 565 |
 
 ## Key Exports
 

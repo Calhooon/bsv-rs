@@ -11,10 +11,10 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `mod.rs` | Module declarations and re-exports | 36 |
+| `mod.rs` | Module declarations and re-exports | 54 |
 | `hash.rs` | SHA-1, SHA-256, SHA-512, RIPEMD-160, HMAC, PBKDF2, HKDF (RFC 5869); the module's `#[path]` test children follow | 666 |
 | `hash_tests.rs`, `hash_hmac_kdf_tests.rs` | `hash.rs`'s unit tests: the single hashes, the incremental hashers, hash160, HMAC-SHA256 and PBKDF2; the UTF-8 SHA-256 cases, HMAC-SHA1 and HKDF (RFC 5869); `#[path]` test children of `hash.rs`, moved from it for the file-size ratchet (#1187); each compiled only while `hash.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 394, 345 |
-| `hash_state.rs` | `SeededState`, the crate's public per-process `BuildHasher` (SipHash-1-3; a state takes its key at its first hash, never when it is built: the key drawn once per process from `getrandom`, or, where the host refuses the draw then, a key derived from the one the standard hasher takes there, kept by that state alone for its life, never a panic; the module's documentation states the contract and what a caller on a hosted target does; opaque, `Debug` shows no key), and the `SeededHashMap`/`SeededHashSet`/`SeededIndexMap` aliases carried by every hashed collection the library holds; `clippy.toml`'s `disallowed-types`, denied in `src/lib.rs`, refuses the standard ones but at a site allowed with a listed reason (#1166, `tests/arch_seeded_collection_hashers.rs`) | ~600 |
+| `hash_state.rs` | `SeededState`, the crate's public per-process `BuildHasher` (SipHash-1-3; a state takes its key at its first hash, never when it is built: the key drawn once per process from `getrandom`, or, where the host refuses the draw then, a key derived from the one the standard hasher takes there, kept by that state alone for its life, never a panic; the module's documentation states the contract and what a caller on a hosted target does; opaque, `Debug` shows no key), and the `SeededHashMap`/`SeededHashSet`/`SeededIndexMap` aliases carried by every hashed collection the library holds; `clippy.toml`'s `disallowed-types`, denied in `src/lib.rs`, refuses the standard ones but at a site allowed with a listed reason (#1166, `tests/arch_seeded_collection_hashers.rs`) | 628 |
 | `symmetric.rs` | AES-256-GCM encryption (32-byte nonce for BSV SDK compatibility): `SymmetricKey` and its impls; the module's `#[path]` test children follow | 351 |
 | `symmetric_tests.rs`, `symmetric_aesgcm_tests.rs` | `SymmetricKey`'s unit tests: the constructors, the round trip and its refusals, the cross-SDK and JSON vectors; the AES-GCM edge cases and tampering; `#[path]` test children of `symmetric.rs`, moved from it for the file-size ratchet (#1187); each compiled only while `symmetric.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 436, 299 |
 | `encoding.rs` | Hex, Base58, Base58Check, Base64, UTF-8; the module's public paths (it re-exports what `encoding/` holds) | 460 |
@@ -28,8 +28,8 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 | `drbg.rs` | HMAC-DRBG for RFC 6979 deterministic signatures | 201 |
 | `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature; the module's `#[path]` test child follows | 662 |
 | `p256_tests.rs` | `p256.rs`'s unit tests: the keys, signing and verification, the DER and compact signature forms, low-S and the convenience functions; a `#[path]` test child of `p256.rs`, moved from it for the file-size ratchet (#1187); compiled only while `p256.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 269 |
-| `ec/` | secp256k1: PrivateKey, PublicKey, Signature, ECDSA, BRC-42 | ~2157 |
-| `bsv/` | Sighash, transaction signatures, Schnorr proofs, Shamir sharing | ~2837 |
+| `ec/` | secp256k1: PrivateKey, PublicKey, Signature, ECDSA, BRC-42 | 2,733 |
+| `bsv/` | Sighash, transaction signatures, Schnorr proofs, Shamir sharing | 4,590 |
 
 ## Key Exports (from mod.rs)
 
@@ -274,13 +274,13 @@ assert_eq!(key.to_bytes(), recovered.to_bytes());
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `mod.rs` | 77 | Module exports |
-| `private_key.rs` | 564 | PrivateKey: random generation, WIF, signing, BRC-42 derivation, ECDH |
-| `public_key.rs` | 696 | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math |
-| `public_key_forms.rs` | 116 | `from_hex`'s reading: the reference's lenient key forms (#498) |
-| `shared_secret.rs` | 101 | `SharedSecret`, the ECDH result both `derive_shared_secret` doors and `reveal_counterparty_secret` return; its `Debug` prints no secret (#843d6) |
-| `signature.rs` | 531 | Signature: DER/compact encoding, low-S normalization, standalone verify |
-| `ecdsa.rs` | 306 | Core ECDSA sign/verify/recover functions |
+| `mod.rs` | 81 | Module exports |
+| `private_key.rs` | 601 | PrivateKey: random generation, WIF, signing, BRC-42 derivation, ECDH |
+| `public_key.rs` | 777 | PublicKey: verification, addresses, BRC-42 derivation, ECDH, point math |
+| `public_key_forms.rs` | 118 | `from_hex`'s reading: the reference's lenient key forms (#498) |
+| `shared_secret.rs` | 126 | `SharedSecret`, the ECDH result both `derive_shared_secret` doors and `reveal_counterparty_secret` return; its `Debug` prints no secret (#843d6) |
+| `signature.rs` | 508 | Signature: DER/compact encoding, low-S normalization, standalone verify |
+| `ecdsa.rs` | 312 | Core ECDSA sign/verify/recover functions |
 
 Key exports: `PrivateKey`, `PublicKey`, `SharedSecret`, `Signature`, `sign`, `verify`, `recover_public_key`, `calculate_recovery_id`
 
@@ -288,12 +288,12 @@ Key exports: `PrivateKey`, `PublicKey`, `SharedSecret`, `Signature`, `sign`, `ve
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `mod.rs` | 75 | Module exports |
+| `mod.rs` | 77 | Module exports |
 | `sighash.rs` | 503 | BIP-143 style sighash computation: the parsed types, the free digest functions and the module's public paths |
 | `sighash/` | 1,348 | `cache.rs` (`SighashCache`, the BIP-143 preimage writer), `dispatch.rs` (`TxSighashCache`, the original digest and the dispatch), two unit-test files |
-| `tx_signature.rs` | 309 | Transaction signature encoding/decoding with sighash scope |
-| `schnorr.rs` | 413 | Schnorr zero-knowledge proofs for ECDH verification |
-| `shamir.rs` | 612 | BRC-140 Shamir backup (#854), the reference's writer and reader; `split_private_key_with` (bsv-rs#180) |
+| `tx_signature.rs` | 303 | Transaction signature encoding/decoding with sighash scope |
+| `schnorr.rs` | 485 | Schnorr zero-knowledge proofs for ECDH verification |
+| `shamir.rs` | 613 | BRC-140 Shamir backup (#854), the reference's writer and reader; `split_private_key_with` (bsv-rs#180) |
 | `shamir_legacy.rs` | 150 | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, each share bounded at 65 bytes (#854) |
 | `shamir_tests.rs` | 642 | `shamir.rs`'s unit tests (moved for the file-size ratchet, bsv-rs#180) |
 | `polynomial.rs` | 469 | Polynomial operations over finite field (for Shamir), `value_at` with one modular inverse per call (#880); `from_string` the reference's bounded canonical reading (#854) |

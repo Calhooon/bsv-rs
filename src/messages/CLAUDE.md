@@ -10,9 +10,9 @@ This module implements BRC-77 (signed messages) and BRC-78 (encrypted messages) 
 | File | Lines | Purpose |
 |------|-------|---------|
 | `mod.rs` | 133 | Module root with version constants, public re-exports, and integration tests |
-| `signed.rs` | 472 | BRC-77 message signing and verification with comprehensive test suite |
+| `signed.rs` | 502 | BRC-77 message signing and verification with comprehensive test suite |
 | `signed_wallet.rs` | 135 | `sign_with_wallet`: BRC-77 signing through a `WalletInterface` (#1069), the reference head's `signWithWallet`; its unit pins in `signed_wallet_1069_tests.rs` against `tests/vectors/signed_message_wallet_1069.json` |
-| `encrypted.rs` | 442 | BRC-78 message encryption and decryption with cross-SDK test vectors |
+| `encrypted.rs` | 482 | BRC-78 message encryption and decryption with cross-SDK test vectors |
 
 ## Key Exports
 
