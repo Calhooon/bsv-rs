@@ -2578,8 +2578,9 @@ script/op.rs			pub const OP_VERIFY: u8
 script/op.rs			pub const OP_VERNOTIF: u8
 script/op.rs			pub const OP_WITHIN: u8
 script/op.rs			pub const OP_XOR: u8
-script/op.rs			pub fn name_to_opcode(name: &str) -> Option<u8>
-script/op.rs			pub fn opcode_to_name(op: u8) -> Option<&'static str>
+script/op.rs			pub use names::{name_to_opcode, opcode_to_name}
+script/op/names.rs			pub fn name_to_opcode(name: &str) -> Option<u8>
+script/op/names.rs			pub fn opcode_to_name(op: u8) -> Option<&'static str>
 script/push_bounds.rs			impl PushIndex for usize
 script/push_bounds.rs		#[cfg(test)]	impl PushIndex for u32
 script/script.rs			impl Default for Script

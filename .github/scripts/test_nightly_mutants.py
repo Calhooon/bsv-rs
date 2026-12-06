@@ -3444,8 +3444,11 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # two functions moved from `script/script.rs`, whose 290 listed mutants are the same
         # 290 texts over the two files before and after (the test file `script_tests.rs` is
         # no measured file).
+        # `script/op/names.rs` joined the script set (58 files to 59): the name tables and
+        # their two readers moved whole from `op.rs`, whose 6 listed mutants (the readers')
+        # are all in the new file, the same texts; `op.rs` lists none after.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 58, "beef": 46, "merkle": 7, "wire": 18,
+                         {"script": 59, "beef": 46, "merkle": 7, "wire": 18,
                           "substrates": 23, "identity": 24})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
