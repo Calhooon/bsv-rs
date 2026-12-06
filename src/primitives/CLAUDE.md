@@ -26,7 +26,8 @@ This module provides cryptographic primitives compatible with the BSV TypeScript
 | `bignum_inner.rs` | `BigNumber`'s internal value, lent inside the crate alone under `script` (#843d23); `#[path]` child of `bignum.rs` | 27 |
 | `bignum_tests.rs`, `bignum_extended_tests.rs` | `BigNumber`'s unit tests, the base tests and the edge cases; `#[path]` test children of `bignum.rs`, moved from it for the file-size ratchet (#1187); each compiled only while `bignum.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 447, 374 |
 | `drbg.rs` | HMAC-DRBG for RFC 6979 deterministic signatures | 201 |
-| `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature | 910 |
+| `p256.rs` | P-256 (secp256r1): P256PrivateKey, P256PublicKey, P256Signature; the module's `#[path]` test child follows | 662 |
+| `p256_tests.rs` | `p256.rs`'s unit tests: the keys, signing and verification, the DER and compact signature forms, low-S and the convenience functions; a `#[path]` test child of `p256.rs`, moved from it for the file-size ratchet (#1187); compiled only while `p256.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 269 |
 | `ec/` | secp256k1: PrivateKey, PublicKey, Signature, ECDSA, BRC-42 | ~2157 |
 | `bsv/` | Sighash, transaction signatures, Schnorr proofs, Shamir sharing | ~2837 |
 
