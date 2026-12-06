@@ -588,26 +588,3 @@ fn test_network_enum() {
     assert!(matches!(mainnet, Network::Mainnet));
     assert!(matches!(testnet, Network::Testnet));
 }
-
-/// #1187: the unit tests of `bip32.rs` live in two files beside it, each
-/// compiled only while `bip32.rs` declares it; a declaration dropped would
-/// drop its tests with no red run.
-#[test]
-fn bip32_declares_both_of_its_unit_test_files_1187() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/compat/bip32.rs");
-    let bip32 = std::fs::read_to_string(path).unwrap();
-    let lines: Vec<&str> = bip32.lines().map(str::trim_end).collect();
-    for (file, module) in [
-        ("bip32_tests.rs", "unit_tests"),
-        ("bip32_vector4_tests.rs", "vector4_tests"),
-    ] {
-        let path_line = format!("#[path = \"{file}\"]");
-        let mod_line = format!("mod {module};");
-        assert!(
-            lines
-                .windows(3)
-                .any(|w| w[0] == "#[cfg(test)]" && w[1] == path_line && w[2] == mod_line),
-            "bip32.rs does not declare {file}"
-        );
-    }
-}

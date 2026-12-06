@@ -402,6 +402,24 @@ give-up, the step under `set -euo pipefail` (#682's fourth fold); no dispatch of
 main for the dependents. A matrix cap does not bound a run's singleton jobs:
 main's dispatched run holds up to 22 for about a minute and a half.
 
+## 9. Every file under `src/` is compiled
+
+`tests/arch_src_files_declared_1187.rs` walks `src/` from `lib.rs` along every
+module declaration as the compiler resolves it (`mod name;`, `#[path]`, a
+declaration under any `cfg`, inline modules) and fails, naming the file, when a
+Rust file under `src/` is declared by nothing (so it is not compiled and its
+tests do not run) or when a unit-test file (`*_tests.rs`, `tests.rs`,
+`tests_*.rs`, `*_tests_*.rs`, a file in a folder named `*_tests`) holds no
+`#[test]` or `#[tokio::test]`, or when a unit-test file's declaration stands
+under no `cfg(test)` (on itself, an inline module around it, a declaration
+above it or the file's own `#![cfg(test)]`) or under a `cfg` other than `test`
+(`not(test)`, `any()`, a feature alone). A form the walk does not resolve fails
+with its file and line, never passes. **Allowlist:** `TEST_CFGS`, the three
+forms `all(test, feature = "http")`, `all(test, feature = "websocket")` and
+`all(test, feature = "a8-read-in-place")` the tree uses today. It replaces the one-file
+pins each file split added for its own test files (#1187); a split adds no pin
+of its own.
+
 ## Feature and wasm builds
 
 The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release

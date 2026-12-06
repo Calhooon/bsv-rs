@@ -706,24 +706,3 @@ fn split_private_key_with_refuses_a_coefficient_zero_modulo_p() {
         ));
     }
 }
-
-/// #1187: `BigNumber`'s unit tests live in two files beside `bignum.rs`,
-/// each compiled only while `bignum.rs` declares it; a declaration dropped,
-/// or a file left with no test, would drop its tests with no red run.
-#[test]
-fn bignum_declares_both_of_its_unit_test_files_1187() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/primitives");
-    let bignum = std::fs::read_to_string(root.join("bignum.rs")).unwrap();
-    for (file, module) in [
-        ("bignum_tests.rs", "base_tests"),
-        ("bignum_extended_tests.rs", "extended_tests"),
-    ] {
-        let declaration = format!("#[cfg(test)]\n#[path = \"{file}\"]\nmod {module};\n");
-        assert!(
-            bignum.contains(&declaration),
-            "bignum.rs does not declare {file}"
-        );
-        let text = std::fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.contains("#[test]"), "{file} holds no test");
-    }
-}

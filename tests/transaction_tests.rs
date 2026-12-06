@@ -2661,23 +2661,3 @@ mod transaction_tests {
         }
     }
 }
-
-/// #1187: `Transaction`'s unit tests live in two files under
-/// `src/transaction/transaction/`, each compiled only while `transaction.rs`
-/// declares it; dropping `tests_inputs` would drop its 10 tests with no red
-/// run (dropping `tests_core` fails to compile `tests_inputs`, which reads it).
-#[test]
-fn the_transaction_file_declares_both_of_its_unit_test_files_1187() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/transaction/transaction.rs"
-    );
-    let transaction = std::fs::read_to_string(path).unwrap();
-    for module in ["tests_core", "tests_inputs"] {
-        let declaration = format!("#[cfg(test)]\nmod {module};\n");
-        assert!(
-            transaction.contains(&declaration),
-            "transaction.rs does not declare {module}.rs"
-        );
-    }
-}
