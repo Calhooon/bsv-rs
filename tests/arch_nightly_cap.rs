@@ -1187,10 +1187,10 @@ fn steps_after_diff<'a>(lines: &[&'a str]) -> Vec<Vec<&'a str>> {
 
 /// The probe of a diff's refusals (#705): the `probe_base` dispatch input, off by default,
 /// read by the source job's step after the pin (`probe-diff`, which says a diff that
-/// changes no measured file and skips every later step of the job, so such a run ends green
-/// in the pin job, unbuilt) and by the plan (`--probe-base`); every heavy job after the
-/// shards (the fuzz stage, both lines' full-set dispatches, the bench) skips on the input, and
-/// the shards and the score skip on the skip.
+/// changes no file a probe measures (#1187) and skips every later step of the job, so
+/// such a run ends green in the pin job, unbuilt) and by the plan (`--probe-base`); every
+/// heavy job after the shards (the fuzz stage, both lines' full-set dispatches, the bench)
+/// skips on the input, and the shards and the score skip on the skip.
 fn probe_base_errors(nightly: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let input = nightly

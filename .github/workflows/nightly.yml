@@ -43,7 +43,7 @@ on:
         default: ''
 
       probe_base:
-        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/beta` for a pull request into beta; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, one shard per surface the diff touches, the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no measured file ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
+        description: A probe of a pull request's own diff (#705) - a ref or a sha as the runner's checkout names it (`origin/beta` for a pull request into beta; a bare branch name resolves to nothing there); only the mutants on the lines the dispatched commit adds or changes against its merge base with it, one shard per surface the diff touches and one `rest` shard for its other files under src/ (#1187), the two stages, with the incremental mode, judged by the score job (each missed mutant listed, no floor) and recorded nowhere; a diff that changes no file a probe measures ends green in the pin job; no fuzz target, no full-set dispatch and no bench runs (empty for none)
         required: false
         default: ''
 
@@ -344,7 +344,7 @@ jobs:
       max_parallel_tail: ${{ steps.plan.outputs.max_parallel_tail }}
       max_parallel_fuzz: ${{ steps.plan.outputs.max_parallel_fuzz }}
       matrix_tail: ${{ steps.plan.outputs.matrix_tail }}
-      # #705: a probe of a diff that changes no measured file skips the rest of the run.
+      # #705: a probe of a diff that changes no file a probe measures (#1187) skips the rest of the run.
       probe_skip: ${{ steps.diff.outputs.skip }}
     steps:
       # #629: the pin is the dispatch's commit (the input's, else github.sha,
@@ -414,8 +414,8 @@ jobs:
           esac
 
       # #705: a probe of a diff reads its diff before anything is installed, from the merge base
-      # of the base and the pin; a diff that changes no measured file (documents, tests or workflows alone,
-      # or `src/` outside the six surfaces) says so in the summary and skips every later
+      # of the base and the pin; a diff that changes no file a probe measures (documents, tests or
+      # workflows alone, or a test-only module of `src/`; #1187) says so in the summary and skips every later
       # step, so the run ends green here, nothing built.
       - name: Read the probe's diff
         id: diff
