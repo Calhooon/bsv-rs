@@ -1,5 +1,5 @@
-//! Index arithmetic shared by the two script-chunk walkers (`parse_chunks` and
-//! `truncated_push_index` in `script.rs`) so that no push arm ever forms
+//! Index arithmetic shared by the two script-chunk walkers (`parse_chunks` in
+//! `script.rs` and `truncated_push_index` in `script_bytes.rs`) so that no push arm ever forms
 //! `pos + declared` — a sum that wraps a 32-bit `usize` when an `OP_PUSHDATA4`
 //! declares a length near `u32::MAX`, reversing the data slice and aborting the
 //! process on the `wasm32` production target (a crafted five-byte script).
