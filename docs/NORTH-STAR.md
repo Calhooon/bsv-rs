@@ -58,9 +58,11 @@ an absent artifact or baseline remains `not yet measured`.
 `main` is the one line. Work starts in a worktree from `origin/main` and lands
 on `main` through a reviewed pull request, its required checks green;
 releases are tagged from `main`. Branch protection, the required checks and
-release tags are [RELEASING.md](../RELEASING.md)'s, and
-`.github/scripts/line.sh` is the one reader of the line for the workflows. A
-prerelease tag is not admitted to the stack's line. Neither this page nor a
+release tags are [RELEASING.md](../RELEASING.md)'s, and so is the list of the
+line's readers: `.github/scripts/line.sh` for the workflows that act on the
+line, and the node oracle's judge (`sibling-run.yml`, `sibling-judge.yml` and
+`.github/scripts/sibling_judge.py`), which holds the same commit and reads it
+the same way. A prerelease tag is not admitted to the stack's line. Neither this page nor a
 green collector authorizes a release or a pin move.
 
 ## The loop
