@@ -15,7 +15,7 @@ fn is_limit(r: &Result<()>) -> bool {
 }
 
 fn is_parse_limit(r: &Result<()>) -> bool {
-    matches!(r, Err(crate::Error::BeefParseResourceLimit(_)))
+    matches!(r, Err(crate::Error::BeefElementResourceLimit(_)))
 }
 
 /// A caller-set cap declines at its exact edge: at the cap the charge is
@@ -116,6 +116,11 @@ fn an_input_is_charged_its_whole_struct_1244() {
 /// is disproportionate to its wire size (bsv-rs #1293).
 #[test]
 fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
+    assert_eq!(
+        BeefParseBudget::per_element_overhead_multiple(32).remaining(),
+        None,
+        "a proportional budget has no pool"
+    );
     let per_leaf = peak_heap_per_leaf();
     let leaves = 1_000u64;
     let overhead = leaves
@@ -160,7 +165,7 @@ fn a_proportional_bound_judges_each_element_by_its_own_wire_1293() {
     );
     assert!(
         m.charge_tx(overhead, overhead).is_ok(),
-        "a second, judged alone, not against the first: admitted"
+        "a second, judged alone, not against the earlier one: admitted"
     );
     assert!(
         is_parse_limit(&m.charge_tx(overhead, 1)),

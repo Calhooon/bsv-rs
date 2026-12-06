@@ -3,6 +3,8 @@ use libfuzzer_sys::fuzz_target;
 
 #[path = "support/identity_law.rs"]
 mod identity_law;
+#[path = "support/parse_budget_law.rs"]
+mod parse_budget_law;
 
 /// Every output amount below 2^53 (#844).
 fn assert_safe_amounts(tx: &bsv_rs::transaction::Transaction) {
@@ -15,6 +17,8 @@ fn assert_safe_amounts(tx: &bsv_rs::transaction::Transaction) {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // The proportional parse budget's law (#1293).
+    parse_budget_law::transaction(data);
     // Fuzz transaction parsing - should never panic
     if let Ok(tx) = bsv_rs::primitives::bsv::sighash::parse_transaction(data) {
         // If parsing succeeded, exercise fields

@@ -27,7 +27,7 @@ impl Error {
     /// stopped at the caller's memory or work budget),
     /// [`Error::BeefResourceLimit`] (the BEEF link bound, and the opt-in parse
     /// budget's fixed and shared forms at every door that takes one),
-    /// [`Error::BeefParseResourceLimit`] (the opt-in parse budget's proportional
+    /// [`Error::BeefElementResourceLimit`] (the opt-in parse budget's proportional
     /// per-element form of
     /// [`BeefParseBudget`](crate::transaction::BeefParseBudget)),
     /// [`Error::OverlayResourceLimit`] (a lookup client limit) and
@@ -47,7 +47,7 @@ impl Error {
         classed! { self;
             #[cfg(feature = "script")] true: ScriptResourceLimit;
             #[cfg(feature = "transaction")] true: ScriptEvaluationDeclined | BeefResourceLimit
-                | BeefParseResourceLimit | TransactionNotJudged;
+                | BeefElementResourceLimit | TransactionNotJudged;
             #[cfg(feature = "overlay")] true: OverlayResourceLimit;
             false: InvalidKeyLength | InvalidDataLength | InvalidHex | InvalidBase58
                 | InvalidBase64 | CryptoError | InvalidSignature | InvalidPublicKey

@@ -222,7 +222,7 @@ pub enum Error {
     /// [`BeefParseBudget`](crate::transaction::BeefParseBudget)), the absolute
     /// bounds, at every door that takes one. The parse budget's PROPORTIONAL
     /// form (`per_element_overhead_multiple`) refuses with its own variant,
-    /// [`BeefParseResourceLimit`](Self::BeefParseResourceLimit), so a caller
+    /// [`BeefElementResourceLimit`](Self::BeefElementResourceLimit), so a caller
     /// tells a proportional parse refusal from a link or absolute-budget refusal
     /// by the variant. Both are declines ([`Error::is_decline`]).
     #[cfg(feature = "transaction")]
@@ -242,8 +242,8 @@ pub enum Error {
     /// default; a caller reads the class by the variant or by
     /// [`Error::is_decline`].
     #[cfg(feature = "transaction")]
-    #[error("BEEF parse resource limit: {0}")]
-    BeefParseResourceLimit(String),
+    #[error("BEEF element resource limit: {0}")]
+    BeefElementResourceLimit(String),
 
     /// Fee model error.
     #[cfg(feature = "transaction")]
