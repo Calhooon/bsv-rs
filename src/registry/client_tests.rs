@@ -1,7 +1,113 @@
 #![cfg(test)]
 
 use super::*;
-use crate::wallet::{Protocol as WalletProtocol, SecurityLevel};
+use crate::primitives::PrivateKey;
+use crate::wallet::{ProtoWallet, Protocol as WalletProtocol, SecurityLevel};
+
+/// A facilitator answering one host's lookup with a fixed answer (bsv-rs#1390).
+struct OneHost1390(crate::overlay::LookupAnswer);
+#[async_trait::async_trait]
+impl crate::overlay::OverlayLookupFacilitator for OneHost1390 {
+    async fn lookup(
+        &self,
+        _url: &str,
+        _q: &crate::overlay::LookupQuestion,
+        _t: Option<u64>,
+    ) -> Result<crate::overlay::LookupAnswer> {
+        Ok(self.0.clone())
+    }
+}
+
+/// A lookup answer whose subject carries a validly signed basket definition at
+/// output 0 and `extra` further empty outputs: `extra` large makes its
+/// per-element overhead disproportionate (bsv-rs#1390).
+async fn disproportionate_basket_answer_1390(extra: u32) -> crate::overlay::LookupAnswer {
+    use crate::script::LockingScript;
+    use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+    let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
+    let fields = BasketDefinitionData::new("basket1390", "Basket 1390")
+        .with_icon_url("https://icon-1390.example")
+        .with_description("the parse-budget basket")
+        .with_documentation_url("https://docs-1390.example")
+        .to_pushdrop_fields(&operator.identity_key().to_hex());
+    let script =
+        crate::registry::token::lock_definition(&operator, DefinitionType::Basket, fields, None)
+            .await
+            .expect("a valid signed basket definition");
+    let mut subject = Transaction::new();
+    subject
+        .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    subject
+        .add_output(TransactionOutput::new(1, script))
+        .unwrap();
+    for _ in 0..extra {
+        subject
+            .add_output(TransactionOutput::new(1, LockingScript::new()))
+            .unwrap();
+    }
+    let mut beef = Beef::new();
+    beef.merge_raw_tx(subject.to_binary(), None).unwrap();
+    crate::overlay::LookupAnswer::OutputList {
+        outputs: vec![crate::overlay::OutputListItem::new(
+            beef.to_binary().unwrap(),
+            0,
+        )],
+    }
+}
+
+/// Whether `resolve_basket` surfaces the answer's definition when the client's
+/// configured parse budget is `budget` and its resolver answers `answer`.
+async fn basket_resolve_found_1390(
+    answer: crate::overlay::LookupAnswer,
+    budget: crate::transaction::BeefParseBudget,
+) -> bool {
+    use crate::overlay::{LookupResolver, LookupResolverConfig, OverlayLookupFacilitator};
+    let service = DefinitionType::Basket.lookup_service().to_string();
+    let overrides = [(service, vec!["https://reg-1390-host:8080".to_string()])]
+        .into_iter()
+        .collect();
+    let resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_facilitator(Some(
+                Arc::new(OneHost1390(answer)) as Arc<dyn OverlayLookupFacilitator>
+            ))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(overrides)),
+    )
+    .unwrap();
+    let client = RegistryClient::new(
+        ProtoWallet::new(None),
+        RegistryClientConfig::new()
+            .with_resolver(Arc::new(resolver))
+            .with_beef_parse_budget(budget),
+    );
+    !client
+        .resolve_basket(BasketQuery::default())
+        .await
+        .unwrap()
+        .is_empty()
+}
+
+/// The resolve door forwards the client's configured parse budget to the
+/// registry reader (bsv-rs#1390): a validly signed basket definition at the
+/// subject output of a disproportionate overlay answer is surfaced under an
+/// unbounded configured budget and dropped under a budget below the answer's
+/// per-element overhead. RED if the door passes an unbounded budget instead of
+/// `self.config.beef_parse_budget`.
+#[tokio::test]
+async fn resolve_basket_forwards_the_configured_parse_budget_1390() {
+    use crate::transaction::BeefParseBudget;
+    let answer = disproportionate_basket_answer_1390(4000).await;
+    assert!(
+        basket_resolve_found_1390(answer.clone(), BeefParseBudget::unbounded()).await,
+        "an unbounded configured budget surfaces the definition"
+    );
+    assert!(
+        !basket_resolve_found_1390(answer, BeefParseBudget::per_parse_bytes(Some(4 * 1024))).await,
+        "a configured budget below the answer's per-element overhead drops the output"
+    );
+}
 
 /// Fold3 ruling 5b (carry guard): the release's relocated registry reader
 /// (`read_definitions`) reads only one output's own script, so it parses the

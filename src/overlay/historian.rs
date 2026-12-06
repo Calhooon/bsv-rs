@@ -273,9 +273,11 @@ impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>
     ///
     /// # Errors
     ///
-    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// Returns the error
+    /// [`Transaction::from_beef_with_limits_and_parse_budget`] returns: a parse
     /// or lookup failure, or a
-    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when the
+    /// parse's per-element overhead would pass the configured budget or linking
     /// would hold past a bound.
     pub async fn build_history_from_beef(
         &self,
@@ -452,9 +454,11 @@ impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C> {
     ///
     /// # Errors
     ///
-    /// Returns the error [`Transaction::from_beef_with_limits`] returns: a parse
+    /// Returns the error
+    /// [`Transaction::from_beef_with_limits_and_parse_budget`] returns: a parse
     /// or lookup failure, or a
-    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when linking
+    /// [`BeefResourceLimit`](crate::Error::BeefResourceLimit) decline when the
+    /// parse's per-element overhead would pass the configured budget or linking
     /// would hold past a bound.
     pub fn build_history_from_beef(
         &self,

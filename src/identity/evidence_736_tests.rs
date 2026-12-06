@@ -33,7 +33,11 @@ fn code_of(case: &serde_json::Value) -> Option<Code> {
 /// `parse_evidence`'s answer as the vector writes it: the code and line, or
 /// the selected txid.
 fn judged(bytes: &[u8], output_index: u32) -> (Option<Code>, Option<String>, String) {
-    match parse_evidence(bytes, output_index) {
+    match parse_evidence(
+        bytes,
+        output_index,
+        &crate::transaction::BeefParseBudget::unbounded(),
+    ) {
         Ok(tx) => (None, None, tx.id()),
         Err(r) => (
             Some(r.code),
@@ -110,7 +114,8 @@ fn the_inputs_bound_is_a_sum_over_the_unconfirmed_graph_736() {
     ] {
         let (beef, case) = rebuilt(name);
         assert_eq!(each_alone_within_bounds(&beef).0, total, "{name}");
-        let refused = parse_evidence(&beef, 0).err();
+        let refused =
+            parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded()).err();
         assert_eq!(refused.map(|r| r.code), code_of(&case), "{name}");
     }
 }
@@ -130,7 +135,8 @@ fn a_proven_parent_s_scripts_count_toward_the_script_bytes_bound_736() {
         let parent = parsed.txs().iter().find(|e| e.bump_index().is_some());
         assert!(parent.is_some(), "{name}: the parent proven");
         assert_eq!(each_alone_within_bounds(&beef).1, total, "{name}");
-        let refused = parse_evidence(&beef, 0).err();
+        let refused =
+            parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded()).err();
         assert_eq!(refused.map(|r| r.code), code_of(&case), "{name}");
     }
 }
@@ -178,7 +184,12 @@ fn a_parent_written_twice_is_read_by_its_later_entry_736() {
             _ => None,
         };
         assert_eq!(
-            admit(&output, &Default::default()).map(|t| t.map(|t| t.id())),
+            admit(
+                &output,
+                &Default::default(),
+                &crate::transaction::BeefParseBudget::unbounded()
+            )
+            .map(|t| t.map(|t| t.id())),
             Ok(expected),
             "{name}"
         );

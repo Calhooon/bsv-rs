@@ -91,6 +91,7 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
             TopicBroadcasterConfig {
                 network_preset: self.config.network_preset,
                 facilitator: self.facilitator.clone(),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )?);

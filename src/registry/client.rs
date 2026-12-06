@@ -163,10 +163,12 @@ pub struct RegistryClient<W: WalletInterface> {
 impl<W: WalletInterface> RegistryClient<W> {
     /// Creates a new RegistryClient.
     pub fn new(wallet: W, config: RegistryClientConfig) -> Self {
-        let resolver = config
-            .resolver
-            .clone()
-            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
+        let resolver = config.resolver.clone().unwrap_or_else(|| {
+            Arc::new(LookupResolver::for_preset(
+                config.network_preset,
+                config.beef_parse_budget.clone(),
+            ))
+        });
 
         Self {
             wallet,
@@ -317,6 +319,7 @@ impl<W: WalletInterface> RegistryClient<W> {
                 network_preset: self.config.network_preset,
                 resolver: Some(Arc::clone(&self.resolver)),
                 facilitator: self.broadcast_facilitator.clone(),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )?;

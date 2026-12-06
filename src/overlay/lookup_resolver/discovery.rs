@@ -127,8 +127,12 @@ impl LookupResolver {
                 Ok(LookupAnswer::Formula { .. }) => self
                     .reputation_tracker
                     .record_failure(&tracker, Some("Invalid lookup response")),
-                // A resource limit is neutral: nothing recorded (`:2415`, #775)
-                Err(Error::OverlayResourceLimit(_)) => {}
+                // A resource limit is neutral: nothing recorded (`:2415`, #775).
+                // A parse-budget decline is local policy, neutral too: the
+                // default facilitator names it `beefParseBudget` as an
+                // `OverlayResourceLimit`, an injected one may answer
+                // `BeefResourceLimit` (bsv-rs#1390).
+                Err(Error::OverlayResourceLimit(_) | Error::BeefResourceLimit(_)) => {}
                 // A rejection of the request's form is neutral for a tracker
                 // too (`ts-stack@57c5f130` `LookupResolver.ts:2052`, `:2494`, #1070)
                 Err(Error::OverlayLookupRejected(_)) => {}

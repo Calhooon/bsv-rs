@@ -106,13 +106,16 @@ async fn synchronize(
                 .ok()
                 .filter(|_| !txid.bytes().any(|b| b.is_ascii_uppercase()))
                 .ok_or_else(malformed)?;
+            // A parse-budget decline is local policy, its own answer: it
+            // surfaces as the decline, not as malformed competing evidence
+            // (bsv-rs#1390).
             let competing = Transaction::from_beef_with_limits_and_parse_budget(
                 item.beef,
                 Some(named),
                 limits,
                 budget,
             )
-            .map_err(|_| malformed())?;
+            .map_err(|e| if e.is_decline() { e } else { malformed() })?;
             if competing.id() != *txid {
                 return Err(refused(
                     "Wallet competing transaction evidence does not match its transaction ID."

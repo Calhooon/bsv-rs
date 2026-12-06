@@ -2,9 +2,9 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/identity/revoke.rs:373:33, `|` to `^` in the revocation's unlocking script (#705). The
+  # src/identity/revoke.rs:374:33, `|` to `^` in the revocation's unlocking script (#705). The
   # operands are SIGHASH_ALL 0x01 and SIGHASH_FORKID 0x40 (src/primitives/bsv/sighash.rs), whose
   # bits are disjoint, so both give 0x41, as compute_sighash_scope's entry (`script-template.toml`).
   # Three independent reads accept it as equivalent.
-  '''^src/identity/revoke\.rs:373:33: replace \| with \^ in Revocation<'_, W>::unlocking_script$''',
+  '''^src/identity/revoke\.rs:374:33: replace \| with \^ in Revocation<'_, W>::unlocking_script$''',
 ]

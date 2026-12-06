@@ -253,6 +253,16 @@ pub struct TopicBroadcaster {
     beef_parse_budget: BeefParseBudget,
 }
 
+/// The caller's resolver, or the preset's own built with the configured parse
+/// budget (bsv-rs#1390), so the broadcaster's own resolver reads run under the
+/// broadcast's budget, not an unbounded default.
+fn resolver_for(config: &TopicBroadcasterConfig) -> Arc<LookupResolver> {
+    (config.resolver.clone()).unwrap_or_else(|| {
+        let budget = config.beef_parse_budget.clone();
+        Arc::new(LookupResolver::for_preset(config.network_preset, budget))
+    })
+}
+
 impl TopicBroadcaster {
     /// Create a new broadcaster for the given topics.
     ///
@@ -283,6 +293,10 @@ impl TopicBroadcaster {
         // `SHIPBroadcaster.ts:420`, `:156-179`, #815): one to 64 unique
         // canonical `tm_` names, ahead of the requirements.
         requirements::canonical_topics(&topics, "Broadcast topics", false)?;
+
+        // Built while `config` is whole, so the broadcaster's own resolver
+        // reads run under the configured parse budget (bsv-rs#1390).
+        let resolver = resolver_for(&config);
 
         // The all-host and any-host requirements' topic lists, as the
         // reference snapshots them (`SHIPBroadcaster.ts:430-439`,
@@ -320,10 +334,6 @@ impl TopicBroadcaster {
                 config.network_preset.allow_http(),
             ))
         });
-
-        let resolver = config
-            .resolver
-            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
 
         Ok(Self {
             topics,
@@ -544,6 +554,14 @@ impl TopicBroadcaster {
         self.interested_hosts
             .get_or_fetch(|| self.fetch_interested_hosts())
             .await
+    }
+
+    /// The parse budget the broadcaster's SHIP discovery reads under
+    /// (bsv-rs#1390), for the in-crate holders that build an internal
+    /// broadcaster to observe that their configuration's budget reached it.
+    #[cfg(test)]
+    pub(crate) fn beef_parse_budget(&self) -> &BeefParseBudget {
+        &self.beef_parse_budget
     }
 
     /// `#fetchInterestedHosts` (`SHIPBroadcaster.ts:725-789`): the `ls_ship`

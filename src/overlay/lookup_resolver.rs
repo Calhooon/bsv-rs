@@ -140,13 +140,24 @@ impl LookupResolver {
     }
 
     /// The resolver of a preset's own trackers and no host of the caller's:
-    /// what `new` builds from `LookupResolverConfig { network_preset, ..
-    /// Default::default() }`, whose constant trackers pass its check
+    /// what `new` builds from `LookupResolverConfig { network_preset,
+    /// beef_parse_budget, .. Default::default() }`, whose constant trackers
+    /// pass its check
     /// (`configured_hosts`' `every_presets_trackers_pass_and_are_held_as_written`).
-    pub(crate) fn for_preset(network_preset: NetworkPreset) -> Self {
+    ///
+    /// The owning door passes its own configuration's parse budget, so the
+    /// resolver's subject reads and transaction memoization and the default
+    /// facilitator's aggregated-answer parse run under the door's budget, not
+    /// an unbounded default (bsv-rs#1390). `BeefParseBudget::unbounded()`
+    /// keeps the read exactly as before.
+    pub(crate) fn for_preset(
+        network_preset: NetworkPreset,
+        beef_parse_budget: BeefParseBudget,
+    ) -> Self {
         Self::holding(
             LookupResolverConfig {
                 network_preset,
+                beef_parse_budget,
                 ..Default::default()
             },
             preset_trackers(network_preset),
@@ -165,7 +176,7 @@ impl LookupResolver {
         let facilitator = config.facilitator.unwrap_or_else(|| {
             // The default facilitator parses the binary aggregated answer's
             // BEEF under the configured parse budget (bsv-rs#1244); a
-            // caller-injected facilitator carries its own, a stated residue.
+            // caller-injected facilitator parses under its own.
             Arc::new(
                 HttpsOverlayLookupFacilitator::new(config.network_preset.allow_http())
                     .with_beef_parse_budget(config.beef_parse_budget.clone()),
@@ -480,7 +491,7 @@ impl LookupResolver {
 
 impl Default for LookupResolver {
     fn default() -> Self {
-        Self::for_preset(NetworkPreset::Mainnet)
+        Self::for_preset(NetworkPreset::Mainnet, BeefParseBudget::unbounded())
     }
 }
 
@@ -511,8 +522,31 @@ mod tests {
             NetworkPreset::Testnet,
             NetworkPreset::Local,
         ] {
-            assert_eq!(LookupResolver::for_preset(preset).network_preset, preset);
+            assert_eq!(
+                LookupResolver::for_preset(preset, BeefParseBudget::unbounded()).network_preset,
+                preset
+            );
         }
+    }
+
+    /// `for_preset` carries the owning door's configured parse budget into the
+    /// resolver, so its subject reads, transaction memoization and default
+    /// facilitator run under the door's budget, not an unbounded default
+    /// (bsv-rs#1390). `BeefParseBudget` has no `PartialEq`, so the two are
+    /// compared by their `Debug`. RED if `for_preset` drops its argument and
+    /// builds the resolver with `Default::default()` (both would read
+    /// unbounded).
+    #[test]
+    fn for_preset_carries_the_configured_parse_budget_1390() {
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let under_low = LookupResolver::for_preset(NetworkPreset::Mainnet, low);
+        let under_unbounded =
+            LookupResolver::for_preset(NetworkPreset::Mainnet, BeefParseBudget::unbounded());
+        assert_ne!(
+            format!("{:?}", under_low.beef_parse_budget),
+            format!("{:?}", under_unbounded.beef_parse_budget),
+            "the configured budget reaches the resolver's own reads"
+        );
     }
 
     #[test]

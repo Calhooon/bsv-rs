@@ -74,7 +74,10 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
     /// the resolver itself and hands it to [`Self::with_resolver`], keeping
     /// its `Arc` (#907).
     pub fn new(wallet: W, config: IdentityClientConfig) -> Self {
-        let resolver = Arc::new(LookupResolver::for_preset(config.network_preset));
+        let resolver = Arc::new(LookupResolver::for_preset(
+            config.network_preset,
+            config.beef_parse_budget.clone(),
+        ));
         Self::with_resolver(wallet, config, resolver)
     }
 
@@ -272,6 +275,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
             TopicBroadcasterConfig {
                 network_preset: self.config.network_preset,
                 facilitator: self.broadcast_facilitator.clone(),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )?;

@@ -66,6 +66,19 @@ pub(super) fn atomic_outputs(
     )
 }
 
+/// The refusal the aggregated-answer parse gives: a parse-budget decline is
+/// the reputation-neutral resource class the two sibling limits of this path
+/// use (`maxResponseBytes`, `maxOutputs`), named `beefParseBudget`, never a
+/// host failure the resolver records (bsv-rs#1390); every other parse failure
+/// is the host's [`Error::OverlayError`].
+fn beef_parse_refusal(e: Error) -> Error {
+    if e.is_decline() {
+        resource_limit("beefParseBudget")
+    } else {
+        Error::OverlayError(format!("Failed to parse BEEF: {e}"))
+    }
+}
+
 /// [`atomic_outputs`] under a caller's generated-bytes bound (the unit
 /// tests' seam: 64 MiB of BEEF is not built to reach the refusal).
 fn atomic_outputs_within(
@@ -75,8 +88,9 @@ fn atomic_outputs_within(
     max_response_bytes: usize,
     budget: &BeefParseBudget,
 ) -> Result<Vec<OutputListItem>> {
-    let mut beef = Beef::from_binary_with_parse_budget(beef, budget)
-        .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {e}")))?;
+    // A parse-budget decline is the reputation-neutral resource class, never a
+    // host failure (bsv-rs#1390): see [`beef_parse_refusal`].
+    let mut beef = Beef::from_binary_with_parse_budget(beef, budget).map_err(beef_parse_refusal)?;
     if outpoints.is_empty() {
         return Ok(Vec::new());
     }
@@ -127,15 +141,17 @@ fn atomic_outputs_within(
 /// Parse binary lookup response (compact outpoints + BEEF format): the
 /// outpoints, then one BEEF, each output carrying the Atomic BEEF of its
 /// outpoint's txid and that txid as its hint
-/// ([`binary_answer::atomic_outputs`], `LookupResolver.ts:876-936`).
+/// ([`atomic_outputs`], `LookupResolver.ts:876-936`).
 ///
 /// An outpoint count above `options.max_outputs` is refused before any
 /// outpoint is read (`ts-stack@edf6e03` `LookupResolver.ts:877-883`), and
 /// each outpoint's Atomic BEEF and context bytes, summed over the outputs,
 /// once they pass `options.max_response_bytes` (`:929-932`); each
 /// [`Error::OverlayResourceLimit`] (#775), the reference's
-/// reputation-neutral `LookupResourceLimitError`, and the only two neutral
-/// refusals of this path. Every other refusal is an
+/// reputation-neutral `LookupResourceLimitError`. A configured
+/// `BeefParseBudget` decline of the aggregated answer's parse is the same
+/// reputation-neutral class, named `beefParseBudget` (bsv-rs#1390). Every
+/// other refusal is an
 /// [`Error::OverlayError`] the resolver records against the host, as the
 /// reference's plain `Error`s are (`throwTrackedLookupFailure`,
 /// `:2408-2419`): an output index past `0xffffffff` (`:888`, `Overlay output

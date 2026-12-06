@@ -244,9 +244,13 @@ fn the_aggregated_parse_reads_under_its_budget_1390() {
         .is_ok(),
         "an unbounded budget reads the disproportionate answer, as before"
     );
+    // The decline is the reputation-neutral resource class named
+    // `beefParseBudget`, as its two sibling limits are, never an
+    // `OverlayError` the resolver records against the host (bsv-rs#1390).
+    let declined = atomic_outputs(vec![(a, 0, None)], &big, usize::MAX, &low).unwrap_err();
     assert!(
-        atomic_outputs(vec![(a, 0, None)], &big, usize::MAX, &low).is_err(),
-        "a budget below the answer's per-element overhead declines it (RED without the lever)"
+        matches!(declined, Error::OverlayResourceLimit(ref w) if w == "beefParseBudget"),
+        "a budget below the answer's per-element overhead declines it as a neutral resource limit, not a host failure: {declined:?}"
     );
     // Honest: one output, read under the low budget too.
     let mut ok_beef = Beef::new();

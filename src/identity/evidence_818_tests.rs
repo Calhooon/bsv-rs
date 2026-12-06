@@ -71,7 +71,8 @@ fn a_repeated_entry_counts_toward_the_transactions_bound_818() {
     );
     assert!(case["code"].is_null() && case["site"].is_null());
     assert_eq!(
-        parse_evidence(&beef, 0).map(|tx| tx.id()),
+        parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
+            .map(|tx| tx.id()),
         Ok(case["selected_txid"].as_str().unwrap().to_string())
     );
     assert_eq!(case["selected_txid"], case["subject_txid"]);
@@ -82,7 +83,9 @@ fn a_repeated_entry_counts_toward_the_transactions_bound_818() {
         (case["entries"].as_u64(), case["distinct_txids"].as_u64()),
         (Some(257), Some(256))
     );
-    let refusal = parse_evidence(&beef, 0).map(|tx| tx.id()).unwrap_err();
+    let refusal = parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
+        .map(|tx| tx.id())
+        .unwrap_err();
     assert_eq!(
         (refusal.code.as_str(), refusal.site),
         (
@@ -135,7 +138,11 @@ fn the_parsers_door_reads_the_bound_and_fails_the_discovery_over_it_907() {
             txid: None,
         };
         let contradictions = HintContradictions::default();
-        let outcome = match admit(&output, &contradictions) {
+        let outcome = match admit(
+            &output,
+            &contradictions,
+            &crate::transaction::BeefParseBudget::unbounded(),
+        ) {
             Ok(Some(subject)) => {
                 assert_eq!(subject.id(), case["subject_txid"].as_str().unwrap());
                 "read".to_string()
@@ -152,7 +159,14 @@ fn the_parsers_door_reads_the_bound_and_fails_the_discovery_over_it_907() {
             output_index: output.output_index + 1,
             ..output
         };
-        match (name, admit(&past, &contradictions)) {
+        match (
+            name,
+            admit(
+                &past,
+                &contradictions,
+                &crate::transaction::BeefParseBudget::unbounded(),
+            ),
+        ) {
             ("repeat_at_bound" | "raw_repeat_at_bound", Ok(None)) => {}
             ("repeat_over_bound" | "raw_repeat_over_bound", Err(Error::IdentityError(words))) => {
                 assert_eq!(words, "Transaction evidence: limit")
@@ -175,7 +189,8 @@ fn a_raw_entry_written_twice_counts_twice_toward_the_transactions_bound_907() {
     );
     assert_eq!(case["repeated_txid"], case["subject_txid"]);
     assert_eq!(
-        parse_evidence(&beef, 0).map(|tx| tx.id()),
+        parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
+            .map(|tx| tx.id()),
         Ok(case["selected_txid"].as_str().unwrap().to_string())
     );
 
@@ -184,7 +199,9 @@ fn a_raw_entry_written_twice_counts_twice_toward_the_transactions_bound_907() {
         (case["entries"].as_u64(), case["distinct_txids"].as_u64()),
         (Some(257), Some(256))
     );
-    let refusal = parse_evidence(&beef, 0).map(|tx| tx.id()).unwrap_err();
+    let refusal = parse_evidence(&beef, 0, &crate::transaction::BeefParseBudget::unbounded())
+        .map(|tx| tx.id())
+        .unwrap_err();
     assert_eq!(refusal, limit("TransactionEvidence.ts:117"));
     assert_eq!(
         (refusal.code.as_str(), refusal.site),
@@ -192,5 +209,74 @@ fn a_raw_entry_written_twice_counts_twice_toward_the_transactions_bound_907() {
             case["code"].as_str().unwrap(),
             case["site"].as_str().unwrap()
         )
+    );
+}
+
+/// The identity evidence read takes the configured parse budget (bsv-rs#1390):
+/// a disproportionate evidence BEEF (one transaction with many empty outputs,
+/// within CANDIDATE_BYTES) is read under an unbounded budget and declined
+/// under a budget below its per-element overhead. The decline is its own
+/// answer: `parse_evidence` returns `Code::Decline`, and the parsers' door
+/// `admit` answers `Error::BeefResourceLimit`, never the reference's
+/// `invalid-evidence` skip (which would silently drop the output) or its
+/// `limit` refusal. RED without the budget (the plain `Beef::from_binary`,
+/// which reads it whatever the budget).
+#[test]
+fn the_evidence_read_declines_a_disproportionate_beef_under_a_low_budget_1390() {
+    use crate::transaction::{
+        Beef, BeefParseBudget, MerklePath, Transaction, TransactionInput, TransactionOutput,
+    };
+
+    // A proven subject (its own merkle path), so the unconfirmed-graph walk
+    // stops at it; its disproportionate per-element overhead is in its many
+    // empty outputs.
+    let mut tx = Transaction::new();
+    tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    tx.add_output(TransactionOutput::new(
+        1,
+        crate::script::LockingScript::from_hex("51").unwrap(),
+    ))
+    .unwrap();
+    for _ in 0..4000 {
+        tx.add_output(TransactionOutput::new(
+            1,
+            crate::script::LockingScript::new(),
+        ))
+        .unwrap();
+    }
+    let txid = tx.id();
+    let mut beef = Beef::new();
+    let bump = beef.merge_bump(MerklePath::from_coinbase_txid(
+        txid.parse().unwrap(),
+        800_000,
+    ));
+    beef.merge_raw_tx(tx.to_binary(), Some(bump)).unwrap();
+    let bytes = beef.to_binary().unwrap();
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+
+    // parse_evidence: the decline is its own code, not invalid-evidence or limit.
+    let refusal = parse_evidence(&bytes, 0, &low).unwrap_err();
+    assert_eq!(
+        refusal.code,
+        Code::Decline,
+        "a low budget declines the parse"
+    );
+    assert!(
+        parse_evidence(&bytes, 0, &BeefParseBudget::unbounded()).is_ok(),
+        "an unbounded budget reads the evidence, as before"
+    );
+
+    // admit: the decline surfaces as its own answer, failing the discovery,
+    // not skipped as invalid-evidence.
+    let output = sdk::overlay::OutputListItem::new(bytes.clone(), 0);
+    let under_low = admit(&output, &Default::default(), &low);
+    assert!(
+        matches!(under_low, Err(ref e) if e.is_decline()),
+        "the door answers the decline as its own answer: {under_low:?}"
+    );
+    assert!(
+        admit(&output, &Default::default(), &BeefParseBudget::unbounded()).is_ok(),
+        "an unbounded budget admits the evidence"
     );
 }

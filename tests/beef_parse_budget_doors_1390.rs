@@ -396,6 +396,144 @@ async fn the_resolver_reads_an_output_under_a_default_budget_1390() {
     );
 }
 
+/// The resolver's transaction memoization (the `query` merge's per-output txid
+/// read) parses each output's BEEF under the resolver's configured parse
+/// budget (bsv-rs#1390): a disproportionate output is memoized and answered
+/// under an unbounded budget and dropped (the memo declines, the output
+/// skipped) under a budget below its per-element overhead. RED without the
+/// budget at the memo (the plain `from_beef_subject`, which reads it whatever
+/// the budget).
+#[tokio::test]
+async fn the_resolver_memo_reads_an_output_under_its_configured_budget_1390() {
+    use bsv_rs::overlay::LookupQuestion;
+    let service = "ls_memo1390";
+    fn resolver_for_query(budget: BeefParseBudget) -> LookupResolver {
+        let answer = LookupAnswer::OutputList {
+            outputs: vec![OutputListItem::new(tx_beef(1, 4000), 0)],
+        };
+        let overrides: std::collections::HashMap<String, Vec<String>> = [(
+            "ls_memo1390".to_string(),
+            vec!["https://memo-1390-host:8080".to_string()],
+        )]
+        .into_iter()
+        .collect();
+        LookupResolver::new(
+            LookupResolverConfig::default()
+                .with_network_preset(NetworkPreset::Mainnet)
+                .with_facilitator(Some(
+                    Arc::new(OneHost { answer }) as Arc<dyn OverlayLookupFacilitator>
+                ))
+                .with_slap_trackers(Some(vec![]))
+                .with_host_overrides(Some(overrides))
+                .with_beef_parse_budget(budget),
+        )
+        .expect("a resolver")
+    }
+    let answered = |budget| async move {
+        let question = LookupQuestion::new(service, serde_json::json!({}));
+        match resolver_for_query(budget)
+            .query(&question, Some(5000))
+            .await
+            .unwrap()
+        {
+            LookupAnswer::OutputList { outputs } => !outputs.is_empty(),
+            _ => panic!("an output list"),
+        }
+    };
+    assert!(
+        answered(BeefParseBudget::unbounded()).await,
+        "an unbounded budget memoizes and answers the output"
+    );
+    assert!(
+        !answered(BeefParseBudget::per_parse_bytes(Some(4 * 1024))).await,
+        "a budget below the output's per-element overhead drops it at the memo"
+    );
+}
+
+// ===========================================================================
+// 3b. A parse-budget decline is reputation-neutral at the query and discovery
+//     paths (bsv-rs#1390). An injected facilitator that answers a
+//     `BeefResourceLimit` (the form a caller's own facilitator may return)
+//     records no host failure at `query` and no tracker failure at
+//     `find_competent_hosts`, as the two sibling resource limits already were.
+//     The host and tracker URLs carry a random suffix so the process-global
+//     reputation tracker's entry for them is this test's alone; no test in this
+//     binary resets the tracker, so a never-recorded host stays unrecorded. RED
+//     if either neutral arm drops the `BeefResourceLimit` variant (the host or
+//     tracker is recorded as a failure, so its snapshot is `Some`).
+// ===========================================================================
+
+/// A facilitator that answers every lookup with a parse-budget decline, the
+/// form a caller's own injected facilitator may return.
+struct DeclineHost;
+
+#[async_trait]
+impl OverlayLookupFacilitator for DeclineHost {
+    async fn lookup(
+        &self,
+        _url: &str,
+        _question: &LookupQuestion,
+        _timeout_ms: Option<u64>,
+    ) -> Result<LookupAnswer> {
+        Err(Error::BeefResourceLimit("beefParseBudget".to_string()))
+    }
+}
+
+#[tokio::test]
+async fn a_parse_budget_decline_is_reputation_neutral_at_query_and_discovery_1390() {
+    use bsv_rs::overlay::get_overlay_host_reputation_tracker;
+    let suffix: String = PrivateKey::random().public_key().to_compressed().to_vec()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let tracker = get_overlay_host_reputation_tracker();
+
+    // The query path: a single configured host, the facilitator declines.
+    let host = format!("https://arm-q-{suffix}.example:8080");
+    let service = "ls_arm_query_1390";
+    let overrides: std::collections::HashMap<String, Vec<String>> =
+        [(service.to_string(), vec![host.clone()])]
+            .into_iter()
+            .collect();
+    let query_resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Mainnet)
+            .with_facilitator(Some(
+                Arc::new(DeclineHost) as Arc<dyn OverlayLookupFacilitator>
+            ))
+            .with_slap_trackers(Some(vec![]))
+            .with_host_overrides(Some(overrides)),
+    )
+    .expect("a resolver");
+    let question = LookupQuestion::new(service, serde_json::json!({}));
+    let _ = query_resolver.query(&question, Some(5000)).await;
+    assert!(
+        tracker.snapshot(&host).is_none(),
+        "a BeefResourceLimit decline records no host failure at query: {:?}",
+        tracker.snapshot(&host),
+    );
+
+    // The discovery path: a single SLAP tracker, the facilitator declines.
+    let slap = format!("https://arm-d-{suffix}.example:8080");
+    let discovery_resolver = LookupResolver::new(
+        LookupResolverConfig::default()
+            .with_network_preset(NetworkPreset::Mainnet)
+            .with_facilitator(Some(
+                Arc::new(DeclineHost) as Arc<dyn OverlayLookupFacilitator>
+            ))
+            .with_slap_trackers(Some(vec![slap.clone()])),
+    )
+    .expect("a resolver");
+    let _ = discovery_resolver
+        .find_competent_hosts("ls_arm_disc_1390")
+        .await;
+    assert!(
+        tracker.snapshot(&slap).is_none(),
+        "a BeefResourceLimit decline records no tracker failure at discovery: {:?}",
+        tracker.snapshot(&slap),
+    );
+}
+
 // ===========================================================================
 // 4. The configured budget reaches the reader at each threaded door
 //    (bsv-rs#1390). Each door is driven with a per-parse-bytes budget below a

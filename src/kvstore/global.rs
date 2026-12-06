@@ -68,7 +68,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
 
     /// Create with custom network preset.
     pub fn with_network(wallet: W, config: KVStoreConfig, network: NetworkPreset) -> Self {
-        let resolver = LookupResolver::for_preset(network);
+        let resolver = LookupResolver::for_preset(network, config.beef_parse_budget.clone());
         Self::with_resolver(wallet, config, network, resolver)
     }
 
@@ -433,6 +433,7 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             TopicBroadcasterConfig {
                 network_preset: self.network_preset,
                 resolver: Some(Arc::clone(&self.resolver)),
+                beef_parse_budget: self.config.beef_parse_budget.clone(),
                 ..Default::default()
             },
         )
@@ -674,6 +675,29 @@ mod tests {
         let config = KVStoreConfig::default();
         assert_eq!(config.service_name, "ls_kvstore");
         assert_eq!(config.topics, vec!["tm_kvstore"]);
+    }
+
+    /// The store forwards its configuration's parse budget to the internal
+    /// broadcaster it builds for the `ls_ship` discovery a `set` or `remove`
+    /// ends with (bsv-rs#1390). `BeefParseBudget` has no `PartialEq`, so the
+    /// broadcaster's budget is compared by `Debug`. RED if the internal
+    /// `TopicBroadcasterConfig` drops `self.config.beef_parse_budget` (the
+    /// broadcaster would discover under an unbounded default).
+    #[test]
+    fn the_internal_broadcaster_takes_the_stores_parse_budget_1390() {
+        use crate::transaction::BeefParseBudget;
+        let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+        let store = super::GlobalKVStore::with_network(
+            crate::wallet::ProtoWallet::new(None),
+            KVStoreConfig::default().with_beef_parse_budget(low),
+            NetworkPreset::Mainnet,
+        );
+        let broadcaster = store.topic_broadcaster().expect("a broadcaster");
+        assert_ne!(
+            format!("{:?}", broadcaster.beef_parse_budget()),
+            format!("{:?}", BeefParseBudget::unbounded()),
+            "the store's configured budget reaches the internal broadcaster"
+        );
     }
 
     #[test]

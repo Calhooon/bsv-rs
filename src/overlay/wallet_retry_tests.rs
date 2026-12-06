@@ -164,10 +164,11 @@ fn competing_chain(n: u32) -> (Vec<u8>, crate::transaction::Txid) {
 #[tokio::test]
 async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() {
     // The competing BEEF is outside bytes the wallet relayed. Under a whole-form
-    // ceiling the link is refused before the clone, and the refusal is read as
-    // malformed evidence (as the default bounds already were), so the broadcaster
-    // is never reached; without a ceiling the link runs under the default byte and
-    // heap bounds, exactly as before (bsv-rs #749).
+    // ceiling the link is refused before the clone, so the broadcaster is never
+    // reached; without a ceiling the link runs under the default byte and heap
+    // bounds, exactly as before (bsv-rs #749). The form-ceiling refusal is a
+    // resource decline and surfaces as its own answer, not as malformed evidence
+    // (bsv-rs #1390: a decline is its own answer at every door).
     let (beef, top) = competing_chain(60);
     // The chain top is the BEEF's own subject, so the refusal below is the
     // ceiling's and not a txid the BEEF does not hold (#843, W1).
@@ -211,12 +212,16 @@ async fn a_form_ceiling_refuses_a_deep_competing_chain_before_it_is_broadcast() 
         BeefParseBudget::unbounded(),
     )
     .await;
-    assert_eq!(
+    assert!(
+        matches!(result, Err(ref e) if e.is_decline()),
+        "the form ceiling refuses the competing chain's link before broadcast, surfacing the decline as its own answer: {result:?}"
+    );
+    assert_ne!(
         result,
         Err(Error::OverlayError(
             "Wallet returned malformed competing transaction evidence.".into()
         )),
-        "the form ceiling refuses the competing chain's link before broadcast"
+        "a form-ceiling decline is not read as malformed evidence"
     );
 }
 
@@ -303,11 +308,13 @@ fn competing_fat(extra: u32) -> (Vec<u8>, crate::transaction::Txid) {
 /// The competing double-spend evidence read takes the configured parse budget
 /// (bsv-rs#1244): a disproportionate competing BEEF is read under an unbounded
 /// budget (reaching the hostless broadcaster, a different error) and declined
-/// under a budget below its per-element overhead, read as malformed evidence
-/// before any broadcast. RED without the budget (the read through the plain
-/// `from_beef_with_limits`).
+/// under a budget below its per-element overhead before any broadcast. The
+/// decline is its own answer, a [`Error::BeefResourceLimit`], never read as
+/// malformed competing evidence (bsv-rs#1390). RED without the budget (the
+/// read through the plain `from_beef_with_limits`), and RED without the
+/// decline distinction (the decline read as malformed).
 #[tokio::test]
-async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadcast() {
+async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadcast_1390() {
     let (beef, top) = competing_fat(4000);
     let error = || {
         Error::WalletReviewActions(Box::new(ReviewActionsRefusal::new(vec![
@@ -336,8 +343,9 @@ async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadca
     };
     let malformed =
         Error::OverlayError("Wallet returned malformed competing transaction evidence.".into());
-    // A budget below the competing BEEF's per-element overhead: read as
-    // malformed evidence before any broadcast.
+    // A budget below the competing BEEF's per-element overhead: the decline
+    // surfaces as its own answer before any broadcast, never as malformed
+    // evidence (bsv-rs#1390).
     let low = with_wallet_double_spend_retry(
         || async { Err::<(), _>(error()) },
         broadcaster,
@@ -346,10 +354,14 @@ async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadca
         BeefParseBudget::per_parse_bytes(Some(4 * 1024)),
     )
     .await;
-    assert_eq!(
+    assert!(
+        matches!(low, Err(ref e) if e.is_decline()),
+        "the parse budget declines the competing BEEF before broadcast as its own answer: {low:?}"
+    );
+    assert_ne!(
         low,
         Err(malformed.clone()),
-        "the parse budget refuses the competing BEEF before broadcast"
+        "a decline is not read as malformed competing evidence"
     );
     // An unbounded budget reads it and reaches the hostless broadcaster: a
     // different error, so the budget (not another bound) decided above.
@@ -361,9 +373,8 @@ async fn a_parse_budget_refuses_a_disproportionate_competing_beef_before_broadca
         BeefParseBudget::unbounded(),
     )
     .await;
-    assert_ne!(
-        unbounded,
-        Err(malformed),
-        "an unbounded budget reads the competing BEEF, as before"
+    assert!(
+        !matches!(unbounded, Err(ref e) if e.is_decline()),
+        "an unbounded budget reads the competing BEEF, as before: {unbounded:?}"
     );
 }

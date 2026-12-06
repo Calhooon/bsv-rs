@@ -81,3 +81,47 @@ fn authenticate_record_reads_under_its_parse_budget_1390() {
         "an unbounded budget parses the BEEF, then refuses for the metadata: {under_unbounded:?}"
     );
 }
+
+/// `ListedBeef::read`, the listed-record authentication's per-output BEEF read,
+/// drops an output it cannot parse within the configured parse budget
+/// (bsv-rs#1390): a disproportionate listed BEEF is read under an unbounded
+/// budget and dropped (the skip the listing's contract makes) under a budget
+/// below its per-element overhead; an honest BEEF is read under either. RED
+/// without the budget at the read (the plain `Beef::from_binary`, which reads
+/// it whatever the budget).
+#[test]
+fn listed_beef_read_drops_an_output_over_its_parse_budget_1390() {
+    use crate::script::LockingScript;
+    use crate::transaction::{Transaction, TransactionInput, TransactionOutput};
+
+    fn beef(extra: u32) -> Vec<u8> {
+        let mut tx = Transaction::new();
+        tx.add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+            .unwrap();
+        tx.add_output(TransactionOutput::new(
+            1,
+            LockingScript::from_hex("51").unwrap(),
+        ))
+        .unwrap();
+        for _ in 0..extra {
+            tx.add_output(TransactionOutput::new(1, LockingScript::new()))
+                .unwrap();
+        }
+        let mut beef = Beef::new();
+        beef.merge_raw_tx(tx.to_binary(), None).unwrap();
+        beef.to_binary().unwrap()
+    }
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    assert!(
+        ListedBeef::read(Some(beef(4000)), &BeefParseBudget::unbounded()).is_some(),
+        "an unbounded budget reads the disproportionate listed BEEF"
+    );
+    assert!(
+        ListedBeef::read(Some(beef(4000)), &low).is_none(),
+        "a budget below the BEEF's per-element overhead drops the listed output"
+    );
+    assert!(
+        ListedBeef::read(Some(beef(0)), &low).is_some(),
+        "an honest listed BEEF is read under the low budget too"
+    );
+}

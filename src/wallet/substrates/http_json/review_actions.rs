@@ -187,8 +187,12 @@ fn internalize_members(
         return Err(refused("Invalid wallet error sendWithResults"));
     }
     let wrong_txid = || refused("Invalid wallet error txid");
-    let subject = (Beef::from_binary_with_parse_budget(tx, budget).ok())
-        .and_then(|beef| beef.atomic_txid)
+    // The request's `tx` is a counterparty transaction the caller passed to
+    // internalize; its parse takes the configured budget and a decline is its
+    // own answer, not a txid refusal (bsv-rs#1390).
+    let subject = Beef::from_binary_with_parse_budget(tx, budget)
+        .map_err(|e| if e.is_decline() { e } else { wrong_txid() })?
+        .atomic_txid
         .ok_or_else(wrong_txid)?;
     let txid = hex32(data.get("txid").ok_or_else(wrong_txid)?, CALL, "txid")?;
     if txid != subject {
@@ -464,7 +468,15 @@ fn competing_beef(
     let refused = || at(index, ".competingBeef");
     let txids = txids.filter(|t| !t.is_empty()).ok_or_else(refused)?;
     let bytes = byte_array(value).ok_or_else(refused)?;
-    let beef = Beef::from_binary_with_parse_budget(&bytes, budget).map_err(|_| refused())?;
+    // A parse-budget decline is local policy, its own answer: it surfaces as
+    // the decline, not as a malformed `competingBeef` member (bsv-rs#1390).
+    let beef = Beef::from_binary_with_parse_budget(&bytes, budget).map_err(|e| {
+        if e.is_decline() {
+            e
+        } else {
+            refused()
+        }
+    })?;
     // The BEEF's doors take a `Txid` (#843b); each text here is 64 hex digits.
     let held = |t: &String| t.parse().is_ok_and(|t| beef.find_txid(t).is_some());
     if !txids.iter().all(held) {

@@ -53,12 +53,14 @@ fn an_outpoint_index_is_canonical_decimal_digits_705() {
     assert_eq!(read.vout, 10);
 }
 
-/// The internalize review path reads the remittance's Atomic BEEF under the
+/// The internalize review path reads the remittance's Atomic BEEF (a
+/// counterparty transaction the caller passed to internalize) under the
 /// configured parse budget (bsv-rs#1244): a disproportionate BEEF is parsed
 /// under an unbounded budget (its subject read, then the body refused for its
-/// members) and declined under a budget below its per-element overhead, read
-/// as a txid refusal before the subject is found. RED without the budget (the
-/// parse through the plain `Beef::from_binary`).
+/// members) and declined under a budget below its per-element overhead, the
+/// decline its own answer before the subject is found, never a txid refusal
+/// (bsv-rs#1390). RED without the budget (the parse through the plain
+/// `Beef::from_binary`), and RED without the decline distinction.
 #[test]
 fn the_internalize_review_reads_the_remittance_beef_under_its_budget_1390() {
     use crate::transaction::{
@@ -103,7 +105,10 @@ fn the_internalize_review_reads_the_remittance_beef_under_its_budget_1390() {
     // the body is refused for its txid; under the unbounded budget the subject
     // is read and the body is judged further. The two differ, so the budget
     // (not another check) decided.
-    assert!(low.is_err());
+    assert!(
+        matches!(low, Err(ref e) if e.is_decline()),
+        "the low budget declines the remittance BEEF as its own answer: {low:?}"
+    );
     assert_ne!(
         format!("{low:?}"),
         format!("{unbounded:?}"),
@@ -111,12 +116,14 @@ fn the_internalize_review_reads_the_remittance_beef_under_its_budget_1390() {
     );
 }
 
-/// A review-action-result's competing BEEF is read under the configured parse
-/// budget (bsv-rs#1390): a double-spend result whose competing BEEF is
-/// disproportionate is read under an unbounded budget and refused at the
-/// `competingBeef` member under a budget below the BEEF's per-element
-/// overhead, where an honest competing BEEF is read under either. RED without
-/// the budget (the parse through the plain `Beef::from_binary`).
+/// A review-action-result's competing BEEF (the wallet's answer) is read under
+/// the configured parse budget (bsv-rs#1390): a double-spend result whose
+/// competing BEEF is disproportionate is read under an unbounded budget and
+/// declined under a budget below the BEEF's per-element overhead, the decline
+/// its own answer, never read as a malformed `competingBeef` member; an honest
+/// competing BEEF is read under either. RED without the budget (the parse
+/// through the plain `Beef::from_binary`), and RED without the decline
+/// distinction.
 #[test]
 fn a_review_action_result_reads_the_competing_beef_under_its_budget_1390() {
     use crate::primitives::SeededHashSet;
@@ -178,8 +185,12 @@ fn a_review_action_result_reads_the_competing_beef_under_its_budget_1390() {
     );
     let refused = judge(&big, &big_txid, &low).unwrap_err();
     assert!(
-        refused.to_string().contains("competingBeef"),
-        "a budget below the BEEF's per-element overhead refuses at competingBeef: {refused}"
+        refused.is_decline(),
+        "a budget below the BEEF's per-element overhead declines as its own answer, not a malformed competingBeef: {refused}"
+    );
+    assert!(
+        !refused.to_string().contains("competingBeef"),
+        "the decline is not read as a malformed competingBeef member: {refused}"
     );
 
     let (honest, honest_txid) = competing(0);

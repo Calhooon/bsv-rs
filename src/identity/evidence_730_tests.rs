@@ -29,7 +29,11 @@ fn code_of(case: &serde_json::Value) -> Option<Code> {
 /// `parse_evidence`'s answer as the vector writes it: the code and line, or
 /// the selected txid.
 fn judged(bytes: &[u8], output_index: u32) -> (Option<Code>, Option<String>, String) {
-    match parse_evidence(bytes, output_index) {
+    match parse_evidence(
+        bytes,
+        output_index,
+        &crate::transaction::BeefParseBudget::unbounded(),
+    ) {
         Ok(tx) => (None, None, tx.id()),
         Err(r) => (
             Some(r.code),
@@ -163,7 +167,12 @@ fn admit_skips_invalid_evidence_and_refuses_a_limit_in_the_reference_words_730()
             )),
         };
         assert_eq!(
-            admit(&output, &Default::default()).map(|t| t.map(|t| t.id())),
+            admit(
+                &output,
+                &Default::default(),
+                &crate::transaction::BeefParseBudget::unbounded()
+            )
+            .map(|t| t.map(|t| t.id())),
             expected,
             "{name}"
         );

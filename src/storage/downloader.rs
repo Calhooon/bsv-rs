@@ -195,9 +195,12 @@ impl StorageDownloader {
     /// [`StorageDownloaderConfig::timeout_ms`] sets one.
     pub fn new(config: StorageDownloaderConfig) -> Self {
         let allow_http = config.allow_http || config.network_preset.allow_http();
-        let resolver = config
-            .resolver
-            .unwrap_or_else(|| Arc::new(LookupResolver::for_preset(config.network_preset)));
+        let resolver = config.resolver.unwrap_or_else(|| {
+            Arc::new(LookupResolver::for_preset(
+                config.network_preset,
+                config.beef_parse_budget.clone(),
+            ))
+        });
 
         Self {
             resolver,
