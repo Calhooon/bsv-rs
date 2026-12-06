@@ -247,7 +247,7 @@ fn every_decline_variant_answers_true_and_a_verdict_false() {
             limit,
         },
         Error::BeefResourceLimit("budget".into()),
-        Error::BeefParseResourceLimit("budget".into()),
+        Error::BeefElementResourceLimit("budget".into()),
         Error::OverlayResourceLimit("maxOutputs".into()),
         Error::TransactionNotJudged {
             txid: Box::new("11".repeat(32).parse().unwrap()),

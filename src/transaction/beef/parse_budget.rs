@@ -15,14 +15,8 @@
 //! would cross a budget the caller sets.
 //!
 //! The budget is on the per-element struct overhead a parse ADDS beyond its
-//! input bytes, not the whole heap a parse holds. A script's own bytes and the
-//! transaction bytes the reader retains scale with the input, bounded by a
-//! door's input byte cap and not by this budget; and the reader's own transient
-//! parse holds the elements once more for a moment. So an admitted parse's real
-//! peak heap is a small multiple of the budget (about twice for a bundle of
-//! many small elements on this build, more where the bytes carry large scripts
-//! the input cap bounds). The budget composes with a door's input byte cap
-//! rather than standing in for it.
+//! input bytes, not the whole heap a parse holds (about twice the budget for a
+//! bundle of many small elements on this build; [`BeefParseBudget`] says why).
 //!
 //! The budget is OFF BY DEFAULT: with no budget set every door reads every valid
 //! BEEF of any size, exactly as before this module existed, and the readers do
@@ -65,7 +59,7 @@ use crate::Result;
 /// forms, the absolute bounds, refuse with
 /// [`Error::BeefResourceLimit`](crate::Error::BeefResourceLimit), the link
 /// bound's variant; the proportional form refuses with its own,
-/// [`Error::BeefParseResourceLimit`](crate::Error::BeefParseResourceLimit), so a
+/// [`Error::BeefElementResourceLimit`](crate::Error::BeefElementResourceLimit), so a
 /// caller tells a proportional refusal from a link or absolute-budget one by the
 /// variant. Both are declines ([`Error::is_decline`](crate::Error::is_decline)).
 ///
@@ -130,14 +124,8 @@ impl BeefParseBudget {
     /// Each parse gets its own budget of `max_parse_overhead_bytes`: the
     /// per-element struct overhead a parse adds beyond its input may reach that
     /// many bytes before it is refused (`None` leaves the parse unbounded).
-    ///
     /// The budget counts the per-element struct overhead, not the input's own
-    /// bytes: a script is held with its input (never expanded), so its bytes
-    /// scale with the input the caller passed, bounded by a door's input byte
-    /// cap, not by this budget. So a parse of N input bytes composes its input
-    /// cap with this figure, an admitted parse's real peak heap is a small
-    /// multiple of it, and a caller that sets nothing reads every valid BEEF of
-    /// any size, exactly as before.
+    /// bytes (a script is held with its input, bounded by a door's input cap).
     #[must_use]
     pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self {
         Self(ParseBudgetRepr::PerParse(max_parse_overhead_bytes))
@@ -160,14 +148,28 @@ impl BeefParseBudget {
     /// [`shared`](Self::shared) instead.
     ///
     /// `max_overhead_per_wire_byte` is the caller's to size; there is no default
-    /// figure. The ratio to clear is highest for an element of a fixed struct
-    /// and few wire bytes: a txid-only BEEF entry is a transaction struct for a
-    /// one-byte marker and a 32-byte txid, so its overhead-to-wire ratio is the
-    /// transaction struct over 33 bytes, which this module's struct-size
-    /// assertions bound. Size the multiple above that ratio (a few tens, not the
-    /// single digits) so every honest element, a txid-only entry included, is
-    /// admitted. A multiple of zero refuses any element that adds overhead (an
-    /// empty element alone is admitted).
+    /// figure. A multiple admits an element when the element's overhead is at
+    /// most the multiple times its wire bytes, so the least multiple that admits
+    /// a kind of element is its overhead over its wire bytes, rounded up. For
+    /// the worst valid shape of each kind (one an honest writer emits) the
+    /// figures, computed from the types' sizes and held by the doors in this
+    /// module's tests, are:
+    ///
+    /// | Element (its worst valid shape) | 64-bit | 32-bit (`wasm32`) |
+    /// |---|---|---|
+    /// | A txid-only BEEF entry (a transaction struct for 33 wire bytes) | 8 | 5 |
+    /// | A raw transaction of many outputs of an empty locking script (an output struct for 9 wire bytes) | 14 | 8 |
+    /// | A BUMP proving a block's last transaction, every sibling below the top a duplicate, by its level count | 4 at 1 level, rising to 18 at 16 levels and 19 at 30 to 32, falling to 15 at 64 | the same |
+    ///
+    /// (Many empty-script inputs: 8 and 5, under the outputs'. The 32-bit
+    /// figures are computed from that target's struct sizes, not run.)
+    /// So a multiple of 19 or above admits every valid element of these kinds
+    /// on either target, and a smaller multiple REFUSES VALID INPUT: under 19 a
+    /// BUMP of 30 to 32 levels, under 18 also one of 16 to 29 or 33 to 35 levels
+    /// and more below that, under 14 (8 on 32-bit) a transaction of many empty-script outputs,
+    /// under 8 (5 on 32-bit) a txid-only entry. A caller chooses the multiple
+    /// knowing which of these it refuses. A multiple of zero refuses any element
+    /// that adds overhead (an empty element alone is admitted).
     #[must_use]
     pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self {
         Self(ParseBudgetRepr::PerElementMultiple(
@@ -200,7 +202,7 @@ impl BeefParseBudget {
     }
 
     /// The overhead bytes still available in a shared pool, or `None` for a
-    /// per-parse or unbounded budget. For tests and observability; a concurrent
+    /// per-parse, proportional or unbounded budget. For tests and observability; a concurrent
     /// parse may change it at any moment.
     #[must_use]
     pub fn remaining(&self) -> Option<u64> {
@@ -384,12 +386,9 @@ impl ParseMeter {
 
     /// Commit a read BUMP's retained heap (`leaves` leaves) and release its
     /// transient walk, so a later BUMP is charged against what this one still
-    /// holds, not its freed walk. A proportional budget keeps no running total,
-    /// so for it this is nothing.
+    /// holds, not its freed walk. A proportional budget never reads the total
+    /// (`enforce` admits it), so the commit is inert for it.
     pub(crate) fn commit_bump_leaves(&mut self, leaves: u64) {
-        if matches!(self.kind, MeterKind::PerElement(_)) {
-            return;
-        }
         self.committed = self
             .committed
             .saturating_add(leaves.saturating_mul(retained_heap_per_leaf()));
@@ -433,11 +432,10 @@ impl ParseMeter {
 }
 
 /// Refuse when one element's own struct `overhead` passes `multiple` times its
-/// own `wire_span` bytes: the proportional per-element bound. An element of
-/// honest proportions clears a multiple sized above the largest fixed-overhead
-/// ratio (which the module's struct-size assertions bound); one whose struct
-/// overhead is large against its own wire does not, and is refused before it is
-/// built.
+/// own `wire_span` bytes: the proportional per-element bound. A valid element
+/// clears a multiple at or above its kind's figure (the table of
+/// [`BeefParseBudget::per_element_overhead_multiple`]); one whose struct overhead
+/// is larger against its own wire does not, and is refused before it is built.
 fn check_proportional(overhead: u64, wire_span: u64, multiple: u64) -> Result<()> {
     let allowed = multiple.saturating_mul(wire_span);
     if overhead > allowed {
@@ -641,9 +639,8 @@ fn charge_one_tx(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
         return Ok(());
     }
     let mut r = Reader::new(bin);
-    let start = r.position();
     if let Some(heap) = scan_one_tx(&mut r) {
-        let wire_span = (r.position() - start) as u64;
+        let wire_span = r.position() as u64;
         meter.charge_tx(heap, wire_span)?;
     }
     Ok(())
@@ -670,7 +667,7 @@ fn shared_limit_error(available: u64, capacity: u64) -> crate::Error {
 /// The refusal of the proportional per-element form (bsv-rs #1293): its own
 /// variant, distinct from the fixed and shared forms' link-and-absolute bound.
 fn per_element_limit_error(overhead: u64, wire_span: u64, multiple: u64) -> crate::Error {
-    crate::Error::BeefParseResourceLimit(format!(
+    crate::Error::BeefElementResourceLimit(format!(
         "one element of {wire_span} wire bytes would retain {overhead} bytes of per-element \
          struct overhead, past the proportional parse budget of {multiple} per wire byte set for \
          this read (bsv-rs #1293). Raise the multiple, choose a per_parse_bytes or shared form, \
@@ -688,7 +685,7 @@ impl Beef {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// BEEF's per-element struct overhead would pass `budget`, or a parse error
     /// as [`from_binary`](Self::from_binary) does.
     pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
@@ -707,7 +704,7 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// transaction's per-element struct overhead would pass `budget`, or a parse
     /// error as [`from_binary`](Self::from_binary) does.
     pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
@@ -727,7 +724,7 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// parse's per-element struct overhead would pass `budget`, or an error as
     /// [`from_beef`](Self::from_beef) does.
     pub fn from_beef_with_parse_budget(
@@ -747,7 +744,7 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// parse's per-element struct overhead would pass `budget`, or an error as
     /// [`from_atomic_beef`](Self::from_atomic_beef) does.
     pub fn from_atomic_beef_with_parse_budget(
@@ -768,7 +765,7 @@ impl Transaction {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// parse's per-element struct overhead would pass `budget`, or an error as
     /// [`from_beef_subject`](Self::from_beef_subject) does.
     pub fn from_beef_subject_with_budget(
@@ -792,7 +789,7 @@ impl MerklePath {
     ///
     /// # Errors
     ///
-    /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when the
+    /// Returns the budget's refusal ([`BeefParseBudget`] names each form's) when the
     /// BUMP's per-element struct overhead would pass `budget`, or a parse error
     /// as [`from_binary`](Self::from_binary) does.
     pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self> {
@@ -804,3 +801,6 @@ impl MerklePath {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod ratio_tests;
