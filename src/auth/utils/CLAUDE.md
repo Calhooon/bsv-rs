@@ -16,7 +16,8 @@ These utilities are used internally by the `Peer` implementation but are also ex
 |------|---------|-------|
 | `mod.rs` | Module root with re-exports and a runtime-independent certificate continuation turn; preserves Promise await boundaries for Peer validation and wallet decryption (#445) | 41 |
 | `nonce.rs` | Cryptographic nonce creation and verification | ~201 |
-| `validation.rs` | Public certificate validation and encoding checks (the batch bounded at the reference's figure); Peer uses its own shared validator | 891 |
+| `validation.rs` | Public certificate validation and encoding checks (the batch bounded at the reference's figure); Peer uses its own shared validator; the module's `#[path]` test child follows | 453 |
+| `validation_tests.rs` | `validation.rs`'s unit tests: matching a requested set, the certificate encoding checks and the requested set checks; a `#[path]` test child of `validation.rs`, moved from it for the file-size ratchet (#1187); compiled only while `validation.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` | 445 |
 | `verifiable.rs` | `get_verifiable_certificates`, the reference's `getVerifiableCertificates`: the subject (#582), the certifier's and type's requested-set membership before proveCertificate, the call refused outside it (#587) | 133 |
 | `requested_set.rs` | Requested-policy validation and canonical-base64 text/length checks | 292 |
 | `received_message.rs` | #445: received certificate bound and every required nonce, checked before handlers | 76 |
@@ -479,7 +480,7 @@ cargo test --features auth validation
 - `test_validate_nonce_format` - Format validation (valid, too short, invalid base64)
 - `test_get_nonce_random` - Random extraction from nonce bytes
 
-**validation.rs tests (28 tests):**
+**validation.rs tests (28 tests, in `validation_tests.rs`):**
 
 *certificates_match_request:*
 - `test_certificates_match_empty_request` - Empty request always matches

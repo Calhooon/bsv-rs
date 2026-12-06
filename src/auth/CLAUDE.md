@@ -90,6 +90,7 @@ Utility functions:
 - `mod.rs` - Re-exports
 - `nonce.rs` - Nonce creation and verification
 - `validation.rs` - Certificate validation, matching, encoding validation, and request set validation
+- `validation_tests.rs` - `validation.rs`'s unit tests, its `#[path]` test child (#1187)
 - `verifiable.rs` - `get_verifiable_certificates`: the requested-set membership before proveCertificate, the call refused outside it (#587)
 - `identity_key.rs` - `assert_auth_identity_key`, the reference's `assertAuthIdentityKey` (`AuthMessageValidation.ts:81-90`), public since #579 and re-exported at `auth::`: the text as given (no trim), `02`/`03` and 64 lowercase hex digits, the key written back the same, the parsed key or the reference's two sentences; the requested set's certifiers use it (#294)
 - `requested_set.rs` - `assert_requested_certificate_set`, the reference's `assertRequestedCertificateSet` in its words, and the receipt check `Peer` calls before any handler (#294); `assert_canonical_base64` and `canonical_base64`, the required-length and text checks of `assertCanonicalBase64` (#445)
