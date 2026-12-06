@@ -11,6 +11,8 @@ use libfuzzer_sys::fuzz_target;
 
 #[path = "support/identity_law.rs"]
 mod identity_law;
+#[path = "support/parse_budget_law.rs"]
+mod parse_budget_law;
 #[path = "support/rows_law.rs"]
 mod rows_law;
 
@@ -411,6 +413,8 @@ fn an_edited_element_never_panics_the_fold(data: &[u8]) {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // The proportional parse budget's law (#1293).
+    parse_budget_law::beef(data);
     the_two_readers_agree(data);
     every_decoded_element_agrees_with_itself(data);
     an_edited_element_never_panics_the_fold(data);

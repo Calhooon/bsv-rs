@@ -17,6 +17,9 @@ use bsv_rs::primitives::Reader;
 use bsv_rs::transaction::{Beef, BeefStream, Element, MerkleHash, MerklePath, Txid};
 use libfuzzer_sys::fuzz_target;
 
+#[path = "support/parse_budget_law.rs"]
+mod parse_budget_law;
+
 /// The BEEF header the BUMP is wrapped in: the V1 word and a count of one.
 const HEADER: [u8; 5] = [0x01, 0x00, 0xbe, 0xef, 0x01];
 
@@ -123,6 +126,8 @@ fn tsc_proof(data: &[u8]) {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // The proportional parse budget's law (#1293).
+    parse_budget_law::merkle_path(data);
     tsc_proof(data);
     if let Ok(text) = std::str::from_utf8(data) {
         let _ = MerklePath::from_hex(text);

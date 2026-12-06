@@ -234,7 +234,7 @@ fn a_malformed_raw_transaction_is_not_a_decline() {
     assert!(!err.is_decline(), "{err:?}");
 }
 
-/// The five decline variants answer `true` and a verdict's variant `false`,
+/// The six decline variants answer `true` and a verdict's variant `false`,
 /// each built here as a caller receives it.
 #[test]
 fn every_decline_variant_answers_true_and_a_verdict_false() {
@@ -247,6 +247,7 @@ fn every_decline_variant_answers_true_and_a_verdict_false() {
             limit,
         },
         Error::BeefResourceLimit("budget".into()),
+        Error::BeefElementResourceLimit("budget".into()),
         Error::OverlayResourceLimit("maxOutputs".into()),
         Error::TransactionNotJudged {
             txid: Box::new("11".repeat(32).parse().unwrap()),

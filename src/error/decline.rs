@@ -21,13 +21,15 @@ impl Error {
     /// here" (retry elsewhere, with a larger budget, or as the caller's own
     /// policy says) and never to "invalid".
     ///
-    /// It answers `true` for five variants, each a decline of its own class:
+    /// It answers `true` for six variants, each a decline of its own class:
     /// [`Error::ScriptResourceLimit`] (a script's chunk materialisation past a
     /// budget), [`Error::ScriptEvaluationDeclined`] (an input's evaluation
     /// stopped at the caller's memory or work budget),
     /// [`Error::BeefResourceLimit`] (the BEEF link bound, and the opt-in parse
-    /// budget of [`BeefParseBudget`](crate::transaction::BeefParseBudget) at
-    /// every door that takes one, a raw transaction's included),
+    /// budget's fixed and shared forms at every door that takes one),
+    /// [`Error::BeefElementResourceLimit`] (the opt-in parse budget's proportional
+    /// per-element form of
+    /// [`BeefParseBudget`](crate::transaction::BeefParseBudget)),
     /// [`Error::OverlayResourceLimit`] (a lookup client limit) and
     /// [`Error::TransactionNotJudged`] (an input left unjudged by a work
     /// budget or by the verifier's scope). Every other variant answers
@@ -45,7 +47,7 @@ impl Error {
         classed! { self;
             #[cfg(feature = "script")] true: ScriptResourceLimit;
             #[cfg(feature = "transaction")] true: ScriptEvaluationDeclined | BeefResourceLimit
-                | TransactionNotJudged;
+                | BeefElementResourceLimit | TransactionNotJudged;
             #[cfg(feature = "overlay")] true: OverlayResourceLimit;
             false: InvalidKeyLength | InvalidDataLength | InvalidHex | InvalidBase58
                 | InvalidBase64 | CryptoError | InvalidSignature | InvalidPublicKey
