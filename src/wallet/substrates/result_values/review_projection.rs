@@ -3,11 +3,25 @@
 //! malformed field's arbitrary descendants into serde Value.
 
 use super::Object;
+use crate::wallet::substrates::byte_fields;
 use serde_json::{value::RawValue, Value};
 
 pub(in crate::wallet::substrates) fn body(text: &str) -> Option<Value> {
     let raw = serde_json::from_str(text).ok()?;
     project(raw, Shape::Envelope)
+}
+
+/// Read a byte member from the projection (#1457): the array form the
+/// projection decoded to its base64 text by [`project`], read back here
+/// with no value per byte, or the historical object form as `byte_array` reads
+/// it (`BRC100ByteEncoding.ts:52-86`).
+pub(in crate::wallet::substrates) fn projected_bytes(value: &Value) -> Option<Vec<u8>> {
+    match value {
+        Value::String(text) => crate::primitives::from_base64(text)
+            .ok()
+            .filter(|bytes| bytes.len() <= byte_fields::MAX_BYTES),
+        other => byte_fields::byte_array(other),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +72,22 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
         return Some(Value::Bool(true));
     }
     let text = raw.get();
+    // A byte member's array form is decoded straight to its bytes with no value
+    // per element and carried as base64 text (#1457, `bytes::read`, the success
+    // path's reader); a scalar is refused as the reference refuses a string byte
+    // member; the historical object form falls through to the object branch and
+    // is kept as the reference buffers it (`BRC100ByteEncoding.ts:52-71`).
+    if matches!(shape, Shape::Bytes) {
+        if text.starts_with('[') {
+            return match super::bytes::read(Some(raw), "", "", None, None) {
+                Ok(bytes) => Some(Value::String(crate::primitives::to_base64(&bytes))),
+                Err(_) => Some(Value::Null),
+            };
+        }
+        if !text.starts_with('{') {
+            return Some(Value::Null);
+        }
+    }
     if text.starts_with('{') {
         let object: Object<'_> = serde_json::from_str(text).ok()?;
         let mut result = serde_json::Map::new();
@@ -78,7 +108,7 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
         let element = match shape {
             Shape::Sends => Shape::Send,
             Shape::Reviews => Shape::Review,
-            Shape::Strings | Shape::Bytes => Shape::Scalar,
+            Shape::Strings => Shape::Scalar,
             _ => return Some(Value::Array(Vec::new())),
         };
         let items: Vec<&RawValue> = serde_json::from_str(text).ok()?;
@@ -96,4 +126,77 @@ fn project(raw: &RawValue, shape: Shape) -> Option<Value> {
             .is_some_and(|b| b.is_ascii_digit() || *b == b'-')
             .then_some(Value::Null)
     })
+}
+
+#[cfg(all(test, feature = "http"))]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: tests
+    use super::*;
+
+    /// The byte member read through the projection (`project` then
+    /// `projected_bytes`) is the bytes `byte_array` reads from the same form,
+    /// for every form. The oracle is `byte_array` on the parsed value, sharing
+    /// no code with the projection's array decode (#1457).
+    fn agree(text: &str) {
+        let raw: &RawValue = serde_json::from_str(text).unwrap();
+        let projected = project(raw, Shape::Bytes).unwrap();
+        let via_projection = projected_bytes(&projected);
+        let oracle = serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|value| byte_fields::byte_array(&value));
+        assert_eq!(via_projection, oracle, "form {text}");
+    }
+
+    #[test]
+    fn the_projection_reads_every_byte_member_form_as_byte_array_does_1457() {
+        // Generated shapes: each length, the array form, the historical object
+        // form, its reverse order and a repeated leading key.
+        for n in 0..=8usize {
+            let bytes: Vec<u8> = (0..n).map(|i| (i * 31 % 256) as u8).collect();
+            let array: Vec<String> = bytes.iter().map(u8::to_string).collect();
+            agree(&format!("[{}]", array.join(",")));
+            // the integral-float array form (`1.0`, `-0`, `2e0`)
+            let floats: Vec<String> = bytes.iter().map(|b| format!("{b}.0")).collect();
+            agree(&format!("[{}]", floats.join(",")));
+            if n > 0 {
+                let pairs: Vec<String> = bytes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| format!("\"{i}\":{b}"))
+                    .collect();
+                agree(&format!("{{{}}}", pairs.join(",")));
+                let mut reversed = pairs.clone();
+                reversed.reverse();
+                agree(&format!("{{{}}}", reversed.join(",")));
+            }
+        }
+        // Edge forms: empty, out of range, a gap, a leading-zero key, a
+        // repeated key, a non-byte element, a nested value, and the scalar
+        // forms the reference refuses as byte members.
+        for text in [
+            "[]",
+            "{}",
+            "[256]",
+            "[-1]",
+            "[1,\"x\"]",
+            "[[1]]",
+            "[1.5]",
+            "[-0,2e0]",
+            "{\"1\":1}",
+            "{\"0\":1,\"2\":2}",
+            "{\"00\":1}",
+            "{\"0\":9,\"0\":1}",
+            "{\"2\":255,\"0\":1,\"1\":2}",
+            "{\"0\":256}",
+            "{\"0\":\"1\"}",
+            "{\"0\":null}",
+            "{\"0\":1.5}",
+            "\"0102\"",
+            "5",
+            "true",
+            "null",
+        ] {
+            agree(text);
+        }
+    }
 }

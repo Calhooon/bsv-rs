@@ -18,7 +18,7 @@
 //! or `signableTransaction`. The request's `tx` is parsed only when such a
 //! body arrives.
 
-use super::byte_fields::byte_array;
+use super::result_values::projected_bytes;
 use crate::primitives::SeededHashSet;
 use crate::transaction::Beef;
 use crate::wallet::{
@@ -152,7 +152,11 @@ fn read_members(
     if !matches!(data.get("sendWithResults"), Some(Value::Array(_))) {
         return Err(refused("Invalid wallet error sendWithResults"));
     }
-    super::result_values::review(data, call, binding)?;
+    // The projection carries `tx`'s bytes as base64 text (#1457); the result
+    // validator and the member reading both read them from that text through
+    // `projected_bytes`.
+    let tx = data.get("tx").and_then(projected_bytes);
+    super::result_values::review(data, call, binding, tx.as_deref())?;
     let action = action_result(data, request)?;
     let mut allowed: SeededHashSet<String> = send_with.iter().map(Txid::to_string).collect();
     allowed.extend(action.txid.map(|t| t.to_string()));
@@ -297,7 +301,7 @@ fn action_result(
         .transpose()?;
     let tx = data
         .get("tx")
-        .map(|value| byte_array(value).ok_or_else(|| invalid(call, "tx", "an array of bytes")))
+        .map(|value| projected_bytes(value).ok_or_else(|| invalid(call, "tx", "an array of bytes")))
         .transpose()?;
     let no_send_change = match optional_array(data.get("noSendChange"), call, "noSendChange")? {
         None => None,
@@ -453,7 +457,7 @@ fn competing_txs(index: usize, value: &Value, reviewed: &str) -> Result<Vec<Stri
 fn competing_beef(index: usize, value: &Value, txids: Option<&[String]>) -> Result<Vec<u8>, Error> {
     let refused = || at(index, ".competingBeef");
     let txids = txids.filter(|t| !t.is_empty()).ok_or_else(refused)?;
-    let bytes = byte_array(value).ok_or_else(refused)?;
+    let bytes = projected_bytes(value).ok_or_else(refused)?;
     let beef = Beef::from_binary(&bytes).map_err(|_| refused())?;
     // The BEEF's doors take a `Txid` (#843b); each text here is 64 hex digits.
     let held = |t: &String| t.parse().is_ok_and(|t| beef.find_txid(t).is_some());

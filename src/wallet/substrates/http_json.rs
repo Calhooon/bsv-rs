@@ -16,7 +16,6 @@ use std::time::Duration;
 mod answer;
 mod interface;
 mod wallet_calls;
-use super::byte_fields;
 use super::origin::CallClient;
 mod key_requests;
 use super::result_values;
