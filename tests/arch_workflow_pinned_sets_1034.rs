@@ -516,13 +516,15 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 28] = [
+const GROUPS: [(&str, &str, &str); 30] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
     ("bench.yml", "concurrency/group", "bench-${{ github.event_name }}-${{ inputs.bench_baseline_record && 'record-' || '' }}${{ inputs.bench_build_only && 'build-only-' || '' }}${{ github.ref }}"),
     ("ci.yml", "concurrency/cancel-in-progress", "${{ !startsWith(github.ref, 'refs/tags/') }}"),
     ("ci.yml", "concurrency/group", "ci-${{ github.event_name }}-${{ github.ref }}"),
+    ("codeql-rust.yml", "concurrency/cancel-in-progress", "false"),
+    ("codeql-rust.yml", "concurrency/group", "codeql-rust-${{ github.ref }}"),
     ("docs.yml", "concurrency/cancel-in-progress", "false"),
     ("docs.yml", "concurrency/group", "docs-${{ github.event_name }}-${{ github.ref }}"),
     ("features.yml", "concurrency/cancel-in-progress", "false"),
@@ -597,7 +599,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 70] = [
+const TRIGGERS: [(&str, &str, &str); 72] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -647,6 +649,8 @@ const TRIGGERS: [(&str, &str, &str); 70] = [
         "on/workflow_call/secrets/DEPENDENTS_READ_TOKEN/required",
         "false",
     ),
+    ("codeql-rust.yml", "on", "schedule"),
+    ("codeql-rust.yml", "on", "workflow_dispatch"),
     ("docs.yml", "on", "workflow_call"),
     ("docs.yml", "on", "workflow_dispatch"),
     ("features.yml", "on", "workflow_call"),
@@ -826,7 +830,7 @@ const TRIGGERS: [(&str, &str, &str); 70] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 78] = [
+const PERMISSIONS: [(&str, &str, &str); 81] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -837,6 +841,17 @@ const PERMISSIONS: [(&str, &str, &str); 78] = [
     ("ci.yml", "jobs/test/permissions/contents", "read"),
     ("ci.yml", "jobs/test/permissions/pull-requests", "read"),
     ("ci.yml", "permissions/contents", "read"),
+    (
+        "codeql-rust.yml",
+        "jobs/analyze/permissions/contents",
+        "read",
+    ),
+    (
+        "codeql-rust.yml",
+        "jobs/analyze/permissions/security-events",
+        "write",
+    ),
+    ("codeql-rust.yml", "permissions/contents", "read"),
     ("docs.yml", "permissions/contents", "read"),
     ("features.yml", "permissions/contents", "read"),
     ("front-pages.yml", "permissions/contents", "read"),
@@ -1002,7 +1017,7 @@ const PERMISSIONS: [(&str, &str, &str); 78] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 517] = [
+static EXPRESSIONS: [(&str, &str, &str); 520] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1216,6 +1231,9 @@ static EXPRESSIONS: [(&str, &str, &str); 517] = [
     ("ci.yml", "jobs/test/steps/[9]/if", "steps.plan.outputs.lib == 'true'"),
     ("ci.yml", "jobs/test/strategy/matrix/os", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"ubuntu-latest\", \"macos-15-intel\", \"windows-latest\"]' || '[\"ubuntu-latest\"]') }}"),
     ("ci.yml", "jobs/test/strategy/matrix/rust", "${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[\"stable\", \"beta\"]' || '[\"stable\"]') }}"),
+    ("codeql-rust.yml", "concurrency/group", "${{ github.ref }}"),
+    ("codeql-rust.yml", "jobs/analyze/steps/[2]/with/output", "${{ runner.temp }}"),
+    ("codeql-rust.yml", "jobs/analyze/steps/[3]/with/path", "${{ runner.temp }}"),
     ("docs.yml", "concurrency/group", "${{ github.event_name }}"),
     ("docs.yml", "concurrency/group", "${{ github.ref }}"),
     ("docs.yml", "jobs/doc-error-numbers/if", "github.event_name == 'workflow_dispatch'"),

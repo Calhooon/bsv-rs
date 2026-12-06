@@ -1,0 +1,16 @@
+# The pinned actions' updates (#1342): Dependabot proposes a new commit id for each action a
+# workflow pins, once a week, every update of the week in one pull request. The crate's own
+# dependencies have no entry here: their moves are governed by the checks a pull request runs,
+# the dependents' builds and the daily advisories run (`advisories.yml`).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+    labels:
+      - "area: ci"

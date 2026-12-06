@@ -148,6 +148,12 @@ arm64 macOS runner is `macos-arm64.yml` (#792), started by a dispatch alone
 (`weekly.yml`'s, once a week, or by hand). It gates nothing: `release.yml` does
 not call it and no required check is one of its jobs
 (`tests/arch_ci_macos_arm64_leg_792.rs`).
+CodeQL's analysis of the Rust sources is `codeql-rust.yml` (#1342), a measurement
+started by its weekly schedule or a dispatch alone: no pull request runs it and no
+required check is one of its jobs; it analyses without a build and keeps its results as
+the run's artifact. `.github/dependabot.yml` proposes the pinned actions' updates once a
+week in one pull request, and names no other ecosystem
+(`tests/arch_ci_scanning_1342.rs`).
 Documentation runs in `ci.yml` on every pull request and every push it runs on,
 a step of the required `checks` job since the small gates were bundled
 (`docs/lanes/ci-speed-2.md`); tag calls run it through CI too.
