@@ -104,7 +104,7 @@ bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
 had taken 27 of those files under 800 lines (the record of #1372 named a commit
 with the same tree that the line does not hold): 2 files over 800 lines
 (`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
-its limit), the other six counters as before. Where each counter's weight sits
+its limit), the other six counters as before. It was lowered again at `ec8ce7c18d6abf36d4f704966e4dfac8dbdcf8c9` (#1316): one file over 800 lines (`src/wallet/substrates/http_json.rs`, at its limit), and `functions_over_60`, `duplicate_windows_40` and `pedantic_warnings` at the tree's counts; the other three counters as before. Where each counter's weight sits
 by module, the 56
 pedantic lints by name with a proposed verdict for each, the duplicate runs
 and a proposed target for them, and an open point about how
