@@ -33,6 +33,13 @@
 //! nonce of any other length is the door's `InvalidNonce` verdict. The tag is
 //! compared with `subtle::ConstantTimeEq`, as the crate's other secret-value
 //! compares are.
+//!
+//! ## Spelling (#1288)
+//!
+//! The three standalone doors read the one canonical base64 spelling, the one
+//! `to_base64` writes, as `verifyNonce` does (`verifyNonce.ts:45-58`,
+//! `toBase64(buffer) !== nonce`): a text with whitespace, the URL-safe
+//! alphabet or missing padding is the door's `InvalidNonce` verdict.
 
 use crate::primitives::{from_base64, to_base64};
 use crate::wallet::{Counterparty, CreateHmacArgs, Protocol, SecurityLevel, WalletInterface};
@@ -151,6 +158,27 @@ pub async fn create_nonce<W: WalletInterface>(
     Ok(to_base64(&nonce))
 }
 
+/// Decodes `nonce` and reads its canonical base64 spelling alone: the decode
+/// re-encodes to `nonce`, the one spelling `to_base64` writes, as the
+/// reference's `verifyNonce` reads it (`ts-stack@57c5f13`
+/// `packages/sdk/src/auth/utils/verifyNonce.ts:45-58`: a character-set gate and
+/// `toBase64(buffer) !== nonce`; go-sdk `auth/utils/verify_nonce.go:48`,
+/// `EncodeToString(bytes) != nonce`). `from_base64` strips whitespace, maps
+/// the URL-safe alphabet and reads an unpadded text, so many spellings of one buffer decode alike; the
+/// re-encode keeps the one canonical spelling. A spelling other than that one
+/// is the door's `InvalidNonce` verdict, as a wrong length is (#1244, the other
+/// half of `verifyNonce.ts:58`). The three standalone nonce doors read through
+/// this; `from_base64` stays the crate's general-purpose decoder.
+fn decode_canonical_nonce(nonce: &str) -> Result<Vec<u8>> {
+    let bytes = from_base64(nonce)?;
+    if to_base64(&bytes) != nonce {
+        return Err(Error::InvalidNonce(
+            "Nonce is not the canonical base64 spelling".to_string(),
+        ));
+    }
+    Ok(bytes)
+}
+
 /// Verifies a nonce.
 ///
 /// Checks that the HMAC portion of the nonce matches the expected value
@@ -177,8 +205,8 @@ pub async fn verify_nonce<W: WalletInterface>(
 ) -> Result<bool> {
     use subtle::ConstantTimeEq;
 
-    // Decode nonce
-    let nonce_bytes = from_base64(nonce)?;
+    // Decode the nonce and read its canonical base64 spelling alone (#1288).
+    let nonce_bytes = decode_canonical_nonce(nonce)?;
 
     // The canonical 48-byte form alone, as the reference's verifyNonce reads it
     // (`buffer.length !== 48`); any other length is the door's InvalidNonce
@@ -208,7 +236,7 @@ pub async fn verify_nonce<W: WalletInterface>(
 ///
 /// This is a quick check without cryptographic verification.
 pub fn validate_nonce_format(nonce: &str) -> Result<()> {
-    let bytes = from_base64(nonce)?;
+    let bytes = decode_canonical_nonce(nonce)?;
 
     // The canonical 48-byte form is the shortest a nonce may be (#1244); a
     // larger value is allowed for any future extension.
@@ -227,7 +255,7 @@ pub fn validate_nonce_format(nonce: &str) -> Result<()> {
 ///
 /// Useful for using the nonce as an identifier.
 pub fn get_nonce_random(nonce: &str) -> Result<Vec<u8>> {
-    let bytes = from_base64(nonce)?;
+    let bytes = decode_canonical_nonce(nonce)?;
 
     if bytes.len() < NONCE_RANDOM_SIZE {
         return Err(Error::InvalidNonce(format!(
