@@ -533,7 +533,7 @@ STOP_GRACE_SECONDS = 120
 # The option is added where the tool is started and never to a stored command: a
 # shard's `command` in `run.json`, a stage's and a re-run's are the forms the judge
 # compares, and the scratch path is the runner's, no part of them.
-ASSEMBLED = {}
+ASSEMBLED: dict[str, Path] = {}
 
 
 def tool_config():
