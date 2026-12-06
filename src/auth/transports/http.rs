@@ -81,6 +81,26 @@ pub mod headers {
     pub const REQUESTED_CERTIFICATES: &str = "x-bsv-auth-requested-certificates";
 }
 
+/// The words a malformed `x-bsv-auth-signature` value is refused in, by the
+/// message-header helper alone and inside the live response reader's sentence.
+const SIGNATURE_HEADER_FORM: &str = "signature must be bounded even-length hexadecimal";
+
+/// The one check of the `x-bsv-auth-signature` header's form, read by the
+/// message-header helper and the live response reader (`http/response_bounds.rs`):
+/// a nonempty, even-length hex string of at most 2048 characters, as the reference
+/// reads it (SimplifiedFetchTransport.ts:325-338), decoded to its bytes; any
+/// other value is refused in `SIGNATURE_HEADER_FORM`.
+fn decode_signature_header(value: &str) -> Result<Vec<u8>> {
+    if value.is_empty()
+        || value.len() > 2048
+        || !value.len().is_multiple_of(2)
+        || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(Error::AuthError(SIGNATURE_HEADER_FORM.into()));
+    }
+    crate::primitives::from_hex(value)
+}
+
 /// Deserialized HTTP request from General message payload.
 #[derive(Clone)] // Debug redacts every header value but the public names (auth/header_debug.rs)
 pub struct HttpRequest {
@@ -579,7 +599,8 @@ impl SimplifiedFetchTransport {
         format!("{}/.well-known/auth", self.base_url)
     }
 
-    /// Converts an AuthMessage to HTTP headers for general messages.
+    /// Converts an AuthMessage to HTTP headers for general messages: the identity
+    /// key and the signature as hex (the signature even-length), the nonces as given.
     pub fn message_to_headers(&self, message: &AuthMessage) -> Vec<(String, String)> {
         let mut headers = Vec::new();
 
@@ -604,7 +625,7 @@ impl SimplifiedFetchTransport {
         if let Some(ref sig) = message.signature {
             headers.push((
                 headers::SIGNATURE.to_string(),
-                crate::primitives::to_base64(sig),
+                crate::primitives::to_hex(sig),
             ));
         }
 
@@ -617,7 +638,9 @@ impl SimplifiedFetchTransport {
         headers
     }
 
-    /// Parses HTTP headers into AuthMessage fields.
+    /// Parses HTTP headers into AuthMessage fields: the nonces as given, the
+    /// signature read as nonempty, even-length hex of at most 2048 characters and
+    /// refused otherwise (`signature must be bounded even-length hexadecimal`).
     pub fn headers_to_message_fields(
         &self,
         header_map: &[(String, String)],
@@ -636,7 +659,7 @@ impl SimplifiedFetchTransport {
                     your_nonce = Some(value.clone());
                 }
                 k if k == headers::SIGNATURE.to_lowercase() => {
-                    signature = Some(crate::primitives::from_base64(value)?);
+                    signature = Some(decode_signature_header(value)?);
                 }
                 _ => {}
             }
@@ -1039,54 +1062,5 @@ mod tests {
         let payload = response.to_payload();
         let decoded = HttpResponse::from_payload(&payload).unwrap();
         assert!(decoded.body.is_empty());
-    }
-
-    // =================
-    // message_to_headers tests
-    // =================
-
-    #[test]
-    fn test_message_to_headers() {
-        let transport = SimplifiedFetchTransport::new("https://example.com");
-        let key = crate::primitives::PrivateKey::random().public_key();
-        let mut msg = AuthMessage::new(MessageType::General, key.clone());
-        msg.nonce = Some("test-nonce".to_string());
-        msg.your_nonce = Some("peer-nonce".to_string());
-        msg.signature = Some(vec![0x30, 0x44]); // Fake DER signature
-
-        let headers = transport.message_to_headers(&msg);
-
-        // Check headers exist
-        let headers_map: std::collections::HashMap<_, _> = headers.into_iter().collect();
-        assert_eq!(headers_map.get(headers::VERSION), Some(&"0.1".to_string()));
-        assert_eq!(headers_map.get(headers::IDENTITY_KEY), Some(&key.to_hex()));
-        assert_eq!(
-            headers_map.get(headers::NONCE),
-            Some(&"test-nonce".to_string())
-        );
-        assert_eq!(
-            headers_map.get(headers::YOUR_NONCE),
-            Some(&"peer-nonce".to_string())
-        );
-        assert!(headers_map.contains_key(headers::SIGNATURE));
-    }
-
-    #[test]
-    fn test_headers_to_message_fields() {
-        let transport = SimplifiedFetchTransport::new("https://example.com");
-        let headers = vec![
-            (headers::NONCE.to_string(), "test-nonce".to_string()),
-            (headers::YOUR_NONCE.to_string(), "peer-nonce".to_string()),
-            (
-                headers::SIGNATURE.to_string(),
-                crate::primitives::to_base64(&[0x30, 0x44]),
-            ),
-        ];
-
-        let (nonce, your_nonce, signature) = transport.headers_to_message_fields(&headers).unwrap();
-
-        assert_eq!(nonce, Some("test-nonce".to_string()));
-        assert_eq!(your_nonce, Some("peer-nonce".to_string()));
-        assert_eq!(signature, Some(vec![0x30, 0x44]));
     }
 }

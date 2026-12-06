@@ -5,6 +5,10 @@ use reqwest::header::HeaderMap;
 use super::headers;
 use crate::{Error, Result};
 
+#[cfg(test)]
+#[path = "response_bounds_tests.rs"]
+mod tests;
+
 /// Fetch joins repeated header values and exposes each wire byte as Latin-1.
 /// Encode that text as UTF-8 when measuring it or writing the signed payload.
 pub(super) fn value(map: &HeaderMap, name: &str) -> Option<String> {
@@ -40,17 +44,10 @@ pub(super) fn signature(url: &str, map: &HeaderMap) -> Result<Vec<u8>> {
             url,
             headers::SIGNATURE,
             "[invalid]",
-            "signature must be bounded even-length hexadecimal",
+            super::SIGNATURE_HEADER_FORM,
         )
     };
-    if text.is_empty()
-        || text.len() > 2048
-        || !text.len().is_multiple_of(2)
-        || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(invalid());
-    }
-    hex::decode(text).map_err(|_| invalid())
+    super::decode_signature_header(&text).map_err(|_| invalid())
 }
 
 pub(super) fn request_id(map: &HeaderMap) -> Result<Option<Vec<u8>>> {
