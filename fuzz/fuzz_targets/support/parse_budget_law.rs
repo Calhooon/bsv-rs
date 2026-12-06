@@ -8,6 +8,7 @@
 //! (`ratio_tests.rs` of the parse budget). Shared by `fuzz_beef_parser`,
 //! `fuzz_merkle_path` and `fuzz_transaction_parser` (`#[path]`), each over
 //! its own seeds.
+#![allow(dead_code)] // each target calls its own door; the module is shared.
 
 use bsv_rs::transaction::{Beef, BeefParseBudget, MerklePath, Transaction};
 use bsv_rs::{Error, Result};

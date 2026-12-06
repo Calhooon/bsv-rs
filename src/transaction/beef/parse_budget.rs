@@ -147,21 +147,24 @@ impl BeefParseBudget {
     /// figures, computed from the types' sizes and held by the doors in this
     /// module's tests, are:
     ///
-    /// | Element (its worst valid shape) | 64-bit | 32-bit (`wasm32`) |
-    /// |---|---|---|
-    /// | A txid-only BEEF entry (a transaction struct for 33 wire bytes) | 8 | 5 |
-    /// | A raw transaction of many outputs of an empty locking script (an output struct for 9 wire bytes) | 14 | 8 |
-    /// | A BUMP proving a block's last transaction, every sibling below the top a duplicate, by its level count | 4 at 1 level, rising to 18 at 16 levels and 19 at 30 to 32, falling to 15 at 64 | the same |
+    /// | Element (its worst valid shape) | 64-bit | `wasm32` | 32-bit x86 |
+    /// |---|---|---|---|
+    /// | A txid-only BEEF entry (a transaction struct for 33 wire bytes) | 8 | 5 | 5 |
+    /// | A raw transaction of many outputs of an empty locking script (an output struct for 9 wire bytes) | 14 | 8 | 8 |
+    /// | A BUMP proving a block's last transaction, every sibling below the top a duplicate, by its level count | 4 at 1 level, 18 or more at 16 to 35, 19 at 30 to 32, 15 at 64 | as 64-bit | 4 at 1 level, 17 or more at 16 to 35, 18 at 32, 14 at 64 |
     ///
-    /// (Many empty-script inputs: 8 and 5, under the outputs'. The 32-bit
-    /// figures are computed from that target's struct sizes, not run.)
-    /// So a multiple of 19 or above admits every valid element of these kinds
-    /// on either target, and a smaller multiple REFUSES VALID INPUT: under 19 a
-    /// BUMP of 30 to 32 levels, under 18 also one of 16 to 29 or 33 to 35 levels
-    /// and more below that, under 14 (8 on 32-bit) a transaction of many empty-script outputs,
-    /// under 8 (5 on 32-bit) a txid-only entry. A caller chooses the multiple
-    /// knowing which of these it refuses. A multiple of zero refuses any element
-    /// that adds overhead (an empty element alone is admitted).
+    /// (Many empty-script inputs: 8, 5 and 5, under the outputs'. The 64-bit
+    /// figures are run on a 64-bit host; the `wasm32` and 32-bit x86 figures
+    /// are computed from those targets' struct sizes, a `u64` aligned to 8 on
+    /// `wasm32` and to 4 on 32-bit x86.) So 19, the greatest figure over the
+    /// three targets, is the multiple at or above which every valid element of
+    /// these kinds is admitted on any of them, and a smaller multiple REFUSES
+    /// VALID INPUT: under 19 a BUMP of 30 to 32 levels (on 64-bit and `wasm32`),
+    /// under 18 one of 16 to 35 levels on those and one of 32 on 32-bit x86, and
+    /// more below that, under 14 (8 on `wasm32` and 32-bit x86) a transaction of
+    /// many empty-script outputs, under 8 (5) a txid-only entry. A caller
+    /// chooses the multiple knowing which of these it refuses. A multiple of
+    /// zero refuses any element that adds overhead (an empty one is admitted).
     #[must_use]
     pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self {
         Self(ParseBudgetRepr::PerElementMultiple(

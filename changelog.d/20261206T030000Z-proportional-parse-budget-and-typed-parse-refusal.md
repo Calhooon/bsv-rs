@@ -9,17 +9,20 @@ many well-proportioned elements is admitted whatever its sum, and no valid input
 is refused for its size or count; a caller that needs an absolute ceiling composes
 it with a door's input byte cap or passes the fixed `per_parse_bytes` / `shared`
 forms. It is off by default, like the other forms. The least multiple that
-admits an element is its overhead over its wire bytes, rounded up; at the worst
-valid shape of each kind it is, on a 64-bit target (32-bit in brackets, computed
-from that target's struct sizes): a txid-only entry 8 (5); a raw transaction of
-many outputs of an empty locking script 14 (8); a BUMP proving a block's last
-transaction with every sibling below the top a duplicate 4 at one level, rising
-to 18 at 16 levels and 19 at 30 to 32 levels, falling to 15 at 64 (the same on
-both). So a multiple of 19 or above admits every valid element of these kinds,
-and a smaller multiple refuses valid input of the kinds whose figure it is
-under (at 16, a BUMP of 20 levels). The module's tests
-(`src/transaction/beef/parse_budget/ratio_tests.rs`) hold each figure at its
-door and pin the table the rustdoc states.
+admits an element is its overhead over its wire bytes, rounded up. At the worst
+valid shape of each kind it is, on a 64-bit target (run), on `wasm32` and on
+32-bit x86 (both computed from that target's struct sizes; a `u64` aligns to 8
+on `wasm32` and to 4 on 32-bit x86): a txid-only entry 8, 5 and 5; a raw
+transaction of many outputs of an empty locking script 14, 8 and 8; a BUMP
+proving a block's last transaction with every sibling below the top a duplicate
+4 at one level, 18 or more at 16 to 35 levels and 19 at 30 to 32, falling to 15
+at 64 (the same on `wasm32`), and on 32-bit x86 4 at one level, 17 or more at
+16 to 35 levels and 18 at 32, falling to 14 at 64. So 19, the greatest figure
+over the three targets, is the multiple at or above which every valid element
+of these kinds is admitted on any of them, and a smaller multiple refuses valid
+input of the kinds whose figure it is under (at 16, on every target, a BUMP of
+20 levels at block height 0). The module's tests (`src/transaction/beef/parse_budget/ratio_tests.rs`)
+hold each figure at its door and pin the table the rustdoc states.
 
 The proportional form refuses with a new `Error` variant,
 `Error::BeefElementResourceLimit`, so a caller tells a proportional parse refusal
