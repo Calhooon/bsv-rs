@@ -538,6 +538,11 @@ jobs:
           # the wasm32 size record's script (#96) on a planted module of known length; nothing
           # built
           python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
+          # every file and item a module guide (`CLAUDE.md`) names is in the tree, and no
+          # guide's table states a file's line count (#1329), and the check's own tests on
+          # their planted faults; here, a guide being docs only, before that exit
+          python3 -B .github/scripts/guides_check.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run

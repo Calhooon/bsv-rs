@@ -9,13 +9,13 @@ This module provides Time-based One-Time Password (TOTP) functionality following
 
 ## Files
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `mod.rs` | ~42 | Module root with documentation and re-exports |
-| `core.rs` | 298 | Core TOTP implementation and the option range checks; its unit tests in `core_tests.rs` since #843d9 |
-| `order_tests.rs` | 43 | The two tests of the reference's check order (#1168), beside `core_tests.rs` for its line ceiling |
-| `window_tests.rs` | 71 | The two tests of the skew window at the ends of the counter's range (#1168), beside `core_tests.rs` for its line ceiling |
-| `options.rs` | ~158 | `TotpOptions` and `TotpValidateOptions`, moved from `core.rs` by #843d8c for its line ceiling: both `#[non_exhaustive]`, built from `default()` and a `with_<field>` setter per field (`with_digits`, `with_algorithm`, `with_period`, `with_timestamp`; `with_options`, `with_skew`), the fields `pub`; a struct literal outside the crate does not compile (each one's `compile_fail,E0639` doc block) |
+| File | Purpose |
+|------|---------|
+| `mod.rs` | Module root with documentation and re-exports |
+| `core.rs` | Core TOTP implementation and the option range checks; its unit tests in `core_tests.rs` since #843d9 |
+| `order_tests.rs` | The two tests of the reference's check order (#1168), beside `core_tests.rs` for its line ceiling |
+| `window_tests.rs` | The two tests of the skew window at the ends of the counter's range (#1168), beside `core_tests.rs` for its line ceiling |
+| `options.rs` | `TotpOptions` and `TotpValidateOptions`, moved from `core.rs` by #843d8c for its line ceiling: both `#[non_exhaustive]`, built from `default()` and a `with_<field>` setter per field (`with_digits`, `with_algorithm`, `with_period`, `with_timestamp`; `with_options`, `with_skew`), the fields `pub`; a struct literal outside the crate does not compile (each one's `compile_fail,E0639` doc block) |
 
 ## Key Exports
 

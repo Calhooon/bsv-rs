@@ -12,7 +12,7 @@ The `bip39` submodule implements [BIP-39](https://github.com/bitcoin/bips/blob/m
 | File | Purpose |
 |------|---------|
 | `mod.rs` | Module declaration, documentation, and public re-exports |
-| `mnemonic.rs` | `Mnemonic`, `WordCount`, `Language`, `NfkdNormalize` trait (~644 lines) |
+| `mnemonic.rs` | `Mnemonic`, `WordCount`, `Language`, `NfkdNormalize` trait |
 | `mnemonic_tests.rs` | The unit tests of `mnemonic.rs`: the old `mod tests` whole under the `#[cfg(test)]` `#[path]` child `unit_tests` (moved for the file-size ceiling, #1187); it compiles only while `mnemonic.rs` declares it, which `tests/arch_src_files_declared_1187.rs` holds for every file under `src/` |
 | `redact.rs` | `Mnemonic`'s two formatters side by side, the redacting `Debug` and the `Display` documented as the phrase (moved here by the fold of 2026-11-10), and the unknown-word refusal by position, never the word (the secret Debug lane, 2026-11-10; `tests/secret_debug.rs`) |
 | `wordlists/mod.rs` | The compile-time parser, the nine `pub static` arrays, and `verify_english_wordlist()` |
