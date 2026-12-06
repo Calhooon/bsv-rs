@@ -815,23 +815,23 @@ error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		p
 error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		pub fn name(&self) -> &'static str
 error/wallet_refusal.rs	#[cfg(feature = "wallet")] :: impl WalletRefusalClass		pub fn wire_code(&self) -> Option<u8>
 identity/client.rs			pub struct IdentityClient<W: WalletInterface>
-identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn discover_certificates(&self, identity_key: &str) -> Result<Vec<VerifiableCertificate>>
-identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn discover_certificates_by_type(&self, identity_key: &str, cert_type: &str) -> Result<Vec<VerifiableCertificate>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn get_contact(&self, identity_key: &str) -> Result<Option<Contact>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn get_contacts(&self, force_refresh: bool) -> Result<Vec<Contact>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn get_identity_key(&self) -> Result<String>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn publicly_reveal_attributes(&self, certificate: WalletCertificate, fields_to_reveal: Vec<CertificateFieldNameUnder50Bytes>) -> Result<crate::transaction::BroadcastResult>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn publicly_reveal_attributes_simple(&self, certificate: WalletCertificate, fields_to_reveal: Vec<CertificateFieldNameUnder50Bytes>) -> Result<crate::transaction::Txid>
-identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn query(&self, query: IdentityQuery) -> Result<Vec<IdentityResolutionResult>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn remove_contact(&self, identity_key: &str) -> Result<()>
-identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn resolve_by_attributes(&self, attributes: impl IntoIterator<Item = (String, String)>, override_with_contacts: bool) -> Result<Vec<DisplayableIdentity>>
-identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn resolve_by_identity_key(&self, identity_key: &str, override_with_contacts: bool) -> Result<Vec<DisplayableIdentity>>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn revoke_certificate_revelation(&self, serial_number: &str) -> Result<()>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn save_contact(&self, identity: DisplayableIdentity, metadata: Option<serde_json::Value>) -> Result<()>
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn new(wallet: W, config: IdentityClientConfig) -> Self
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn with_broadcast_facilitator(mut self, facilitator: Arc<dyn OverlayBroadcastFacilitator>) -> Self
 identity/client.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub fn with_resolver(wallet: W, config: IdentityClientConfig, resolver: Arc<LookupResolver>) -> Self
-identity/client.rs	impl<W: WalletInterface> IdentityClient<W>		pub fn parse_identity(cert: &IdentityCertificate) -> Result<DisplayableIdentity>
+identity/client_display.rs	impl<W: WalletInterface> IdentityClient<W>		pub fn parse_identity(cert: &IdentityCertificate) -> Result<DisplayableIdentity>
+identity/client_lookup.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn discover_certificates(&self, identity_key: &str) -> Result<Vec<VerifiableCertificate>>
+identity/client_lookup.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn discover_certificates_by_type(&self, identity_key: &str, cert_type: &str) -> Result<Vec<VerifiableCertificate>>
+identity/client_lookup.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn query(&self, query: IdentityQuery) -> Result<Vec<IdentityResolutionResult>>
+identity/client_lookup.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn resolve_by_attributes(&self, attributes: impl IntoIterator<Item = (String, String)>, override_with_contacts: bool) -> Result<Vec<DisplayableIdentity>>
+identity/client_lookup.rs	impl<W: WalletInterface + Clone> IdentityClient<W>		pub async fn resolve_by_identity_key(&self, identity_key: &str, override_with_contacts: bool) -> Result<Vec<DisplayableIdentity>>
 identity/client_record_lenient.rs			impl<'de> Deserialize<'de> for Wtf8
 identity/contacts.rs			pub struct ContactsManager<W: WalletInterface>
 identity/contacts.rs	impl<W: WalletInterface> ContactsManager<W>		pub async fn add_contact(&self, contact: Contact) -> Result<()>

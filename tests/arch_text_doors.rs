@@ -75,7 +75,12 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ("compat/bip39/mnemonic.rs", "to_seed", DERIVES),
     (
         "identity/client.rs",
-        "revoke_certificate_revelation resolve_by_identity_key discover_certificates discover_certificates_by_type get_contact remove_contact",
+        "revoke_certificate_revelation get_contact remove_contact",
+        "sends the text to an overlay or a wallet whole; its one cut is of a certificate subject's hex, ASCII",
+    ),
+    (
+        "identity/client_lookup.rs",
+        "resolve_by_identity_key discover_certificates discover_certificates_by_type",
         "sends the text to an overlay or a wallet whole; its one cut is of a certificate subject's hex, ASCII",
     ),
     ("identity/contacts.rs", "get_contact update_contact", KEYS),

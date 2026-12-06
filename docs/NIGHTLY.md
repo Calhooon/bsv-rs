@@ -386,7 +386,7 @@ expression in <function>`, the tool's `StructField`) is listed and run whatever
 an entry says, as it is whatever `--re` says (above). The measuring run of
 2026-12-03 (run 47105249331 at `83b68c4e`) showed it: three such mutants of
 `src/identity/client.rs` (`404:21`, `405:21`, `406:21` at that commit, `447:21`
-to `449:21` since 0.9.0, each a field written `None` beside
+to `449:21` since 0.9.0 and `130:21` to `132:21` since #1187's split, each a field written `None` beside
 `..Default::default()`), stated equivalent the day before by
 three entries that name them letter for letter, ran in both stages and were
 counted as the file's three survivors (80 of 83, 96.39 percent). So the shard

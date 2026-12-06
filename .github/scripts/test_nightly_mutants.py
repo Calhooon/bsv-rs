@@ -1954,7 +1954,8 @@ class IdentitySurface907(unittest.TestCase):
                        if not nightly.is_test_only(str(p)))
         self.assertIn("src/identity/contacts_actions.rs", files)
         self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
-        self.assertEqual(len(files), 24)
+        # 26 since #1187's split of `client.rs` added `client_display.rs` and `client_lookup.rs`.
+        self.assertEqual(len(files), 26)
         self.assertFalse(any(nightly.is_gate_path(f) for f in files))
 
     def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
@@ -3451,9 +3452,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # set (18 files to 20): their calls moved whole from `wire/transceiver.rs`, whose 51
         # listed mutants are 23 there, 18 and 10 in the new files, the same texts; the set
         # lists 747 before and after (one above the constant's 746, older than the split).
+        # `identity/client_display.rs` and `identity/client_lookup.rs` joined the identity set
+        # (24 files to 26): their items moved whole from `identity/client.rs`, whose listed
+        # mutants are the same texts over the three files before and after.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 59, "beef": 46, "merkle": 7, "wire": 20,
-                          "substrates": 23, "identity": 24})
+                          "substrates": 23, "identity": 26})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved.
@@ -3527,17 +3531,18 @@ class StatedStructFieldsAreNoCandidates705(unittest.TestCase):
 
     def test_705_the_trees_three_field_entries_name_the_runs_three_survivors(self):
         # The run named them at 404:21, 405:21 and 406:21 (83b68c4e); the release's later
-        # changes to the file moved the three lines, and the entries with them, to 447 to 449.
+        # changes to the file moved the three lines, and the entries with them, to 447 to 449,
+        # and #1187's split of the file by moves alone to 130 to 132.
         text = nightly.mutants_entries.assembled_text(self.ROOT / ".cargo/mutants.toml")
-        names = [self.FIELD.replace(":404:21:", ":447:21:"),
-                 self.FIELD.replace(":404:21:", ":448:21:").replace("protocol_id", "key_id"),
-                 self.FIELD.replace(":404:21:", ":449:21:").replace("protocol_id",
+        names = [self.FIELD.replace(":404:21:", ":130:21:"),
+                 self.FIELD.replace(":404:21:", ":131:21:").replace("protocol_id", "key_id"),
+                 self.FIELD.replace(":404:21:", ":132:21:").replace("protocol_id",
                                                                     "counterparty")]
         source = (self.ROOT / "src/identity/client.rs").read_text().splitlines()
         for name in names:
             line, field = int(name.split(":")[1]), name.split(" ")[3]
             self.assertEqual(source[line - 1].strip(), f"{field}: None,", name)
-        caught = self.listed("src/identity/client.rs:446:21: delete field identity_key from "
+        caught = self.listed("src/identity/client.rs:129:21: delete field identity_key from "
                              "struct crate::wallet::GetPublicKeyArgs expression in "
                              "IdentityClient<W>::get_identity_key")
         kept, stated = nightly.stated_apart([caught, *map(self.listed, names)], text)
