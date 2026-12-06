@@ -6,11 +6,11 @@
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{from_base58_check, from_hex, to_base58_check, to_hex};
 use crate::primitives::hash::sha256_hmac;
-use crate::primitives::BigNumber;
 use k256::ecdsa::signature::hazmat::PrehashSigner;
 use k256::ecdsa::SigningKey;
+use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::zeroize::Zeroizing;
-use k256::{NonZeroScalar, SecretKey};
+use k256::{FieldBytes, NonZeroScalar, Scalar, SecretKey};
 
 use super::{PublicKey, Signature};
 
@@ -351,20 +351,24 @@ impl PrivateKey {
         // where Go's Sha256HMAC(data, key) has data first, key second
         let hmac = sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes());
 
-        // 3. new_key = (self + hmac) mod n
-        let self_scalar = BigNumber::from_bytes_be(&self.to_bytes());
-        let hmac_scalar = BigNumber::from_bytes_be(&hmac);
-        let order = BigNumber::secp256k1_order();
+        // 3. new_key = (self + hmac) mod n, on the curve library's scalar
+        // field (constant-time modular reduction). `self`'s scalar is lent
+        // through `secret_scalar` (wiped on drop) and the HMAC is reduced into
+        // the field modulo n, as `(self + hmac) mod n` reduces it.
+        let self_scalar = self.secret_scalar();
+        let hmac_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
 
-        let new_scalar = self_scalar.add(&hmac_scalar).modulo(&order);
+        let new_scalar = **self_scalar + hmac_scalar;
 
-        // Check that the result is not zero
-        if new_scalar.is_zero() {
+        // Refuse a zero result (`self + hmac == n`): a valid caller reaches it
+        // only by chance and never through a chosen input at the public door, so
+        // this guards the scalar arithmetic itself, not a caller-reachable edge.
+        if bool::from(new_scalar.is_zero()) {
             return Err(Error::CryptoError("Derived key would be zero".to_string()));
         }
 
-        let new_bytes = new_scalar.to_bytes_be(32);
-        PrivateKey::from_bytes(&new_bytes)
+        let new_bytes = new_scalar.to_bytes();
+        PrivateKey::from_bytes(new_bytes.as_slice())
     }
 }
 
@@ -541,6 +545,76 @@ mod tests {
             bob_child_priv.public_key().to_compressed(),
             bob_child_pub_from_alice.to_compressed()
         );
+    }
+
+    // The BRC-42 reduction `(self + hmac) mod n` moved from `BigNumber` to the
+    // curve library's scalar field. This differential pins that the move
+    // preserves every answer: the reduced sum's 32 big-endian bytes and the
+    // zero verdict (the "Derived key would be zero" refusal) are the same on
+    // both paths, for a valid `self` in [1, n) and any 32-byte `hmac`,
+    // including the edges a real HMAC would reach only by chance: an HMAC at
+    // or past the order, and a sum that is exactly the order (zero after
+    // reduction).
+    #[test]
+    fn the_derive_child_reduction_matches_the_bignumber_path_1457() {
+        use crate::primitives::BigNumber;
+        use k256::elliptic_curve::ops::Reduce;
+        use k256::elliptic_curve::PrimeField;
+        use k256::{FieldBytes, Scalar};
+
+        fn to_32(value: &BigNumber) -> [u8; 32] {
+            value.to_bytes_be(32).try_into().expect("32 bytes")
+        }
+
+        let n = BigNumber::secp256k1_order();
+        let n_minus_1 = to_32(&n.sub(&BigNumber::one()));
+
+        let mut selves = vec![to_32(&BigNumber::one()), n_minus_1];
+        for i in 0..64u32 {
+            let bytes = sha256(&[b"pv-9999-self".as_ref(), &i.to_be_bytes()].concat());
+            if let Ok(key) = PrivateKey::from_bytes(&bytes) {
+                selves.push(key.to_bytes());
+            }
+        }
+
+        for self_bytes in &selves {
+            let self_value = BigNumber::from_bytes_be(self_bytes);
+            let mut hmacs = vec![
+                [0u8; 32],
+                n_minus_1,
+                to_32(&n),                        // n: reduces to zero
+                to_32(&n.add(&BigNumber::one())), // n + 1
+                [0xffu8; 32],                     // 2^256 - 1
+                to_32(&n.sub(&self_value)),       // self + hmac == n (zero)
+            ];
+            for i in 0..8u32 {
+                hmacs.push(sha256(
+                    &[b"pv-9999-hmac".as_ref(), self_bytes, &i.to_be_bytes()].concat(),
+                ));
+            }
+
+            for hmac in hmacs {
+                // Oracle: the pre-move `BigNumber` computation.
+                let oracle = self_value.add(&BigNumber::from_bytes_be(&hmac)).modulo(&n);
+
+                // Candidate: the production path's scalar arithmetic.
+                let self_scalar =
+                    Scalar::from_repr(FieldBytes::from(*self_bytes)).expect("self < n");
+                let hmac_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
+                let sum = self_scalar + hmac_scalar;
+
+                assert_eq!(
+                    bool::from(sum.is_zero()),
+                    oracle.is_zero(),
+                    "zero verdict for self {self_bytes:?} hmac {hmac:?}"
+                );
+                assert_eq!(
+                    sum.to_bytes().as_slice(),
+                    oracle.to_bytes_be(32).as_slice(),
+                    "reduced bytes for self {self_bytes:?} hmac {hmac:?}"
+                );
+            }
+        }
     }
 
     #[test]

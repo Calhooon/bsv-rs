@@ -6,11 +6,11 @@
 use crate::error::{Error, Result};
 use crate::primitives::encoding::{to_base58_check, to_hex};
 use crate::primitives::hash::{hash160, sha256_hmac};
-use crate::primitives::BigNumber;
 use k256::elliptic_curve::group::CurveAffine;
+use k256::elliptic_curve::ops::Reduce;
 use k256::elliptic_curve::scalar::FromUintUnchecked;
 use k256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
-use k256::{AffinePoint, ProjectivePoint, PublicKey as K256PublicKey, Scalar, U256};
+use k256::{AffinePoint, FieldBytes, ProjectivePoint, PublicKey as K256PublicKey, Scalar, U256};
 
 use super::Signature;
 
@@ -257,13 +257,11 @@ impl PublicKey {
         // where Go's Sha256HMAC(data, key) has data first, key second
         let hmac = sha256_hmac(&shared_secret.to_compressed(), invoice_number.as_bytes());
 
-        // 3. Compute G * hmac (scalar base multiplication)
-        let hmac_scalar = BigNumber::from_bytes_be(&hmac);
-        let order = BigNumber::secp256k1_order();
-        let hmac_mod = hmac_scalar.modulo(&order);
-        let hmac_bytes = hmac_mod.to_bytes_be(32);
-
-        let scalar = bytes_to_scalar(&hmac_bytes)?;
+        // 3. Compute G * (hmac mod n) (scalar base multiplication), reducing
+        // the HMAC into the curve library's scalar field (constant-time), as
+        // `hmac mod n` reduces it. When the HMAC reduces to zero the offset is
+        // the identity and the child is the parent's public key.
+        let scalar = <Scalar as Reduce<FieldBytes>>::reduce(&FieldBytes::from(hmac));
 
         let generator = ProjectivePoint::GENERATOR;
         let offset_point = generator * scalar;
