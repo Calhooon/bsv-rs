@@ -152,19 +152,20 @@ impl BeefParseBudget {
     /// most the multiple times its wire bytes, so the least multiple that admits
     /// a kind of element is its overhead over its wire bytes, rounded up. For
     /// the worst valid shape of each kind (one an honest writer emits) the
-    /// figures, computed from the types' sizes and held by the doors in this
-    /// module's tests, are:
+    /// figures, computed from the types' sizes, are (each column held `run`,
+    /// its doors tested on that target, or `proved at compile time`):
     ///
     /// | Element (its worst valid shape) | 64-bit | `wasm32` | 32-bit x86 |
     /// |---|---|---|---|
+    /// | How the column is held | run | proved at compile time | proved at compile time |
     /// | A txid-only BEEF entry (a transaction struct for 33 wire bytes) | 8 | 5 | 5 |
     /// | A raw transaction of many outputs of an empty locking script (an output struct for 9 wire bytes) | 14 | 8 | 8 |
     /// | A BUMP proving a block's last transaction, every sibling below the top a duplicate, by its level count | 4 at 1 level, 18 or more at 16 to 35, 19 at 30 to 32, 15 at 64 | as 64-bit | 4 at 1 level, 17 or more at 16 to 35, 18 at 32, 14 at 64 |
     ///
-    /// (Many empty-script inputs: 8, 5 and 5, under the outputs'. The 64-bit
-    /// figures are run on a 64-bit host; the `wasm32` and 32-bit x86 figures
-    /// are computed from those targets' struct sizes, a `u64` aligned to 8 on
-    /// `wasm32` and to 4 on 32-bit x86.) So 19, the greatest figure over the
+    /// (Many empty-script inputs: 8, 5 and 5, under the outputs'. Every figure
+    /// is a `const` assertion of the library, proved by any build; a build for
+    /// a target holds its table to its own `size_of`; a `u64` aligns to 8 on
+    /// `wasm32`, to 4 on 32-bit x86.) So 19, the greatest figure over the
     /// three targets, is the multiple at or above which every valid element of
     /// these kinds is admitted on any of them, and a smaller multiple REFUSES
     /// VALID INPUT: under 19 a BUMP of 30 to 32 levels (on 64-bit and `wasm32`),
@@ -803,7 +804,8 @@ impl MerklePath {
 }
 
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
 mod ratio_tests;
+#[path = "../parse_budget_sizes.rs"]
+mod sizes;
+#[cfg(test)]
+mod tests;
