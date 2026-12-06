@@ -164,6 +164,16 @@ pub struct OutputListItem {
     /// txid, so there the hint is the BEEF's own subject. Untrusted: the identity evidence check compares it
     /// with the BEEF's subject and counts a disagreement
     /// (`IdentityClient::txid_hint_contradictions`), reading the subject.
+    ///
+    /// A JSON `null` on this optional member reads as absent (`None`): the
+    /// output is kept and no contradiction is counted, where the reference
+    /// treats a present non-string hint as an error and drops the output
+    /// (`ts-stack@edf6e03` `TransactionEvidence.ts:123`, `txid?: string`), and where
+    /// this crate's own HTTPS-JSON facilitator already refuses a null or
+    /// non-64-hex hint as `Malformed lookup response`
+    /// (`normalizeLookupOutput`, `LookupResolver.ts:347-350`). An absent hint
+    /// is valid on both sides; a null is not a valid hint. See the divergence
+    /// list (the #735/#796 hint row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub txid: Option<String>,
 }

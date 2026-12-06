@@ -605,7 +605,9 @@ impl Transaction {
     /// parse of the whole BEEF adds, refused before the frame is built. The
     /// default link bound applies besides, as [`from_beef`](Self::from_beef)
     /// applies it; a caller sizing the link re-materialization uses
-    /// [`from_beef_with_limits`](Self::from_beef_with_limits).
+    /// [`from_beef_with_limits`](Self::from_beef_with_limits). With no txid the
+    /// last entry of a non-Atomic BEEF is not guaranteed to be the dependency
+    /// sink (bsv-rs#240, see [`from_beef`](Self::from_beef)).
     ///
     /// # Errors
     ///
@@ -644,7 +646,9 @@ impl Transaction {
     /// As [`from_beef_subject`](Self::from_beef_subject), but with an explicit
     /// [`BeefParseBudget`] on the per-element struct overhead the in-memory
     /// parse adds, refused before the frame is built. The subject door links
-    /// nothing, so this is the parse budget alone.
+    /// nothing, so this is the parse budget alone. With no txid the last entry
+    /// of a non-Atomic BEEF is not guaranteed to be the dependency sink
+    /// (bsv-rs#240, see [`from_beef`](Self::from_beef)).
     ///
     /// # Errors
     ///

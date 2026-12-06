@@ -130,7 +130,8 @@ pub use beef_stream::{
     referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure,
     verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource,
     AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers,
-    Kind, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict,
+    Kind, LastEntrySpend, LastEntryUndetermined, Progress, Reason, Refusal, StreamVerifier, Timed,
+    TipProof, Verdict,
 };
 pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 pub use broadcaster::{

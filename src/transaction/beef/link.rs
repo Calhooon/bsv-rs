@@ -651,6 +651,11 @@ impl Transaction {
     /// [`BeefLinkBudget::shared`] keep it alive while the linked ancestry is in
     /// use, as its share of the pool is returned when it is dropped.
     ///
+    /// With no txid the last entry of a non-Atomic BEEF is not guaranteed to be
+    /// the dependency sink (bsv-rs#240); name the txid or use Atomic BEEF, and
+    /// see [`from_beef`](Transaction::from_beef) and
+    /// [`Beef::last_entry_spend`](crate::transaction::Beef::last_entry_spend).
+    ///
     /// # Errors
     ///
     /// Returns [`BeefResourceLimit`](crate::Error::BeefResourceLimit) when

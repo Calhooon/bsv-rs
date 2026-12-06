@@ -2953,6 +2953,7 @@ transaction/beef/inherent.rs	impl Beef		pub fn from_hex(hex: &str) -> Result<Sel
 transaction/beef/inherent.rs	impl Beef		pub fn from_reader(reader: &mut Reader) -> Result<Self>
 transaction/beef/inherent.rs	impl Beef		pub fn is_atomic(&self) -> bool
 transaction/beef/inherent.rs	impl Beef		pub fn is_valid(&mut self, allow_txid_only: bool) -> bool
+transaction/beef/inherent.rs	impl Beef		pub fn last_entry_spend(&self) -> LastEntrySpend
 transaction/beef/inherent.rs	impl Beef		pub fn make_txid_only(&mut self, txid: Txid) -> Option<&BeefTx>
 transaction/beef/inherent.rs	impl Beef		pub fn merge_bump(&mut self, bump: MerklePath) -> usize
 transaction/beef/inherent.rs	impl Beef		pub fn merge_txid_only(&mut self, txid: Txid) -> &BeefTx
@@ -3036,7 +3037,7 @@ transaction/beef_stream.rs			pub use headers::{Headers, HeadersFn}
 transaction/beef_stream.rs			pub use reason::{Kind, Reason}
 transaction/beef_stream.rs			pub use stream::StreamError
 transaction/beef_stream.rs			pub use tip::ChainTip
-transaction/beef_stream.rs			pub use verdict::{MiningCheck, SpendRefusal, Stop, Verdict}
+transaction/beef_stream.rs			pub use verdict::{ LastEntrySpend, LastEntryUndetermined, MiningCheck, SpendRefusal, Stop, Verdict}
 transaction/beef_stream.rs			pub use verifier::{ referenced_outpoints, resume, verify_stream, verify_stream_structure, verify_stream_two_pass, Progress, Timed}
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct BeefIndex
 transaction/beef_stream.rs		#[derive(Debug, Clone, PartialEq, Eq)]	pub struct Cursor
@@ -3053,6 +3054,7 @@ transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Headers(ChainTr
 transaction/beef_stream/async_verifier.rs	enum AsyncVerifyError		Source(std::io::Error)
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub async fn run<S: AsyncByteSource>(&mut self, source: &mut S, tracker: &dyn ChainTracker) -> Result<Verdict, AsyncVerifyError>
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn cursor(&self) -> Cursor
+transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn last_entry_spend(&self) -> LastEntrySpend
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn new(subject: Option<Hash32>) -> Self
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn resume(cursor: Cursor) -> Self
 transaction/beef_stream/async_verifier.rs	impl AsyncStreamVerifier		pub fn structure_only(subject: Option<Hash32>) -> Self
@@ -3258,10 +3260,19 @@ transaction/beef_stream/verdict.rs			impl From<Refusal> for Stop
 transaction/beef_stream/verdict.rs			impl From<Refusal> for Verdict
 transaction/beef_stream/verdict.rs			impl From<Stop> for Verdict
 transaction/beef_stream/verdict.rs			impl fmt::Display for SpendRefusal
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum LastEntryUndetermined
 transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq)] #[non_exhaustive]	pub enum MiningCheck
+transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum LastEntrySpend
 transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum SpendRefusal
 transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Stop
 transaction/beef_stream/verdict.rs		#[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub enum Verdict
+transaction/beef_stream/verdict.rs	enum LastEntrySpend		NoTransaction
+transaction/beef_stream/verdict.rs	enum LastEntrySpend		NoUnprovenSpender
+transaction/beef_stream/verdict.rs	enum LastEntrySpend		NotDetermined { reason: LastEntryUndetermined}
+transaction/beef_stream/verdict.rs	enum LastEntrySpend		UnprovenSpender { by: crate::transaction::Txid}
+transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		NotInWireOrder
+transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		RepeatedLastEntry
+transaction/beef_stream/verdict.rs	enum LastEntryUndetermined		Resumed
 transaction/beef_stream/verdict.rs	enum MiningCheck		CoinbaseMaturity
 transaction/beef_stream/verdict.rs	enum MiningCheck		Finality
 transaction/beef_stream/verdict.rs	enum SpendRefusal		CreatesValue
@@ -3297,6 +3308,7 @@ transaction/beef_stream/verifier.rs	enum Timed		Paused
 transaction/beef_stream/verifier.rs	enum Timed		Progress(Progress)
 transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn cursor(&self) -> Cursor
 transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn index(&self) -> &BeefIndex
+transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn last_entry_spend(&self) -> LastEntrySpend
 transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn new(source: R, headers: H, subject: Option<Hash32>) -> Self
 transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn resume(cursor: Cursor, source: R, headers: H) -> Self
 transaction/beef_stream/verifier.rs	impl<R: Read, H: Headers> StreamVerifier<R, H>		pub fn retaining(source: R, headers: H, subject: Option<Hash32>, referenced: Referenced) -> Self
@@ -3624,7 +3636,7 @@ transaction/mod.rs			pub mod output
 transaction/mod.rs			pub mod transaction
 transaction/mod.rs			pub mod tx_json
 transaction/mod.rs			pub use beef::{ Beef, BeefLinkBudget, BeefLinkLimits, BeefParseBudget, BeefValidationResult, LinkedTransaction, SortResult}
-transaction/mod.rs			pub use beef_stream::{ referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure, verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers, Kind, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict}
+transaction/mod.rs			pub use beef_stream::{ referenced_outpoints, resume, verify_stream, verify_stream_async, verify_stream_structure, verify_stream_two_pass, verify_stream_two_pass_with_chain_params, AsyncByteSource, AsyncStreamVerifier, BeefDecoder, BeefIndex, BeefStream, Cursor, CursorTip, Element, Headers, Kind, LastEntrySpend, LastEntryUndetermined, Progress, Reason, Refusal, StreamVerifier, Timed, TipProof, Verdict}
 transaction/mod.rs			pub use beef_tx::{BeefTx, TxDataFormat, ATOMIC_BEEF, BEEF_V1, BEEF_V2}
 transaction/mod.rs			pub use broadcaster::{ is_broadcast_failure, is_broadcast_success, BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster}
 transaction/mod.rs			pub use broadcasters::{ ArcBroadcaster, ArcConfig, TeranodeBroadcaster, TeranodeConfig, WhatsOnChainBroadcaster, WocBroadcastConfig, WocBroadcastNetwork}
