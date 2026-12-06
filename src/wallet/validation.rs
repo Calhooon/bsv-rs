@@ -66,15 +66,13 @@ pub use {create_action_input::validate_create_action_input, crypto::validate_pub
 pub fn validate_satoshis(value: u64, name: &str, min: Option<u64>) -> Result<u64> {
     if value > MAX_SATOSHIS {
         return Err(Error::WalletError(format!(
-            "Invalid {}: {} exceeds maximum of {} satoshis",
-            name, value, MAX_SATOSHIS
+            "Invalid {name}: {value} exceeds maximum of {MAX_SATOSHIS} satoshis"
         )));
     }
     if let Some(min_val) = min {
         if value < min_val {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be at least {} satoshis",
-                name, min_val
+                "Invalid {name}: must be at least {min_val} satoshis"
             )));
         }
     }
@@ -100,23 +98,21 @@ pub fn validate_integer(
     let value = match value {
         Some(v) => v,
         None => default.ok_or_else(|| {
-            Error::WalletError(format!("Invalid {}: a valid integer is required", name))
+            Error::WalletError(format!("Invalid {name}: a valid integer is required"))
         })?,
     };
 
     if let Some(min_val) = min {
         if value < min_val {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be at least {}",
-                name, min_val
+                "Invalid {name}: must be at least {min_val}"
             )));
         }
     }
     if let Some(max_val) = max {
         if value > max_val {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be no more than {}",
-                name, max_val
+                "Invalid {name}: must be no more than {max_val}"
             )));
         }
     }
@@ -134,23 +130,21 @@ pub fn validate_integer_u32(
     let value = match value {
         Some(v) => v,
         None => default.ok_or_else(|| {
-            Error::WalletError(format!("Invalid {}: a valid integer is required", name))
+            Error::WalletError(format!("Invalid {name}: a valid integer is required"))
         })?,
     };
 
     if let Some(min_val) = min {
         if value < min_val {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be at least {}",
-                name, min_val
+                "Invalid {name}: must be at least {min_val}"
             )));
         }
     }
     if let Some(max_val) = max {
         if value > max_val {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be no more than {}",
-                name, max_val
+                "Invalid {name}: must be no more than {max_val}"
             )));
         }
     }
@@ -182,16 +176,14 @@ pub fn validate_string_length<'a>(
     if let Some(min_len) = min {
         if bytes < min_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be at least {} bytes, got {}",
-                name, min_len, bytes
+                "Invalid {name}: must be at least {min_len} bytes, got {bytes}"
             )));
         }
     }
     if let Some(max_len) = max {
         if bytes > max_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be no more than {} bytes, got {}",
-                name, max_len, bytes
+                "Invalid {name}: must be no more than {max_len} bytes, got {bytes}"
             )));
         }
     }
@@ -244,8 +236,7 @@ pub fn validate_hex_string(
 
     if !s.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(Error::WalletError(format!(
-            "Invalid {}: must be a valid hexadecimal string",
-            name
+            "Invalid {name}: must be a valid hexadecimal string"
         )));
     }
 
@@ -314,8 +305,7 @@ pub fn validate_base64_string(
 
     if s.is_empty() {
         return Err(Error::WalletError(format!(
-            "Invalid {}: must be a valid base64 string",
-            name
+            "Invalid {name}: must be a valid base64 string"
         )));
     }
 
@@ -327,16 +317,14 @@ pub fn validate_base64_string(
             '=' => {
                 if i < s.len() - 2 {
                     return Err(Error::WalletError(format!(
-                        "Invalid {}: padding must be at the end",
-                        name
+                        "Invalid {name}: padding must be at the end"
                     )));
                 }
                 padding_count += 1;
             }
             _ => {
                 return Err(Error::WalletError(format!(
-                    "Invalid {}: must be a valid base64 string",
-                    name
+                    "Invalid {name}: must be a valid base64 string"
                 )));
             }
         }
@@ -344,8 +332,7 @@ pub fn validate_base64_string(
 
     if padding_count > 2 {
         return Err(Error::WalletError(format!(
-            "Invalid {}: too much padding",
-            name
+            "Invalid {name}: too much padding"
         )));
     }
 
@@ -356,16 +343,14 @@ pub fn validate_base64_string(
     if let Some(min_len) = min_decoded_bytes {
         if decoded_bytes < min_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: decoded content must be at least {} bytes",
-                name, min_len
+                "Invalid {name}: decoded content must be at least {min_len} bytes"
             )));
         }
     }
     if let Some(max_len) = max_decoded_bytes {
         if decoded_bytes > max_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: decoded content must be no more than {} bytes",
-                name, max_len
+                "Invalid {name}: decoded content must be no more than {max_len} bytes"
             )));
         }
     }
@@ -408,8 +393,7 @@ pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint> {
     let parts: Vec<&str> = outpoint.split('.').collect();
     if parts.len() != 2 {
         return Err(Error::WalletError(format!(
-            "Invalid outpoint: expected format 'txid.vout', got '{}'",
-            outpoint
+            "Invalid outpoint: expected format 'txid.vout', got '{outpoint}'"
         )));
     }
 
@@ -465,16 +449,14 @@ fn validate_identifier(
     if let Some(min_len) = min {
         if bytes < min_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be at least {} bytes",
-                name, min_len
+                "Invalid {name}: must be at least {min_len} bytes"
             )));
         }
     }
     if let Some(max_len) = max {
         if bytes > max_len {
             return Err(Error::WalletError(format!(
-                "Invalid {}: must be no more than {} bytes",
-                name, max_len
+                "Invalid {name}: must be no more than {max_len} bytes"
             )));
         }
     }

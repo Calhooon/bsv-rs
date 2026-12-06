@@ -352,8 +352,7 @@ impl TopicBroadcaster {
             code: "ERR_BEEF_SERIALIZATION".into(),
             txid: Some(tx.txid()),
             description: format!(
-                "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {}",
-                e
+                "Transactions sent via SHIP to Overlay Services must be serializable to BEEF format: {e}"
             ),
             more: None,
         })?;

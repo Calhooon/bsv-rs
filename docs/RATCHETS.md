@@ -89,7 +89,9 @@ bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
 `d08f6623723fe45dfb581c8eaff954e121f204a7` (#1316), after the splits of #1187
 had taken 27 of those files under 800 lines: 2 files over 800 lines
 (`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
-its limit), the other six counters as before. Where each counter's weight sits
+its limit), the other six counters as before. It was written again by the
+change that denies twelve pedantic style lints in the library (#1359), and no
+limit rises. Where each counter's weight sits
 by module, the 56
 pedantic lints by name with a proposed verdict for each, the duplicate runs
 and a proposed target for them, and an open point about how

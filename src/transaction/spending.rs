@@ -785,7 +785,7 @@ pub(crate) fn sighash_of(tx: &Transaction) -> crate::Result<Arc<TxSighashCache>>
                 script: i
                     .unlocking_script
                     .as_ref()
-                    .map(|s| s.to_binary())
+                    .map(super::super::script::unlocking_script::UnlockingScript::to_binary)
                     .unwrap_or_default(),
                 sequence: i.sequence,
             })

@@ -68,8 +68,7 @@ impl SatoshisPerKilobyte {
                     (_, Some(t)) => t.estimate_length(),
                     (None, None) => {
                         return Err(crate::Error::FeeModelError(format!(
-                            "Input {} must have an unlocking script or template for fee computation",
-                            i
+                            "Input {i} must have an unlocking script or template for fee computation"
                         )));
                     }
                 },

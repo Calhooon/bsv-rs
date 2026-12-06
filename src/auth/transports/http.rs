@@ -128,7 +128,7 @@ impl HttpRequest {
                 .ok_or_else(|| Error::AuthError("Payload too short for method".into()))?;
             let len = field.len();
             let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid method UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid method UTF-8: {e}")))?;
             cursor += len;
             s
         } else {
@@ -143,7 +143,7 @@ impl HttpRequest {
                 .ok_or_else(|| Error::AuthError("Payload too short for path".into()))?;
             let len = field.len();
             let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid path UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid path UTF-8: {e}")))?;
             cursor += len;
             s
         } else {
@@ -158,7 +158,7 @@ impl HttpRequest {
                 .ok_or_else(|| Error::AuthError("Payload too short for search".into()))?;
             let len = field.len();
             let s = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid search UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid search UTF-8: {e}")))?;
             cursor += len;
             s
         } else {
@@ -189,7 +189,7 @@ impl HttpRequest {
                 .ok_or_else(|| Error::AuthError("Payload too short for header key".into()))?;
             let klen = field.len();
             let key = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {e}")))?;
             cursor += klen;
 
             // Read value
@@ -199,7 +199,7 @@ impl HttpRequest {
                 .ok_or_else(|| Error::AuthError("Payload too short for header value".into()))?;
             let vlen = field.len();
             let value = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {e}")))?;
             cursor += vlen;
 
             headers.push((key, value));
@@ -315,7 +315,7 @@ impl HttpResponse {
         payload.extend_from_slice(&self.request_id);
 
         // Write status (varint)
-        payload.extend(write_varint(self.status as i64));
+        payload.extend(write_varint(i64::from(self.status)));
 
         // Write headers (varint count, then pairs)
         payload.extend(write_varint(self.headers.len() as i64));
@@ -387,7 +387,7 @@ impl HttpResponse {
             })?;
             let klen = field.len();
             let key = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid header key UTF-8: {e}")))?;
             cursor += klen;
 
             let (val_len, bytes_read) = read_varint(&payload[cursor..])?;
@@ -397,7 +397,7 @@ impl HttpResponse {
             })?;
             let vlen = field.len();
             let value = String::from_utf8(field.to_vec())
-                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {}", e)))?;
+                .map_err(|e| Error::AuthError(format!("Invalid header value UTF-8: {e}")))?;
             cursor += vlen;
 
             headers.push((key, value));
@@ -459,21 +459,21 @@ fn read_varint(bytes: &[u8]) -> Result<(i64, usize)> {
 
     let first = bytes[0];
     if first < 253 {
-        Ok((first as i64, 1))
+        Ok((i64::from(first), 1))
     } else if first == 253 {
         // 0xFD: 2 bytes little-endian
         if bytes.len() < 3 {
             return Err(Error::AuthError("Incomplete varint (fd)".into()));
         }
         let value = u16::from_le_bytes([bytes[1], bytes[2]]);
-        Ok((value as i64, 3))
+        Ok((i64::from(value), 3))
     } else if first == 254 {
         // 0xFE: 4 bytes little-endian
         if bytes.len() < 5 {
             return Err(Error::AuthError("Incomplete varint (fe)".into()));
         }
         let value = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
-        Ok((value as i64, 5))
+        Ok((i64::from(value), 5))
     } else {
         // 0xFF: 8 bytes little-endian
         if bytes.len() < 9 {
@@ -776,10 +776,10 @@ impl Transport for MockTransport {
         // If there's a queued response, invoke callback
         let response = {
             let mut queue = self.response_queue.write().await;
-            if !queue.is_empty() {
-                Some(queue.remove(0))
-            } else {
+            if queue.is_empty() {
                 None
+            } else {
+                Some(queue.remove(0))
             }
         };
 

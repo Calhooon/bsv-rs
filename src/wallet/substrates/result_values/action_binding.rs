@@ -31,13 +31,13 @@ pub(crate) fn input_sources(
 
 pub(super) fn sources(call: &str, request: &Value) -> Result<Sources> {
     if matches!(call, "createAction") {
-        return request
-            .get("$sourceValues")
-            .map(|v| {
+        return request.get("$sourceValues").map_or_else(
+            || Ok(SeededHashMap::default()),
+            |v| {
                 serde_json::from_value(v.clone())
                     .map_err(|e| crate::Error::WalletError(e.to_string()))
-            })
-            .unwrap_or_else(|| Ok(SeededHashMap::default()));
+            },
+        );
     }
     Ok(SeededHashMap::default())
 }

@@ -189,7 +189,7 @@ impl<'a> RootWalker<'a> {
     ) -> std::result::Result<Node, String> {
         // Not stored (`find_or_compute` looked); can't compute at level 0
         if height == 0 {
-            return Err(format!("Missing hash at height 0, offset {}", offset));
+            return Err(format!("Missing hash at height 0, offset {offset}"));
         }
 
         // Compute from level below
@@ -200,7 +200,7 @@ impl<'a> RootWalker<'a> {
         // the reference's walk gives up there (`ts-stack@edf6e03`
         // `MerklePath.ts:437`); through 0.8.3 an empty hash stood in (#167).
         let Some(left) = self.find_or_compute(h, l)? else {
-            return Err(format!("Missing hash at height {}, offset {}", h, l));
+            return Err(format!("Missing hash at height {h}, offset {l}"));
         };
 
         // The right child at offset l+1 (odd), or the left one again where it

@@ -190,12 +190,12 @@ impl SymmetricKey {
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         // Create cipher
         let cipher = Aes256Gcm32::new_from_slice(&self.key)
-            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {}", e)))?;
+            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
 
         // Generate random 32-byte IV
         let mut iv = [0u8; IV_SIZE];
         getrandom::getrandom(&mut iv)
-            .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {}", e)))?;
+            .map_err(|e| Error::CryptoError(format!("Failed to generate IV: {e}")))?;
 
         #[allow(deprecated)]
         let nonce = Nonce::<U32>::from_slice(&iv);
@@ -245,7 +245,7 @@ impl SymmetricKey {
     /// Returns an error if cipher construction or encryption fails.
     pub fn encrypt_with_iv(&self, iv: &[u8; IV_SIZE], plaintext: &[u8]) -> Result<Vec<u8>> {
         let cipher = Aes256Gcm32::new_from_slice(&self.key)
-            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {}", e)))?;
+            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
 
         #[allow(deprecated)]
         let nonce = Nonce::<U32>::from_slice(iv);
@@ -299,7 +299,7 @@ impl SymmetricKey {
 
         // Create cipher
         let cipher = Aes256Gcm32::new_from_slice(&self.key)
-            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {}", e)))?;
+            .map_err(|e| Error::CryptoError(format!("Failed to create cipher: {e}")))?;
 
         // Extract IV and ciphertext (including tag)
         let (iv, ciphertext_with_tag) = data.split_at(IV_SIZE);

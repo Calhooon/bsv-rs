@@ -23,8 +23,8 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         let key_bytes = from_hex(&args.identity_key)?;
         writer.write_bytes(&key_bytes);
 
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
+        writer.write_optional_var_int(args.limit.map(u64::from));
+        writer.write_optional_var_int(args.offset.map(u64::from));
         writer.write_optional_bool(args.seek_permission);
 
         let response = self
@@ -54,8 +54,8 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             writer.write_string(value);
         }
 
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
+        writer.write_optional_var_int(args.limit.map(u64::from));
+        writer.write_optional_var_int(args.offset.map(u64::from));
         writer.write_optional_bool(args.seek_permission);
 
         let response = self

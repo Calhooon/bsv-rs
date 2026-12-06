@@ -30,9 +30,9 @@ impl CompactTarget {
         let mut word = bits & 0x007f_ffff;
         let target = if size <= 3 {
             word >>= 8 * (3 - size);
-            U256::from_u64(word as u64)
+            U256::from_u64(u64::from(word))
         } else {
-            U256::from_u64(word as u64).shl(8 * (size - 3))
+            U256::from_u64(u64::from(word)).shl(8 * (size - 3))
         };
         Self {
             target,

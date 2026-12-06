@@ -41,7 +41,7 @@ pub struct WireReader<'a> {
     inner: Reader<'a>,
 }
 
-impl<'a> WireReader<'a> {
+impl WireReader<'_> {
     // =========================================================================
     // Signed varint (for optional values)
     // =========================================================================
@@ -83,7 +83,7 @@ impl<'a> WireReader<'a> {
         let len = self.read_length()?;
         let bytes = self.read_bytes(len)?;
         String::from_utf8(bytes.to_vec())
-            .map_err(|e| Error::WalletError(format!("invalid UTF-8: {}", e)))
+            .map_err(|e| Error::WalletError(format!("invalid UTF-8: {e}")))
     }
 
     /// Reads an optional string (Go-compatible: VarInt(MaxUint64) = null).
@@ -94,7 +94,7 @@ impl<'a> WireReader<'a> {
         } else {
             let bytes = self.read_bytes(self.wire_length(len)?)?;
             let s = String::from_utf8(bytes.to_vec())
-                .map_err(|e| Error::WalletError(format!("invalid UTF-8: {}", e)))?;
+                .map_err(|e| Error::WalletError(format!("invalid UTF-8: {e}")))?;
             Ok(Some(s))
         }
     }
@@ -136,8 +136,7 @@ impl<'a> WireReader<'a> {
             0 => Ok(Some(false)),
             1 => Ok(Some(true)),
             _ => Err(Error::WalletError(format!(
-                "invalid boolean flag: expected -1, 0, or 1, got {}",
-                flag
+                "invalid boolean flag: expected -1, 0, or 1, got {flag}"
             ))),
         }
     }

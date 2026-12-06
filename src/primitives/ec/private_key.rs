@@ -81,7 +81,7 @@ impl PrivateKey {
         }
 
         let inner = SecretKey::from_slice(bytes)
-            .map_err(|e| Error::InvalidPrivateKey(format!("Invalid key bytes: {}", e)))?;
+            .map_err(|e| Error::InvalidPrivateKey(format!("Invalid key bytes: {e}")))?;
 
         Ok(Self { inner })
     }
@@ -200,7 +200,7 @@ impl PrivateKey {
         let (sig, _recovery_id): (k256::ecdsa::Signature, _) =
             signing_key
                 .sign_prehash(msg_hash)
-                .map_err(|e| Error::CryptoError(format!("Signing failed: {}", e)))?;
+                .map_err(|e| Error::CryptoError(format!("Signing failed: {e}")))?;
 
         // Convert to our Signature type
         let r_bytes = sig.r().to_bytes();

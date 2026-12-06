@@ -350,7 +350,10 @@ impl std::fmt::Debug for TransactionInput {
         f.debug_struct("TransactionInput")
             .field(
                 "source_transaction",
-                &self.source_transaction.as_deref().map(|source| source.id()),
+                &self
+                    .source_transaction
+                    .as_deref()
+                    .map(super::transaction::Transaction::id),
             )
             .field("source_txid", &self.source_txid)
             .field("source_output_index", &self.source_output_index)

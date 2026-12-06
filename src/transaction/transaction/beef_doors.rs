@@ -406,9 +406,8 @@ impl Transaction {
                     .source_txid
                     .map_or_else(|| "unknown".to_string(), |txid| txid.to_string());
                 return Err(crate::Error::TransactionError(format!(
-                    "Missing source transaction for input {} (txid: {}). \
-                     Set allow_partial=true to skip missing source transactions.",
-                    i, source_txid
+                    "Missing source transaction for input {i} (txid: {source_txid}). \
+                     Set allow_partial=true to skip missing source transactions."
                 )));
             }
             // If allow_partial and source_transaction is None, just skip this input

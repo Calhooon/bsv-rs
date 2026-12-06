@@ -295,7 +295,10 @@ fn exact(
             // per-proof fold keeps its group's next proof apart. Defensive
             // beside the trim check below, which refuses such a path too: no
             // generated bundle or directed cell parts without this clause.
-            let proves = path.level0().iter().any(|l| l.is_txid());
+            let proves = path
+                .level0()
+                .iter()
+                .any(super::super::merkle_node::MerklePathLeaf::is_txid);
             // The whole-path test keeps a path the reader would refuse (a
             // plain level-0 leaf that climbs to another root) with the
             // per-proof fold: its own trim can drop that leaf and pass the

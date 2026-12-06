@@ -397,7 +397,7 @@ impl StorageDownloader {
         }
 
         Err(last_error.unwrap_or_else(|| {
-            Error::OverlayError(format!("Unable to download content from {}", uhrp_url))
+            Error::OverlayError(format!("Unable to download content from {uhrp_url}"))
         }))
     }
 
@@ -512,7 +512,7 @@ fn build_downloader_client(
     };
     builder
         .build()
-        .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {}", e)))
+        .map_err(|e| Error::OverlayError(format!("Failed to create HTTP client: {e}")))
 }
 
 /// Verify the downloaded bytes hash to the content the UHRP URL names, in the
@@ -524,8 +524,7 @@ fn verify_content_hash(data: &[u8], expected_hash: &[u8; 32], host: &str) -> Res
     let content_hash: [u8; 32] = Sha256::digest(data).into();
     if &content_hash != expected_hash {
         return Err(Error::OverlayError(format!(
-            "Content hash mismatch from {}",
-            host
+            "Content hash mismatch from {host}"
         )));
     }
     Ok(())

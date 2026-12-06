@@ -50,8 +50,7 @@ pub(super) const MAX_TREE_HEIGHT: usize = 64;
 
 fn tree_height_error(height: usize) -> crate::Error {
     crate::Error::MerklePathError(format!(
-        "Invalid tree height: {}, over the maximum height {}",
-        height, MAX_TREE_HEIGHT
+        "Invalid tree height: {height}, over the maximum height {MAX_TREE_HEIGHT}"
     ))
 }
 
@@ -315,7 +314,7 @@ impl MerklePath {
     /// accepted: for `to_writer` and `Beef`'s writers, each after the check.
     #[allow(clippy::cast_possible_truncation, reason = "path length fits one byte")]
     pub(crate) fn write_unchecked(&self, writer: &mut Writer) {
-        writer.write_var_int(self.block_height as u64);
+        writer.write_var_int(u64::from(self.block_height));
         writer.write_u8(self.path.len() as u8);
 
         for level in &self.path {
@@ -350,8 +349,7 @@ impl MerklePath {
             }
         }
         Err(crate::Error::MerklePathError(format!(
-            "Transaction ID {} not found in the Merkle Path",
-            txid
+            "Transaction ID {txid} not found in the Merkle Path"
         )))
     }
 
@@ -455,22 +453,19 @@ impl MerklePath {
                 at.entry(leaf.offset).or_insert(i);
             }
             for other_leaf in other_level {
-                match at.get(&other_leaf.offset) {
-                    Some(&i) => {
-                        // Preserve the txid flag if set in either: a held
-                        // hash the other path flags is flagged. A held
-                        // duplicate stays one (it holds no bytes to flag;
-                        // the roots agree, so the other's txid is its
-                        // sibling's and level 0 still holds it).
-                        let leaf = &mut self.path[h][i];
-                        if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
-                            leaf.node = MerkleNode::Txid(hash.as_txid());
-                        }
+                if let Some(&i) = at.get(&other_leaf.offset) {
+                    // Preserve the txid flag if set in either: a held
+                    // hash the other path flags is flagged. A held
+                    // duplicate stays one (it holds no bytes to flag;
+                    // the roots agree, so the other's txid is its
+                    // sibling's and level 0 still holds it).
+                    let leaf = &mut self.path[h][i];
+                    if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
+                        leaf.node = MerkleNode::Txid(hash.as_txid());
                     }
-                    None => {
-                        at.insert(other_leaf.offset, self.path[h].len());
-                        self.path[h].push(other_leaf.clone());
-                    }
+                } else {
+                    at.insert(other_leaf.offset, self.path[h].len());
+                    self.path[h].push(other_leaf.clone());
                 }
             }
         }

@@ -167,7 +167,7 @@ impl Script {
         let mut out: Vec<ScriptChunk> = Vec::new();
         out.try_reserve_exact(chunks.len())
             .map_err(|_| limit(header_mem))?;
-        for chunk in chunks.iter() {
+        for chunk in chunks {
             let data = match &chunk.data {
                 Some(src) => {
                     let mut copy = Vec::new();
@@ -307,7 +307,7 @@ impl Script {
         } else if num == -1 {
             ScriptChunk::new_opcode(OP_1NEGATE)
         } else if (1..=16).contains(&num) {
-            ScriptChunk::new_opcode((OP_1 as i64 + num - 1) as u8)
+            ScriptChunk::new_opcode((i64::from(OP_1) + num - 1) as u8)
         } else {
             // Encode as little-endian sign-magnitude
             let data = Self::encode_script_number(num);
@@ -366,7 +366,7 @@ impl Script {
     pub fn find_and_delete(&mut self, script: &Script) -> &mut Self {
         let target = script.cache.bytes();
         self.cache.write(|chunks| {
-            chunks.retain(|chunk| serialize_chunks(std::slice::from_ref(chunk)) != target)
+            chunks.retain(|chunk| serialize_chunks(std::slice::from_ref(chunk)) != target);
         });
         self
     }

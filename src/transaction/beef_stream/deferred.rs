@@ -489,7 +489,7 @@ pub(super) fn write_held(w: &mut Writer, deferred: &Deferred) {
         w.write_bytes(&tx.txid);
         w.write_var_int(tx.wire_len);
         w.write_var_int(tx.inputs.len() as u64);
-        for input in tx.inputs.iter() {
+        for input in &tx.inputs {
             w.write_u64_le(input.at);
             w.write_bytes(&input.prev);
             w.write_u32_le(input.vout);
@@ -503,11 +503,11 @@ pub(super) fn write_held(w: &mut Writer, deferred: &Deferred) {
                 w.write_u8(1);
                 w.write_u32_le(spends.version);
                 w.write_u32_le(spends.lock_time);
-                for script in spends.unlocking.iter() {
+                for script in &spends.unlocking {
                     w.write_var_bytes(script);
                 }
                 w.write_var_int(spends.outputs.len() as u64);
-                for output in spends.outputs.iter() {
+                for output in &spends.outputs {
                     w.write_u64_le(output.at);
                     w.write_u64_le(output.satoshis);
                     w.write_var_bytes(&output.script);

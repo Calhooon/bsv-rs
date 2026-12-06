@@ -232,8 +232,7 @@ impl AtomicBatch<'_> {
     fn bytes(&self, txid: Txid, subject_last: bool) -> Result<Vec<u8>> {
         if self.beef.find_txid(txid).is_none() {
             return Err(crate::Error::BeefError(format!(
-                "{} does not exist in this Beef",
-                txid
+                "{txid} does not exist in this Beef"
             )));
         }
         let closure = self.beef.atomic_closure(txid, subject_last);

@@ -121,8 +121,7 @@ impl VerifiableCertificate {
     ) -> Result<String> {
         let encrypted_key = self.keyring.get(field_name).ok_or_else(|| {
             Error::AuthError(format!(
-                "Field '{}' not in keyring (not revealed for this verifier)",
-                field_name
+                "Field '{field_name}' not in keyring (not revealed for this verifier)"
             ))
         })?;
         self.decrypt_keyring_field(

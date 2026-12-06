@@ -526,7 +526,11 @@ fn check_signed(
         ));
     }
     let script = signed.inputs()[input_index].unlocking_script.as_ref();
-    if script.map(|s| s.to_hex()).as_deref() != Some(unlocking_hex) {
+    if script
+        .map(super::super::script::unlocking_script::UnlockingScript::to_hex)
+        .as_deref()
+        != Some(unlocking_hex)
+    {
         return Err(refused(
             "Signed transaction substituted the authorized revelation script.",
         ));

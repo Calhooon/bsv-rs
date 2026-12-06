@@ -443,7 +443,7 @@ pub fn encrypt_single_base64(message: &[u8], key: &PrivateKey) -> Result<String>
 pub fn decrypt_single_base64(data: &str, key: &PrivateKey) -> Result<Vec<u8>> {
     let encrypted = BASE64
         .decode(data)
-        .map_err(|e| Error::EciesDecryptionFailed(format!("invalid base64: {}", e)))?;
+        .map_err(|e| Error::EciesDecryptionFailed(format!("invalid base64: {e}")))?;
     decrypt_single(&encrypted, key)
 }
 
@@ -537,7 +537,7 @@ pub fn decrypt_shared_base64(
 ) -> Result<Vec<u8>> {
     let encrypted = BASE64
         .decode(data)
-        .map_err(|e| Error::EciesDecryptionFailed(format!("invalid base64: {}", e)))?;
+        .map_err(|e| Error::EciesDecryptionFailed(format!("invalid base64: {e}")))?;
     electrum_decrypt(&encrypted, to_private_key, Some(from_public_key))
 }
 

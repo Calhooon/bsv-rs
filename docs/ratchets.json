@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "source_commit": "d08f6623723fe45dfb581c8eaff954e121f204a7",
+  "source_commit": "da5180698a5d1d717aa524957a931be9822eaf35",
   "toolchain": "1.95.0",
   "metrics": {
     "files_over_800": 2,
     "unwrap_expect": 39,
-    "functions_over_60": 84,
+    "functions_over_60": 82,
     "cognitive_complexity_over_25": 1,
     "missing_docs": 0,
-    "duplicate_windows_40": 7561,
-    "pedantic_warnings": 2470
+    "duplicate_windows_40": 7492,
+    "pedantic_warnings": 2123
   },
   "files_over_800": [
     {

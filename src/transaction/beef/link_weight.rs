@@ -138,7 +138,7 @@ pub(super) fn node_form_heap(tx: &Transaction, proof_heap: u64) -> u64 {
 /// sibling: a caller signing against an untrusted BEEF).
 pub(super) fn clone_weight(tx: &Transaction) -> (u64, u64) {
     let wire = tx.to_binary().len() as u64;
-    let proof = tx.merkle_path.as_ref().map(bump_heap).unwrap_or(0);
+    let proof = tx.merkle_path.as_ref().map_or(0, bump_heap);
     let heap = wire
         .saturating_add(proof)
         .saturating_add(stub_struct_heap(tx));

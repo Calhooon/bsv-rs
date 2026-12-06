@@ -12,16 +12,15 @@ pub(crate) fn validate(value: &str, call: &str, field: &str) -> Result<()> {
             .get(range)
             .filter(|d| d.iter().all(u8::is_ascii_digit))
     };
-    let zone_ok = match bytes.last() {
-        Some(b'Z') => true,
-        _ => {
-            let n = bytes.len();
-            n >= 6
-                && matches!(bytes[n - 6], b'+' | b'-')
-                && digits(n - 5..n - 3).is_some()
-                && bytes[n - 3] == b':'
-                && digits(n - 2..n).is_some()
-        }
+    let zone_ok = if let Some(b'Z') = bytes.last() {
+        true
+    } else {
+        let n = bytes.len();
+        n >= 6
+            && matches!(bytes[n - 6], b'+' | b'-')
+            && digits(n - 5..n - 3).is_some()
+            && bytes[n - 3] == b':'
+            && digits(n - 2..n).is_some()
     };
     let pattern = digits(0..4).is_some()
         && bytes.get(4) == Some(&b'-')
@@ -54,12 +53,11 @@ fn date_time_parses(value: &str) -> bool {
         return false;
     }
     let time = &value[11..];
-    let (clock, zone) = match time.strip_suffix('Z') {
-        Some(clock) => (clock, None),
-        None => {
-            let (clock, zone) = time.split_at(time.len() - 6);
-            (clock, Some(zone))
-        }
+    let (clock, zone) = if let Some(clock) = time.strip_suffix('Z') {
+        (clock, None)
+    } else {
+        let (clock, zone) = time.split_at(time.len() - 6);
+        (clock, Some(zone))
     };
     if let Some(zone) = zone {
         if !matches!(number(&zone[1..3]), Some(0..=23))

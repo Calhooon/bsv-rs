@@ -437,7 +437,7 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
             };
 
             let topics_header = serde_json::to_string(&tagged_beef.topics)
-                .map_err(|e| Error::OverlayError(format!("Failed to serialize topics: {}", e)))?;
+                .map_err(|e| Error::OverlayError(format!("Failed to serialize topics: {e}")))?;
 
             let mut request = self
                 .client
@@ -464,7 +464,8 @@ impl OverlayBroadcastFacilitator for HttpsOverlayBroadcastFacilitator {
             // The answer read as the reference reads it, never `.json()`
             // (#815's fold; `tests/arch_steak_door_815.rs`)
             let declared = response.headers().get(reqwest::header::CONTENT_LENGTH);
-            let mut answer = steak_body::Answer::declared(declared.map(|v| v.as_bytes()))?;
+            let mut answer =
+                steak_body::Answer::declared(declared.map(hyper::http::HeaderValue::as_bytes))?;
             while let Some(chunk) = response
                 .chunk()
                 .await
@@ -567,8 +568,7 @@ fn parse_json_lookup_answer(json: serde_json::Value, max_outputs: usize) -> Resu
             Ok(LookupAnswer::Formula { formulas })
         }
         _ => Err(Error::OverlayError(format!(
-            "Unknown answer type: {}",
-            answer_type
+            "Unknown answer type: {answer_type}"
         ))),
     }
 }
@@ -689,7 +689,7 @@ fn parse_binary_lookup_response(
     // Read number of outpoints
     let n_outpoints = reader
         .read_var_int()
-        .map_err(|e| Error::OverlayError(format!("Failed to read outpoint count: {}", e)))?;
+        .map_err(|e| Error::OverlayError(format!("Failed to read outpoint count: {e}")))?;
     // Compared before the cast: on wasm32 a `usize` is 32 bits
     if n_outpoints > options.max_outputs as u64 {
         return Err(resource_limit("maxOutputs"));
@@ -704,7 +704,7 @@ fn parse_binary_lookup_response(
         // Read 32-byte txid
         let txid_bytes = reader
             .read_bytes(32)
-            .map_err(|e| Error::OverlayError(format!("Failed to read txid: {}", e)))?;
+            .map_err(|e| Error::OverlayError(format!("Failed to read txid: {e}")))?;
         // Display order: the txid as its hex text reads (the reference's `toHex`).
         let txid = crate::wallet::wire::read_txid(txid_bytes)
             .ok_or_else(|| Error::OverlayError("Failed to read txid".into()))?;
@@ -714,7 +714,7 @@ fn parse_binary_lookup_response(
         // never cut to its low 32 bits
         let output_index = reader
             .read_var_int()
-            .map_err(|e| Error::OverlayError(format!("Failed to read output index: {}", e)))?;
+            .map_err(|e| Error::OverlayError(format!("Failed to read output index: {e}")))?;
         let output_index = u32::try_from(output_index)
             .map_err(|_| Error::OverlayError("Overlay output index is out of range.".into()))?;
 
@@ -724,7 +724,7 @@ fn parse_binary_lookup_response(
         // bound
         let context_len = reader
             .read_var_int()
-            .map_err(|e| Error::OverlayError(format!("Failed to read context length: {}", e)))?;
+            .map_err(|e| Error::OverlayError(format!("Failed to read context length: {e}")))?;
         if context_len > MAX_LOOKUP_CONTEXT_BYTES as u64 {
             return Err(Error::OverlayError(
                 "Overlay output context exceeds the maximum permitted size.".into(),
@@ -736,7 +736,7 @@ fn parse_binary_lookup_response(
             Some(
                 reader
                     .read_bytes(context_len)
-                    .map_err(|e| Error::OverlayError(format!("Failed to read context: {}", e)))?
+                    .map_err(|e| Error::OverlayError(format!("Failed to read context: {e}")))?
                     .to_vec(),
             )
         } else {

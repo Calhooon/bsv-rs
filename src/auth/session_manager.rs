@@ -54,8 +54,7 @@ impl SessionManager {
 
         if self.session_nonce_to_session.contains_key(nonce) {
             return Err(Error::AuthError(format!(
-                "Session nonce already exists: {}",
-                nonce
+                "Session nonce already exists: {nonce}"
             )));
         }
 
@@ -81,8 +80,14 @@ impl SessionManager {
             // Check if session exists
             if let Some(old_session) = self.session_nonce_to_session.get(nonce) {
                 // Handle identity key change in secondary index
-                let old_key_hex = old_session.peer_identity_key.as_ref().map(|k| k.to_hex());
-                let new_key_hex = session.peer_identity_key.as_ref().map(|k| k.to_hex());
+                let old_key_hex = old_session
+                    .peer_identity_key
+                    .as_ref()
+                    .map(super::super::primitives::ec::public_key::PublicKey::to_hex);
+                let new_key_hex = session
+                    .peer_identity_key
+                    .as_ref()
+                    .map(super::super::primitives::ec::public_key::PublicKey::to_hex);
 
                 if old_key_hex != new_key_hex {
                     // Remove from old identity key index

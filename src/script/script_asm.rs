@@ -69,7 +69,7 @@ impl Script {
                     let mut hex = token.to_string();
                     #[allow(unknown_lints, clippy::manual_is_multiple_of)]
                     if hex.len() % 2 != 0 {
-                        hex = format!("0{}", hex);
+                        hex = format!("0{hex}");
                     }
                     let data = from_hex(&hex)?;
                     let len = data.len();

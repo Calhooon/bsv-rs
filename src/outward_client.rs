@@ -123,7 +123,7 @@ mod public {
                 let addrs = tokio::task::spawn_blocking(move || {
                     (host.as_str(), 0u16)
                         .to_socket_addrs()
-                        .map(|iter| iter.collect::<Vec<SocketAddr>>())
+                        .map(std::iter::Iterator::collect::<Vec<SocketAddr>>)
                 })
                 .await
                 .map_err(|e| Box::new(e) as BoxError)?

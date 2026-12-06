@@ -1131,7 +1131,7 @@ kvstore/types.rs	struct KVStoreToken		pub output_index: u32
 kvstore/types.rs	struct KVStoreToken		pub satoshis: u64
 kvstore/types.rs	struct KVStoreToken		pub txid: Txid
 lib.rs			pub use error::{Error, Result}
-lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))] #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))]	pub mod error
+lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clippy::disallowed_types))] #![cfg_attr(not(test), deny(clippy::cast_possible_truncation))] #![cfg_attr(not(test), deny(clippy::uninlined_format_args, clippy::cast_lossless, clippy::redundant_closure_for_method_calls, clippy::map_unwrap_or, clippy::single_match_else, clippy::explicit_iter_loop, clippy::if_not_else, clippy::semicolon_if_nothing_returned, clippy::implicit_clone, clippy::elidable_lifetime_names, clippy::redundant_else, clippy::unnested_or_patterns))]	pub mod error
 lib.rs		#[cfg(all(doctest, feature = "wallet"))]	pub struct WalletCallMacroDocTests
 lib.rs		#[cfg(feature = "auth")]	pub mod auth
 lib.rs		#[cfg(feature = "auth")]	pub use auth::{ AuthMessage, Certificate, MasterCertificate, MessageType, Peer, PeerOptions, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, SessionManager, SessionManagerHandle, SimplifiedFetchTransport, Transport, VerifiableCertificate}
@@ -4743,43 +4743,43 @@ wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async
 wallet/wire/discovery.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn discover_by_identity_key(&self, args: DiscoverByIdentityKeyArgs, originator: Option<&str>) -> Result<DiscoverCertificatesResult, Error>
 wallet/wire/encoding.rs			pub struct WireReader<'a>
 wallet/wire/encoding.rs			pub struct WireWriter
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_action_status(&mut self) -> Result<Option<ActionStatus>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_basket_insertion(&mut self) -> Result<BasketInsertion, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_counterparty(&mut self) -> Result<Option<Counterparty>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_identity_certificate(&mut self) -> Result<IdentityCertificate, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_identity_certifier(&mut self) -> Result<IdentityCertifier, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_internalize_output(&mut self) -> Result<InternalizeOutput, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_basket_insertion(&mut self) -> Result<Option<BasketInsertion>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_bool(&mut self) -> Result<Option<bool>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_bytes(&mut self) -> Result<Option<Vec<u8>>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_identity_certifier(&mut self) -> Result<Option<IdentityCertifier>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_protocol_id(&mut self) -> Result<Option<Protocol>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_query_mode(&mut self) -> Result<Option<QueryMode>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_string(&mut self) -> Result<Option<String>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_string_map(&mut self) -> Result<Option<SeededIndexMap<String, String>>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_var_int(&mut self) -> Result<Option<u64>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_wallet_certificate(&mut self) -> Result<Option<WalletCertificate>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_optional_wallet_payment(&mut self) -> Result<Option<WalletPayment>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_outpoint(&mut self) -> Result<Outpoint, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_outpoint_string(&mut self) -> Result<String, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_protocol_id(&mut self) -> Result<Protocol, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_pubkey_hex(&mut self) -> Result<String, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_send_with_result(&mut self) -> Result<SendWithResult, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_send_with_result_array(&mut self) -> Result<Option<Vec<SendWithResult>>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_send_with_result_status(&mut self) -> Result<SendWithResultStatus, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_sign_action_spend(&mut self) -> Result<SignActionSpend, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_signed_var_int(&mut self) -> Result<i64, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_string(&mut self) -> Result<String, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_string_array(&mut self) -> Result<Vec<String>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_string_map(&mut self) -> Result<SeededIndexMap<String, String>, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_txid_hex(&mut self) -> Result<String, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_action(&mut self) -> Result<WalletAction, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_action_input(&mut self) -> Result<WalletActionInput, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_action_output(&mut self) -> Result<WalletActionOutput, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_certificate(&mut self) -> Result<WalletCertificate, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_output(&mut self) -> Result<WalletOutput, Error>
-wallet/wire/encoding.rs	impl<'a> WireReader<'a>		pub fn read_wallet_payment(&mut self) -> Result<WalletPayment, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_action_status(&mut self) -> Result<Option<ActionStatus>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_basket_insertion(&mut self) -> Result<BasketInsertion, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_counterparty(&mut self) -> Result<Option<Counterparty>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_identity_certificate(&mut self) -> Result<IdentityCertificate, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_identity_certifier(&mut self) -> Result<IdentityCertifier, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_internalize_output(&mut self) -> Result<InternalizeOutput, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_basket_insertion(&mut self) -> Result<Option<BasketInsertion>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_bool(&mut self) -> Result<Option<bool>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_bytes(&mut self) -> Result<Option<Vec<u8>>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_identity_certifier(&mut self) -> Result<Option<IdentityCertifier>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_protocol_id(&mut self) -> Result<Option<Protocol>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_query_mode(&mut self) -> Result<Option<QueryMode>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_string(&mut self) -> Result<Option<String>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_string_map(&mut self) -> Result<Option<SeededIndexMap<String, String>>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_var_int(&mut self) -> Result<Option<u64>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_wallet_certificate(&mut self) -> Result<Option<WalletCertificate>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_optional_wallet_payment(&mut self) -> Result<Option<WalletPayment>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_outpoint(&mut self) -> Result<Outpoint, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_outpoint_string(&mut self) -> Result<String, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_protocol_id(&mut self) -> Result<Protocol, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_pubkey_hex(&mut self) -> Result<String, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_send_with_result(&mut self) -> Result<SendWithResult, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_send_with_result_array(&mut self) -> Result<Option<Vec<SendWithResult>>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_send_with_result_status(&mut self) -> Result<SendWithResultStatus, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_sign_action_spend(&mut self) -> Result<SignActionSpend, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_sign_action_spends(&mut self) -> Result<HashMap<u32, SignActionSpend>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_signed_var_int(&mut self) -> Result<i64, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_string(&mut self) -> Result<String, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_string_array(&mut self) -> Result<Vec<String>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_string_map(&mut self) -> Result<SeededIndexMap<String, String>, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_txid_hex(&mut self) -> Result<String, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_action(&mut self) -> Result<WalletAction, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_action_input(&mut self) -> Result<WalletActionInput, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_action_output(&mut self) -> Result<WalletActionOutput, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_certificate(&mut self) -> Result<WalletCertificate, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_output(&mut self) -> Result<WalletOutput, Error>
+wallet/wire/encoding.rs	impl WireReader<'_>		pub fn read_wallet_payment(&mut self) -> Result<WalletPayment, Error>
 wallet/wire/linkage.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn reveal_counterparty_key_linkage(&self, args: RevealCounterpartyKeyLinkageArgs, originator: Option<&str>) -> Result<RevealCounterpartyKeyLinkageResult, Error>
 wallet/wire/linkage.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn reveal_specific_key_linkage(&self, args: RevealSpecificKeyLinkageArgs, originator: Option<&str>) -> Result<RevealSpecificKeyLinkageResult, Error>
 wallet/wire/mod.rs			pub use calls::WalletCall

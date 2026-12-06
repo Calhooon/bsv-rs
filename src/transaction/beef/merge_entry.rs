@@ -112,7 +112,10 @@ impl Beef {
             for (j, leaf) in bump.level0().iter().enumerate() {
                 // A level-0 hash, flagged or not, keyed as the txid its bytes
                 // name, as `contains_and_mark` reads a leaf (`holds`).
-                if let Some(hash) = leaf.hash().map(|hash| hash.as_txid()) {
+                if let Some(hash) = leaf
+                    .hash()
+                    .map(super::super::merkle_node::MerkleHash::as_txid)
+                {
                     match map.get(&hash) {
                         // The same BUMP already holds the hash: keep its
                         // first leaf, as `contains_and_mark` marks the first.
