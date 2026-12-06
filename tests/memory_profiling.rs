@@ -973,6 +973,76 @@ fn the_fallback_reads_a_create_action_answer_through_the_snapshot_1305() {
     );
 }
 
+/// A wallet's code-5 answer carrying a byte member in the array form (an
+/// action's `tx`, a double spend's `competingBeef`) is read at a small
+/// multiple of its text (#1457), as the snapshot-read success path reads it.
+/// The body is a 400 `WERR_REVIEW_ACTIONS` with `tx` and `competingBeef` each
+/// a 128 KiB byte array; the read holds the body a small number of times.
+#[cfg(all(feature = "wallet", feature = "http"))]
+#[test]
+fn the_error_path_reading_of_a_code_5_byte_member_array_costs_a_small_multiple_of_its_text_1457() {
+    use bsv_rs::wallet::substrates::HttpWalletJson;
+    use bsv_rs::wallet::CreateActionArgs;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let big = http_json_answer_697::answer().tx;
+    let reviewed = "aa".repeat(32);
+    let competing = "bb".repeat(32);
+    let body = serde_json::to_vec(&serde_json::json!({
+        "isError": true,
+        "code": 5,
+        "message": "Undelayed createAction or signAction results require review.",
+        "sendWithResults": [],
+        "reviewActionResults": [{
+            "txid": reviewed,
+            "status": "doubleSpend",
+            "competingTxs": [competing],
+            "competingBeef": big,
+        }],
+        "txid": reviewed,
+        "tx": big,
+    }))
+    .unwrap();
+
+    let peak = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/createAction"))
+            .respond_with(ResponseTemplate::new(400).set_body_raw(body.clone(), "application/json"))
+            .mount(&server)
+            .await;
+        let wallet = HttpWalletJson::new(Some("example.com".into()), Some(server.uri())).unwrap();
+        let args: CreateActionArgs =
+            serde_json::from_value(serde_json::json!({ "description": "a code-5 answer" }))
+                .unwrap();
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let error = wallet.create_action(args, None).await.unwrap_err();
+        // The error path reads the body; the exact refusal is pinned by the
+        // #339 suite, here it is only that the answer was an error.
+        assert!(matches!(
+            error,
+            bsv_rs::Error::WalletReviewActions(_) | bsv_rs::Error::WalletError(_)
+        ));
+        dhat::HeapStats::get().max_bytes as u64
+    });
+
+    println!(
+        "\n=== HttpWalletJson, a code-5 answer ({} B of text): peak {peak} B ===",
+        body.len()
+    );
+    assert!(
+        peak < 8 * body.len() as u64,
+        "the error path held the body {peak} B for {} B of text",
+        body.len()
+    );
+}
+
 /// An executed push copies its bytes once, onto the stack (bsv-rs#331, the review of PR
 /// #370's third note): each step cloned its chunk, the push's data with it, before the
 /// fallible copy, an infallible allocation the size of the element that doubled the push's

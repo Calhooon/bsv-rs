@@ -39,7 +39,7 @@ pub(crate) use action_binding::input_sources;
 pub(super) use boundary::response_bytes;
 pub(crate) use boundary::{request, wire_request_length, wire_response_length};
 #[cfg(feature = "http")]
-pub(super) use review_projection::body as review_body;
+pub(super) use review_projection::{body as review_body, projected_bytes};
 pub(crate) use wire::{signature as wire_signature, WireResult};
 
 type Object<'a> = SeededIndexMap<String, &'a RawValue>;
@@ -199,6 +199,7 @@ pub(super) fn review(
     data: &serde_json::Map<String, serde_json::Value>,
     call: &str,
     request: &serde_json::Value,
+    tx: Option<&[u8]>,
 ) -> Result<()> {
     let mut request = request.clone();
     if !request["options"].is_object() {
@@ -213,5 +214,19 @@ pub(super) fn review(
         })
         .collect();
     let encoded = serde_json::to_vec(&action).map_err(|e| Error::WalletError(e.to_string()))?;
-    validate(call, &encoded, &request).map(|_| ())
+    // The projection carries `tx`'s bytes as base64 text (#1457), so the result
+    // validator reads them from `bytes::Fields` here, as the wire substrate
+    // hands its typed reader's bytes to the same validator.
+    let bytes = bytes::Fields {
+        binary: tx.map(|t| vec![("tx", t)]).unwrap_or_default(),
+        ..bytes::Fields::default()
+    };
+    validate_with_bytes(
+        call,
+        &encoded,
+        &request,
+        &format!("HTTPWalletJSON {call} raw response"),
+        &bytes,
+    )
+    .map(|_| ())
 }
