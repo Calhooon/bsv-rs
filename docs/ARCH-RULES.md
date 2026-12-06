@@ -493,6 +493,30 @@ falls in the commit that types or removes a variant. As a check of the
 reading, the variants are as many as the enum's `#[error(` attributes.
 **Allowlist:** none; the two caps are the figures.
 
+## 14. One reader and one writer for each wire format
+
+`tests/arch_wire_one_reader_writer_1331.rs` names, for each wire format (the
+transaction, the Extended Format, the BEEF, the merkle path, the script and
+the certificate), one canonical reader and one canonical writer, each a
+function of `src/` by its file, its type and its name. It finds every reader
+and writer door of the format's own types by signature in
+`docs/public-surface.txt` (a function with no receiver named `from_*`,
+`parse_*`, `read_*` or `decode*` that takes bytes, text or a `&mut Reader`; a
+method named `to_*` that returns bytes or text, or one that takes a
+`&mut Writer`), and fails, naming the door, on a door with no row. A door's
+row says it reads or writes through the canonical function: its chain of
+calls, `CALLS`, one edge a line, reaches it, and each edge is read from the
+source (the function's body, in its own type's `impl`, holds the call), so a
+door that reads or writes the frame itself, or a chain that ends short of the
+canonical function, fails naming the edge. A door that writes one part of the
+frame (a BEEF entry's writer) reaches a function the canonical writer reaches.
+**Allowlist:** the rows of `DOORS` classed `doubled` (a second reader or writer
+of a format, listed with its reason and changed by no line here: the
+transaction's script-offset walk, the BEEF entry reader and the raw-entry
+scan) and `other` (a form that is no binary frame: the ASM text, the
+transaction's JSON, the BEEF's log text). A row that matches no door and an
+edge that no door's chain walks fail, as `check_sites` holds every list.
+
 ## Feature and wasm builds
 
 The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release
