@@ -1954,19 +1954,19 @@ registry/client.rs	impl RegistryClientConfig		pub fn with_delayed_broadcast(mut 
 registry/client.rs	impl RegistryClientConfig		pub fn with_network(mut self, preset: NetworkPreset) -> Self
 registry/client.rs	impl RegistryClientConfig		pub fn with_originator(mut self, originator: impl Into<String>) -> Self
 registry/client.rs	impl RegistryClientConfig		pub fn with_resolver(mut self, resolver: Arc<LookupResolver>) -> Self
-registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn list_own_registry_entries(&self, definition_type: DefinitionType) -> Result<Vec<RegistryRecord>>
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn register_definition(&self, mut data: DefinitionData) -> Result<BroadcastResult>
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn resolve_basket(&self, query: BasketQuery) -> Result<Vec<BasketDefinitionData>>
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn resolve_certificate(&self, query: CertificateQuery) -> Result<Vec<CertificateDefinitionData>>
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn resolve_protocol(&self, query: ProtocolQuery) -> Result<Vec<ProtocolDefinitionData>>
-registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<BroadcastResult>
-registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn update_definition(&self, record: &RegistryRecord, mut updated_data: DefinitionData) -> Result<BroadcastResult>
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub fn new(wallet: W, config: RegistryClientConfig) -> Self
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub fn set_network(&mut self, network: NetworkPreset)
 registry/client.rs	struct RegistryClientConfig		pub accept_delayed_broadcast: bool
 registry/client.rs	struct RegistryClientConfig		pub network_preset: NetworkPreset
 registry/client.rs	struct RegistryClientConfig		pub originator: Option<String>
 registry/client.rs	struct RegistryClientConfig		pub resolver: Option<Arc<LookupResolver>>
+registry/client/manage.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn list_own_registry_entries(&self, definition_type: DefinitionType) -> Result<Vec<RegistryRecord>>
+registry/client/manage.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn revoke_own_registry_entry(&self, record: &RegistryRecord) -> Result<BroadcastResult>
+registry/client/manage.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn update_definition(&self, record: &RegistryRecord, mut updated_data: DefinitionData) -> Result<BroadcastResult>
 registry/mod.rs			pub const BASKETMAP_PROTOCOL: (u8, &str)
 registry/mod.rs			pub const CERTMAP_PROTOCOL: (u8, &str)
 registry/mod.rs			pub const LS_BASKETMAP: &str
