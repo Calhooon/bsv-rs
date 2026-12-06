@@ -1,3 +1,4 @@
+use crate::details::{Call, Details, Function, Repeat};
 use crate::model::{LargeFile, Snapshot};
 use crate::Result;
 use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
@@ -196,6 +197,7 @@ fn expr_attrs(expr: &Expr) -> &[Attribute] {
 struct Production {
     omitted: Vec<Range>,
     long_functions: usize,
+    long: Vec<(String, usize, usize)>,
 }
 
 fn position(span: Span) -> Range {
@@ -215,10 +217,12 @@ impl Production {
         }
     }
 
-    fn function(&mut self, block: &syn::Block) {
+    fn function(&mut self, name: &syn::Ident, block: &syn::Block) {
         let span = block.span();
-        if span.end().line - span.start().line + 1 > 60 {
+        let lines = span.end().line - span.start().line + 1;
+        if lines > 60 {
             self.long_functions += 1;
+            self.long.push((name.to_string(), span.start().line, lines));
         }
     }
 }
@@ -257,18 +261,18 @@ impl<'ast> Visit<'ast> for Production {
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        self.function(&item.block);
+        self.function(&item.sig.ident, &item.block);
         visit::visit_item_fn(self, item);
     }
 
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        self.function(&item.block);
+        self.function(&item.sig.ident, &item.block);
         visit::visit_impl_item_fn(self, item);
     }
 
     fn visit_trait_item_fn(&mut self, item: &'ast syn::TraitItemFn) {
         if let Some(block) = &item.default {
-            self.function(block);
+            self.function(&item.sig.ident, block);
         }
         visit::visit_trait_item_fn(self, item);
     }
@@ -299,7 +303,8 @@ impl<'ast> Visit<'ast> for Production {
     }
 }
 
-fn tokens(stream: TokenStream, omitted: &[Range], out: &mut Vec<String>) {
+/// The production tokens of a stream, and in `lines` the line each starts on.
+fn tokens(stream: TokenStream, omitted: &[Range], out: &mut Vec<String>, lines: &mut Vec<usize>) {
     for token in stream {
         let start = position(token.span()).0;
         let index = omitted.partition_point(|(lo, _)| *lo <= start);
@@ -316,18 +321,29 @@ fn tokens(stream: TokenStream, omitted: &[Range], out: &mut Vec<String>) {
                 };
                 if let Some((open, _)) = delimiters {
                     out.push(open.into());
+                    lines.push(group.span_open().start().line);
                 }
-                tokens(group.stream(), omitted, out);
+                tokens(group.stream(), omitted, out, lines);
                 if let Some((_, close)) = delimiters {
                     out.push(close.into());
+                    lines.push(group.span_close().start().line);
                 }
             }
-            other => out.push(other.to_string()),
+            other => {
+                out.push(other.to_string());
+                lines.push(start.0);
+            }
         }
     }
 }
 
+#[cfg(test)]
 fn unwraps(tokens: &[String]) -> usize {
+    unwrap_indices(tokens).len()
+}
+
+/// The index of each counted call's name in `tokens`.
+fn unwrap_indices(tokens: &[String]) -> Vec<usize> {
     tokens
         .iter()
         .enumerate()
@@ -345,10 +361,11 @@ fn unwraps(tokens: &[String]) -> usize {
                         .get(index + 1..index + 4)
                         .is_some_and(|s| s == [":", ":", "<"]))
         })
-        .count()
+        .map(|(index, _)| index)
+        .collect()
 }
 
-fn inspect(text: &str) -> Result<(Production, Vec<String>)> {
+fn inspect(text: &str) -> Result<(Production, Vec<String>, Vec<usize>)> {
     let parsed = syn::parse_file(text)?;
     let mut production = Production::default();
     production.visit_file(&parsed);
@@ -363,8 +380,9 @@ fn inspect(text: &str) -> Result<(Production, Vec<String>)> {
     }
     production.omitted = merged;
     let mut out = Vec::new();
-    tokens(text.parse()?, &production.omitted, &mut out);
-    Ok((production, out))
+    let mut lines = Vec::new();
+    tokens(text.parse()?, &production.omitted, &mut out, &mut lines);
+    Ok((production, out, lines))
 }
 
 // Stable FNV-1a over length-delimited UTF-8 tokens. Full tokens settle collisions.
@@ -387,10 +405,14 @@ struct Duplicates {
     seen: BTreeMap<u64, Vec<[u32; 40]>>,
     interned: BTreeMap<String, u32>,
     excess: usize,
+    /// Beside each exact window of `seen`, the (file, token index) of its earliest occurrence.
+    first: BTreeMap<u64, Vec<(usize, usize)>>,
+    /// Each excess window: (file, token index, earliest file, earliest token index).
+    hits: Vec<(usize, usize, usize, usize)>,
 }
 
 impl Duplicates {
-    fn add(&mut self, tokens: &[String]) {
+    fn add(&mut self, file: usize, tokens: &[String]) {
         let ids: Vec<_> = tokens
             .iter()
             .map(|token| {
@@ -398,21 +420,36 @@ impl Duplicates {
                 *self.interned.entry(token.clone()).or_insert(next)
             })
             .collect();
-        for (window, ids) in tokens.windows(40).zip(ids.windows(40)) {
-            let bucket = self.seen.entry(window_hash(window)).or_default();
-            if bucket.iter().any(|prior| prior == ids) {
+        for (index, (window, ids)) in tokens.windows(40).zip(ids.windows(40)).enumerate() {
+            let hash = window_hash(window);
+            let bucket = self.seen.entry(hash).or_default();
+            let firsts = self.first.entry(hash).or_default();
+            if let Some(found) = bucket.iter().position(|prior| prior == ids) {
                 self.excess += 1;
+                if let Some(&(first_file, first_index)) = firsts.get(found) {
+                    self.hits.push((file, index, first_file, first_index));
+                }
             } else {
                 let mut exact = [0; 40];
                 exact.copy_from_slice(ids);
                 bucket.push(exact);
+                firsts.push((file, index));
             }
         }
     }
 }
 
+#[cfg(test)]
 pub fn measure(root: &Path, commit: &str) -> Result<Snapshot> {
+    measure_with_details(root, commit, &mut Details::default())
+}
+
+/// The source counters, and in `details` the sites behind them. The counts are made by the
+/// same lines whether or not a caller writes the sites.
+pub fn measure_with_details(root: &Path, commit: &str, details: &mut Details) -> Result<Snapshot> {
     let mut snapshot = Snapshot::new(commit);
+    // Each measured file's path and its tokens' lines, by the index `Duplicates` keeps.
+    let mut measured: Vec<(String, Vec<usize>)> = Vec::new();
     let mut duplicates = Duplicates::default();
     let mut modules = Modules::default();
     modules.file(&root.join("src/lib.rs"), false)?;
@@ -432,10 +469,44 @@ pub fn measure(root: &Path, commit: &str) -> Result<Snapshot> {
         {
             continue;
         }
-        let (production, tokens) = inspect(&text).map_err(|error| format!("{path}: {error}"))?;
+        let (production, tokens, lines) =
+            inspect(&text).map_err(|error| format!("{path}: {error}"))?;
         snapshot.metrics.functions_over_60 += production.long_functions;
-        snapshot.metrics.unwrap_expect += unwraps(&tokens);
-        duplicates.add(&tokens);
+        for (name, line, body) in production.long {
+            details.functions_over_60.push(Function {
+                path: path.clone(),
+                name,
+                line,
+                lines: body,
+            });
+        }
+        let calls = unwrap_indices(&tokens);
+        snapshot.metrics.unwrap_expect += calls.len();
+        for index in calls {
+            details.unwrap_expect.push(Call {
+                path: path.clone(),
+                line: lines.get(index).copied().unwrap_or_default(),
+                call: tokens.get(index).cloned().unwrap_or_default(),
+            });
+        }
+        duplicates.add(measured.len(), &tokens);
+        measured.push((path, lines));
+    }
+    let line_of = |file: usize, index: usize| {
+        measured
+            .get(file)
+            .map(|(path, lines)| (path.clone(), lines.get(index).copied().unwrap_or_default()))
+            .unwrap_or_default()
+    };
+    for &(file, index, first_file, first_index) in &duplicates.hits {
+        let (path, line) = line_of(file, index);
+        let (first_path, first_line) = line_of(first_file, first_index);
+        details.duplicate_windows_40.push(Repeat {
+            path,
+            line,
+            first_path,
+            first_line,
+        });
     }
     snapshot.metrics.files_over_800 = snapshot.files_over_800.len();
     snapshot.metrics.duplicate_windows_40 = duplicates.excess;
@@ -505,7 +576,7 @@ mod tests {
 
     #[test]
     fn calls_in_macros_count_but_comments_strings_fields_and_test_code_do_not() -> Result<()> {
-        let (_, tokens) = inspect(
+        let (_, tokens, _) = inspect(
             r###"
             /// .unwrap() must not count
             fn live() {
@@ -554,17 +625,76 @@ mod tests {
         Ok(())
     }
 
+    /// The sites `--details` writes are the sites the counters count: one list per counter, of
+    /// the counter's length, each site at its file and line, and the snapshot the same as the one
+    /// measured without a caller for the sites.
+    #[test]
+    fn the_details_list_every_counted_site_and_move_no_count() -> Result<()> {
+        let fixture = crate::test_support::fixture()?;
+        let src = fixture.path.join("src");
+        let long = format!("fn long() {{\n{}}}\n", "\n".repeat(59));
+        let repeated: String = (0..45).map(|index| format!("t{index} ")).collect();
+        std::fs::write(
+            src.join("lib.rs"),
+            format!("mod other;\n{long}fn calls() {{\n    x.unwrap();\n    y.expect(\"m\");\n}}\nmacro_rules! a {{ () => {{ {repeated} }} }}\n"),
+        )?;
+        std::fs::write(
+            src.join("other.rs"),
+            format!("macro_rules! b {{ () => {{ {repeated} }} }}\n#[cfg(test)] fn hidden() {{ z.unwrap(); }}\n"),
+        )?;
+        let mut details = Details::default();
+        let snapshot = measure_with_details(&fixture.path, &fixture.commit, &mut details)?;
+        assert_eq!(
+            serde_json::to_string(&snapshot)?,
+            serde_json::to_string(&measure(&fixture.path, &fixture.commit)?)?
+        );
+        assert_eq!(
+            details.disagreements(&snapshot.metrics),
+            Vec::<String>::new()
+        );
+        assert_eq!(snapshot.metrics.functions_over_60, 1);
+        assert_eq!(
+            details.functions_over_60,
+            [Function {
+                path: "src/lib.rs".into(),
+                name: "long".into(),
+                line: 2,
+                lines: 61
+            }]
+        );
+        assert_eq!(
+            details
+                .unwrap_expect
+                .iter()
+                .map(|call| (call.path.as_str(), call.line, call.call.as_str()))
+                .collect::<Vec<_>>(),
+            [("src/lib.rs", 64, "unwrap"), ("src/lib.rs", 65, "expect")]
+        );
+        // The 45-token run in other.rs repeats lib.rs's, so its 40-token windows are excess.
+        assert!(snapshot.metrics.duplicate_windows_40 > 0);
+        assert!(details
+            .duplicate_windows_40
+            .iter()
+            .all(|repeat| repeat.path == "src/other.rs"
+                && repeat.line == 1
+                && repeat.first_path == "src/lib.rs"
+                && repeat.first_line == 67));
+        std::fs::remove_dir_all(&fixture.path)?;
+        Ok(())
+    }
+
     #[test]
     fn duplicate_windows_count_repeated_occurrences_without_cross_file_windows() {
         let tokens: Vec<_> = (0..41).map(|index| format!("token{index}")).collect();
         let mut duplicates = Duplicates::default();
-        duplicates.add(&tokens[..39]);
-        duplicates.add(&tokens[39..]);
+        duplicates.add(0, &tokens[..39]);
+        duplicates.add(1, &tokens[39..]);
         assert_eq!(duplicates.excess, 0);
-        duplicates.add(&tokens);
+        duplicates.add(2, &tokens);
         assert_eq!(duplicates.excess, 0);
-        duplicates.add(&tokens);
+        duplicates.add(3, &tokens);
         assert_eq!(duplicates.excess, 2);
+        assert_eq!(duplicates.hits, [(3, 0, 2, 0), (3, 1, 2, 1)]);
         assert_ne!(
             window_hash(&["ab".into(), "c".into()]),
             window_hash(&["a".into(), "bc".into()])

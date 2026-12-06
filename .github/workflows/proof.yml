@@ -1,0 +1,120 @@
+name: proof
+
+# The proofs a lint slice or a function cut is judged by before a reader reads it (#1187):
+# P2, the per-lint cell check, and P3, the mutant listing check, for the label `lint`; P3 alone,
+# with the cut's two kinds, for the label `cut` (a check of a cut's statement order is a later
+# change). Each is a script under .github/scripts with its own tests (test_proof_*.py, run
+# by the Test Suite's plan step on every pull request). The job reads the pull request's
+# labels and its body's `Proof-lints:` and `Proof-mutant-kinds:` lines (proof_plan.py),
+# prints which proofs ran, and is green when no label asks for one. No branch protection
+# requires it: it judges what a label asks, and a pull request without the label is not judged
+# by it. How each is run by hand:
+# docs/RATCHETS.md, "The proofs for a lint slice or a function cut".
+on:
+  pull_request:
+    branches: [main, beta]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# a warning ci.yml refuses fails a build here too (the P2 step clears it for the measurement)
+env:
+  RUSTFLAGS: -Dwarnings
+
+concurrency:
+  group: proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_MUTANTS_VERSION: '27.1.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # the labels and the body are read from the event as data, never written into a command
+      - name: Plan the proofs
+        id: plan
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          echo "labels: ${LABELS:-none}"
+          python3 -B .github/scripts/proof_plan.py "$GITHUB_OUTPUT"
+          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "the base: $base (the merge base of the pull request's base and head)"
+
+      - name: Install the measurement toolchain
+        if: steps.plan.outputs.lint == 'true'
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: "1.95.0"
+          components: clippy
+
+      - name: Install Rust
+        if: steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+
+      # the lint job's cache, read and never written here: the ratchet's builds at the line's tip
+      - name: Restore the ratchet's builds
+        if: steps.plan.outputs.lint == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: lint
+          cache-directories: ${{ runner.temp }}/bsv-rs-ratchet-target
+          save-if: false
+
+      - name: P2, the per-lint cell check
+        if: steps.plan.outputs.lint == 'true'
+        env:
+          RUSTFLAGS: ""
+          CARGO_TARGET_DIR: ${{ runner.temp }}/bsv-rs-ratchet-target
+          TMPDIR: ${{ runner.temp }}
+          BASE: ${{ steps.plan.outputs.base }}
+          LINTS: ${{ steps.plan.outputs.lints }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CARGO_TARGET_DIR"
+          tools/ratchet/run --revision "$BASE" --details "$RUNNER_TEMP/p2-base" > /dev/null
+          tools/ratchet/run --details "$RUNNER_TEMP/p2-head" > /dev/null
+          python3 -B .github/scripts/proof_lint_cells.py "$RUNNER_TEMP/p2-base" "$RUNNER_TEMP/p2-head" --declare "$LINTS"
+
+      - name: P3, the mutant listing check
+        if: steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+          KINDS: ${{ steps.plan.outputs.kinds }}
+        run: |
+          set -euo pipefail
+          cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
+          git worktree add --detach "$RUNNER_TEMP/proof-base" "$BASE"
+          (cd "$RUNNER_TEMP/proof-base" && cargo mutants --list) > "$RUNNER_TEMP/mutants-base.txt"
+          cargo mutants --list > "$RUNNER_TEMP/mutants-head.txt"
+          mapfile -t files < <(git diff --name-only "$BASE" HEAD)
+          python3 -B .github/scripts/proof_mutant_listing.py "$RUNNER_TEMP/mutants-base.txt" "$RUNNER_TEMP/mutants-head.txt" --declare "$KINDS" --files "${files[@]}"
+
+      - name: Which proofs ran
+        if: ${{ !cancelled() }}
+        env:
+          LINT: ${{ steps.plan.outputs.lint }}
+          CUT: ${{ steps.plan.outputs.cut }}
+        run: |
+          if [ "$LINT" != true ] && [ "$CUT" != true ]; then
+            echo "no label asks for a proof: nothing ran, the job is green"
+          else
+            echo "lint: $LINT (P2, P3); cut: $CUT (P3; the extraction check is a later change); each step's PASS or FAIL line is above"
+          fi

@@ -1,24 +1,28 @@
 //! Deterministic, read-only code-health measurements for the library.
 
 mod compiler;
+mod details;
 mod model;
 mod source;
 mod tree;
 
 use model::Snapshot;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOOLCHAIN: &str = "1.95.0";
 const HELP: &str =
     "Usage: tools/ratchet/run [--check | --record] [--revision COMMIT] [--against COMMIT]\n\
+    [--details DIR]\n\
     No mode: print one JSON measurement of the working tree.\n\
     --check: fail on increases against docs/ratchets.json.\n\
     --record: deliberately replace docs/ratchets.json.\n\
     --revision: measure a Git commit instead of the working tree.\n\
     --against: with --check, also refuse increases to the recorded baseline\n\
     and a mutation floor lowered or removed from it.\n\
+    --details: also write the sites behind each counter, one JSON file per\n\
+    counter, into DIR (outside the checkout); the counts are unchanged.\n\
     Build output requires CARGO_TARGET_DIR outside the checkout.\n\
     Temporary files require TMPDIR (or RUNNER_TEMP) outside the checkout.";
 
@@ -29,11 +33,23 @@ enum Mode {
     Record,
 }
 
-fn arguments() -> Result<(Mode, Option<String>, Option<String>)> {
+struct Arguments {
+    mode: Mode,
+    revision: Option<String>,
+    against: Option<String>,
+    details: Option<PathBuf>,
+}
+
+fn arguments() -> Result<Arguments> {
+    arguments_from(std::env::args().skip(1))
+}
+
+/// The arguments read from `args`, the program's name left out.
+fn arguments_from(mut args: impl Iterator<Item = String>) -> Result<Arguments> {
     let mut mode = Mode::Measure;
     let mut revision = None;
     let mut against = None;
-    let mut args = std::env::args().skip(1);
+    let mut details = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--check" | "--record" if mode == Mode::Measure => {
@@ -49,6 +65,11 @@ fn arguments() -> Result<(Mode, Option<String>, Option<String>)> {
             "--against" if against.is_none() => {
                 against = Some(args.next().ok_or("--against needs a commit")?);
             }
+            "--details" if details.is_none() => {
+                details = Some(PathBuf::from(
+                    args.next().ok_or("--details needs a directory")?,
+                ));
+            }
             "--help" | "-h" => {
                 println!("{HELP}");
                 std::process::exit(0);
@@ -59,12 +80,24 @@ fn arguments() -> Result<(Mode, Option<String>, Option<String>)> {
     if against.is_some() && mode != Mode::Check {
         return Err("--against requires --check".into());
     }
-    Ok((mode, revision, against))
+    Ok(Arguments {
+        mode,
+        revision,
+        against,
+        details,
+    })
 }
 
 fn run() -> Result<bool> {
-    let (mode, revision, against) = arguments()?;
+    let Arguments {
+        mode,
+        revision,
+        against,
+        details: details_dir,
+    } = arguments()?;
     let root = tree::root()?;
+    // Resolved and refused before any measurement, so a bad directory costs no build.
+    let details_dir = resolve_details_dir(details_dir, &root, &std::env::current_dir()?)?;
     let baseline_path: PathBuf = root.join("docs/ratchets.json");
     let baseline = if mode == Mode::Check {
         let baseline: Snapshot = serde_json::from_slice(&std::fs::read(&baseline_path)?)?;
@@ -99,9 +132,12 @@ fn run() -> Result<bool> {
     };
     let measured = tree::materialize(&root, revision.as_deref())?;
     eprintln!("ratchet: source counters");
-    let mut snapshot = source::measure(&measured.path, &measured.commit)?;
-    compiler::measure(&measured.path, &root, &mut snapshot.metrics)?;
+    let mut details = details::Details::default();
+    let mut snapshot =
+        source::measure_with_details(&measured.path, &measured.commit, &mut details)?;
+    compiler::measure(&measured.path, &root, &mut snapshot.metrics, &mut details)?;
     snapshot.mutation_floors = recorded_floors;
+    write_details(details_dir.as_deref(), &details, &snapshot)?;
     let json = serde_json::to_string_pretty(&snapshot)? + "\n";
     if mode == Mode::Record {
         std::fs::write(&baseline_path, &json)?;
@@ -123,6 +159,33 @@ fn run() -> Result<bool> {
         return Ok(increases.is_empty());
     }
     Ok(true)
+}
+
+/// The `--details` directory made absolute against `cwd`, created, and refused when it lies
+/// inside the checkout at `root`; `None` without the flag.
+fn resolve_details_dir(dir: Option<PathBuf>, root: &Path, cwd: &Path) -> Result<Option<PathBuf>> {
+    match dir {
+        Some(dir) if dir.is_absolute() => Ok(Some(tree::outside_checkout(&dir, root)?)),
+        Some(dir) => Ok(Some(tree::outside_checkout(&cwd.join(dir), root)?)),
+        None => Ok(None),
+    }
+}
+
+/// `--details DIR`: the sites behind each counter, one file per counter, written into the
+/// directory already resolved and refused inside the checkout; nothing without the flag.
+fn write_details(
+    dir: Option<&Path>,
+    details: &details::Details,
+    snapshot: &Snapshot,
+) -> Result<()> {
+    if let Some(dir) = dir {
+        details.write(dir, snapshot)?;
+        eprintln!(
+            "ratchet: wrote the sites behind each counter to {}",
+            dir.display()
+        );
+    }
+    Ok(())
 }
 
 fn main() -> std::process::ExitCode {
@@ -172,5 +235,86 @@ mod test_support {
         };
         std::fs::create_dir(tree.path.join("src"))?;
         Ok(tree)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        arguments_from, details::Details, model::Snapshot, resolve_details_dir, write_details,
+        Result,
+    };
+    use std::path::Path;
+
+    fn read(args: &[&str]) -> Result<crate::Arguments> {
+        arguments_from(args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    #[test]
+    fn the_details_flag_is_read_into_the_arguments() -> Result<()> {
+        assert!(read(&[])?.details.is_none());
+        let with = read(&["--check", "--details", "/x"])?;
+        assert_eq!(with.details.as_deref(), Some(Path::new("/x")));
+        assert!(with.mode == crate::Mode::Check);
+        assert!(
+            read(&["--details"]).is_err(),
+            "a flag without a directory was read"
+        );
+        assert!(
+            read(&["--details", "/x", "--details", "/y"]).is_err(),
+            "a repeated flag was read"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_details_directory_is_resolved_outside_the_checkout_alone() -> Result<()> {
+        let root = crate::test_support::folder("ratchet-details-root")?;
+        let outside = crate::test_support::folder("ratchet-details-outside")?;
+        assert!(resolve_details_dir(None, &root, &root)?.is_none());
+        assert!(
+            resolve_details_dir(Some("inside".into()), &root, &root).is_err(),
+            "a relative directory inside the checkout was taken"
+        );
+        assert!(
+            resolve_details_dir(Some(root.join("inside")), &root, &outside).is_err(),
+            "an absolute directory inside the checkout was taken"
+        );
+        let relative = resolve_details_dir(Some("d".into()), &root, &outside)?;
+        assert_eq!(relative.as_deref(), Some(outside.join("d").as_path()));
+        assert!(outside.join("d").is_dir(), "the directory was not made");
+        std::fs::remove_dir_all(&root)?;
+        std::fs::remove_dir_all(&outside)?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_details_flag_writes_one_file_per_counter() -> Result<()> {
+        let dir = crate::test_support::folder("ratchet-details-flag")?;
+        let snapshot = Snapshot::new(&"a".repeat(40));
+        write_details(None, &Details::default(), &snapshot)?;
+        assert!(
+            std::fs::read_dir(&dir)?.next().is_none(),
+            "a file was written without the flag"
+        );
+        write_details(Some(&dir), &Details::default(), &snapshot)?;
+        let mut names = std::fs::read_dir(&dir)?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<Vec<_>>>()?;
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "cognitive_complexity_over_25.json",
+                "duplicate_windows_40.json",
+                "files_over_800.json",
+                "functions_over_60.json",
+                "missing_docs.json",
+                "pedantic_warnings.json",
+                "unwrap_expect.json",
+            ]
+        );
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 }

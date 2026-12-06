@@ -1,0 +1,141 @@
+"""P3, the mutant listing check, against planted faults and honest changes.
+
+The faults: a comparison moved into a macro (`manual_assert`'s fix: cargo-mutants makes no
+mutant inside a macro's arguments, so the comparison's mutants vanish), a declared kind in a
+file the pull request does not touch, a mutant that vanishes from a cut without reappearing in
+a helper. The honest changes: positions and lifetime names moved, the L1 slice's measured
+delta under its declared kinds, a body cut into a helper.
+"""
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import proof_mutant_listing as p3  # noqa: E402
+
+BASE = """\
+src/primitives/bignum.rs:120:12: replace > with < in BigNumber::to_bytes_be
+src/primitives/bignum.rs:120:12: replace > with == in BigNumber::to_bytes_be
+src/primitives/bignum.rs:118:5: replace BigNumber::to_bytes_be -> Vec<u8> with vec![]
+src/script/spend/flow.rs:301:12: delete ! in Spend::op_nop4_to_nop8
+src/wallet/wire/transceiver_actions.rs:88:20: replace != with == in WalletWireTransceiver<T>::create_action
+src/script/spend/arithmetic_room.rs:44:9: delete match arm [one] in describe
+src/transaction/beef/parse.rs:200:9: replace Beef::parse<'a> -> Result<Beef<'a>, Error> with Ok(Default::default())
+src/transaction/beef/parse.rs:210:20: replace < with > in Beef::parse
+src/transaction/beef/parse.rs:212:20: delete ! in Beef::parse
+"""
+
+
+def listing(text):
+    return p3.read_listing(text)
+
+
+def judge(head, declared, files=None, base=BASE):
+    return p3.judge(listing(base), listing(head), declared, files)[0]
+
+
+def without(text, *needles):
+    lines = text.splitlines(keepends=True)
+    return "".join(line for line in lines if not any(n in line for n in needles))
+
+
+class PlantedFaults(unittest.TestCase):
+    def test_a_comparison_moved_into_a_macro_is_refused(self):
+        head = without(BASE, "replace > with")
+        refusals = judge(head, ["delete-not", "delete-match-arm", "swap-eq-ne"])
+        self.assertEqual(
+            sorted(refusals),
+            [
+                "vanished: src/primitives/bignum.rs: replace > with < in BigNumber::to_bytes_be",
+                "vanished: src/primitives/bignum.rs: replace > with == in BigNumber::to_bytes_be",
+            ],
+        )
+
+    def test_a_declared_kind_in_a_file_the_pull_request_does_not_touch_is_refused(self):
+        head = without(BASE, "delete ! in Spend")
+        refusals = judge(head, ["delete-not"], files={"src/error.rs"})
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertIn("a file the pull request does not touch", refusals[0])
+
+    def test_an_undeclared_kind_is_refused(self):
+        head = without(BASE, "delete match arm")
+        refusals = judge(head, ["delete-not"])
+        self.assertEqual(
+            refusals,
+            ["vanished: src/script/spend/arithmetic_room.rs: delete match arm [one] in describe"],
+        )
+
+    def test_a_mutant_vanishing_from_a_cut_without_reappearing_is_refused(self):
+        head = without(BASE, "replace < with > in Beef::parse") + (
+            "src/transaction/beef/parse.rs:230:5: replace check_header -> Result<(), Error> with Ok(())\n"
+        )
+        refusals = judge(head, ["moved-to-helper", "new-function"])
+        self.assertEqual(
+            refusals, ["vanished: src/transaction/beef/parse.rs: replace < with > in Beef::parse"]
+        )
+
+    def test_a_mutant_appearing_in_an_old_function_is_refused(self):
+        head = BASE + "src/transaction/beef/parse.rs:213:20: replace == with != in Beef::parse\n"
+        refusals = judge(head, ["new-function", "moved-to-helper"])
+        self.assertEqual(
+            refusals, ["appeared: src/transaction/beef/parse.rs: replace == with != in Beef::parse"]
+        )
+
+
+class HonestChanges(unittest.TestCase):
+    def test_positions_and_lifetime_names_moved_pass_with_nothing_declared(self):
+        head = (
+            BASE.replace(":120:12:", ":131:16:")
+            .replace("Beef::parse<'a> -> Result<Beef<'a>, Error>", "Beef::parse -> Result<Beef<'_>, Error>")
+        )
+        self.assertEqual(judge(head, []), [])
+
+    def test_the_style_slice_delta_passes_under_its_declared_kinds(self):
+        head = without(BASE, "delete ! in Spend", "delete match arm").replace(
+            "replace != with == in WalletWireTransceiver<T>::create_action",
+            "replace == with != in WalletWireTransceiver<T>::create_action",
+        )
+        files = {
+            "src/script/spend/flow.rs",
+            "src/script/spend/arithmetic_room.rs",
+            "src/wallet/wire/transceiver_actions.rs",
+        }
+        self.assertEqual(judge(head, ["delete-not", "delete-match-arm", "swap-eq-ne"], files), [])
+
+    def test_a_body_cut_into_a_helper_passes_under_the_cut_kinds(self):
+        head = (
+            BASE.replace(
+                "src/transaction/beef/parse.rs:210:20: replace < with > in Beef::parse",
+                "src/transaction/beef/parse.rs:240:20: replace < with > in check_header",
+            )
+            + "src/transaction/beef/parse.rs:238:5: replace check_header -> Result<(), Error> with Ok(())\n"
+        )
+        self.assertEqual(judge(head, ["moved-to-helper", "new-function"]), [])
+
+    def test_a_char_literal_is_not_read_as_a_lifetime(self):
+        self.assertEqual(
+            p3.normalize_text("delete match arm Some(b'Z') in validate"),
+            "delete match arm Some(b'Z') in validate",
+        )
+
+
+class Reading(unittest.TestCase):
+    def test_a_line_that_is_no_listing_line_exits_2(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base, head = os.path.join(folder, "base"), os.path.join(folder, "head")
+            with open(base, "w", encoding="utf-8") as h:
+                h.write(BASE)
+            with open(head, "w", encoding="utf-8") as h:
+                h.write("Found 3 mutants to test\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(p3.main([base, head]), 2)
+                self.assertEqual(p3.main([base, base]), 0)
+                self.assertEqual(p3.main([base, base, "--declare", "no-such-kind"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
