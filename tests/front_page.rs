@@ -2777,3 +2777,225 @@ fn a_workflow_word_names_a_file_by_its_exact_name_alone_matrix_b13() {
         assert!(!names_a_file_exactly(&root(), word), "{word}");
     }
 }
+
+/// The page the issue #1356 rewrote to what is true with `main` as the one line.
+const NORTH_STAR: &str = "docs/NORTH-STAR.md";
+
+/// Headings of the page's former plan: a queue or a phase list ranks closed issues as work left.
+const NORTH_STAR_FORMER_SECTIONS: &[&str] = &[
+    "## The phases",
+    "## The ranked research queue",
+    "### Stack-matrix research items",
+    "## The lines",
+];
+
+/// Words that name a second line taking landings, or the branch a release is cut from.
+const NORTH_STAR_TWO_LINE_WORDS: &[&str] = &[
+    "`beta`",
+    "origin/beta",
+    "the branch the next release is cut from",
+];
+
+/// The sentence that names the one line.
+const NORTH_STAR_ONE_LINE: &str = "`main` is the one line.";
+
+/// The cell that says a figure is absent.
+const NOT_YET_MEASURED: &str = "not yet measured";
+
+/// The page's section under `heading`, up to the next `## ` heading.
+fn section<'a>(text: &'a str, heading: &str) -> Option<&'a str> {
+    let start = text.find(&format!("\n{heading}\n"))? + 1;
+    let body = &text[start + heading.len()..];
+    Some(body.find("\n## ").map_or(body, |end| &body[..end]))
+}
+
+/// The workflow text with its `scoreboard` job left out: the collector names every input it
+/// would read, which produces none of them.
+fn without_collector(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_collector = false;
+    for line in text.lines() {
+        let job_header = line.starts_with("  ")
+            && !line.starts_with("   ")
+            && line.trim_end().ends_with(':')
+            && !line.trim_start().starts_with('#');
+        if job_header {
+            in_collector = line.trim() == "scoreboard:";
+        }
+        if !in_collector {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The `.json` names a row of the scoreboard writes in backticks.
+fn json_names(row: &str) -> Vec<String> {
+    code_spans(row)
+        .into_iter()
+        .filter(|span| span.ends_with(".json"))
+        .collect()
+}
+
+/// What the page says against #1356's exit: no former plan section, no second line, `main`
+/// named as the one line, the work left given as milestones alone (no issue linked there), and
+/// no `not yet measured` cell whose input a producer of the tree writes. `workflows` are the
+/// workflow texts, `in_tree` answers whether a repository baseline file holds the name.
+fn north_star_refusals(
+    page: &str,
+    workflows: &[(String, String)],
+    in_tree: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut refusals = Vec::new();
+    for heading in NORTH_STAR_FORMER_SECTIONS {
+        if page.lines().any(|line| line.trim_end() == *heading) {
+            refusals.push(format!(
+                "{NORTH_STAR}: carries the former section `{heading}`"
+            ));
+        }
+    }
+    for word in NORTH_STAR_TWO_LINE_WORDS {
+        if page.contains(word) {
+            refusals.push(format!("{NORTH_STAR}: names a second line: `{word}`"));
+        }
+    }
+    if !page.contains(NORTH_STAR_ONE_LINE) {
+        refusals.push(format!("{NORTH_STAR}: lacks `{NORTH_STAR_ONE_LINE}`"));
+    }
+    match section(page, "## What is left") {
+        None => refusals.push(format!("{NORTH_STAR}: lacks `## What is left`")),
+        Some(left) => {
+            if left.contains("/issues/") {
+                refusals.push(format!(
+                    "{NORTH_STAR}: `## What is left` links an issue; the work left is its milestones"
+                ));
+            }
+            if !left.contains("/milestone/") {
+                refusals.push(format!(
+                    "{NORTH_STAR}: `## What is left` links no milestone"
+                ));
+            }
+        }
+    }
+    let producers: Vec<String> = workflows
+        .iter()
+        .map(|(_, text)| without_collector(text))
+        .collect();
+    let scoreboard = section(page, "## The scoreboard").unwrap_or("");
+    for row in scoreboard.lines().filter(|line| line.starts_with("| ")) {
+        let last = row
+            .trim_end()
+            .trim_end_matches('|')
+            .rsplit('|')
+            .next()
+            .unwrap_or("");
+        if !last.contains(NOT_YET_MEASURED) {
+            continue;
+        }
+        let names = json_names(last);
+        if names.is_empty() {
+            refusals.push(format!(
+                "{NORTH_STAR}: a `{NOT_YET_MEASURED}` cell names no input it waits for: {row}"
+            ));
+        }
+        for name in json_names(row) {
+            let file = name.rsplit('/').next().unwrap_or(&name).to_string();
+            let produced = producers.iter().any(|text| text.contains(&file));
+            if produced || in_tree(&name) {
+                refusals.push(format!(
+                    "{NORTH_STAR}: a `{NOT_YET_MEASURED}` row names `{name}`, which a producer of the tree writes"
+                ));
+            }
+        }
+    }
+    refusals
+}
+
+fn workflow_texts() -> Vec<(String, String)> {
+    let dir = root().join(".github/workflows");
+    let mut texts: Vec<(String, String)> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yml"))
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, fs::read_to_string(&path).unwrap())
+        })
+        .collect();
+    texts.sort();
+    texts
+}
+
+fn baseline_in_tree(name: &str) -> bool {
+    name.contains('/') && root().join(name).is_file()
+}
+
+/// #1356's exit: the north-star page links no closed plan as work left, names `main` as the one
+/// line, and has no `not yet measured` cell whose producer runs.
+#[test]
+fn the_north_star_page_names_one_line_and_no_measured_cell_as_absent_1356() {
+    let page = read(NORTH_STAR).unwrap();
+    let refusals = north_star_refusals(&page, &workflow_texts(), &baseline_in_tree);
+    assert!(refusals.is_empty(), "{}", refusals.join("\n"));
+}
+
+/// Each shape the page carried before #1356, planted into the page of the tree, is refused.
+#[test]
+fn the_north_star_pages_former_shapes_are_refused_1356() {
+    let page = read(NORTH_STAR).unwrap();
+    let workflows = workflow_texts();
+    let measured_row =
+        "| Code health | floors | nightly | `mutation-summary.json`, not yet measured |\n";
+    let baseline_row = "| Merkle | paths | bench | `benches/baseline.json`, not yet measured |\n";
+    let bare_row = "| Merkle | paths | bench | not yet measured |\n";
+    let plants: Vec<(&str, String)> = vec![
+        (
+            "the queue",
+            format!("{page}\n## The ranked research queue\n"),
+        ),
+        ("the phases", format!("{page}\n## The phases\n")),
+        (
+            "a second line",
+            page.replace(NORTH_STAR_ONE_LINE, "Work lands on `beta`."),
+        ),
+        (
+            "an issue as work left",
+            page.replace(
+                "\n## What is left\n",
+                "\n## What is left\n\n- [#84](https://github.com/Calhooon/bsv-rs/issues/84)\n",
+            ),
+        ),
+        (
+            "a produced artifact as absent",
+            page.replacen(
+                "| Script interpreter |",
+                &format!("{measured_row}| Script interpreter |"),
+                1,
+            ),
+        ),
+        (
+            "a baseline in the tree as absent",
+            page.replacen(
+                "| Script interpreter |",
+                &format!("{baseline_row}| Script interpreter |"),
+                1,
+            ),
+        ),
+        (
+            "an absent cell naming no input",
+            page.replacen(
+                "| Script interpreter |",
+                &format!("{bare_row}| Script interpreter |"),
+                1,
+            ),
+        ),
+    ];
+    for (what, planted) in plants {
+        assert_ne!(planted, page, "{what}: the plant changed nothing");
+        assert!(
+            !north_star_refusals(&planted, &workflows, &baseline_in_tree).is_empty(),
+            "{what}: not refused"
+        );
+    }
+}
