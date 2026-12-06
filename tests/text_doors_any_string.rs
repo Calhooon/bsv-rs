@@ -520,13 +520,13 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/types.rs from_string", |s| {
             wallet::Outpoint::from_string(s)
         }),
-        door!("wallet/types.rs validate_description", |s| {
+        door!("wallet/types/validate.rs validate_description", |s| {
             wallet::validate_description(s, "d")
         }),
-        door!("wallet/types.rs validate_key_id", |s| {
+        door!("wallet/types/validate.rs validate_key_id", |s| {
             wallet::validate_key_id(s)
         }),
-        door!("wallet/types.rs validate_protocol_name", |s| {
+        door!("wallet/types/validate.rs validate_protocol_name", |s| {
             wallet::validate_protocol_name(s)
         }),
         door!("wallet/wire/writer.rs write_outpoint_string", |s| {
@@ -571,10 +571,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("wallet/validation.rs validate_protocol_tuple", |s| {
             wallet::validation::validate_protocol_tuple((1, s))
         }),
-        door!("wallet/types.rs from_tuple", |s| {
+        door!("wallet/types/basic.rs from_tuple", |s| {
             wallet::Protocol::from_tuple((1, s))
         }),
-        door!("wallet/types.rs from_hex", |s| {
+        door!("wallet/types/basic.rs from_hex", |s| {
             wallet::Counterparty::from_hex(s)
         }),
         door!("primitives/encoding.rs to_utf8_bytes", |s| {

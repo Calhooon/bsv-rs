@@ -47,12 +47,12 @@ const LEAVING_LEN: usize = 0;
 const KEPT: &[(&str, &[&str], &str)] = &[
     (
         "Network",
-        &["src/compat/bip32.rs", "src/wallet/types.rs"],
+        &["src/compat/bip32.rs", "src/wallet/types/basic.rs"],
         "on purpose: two things. `compat::bip32::Network` selects an extended key's version bytes (BIP-32's two pairs); `wallet::Network` is a wallet's `getNetwork` answer, the reference's `WalletNetwork` (`packages/sdk/src/wallet/Wallet.interfaces.ts:202` at `edf6e03`). `compat` does not depend on `wallet`, and go-sdk keeps the two apart (`primitives/ec/privatekey.go:28`, `wallet/interfaces.go:641` at `2ca481c`); the decision of 2026-11-17 recorded on #843",
     ),
     (
         "Protocol",
-        &["src/overlay/types.rs", "src/wallet/types.rs"],
+        &["src/overlay/types.rs", "src/wallet/types/basic.rs"],
         "on purpose: two things. `overlay::Protocol` is the reference's `OverlayDiscoveryProtocol`, `'SHIP' | 'SLAP'` (`packages/sdk/src/overlay-tools/OverlayAdminTokenTemplate.ts:20` at `edf6e03`); `wallet::Protocol` is its `WalletProtocol`, a `[level, name]` pair (`packages/sdk/src/wallet/Wallet.interfaces.ts:227`). go-sdk keeps the two apart by package (`overlay/overlay.go:15`, `wallet/wallet.go:26` at `2ca481c`); the decision of 2026-11-17 recorded on #843",
     ),
 ];
@@ -74,7 +74,7 @@ const ONCE: &[(&str, &str)] = &[
         "src/wallet/types/linkage.rs",
     ),
     ("KeyLinkageResult", "src/wallet/types/linkage.rs"),
-    ("QueryMode", "src/wallet/types.rs"),
+    ("QueryMode", "src/wallet/types/modes.rs"),
 ];
 
 /// Names no code token under `src/` may be: the aliases the wallet module

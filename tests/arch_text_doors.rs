@@ -129,7 +129,7 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
         SENDS,
     ),
     ("wallet/substrates/result_values/beef.rs", "subject", KEYS),
-    ("wallet/types.rs", "validate_satoshis", NAMES),
+    ("wallet/types/validate.rs", "validate_satoshis", NAMES),
     (
         "wallet/validation.rs",
         "validate_satoshis validate_integer validate_integer_u32 validate_positive_integer_or_zero",

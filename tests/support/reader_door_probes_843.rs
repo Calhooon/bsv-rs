@@ -662,7 +662,7 @@ pub fn run() -> Vec<Outcome> {
             |t| Txid::from_str(t).is_ok(),
         ),
         text(
-            "wallet/types.rs",
+            "wallet/types/basic.rs",
             "Counterparty::from_hex",
             &public.to_hex(),
             "00",

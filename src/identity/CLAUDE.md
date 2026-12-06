@@ -204,7 +204,7 @@ let query = IdentityQuery::by_attribute("email", "user@example.com")
 Since #843's structs change these are the wallet's types, re-exported (`wallet::IdentityCertificate`, `wallet::IdentityCertifier`; `Wallet.interfaces.ts:870,877` at `ts-stack@edf6e03`): one declaration, where this module declared its own `IdentityCertificate` (a `VerifiableCertificate` with display data) and `CertifierInfo` (the same four members as the wallet's certifier record, with a `Default` the wallet's has none of). A wallet's `discoverByIdentityKey` or `discoverByAttributes` entry is therefore an `identity::IdentityCertificate` as it came:
 
 ```rust
-pub struct IdentityCertificate {              // wallet/types.rs
+pub struct IdentityCertificate {              // wallet/types/certificates.rs
     pub certificate: WalletCertificate,       // flat in JSON: type, subject, serialNumber, certifier, revocationOutpoint, signature, fields
     pub certifier_info: IdentityCertifier,    // name, icon_url, description, trust
     pub publicly_revealed_keyring: IndexMap<String, String>,

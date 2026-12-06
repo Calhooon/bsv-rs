@@ -450,6 +450,6 @@ Messages serialized by one SDK can be deserialized by another. Key compatibility
 
 - `../CLAUDE.md` - Wallet module documentation
 - `../interface.rs` - WalletInterface trait definition
-- `../types.rs` - Core wallet type definitions
+- `../types.rs` and `../types/` - Core wallet type definitions
 - `../proto_wallet.rs` - ProtoWallet implementation
 - `../../primitives/encoding/` - Base Reader/Writer
