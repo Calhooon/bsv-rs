@@ -85,7 +85,12 @@ The record was lowered to the tree at `d2b38cc103dddafe6bc19ab3af45e093cf7568ac`
 `expect` calls (40), 84 functions over 60 lines (89), 7,561 duplicate windows
 (8,257), 2,470 pedantic warnings (2,661), one function over the complexity
 bound and no missing doc, both as before. Of the 29 per-file limits 22 fell and
-7 stand; none is new. Where each counter's weight sits by module, the 56
+7 stood; none was new. The record was written again from the tree at
+`d08f6623723fe45dfb581c8eaff954e121f204a7` (#1316), after the splits of #1187
+had taken 27 of those files under 800 lines: 2 files over 800 lines
+(`src/auth/transports/http.rs`, `src/wallet/substrates/http_json.rs`, each at
+its limit), the other six counters as before. Where each counter's weight sits
+by module, the 56
 pedantic lints by name with a proposed verdict for each, the duplicate runs
 and a proposed target for them, and an open point about how
 `pedantic_warnings` is measured (a forced warning ignores an `allow`, so the

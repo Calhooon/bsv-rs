@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "source_commit": "d2b38cc103dddafe6bc19ab3af45e093cf7568ac",
+  "source_commit": "d08f6623723fe45dfb581c8eaff954e121f204a7",
   "toolchain": "1.95.0",
   "metrics": {
-    "files_over_800": 29,
+    "files_over_800": 2,
     "unwrap_expect": 39,
     "functions_over_60": 84,
     "cognitive_complexity_over_25": 1,
@@ -17,116 +17,8 @@
       "lines": 1092
     },
     {
-      "path": "src/auth/utils/validation.rs",
-      "lines": 891
-    },
-    {
-      "path": "src/compat/bip32.rs",
-      "lines": 1505
-    },
-    {
-      "path": "src/compat/bip39/mnemonic.rs",
-      "lines": 959
-    },
-    {
-      "path": "src/compat/ecies.rs",
-      "lines": 1158
-    },
-    {
-      "path": "src/identity/client.rs",
-      "lines": 1266
-    },
-    {
-      "path": "src/identity/types.rs",
-      "lines": 827
-    },
-    {
-      "path": "src/overlay/host_reputation_tracker.rs",
-      "lines": 922
-    },
-    {
-      "path": "src/overlay/lookup_resolver.rs",
-      "lines": 835
-    },
-    {
-      "path": "src/primitives/bignum.rs",
-      "lines": 1578
-    },
-    {
-      "path": "src/primitives/bsv/sighash.rs",
-      "lines": 1720
-    },
-    {
-      "path": "src/primitives/encoding.rs",
-      "lines": 1891
-    },
-    {
-      "path": "src/primitives/hash.rs",
-      "lines": 1386
-    },
-    {
-      "path": "src/primitives/p256.rs",
-      "lines": 924
-    },
-    {
-      "path": "src/primitives/symmetric.rs",
-      "lines": 1067
-    },
-    {
-      "path": "src/registry/client.rs",
-      "lines": 846
-    },
-    {
-      "path": "src/registry/types.rs",
-      "lines": 1125
-    },
-    {
-      "path": "src/script/op.rs",
-      "lines": 1121
-    },
-    {
-      "path": "src/script/script.rs",
-      "lines": 1167
-    },
-    {
-      "path": "src/transaction/beef.rs",
-      "lines": 2920
-    },
-    {
-      "path": "src/transaction/beef_stream.rs",
-      "lines": 3418
-    },
-    {
-      "path": "src/transaction/merkle_path.rs",
-      "lines": 1289
-    },
-    {
-      "path": "src/transaction/transaction.rs",
-      "lines": 2674
-    },
-    {
       "path": "src/wallet/substrates/http_json.rs",
       "lines": 1083
-    },
-    {
-      "path": "src/wallet/types.rs",
-      "lines": 1769
-    },
-    {
-      "path": "src/wallet/validation.rs",
-      "lines": 1036
-    },
-    {
-      "path": "src/wallet/wire/encoding.rs",
-      "lines": 2350
-    },
-    {
-      "path": "src/wallet/wire/processor.rs",
-      "lines": 934
-    },
-    {
-      "path": "src/wallet/wire/transceiver.rs",
-      "lines": 1461
     }
   ],
   "mutation_floors": {
