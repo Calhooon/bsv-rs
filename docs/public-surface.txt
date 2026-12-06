@@ -4527,21 +4527,15 @@ wallet/types/validate.rs			pub fn validate_key_id(key_id: &str) -> crate::Result
 wallet/types/validate.rs			pub fn validate_protocol_name(name: &str) -> crate::Result<String>
 wallet/types/validate.rs			pub fn validate_satoshis(value: u64, name: &str) -> crate::Result<u64>
 wallet/url_debug.rs			impl Debug for AcquireCertificateArgs
-wallet/validation.rs			impl Default for ValidCreateActionOptions
 wallet/validation.rs			pub fn is_hex_string(s: &str) -> bool
 wallet/validation.rs			pub fn parse_wallet_outpoint(outpoint: &str) -> Result<Outpoint>
 wallet/validation.rs			pub fn validate_base64_string(s: &str, name: &str, min_decoded_bytes: Option<usize>, max_decoded_bytes: Option<usize>) -> Result<String>
 wallet/validation.rs			pub fn validate_basket(s: &str) -> Result<String>
-wallet/validation.rs			pub fn validate_certificate_fields(fields: &indexmap::IndexMap<String, String>) -> Result<SeededIndexMap<String, String>>
-wallet/validation.rs			pub fn validate_create_action_args(args: &CreateActionArgsRaw) -> Result<ValidCreateActionArgs>
-wallet/validation.rs			pub fn validate_create_action_options(options: Option<&CreateActionOptionsRaw>) -> Result<ValidCreateActionOptions>
-wallet/validation.rs			pub fn validate_create_action_output(output: &CreateActionOutputRaw) -> Result<ValidCreateActionOutput>
 wallet/validation.rs			pub fn validate_description_5_2000(desc: &str, name: &str) -> Result<String>
 wallet/validation.rs			pub fn validate_description_5_50(desc: &str, name: &str) -> Result<String>
 wallet/validation.rs			pub fn validate_hex_string(s: &str, name: &str, min_chars: Option<usize>, max_chars: Option<usize>) -> Result<String>
 wallet/validation.rs			pub fn validate_integer(value: Option<i64>, name: &str, default: Option<i64>, min: Option<i64>, max: Option<i64>) -> Result<i64>
 wallet/validation.rs			pub fn validate_integer_u32(value: Option<u32>, name: &str, default: Option<u32>, min: Option<u32>, max: Option<u32>) -> Result<u32>
-wallet/validation.rs			pub fn validate_keyring_revealer(kr: &str, name: &str) -> Result<String>
 wallet/validation.rs			pub fn validate_label(s: &str) -> Result<String>
 wallet/validation.rs			pub fn validate_optional_base64_string(s: Option<&str>, name: &str, min_decoded_bytes: Option<usize>, max_decoded_bytes: Option<usize>) -> Result<Option<String>>
 wallet/validation.rs			pub fn validate_optional_basket(s: Option<&str>) -> Result<Option<String>>
@@ -4550,83 +4544,90 @@ wallet/validation.rs			pub fn validate_optional_outpoint_string(outpoint: Option
 wallet/validation.rs			pub fn validate_optional_string_length(s: Option<&str>, name: &str, min: Option<usize>, max: Option<usize>) -> Result<Option<String>>
 wallet/validation.rs			pub fn validate_outpoint_string(outpoint: &str, _name: &str) -> Result<String>
 wallet/validation.rs			pub fn validate_positive_integer_or_zero(value: u64, _name: &str) -> Result<u64>
-wallet/validation.rs			pub fn validate_protocol_tuple(tuple: (u8, &str)) -> Result<Protocol>
-wallet/validation.rs			pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode>
 wallet/validation.rs			pub fn validate_satoshis(value: u64, name: &str, min: Option<u64>) -> Result<u64>
-wallet/validation.rs			pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSignActionSpend>
 wallet/validation.rs			pub fn validate_string_length<'a>(s: &'a str, name: &str, min: Option<usize>, max: Option<usize>) -> Result<&'a str>
 wallet/validation.rs			pub fn validate_tag(s: &str) -> Result<String>
+wallet/validation.rs			pub use action_args::{ validate_certificate_fields, validate_create_action_args, validate_create_action_options, validate_create_action_output, validate_keyring_revealer, validate_protocol_tuple, validate_query_mode, validate_sign_action_spend, ValidCreateActionArgs, ValidCreateActionInput, ValidCreateActionOptions, ValidCreateActionOutput, ValidListActionsArgs, ValidListOutputsArgs, ValidSignActionSpend}
 wallet/validation.rs			pub use internalize::validate_internalize_action_args
 wallet/validation.rs			pub use originator::validate_originator
 wallet/validation.rs			pub use raw::{ CreateActionArgsRaw, CreateActionInputRaw, CreateActionOptionsRaw, CreateActionOutputRaw, SignActionSpendRaw}
 wallet/validation.rs			pub use super::types::QueryMode
 wallet/validation.rs			pub use {create_action_input::validate_create_action_input, crypto::validate_public_key}
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionArgs
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionInput
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionOptions
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionOutput
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidListActionsArgs
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidListOutputsArgs
-wallet/validation.rs		#[derive(Debug, Clone)]	pub struct ValidSignActionSpend
-wallet/validation.rs	struct ValidCreateActionArgs		pub description: String
-wallet/validation.rs	struct ValidCreateActionArgs		pub input_beef: Option<Vec<u8>>
-wallet/validation.rs	struct ValidCreateActionArgs		pub inputs: Vec<ValidCreateActionInput>
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_delayed: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_new_tx: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_no_send: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_remix_change: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_send_with: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub is_sign_action: bool
-wallet/validation.rs	struct ValidCreateActionArgs		pub labels: Vec<String>
-wallet/validation.rs	struct ValidCreateActionArgs		pub lock_time: u32
-wallet/validation.rs	struct ValidCreateActionArgs		pub options: ValidCreateActionOptions
-wallet/validation.rs	struct ValidCreateActionArgs		pub outputs: Vec<ValidCreateActionOutput>
-wallet/validation.rs	struct ValidCreateActionArgs		pub version: u32
-wallet/validation.rs	struct ValidCreateActionInput		pub input_description: String
-wallet/validation.rs	struct ValidCreateActionInput		pub outpoint: Outpoint
-wallet/validation.rs	struct ValidCreateActionInput		pub sequence_number: u32
-wallet/validation.rs	struct ValidCreateActionInput		pub unlocking_script: Option<Vec<u8>>
-wallet/validation.rs	struct ValidCreateActionInput		pub unlocking_script_length: u32
-wallet/validation.rs	struct ValidCreateActionOptions		pub accept_delayed_broadcast: bool
-wallet/validation.rs	struct ValidCreateActionOptions		pub known_txids: Vec<Txid>
-wallet/validation.rs	struct ValidCreateActionOptions		pub no_send: bool
-wallet/validation.rs	struct ValidCreateActionOptions		pub no_send_change: Vec<Outpoint>
-wallet/validation.rs	struct ValidCreateActionOptions		pub randomize_outputs: bool
-wallet/validation.rs	struct ValidCreateActionOptions		pub return_txid_only: bool
-wallet/validation.rs	struct ValidCreateActionOptions		pub send_with: Vec<Txid>
-wallet/validation.rs	struct ValidCreateActionOptions		pub sign_and_process: bool
-wallet/validation.rs	struct ValidCreateActionOptions		pub trust_self: Option<TrustSelf>
-wallet/validation.rs	struct ValidCreateActionOutput		pub basket: Option<String>
-wallet/validation.rs	struct ValidCreateActionOutput		pub custom_instructions: Option<String>
-wallet/validation.rs	struct ValidCreateActionOutput		pub locking_script: Vec<u8>
-wallet/validation.rs	struct ValidCreateActionOutput		pub output_description: String
-wallet/validation.rs	struct ValidCreateActionOutput		pub satoshis: u64
-wallet/validation.rs	struct ValidCreateActionOutput		pub tags: Vec<String>
-wallet/validation.rs	struct ValidListActionsArgs		pub include_input_source_locking_scripts: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub include_input_unlocking_scripts: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub include_inputs: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub include_labels: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub include_output_locking_scripts: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub include_outputs: bool
-wallet/validation.rs	struct ValidListActionsArgs		pub label_query_mode: QueryMode
-wallet/validation.rs	struct ValidListActionsArgs		pub labels: Vec<String>
-wallet/validation.rs	struct ValidListActionsArgs		pub limit: u32
-wallet/validation.rs	struct ValidListActionsArgs		pub offset: u32
-wallet/validation.rs	struct ValidListActionsArgs		pub seek_permission: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub basket: String
-wallet/validation.rs	struct ValidListOutputsArgs		pub include_custom_instructions: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub include_labels: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub include_locking_scripts: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub include_tags: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub include_transactions: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub known_txids: Vec<Txid>
-wallet/validation.rs	struct ValidListOutputsArgs		pub limit: u32
-wallet/validation.rs	struct ValidListOutputsArgs		pub offset: i32
-wallet/validation.rs	struct ValidListOutputsArgs		pub seek_permission: bool
-wallet/validation.rs	struct ValidListOutputsArgs		pub tag_query_mode: QueryMode
-wallet/validation.rs	struct ValidListOutputsArgs		pub tags: Vec<String>
-wallet/validation.rs	struct ValidSignActionSpend		pub sequence_number: u32
-wallet/validation.rs	struct ValidSignActionSpend		pub unlocking_script: Vec<u8>
+wallet/validation/action_args.rs			impl Default for ValidCreateActionOptions
+wallet/validation/action_args.rs			pub fn validate_certificate_fields(fields: &indexmap::IndexMap<String, String>) -> Result<SeededIndexMap<String, String>>
+wallet/validation/action_args.rs			pub fn validate_create_action_args(args: &CreateActionArgsRaw) -> Result<ValidCreateActionArgs>
+wallet/validation/action_args.rs			pub fn validate_create_action_options(options: Option<&CreateActionOptionsRaw>) -> Result<ValidCreateActionOptions>
+wallet/validation/action_args.rs			pub fn validate_create_action_output(output: &CreateActionOutputRaw) -> Result<ValidCreateActionOutput>
+wallet/validation/action_args.rs			pub fn validate_keyring_revealer(kr: &str, name: &str) -> Result<String>
+wallet/validation/action_args.rs			pub fn validate_protocol_tuple(tuple: (u8, &str)) -> Result<Protocol>
+wallet/validation/action_args.rs			pub fn validate_query_mode(mode: Option<&str>, name: &str) -> Result<QueryMode>
+wallet/validation/action_args.rs			pub fn validate_sign_action_spend(spend: &SignActionSpendRaw) -> Result<ValidSignActionSpend>
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionArgs
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionInput
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionOptions
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidCreateActionOutput
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidListActionsArgs
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidListOutputsArgs
+wallet/validation/action_args.rs		#[derive(Debug, Clone)]	pub struct ValidSignActionSpend
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub description: String
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub input_beef: Option<Vec<u8>>
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub inputs: Vec<ValidCreateActionInput>
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_delayed: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_new_tx: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_no_send: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_remix_change: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_send_with: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub is_sign_action: bool
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub labels: Vec<String>
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub lock_time: u32
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub options: ValidCreateActionOptions
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub outputs: Vec<ValidCreateActionOutput>
+wallet/validation/action_args.rs	struct ValidCreateActionArgs		pub version: u32
+wallet/validation/action_args.rs	struct ValidCreateActionInput		pub input_description: String
+wallet/validation/action_args.rs	struct ValidCreateActionInput		pub outpoint: Outpoint
+wallet/validation/action_args.rs	struct ValidCreateActionInput		pub sequence_number: u32
+wallet/validation/action_args.rs	struct ValidCreateActionInput		pub unlocking_script: Option<Vec<u8>>
+wallet/validation/action_args.rs	struct ValidCreateActionInput		pub unlocking_script_length: u32
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub accept_delayed_broadcast: bool
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub known_txids: Vec<Txid>
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub no_send: bool
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub no_send_change: Vec<Outpoint>
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub randomize_outputs: bool
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub return_txid_only: bool
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub send_with: Vec<Txid>
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub sign_and_process: bool
+wallet/validation/action_args.rs	struct ValidCreateActionOptions		pub trust_self: Option<TrustSelf>
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub basket: Option<String>
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub custom_instructions: Option<String>
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub locking_script: Vec<u8>
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub output_description: String
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub satoshis: u64
+wallet/validation/action_args.rs	struct ValidCreateActionOutput		pub tags: Vec<String>
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_input_source_locking_scripts: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_input_unlocking_scripts: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_inputs: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_labels: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_output_locking_scripts: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub include_outputs: bool
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub label_query_mode: QueryMode
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub labels: Vec<String>
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub limit: u32
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub offset: u32
+wallet/validation/action_args.rs	struct ValidListActionsArgs		pub seek_permission: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub basket: String
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub include_custom_instructions: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub include_labels: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub include_locking_scripts: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub include_tags: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub include_transactions: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub known_txids: Vec<Txid>
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub limit: u32
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub offset: i32
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub seek_permission: bool
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub tag_query_mode: QueryMode
+wallet/validation/action_args.rs	struct ValidListOutputsArgs		pub tags: Vec<String>
+wallet/validation/action_args.rs	struct ValidSignActionSpend		pub sequence_number: u32
+wallet/validation/action_args.rs	struct ValidSignActionSpend		pub unlocking_script: Vec<u8>
 wallet/validation/client.rs			pub fn validate_discover_by_attributes_args(args: &DiscoverByAttributesArgs) -> Result<()>
 wallet/validation/client.rs			pub fn validate_discover_by_identity_key_args(args: &DiscoverByIdentityKeyArgs) -> Result<PublicKey>
 wallet/validation/create_action_input.rs			pub fn validate_create_action_input(input: &CreateActionInputRaw) -> Result<ValidCreateActionInput>
