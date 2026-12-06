@@ -172,8 +172,8 @@ def main(argv=None):
     try:
         found = {graph: duplicates(tree_versions(cargo_tree(graph, root / "Cargo.toml")))
                  for graph in GRAPHS}
-    except subprocess.CalledProcessError as error:
-        print(f"duplicate versions: `{' '.join(error.cmd)}` failed:\n{error.stderr}", file=sys.stderr)
+    except subprocess.CalledProcessError as failure:
+        print(f"duplicate versions: `{' '.join(failure.cmd)}` failed:\n{failure.stderr}", file=sys.stderr)
         return 1
     errors += judge(rows, found)
     counts = ", ".join(f"{graph} {len(found[graph])}" for graph in GRAPHS)
