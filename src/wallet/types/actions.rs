@@ -4,8 +4,8 @@ use crate::transaction::Txid;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    base64_bytes, hex_bytes, hex_bytes_option, hex_txid, hex_txid_option, hex_txid_vec_option,
-    review_txid, Outpoint, SatoshiValue,
+    base64_bytes, byte_array_option, hex_bytes, hex_bytes_option, hex_txid, hex_txid_option,
+    hex_txid_vec_option, review_txid, Outpoint, SatoshiValue,
 };
 
 // =============================================================================
@@ -279,9 +279,9 @@ pub struct ReviewActionResult {
         default
     )]
     pub competing_txs: Option<Vec<Txid>>,
-    /// Merged BEEF of competing transactions (hex encoded).
+    /// Merged BEEF of competing transactions (an array of byte numbers in JSON).
     #[serde(
-        with = "hex_bytes_option",
+        with = "byte_array_option",
         skip_serializing_if = "Option::is_none",
         default
     )]
@@ -331,9 +331,9 @@ pub struct CreateActionResult {
     /// Reference number for the action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_number: Option<String>,
-    /// Full BEEF (transaction + ancestor proofs) when available.
+    /// Full BEEF when available (an array of byte numbers in JSON).
     #[serde(
-        with = "hex_bytes_option",
+        with = "byte_array_option",
         skip_serializing_if = "Option::is_none",
         default
     )]

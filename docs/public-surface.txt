@@ -4439,6 +4439,12 @@ wallet/types/json_forms.rs			impl Serialize for KeyringRevealer
 wallet/types/json_forms.rs			impl<'de> Deserialize<'de> for KeyringRevealer
 wallet/types/json_forms.rs	mod base64_bytes		pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error> where D: Deserializer<'de>,
 wallet/types/json_forms.rs	mod base64_bytes		pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
+wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for Bytes
+wallet/types/json_forms.rs	mod byte_array_option		impl<'de> Visitor<'de> for OptionalBytes
+wallet/types/json_forms.rs	mod byte_array_option		pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<u8>>, D::Error>
+wallet/types/json_forms.rs	mod byte_array_option		pub fn serialize<S: Serializer>(value: &Option<Vec<u8>>, to: S) -> Result<S::Ok, S::Error>
+wallet/types/json_forms.rs	mod byte_array_option :: impl<'de> Visitor<'de> for Bytes		type Value = Vec<u8>
+wallet/types/json_forms.rs	mod byte_array_option :: impl<'de> Visitor<'de> for OptionalBytes		type Value = Option<Vec<u8>>
 wallet/types/json_forms.rs	mod hex_txid_option		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
 wallet/types/json_forms.rs	mod hex_txid_option		pub fn serialize<S>(txid: &Option<Txid>, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer,
 wallet/types/json_forms.rs	mod review_txid		pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Txid>, D::Error> where D: Deserializer<'de>,
