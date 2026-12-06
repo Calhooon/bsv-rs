@@ -1,0 +1,586 @@
+# The class of every entry of the `[0.9.0]` section and of every `[0.9.0-` prerelease section of `CHANGELOG.md`, held by `tests/migration_page_answers_classed.rs`; the `[0.9.1]` section and every later one are outside it (a later release's changed answers are its own entries' migration lines).
+# One line an entry: version TAB class TAB heading, and for `compile` and `silent` a fourth field: for `compile` a phrase of the item cell of its row of table 1 or 2 of `docs/MIGRATION-0.9.md` (or `no row: ` and the reason, for a break those tables do not carry), for `silent` a phrase of the first cell of its row of table 4 or 5.
+# Classes: `none` (no answer a caller gets changes from 0.8.17), `compile` (the 0.8.17 code stops compiling; tables 1 and 2), `silent` (the code compiles and an answer changes; tables 4 and 5).
+# The headings of the generated line summary block are copies and are not classed.
+0.9.0	silent	Security: a step's working memory is counted so a caller's `memory_limit` bounds it, as it already bounds element storage; the default mode is uncapped, as the reference is (bsv-rs#1244) (GHSA-752g-c73c-cpq3)	uncapped by default (`memory_limit: None`), as the reference's `Spend` is
+0.9.0	silent	Fixed: `validate_certificate` runs the reference's per-certificate check, the one the Peer path already runs (#1244) (GHSA-f83r-7cxx-gq6h)	`auth::validate_certificate` and `validate_certificates` run the reference's
+0.9.0	compile	Changed (breaking): `RequestedCertificateSet` reads membership from its fields; two predicates are removed (#1244)	`RequestedCertificateSet::is_certifier_trusted`
+0.9.0	none	Fixed: AuthFetch authorizes one payment for a request (#1244) (GHSA-r7fr-3j3h-6m33)
+0.9.0	silent	Changed (breaking): the standalone nonce helpers read the canonical 48-byte form alone, and the tag compare is constant time (#1244) (GHSA-wmx5-jcw4-g2m3)	`validate_nonce_format` read the canonical 48-byte nonce alone
+0.9.0	silent	Changed: the inclusion proof reads each step of a transaction's own merkle path and refuses a path a step of which hashes 64 bytes that decode as a transaction (BRC-240) (GHSA-vvfx-35cg-xpq3)	A merkle proof is refused, `MerklePathEr
+0.9.0	none	Changed: the interpreter keeps the node's conditional tracker, so the "am I executing" test reads a count of the open conditionals on a false branch (#1244)
+0.9.0	compile	Changed (breaking): a display record is built as the reference's `parseIdentity` builds it (#1244)	`identity::IdentityClient::parse_identity`
+0.9.0	silent	Changed (breaking): the crate's outward HTTP doors follow no redirect, and the overlay facilitators and the storage doors check a host's address, the reference's rule on each of its own (bsv-rs#1244) (GHSA-98pg-4jfg-3qcr)	follow no redirect, and the overlay and storage doors refuse a host
+0.9.0	silent	Fixed: the wallet HTTP-JSON height and the authenticated response status are read into their narrower fields through one checked conversion (#1244) (GHSA-j65f-96vr-rqjj)	`HttpResponse::from_payload` refuses a s
+0.9.0	none	Added: an opt-in budget on the per-element struct overhead the in-memory BEEF and BUMP readers add while parsing (#1244) (GHSA-v982-rww3-9h8x)
+0.9.0	silent	Fixed: the gathering reader and the streaming reader read no era height from a 64-byte set-aside source, and the structure door judges a set-aside entry's content as an unproven transaction's (#1244) (GHSA-vvfx-35cg-xpq3)	read no block height from a source that serializes to exactly 64 bytes
+0.9.0	silent	Fixed: a certificate's JSON type and serial number are read as the reference's strict canonical base64 (#1244) (GHSA-x77w-9939-x46p)	whose `type` or `serialNumber` is a non-canonical base64 spelling
+0.9.0	none	Tests: a heap-profile test no longer counts its neighbours' allocations when a binary's tests run as threads of one process
+0.9.0	none	Docs: the merge gate as decided on 2026-11-15, the judge required on `main`, the day of the one line (its rule, precondition and order), and one divergence row's filing (#101, #97, #375)
+0.9.0	none	Docs: the front pages name the lines by version, never by a branch
+0.9.0	none	CI (semver): one step for both lines, its rule chosen by the pull request's base, so the release commit can land on `beta` and the step still judges on `main` after it
+0.9.0	none	Tests: four of the five survivors left open by the complete run's survivor work are killed, the fifth stated open (#705)
+0.9.0	none	CI: the node oracle's judge follows the line, so the minor's merge and every pull request into `main` after it are judged (#97)
+0.9.0	none	CI: one line or two, read on `main`'s history; the guards and the workflows that act on a line switch by themselves at the 0.9.0 merge
+0.9.0	none	CI (#97): the conformance judge's trampoline checks out the judge's line, not `beta` by name
+0.9.0	none	CI: the baseline comparison runs on a dispatch again, and a run says which of its comparisons failed
+0.9.0	none	Tests: the complete mutation run's survivors in the interpreter's splice group are killed or stated (#705)
+0.9.0	none	Docs: the About fields are set before the tag that ships them, and the security page's database read is dated again (#1026)
+0.9.0	none	Tests: the complete run's survivors in the HTTP JSON tail and the script templates are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors are killed or stated: wallet wire frames, result byte readers, BEEF link meters (#705)
+0.9.0	none	Tests: the complete run's survivors in the identity reveal and revocation are killed or stated (#705)
+0.9.0	none	Security: advisories published with 0.9.0
+0.9.0	none	CI: the release's section carries every breaking change and advisory of the 0.9 line
+0.9.0	none	Benchmarks: the quiet local host's entry in `benches/baseline.json` recorded again at `v0.9.0-beta.13`
+0.9.0	none	CI (nightly): the BEEF surface's shards end inside their bound, one surface can run alone, and a heavy run leaves twenty of the account's sixty slots
+0.9.0	none	Tests: the fuzz target `fuzz_websocket_upgrade` is hermetic and deterministic, and a guard holds every other fuzz target to that, three listed (#1215)
+0.9.0	none	Tests: the complete run's survivors in the BEEF stream's held set, the link doors, the rows and the merkle walk are killed or stated (#817)
+0.9.0	none	Tests: the complete run's survivors in the interpreter's pre-Genesis, bitwise and arithmetic files are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors in the interpreter's words, lax DER parse, program and crypto files are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors in the interpreter's stack, number and dispatch files are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors in the identity token and record readers are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors in the HTTP JSON result checks are killed or stated (#705)
+0.9.0	none	Tests: the complete run's survivors in the identity client and the contacts actions are killed or stated (#705)
+0.9.0-beta.13	none	Fixed: the Schnorr proof and the RPuzzle signer copy no private scalar out unwiped (#912)
+0.9.0-beta.13	none	Added: an opt-in bound on the heap of the whole linked form at the link doors, and the Historian takes a caller's link limits (bsv-rs #749)
+0.9.0-beta.13	none	Tests: the ratchet tool's own tests hold at any committed crate version
+0.9.0-beta.13	none	Docs: the lone-leaf divergence note says the reference refuses a lone leaf off offset 0 at its head (#1078)
+0.9.0-beta.13	none	Added (CI): the fuzz corpus is regenerated and compared byte for byte; the generator runs to its last target again (#802)
+0.9.0-beta.13	none	Tests: BIP-32 test vector 4 pins the hardened child of a leading-zero parent (#1074)
+0.9.0-beta.13	none	Tests: a test of the benchmark tool reads every entry of `benches/baseline.json`, the M1 Max one included (#911)
+0.9.0-beta.13	none	Tests: a count growth pin for the BEEF-copy law run in place of its wall-clock budget (#1024)
+0.9.0-beta.13	none	Benchmarks: an entry for a quiet local host (an Apple M1, 8 cores) in `benches/baseline.json`
+0.9.0-beta.13	none	Tests: the two wall-clock bounds re-reasoned under a measured macos-15-intel margin (#1027)
+0.9.0-beta.13	silent	Changed (breaking): typed accessors for the stream cursor's tip and subject, so no consumer reads the cursor's bytes; the cursor's serialized form moves to a new magic	The streaming reader's cursor is written under a new magic
+0.9.0-beta.13	none	Docs: the dependents document's relay row names the features its manifest asks for (#910)
+0.9.0-beta.13	silent	Fixed: a topic or lookup service name of `a` to `z` and `0` to `9` segments up to 256 bytes is canonical, as the reference's head reads it (#1077)	`TopicBroadcaster::new` judges its topics by the overlay name grammar
+0.9.0-beta.13	none	Added (CI): a version tag builds its package twice, writes its SBOM, signs both and judges its API against the previous published version before it publishes, and the checks run before a tag by a dispatch that cannot publish (#99)
+0.9.0-beta.13	none	Changed (CI): the benchmark regression check is an A/B of base and head on one runner, medians over two attempts, and never green on a runner it did not compare (#1107)
+0.9.0-beta.13	none	Docs: the commit ids of the 0.9.0-beta.8 section name commits a public line carries (#1028)
+0.9.0-beta.13	none	Docs (CI): the ritual reads back the judge's key environment beside the protection (#958)
+0.9.0-beta.13	silent	Fixed: the BEEF writers and the transaction's own writers keep a carrying 64-byte entry's source by the rule, not by the as-written claim (GHSA-3h6g-mj4h-rw57 follow-up)	The BEEF writers (`Beef::to_binary_atomi
+0.9.0-beta.13	silent	Fixed: `HttpWalletJson` reads the review-actions refusal (code 5) answered to `internalizeAction`, bound to the request's transaction (#1058)	`HttpWalletJson` reads a 400 code-5 body
+0.9.0-beta.13	silent	Changed: the script-to-chunks materialisation is charged to the memory budget in force, with per-call forms and no silent truncation	`PushDrop::decode` and the token doors b
+0.9.0-beta.13	none	Fixed: `AuthFetch` reads a 402's `x-bsv-payment-transports` header and refuses a 402 naming no transport it knows (#1084)
+0.9.0-beta.13	silent	Fixed: the HTTP auth transport completes a non-initial send on an empty 2xx body (#1071)	`SimplifiedFetchTransport` completes the
+0.9.0-beta.13	silent	Changed (breaking): `BroadcastResponse` carries the service's `tx_status` and `arc_status` (#1065)	`ArcBroadcaster` reads a body's `status`
+0.9.0-beta.13	none	CI: a weekly scheduled run of the full matrix and the five called workflows on beta (#1025)
+0.9.0-beta.13	none	CI: the readings of a pull request share its head's build, a target dir per head read in place (speed loop three, #673)
+0.9.0-beta.13	silent	Changed (breaking): nonces are issued under the TypeScript reference's HMAC inputs and verified under both forms (#1098)	Nonces are issued under the TypeScript SDK's HMAC inputs; both forms verify
+0.9.0-beta.13	none	Added: public transaction-size helpers from script lengths, as the reference's head exports them (#1067)
+0.9.0-beta.13	none	CI (nightly): a survivor is confirmed in two stages, the reaching rows first (#705)
+0.9.0-beta.13	none	Tests: the node's script and digest fixtures driven under the era words, a standing census (#1059)
+0.9.0-beta.13	silent	Fixed (breaking): the default mode bounds the splice operands at nine bytes and `int64`, and names `INT32_MAX` in `OP_SPLIT`'s refusal, as the reference does at its head (#1079)	The default mode bounds a splice operand at nine bytes and `int64`
+0.9.0-beta.13	silent	Fixed: the storage uploader sends one content type and validates the route's required headers, `normalize_url` takes the Go SDK's URL forms, and `get_hash_from_url` requires the exact decoded length (#1068, #1072, #1073)	`get_hash_from_url` and `is_valid_url` r
+0.9.0-beta.13	none	Added: `messages::sign_with_wallet` signs a BRC-77 message through a `WalletInterface` (#1069)
+0.9.0-beta.13	silent	Fixed (breaking): the registry client's revoke and update re-derive and verify the record from its own BEEF before they spend it (#1075)	`RegistryClient::revoke_own_registry_entry` and `update_definition` re-derive
+0.9.0-beta.13	none	Fixed (breaking): AuthFetch signs and sends a `multipart/form-data` content type whole, its boundary included (#1081)
+0.9.0-beta.13	none	Added: a whole-BEEF lookup (`LookupQueryOptions`, `LookupRequestOptions::whole_beef`) and a public `overlay::validate_steak` (#1070)
+0.9.0-beta.13	none	Tests: the conformance totals are re-pinned to the reference head's corpus (#1080)
+0.9.0-beta.13	none	Fixed: a KVStore token's tag array has no count cap, as at the reference's head (#1076)
+0.9.0-beta.13	silent	Fixed: the Teranode broadcaster reads a rejection in a success reply's body, as the reference's head does (#1161)	The Teranode broadcaster reads a rejection named in a 2xx body
+0.9.0-beta.13	silent	Fixed (breaking): the contacts manager's two key arguments: `get_contact` and `update_contact` refuse a text that is no key, `update_contact` refuses a contact of another key (#959); the identity module becomes a mutation surface (#907)	`ContactsManager::get_contact` and `update_contact` refuse a text
+0.9.0-beta.13	none	Docs: the atomic-rule divergence note says go-sdk's reader refuses an entry outside the subject's graph at its head (#1097)
+0.9.0-beta.13	none	CI: the release pages' advisory notices are written by a dry-by-default command that keeps every other byte of a page (#1026)
+0.9.0-beta.13	silent	Changed (breaking): `QueryMode::from_str`, `OutputInclude::from_str` and `DefinitionType::from_str` read their texts case for case; an on-chain abort refusal is `aborted: false` on the wallet wire; one `validate_satoshis` body (#819)	`DefinitionType::from_str` read their words case for case
+0.9.0-beta.13	none	CI: the benchmark A/B names a row a hosted runner cannot resolve, and fails only a change past +5% and 50 ns in both attempts (#1107)
+0.9.0-beta.13	silent	Changed: every remaining outward request and the inbound read waits carry a time bound, each the bound the reference sets at that door and a caller's to change (the storage uploader, the overlay broadcast facilitator, the wallet HTTP substrates, the auth fallback client, the WebSocket connect, the WebSocket receive loop and the Socket.IO dispatch) (#1162)	A silent host or peer is cut at an idle bound (30 s)
+0.9.0-beta.13	silent	Changed (breaking): `ProtoWallet`'s fourteen unsupported-call stubs answer a typed refusal, `WalletRefusal { class: NotImplemented }`, their words unchanged (#843)	`ProtoWallet`'s fourteen calls it does not serve answer
+0.9.0-beta.13	none	Docs: the design for an interpreter that reads a script in place (#601)
+0.9.0-beta.13	compile	Changed (breaking): a registry listing holds its BEEF once and every listed record shares it (#1164)	`registry::TokenData::beef`
+0.9.0-beta.13	compile	Changed (breaking): `LookupResolverConfig` and `TopicBroadcasterConfig` are `#[non_exhaustive]`, built from `default()` and a setter per field (#843d8b)	the structs made `#[non_exhaustive]`
+0.9.0-beta.13	compile	Changed (breaking): eighteen configuration structs are `#[non_exhaustive]`, each with a setter per field (#843d8c)	the structs made `#[non_exhaustive]`
+0.9.0-beta.13	compile	Changed (breaking): an input's `source_txid` is a `Txid`; a text that is not 64 hex digits is refused where it enters and is never written as 32 zero bytes (#845)	`TransactionInput::source_txid`
+0.9.0-beta.13	compile	Changed (breaking): a `Beef` owns `txs` and `bumps` and its txid doors take a `Txid`; its index, its marks and every entry's BUMP position are always those of its rows (#843b)	`Beef::txs`, `Beef::bumps`
+0.9.0-beta.13	compile	Changed (breaking): one `Txid` for the whole crate; the wallet's `TxId` alias is gone and its wires convert at one codec pair (#843)	`wallet::TxId`, `wallet::Outpoint::new`
+0.9.0-beta.13	none	CI (the node oracle's judge): a head that changes stage R's own file is posted a failure, never a success (#97)
+0.9.0-beta.13	none	CI (nightly): a probe of a pull request's own diff, a shard a surface it touches, with the two stages (#705)
+0.9.0-beta.13	none	CI (nightly): probes of different heads run side by side and never cancel each other; a probe's shard is bounded at 60 minutes; the BEEF surface takes four complete-run shards and the script surface nine (#705)
+0.9.0-beta.13	compile	Changed (breaking): the crate's hashed collections carry a per-process hasher, and the library refuses the default one at compile time (#1166)	the public maps: certificate fields
+0.9.0-beta.13	compile	Changed (breaking): `Script::chunks()`, `LockingScript::chunks()` and `UnlockingScript::chunks()` lend `&[ScriptChunk]`; a `Script`'s chunks and serializations are `OnceLock`s behind one write door; `Script`, `Transaction` and `Beef` are `Send` and `Sync` (#843d1)	`Script::chunks`, `LockingScript::chunks`
+0.9.0-beta.13	compile	Changed (breaking): a listOutputs total is 64-bit, as the reference's is: a balance past 2^32 - 1 is read, not refused (#843)	`wallet::ListOutputsResult::total_outputs`
+0.9.0-beta.13	compile	Changed (breaking): every public async trait is `Send` on every target, with no `cfg` in a public signature: `Broadcaster`, `OverlayLookupFacilitator` and `OverlayBroadcastFacilitator` drop `?Send`, and the historian's interpreter returns a `Send` future (#843)	an implementation of `Broadcaster`
+0.9.0-beta.13	none	Fixed: the stream cursor's reader refuses a field outside the range its writer produces, before any use, on every target
+0.9.0-beta.13	compile	Changed (breaking): 31 enums are `#[non_exhaustive]`, each pinned by a block generated from its definition; 15 stay closed, 5 wait on row 4 (#843d9)	the enums made `#[non_exhaustive]`
+0.9.0-beta.13	compile	Changed (breaking): the 57 all-public structs no decision covered each take a class: 25 structs are `#[non_exhaustive]` with constructors, 31 stay literal on purpose with their reason, `ChainTip` keeps its Genesis height behind a constructor, `KVStoreContext` gains the controller, two doubled certificate names end (#843)	the structs made `#[non_exhaustive]`
+0.9.0-beta.13	compile	Changed (breaking): the endpoint constructors refuse a URL, an API key or a host where the reference's constructors refuse it, in its words (#1066)	`TeranodeBroadcaster::new`, `with_config`
+0.9.0-beta.13	silent	Fixed (breaking): contacts a 0.8 wallet stored are found by the 0.9 contacts manager and re-written once in the 0.9 form (#1096)	The contacts manager re-writes a contact stored by 0.8 in the 0.9 form once
+0.9.0-beta.13	compile	Removed (breaking): the removals of the 0.9.0 cut: the long-deprecated doors, `Error::HmacMinimalLengthKey`, `script::transaction`, the wire's two code modules and six 0/1 mode methods; the wire codec hidden (#843)	`KVStoreInterpreter::verify_signature_legacy`
+0.9.0-beta.13	none	Added (behind an unstable flag, no behaviour change by default): the interpreter reads a script in place, step 3, the selector and the `Program` (#601)
+0.9.0-beta.13	none	Added (behind an unstable flag, no behaviour change by default): the interpreter's in-place script reading, step 2, the selector primitive `Script::into_source_bytes` (#601)
+0.9.0-beta.13	none	Added (behind an unstable flag, no behaviour change by default): the interpreter's in-place script cursor, step 1 (#601)
+0.9.0-beta.13	silent	Changed (breaking): a size bound on every configured service's HTTP response body, read before it is buffered (#1179)	A service's HTTP answer past its bound is refused before it is buffered
+0.9.0-beta.13	compile	Changed (breaking): a field's setter is a chainable `self` method; `IdentityClientConfig::with_originator` and `ContactsManagerConfig::with_originator` take `self` (#843)	`IdentityClientConfig::with_originator`
+0.9.0-beta.13	compile	Changed (breaking): a certificate's type is a `CertificateType` of 1 to 128 bytes, and a review result's txid is an `Option<Txid>`: the two shapes the reference carries at its head (#843)	`ReviewActionResult::txid`
+0.9.0-beta.13	compile	Changed (breaking): a merkle path's leaf is an offset and one node; a root is a `MerkleHash`; `MerklePath`'s doors take and give a `Txid`; the text doors go (#843)	`transaction::MerklePath`, `MerklePathLeaf`
+0.9.0-beta.13	compile	Changed (breaking): the broadcast answer is one type, and a transaction id is never public text: identity's and the registry's own answer types are removed, `BroadcastResponse.txid` and `BroadcastFailure.txid` are `Txid` (#843)	`BroadcastResponse { .. }`, its `txid`
+0.9.0-beta.13	none	Changed (internal): a broadcaster's `new` builds through its configuration, so a default figure lives in one place (#1044)
+0.9.0-beta.13	silent	Changed (breaking): an input holds its one spent output aside, as the Go SDK does; `TransactionInput` gains a `source_output` field and the Extended Format reader and the two builders hold the spent output rather than a stand-in source transaction (#1180)	hold each input's spent output aside (`input.source_output`
+0.9.0-beta.13	none	CI: `dependents` judges a tree for the breaks it causes; a consumer that fails at its pin without the tree too is reported as not judged, never counted against it
+0.9.0-beta.13	none	Added (checks and records, no caller's code changes): every reader door has a framing row, the public surface is a checked-in text, the semver check reads wasm32, and the `api-break` label is bound to the 0.9.0 line (#843)
+0.9.0-beta.13	compile	Changed (breaking): the TOTP doors range-check their options and return a `Result` (#1168)	`Totp::generate`, `Totp::validate`
+0.9.0-beta.13	none	Performance: the proofs of one block fold into a bundle in one pass (#1165)
+0.9.0-beta.13	none	Fixed: the crate builds under `full` without `http` again; the lint job builds that slice (#1121)
+0.9.0-beta.13	compile	Changed (breaking): the wallet's four key-linkage records are each declared once, the serde helper modules of `wallet::types` are crate-private, every field of a setter-built struct has its setter, and one public name is one public type (#843)	`wallet::ProtoWalletRevealCounterpartyResult`
+0.9.0-beta.13	none	Performance: the resume check indexes the re-proven set once (#1170)
+0.9.0-beta.13	silent	Fixed: a broadcast refuses off-chain values that are no bytes, where it sent the transaction without them (#815)	a broadcast refuses off-chain values that are no byte array
+0.9.0-beta.13	compile	Changed (breaking): the input's three doors that carried a transaction id as text take or give a `Txid`: `Utxo::txid`, `Transaction::add_input_from` and `TransactionInput::get_source_txid` (#843)	`Transaction::add_input_from`, `Utxo::txid`
+0.9.0-beta.13	silent	Fixed: a count or length from outside is narrowed to the platform's index through one conversion, and a lint keeps the class closed (#1197)	The wallet wire transceiver refuses acqu
+0.9.0-beta.13	none	Added: which BUMP proves a held transaction, a door that attaches it, and a merkle path from a TSC proof: `Beef::find_bump_index`, `Beef::link_proof`, `Beef::link_proofs`, `MerklePath::from_tsc_proof` (#101)
+0.9.0-beta.13	none	Fixed: a number read from outside is judged at full width before it is narrowed (#1195)
+0.9.0-beta.13	none	CI: the rows the bucket of CI, the semver step and the front-page scripts still had open: a workflow file of the front pages is picked only after a `v*` tag on `beta` holds its source, F7's producer asks each line for its own semver step, eight workflow guards ask their rule and not the layout of the day, and the corpus gate's own check is reached arm by arm (#909)
+0.9.0-beta.13	silent	Added: the streaming index's public `fold` and `fold_bump` work out again what an element derives and refuse one that disagrees with itself (#1033)	`BeefIndex::fold` and `fold_bump` work o
+0.9.0-beta.13	compile	Changed (breaking): `Beef::find_atomic_transaction` and `Beef::find_transaction_for_signing` answer a `Result`, a refusal of the link bound apart from absence (#101)	`Beef::find_atomic_transaction`, `find_transaction_for_signing`
+0.9.0-beta.13	silent	Changed: the global key-value store asks its lock's key before its signature, through the one wallet PushDrop door; the wallet-aware unlock with the reference's defaults; the remaining test rows of the script bucket (#816)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.13	silent	Fixed: `Transaction::verify` walks its graph in the reference's order and reads its tracker's tip once; the BEEF lookups answer an entry held as raw bytes (#817)	`Beef::find_transaction_for_signing` and
+0.9.0-beta.13	silent	Changed (breaking): every outward door answers the typed transport fault: the overlay facilitators, the storage uploader and downloader, AuthFetch's fallback, the live fee policy and the WebSocket transport; the chaos suite's cells at the broadcasters and the tracker's 404 (#98)	A fault of the way (no connection, a timeout, a cut body, 429, 502, 503, 504)
+0.9.0-beta.13	none	CI: the wasm32 target is built whole on every pull request, and the tests run on a 32-bit target (part of #96)
+0.9.0-beta.13	none	Docs: every known cross-SDK divergence carries its verdict and the state of its filing (#375)
+0.9.0-beta.13	none	Docs: the migration page from the newest 0.8 release to 0.9.0, every break with its compiler code and its one-line fix (part of #910)
+0.9.0-beta.13	none	Docs: the migration page mended where a build of callers' code found it wrong or silent (part of #910)
+0.9.0-beta.13	none	Docs: the doubled rows of the guides are one row each, and a test refuses a doubled row (part of #375)
+0.9.0-beta.13	none	Docs: every row of the divergence list states its filing in one of three forms, and a test holds them (part of #375)
+0.9.0-beta.13	none	Docs: the migration page completed from the measurement against ten dependents (part of #910)
+0.9.0-beta.13	none	CI: a complete mutation run's shards are counted from measured minutes, so none reaches the runner's time limit (part of #705)
+0.9.0-beta.13	none	Tests: the complete run's survivors on the BEEF and merkle surfaces are killed or stated (#817)
+0.9.0-beta.13	none	CI: every file of a measured surface is in its set, and a test keeps a split file there (part of #705)
+0.9.0-beta.13	none	Docs: the complete mutation run belongs to a release that moves the minor, and the gate says what is reported to another SDK when (part of #705, part of #375)
+0.9.0-beta.13	none	Docs: eight breaking changes recorded under other headings are restated as breaks, with their migration lines and rows, and every breaking entry writes its migration in the one form the release notes read (part of #910)
+0.9.0-beta.13	none	CI: `beta-born` admits one merge commit, the minor's merge of `beta`'s tip, and reads it by its second parent (part of #909)
+0.9.0-beta.13	none	Performance: `PushDrop::lock` builds its locking script in one allocation
+0.9.0-beta.13	none	Tests: three tests of the full matrix hold on Windows paths and on a slow macOS leg
+0.9.0-beta.13	silent	Fixed: the idle clock allows a request body's buffered bytes to drain before it cuts	A silent host or peer is cut at an idle bound (30 s)
+0.9.0-beta.12	none	Security: the 64-byte merkle-ambiguity residue -- the false claim is refused again, and the public proof words and the link door answer through the rule (GHSA-jjhc-7hvh-c3hm residue)
+0.9.0-beta.11	none	Security: P256PublicKey::from_bytes refuses a SEC 1 tag 05 compact key, the P-256 sibling of the secp256k1 root door
+0.9.0-beta.11	none	Security: a transaction of the 64-byte length that collides with a merkle inner node is never taken as proven by its path; it is judged as an unproven transaction at every proof door (CVE-2017-12842)
+0.9.0-beta.11	none	Security: the identity resolve doors show a certifier's vouching badge only for a verified, anchored certifier
+0.9.0-beta.11	none	Security: the script chunk walkers bound an `OP_PUSHDATA4` length against the bytes present, closing a 32-bit `wasm32` abort on a crafted script
+0.9.0-beta.11	none	Docs: the direction rule's seventh class (an additive item a dependent's stable line needs) and the advisories shape beside the classes, by the owner's word of 2026-11-17
+0.9.0-beta.11	none	CI: advisories leave the pull request's `deny` step: read daily for each line and on a tag before the publish (#1034)
+0.9.0-beta.11	none	Docs: the GlobalKVStore read doors state what the caller still checks after a selector read (GHSA-j4w5-4g84-q3f4)
+0.9.0-beta.11	none	CI: the `dependents` pin of chaintracks-cloudflare moves to a revision that commits its lock
+0.9.0-beta.11	none	CI: the `dependents` lock at the dependents' lines of 2026-11-28
+0.9.0-beta.10	none	Security: GlobalKVStore selector queries enforce the query's controller, protocol and tags against the overlay resolver's answer
+0.9.0-beta.9	none	Docs: the security page says what is true with nineteen advisories published, one of them with no patched version (#1026)
+0.9.0-beta.9	none	CI: the LF rule of `.gitattributes` is pinned by a test, and two paths of pinned bytes are named (lane after-tag-hygiene)
+0.9.0-beta.9	none	Tests: the nested-result linear pin times each body several times and takes the minimum (#432)
+0.9.0-beta.9	none	Fixed: the link bound charges the proof a stub carries, not the transaction bytes alone (bsv-rs #749 fold; the sibling of GHSA-gvmh-f5gf-5vjj)
+0.9.0-beta.9	none	Fixed: a second, heap bound on linking, beside the wire bound, closes the heap-held and signing-door siblings of GHSA-gvmh-f5gf-5vjj (bsv-rs #749 fold-c)
+0.9.0-beta.8	none	Tests: the four discovery tests ask a scripted tracker and assert exactly, hermetic with and without `http` (#779)
+0.9.0-beta.8	none	CI: the hosted macOS leg of the Test Suite runs on the Intel image (`macos-15-intel`) while GitHub's arm64 capacity drops queued jobs; arm64 measured on the captains' Macs (#792)
+0.9.0-beta.8	compile	Changed: `resolve_by_identity_key` returns every admitted identity in the reference's order, the trust step ported as far as this crate holds it (#737, the list; the owner's word)	no row: `resolve_by_identity_key` answers a `Vec` where 0.8.17 answered an `Option` (E0308); tables 1 and 2 are the released section's and carry no row for it
+0.9.0-beta.8	none	Changed: the oracle's timeout judge: a timed-out mutant re-run once alone; a second timeout a row outside the score's denominator, never a survivor nor a kill (#781)
+0.9.0-beta.8	silent	Fixed: every SLAP tracker backed off refuses in the reference's words, and a cached host list with no host available is not reused (#769)	`LookupResolver::find_competent_hosts` refuses a SLAP discovery
+0.9.0-beta.8	none	CI: the heavy-run cap by window, fourteen slots inside the run's own window and six outside, the fuzz stage to match, a dispatch input to override (#791)
+0.9.0-beta.8	silent	Fixed: the atomic writer copies no BUMP for a txid-only entry without a matching index, as the reference does (#766)	`Beef::to_binary_atomic` writes an entry
+0.9.0-beta.8	none	Docs: the checkpoint of the pause of 2026-11-04 (the owner's word)
+0.9.0-beta.8	none	Docs: the docs-only exit's runner witness read in, the guard's exact forms revisited on #789's step (#689 closed)
+0.9.0-beta.8	silent	Changed: the lookup output's `txid` hint carried by `OutputListItem` and compared by the identity evidence check; a disagreeing hint read and counted as the host's fault (#735, the owner's word)	A lookup answer's outputs carry their `t
+0.9.0-beta.8	none	Docs: the designs for phases 2 to 5, one per issue (#90 to #100)
+0.9.0-beta.8	none	Added: PushDrop's wallet-aware lock, PushDrop::lock_with_wallet, the sdk's PushDrop.lock (#782)
+0.9.0-beta.8	silent	Fixed: the SLAP discovery admits a host only from a 1-satoshi output whose txid hint agrees (#786)	The SLAP and SHIP discoveries admit a ho
+0.9.0-beta.8	none	Fixed: an offset-0 proof under 100 blocks deep is refused by `Transaction::verify`, as the reference does (#734)
+0.9.0-beta.8	none	Tests: an Atomic subject written twice is judged by its later entry, as the reference judges it (#731)
+0.9.0-beta.8	silent	Fixed: the atomic writer writes a raw entry whose index names no matching BUMP with no BUMP and stops the walk at it, as the reference does (#798)	`Beef::to_binary_atomic` writes an entry
+0.9.0-beta.8	silent	Fixed: the SHIP discovery admits a host as the reference does: the answer and BEEF bounds, the txid hint, 1 satoshi, the endpoint's origin, 32 hosts (#804)	The SLAP and SHIP discoveries admit a ho
+0.9.0-beta.8	silent	Fixed: a lying host's copy of a lookup output no longer shadows an honest host's at the resolver's merge (#796)	A lookup answer's outputs carry their `t
+0.9.0-beta.8	none	Added: `AbortAcceptance` carries a `kind`, so a host tells the abort-on-chain refusal by type, not text (#604)
+0.9.0-beta.8	silent	Fixed: the lookup response bounded at 32 MiB and an output list at 4096 on both paths, neutral for host reputation; the discovered hosts in the trackers' order within the reference's bounds (#775, #785)	A lookup answer is bounded at 32 MiB and
+0.9.0-beta.8	silent	Added: an `IdentityQuery` the overlay would refuse is refused locally in the overlay's words, never sent (#756)	`IdentityClient::query` refuses, before
+0.9.0-beta.8	silent	Fixed: an attribute question keeps only the certificates matching it, as the reference wallet does (#751)	`IdentityClient`'s doors keep only the c
+0.9.0-beta.8	silent	Fixed: the default mode reads the transaction version unsigned, as the reference does; a word keeps the node's `int32_t` (#418)	A transaction version of 0x80000000 or m
+0.9.0-beta.8	none	Fixed: a freeform answer from one host no longer blanks a lookup; LookupResolver::query answers the merged output list, as the reference does (#815)
+0.9.0-beta.8	silent	Fixed: the topic broadcaster's acknowledgment requirements as the reference has them: the requirement topics checked at construction, every interested host seeded, the three failure codes	`TopicBroadcaster::new` refuses an ackno
+0.9.0-beta.8	none	Docs: the duplicate dependency families on beta, each one's constraint (#104)
+0.9.0-beta.8	none	Docs: the upstream filing queue brought up to date (#375)
+0.9.0-beta.8	silent	Changed: the default mode requires a push-only unlocking script only where the reference's default does (a version of 1 or below); a version above 1 runs it, as the reference and the node do (#816; the owner's word)	requires a push-only unlocking script at a transaction version of 1 or below
+0.9.0-beta.8	none	Docs: the older divergence rows traced for the main-merge gate (#375)
+0.9.0-beta.8	none	Tests: discovery on the default config asks the four Mainnet trackers, each once with ls_slap and a 5000 ms wait (#787)
+0.9.0-beta.8	none	Changed: the cached root walk moves to `merkle_path_walk.rs` (#93 P0)
+0.9.0-beta.8	none	Tests: the tracing-gated wire diagnostics measured under its feature, its survivors killed by the sink (#603)
+0.9.0-beta.8	silent	Fixed: Beef::merge_beef leaves an entry the target holds alone, as the reference does, and files a raw source entry under the txid it holds, one hash less per entry (#621)	The BEEF merge doors follow the TypeScri
+0.9.0-beta.8	compile	Changed: MerklePath's writers return Result and refuse what they cannot write faithfully (#817)	`transaction::MerklePath`, `MerklePathLeaf`
+0.9.0-beta.8	none	Tests: src/wallet/substrates/result_values/beef.rs's survivors of the complete run killed from the reference's recorded verdicts (#603)
+0.9.0-beta.8	none	Tests: `result_values/wire.rs`'s four survivors of the complete run killed (#603)
+0.9.0-beta.8	none	Added: the HTTP JSON and request bounds of `result_values/boundary.rs` pinned at the reference's edges, ten survivors killed (#603)
+0.9.0-beta.8	silent	Fixed: Beef::edit_tx re-keys an edited entry at once, the index notices a hand edit of txs, and an entry names the last BUMP holding it (#817)	`Beef::find_bump` answers the last BUMP whose level 0 holds the txid
+0.9.0-beta.8	compile	Changed: the BEEF writers, merge_beef and merge_raw_tx return Result and refuse what they cannot write faithfully (#817)	`Beef::to_binary`, `to_hex`
+0.9.0-beta.8	none	Added: src/wallet/substrates/result_values/raw_tree.rs's survivors of the complete run killed from the reference's recordings (#603)
+0.9.0-beta.8	none	Tests: src/wallet/substrates/http_json/review_actions.rs's survivors killed from the reference, eight named as equivalent candidates (#603)
+0.9.0-beta.8	none	Fixed: Transaction::from_binary and from_hex refuse bytes after the transaction, as the reference does; they were kept and hashed into the txid (#840)
+0.9.0-beta.8	none	Fixed: Signature::from_der reads a DER signature as the reference does; bytes after it, a wrong sequence length, a sequence length byte with its high bit set taken as a plain length and an unneeded leading zero were accepted (#842)
+0.9.0-beta.8	none	Performance: merge_beef's verdict from a pre-pass, proven equal to the write-and-read-back; its cost is beta's again (#621)
+0.9.0-beta.8	silent	Fixed: no secret leaves through `Debug` or an error's text (`Mnemonic`, the Shamir types, five service credentials, every header value, a URL's user info and query, the share and word errors)	`Error::InvalidMnemonicWord` names the word's position
+0.9.0-beta.8	none	Added: the node's oracle on every pull request into beta: the sibling's harness, this crate's recorded column, the job `sibling` (#97, S1)
+0.9.0-beta.8	silent	Fixed: the transaction readers refuse an amount of 2^53 satoshis or more, as the reference does; from_json refuses an input txid that is not 64 hex digits (#844, #845)	`Transaction::from_binary`, `from_hex`,
+0.9.0-beta.8	none	Fixed: the ratchet's library lock no longer goes stale when the crate's own version moves; a release commit is Cargo.toml and CHANGELOG.md alone on both lines
+0.9.0-beta.8	none	Added: a door that verifies one input of a transaction held as bytes; Transaction::verify and the streaming reader judge every input through the same core (#855)
+0.9.0-beta.8	none	Fixed: fee(.., ChangeDistribution::Random) over two or more change outputs: a debug panic, and in release every change output but the last written 0 (a change of 2 or more; a change of 1 went to the first change output, save a debug panic over three or more) (#868)
+0.9.0-beta.8	silent	Changed: fee's equal change distribution gives the remainder to the last output, as the reference does (#868)	`Transaction::fee` with `ChangeDistribut
+0.9.0-beta.8	silent	Changed (breaking): backup shares are BRC-140's; a backup written by an earlier release is recovered by a named function (#854)	A Shamir backup is BRC-140's format
+0.9.0-beta.8	none	Security: a Shamir backup set that carries a share at x = 0 substituted the recovered key for the holder's; every door now refuses it before interpolating (#854)
+0.9.0-beta.8	none	Changed: the front pages follow each release: the README says why to choose the crate, each sentence pinned; the manifest owns the crates.io and docs.rs pages; the release run makes and checks the GitHub Release page (#883, the design reads of 2026-11-11)
+0.9.0-beta.8	compile	Changed (breaking): a Transaction owns its four serialized fields; id(), to_binary() and to_hex() are always those of its current fields (#843)	`Transaction`'s four fields
+0.9.0-beta.8	none	Tests: the stream's flat-memory pin judges the least of three windows at each depth, equal across depths, with at most two of the nine windows above the least, so a stray allocation in one window cannot fail it and a cache the stream fills once still does (#873)
+0.9.0-beta.8	none	Fixed: the documented door reads a transaction as the node's script door does; an amount is checked in the reference's default mode alone (#874)
+0.9.0-beta.8	none	Tests: the wallet error family's derives and #[non_exhaustive] are pinned (#819)
+0.9.0-beta.8	silent	Fixed: the overlay bucket's open lines: canonical broadcast topics, a validated STEAK, the interested hosts kept five minutes, the lookup answer's content type, BOM and declared length read as the reference reads them, and the reads' pins (#815)	A host's STEAK is judged against the top
+0.9.0-beta.8	none	Tests: the identity bucket's unpinned rules are recorded cases, and a displaced liar's count is stated (#818)
+0.9.0-beta.8	silent	Changed: fee refuses inputs that cannot pay, an amount or a total past 21e14, an output with no amount and a missing source output, in the reference's words and order; get_fee refuses an output with no amount, a change output's included (#871)	`Transaction::fee` refuses inputs that c
+0.9.0-beta.8	silent	Fixed: the four wallet PushDrop lock sites judge the key text before any signature is asked (#816)	The five PushDrop sites that lock with a wallet's key push it
+0.9.0-beta.8	compile	Changed (breaking): the ECDH result is a `SharedSecret` whose `Debug` prints no secret; both `derive_shared_secret` doors and `reveal_counterparty_secret` return it (#843d6)	`PrivateKey::derive_shared_secret`
+0.9.0-beta.8	none	Fixed: Shamir recovery takes one modular inverse where it took one per pair of shares; 255 of 255 in 12 ms where it took about a second (#880)
+0.9.0-beta.8	none	Security: a transaction's BEEF ends with that transaction: the doors that write one from a transaction's own ancestry no longer sort it, so the read that names no txid takes the transaction back
+0.9.0-beta.8	none	Fixed: `rows_from_sources.py` writes back the rows it read: a pipe inside a code span is text, and the writer is held to the identity on the tree (the rows lane)
+0.9.0-beta.8	silent	Fixed: a merkle walk pairs an odd-length hash text as the reference's concatenation does (#817)	A sibling hash written as text that is not 64 hex digits has no leaf
+0.9.0-beta.8	none	Added: the node oracle's judge, built and tested on beta with nothing fired: the pin in a file, `raw`, `sibling_judge.py` and its gate (#97)
+0.9.0-beta.8	none	Fixed: on beta the semver check holds a pull request to minor unless it carries api-break; a transient read is tried again before the reconciler goes red; a yanked version is not the newest stable, for the mark or for the reconciler (#886)
+0.9.0-beta.8	none	Added: the node oracle's judge wired: stage R `sibling-run.yml`, the trampoline `sibling-judge.yml`, the sync's dispatch of stage R; nothing made required (#97)
+0.9.0-beta.8	silent	Fixed: the contacts manager signs its update and removal over the output it authenticated, at the input the wallet bound, sends the reference's requests and returns the wallet's failures (#904)	`ContactsManager::add_contact`, `update_
+0.9.0-beta.8	none	Security: the deprecated `KVStoreInterpreter::verify_signature_legacy` answered `true` for every token and every key; it now answers `true` only for a token whose controller field is that key and whose last field is that key's signature over the other fields (GHSA-mj2m-jxgv-r446)
+0.9.0-beta.8	compile	Changed (breaking): no public signature names another crate's number or channel type (#843d23)	`BigNumber`'s `as_bigint`
+0.9.0-beta.8	silent	Fixed: sign and verify refuse an input whose source_txid differs from its linked source's id, as the reference does (#848)	`Transaction::verify` refuses an input t
+0.9.0-beta.8	silent	Fixed: the identity client's by-key, attribute and discovery doors refuse what the reference's wallet door refuses, before any host is asked (#818b, #905)	`IdentityClient::query` refuses, before
+0.9.0-beta.8	silent	Fixed: an unknown wallet wire call code is refused in the reference's words (#914)	An unknown wallet wire call code is refu
+0.9.0-beta.8	compile	Changed (breaking): `PeerOptions`, `AuthFetchOptions` and `WebSocketTransportOptions` are `#[non_exhaustive]`, built by `new`/`Default` and `with_` setters; every all-public struct under `src/` is attributed or listed with its reason (#843d8a)	`PeerOptions`, `AuthFetchOptions`, `WebSocketTransportOptions`
+0.9.0-beta.8	silent	Fixed: to_ef, to_hex_ef and from_json's fields refuse an amount of 2^53 satoshis or more; the plain writer stays the node's serializer, stated (#843d7)	`Transaction::from_binary`, `from_hex`,
+0.9.0-beta.8	none	Fixed: the node oracle's judge after its first live day: the sync's stage R run is judged, one verdict per head, the sweep's words (#97, fix-97c)
+0.9.0-beta.8	none	Security: the default mode's doors that prove a coin's height judge a coin proven below the chain's Genesis height by the rules of its era as well, so a spend those rules refuse is no longer answered valid (GHSA-h4m7-c6p8-725m)
+0.9.0-beta.8	none	Security: the default mode runs the node's pay-to-script-hash step for a coin locked by `OP_HASH160 <20 bytes> OP_EQUAL`, so a spend the node refuses is no longer answered valid (GHSA-fr33-7jw7-mwwh)
+0.9.0-beta.8	none	Added: `Transaction::from_ef_bounded` and `from_hex_ef_bounded` read an Extended Format transaction under a caller's figure for the outputs its inputs' source transactions hold together; `from_ef` and `from_hex_ef` answer as before (GHSA-82g9-h6jw-r99f)
+0.9.0-beta.8	none	Security: a broadcaster's success answers the submitted transaction's own id (GHSA-qhj8-j8mj-9cgc)
+0.9.0-beta.8	none	Security: the template classifiers match the template's bytes exactly: a push of the hash or key by another opcode is no template (GHSA-vmgj-w2jr-c52x)
+0.9.0-beta.8	none	Security: a public door that reads text answers every string: the BIP-276 decoder refuses a string that is not ASCII where it must be cut, and an identity key that is not ASCII is abbreviated at a character's edge (GHSA-x3m6-jp5x-236c)
+0.9.0-beta.8	none	Security: the fee-policy reader refuses a policy no service could hold, and the kilobyte fee model refuses a fee that does not fit in a `u64` (GHSA-crr5-gh8p-q2h2)
+0.9.0-beta.8	none	Fixed: the registry resolves return a definition only when it passes the registry reader's checks: its fields as the reference's client checks a definition, and the query that was asked
+0.9.0-beta.8	none	Tests: the registry resolves return no unsigned definition and none locked by a key not its operator's, pinned (no behaviour changes) (GHSA-w6jf-m9c7-6599)
+0.9.0-beta.8	none	Documented: a `GlobalKVStore` token written for an empty value is no entry
+0.9.0-beta.8	none	Fixed: `GlobalKVStore::set` refuses an empty value, which it wrote as a token no reader returns
+0.9.0-beta.8	none	Security: a `GlobalKVStore` token in the form whose signature does not bind its key passed this crate's two signature checks; every door that judges a token now reads only the form that binds it, and `set` writes no token its reader refuses (GHSA-4mcm-g5xq-jv3r)
+0.9.0-beta.8	none	Migration: what a caller does for the security fixes gathered below, in order
+0.9.0-beta.8	none	Fixed: the sync's wait for stage R always ends with its re-judge line, the sync says what its group does to a queued run, and the ritual names two settings that silence the judge (#958)
+0.9.0-beta.8	none	Fixed: the node oracle's judge: its calls are bounded, a `NOT JUDGED` failure is no standing verdict, `report` can be bound to the run judged, and `resolve`'s unserved inputs have tests (#958, fix-958-judge)
+0.9.0-beta.8	none	Changed (CI and documents): `docs/dependents.lock` at the dependents' lines of 2026-11-14
+0.9.0-beta.8	none	Changed (CI): the node oracle's trampoline asks whether a check is owed before it mints the App's token, and hands `report` the run judged (#958, fix-97-trampoline2)
+0.9.0-beta.8	none	Added (CI): the supply-chain gate refuses a new duplicate dependency version (#104)
+0.9.0-beta.8	none	Tests: the overlay bucket's last open pins: a freeform host beside a list at the identity, revocation, registry and storage doors, and a failed broadcast's txid stated (#815)
+0.9.0-beta.8	none	Changed (CI): a tag's run refuses a version that is already published, and a tag that ran at another commit (#867)
+0.9.0-beta.8	none	Tests and CI: four public types' `Hash` is held by a test, and a dispatch reads the error number of every `compile_fail` doc test (#908; the buckets #819 and #908 answered line by line)
+0.9.0-beta.8	none	Fixed: a point is multiplied by a private key without a byte copy of the scalar, and `PublicKey`'s `==` has no early exit (#912, fix-912-primitives)
+0.9.0-beta.8	none	Tests: a stalled body, malformed JSON and one request a call at three transport doors (#98)
+0.9.0-beta.8	none	Added: PushDrop's wallet-aware unlock, `PushDrop::unlock_with_wallet`, the sdk's `PushDrop.unlock` (#803)
+0.9.0-beta.8	none	Tests and CI (words): the required-set guard says which contexts are live on `beta` and that `sibling` is listed ahead of the PATCH (#97)
+0.9.0-beta.8	none	Fixed: the bucket lines of CI, the semver step and the front-page scripts: the page script reads `notes`' and `flags`' sources once more, a called job's permissions are held to its caller's grant by a test, `RELEASING.md` step 2 is one step again (#909, #886, #911)
+0.9.0-beta.8	none	Fixed: linking a BEEF holds one shared parent once per spending input, so an untrusted answer within a resolver's byte bound could force multi-gigabyte heap; a default link bound caps the re-materialization (#749)
+0.9.0-beta.8	none	Docs: four sentences that were no longer true of the code, each mended where it stands (#910, #817, #912; fix-docs-records)
+0.9.0-beta.8	none	Changed (benchmarks): the Apple M1 Max entry of `benches/baseline.json` recorded again at `b701c06f` on a quiet host; it holds the five Shamir rows of #880 (#245)
+0.9.0-beta.8	none	Tests: the held-entry rule, the raw door's mark, a duplicate above level 0 and the unchecked index are each held by a pin (#817, fix-817-pins)
+0.9.0-beta.8	none	Fixed (documents): the security page says where this crate's advisories are published, and that none is filed with the RustSec database since 2026-11-13, so `cargo audit` and `cargo deny` report no later one (#849)
+0.9.0-beta.8	none	Tests: the three identity buckets answered line by line; the contacts replay compares every member, the cold-cache calls and four contacts (#818, #907, #959)
+0.9.0-beta.8	none	Changed (speed): the binary lookup answer builds its atomic closures over one refresh, one amount check and one position map (#817, fix-817-atomic-batch)
+0.9.0-beta.8	silent	Fixed: the contacts cache loads the basket when cold and caches the validated record, as the reference (#959)	Over a cold cache `ContactsManager::add_
+0.9.0-beta.8	none	Security: the auth HTTP transport's wire readers read a request or a response from the front of a longer payload and dropped the rest; both now refuse the trailing bytes, as the reference SDK does (bsv-rs #843, advisory pending)
+0.9.0-beta.8	none	Security: `primitives::bsv::sighash::parse_transaction` read a transaction from the front of a longer buffer and dropped the rest; it now refuses the trailing bytes (bsv-rs #843, advisory pending)
+0.9.0-beta.8	compile	Fixed: one `QueryMode` in the wallet: `wallet::validation` re-exports the type of `wallet::types` (#843)	no row: `wallet::validation::QueryMode` is `wallet::types::QueryMode`, so a caller's own trait implemented for both is a conflict (E0119); tables 1 and 2 carry no row for it
+0.9.0-beta.8	silent	Fixed: the wallet wire writes and reads listActions' `labelQueryMode` as the reference does, and every flag byte of the wire is held to the reference's recorded frames (#1002)	The wallet wire's frames are the TypeScr
+0.9.0-beta.8	silent	Changed: the WhatsOnChain chain tracker bounds every request, as its sibling and the reference do (the one tracker door with no bound, #98)	`WhatsOnChainTracker` bounds each of its
+0.9.0-beta.8	compile	Changed (breaking): no public signature names a `tokio` type; the list of foreign types that stay is held to one rule (#843dforeign)	`HostReputationTracker::on_rank_change`
+0.9.0-beta.8	compile	Changed (breaking): `WalletRefusalClass::ALL` and `Kind::ALL` are slices, so a new variant changes no public type (#843dall)	no row: `beef_stream::Kind::ALL` is a slice where 0.8.17 had an array of 24, so a caller holding it as `[Kind; 24]` fails (E0308; `WalletRefusalClass` is new in 0.9); tables 1 and 2 carry no row for it
+0.9.0-beta.8	none	Changed (benchmarks): the Linux entry of `benches/baseline.json` recorded again at `d892e206` by one dispatch of `bench.yml`; what the tests hold of the entries, said as it is (#245, #911)
+0.9.0-beta.8	none	CI: every text file is checked out with LF on every platform; six document tests were red on Windows (lane fix-windows-crlf)
+0.9.0-beta.8	none	Tests: the doc suite's log is read with either path separator (#819)
+0.9.0-beta.8	none	Tests: the two seeded identity runs keep a five-minute budget in place of a minute (#869)
+0.9.0-beta.7	none	Changed: the nightly's Mutants oracle runs the conformance corpus, so the mutation scores are measured against the sibling's vectors (#602, #31)
+0.9.0-beta.7	none	Changed: the mutation gate's floors live in the ratchet's record, 80 on the interpreter and the BEEF and Merkle readers and the measured widened value elsewhere, never lowered (#602)
+0.9.0-beta.7	none	Added: the key bytes Certificate.toBinary writes for a subject or certifier key, as a public helper named for the operation (#610)
+0.9.0-beta.7	none	Added: src/script/templates/rpuzzle.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/templates/pushdrop_position.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/templates/pushdrop.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: the seven key calls' argument validators as public helpers, each named for its reference site (#609)
+0.9.0-beta.7	none	Added: src/script/transaction.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/transaction/beef_tx.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/unlocking_script.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/not_judged.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	silent	Fixed: the public PushDrop::decode reads a key-only and a no-CHECKSIG token as the reference does; the refusal stands on the canonical path (#618)	`PushDrop::decode` reads a script that i
+0.9.0-beta.7	none	Added: src/script/templates/p2pk.rs and src/script/template.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/locking_script.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/transaction/beef.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/script.rs's surviving mutants, shard B (the chunk parser), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/transaction/merkle_path.rs's surviving mutants killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	silent	Fixed: MerklePath's off-path offset refusal names the legal offsets as the reference's text does (#631)	`MerklePath::new` and `new_unchecked` an
+0.9.0-beta.7	none	Added: src/script/script.rs's surviving mutants, shard D (the truncated-push index), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/script/script.rs's surviving mutants, shard C (the writers), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/transaction/beef_stream.rs's surviving mutants, shard S2 (the index's folds), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Added: src/transaction/beef_stream.rs's surviving mutants, shard S3 (the index's sizes, roots and finish), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	silent	Fixed: MerklePath's constructors refuse a level 0 of duplicate flags alone, as the reference's constructor does (#641)	`MerklePath::new` and `new_unchecked` an
+0.9.0-beta.7	silent	Added: src/script/script.rs's surviving mutants, shard A (the ASM parser and the predicates), killed from the sibling's rules and vectors (#603)	`Script::set_chunk_opcode` at an index e
+0.9.0-beta.7	silent	Fixed: a MerklePath with no levels at all is refused at every door and panics no walk (#649)	`MerklePath::new` and `new_unchecked` an
+0.9.0-beta.7	silent	Fixed: the public key encoding check reads a key's length and prefix as the node reads it; the curve and the range are the signature check's (#660)	In every evaluation mode the public key
+0.9.0-beta.7	none	Fixed: the nightly's pin job pins the dispatch's commit, never beta's tip at dequeue; the consumers check it out and the report names it (#629)
+0.9.0-beta.7	none	Added: src/transaction/beef_stream.rs's surviving mutants, shard S4 (the judge and the remainder), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Changed: ci: the `vectors` job's corpus pin is one named constant, and CLAUDE.md no longer says CI skips the conformance corpus (#31)
+0.9.0-beta.7	silent	Fixed: the P2PK lock refuses a hybrid public key, and the Multisig lock a key not tagged 02/03 where every spend reaches it, locks whose spend no word lets pass (#625)	`P2PK::lock` refuses a 65-byte hybrid ke
+0.9.0-beta.7	none	Fixed: the CHECKSIG scriptCode built from the bytes as the node builds it, so an unlocking-script check after a codeseparator keeps the locking script whatever chunk follows (#654)
+0.9.0-beta.7	none	CI: the Test Suite job builds from a dependency cache keyed by rustc, `Cargo.toml` and a lockfile generated in the job and runs under nextest, without debuginfo (speed round 1, cut 1)
+0.9.0-beta.7	silent	Changed: the chunker reads the IF depth as the reference does, three chunks on `686a51`; the ASM round trip fixed on both shapes (#634)	`Script::to_asm` writes `0x00` as `OP_0`
+0.9.0-beta.7	silent	Fixed: OP_CHECKMULTISIG refuses a badly encoded public key or signature in the encoding check's own words, as OP_CHECKSIG does (#657)	`OP_CHECKMULTISIG` and `OP_CHECKMULTISIG
+0.9.0-beta.7	none	Added: src/transaction/beef_stream.rs's surviving mutants, shard S1 (the stream's cursor and element reading), killed from the sibling's rules and vectors (#603)
+0.9.0-beta.7	none	Changed: CI's small gates are steps of two jobs, `lint` and `checks`, one setup each; the required contexts re-pointed (CI speed round 1, cuts 2 and 3)
+0.9.0-beta.7	none	CI: the nightly incremental by the reach rule, the figures carried with their run's sha, the complete run per prerelease, a fixed fuzz budget, the bench weekly (speed round 1, cut 7)
+0.9.0-beta.7	none	CI: every `.cargo/mutants.toml` equivalence entry checked against the mutant list in `checks` and the nightly's pin job (#663)
+0.9.0-beta.7	none	CI: the ten slowest tests made fast, each with the kill it guards kept (speed loop two, #670)
+0.9.0-beta.7	none	CI: a pull request's Test Suite runs the test targets its changed files reach; the whole suite once per landing by the `full-suite` label (speed loop one, cut 4, #667)
+0.9.0-beta.7	none	Tests: src/script/spend/key_point.rs's survivors of the complete run killed (#681)
+0.9.0-beta.7	none	CI: every heavy run on the runners carries max-parallel 14 (the fleet's runner cap, 2026-11-03)
+0.9.0-beta.7	none	Tests
+0.9.0-beta.7	none	CI: a docs-only pull request's Test Suite, lint and checks build nothing (speed loop two, #668)
+0.9.0-beta.7	none	CI: a docs-only pull request's `semver` job checks nothing (speed loop two, #689)
+0.9.0-beta.7	none	CI: every heavy run capped at six on the opening occupancy read, the complete dispatch at 07:00Z (the fleet's runner cap, 2026-11-03)
+0.9.0-beta.7	none	CI: the compile time by evidence: the lib's unit tests run once, the tracing step shares the library build, the dependencies at opt-level 1 in the test profile (speed loop three, #672)
+0.9.0-beta.7	none	CI: the semver tool's cache seeded from a push to a line, every pull request's opening `semver` run a restore (speed loop three, #696)
+0.9.0-beta.7	none	CI: the `checks` job's cache keyed by the cargo-mutants version it installs, the tool built once per key and restored after (speed loop three, #699)
+0.9.0-beta.7	none	CI: a measured file's test surface is every target the reach rule names for it, not a fixed list per surface (the oracle, #685)
+0.9.0-beta.7	none	CI: the nightly's weekly bench runs after the shards, the fuzz targets and beta's run, under the cap guard's rule (#683)
+0.9.0-beta.7	none	Tests: every `tests/CLAUDE.md` row names the modules its file reaches, pinned by a guard; the rows completed from the sources (#706)
+0.9.0-beta.7	none	Docs: one merged integration binary measured against its parts (speed loop three, #693)
+0.9.0-beta.7	none	CI: the cap guard reads every workflow for a heavy dispatch or `uses:`, pins `!cancelled()` after the shards, the give-up bound and the wait's `--workflow` (#709)
+0.9.0-beta.7	none	Tests: one row per file in `tests/CLAUDE.md` (#712)
+0.9.0-beta.7	none	Fixed: PushDrop's canonical refusal checks the field bounds before the envelope (#616)
+0.9.0-beta.7	none	CI: a `CHANGELOG.md` change reaches no binary through an assertion's literal, and a module's `CLAUDE.md` reaches nothing (#689's two remaining rows)
+0.9.0-beta.7	none	Fixed: the contacts manager reads a listed token as the reference's `PushDrop.decode` does, so its count, bounds and envelope refuse in the reference's order and words (#718)
+0.9.0-beta.7	none	Tests: a script built by hand from chunks with empty or misplaced data is the reference's, its ASM pinned (#661)
+0.9.0-beta.7	none	Fixed: the `ls_identity` parsers read the output from the BEEF's subject, as the reference's discovery does (#721)
+0.9.0-beta.7	silent	Changed: `to_asm` writes `OP_0` and `OP_1NEGATE`, the reference's names, where it wrote `0` and `-1` (#723)	`Script::to_asm` writes `0x00` as `OP_0`
+0.9.0-beta.7	none	Tests: the three BEEF shapes of the identity subject pick pinned against the reference (#725)
+0.9.0-beta.7	none	Tests: four more BEEF shapes of the identity subject pick pinned against the reference, and the #725 pins tightened (#728)
+0.9.0-beta.7	none	Fixed: the identity parsers run the reference's evidence check and skip a refused token where they read it (#730)
+0.9.0-beta.7	compile	Fixed: `resolve_by_identity_key` reads every output of the lookup answer before it answers, keeps only the asked subject's certificates and returns the first one's identity, as the reference's wallet does (#737)	no row: the same door as the entry of #737, whose `Vec` answer is the break; tables 1 and 2 carry no row for it
+0.9.0-beta.7	none	Tests: the evidence check's bounds pinned graph-wide across a proven ancestor, a parent raw and txid-only in both orders, and the limit error at every discovery door (#736)
+0.9.0-beta.7	silent	Fixed: `discover_certificates` and `discover_certificates_by_type` keep only the asked subject's certificates, the rule `resolve_by_identity_key` carries from the reference (#739)	`IdentityClient`'s doors keep only the c
+0.9.0-beta.7	none	Tests: the two `ls_identity` parsers' lock position pinned at their decode site, past the token check (#744)
+0.9.0-beta.7	silent	Fixed: `discover_certificates_by_type` keeps only the asked type's certificates (#744)	`IdentityClient`'s doors keep only the c
+0.9.0-beta.7	none	Tests: the evidence check's inputs bound pinned over two unproven branches, witnessed under Node 22; the 2049-input BEEF built once per test binary (#741)
+0.9.0-beta.7	none	Tests: the revocation's lock position pinned at its decode site, past the token check (#746)
+0.9.0-beta.7	silent	Fixed: `IdentityClient::query` keeps only the certificates its question asked for (#746)	`IdentityClient`'s doors keep only the c
+0.9.0-beta.7	none	Tests: the evidence walk's visited set pinned (a grandparent shared by two unproven paths; a proven grandparent reached twice), witnessed under Node 22 (#748)
+0.9.0-beta.7	silent	Fixed: the by-type questions send `certificateTypes` with `identityKey`, as the reference overlay reads them (#752)	The questions `discover_certificates_by_type` and `discover_certificates` send
+0.9.0-beta.7	silent	Fixed: `Transaction::from_beef` and `Beef::find_bump` take the last BUMP holding a txid, as the reference's index does (#732)	`Beef::find_bump` answers the last BUMP whose level 0 holds the txid
+0.9.0-beta.7	silent	Fixed: `discover_certificates` asks `ls_identity` as the reference wallet does, without the `certificatesOnly` key the overlay's allowlist refuses (#754)	The questions `discover_certificates_by_type` and `discover_certificates` send
+0.9.0-beta.7	silent	Fixed: the lookup resolver records success for any output list and keeps a freeform answer neutral, as the reference's host reputation does (#760)	The lookup resolver records an empty out
+0.9.0-beta.7	silent	Fixed: `merge_raw_tx` writes the last BUMP's index for a txid two BUMPs prove, as the reference does; a caller-set merkle path at `add_input_proof` replaced by the BEEF's proof and descended past where there is none (#757)	The BEEF merge doors follow the TypeScri
+0.9.0-beta.7	silent	Fixed: the SLAP path's accounting and the freeform answer without a result follow the reference's host reputation (#762)	The lookup resolver records an empty out
+0.9.0-beta.7	silent	Fixed: `merge_transaction` merges the transaction's merkle path as a BUMP and walks its source transactions, as the reference does (#764)	The BEEF merge doors follow the TypeScri
+0.9.0-beta.7	silent	Fixed: a BEEF entry takes the last BUMP holding its txid as any level-0 leaf, flagged on the way, as the reference does; v0.3.5's strict match reversed (#765)	takes a BUMP whose level 0 holds an entry's txid as any leaf
+0.9.0-beta.7	silent	Fixed: the JSON lookup parse refuses what the reference's normalizer refuses (#768)	The HTTPS lookup facilitator refuses a J
+0.9.0-beta.7	none	Added: the complete run's record of 2026-11-04 (run 41753882105 at `2ff81a44`): the scores, the floors raised, the survivors per file, the survivor term for #705 (#602, #705)
+0.9.0-beta.6	silent	Fixed: PushDrop pushes the wallet's key bytes as returned, as the reference does (#545)	The five PushDrop sites that lock with a
+0.9.0-beta.6	silent	Fixed: the identity parsers run the reference discovery's record checks and byte bounds (#553)	The two `ls_identity` parsers behind the
+0.9.0-beta.6	silent	Fixed: a contact update keeps the record's stored abbreviatedKey, as the reference does (#559)	`Contact::to_displayable_identity` answers the stored badges
+0.9.0-beta.6	silent	Fixed: the identity client's contact conversions carry the badges, as the reference does (#558)	`Contact::to_displayable_identity` answe
+0.9.0-beta.6	silent	Fixed: Contact::from_identity carries the identity's abbreviatedKey, as the reference does (#568)	`Contact::to_displayable_identity` answe
+0.9.0-beta.6	none	Added: `WorkBudget::charge` is public, so a host that judges inputs itself charges the one per-transaction rule (#567)
+0.9.0-beta.6	silent	Fixed: an identity record with a lone surrogate escape is read as the reference's discovery reads it (#566)	The two `ls_identity` parsers behind the
+0.9.0-beta.6	none	Fixed: the nightly's Mutants jobs resolve the dependency graph once before cargo-mutants (#574)
+0.9.0-beta.6	none	Added: the reference's public-key validators as public helpers, each named for its site (#579)
+0.9.0-beta.6	silent	Fixed: the crate's own key-reading sites follow the reference's validator at each site through the #579 helpers (#582)	`KeyringRevealer`'s JSON is the bare key text
+0.9.0-beta.6	silent	Fixed: the wallet wire's sendWithResults status codes are BRC-100's and the reference's, 1/2/3 (#590)	The wallet wire's frames are the TypeScr
+0.9.0-beta.6	silent	Fixed: the identity parsers' subject and certifier read a key as `Certificate.toBinary` reads it (#585)	The two `ls_identity` parsers behind the
+0.9.0-beta.6	none	Fixed: the nightly's Mutants oracle runs its test binaries under a memory ceiling (#577)
+0.9.0-beta.6	silent	Fixed: the `get_verifiable_certificates` certifier is checked against the requested set as the reference checks it (#587)	`get_verifiable_certificates` refuses th
+0.9.0-beta.6	none	Changed: the two private copies of the result validator's key rule read through `validate_result_public_key` (#588)
+0.9.0-beta.6	none	Fixed: the Mutants oracle's memory ceiling at 4,000,000 KB, and a step proving the runner hook is live (#577)
+0.9.0-beta.5	silent	Fixed: refuse oversized wallet wire requests before decoding (#505)	A wallet wire request frame above 256 Mi
+0.9.0-beta.5	none	Changed: three post-#487 review nits (#502)
+0.9.0-beta.5	silent	Fixed: signed certificate-response JSON order, with a crate-wide body census (#400)	A certificateRequest is signed and verif
+0.9.0-beta.5	none	Added: the reference AuthFetch client (#423)
+0.9.0-beta.5	none	Added: certificate-response preimage witness across three SDKs (#375)
+0.9.0-beta.5	none	Added: a public typed input-word resolver (#520)
+0.9.0-beta.5	none	Added: per-transaction work budgets (#519)
+0.9.0-beta.5	none	Fixed: require documentation before landing and skip tag benchmark comparisons (#515)
+0.9.0-beta.5	none	Changed: the raw result tree reads the shared byte bound (#512)
+0.9.0-beta.5	none	Changed: `WorkBudget` is `#[non_exhaustive]` with a constructor and field setters (#527)
+0.9.0-beta.5	none	Changed: one definition of the wallet substrates' byte bound (#526)
+0.9.0-beta.5	none	Changed: the three remaining copies of the substrates' byte bound read the one definition (#532)
+0.9.0-beta.5	silent	Changed: the local store decodes lock-before alone, as the reference does (#499)	`LocalKVStore` authenticates every liste
+0.9.0-beta.5	none	Changed: an unused arch allowlist entry reads red (#347)
+0.9.0-beta.5	none	Changed: the fixtures capture the Origin header beside Originator (#346)
+0.9.0-beta.5	none	Changed: R56 lets an unsigned action's input carry no unlockingScript, as the reference wallet answers (#491)
+0.9.0-beta.5	silent	Changed: six call sites decode PushDrop tokens with the reference's lock position (#537)	`overlay::decode_overlay_admin_token` is the TypeScript SDK's
+0.9.0-beta.5	silent	Changed: `PublicKey::from_hex` accepts the reference's lenient forms (#498)	`PublicKey::from_hex` takes the TypeScri
+0.9.0-beta.5	silent	Fixed: the contacts manager uses the reference's contact protocol (#542)	The contacts manager re-writes a contact stored by 0.8 in the 0.9 form once
+0.9.0-beta.5	silent	Fixed: the registry client uses the reference's definition-token layout and locking key (#543)	`RegistryClient` writes a definition tok
+0.9.0-beta.5	silent	Fixed: the six token-decode sites run the reference's envelope, signature and hash-binding checks (#544)	`overlay::decode_overlay_admin_token` is the TypeScript SDK's
+0.9.0-beta.5	none	Fixed: a SEC 1 tag 05 is refused as the reference refuses it (#550)
+0.9.0-beta.5	silent	Fixed: the registry client unlocks a definition token as the reference does on revoke and update (#548)	`RegistryClient` writes a definition tok
+0.9.0-beta.5	compile	Fixed: Contact carries the reference's badge fields through read and write (#552)	the structs made `#[non_exhaustive]`
+0.9.0-beta.4	none	Added: certificate DER round-trip witness and census split (#375)
+0.9.0-beta.4	none	Added: a default-mode fuzz target for the script interpreter (#398)
+0.9.0-beta.4	silent	Fixed: discovery wire answers receive the reference's result validation (#495)	`WalletWireTransceiver` checks a wallet'
+0.9.0-beta.4	none	Fixed: streaming BEEF heap pin keeps exact equality under CI's harness (#372)
+0.9.0-beta.4	silent	Fixed: refuse oversized wallet wire requests before transmission (#496)	A wallet wire request frame above 256 Mi
+0.9.0-beta.4	silent	Fixed: wire client validates returned wallet facts (#487)	`WalletWireTransceiver` checks a wallet'
+0.9.0-beta.4	silent	Fixed: local KVStore parser words inside Original error (#489)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: four older LocalKVStore request/result differences (#478)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: local removal stops after two rounds (#483)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: local KVStore original-error messages omit family prefixes (#477)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: wallet wire numeric and pre-entry collection bounds (#473)	`WalletWireTransceiver` checks a wallet'
+0.9.0-beta.4	silent	Fixed: HTTP JSON result scalars, bindings and global bounds (#432)	`HttpWalletJson` checks each answer agai
+0.9.0-beta.4	silent	Fixed: local removal refuses an empty page under a positive total (#479)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: the wire originator drops one leading byte-order mark (#471)	The wallet wire processor refuses an ori
+0.9.0-beta.4	silent	Changed: per-input verification work budget (#378, part 2)	A per-input work budget spent in the streaming reader
+0.9.0-beta.4	silent	Fixed: the wire header refusals use the reference's words (#458)	The wallet wire processor refuses an ori
+0.9.0-beta.4	none	Fixed: short ECIES envelopes use the reference's bounded words (#463)
+0.9.0-beta.4	silent	Fixed: the Peer's certificate paths, nonce intake and sending bound (#445)	`Peer` refuses at intake a message whose
+0.9.0-beta.4	silent	Fixed: one wallet double-spend retry for revocation and the global key-value store (#340)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.4	silent	Fixed: required flag reasons and the original sighash census (#453)	`ScriptFlags::check`, and `Spend` under
+0.9.0-beta.4	none	Fixed: the reference's ECIES byte bounds before work (#333)
+0.9.0-beta.4	silent	Fixed: PushDrop wallet requests and local KVStore lookup/action parity (#454, #470)	`LocalKVStore` authenticates every liste
+0.9.0-beta.4	silent	Fixed: internalizeAction's unreachable wire fallbacks and JSON null remittances (#393)	internalizeAction's arguments are checke
+0.9.0-beta.4	none	Fixed: out-of-scope words are not judged; live Genesis authority (#452, #451)
+0.9.0-beta.4	none	Changed: arithmetic guard allocation and script-number encoding (#378, part 1)
+0.9.0-beta.4	none	Changed: HMAC tag enums are non-exhaustive before beta.4 (#443)
+0.9.0-beta.4	silent	Fixed: the wallet wire's originator bound and normalization (#338)	The wallet wire processor refuses an ori
+0.9.0-beta.4	none	Verified: handshake refusal words and signed-header order (#366, #369)
+0.9.0-beta.4	silent	Fixed: spend every current key-value token (#343)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.4	silent	Fixed: required script flag refusals name the word's missing flag (#434)	`ScriptFlags::check`, and `Spend` under
+0.9.0-beta.4	none	Added: typed wallet faults and stored abort acceptance (#439)
+0.9.0-beta.4	none	Added: the node's per-input script word from chain facts (#440)
+0.9.0-beta.4	silent	Fixed: Peer nonce claims, certificate-session lookup and validation waits (#362, #363, #364)	`Peer` refuses at intake a message whose
+0.9.0-beta.4	silent	Fixed: bind key-value actions before signing and carry their options (#341, #342)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.4	silent	Changed: issue the amended BRC-56 minimal-length HMAC key; name and count the 32-byte-key tag as legacy (#379, PR #389)	`ProtoWallet::create_hmac` keys the HMAC
+0.9.0-beta.4	silent	Fixed: the KVStore reader accepts the reference writer's untagged token (#344)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.3	silent	Fixed: HTTP JSON result lengths, DER signatures, containers and signed certificates follow the reference (#408)	`HttpWalletJson` checks each answer agai
+0.9.0-beta.3	silent	Fixed: certificate requests verify the parsed object's JSON.stringify preimage (#426)	A certificateRequest is signed and verif
+0.9.0-beta.3	silent	Fixed: inherent specific-key linkage returns counterparty keys, as the trait does (#427)	`ProtoWallet::reveal_specific_key_linkag
+0.9.0-beta.3	silent	Fixed: the default mode accepts signatures without the fork-ID bit over the original digest (#429)	A signature without `SIGHASH_FORKID` ver
+0.9.0-beta.3	silent	Changed: the default mode runs all ten Chronicle opcodes at every version, gates the Chronicle hash type by version, and uses the reference's non-minimal-number words (#397)	In the default evaluation mode the ten Chronicle opcodes
+0.9.0-beta.3	silent	Fixed: ProtoWallet validates signature and HMAC arguments before cryptography (#415)	The key calls of `ProtoWallet` refuse a bad
+0.9.0-beta.3	silent	Fixed: ProtoWallet's remaining five argument validators share the wire's checks (#420)	The key calls of `ProtoWallet` refuse a bad
+0.9.0-beta.3	compile	Fixed: `WalletClient` is a `WalletInterface` and its core needs only `wallet` (#404)	no row: `WalletClient`'s methods take `&self` where 0.8.17 took `&mut self`, so a method path passed where a `FnMut(&mut WalletClient)` is wanted fails (E0631); tables 1 and 2 carry no row for it
+0.9.0-beta.3	silent	Fixed: the default's version-1 signature refusals use the reference's visible words and check order (#417)	A signature without `SIGHASH_FORKID` ver
+0.9.0-beta.3	none	Added: the wire transceiver makes revealCounterpartyKeyLinkage and revealSpecificKeyLinkage as the reference's does; the client's existing linkage arms route to it (#406)
+0.9.0-beta.3	silent	Fixed: `HttpWalletJson` reads every success-path byte field as the reference's `HTTPWalletJSON` does, the historical object form included (#365)	`HttpWalletJson` checks each answer agai
+0.9.0-beta.3	silent	Fixed: the HTTP auth transport's handshake, JSON, certificate-header and redirect refusals use the reference's words (#410)	The HTTP auth transport refuses a genera
+0.9.0-beta.3	none	Verified: a general message's wallet refusal precedes the Peer's own signature words (#407)
+0.9.0-beta.3	none	Added: `WalletClient::with_substrate` takes a `WalletInterface` instance as the client's substrate, the reference's constructor's own alternative; the client carries the two linkage calls (#335)
+0.9.0-beta.3	silent	Fixed: SimplifiedFetchTransport applies the reference's six response bounds and mappings (#416)	The HTTP auth transport refuses a genera
+0.9.0-beta.3	compile	Changed: the auth and identity certificate maps and `resolve_by_attributes`'s attributes keep insertion order, the reference's `Record` order, one order through the crate after the wallet's (#394)	the public maps: certificate fields
+0.9.0-beta.3	none	Fixed: the #348 test finds the step probe's reservation without debug info, so it holds under `--release` (#401)
+0.9.0-beta.3	none	Fixed: the #348 test finds the step probe's reservation without debug info, so it holds under `--release`; the #382 dhat pin at a twelfth of its memory (#401)
+0.9.0-beta.3	none	Verified: a general message's wallet refusal precedes the Peer's own signature words (#407)
+0.9.0-beta.3	silent	Fixed: the HTTP auth transport's handshake, JSON, certificate-header and redirect refusals use the reference's words (#410)	The HTTP auth transport refuses a genera
+0.9.0-beta.3	silent	Fixed: the default mode refuses a numeric shift's count above `INT_MAX` as the reference does, a verdict before the value is read; the eight crash inputs confirmed closed (#383)	A numeric shift (`OP_LSHIFTNUM`, `OP_RSH
+0.9.0-beta.3	silent	Fixed: the default mode reads the splice operands as the reference does: a substring operand past 8 bytes by its first 8, every one clamped to the `int` range, and `OP_NUM2BIN`'s size refused in the reference's words (#382)	The default mode bounds a splice operand at nine bytes and `int64`
+0.9.0-beta.3	compile	Changed: the wallet types' certificate field and keyring maps keep insertion order, the reference's `Object.keys` order, as `RequestedCertificateSet::types` does since #288 (#385)	the public maps: certificate fields
+0.9.0-beta.3	silent	Fixed: internalizeAction judges an output's protocol and its one remittance before the remittances' fields, as the reference orders it (#384)	internalizeAction's arguments are checke
+0.9.0-beta.3	none	Added: the streaming BEEF reader takes the caller's memory budget for its scripts, as `Transaction::verify` does since #331 (#373)
+0.9.0-beta.3	silent	Fixed: the interpreter holds no number's bytes twice and writes no huge number in an error's text, under a caller's memory budget (#348, #349)	A numeric shift (`OP_LSHIFTNUM`, `OP_RSH
+0.9.0-beta.2	silent	Changed: `Transaction::verify` takes the caller's memory budget as the reference's third parameter, and `Spend` and `verify` run uncapped without one, as the reference does (#331)	uncapped by default (`memory_limit: None`), as the reference's `Spend` is
+0.9.0-beta.2	none	Changed: a push runs exactly the required set; the measurements run on dispatch and before every tag, each in its own workflow with its own badge (the owner's word of 2026-10-27)
+0.9.0-beta.2	silent	Fixed: `HttpWalletJson` reads a code-5 body's `reviewActionResults` as the reference's `HTTPWalletJSON` does, and `ReviewActionsRefusal` carries the reference's five members (#339)	`HttpWalletJson` reads a 400 code-5 body
+0.9.0-beta.2	silent	Fixed: `SimplifiedFetchTransport` refuses a general answer without valid BSV authentication, in the reference's words (#354)	The HTTP auth transport refuses a genera
+0.9.0-beta.2	none	Fixed: `Peer`'s client path verifies the initial response and general messages as the reference's `Peer` does: the nonce, the session, the pinned identity, the signature (#353)
+0.9.0-beta.2	none	Changed: the fuzz_http_json_responses harness names an originator (#356)
+0.9.0-beta.2	none	Fixed: the ARC default arch test reads a CRLF checkout as it reads LF (#367)
+0.9.0-beta.2	silent	Changed: `WalletInterface` takes `originator: Option<&str>`, the reference's optional, so an absent originator and an empty one are two values (#329)	A client built with no originator (`Iden
+0.9.0-beta.2	none	Changed: the oracles run on demand, the nightly schedule removed (the owner's word of 2026-10-27)
+0.9.0-beta.2	silent	Fixed: the HTTP wallet substrates take the reference's originator rule, headers, redirect refusal and base URL form (#323)	`HttpWalletJson` and `HttpWalletWire` ch
+0.9.0-beta.2	silent	Deprecated: the ARC client surface, nowhere a default (#350)	`LivePolicy`'s `Default` takes no URL, so `refresh` refuses
+0.9.0-beta.2	silent	Fixed: the contacts manager and the key-value stores send signAction the reference as the wallet answered it, with the reference's options (#326)	`GlobalKVStore` and `LocalKVStore` spend
+0.9.0-beta.2	silent	Fixed: the identity revocation authenticates the lookup output, spends the matching one at its index, aborts a failed action and retries a double spend as the reference does (#327)	The identity client's reveal sends creat
+0.9.0-beta.2	silent	Fixed: `SimplifiedFetchTransport` takes a caller's client, as the reference takes a `fetchClient`, and refuses a redirect (#320)	The HTTP auth transport refuses a genera
+0.9.0-beta.2	none	Fixed: `electrum_decrypt` finds an embedded key the reference's way, so a no-key envelope of any length opens (#109)
+0.9.0-beta.2	silent	Fixed: the Socket.IO codec reads a frame as `socket.io-parser` reads it, and carries the id on every packet (#110)	`SocketIoPacket::decode` judges a payloa
+0.9.0-beta.2	silent	Fixed: the identity client's wallet calls send what the reference sends (#318)	The identity client's reveal sends creat
+0.9.0-beta.2	none	Fixed: `Transaction::verify` answers a decline as a decline, and the block path's consensus budget can be the node's verdict (#38)
+0.9.0-beta.2	silent	Fixed: the createAction `publicly_reveal_attributes` calls sends the reference's arguments and no others (#315)	The identity client's reveal sends creat
+0.9.0-beta.2	silent	Fixed: `Certificate` parses its signature's DER and re-encodes it on read, as the reference does (#305)	`Certificate::to_binary` and `from_binary` refuse a signature that is not DER
+0.9.0-beta.2	none	Fixed: the identity token `publicly_reveal_attributes` publishes is the reference's, signed by the subject, and createAction's empty answer is refused (#310)
+0.9.0-beta.2	silent	Fixed: `publicly_reveal_attributes` verifies the master certificate, and checks the names to reveal, before any wallet call, as the reference does (#307)	`IdentityClient::publicly_reveal_attribu
+0.9.0-beta.2	none	Changed: CI's concurrency group carries the event, so a dispatch and a push to one ref never cancel each other
+0.9.0-beta.2	silent	Changed: `Certificate::verify` answers `false`, never an error, as the reference's `verify` does (#299)	`Certificate::verify` answers `Ok(false)` for every failure, never an `Err`
+0.9.0-beta.2	silent	Fixed: `Certificate::to_binary` and `from_binary` carry the reference's 16 MiB frame and 72-byte signature bounds (#301)	`Certificate::from_binary` refuses a fra
+0.9.0-beta.2	silent	Fixed: the reference's remaining certificate bounds and its decrypt wrappers (#297)	`Certificate::from_binary` refuses a fra
+0.9.0-beta.2	silent	Fixed: a certificate field value is bounded at 1 MiB on write and read, and decrypted only from canonical base64 (#275)	`Certificate::from_binary` refuses a fra
+0.9.0-beta.2	silent	Fixed: `Peer` refuses a malformed requested certificate set where the reference does, on its own policy and on receipt (#294)	`Peer` refuses a requested certificate s
+0.9.0-beta.2	silent	Fixed: a JSON number reads to the correctly rounded double, so a Socket.IO frame round-trips every finite `f64` (#285)	Every JSON number this crate reads is re
+0.9.0-beta.2	compile	Changed: `RequestedCertificateSet::types` keeps insertion order, as the reference's `Record` does (#288)	the public maps: certificate fields
+0.9.0-beta.2	silent	Fixed: `write_wallet_certificate` refuses the reference's three bounds and writes the fields in the signed order (#246)	The wallet wire's frames are the TypeScr
+0.9.0-beta.2	none	Changed: the nightly's heavy work holds at most six concurrent slots
+0.9.0-beta.2	silent	Fixed: the createAction validator refuses an empty `unlockingScript` and a zero `unlockingScriptLength` (#282)	`validate_create_action_args` refuses an
+0.9.0-beta.2	none	Changed: a certificate's revocation outpoint index above `u32::MAX` is refused in the bound refusal's form (#258)
+0.9.0-beta.2	compile	Removed: the processor's `with_config`, `network()` and `version()` (#222)	`WalletWireProcessor::with_config`
+0.9.0-beta.2	silent	Fixed: a certificate message is signed over the JSON text it sends and verified over the text it received (#280)	A certificateRequest is signed and verif
+0.9.0-beta.2	none	Changed: the secrets scan covers the commits the event brings (#272)
+0.9.0-beta.2	silent	Changed: `Certificate::sign` refuses a certificate already signed, as the reference does (#262)	`Certificate::sign` refuses a certificate already signed
+0.9.0-beta.2	silent	Fixed: the three certificate types' JSON is the reference's: `type`, the signature hex, the keyrings base64 strings (#268)	The JSON of `Certificate`, `MasterCertif
+0.9.0-beta.2	none	Added: what `auth_certificate.json` vector 0 is, and the test that says so (#252)
+0.9.0-beta.2	none	Changed: a wallet wire u32 field above `u32::MAX` is refused in the reference's words (#255)
+0.9.0-beta.2	silent	Fixed: `read_identity_certificate` refuses a trust outside 1 to 10 in the reference's words (#247)	The wallet wire's readers refuse what th
+0.9.0-beta.2	none	Changed: a duplicate at an even offset is read as the reference reads it (#167)
+0.9.0-beta.2	silent	Added: a wallet refusal carries its class, `Error::WalletRefusal` (#137)	A wallet's coded refusal reaches the cal
+0.9.0-beta.2	silent	Changed: a certificate verifies over the issuer's bytes and signs in the reference's field order; `Certificate` is `#[non_exhaustive]` (#249)	`Certificate::sign` signs with the certi
+0.9.0-beta.2	none	Changed: a pull request runs exactly its line's required set; the full matrix on a push and nightly
+0.9.0-beta.2	silent	Fixed: the HTTP JSON substrate's certificate `type` and flat key-linkage results, as BRC-100 and the reference have them (#105)	The wallet's JSON writes and reads `InternalizeActionArgs::tx`
+0.9.0-beta.2	silent	Fixed: the HTTP JSON substrate's shapes are BRC-100's and the reference's: the certificate `type`, the flat key-linkage results and certificate entries, the action calls' encodings, `protocolID` and `keyID` (#105)	The wallet's JSON writes and reads `InternalizeActionArgs::tx`
+0.9.0-beta.2	compile	Changed: the discovery entry's certifierInfo, keyring and decrypted fields are required, as BRC-100 has them (#105 item 4)	no row: `IdentityCertificate`'s `certifier_info`, `publicly_revealed_keyring` and `decrypted_fields` are no longer `Option`s (E0308); tables 1 and 2 carry no row for it
+0.9.0-beta.2	silent	Changed: a BEEF is valid whatever its order on the wire; the whole path sorts before judging, the stream holds a child by its index entry until its parent is in, under no bound (#240)	The streaming reader judges a BEEF whatever the order of its entries
+0.9.0-beta.2	compile	Changed: `Stop`, `Verdict` and `AsyncVerifyError` are `#[non_exhaustive]` (#240)	the enums made `#[non_exhaustive]`
+0.9.0-beta.2	silent	Fixed: `Certificate::sign` and `verify` use BRC-52's derived key, as the reference does (#251)	`Certificate::sign` signs with the certi
+0.9.0-beta.2	none	Changed: crypto-bigint at 0.7.10 or later, P-256 verification back under 0.13's time (#126)
+0.9.0-beta.2	silent	Fixed: `write_wallet_certificate` refuses what the reference's writer refuses (#189)	The wallet wire's readers refuse what th
+0.9.0-beta.2	none	Added: `ScriptResourceLimit` prints the interpreter's sentence, from one place (#228)
+0.9.0-beta.2	none	Changed: `http` is native-only, refused on wasm32 at the build script (#152)
+0.9.0-beta.2	silent	Fixed: listCertificates and discovery results are read to the end of the frame, the page limit enforced (#190)	The wallet wire's readers refuse what th
+0.9.0-beta.2	silent	Fixed: two residual leniencies of the wire readers: a repeated keyring key, a length cut on wasm32 (#192)	The wallet wire's readers refuse what th
+0.9.0-beta.2	compile	Fixed: an entry mutated through `BeefTx::tx_mut` is one thing to every reader (#171)	`BeefTx::tx_mut`
+0.9.0-beta.2	silent	Fixed: a refused abort is code 8 and the client reads 8 as `aborted: false` (#206)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.2	silent	Fixed: `read_identity_certificate` takes the transceiver's three readings; a listActions satoshis value in the reference's bound (#236)	The wallet wire's readers refuse what th
+0.9.0-beta.2	compile	Fixed: a certificate's field value is held, written and signed as its base64 text, and decrypted as the reference encrypts it (#261)	`MasterCertificate::create_certificate_fields`
+0.9.0-beta.1	none	Changed: the BRCs pin of record moves from `ed1b015` to `5119a9b` (#154)
+0.9.0-beta.1	none	Added: `SpendRefusal` prints its rule, its text pinned (#213)
+0.9.0-beta.1	silent	Changed: the linkage keys and revealSpecificKeyLinkage's absent counterparty refused by validation, code 6; the security level in the reference's words (#226)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.1	silent	Fixed: getNetwork and getVersion are the wallet's answers forwarded, the version checked as the reference checks it (#222)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.1	none	Added: an optional `tracing` feature: the processor's wrapper logs the wallet's words it frames away (#212)
+0.9.0-beta.1	silent	Changed: `MockChainTracker` answers a synthetic mainnet mining tip at its height (#218)	`MockChainTracker::new` answers a mainne
+0.9.0-beta.1	none	Added: a guard that CI runs every integration test binary (#146)
+0.9.0-beta.1	none	Changed: beta carries everything main carries, main nothing beta did not bear, checked by CI (the owner's word, 2026-10-25)
+0.9.0-beta.1	none	Added: `sign_with`, `encrypt_with`, `split_private_key_with`; corpus-gen reproducible (#180)
+0.9.0-beta.1	compile	Removed: the three writer helpers of the old identity-certificate layout (#184)	no row: `WireWriter::write_identity_certifier`, `write_optional_identity_certifier` and `write_optional_string_map` are removed (E0599); tables 1 and 2 carry no row for them
+0.9.0-beta.1	silent	Changed: a repeated leaf offset is `DuplicateOffset`; `Kind` and `Reason` are non-exhaustive (#86, #167)	`MerklePath::from_binary`, `from_reader`
+0.9.0-beta.1	none	Changed: a BIP-39 phrase and passphrase are read in NFKD, as BIP-39 says (#163)
+0.9.0-beta.1	none	Changed: the fuzz crates are formatted and checked (#180)
+0.9.0-beta.1	none	Changed: the fuzz_beef_parser corpus is what corpus-gen writes (#180)
+0.9.0-beta.1	silent	Fixed: the processor validates a request's arguments ahead of the wallet and its result after it, in the reference's rules and words (#216)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.1	silent	Fixed: the processor's error frame is the reference's: unknownError, `Wallet operation failed` for a wallet's error, the processor's own words for its own, the empty stack (#202)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.1	compile	Added: `privileged`, `privileged_reason` and `seek_permission` on the seven key-related args types (#193)	the seven key calls' argument structs
+0.9.0-beta.1	silent	Fixed: the seven key-related requests carry the privileged pair and seekPermission; a request not read to its end is refused (#193)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: the processor's error frame carries the wallet's bare words, unknownError and the empty stack (#202)	`WalletWireProcessor` hands abortAction,
+0.9.0-beta.1	silent	Fixed: verifyHmac's request carries the raw hmac ahead of the data; the signature calls carry the reference's data-type flag (#199)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: seven result writers write the reference's bytes: the byte arrays alone, the verdicts as the error byte alone (#197)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: both linkage responses put the three keys ahead of everything (#194)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: the linkage requests carry the privileged parameters ahead of the keys (#191)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: the wallet wire's readers refuse what the reference's readers refuse (#183)	The wallet wire's readers refuse what th
+0.9.0-beta.1	silent	Fixed: the transceiver reads certificate results as the reference writes them (#177)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: the writer writes an identity certificate as the reference writes it (#182)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: the identity-certificate readers read the reference's layout (#184)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	silent	Fixed: getHeaderForHeight's processor writes the header with no length prefix (#178)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	none	Added: `verify_nonce` on a wallet's short HMAC is pinned (#139)
+0.9.0-beta.1	none	Fixed: a signed message too short for its recipient form is refused (#173)
+0.9.0-beta.1	none	Added: a fuzz target for each of the five readers of outside bytes that had none (#140)
+0.9.0-beta.1	none	Changed: the wire_codec bench measures the recorded frames (#138)
+0.9.0-beta.1	none	Added: a BEEF whose source links form a cycle is pinned (#160)
+0.9.0-beta.1	none	Changed: `src/block/` has its working rules (#161)
+0.9.0-beta.1	silent	Changed: a BUMP read alone is read by the BEEF reader's BUMP decoder (#167)	`MerklePath::from_binary`, `from_reader`
+0.9.0-beta.1	none	Changed: the interpreter is split by opcode group (#85)
+0.9.0-beta.1	silent	Changed: the whole-BEEF reader is a mode of the streaming reader (#86)	`Beef::from_binary` is the streaming reader's decoder
+0.9.0-beta.1	silent	Fixed: a read BEEF entry names each input txid once (#86)	`BeefTx::input_txids` and `SortResult::m
+0.9.0-beta.1	none	Changed: the BIP-39 wordlists are data, not code (#89)
+0.9.0-beta.1	silent	Changed: the transport fault typed end to end (#87)	`Error::TransportFault { fault, status, detail }`
+0.9.0-beta.1	none	Added: a minimal-length-key HMAC tag refused by name (#148)
+0.9.0-beta.1	silent	Fixed: the wallet wire's optional varints in the reference's plain form (#149)	The wallet wire's frames are the TypeScr
+0.9.0-beta.1	none	Fixed: a dead function under every slice without `script` (#115)
+0.9.0-beta.1	none	Fixed: a certificate length that wrapped the reader's bounds check (#108)
+0.9.0-beta.1	none	Fixed: a varint index above `u32::MAX` is refused, never cast (#120)
+0.9.0-beta.1	none	Fixed: nine more `u32` fields of the wallet wire refused above `u32::MAX`, never cast (#122)
+0.9.0-beta.1	silent	Added: internalizeAction refuses a basket insertion's `customInstructions` over 1,000 UTF-8 bytes (#117)	internalizeAction's arguments are checke
