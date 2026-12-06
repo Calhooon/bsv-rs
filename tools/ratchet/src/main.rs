@@ -16,7 +16,8 @@ const HELP: &str =
     "Usage: tools/ratchet/run [--check | --record] [--revision COMMIT] [--against COMMIT]\n\
     [--details DIR]\n\
     No mode: print one JSON measurement of the working tree.\n\
-    --check: fail on increases against docs/ratchets.json.\n\
+    --check: fail on increases against docs/ratchets.json, and refuse a record\n\
+    whose source_commit is not in the checked commit's history.\n\
     --record: deliberately replace docs/ratchets.json.\n\
     --revision: measure a Git commit instead of the working tree.\n\
     --against: with --check, also refuse increases to the recorded baseline\n\
@@ -102,6 +103,10 @@ fn run() -> Result<bool> {
     let baseline = if mode == Mode::Check {
         let baseline: Snapshot = serde_json::from_slice(&std::fs::read(&baseline_path)?)?;
         baseline.validate()?;
+        let checked = tree::commit_of(&root, revision.as_deref())?;
+        if let Some(line) = tree::source_in_history(&root, &baseline.source_commit, &checked)? {
+            eprintln!("ratchet: {line}");
+        }
         Some(baseline)
     } else {
         None
@@ -248,6 +253,18 @@ mod tests {
 
     fn read(args: &[&str]) -> Result<crate::Arguments> {
         arguments_from(args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    #[test]
+    fn the_help_names_the_refusal_of_a_record_outside_the_history() {
+        assert!(
+            crate::HELP.contains(
+                "--check: fail on increases against docs/ratchets.json, and refuse a record\n\
+                 whose source_commit is not in the checked commit's history."
+            ),
+            "{}",
+            crate::HELP
+        );
     }
 
     #[test]
