@@ -34,6 +34,7 @@ impl BeefIndex {
             proven_again: SeededHashSet::default(),
             txs: SeededHashMap::default(),
             last_raw: None,
+            last_raw_repeat: None,
             subject_entry: None,
             subject: None,
             atomic: false,
@@ -484,6 +485,16 @@ impl BeefIndex {
             && usize::try_from(body.wire_len()).is_ok_and(is_ambiguous_merkle_leaf)
             && self.proven.contains_key(txid);
         let new = !self.txs.contains_key(txid);
+        // The last raw transaction's txid folded where an entry of it exists,
+        // the fold or the entry written before the last copy: a copy held for
+        // a parent and released late, or the last copy released over an
+        // earlier one (a txid-only entry written after it is no repeat). The
+        // last-entry answer reads it as a repeat (bsv-rs#1296).
+        if let (Some(last), Some(entry)) = (self.last_raw, self.txs.get(txid)) {
+            if last.txid == *txid && offset.min(entry.at) < last.offset {
+                self.last_raw_repeat = Some(*txid);
+            }
+        }
         match self.txs.get_mut(txid) {
             Some(entry) => {
                 if !entry.raw {
@@ -532,6 +543,78 @@ impl BeefIndex {
         }
         if self.subject == Some(*txid) && later(self.subject_entry) {
             self.subject_entry = Some(entry);
+        }
+    }
+
+    /// The txid of the last raw transaction folded in (the bundle's
+    /// last-written transaction), when one has been.
+    pub(super) fn last_raw_txid(&self) -> Option<Hash32> {
+        self.last_raw.map(|e| e.txid)
+    }
+
+    /// Whether `txid` is already an entry of the index, raw or txid-only
+    /// (bsv-rs#1296): read when a raw transaction is peeked, so the last-entry
+    /// answer can tell that the last-written txid was written before (a
+    /// spender may have folded against the earlier entry without being held).
+    pub(super) fn is_entered(&self, txid: &Hash32) -> bool {
+        self.txs.contains_key(txid)
+    }
+
+    /// Whether the last raw transaction's txid was folded again from a copy
+    /// written before it (bsv-rs#1296): a copy held for a parent when the last
+    /// one was read, which the peek's [`is_entered`](Self::is_entered) cannot
+    /// see, released and folded after the txid was entered.
+    pub(super) fn last_raw_entered_earlier(&self) -> bool {
+        self.last_raw
+            .is_some_and(|last| self.last_raw_repeat == Some(last.txid))
+    }
+
+    /// The index as a [`Cursor`](super::Cursor) carries it (bsv-rs#1296): the
+    /// repeat mark is not written to a cursor's bytes, so it is cleared here
+    /// and a cursor equals its own round trip. A resumed reader does not read
+    /// it: past the last raw transaction it answers
+    /// [`Resumed`](super::LastEntryUndetermined::Resumed), and a later raw
+    /// transaction folds its own mark.
+    pub(super) fn for_cursor(&self) -> Self {
+        let mut index = self.clone();
+        index.last_raw_repeat = None;
+        index
+    }
+
+    /// The [`LastEntrySpend`](super::LastEntrySpend) answer from this index
+    /// and a reader's last candidate ([`last_entry_spend_of`](super::last_entry_spend_of)).
+    pub(super) fn last_entry_spend(
+        &self,
+        candidate: Option<(Hash32, Option<Hash32>, bool)>,
+    ) -> super::LastEntrySpend {
+        super::last_entry_spend_of(
+            self.last_raw_txid(),
+            self.last_raw_entered_earlier(),
+            candidate,
+        )
+    }
+
+    /// The earliest transaction in wire order held to spend `parent`
+    /// ([`Deferred::earliest_spender_of`](super::deferred::Deferred::earliest_spender_of)),
+    /// read before `parent`'s fold wakes its waiters (bsv-rs#1296).
+    pub(super) fn earliest_spender_of(&self, parent: &Hash32) -> Option<Hash32> {
+        self.deferred.earliest_spender_of(parent)
+    }
+
+    /// The last-entry spend candidate at `element`, read BEFORE it folds and
+    /// wakes its waiters (bsv-rs#1296): for a raw transaction, its txid, its
+    /// earliest held spender and whether its txid was already an entry; `None` for
+    /// any other element, so a caller leaves its current candidate. Both the
+    /// synchronous and asynchronous readers record through this one peek.
+    pub(super) fn candidate_for(
+        &self,
+        element: &Element,
+    ) -> Option<(Hash32, Option<Hash32>, bool)> {
+        match element {
+            Element::Tx { txid, .. } => {
+                Some((*txid, self.earliest_spender_of(txid), self.is_entered(txid)))
+            }
+            _ => None,
         }
     }
 

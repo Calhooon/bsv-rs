@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use bsv_rs::transaction::beef_stream::{BeefIndex, Stop};
 use bsv_rs::transaction::{
     verify_stream, verify_stream_structure, Beef, BeefStream, BeefTx, Element, Headers, Kind,
-    MerkleHash, MerklePath, MerklePathLeaf, Transaction, Txid, Verdict, BEEF_V1, BEEF_V2,
+    MerkleHash, MerklePath, MerklePathLeaf, Progress, StreamVerifier, Transaction, Txid, Verdict,
+    BEEF_V1, BEEF_V2,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -103,6 +104,35 @@ fn the_two_readers_agree(data: &[u8]) {
             (answer, _) => panic!("the two readers disagree: {answer:?}; {stream:?}"),
         },
     }
+}
+
+/// The two readers answer alike whether the last-written transaction is
+/// spent (bsv-rs#1296): on bytes both accept, the structure-only streaming
+/// reader's `last_entry_spend` at its verdict equals the whole-buffer
+/// reader's, read before any sort.
+fn the_readers_agree_on_the_last_entry(data: &[u8]) {
+    let mut reader = StreamVerifier::structure_only(data, leading_roots(data), None);
+    let verdict = loop {
+        match reader.step().expect("a slice reads") {
+            Progress::Verdict(v) => break v,
+            Progress::Stepped => {}
+        }
+    };
+    if !matches!(verdict, Verdict::Valid { .. }) {
+        return;
+    }
+    let Ok(beef) = Beef::from_binary(data) else {
+        return;
+    };
+    let whole = beef.last_entry_spend();
+    if beef.clone().verify_structure().is_err() {
+        return;
+    }
+    assert_eq!(
+        reader.last_entry_spend(),
+        whole,
+        "the readers part on the last entry's spend"
+    );
 }
 
 /// `merge_beef`'s verdict from its pre-pass is the literal round trip's
@@ -412,6 +442,7 @@ fn an_edited_element_never_panics_the_fold(data: &[u8]) {
 
 fuzz_target!(|data: &[u8]| {
     the_two_readers_agree(data);
+    the_readers_agree_on_the_last_entry(data);
     every_decoded_element_agrees_with_itself(data);
     an_edited_element_never_panics_the_fold(data);
 

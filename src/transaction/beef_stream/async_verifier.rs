@@ -7,8 +7,8 @@ use crate::transaction::chain_tracker::{ChainTracker, ChainTrackerError};
 
 use super::evaluation::Evaluation;
 use super::{
-    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Hash32, Judge, Step,
-    Verdict,
+    display_hex, AsyncStreamVerifier, BeefDecoder, BeefIndex, Cursor, Element, Hash32, Judge,
+    LastEntrySpend, Step, Verdict,
 };
 
 // ---------------------------------------------------------------------------
@@ -55,6 +55,7 @@ impl AsyncStreamVerifier {
             decoder: BeefDecoder::new(),
             judge: Judge::new(subject, BeefIndex::new()),
             evaluation: Evaluation::NONE,
+            last_spend: None,
         }
     }
 
@@ -64,6 +65,7 @@ impl AsyncStreamVerifier {
             decoder: BeefDecoder::new(),
             judge: Judge::new(subject, BeefIndex::structure_only()),
             evaluation: Evaluation::NONE,
+            last_spend: None,
         }
     }
 
@@ -75,7 +77,17 @@ impl AsyncStreamVerifier {
             decoder: BeefDecoder::at(frame),
             judge,
             evaluation: Evaluation::NONE,
+            last_spend: None,
         }
+    }
+
+    /// Whether an unproven entry of the bundle spends its last full
+    /// transaction written ([`LastEntrySpend`], bsv-rs#1296); as
+    /// [`StreamVerifier::last_entry_spend`](super::StreamVerifier::last_entry_spend),
+    /// read once [`run`](Self::run) has returned a `Valid` verdict.
+    #[must_use]
+    pub fn last_entry_spend(&self) -> LastEntrySpend {
+        self.judge.index.last_entry_spend(self.last_spend)
     }
 
     /// The state after the elements read so far: meaningful between two
@@ -128,6 +140,12 @@ impl AsyncStreamVerifier {
                         self.judge.index.fold_bump_decoded(&bump, carried)
                     }
                     Step::Element(other) => {
+                        // Peek the earliest held spender before the fold wakes
+                        // its waiters (bsv-rs#1296); see the sync reader. The
+                        // dup flag marks a repeated last-written txid.
+                        if let Some(candidate) = self.judge.index.candidate_for(&other) {
+                            self.last_spend = Some(candidate);
+                        }
                         let from = self.judge.start_of(&other);
                         // An unproven transaction's spends read the mining
                         // tip.

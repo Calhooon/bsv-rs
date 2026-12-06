@@ -163,8 +163,10 @@ mod index;
 mod stream;
 pub use stream::StreamError;
 mod verdict;
-use verdict::Folded;
-pub use verdict::{MiningCheck, SpendRefusal, Stop, Verdict};
+use verdict::{last_entry_spend_of, Folded};
+pub use verdict::{
+    LastEntrySpend, LastEntryUndetermined, MiningCheck, SpendRefusal, Stop, Verdict,
+};
 mod verifier;
 pub use verifier::{
     referenced_outpoints, resume, verify_stream, verify_stream_structure, verify_stream_two_pass,
@@ -447,6 +449,12 @@ pub struct BeefIndex {
     /// ambiguous-length rule), read back through [`Cursor::tip`].
     /// [`RawProof::NotRecorded`] for a cursor an earlier version wrote.
     last_raw: Option<RawEntry>,
+    /// A txid folded a second time from a copy written before the last raw
+    /// transaction while that txid was the last raw transaction's (a copy
+    /// held for a parent and released after the later copy was read;
+    /// bsv-rs#1296, [`StreamVerifier::last_entry_spend`]). One `Option`, never
+    /// a table: it answers only while it names the last raw transaction.
+    last_raw_repeat: Option<Hash32>,
     /// The atomic subject folded as a raw transaction (its latest copy, as
     /// `last_raw`), read through [`Cursor::subject`]; `None` until it is read.
     subject_entry: Option<RawEntry>,
@@ -548,6 +556,13 @@ pub struct StreamVerifier<R, H> {
     /// The transaction a pause left in hand and the input it reached.
     held: Option<(Element, u32)>,
     evaluation: Evaluation,
+    /// The last raw transaction element read, the earliest entry held to spend
+    /// it (if any), and whether its txid was already an entry, raw or
+    /// txid-only, when it was read (bsv-rs#1296,
+    /// [`StreamVerifier::last_entry_spend`]). Peeked before
+    /// each raw transaction folds, so the last one's spenders are complete; one
+    /// `Option`, never a per-input table.
+    last_spend: Option<(Hash32, Option<Hash32>, bool)>,
 }
 
 /// The asynchronous reader: the decoder and the index between two chunks.
@@ -555,4 +570,9 @@ pub struct AsyncStreamVerifier {
     decoder: BeefDecoder,
     judge: Judge,
     evaluation: Evaluation,
+    /// The last raw transaction element read, the earliest entry held to spend
+    /// it (if any), and whether its txid was already an entry, raw or
+    /// txid-only, when it was read (bsv-rs#1296,
+    /// [`AsyncStreamVerifier::last_entry_spend`]).
+    last_spend: Option<(Hash32, Option<Hash32>, bool)>,
 }

@@ -1,7 +1,9 @@
 //! `impl Beef`: the constructors, BUMP and txid-only doors, the trim, validation, sort, readers.
 
 use crate::primitives::{from_hex, Reader, SeededHashSet};
-use crate::transaction::beef_stream::{atomic_unreached, display_hex, Kind};
+use crate::transaction::beef_stream::{
+    atomic_unreached, display_hex, Kind, LastEntrySpend, LastEntryUndetermined,
+};
 use crate::transaction::beef_tx::{BeefTx, BEEF_V2};
 use crate::transaction::merkle_path::{MerkleHash, MerklePath};
 use crate::transaction::proof_ambiguity::{classify_proof_claim, ProofClaim};
@@ -606,6 +608,62 @@ impl Beef {
     /// Returns true if this is an Atomic BEEF.
     pub fn is_atomic(&self) -> bool {
         self.atomic_txid.is_some()
+    }
+
+    /// Whether an unproven entry of this BEEF spends its last full
+    /// transaction written ([`LastEntrySpend`], bsv-rs#1296): the whole-buffer
+    /// answer to the question the streaming readers answer at the stream's end
+    /// ([`StreamVerifier::last_entry_spend`](crate::transaction::StreamVerifier::last_entry_spend)).
+    ///
+    /// Because the reader accepts a BEEF in any entry order (bsv-rs#240), the
+    /// last entry is not guaranteed to be the dependency sink; this says
+    /// whether it is. A [`LastEntrySpend::UnprovenSpender`] names the earliest
+    /// spender in wire order; only an entry written in full without a BUMP
+    /// index counts as a spender, as a proven entry carries no `input_txids`
+    /// (see the type's documentation for the bounds this carries).
+    ///
+    /// The answer concerns the last full transaction written, the one a
+    /// no-txid [`Transaction::from_beef`](crate::transaction::Transaction::from_beef)
+    /// returns from a non-Atomic BEEF unless a txid-only entry is written after
+    /// it (then `from_beef` targets that entry and refuses, and the answer is
+    /// still about the last full transaction). When that transaction's txid is
+    /// written before it, in full or as a txid alone, the answer is
+    /// [`LastEntrySpend::NotDetermined`] with
+    /// [`LastEntryUndetermined::RepeatedLastEntry`], as the streaming readers
+    /// answer. If this BEEF's entries are not in the order read (a sort or an
+    /// edit, e.g. by [`verify_valid`](Self::verify_valid), reorders them in
+    /// place, or the BEEF was built in memory), the last-written transaction
+    /// can no longer be told from the entry list and the answer is
+    /// [`LastEntryUndetermined::NotInWireOrder`]. Read it on a BEEF in the
+    /// order read, before a sort, or use the streaming reader.
+    ///
+    /// On an Atomic BEEF the answer still concerns the last full transaction
+    /// written, not the subject the header names; read the subject's spenders
+    /// by naming it.
+    #[must_use]
+    pub fn last_entry_spend(&self) -> LastEntrySpend {
+        if !self.wire_order() {
+            return LastEntrySpend::NotDetermined {
+                reason: LastEntryUndetermined::NotInWireOrder,
+            };
+        }
+        let Some(at) = self.txs().iter().rposition(|t| t.tx().is_some()) else {
+            return LastEntrySpend::NoTransaction;
+        };
+        let id = self.txs()[at].txid();
+        // A last-written txid written before it, raw or txid-only: the
+        // streaming reader cannot tell whether a spender folded against the
+        // earlier entry, so both readers answer `NotDetermined` rather than
+        // guess (bsv-rs#1296). A txid-only entry written after it is no repeat.
+        if self.txs()[..at].iter().any(|t| t.txid() == id) {
+            return LastEntrySpend::NotDetermined {
+                reason: LastEntryUndetermined::RepeatedLastEntry,
+            };
+        }
+        match self.txs().iter().find(|t| t.input_txids().contains(&id)) {
+            Some(spender) => LastEntrySpend::UnprovenSpender { by: spender.txid() },
+            None => LastEntrySpend::NoUnprovenSpender,
+        }
     }
 
     /// Returns a shallow clone of this BEEF.

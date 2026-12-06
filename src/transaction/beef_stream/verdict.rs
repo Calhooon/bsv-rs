@@ -315,3 +315,193 @@ impl From<Stop> for Verdict {
         }
     }
 }
+
+/// The [`LastEntrySpend`] answer from a stream reader's state: the txid of the
+/// last raw transaction folded, whether an element written before it entered
+/// the same txid ([`last_raw_entered_earlier`](super::BeefIndex::last_raw_entered_earlier)),
+/// and the candidate `(peeked txid, its earliest held spender, whether its
+/// txid was already an entry)` recorded at the last raw transaction element
+/// (bsv-rs#1296). The candidate's txid is the last raw transaction (the last
+/// raw element read is the one with the greatest offset), so it answers for
+/// [`last_raw`](super::BeefIndex::last_raw_txid).
+///
+/// When the last entry's txid was written before it, raw or txid-only, a
+/// spender may have folded against the earlier entry and left no trace, so the
+/// answer is [`LastEntryUndetermined::RepeatedLastEntry`]. When the candidate
+/// does not cover the current last raw transaction (its txid differs, or no
+/// candidate was recorded this reading), the last entry's spend relationship
+/// is not available: a reader resumed from a [`Cursor`](super::Cursor) taken
+/// after the last transaction folded does not carry the candidate, which is
+/// read before the fold wakes its waiters, so it answers
+/// [`LastEntrySpend::NotDetermined`] with [`LastEntryUndetermined::Resumed`]
+/// rather than guess.
+pub(super) fn last_entry_spend_of(
+    last_raw: Option<Hash32>,
+    entered_earlier: bool,
+    candidate: Option<(Hash32, Option<Hash32>, bool)>,
+) -> LastEntrySpend {
+    let Some(last) = last_raw else {
+        return LastEntrySpend::NoTransaction;
+    };
+    if entered_earlier {
+        return LastEntrySpend::NotDetermined {
+            reason: LastEntryUndetermined::RepeatedLastEntry,
+        };
+    }
+    match candidate {
+        Some((peeked, _, true)) if peeked == last => LastEntrySpend::NotDetermined {
+            reason: LastEntryUndetermined::RepeatedLastEntry,
+        },
+        Some((peeked, Some(by), false)) if peeked == last => LastEntrySpend::UnprovenSpender {
+            by: crate::transaction::Txid::from_wire_bytes(by),
+        },
+        Some((peeked, None, false)) if peeked == last => LastEntrySpend::NoUnprovenSpender,
+        // The candidate does not cover the current last raw transaction: a
+        // reader resumed past it (the candidate is read before the last
+        // transaction's fold wakes its waiters and is not carried in the
+        // cursor), so the relationship is not available here.
+        _ => LastEntrySpend::NotDetermined {
+            reason: LastEntryUndetermined::Resumed,
+        },
+    }
+}
+
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::LastEntrySpend;
+/// Whether any UNPROVEN entry of a BEEF spends the bundle's last-written full
+/// transaction: the last entry written as a transaction, not as a txid alone.
+/// The variant names carry this scope: only an unproven entry's inputs count
+/// as a spend, so [`NoUnprovenSpender`](Self::NoUnprovenSpender) is not a
+/// guarantee that nothing spends the last entry. A caller that must also rule
+/// out a PROVEN spender (a confirmed entry that names the last-written
+/// transaction as one of its inputs, which this answer does not reflect) names
+/// the subject ([`from_beef`](crate::transaction::Transaction::from_beef) with
+/// `Some(txid)`), uses Atomic BEEF
+/// ([`from_atomic_beef`](crate::transaction::Transaction::from_atomic_beef)), or
+/// checks the last-written transaction's own proof and chain state.
+///
+/// Since the reader accepts a BEEF in any entry order (bsv-rs#240), the last
+/// entry is no longer guaranteed to be the bundle's dependency sink: another
+/// entry of the same bundle may spend one of its outputs. This answer names
+/// that relationship at the stream's end, so a caller that must know it keeps
+/// no per-input source id to learn it.
+///
+/// # Which transaction
+///
+/// The answer concerns the last full transaction written (the stream's
+/// [`Cursor::tip`](crate::transaction::beef_stream::Cursor); the whole-buffer
+/// reader's last raw entry). That is the transaction
+/// [`Transaction::from_beef`](crate::transaction::Transaction::from_beef) with
+/// no txid returns from a non-Atomic BEEF (the TypeScript SDK's `fromAnyBeef`
+/// "last entry" fallback) unless a txid-only entry is written after it: then
+/// the answer still concerns the last full transaction, while a no-txid
+/// `from_beef` targets the txid-only entry and refuses, so the answer is not
+/// about the transaction that door would return. On an Atomic BEEF the answer
+/// likewise concerns the last full transaction written, not the subject the
+/// header names.
+///
+/// # When to read it
+///
+/// Read it after a reading that ended [`Valid`](crate::transaction::beef_stream::Verdict::Valid).
+/// On any other verdict the reading stopped where it refused, so the answer
+/// covers only the transactions folded before that point (a refusal ahead of
+/// every full transaction answers [`NoTransaction`](Self::NoTransaction)). A
+/// `Valid` verdict is NOT this answer: validity means the bundle is well
+/// formed and its proofs check, never that the last (or any) entry is unspent.
+///
+/// # What a spend means here, and its bounds
+///
+/// Only an UNPROVEN entry's inputs count as a spend: an entry written in full
+/// without a BUMP index. An entry whose proof vouches for its inputs does not
+/// carry its input txids (bsv-rs#240), and the streaming reader resolves
+/// spends against the unproven entries it already holds, so a PROVEN entry
+/// that names the last-written transaction as one of its inputs is NOT
+/// reflected: the readers answer [`NoUnprovenSpender`](Self::NoUnprovenSpender)
+/// for it. A proven ancestor sits in every ordinary bundle (the funding
+/// proof), so refusing to answer whenever one is present would answer nothing
+/// useful.
+///
+/// Where a shape cannot be answered within the streaming reader's flat memory
+/// the answer is [`NotDetermined`](Self::NotDetermined) by its type: a reader
+/// resumed from a [`Cursor`](crate::transaction::beef_stream::Cursor) taken
+/// after the last transaction folded
+/// ([`Resumed`](LastEntryUndetermined::Resumed)), and a bundle in which the
+/// last full transaction's txid is written before it, in full or as a txid
+/// alone, where a spender may have folded against the earlier entry
+/// ([`RepeatedLastEntry`](LastEntryUndetermined::RepeatedLastEntry)). A txid
+/// alone written AFTER the last full transaction is no repeat.
+///
+/// On bundles of up to six entries generated from a small alphabet (raw
+/// unproven, raw proven and txid-only entries, spend edges in every direction
+/// against the wire order, a txid written more than once), every reader that
+/// accepts a bundle (the whole-buffer reader read before a sort, and the
+/// synchronous and asynchronous streaming readers with and without spend
+/// checks) answers what the definition above answers
+/// (`tests/beef_last_entry_spend_property_1296.rs`, 40,000 seeded cases).
+///
+/// Entry ORDER is not judged and no "ordered" mode is offered: the reference's
+/// writers produce bundles whose entries are not in dependency order (0.8.1
+/// dropped that refusal; `Transaction::to_beef` and the Go and TypeScript
+/// writers), so a reader that refused on order would refuse honest bundles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LastEntrySpend {
+    /// No unproven entry of the bundle spends the last-written transaction. A
+    /// proven entry that names it as an input is not reflected (see the bounds
+    /// on proven entries above), so this is not a guarantee that nothing spends
+    /// the last entry.
+    NoUnprovenSpender,
+    /// An unproven entry of the bundle spends the last-written transaction.
+    UnprovenSpender {
+        /// The earliest spender in wire order.
+        by: crate::transaction::Txid,
+    },
+    /// The bundle carries no full transaction, so there is none to ask about.
+    NoTransaction,
+    /// The relationship cannot be determined within the reader's flat memory;
+    /// the reader does not guess. The [`reason`](Self::NotDetermined::reason)
+    /// names the shape.
+    NotDetermined {
+        /// Why the last entry's spend relationship is not available.
+        reason: LastEntryUndetermined,
+    },
+}
+}
+
+crate::util::non_exhaustive::non_exhaustive_enum! {
+    path = bsv_rs::transaction::beef_stream::LastEntryUndetermined;
+/// Why [`LastEntrySpend::NotDetermined`] was answered: a shape the streaming
+/// reader cannot resolve in flat memory without keeping one record per entry,
+/// which it does not (bsv-rs#1296). The reader never guesses a
+/// [`NoUnprovenSpender`](LastEntrySpend::NoUnprovenSpender) for these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LastEntryUndetermined {
+    /// The reader was resumed from a [`Cursor`](crate::transaction::beef_stream::Cursor)
+    /// taken after the last-written transaction folded. The spend candidate is
+    /// read before that transaction's fold wakes its waiters and is not carried
+    /// in the cursor, so a resumed reader that does not read a later
+    /// transaction cannot recover it. A single pass (no resume), or a resume
+    /// whose remaining bytes carry the last-written transaction, answers
+    /// without this. A reading paused inside a transaction's scripts
+    /// ([`Timed::Paused`](crate::transaction::beef_stream::Timed)) answers
+    /// `NotDetermined` too, with this reason unless the paused transaction's
+    /// txid is the last one folded (then [`RepeatedLastEntry`](Self::RepeatedLastEntry)):
+    /// its candidate is read and it has not folded yet.
+    Resumed,
+    /// The last full transaction's txid is written before it in the bundle,
+    /// in full or as a txid alone. A spender of it may have folded against the
+    /// earlier entry without being held, leaving no trace in the reader's flat
+    /// state, so the reader does not assert it unspent. A txid alone written
+    /// after it is no repeat.
+    RepeatedLastEntry,
+    /// The whole-buffer [`Beef`](crate::transaction::Beef)'s entries are not in
+    /// the order they were read: it was sorted or edited (e.g. by
+    /// [`verify_valid`](crate::transaction::Beef::verify_valid)), or it was
+    /// built in memory (`Beef::new` and the merge doors) rather than read, so
+    /// the last-WRITTEN transaction can no longer be told from the entry list.
+    /// Ask on a BEEF in the order read (before a sort), or use the streaming
+    /// reader, which tracks the last-written transaction by its wire position.
+    NotInWireOrder,
+}
+}

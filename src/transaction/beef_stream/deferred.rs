@@ -320,6 +320,17 @@ impl Deferred {
         self.ready.remove(&at);
         self.bytes -= tx.held_bytes();
     }
+
+    /// The earliest held transaction in wire order whose inputs name `parent`
+    /// (bsv-rs#1296): its txid, or `None` when nothing held spends `parent`.
+    /// Read before a parent's arrival wakes its waiters, so a reader can tell
+    /// whether the bundle's last-written transaction is spent without keeping
+    /// one source id per input. A held transaction is unproven, so a proven
+    /// entry never appears here.
+    pub(super) fn earliest_spender_of(&self, parent: &Hash32) -> Option<Hash32> {
+        let at = self.waiting.get(parent)?.iter().copied().min()?;
+        self.held.get(&at).map(|tx| tx.txid)
+    }
 }
 
 /// The index's side of the deferral: a transaction held for a parent, and

@@ -22,12 +22,30 @@ impl Transaction {
     /// takes [`from_beef_subject`](Self::from_beef_subject), which links
     /// nothing and meets no budget (#101).
     ///
+    /// With no txid the target is `atomic_txid ?? the last entry` (the
+    /// TypeScript SDK's `fromAnyBeef` fallback). Because the reader accepts a
+    /// non-Atomic BEEF whatever the order of its entries (bsv-rs#240), the LAST
+    /// entry is NOT guaranteed to be the bundle's dependency sink: another
+    /// entry of the same BEEF may spend one of its outputs. A caller that needs
+    /// a specific transaction out of a non-Atomic BEEF should name its txid
+    /// (`Some(txid)`) or use Atomic BEEF
+    /// ([`from_atomic_beef`](Self::from_atomic_beef)), rather than relying on
+    /// `None`. To learn whether the last entry is spent by another entry,
+    /// without keeping one source id per input, read
+    /// [`Beef::last_entry_spend`](crate::transaction::Beef::last_entry_spend)
+    /// or the streaming reader's
+    /// [`StreamVerifier::last_entry_spend`](crate::transaction::StreamVerifier::last_entry_spend).
+    /// That answer concerns the last full transaction written, this door's
+    /// target unless a txid-only entry is written after it (then this door
+    /// targets the txid-only entry and refuses).
+    ///
     /// # Arguments
     ///
     /// * `beef` - The BEEF binary data
     /// * `txid` - Optional txid to extract (a [`Txid`] since #843b:
     ///   `Some(text.parse()?)` from text). If None, returns the Atomic BEEF's
-    ///   subject, else the last transaction.
+    ///   subject, else the last entry's transaction (refused when the last
+    ///   entry is a txid alone; no sink guarantee, above).
     ///
     /// # Returns
     ///
@@ -46,7 +64,9 @@ impl Transaction {
     /// caller linking a large BEEF whose source it TRUSTS passes
     /// [`BeefLinkLimits::unbounded`](crate::transaction::BeefLinkLimits::unbounded)
     /// to restore the old, unbounded linking. The txid is a [`Txid`] since
-    /// #843b, as [`from_beef`](Self::from_beef)'s is.
+    /// #843b, as [`from_beef`](Self::from_beef)'s is; with no txid the last
+    /// entry of a non-Atomic BEEF is not guaranteed to be the dependency sink
+    /// (bsv-rs#240, see [`from_beef`](Self::from_beef)).
     #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
     pub fn from_beef_with_limits(
         beef: &[u8],
@@ -130,7 +150,10 @@ impl Transaction {
     /// therefore gets the same answer here, without paying — or being refused
     /// by — the #749 re-materialization bound that [`from_beef`](Self::from_beef)
     /// applies for the ancestry it does not use. Target resolution is
-    /// `from_beef`'s: `txid ?? atomic_txid ?? the last entry`.
+    /// `from_beef`'s: `txid ?? atomic_txid ?? the last entry`, with the same
+    /// caveat: the last entry of a non-Atomic BEEF is not guaranteed to be the
+    /// dependency sink (bsv-rs#240); name the txid or use Atomic BEEF, and see
+    /// [`Beef::last_entry_spend`](crate::transaction::Beef::last_entry_spend).
     #[allow(clippy::missing_errors_doc)] // as `from_beef`, its sibling
     pub fn from_beef_subject(beef: &[u8], txid: Option<Txid>) -> Result<Self> {
         let parsed = Beef::from_binary(beef)?;

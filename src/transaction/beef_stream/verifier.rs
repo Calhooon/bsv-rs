@@ -6,8 +6,8 @@ use crate::primitives::SeededHashSet;
 
 use super::evaluation::{self, Evaluation};
 use super::{
-    BeefDecoder, BeefIndex, BeefStream, Cursor, Element, Frame, Hash32, Headers, Judge, Pending,
-    Reason, Referenced, Refusal, StreamError, StreamVerifier, Verdict,
+    BeefDecoder, BeefIndex, BeefStream, Cursor, Element, Frame, Hash32, Headers, Judge,
+    LastEntrySpend, Pending, Reason, Referenced, Refusal, StreamError, StreamVerifier, Verdict,
 };
 
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ impl Judge {
     pub(super) fn cursor(&self, decoder: &BeefDecoder) -> Cursor {
         Cursor {
             frame: decoder.frame.clone(),
-            index: self.index.clone(),
+            index: self.index.for_cursor(),
             subject: self.subject,
             pending: self.resume_at,
         }
@@ -193,6 +193,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
             verdict: None,
             held: None,
             evaluation: Evaluation::NONE,
+            last_spend: None,
         }
     }
 
@@ -202,7 +203,7 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
         match &self.held {
             Some((Element::Tx { offset, txid, .. }, input)) => Cursor {
                 frame: self.boundary.clone(),
-                index: self.judge.index.clone(),
+                index: self.judge.index.for_cursor(),
                 subject: self.judge.subject,
                 pending: Some(Pending {
                     offset: *offset,
@@ -217,6 +218,24 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
     /// The index.
     pub fn index(&self) -> &BeefIndex {
         &self.judge.index
+    }
+
+    /// Whether an unproven entry of the bundle spends its last full
+    /// transaction written ([`LastEntrySpend`], bsv-rs#1296), read once the
+    /// reading has reached a [`Valid`](Verdict::Valid) verdict. Because the
+    /// reader accepts a BEEF in any entry order (bsv-rs#240), the last entry is
+    /// not guaranteed to be the dependency sink; this says whether it is, so a
+    /// caller need not keep one source id per input. A txid-only entry written
+    /// after the last full transaction does not change which transaction the
+    /// answer concerns (see the type's documentation).
+    ///
+    /// Before the end, or after another verdict, it reflects the transactions
+    /// folded so far. It adds no state that grows with the bundle: the answer
+    /// is drawn from the held set the reader already keeps (bsv-rs#240), one
+    /// `Option` in the reader and one in its index.
+    #[must_use]
+    pub fn last_entry_spend(&self) -> LastEntrySpend {
+        self.judge.index.last_entry_spend(self.last_spend)
     }
 
     /// Reads and folds one element, or ends the reading.
@@ -268,6 +287,17 @@ impl<R: Read, H: Headers> StreamVerifier<R, H> {
                 (element, from)
             }
         };
+        // Peek the earliest held entry spending this transaction BEFORE the
+        // fold wakes its waiters (bsv-rs#1296): the last raw transaction is
+        // read last, so its spenders are complete here, and the candidate is
+        // overwritten by each raw transaction so the last one survives. The
+        // dup flag records whether this txid is already an entry, raw or
+        // txid-only, so a repeated last entry (whose spender may have folded
+        // against the earlier entry) is answered `NotDetermined`, not a
+        // guessed `NoUnprovenSpender`.
+        if let Some(candidate) = self.judge.index.candidate_for(&element) {
+            self.last_spend = Some(candidate);
+        }
         let folded = match &element {
             Element::Bump(_) => self
                 .judge

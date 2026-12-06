@@ -263,3 +263,23 @@ fn a_header_padded_with_one_character_is_trimmed_as_the_reference_trims_it_815()
         "cells read otherwise than the reference: {differ:?}"
     );
 }
+
+/// A JSON `null` on an output's `txid` hint is no hint: the facilitator
+/// refuses the answer in the normalizer's words, as it refuses a number there
+/// (`normalizeLookupOutput`, `ts-stack@edf6e03` `LookupResolver.ts:347-350`),
+/// where the serde type reads the same `null` as absent (bsv-rs#1296).
+#[test]
+fn a_null_txid_hint_is_refused_by_the_json_reader_1296() {
+    for hint in ["null", "5"] {
+        let body = format!(
+            r#"{{"type":"output-list","outputs":[{{"beef":[1],"outputIndex":0,"txid":{hint}}}]}}"#
+        );
+        assert_eq!(
+            text(read_json_answer(body.as_bytes(), 4096)),
+            text(Err(Error::OverlayError(
+                "Malformed lookup response: output 0 txid is not 64 hex digits".into()
+            ))),
+            "{hint}"
+        );
+    }
+}
