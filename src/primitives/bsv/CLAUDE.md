@@ -7,20 +7,20 @@ This module provides BSV blockchain-specific operations including transaction si
 
 ## Files
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `mod.rs` | 75 | Module declarations and re-exports |
-| `sighash.rs` | 503 | BIP-143 style sighash computation for transaction signing: the constants, the parsed types, `parse_transaction`, `SighashParams`, the three midstate functions, the free digest functions; the module's public paths (it re-exports what its files below hold) |
-| `sighash/cache.rs` | 285 | `SighashCache` (the midstates over a borrowed transaction) and `bip143_preimage`, the one writer of the BIP-143 preimage |
-| `sighash/dispatch.rs` | 464 | `TxSighashCache` (the owned midstates the interpreter shares, `hashing_work`), the dispatch to the digest the node checks, the original (pre-fork) digest and its scriptCode walk, `after_last_code_separator` |
-| `sighash/midstate_tests.rs` | 157 | Unit tests: parsing, the constants, the three midstate functions |
-| `sighash/cache_tests.rs` | 442 | Unit tests of both caches against the free functions, the work reservation, and the original digest's scriptCode walk |
-| `tx_signature.rs` | 309 | Transaction signatures with sighash scope (checksig format) |
-| `schnorr.rs` | 413 | Schnorr ZK proofs for ECDH shared secret verification |
-| `polynomial.rs` | 469 | Polynomial operations for Lagrange interpolation, `value_at` with one modular inverse for the whole call (#880); `PointInFiniteField::from_string` the reference's bounded canonical reading (#854) |
-| `shamir.rs` | 612 | BRC-140 Shamir backup, the reference's writer and reader (#854); `split_private_key_with` (bsv-rs#180); `refuse_degenerate_xs` reads the whole set's x values (no zero, no repeat, #854's security fix) |
-| `shamir_legacy.rs` | 150 | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, read by a deliberate call, each share bounded at the 65 bytes the old writer could write (#854) |
-| `shamir_tests.rs` | 642 | `shamir.rs`'s unit tests (moved for the file-size ratchet, bsv-rs#180) |
+| File | Purpose |
+|------|---------|
+| `mod.rs` | Module declarations and re-exports |
+| `sighash.rs` | BIP-143 style sighash computation for transaction signing: the constants, the parsed types, `parse_transaction`, `SighashParams`, the three midstate functions, the free digest functions; the module's public paths (it re-exports what its files below hold) |
+| `sighash/cache.rs` | `SighashCache` (the midstates over a borrowed transaction) and `bip143_preimage`, the one writer of the BIP-143 preimage |
+| `sighash/dispatch.rs` | `TxSighashCache` (the owned midstates the interpreter shares, `hashing_work`), the dispatch to the digest the node checks, the original (pre-fork) digest and its scriptCode walk, `after_last_code_separator` |
+| `sighash/midstate_tests.rs` | Unit tests: parsing, the constants, the three midstate functions |
+| `sighash/cache_tests.rs` | Unit tests of both caches against the free functions, the work reservation, and the original digest's scriptCode walk |
+| `tx_signature.rs` | Transaction signatures with sighash scope (checksig format) |
+| `schnorr.rs` | Schnorr ZK proofs for ECDH shared secret verification |
+| `polynomial.rs` | Polynomial operations for Lagrange interpolation, `value_at` with one modular inverse for the whole call (#880); `PointInFiniteField::from_string` the reference's bounded canonical reading (#854) |
+| `shamir.rs` | BRC-140 Shamir backup, the reference's writer and reader (#854); `split_private_key_with` (bsv-rs#180); `refuse_degenerate_xs` reads the whole set's x values (no zero, no repeat, #854's security fix) |
+| `shamir_legacy.rs` | `recover_private_key_from_legacy_backup`: a backup bsv-rs 0.8.5 or earlier wrote, read by a deliberate call, each share bounded at the 65 bytes the old writer could write (#854) |
+| `shamir_tests.rs` | `shamir.rs`'s unit tests (moved for the file-size ratchet, bsv-rs#180) |
 
 ## Key Exports
 
