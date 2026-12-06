@@ -38,11 +38,20 @@ baseline is not a measurement of the current PR").
    measurement and enters no cell of the table.
 4. Two attempts, interleaved: A then B, then B then A, by
    `tools/bench-compare --measure` on each tree and `--ab` over both pairs,
-   one lockfile and one corpus for all four runs.
+   one lockfile and one corpus for all four runs. The claimed rows may be
+   measured alone, `--measure --only <id>` (repeatable) on each of the four
+   runs with the same ids: each run then takes seconds and not the whole nine
+   benches' minutes, and `--ab` judges the named rows alone and says so after
+   its verdict. Item 3 holds for each of the four runs whatever their length:
+   a narrowed run taken at load is no measurement either and enters no cell of
+   the table. The clause "no other row regresses" of `KEEP` is then read from
+   one whole A/B of the two commits, since a narrowed run measures no other
+   row.
 5. For each claimed row, both medians (`p50_ns`) of each attempt and the
    spread of each side's two runs (the greater over the lesser).
-6. The memory rows of the four runs, and the allocation pins, if the change
-   allocates differently.
+6. The memory rows of the four runs (of the whole A/B where the four were
+   narrowed by `--only`, which holds no memory row), and the allocation pins,
+   if the change allocates differently.
 7. The guards, green on B: the node-parity vectors and the conformance corpus
    with every verdict and error text unchanged, a differential against the
    code it replaces, the fuzz targets that reach it, and the mutation pass

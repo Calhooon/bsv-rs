@@ -79,6 +79,36 @@ regression, the tool exits 5: not a pass and not a regression. Each attempt's
 table marks such a row `OVER <50 ns`. The base and the head of every attempt must be
 one machine, with one settings block, or exit 2.
 
+One row, or a few, can be measured alone (#1183): `--measure --only <id>`,
+repeatable, the ids as `run.json` names them.
+
+```sh
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --repo <A worktree> --only 'Hashing/sha256 (1KB)' --output <dir>/a1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'Hashing/sha256 (1KB)' --output <dir>/b1
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --only 'Hashing/sha256 (1KB)' --output <dir>/b2
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --measure --repo <A worktree> --only 'Hashing/sha256 (1KB)' --output <dir>/a2
+cargo run --locked --manifest-path tools/bench-compare/Cargo.toml -- --ab <dir>/a1/run.json <dir>/b1/run.json --ab <dir>/a2/run.json <dir>/b2/run.json
+```
+
+Each id is looked up in the tree's own inventory (Criterion's `--list` of the
+bench its prefix names, or of `hash_bench`, `primitives_bench`,
+`script_bench` and `memory_bench` for an id with no bench prefix); an id no
+bench lists is refused (exit 2) with the ids near it. The benches holding the
+named rows then run with one anchored filter (`^(<id>|...)$`, the regex
+crate's meta characters escaped) and the tool's own settings, and nothing
+else: no other bench, no memory line. `run.json` holds the named rows alone
+and an `only` member naming them, sorted; no `baseline.json` is written. A
+run without `--only` is what it was, its `run.json` byte for byte. `--ab`
+compares a narrowed run only with runs narrowed to the same ids (any other
+pair is exit 2), judges the named rows by the rule above, and prints
+`NARROWED to <n> rows (--only): <ids>; ...` after its verdict; a narrowed run
+is no whole run, so `--from-run` and `--record` refuse it. A row of
+`script_spend` needs `BSV_SCRIPT_CORPUS` as a whole run does. On the quiet
+host a narrowed run is held to the same load rule as a whole one
+([docs/SPEED-LOOP.md](../docs/SPEED-LOOP.md), "The rule"): a measurement
+taken at load enters no cell of the table, whatever its length. The hosted
+comparison (`bench.yml`) runs every row and does not use it.
+
 The rows judged are the rows both runs measured on the same input (#1247).
 `script_spend` is the one bench that reads the script corpus, and each run
 reports the corpus it read (its SHA-256, its row counts, the adapter). Where
@@ -304,7 +334,8 @@ public curve points.
 
 `BSV_SCRIPT_CORPUS` accepts `corpus/seed` or its `seed.jsonl`. Absence prints
 `SKIP script_spend` when that bench is run alone; the comparison tool requires
-it and fails closed unless given `--skip script_spend`. `--skip <bench>`
+it and fails closed unless given `--skip script_spend`, or unless the run is
+narrowed by `--only` to ids of no `script_spend` row. `--skip <bench>`
 (repeatable; one of `beef_stream`, `merkle_path`, `transaction_sign_verify`,
 `wire_codec`, `script_spend`, whose ids carry the bench's name) does not run
 that bench, records it as `skipped` in `run.json`, leaves its rows out of the

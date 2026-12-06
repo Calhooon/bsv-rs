@@ -143,6 +143,9 @@ struct Run {
     /// Benches not measured (`--skip`): neither a pass nor a regression.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<String>,
+    /// The rows a run narrowed by `--only` measured, sorted; empty for a whole run (#1183).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    only: Vec<String>,
 }
 
 impl Run {
@@ -206,6 +209,8 @@ struct Options {
     bench_repo: Option<PathBuf>,
     /// `--ab BASE HEAD`, once or twice: saved runs of the base and the head, one attempt each.
     ab: Vec<(PathBuf, PathBuf)>,
+    /// `--only ID`, repeatable, with `--measure`: the rows measured, sorted (#1183).
+    only: Vec<String>,
 }
 
 fn repository() -> Result<PathBuf> {
@@ -229,6 +234,7 @@ fn options(repo: &Path) -> Result<Options> {
     let mut measure = false;
     let mut bench_repo = None;
     let mut ab = Vec::new();
+    let mut only = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -255,6 +261,7 @@ fn options(repo: &Path) -> Result<Options> {
                 let head = args.next().ok_or("--ab needs a head run.json")?;
                 ab.push((PathBuf::from(base), PathBuf::from(head)));
             }
+            "--only" => only.push(args.next().ok_or("--only needs a row id")?),
             "--skip" => {
                 let bench = args.next().ok_or("--skip needs a bench name")?;
                 if !SKIPPABLE.contains(&bench.as_str()) {
@@ -267,6 +274,7 @@ fn options(repo: &Path) -> Result<Options> {
             "--help" | "-h" => {
                 println!("bench-compare [--record] [--baseline FILE] [--output DIR] [--from-run RUN.json] [--skip BENCH]...\n\
                     bench-compare --measure [--repo DIR] [--output DIR] [--skip BENCH]...\n\
+                    bench-compare --measure --only ID [--only ID]... [--repo DIR] [--output DIR]\n\
                     bench-compare --ab BASE.json HEAD.json [--ab BASE2.json HEAD2.json]\n\
                     Default: run all nine benches and fail any p99 increase over 5% against the baseline entry.\n\
                     Every mode but --measure also judges the run's memory line (beef_stream_memory, run with\n\
@@ -281,10 +289,13 @@ fn options(repo: &Path) -> Result<Options> {
                     --record replaces only this platform's baseline; use in a PR explicitly requesting a baseline update.\n\
                     --from-run compares saved evidence without rerunning; cannot be used with --record.\n\
                     --skip BENCH (repeatable) does not run BENCH; it is reported as skipped, never as a pass or a regression.\n\
+                    --only ID (repeatable, with --measure) measures the named rows alone, by an anchored filter;\n\
+                    an id no bench of the tree lists is refused with the ids near it. --ab judges such runs only\n\
+                    against runs narrowed to the same rows, and a narrowed run never enters the record.\n\
                     Exit 0 pass, 1 regression, 2 setup error, 3 no baseline entry for this platform/CPU/cores,\n\
                     4 an A/B attempt over the threshold that a second attempt must confirm,\n\
                     5 an A/B with no regression and rows over +5% in both attempts but not over 50 ns in both, which a hosted runner cannot resolve.\n\
-                    Set CARGO_TARGET_DIR outside the checkout and BSV_SCRIPT_CORPUS to corpus/seed.");
+                    Set CARGO_TARGET_DIR outside the checkout, and BSV_SCRIPT_CORPUS to corpus/seed unless --skip script_spend or every --only id is of another bench.");
                 std::process::exit(0);
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -311,6 +322,13 @@ fn options(repo: &Path) -> Result<Options> {
     if bench_repo.is_some() && !measure {
         return Err("--repo names the tree --measure runs".into());
     }
+    if !only.is_empty() && !measure {
+        return Err("--only narrows a --measure run".into());
+    }
+    if !only.is_empty() && !skip.is_empty() {
+        return Err("--only names the rows measured; cannot use --skip".into());
+    }
+    let only = only::normalized(&only)?;
     if from_run.is_some() && !skip.is_empty() {
         return Err(
             "--from-run compares the saved run as it names its skips; cannot use --skip".into(),
@@ -335,6 +353,7 @@ fn options(repo: &Path) -> Result<Options> {
         measure,
         bench_repo,
         ab,
+        only,
     })
 }
 
@@ -457,11 +476,20 @@ fn validate_measured(run: &Run) -> Result<()> {
     if let Some(id) = run.benchmarks.keys().find(|id| run.skips_id(id)) {
         return Err(format!("a skipped bench was measured: {id}").into());
     }
+    if !run.only.is_empty() {
+        only::validate_narrowed(run)?;
+    }
     Ok(())
 }
 
 fn validate_run(run: &Run) -> Result<()> {
     validate_measured(run)?;
+    if !run.only.is_empty() {
+        return Err(
+            "a run narrowed by --only is no whole run: it enters no record and no p99 comparison"
+                .into(),
+        );
+    }
     for id in required_ids() {
         if !run.skips_id(&id) && !run.benchmarks.contains_key(&id) {
             return Err(format!("missing benchmark: {id}").into());
@@ -575,10 +603,23 @@ fn require_memory_rows(run: &Run) -> Result<()> {
     Ok(())
 }
 
-fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<Run> {
-    if std::env::var_os("BSV_SCRIPT_CORPUS").is_none() && !skip.iter().any(|b| b == "script_spend")
+fn fresh_run(
+    repo: &Path,
+    output: &Path,
+    skip: &[String],
+    full: bool,
+    only: &[String],
+) -> Result<Run> {
+    let corpus_named = only.iter().any(|id| only::candidates(id) == [CORPUS_BENCH]);
+    if std::env::var_os("BSV_SCRIPT_CORPUS").is_none()
+        && (corpus_named || (only.is_empty() && !skip.iter().any(|b| b == "script_spend")))
     {
-        return Err("BSV_SCRIPT_CORPUS is required for the gate unless --skip script_spend".into());
+        return Err(if only.is_empty() {
+            "BSV_SCRIPT_CORPUS is required for the gate unless --skip script_spend"
+        } else {
+            "BSV_SCRIPT_CORPUS is required for a script_spend row named by --only"
+        }
+        .into());
     }
     let target = PathBuf::from(
         std::env::var_os("CARGO_TARGET_DIR").ok_or("set CARGO_TARGET_DIR outside the checkout")?,
@@ -599,23 +640,23 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<
         return Err("benchmark output must be outside the checkout".into());
     }
     let settings = Settings::default();
+    let targets = if only.is_empty() {
+        bench_targets(repo, skip, full)?
+    } else {
+        let inventory = only::inventory(repo, &target, &output, only)?;
+        let benches = only::benches_for(only, &inventory)?;
+        println!(
+            "ONLY {} rows (--only) from {}: {}",
+            only.len(),
+            benches.join(", "),
+            only.join(", ")
+        );
+        benches
+    };
     let mut command = Command::new("cargo");
     command
         .current_dir(repo)
-        .args(["bench", "--locked", "--features", &settings.features]);
-    for bench in bench_targets(repo, skip, full)? {
-        command.args(["--bench", bench]);
-    }
-    command.args([
-        "--",
-        "--noplot",
-        "--sample-size",
-        &settings.sample_size.to_string(),
-        "--warm-up-time",
-        &settings.warm_up_seconds.to_string(),
-        "--measurement-time",
-        &settings.measurement_seconds.to_string(),
-    ]);
+        .args(only::bench_args(&targets, &settings, only));
     command
         .env("CARGO_TARGET_DIR", &target)
         .env("CRITERION_HOME", output.join("criterion"))
@@ -662,11 +703,15 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<
         recorded_unix_seconds: timestamp()?,
         settings,
         corpus,
-        memory,
+        // A narrowed run judges times alone: the memory line is a whole run's (#91, #1183).
+        memory: if only.is_empty() { memory } else { Vec::new() },
         benchmarks,
         skipped: skip.to_vec(),
+        only: only.to_vec(),
     };
-    if full {
+    if !only.is_empty() {
+        validate_measured(&run)?;
+    } else if full {
         validate_run(&run)?;
         require_memory_rows(&run)?;
     } else {
@@ -674,8 +719,9 @@ fn fresh_run(repo: &Path, output: &Path, skip: &[String], full: bool) -> Result<
     }
     fs::write(output.join("run.json"), serde_json::to_vec_pretty(&run)?)?;
     // This run alone, in the baseline's shape: the scoreboard's input (#84),
-    // never written over benches/baseline.json. An A/B's base (another tree) writes none.
-    if !full {
+    // never written over benches/baseline.json. An A/B's base (another tree) writes none,
+    // nor does a run narrowed by --only (#1183).
+    if !full || !only.is_empty() {
         println!("Evidence: {}", output.join("run.json").display());
         return Ok(run);
     }
@@ -802,7 +848,11 @@ fn input_differs(base: &Run, head: &Run) -> Vec<String> {
 /// ([`input_differs`]). An attempt with no row left to compare is an error, never a pass.
 fn ab_compare(attempt: usize, base: &Run, head: &Run) -> Result<BTreeMap<String, Change>> {
     validate_measured(base)?;
-    validate_run(head)?;
+    if head.only.is_empty() {
+        validate_run(head)?;
+    } else {
+        validate_measured(head)?;
+    }
     if base.platform != head.platform || base.machine != head.machine {
         return Err("an A/B's base and head must be measured on one runner".into());
     }
@@ -906,6 +956,13 @@ fn skipped_lines(head: &Run) {
     }
 }
 
+/// A narrowed A/B names, after its verdict, the rows it judged and that no other was (#1183).
+fn narrowed_lines(head: &Run) {
+    if !head.only.is_empty() {
+        println!("{}", only::narrowed_line(&head.only));
+    }
+}
+
 /// The A/B verdict over one or two attempts: no row over in attempt 1 is a pass; attempt 1
 /// alone with rows over asks for a second ([`Outcome::Again`]); with two, a row fails
 /// only when it is over `+MARGIN` and over [`FLOOR_NS`] in both, a row over `+MARGIN` in both
@@ -916,6 +973,13 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
     let (Some(one), two) = (attempts.first(), attempts.get(1)) else {
         return Err("--ab needs an attempt".into());
     };
+    let runs = attempts.iter().flat_map(|(base, head)| [base, head]);
+    if runs.clone().any(|run| run.only != one.1.only) {
+        return Err(
+            "an A/B's runs were narrowed to other rows (--only): measure every run with the same ids"
+                .into(),
+        );
+    }
     let mut over_one = ab_compare(1, &one.0, &one.1)?;
     let mut apart = input_differs(&one.0, &one.1);
     let Some(two) = two else {
@@ -933,6 +997,7 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
         );
         apart_lines(&apart);
         skipped_lines(&one.1);
+        narrowed_lines(&one.1);
         return Ok(verdict);
     };
     if machine_key(&two.1) != machine_key(&one.1) {
@@ -1002,6 +1067,7 @@ fn ab_gate(attempts: &[(Run, Run)]) -> Result<Outcome> {
     );
     apart_lines(&apart);
     skipped_lines(&one.1);
+    narrowed_lines(&one.1);
     Ok(verdict)
 }
 
@@ -1087,13 +1153,19 @@ fn run() -> Result<Outcome> {
             None => repo.clone(),
         };
         // The head (this checkout) is held to the whole inventory; a base tree to sound rows.
-        fresh_run(&tree, &opts.output, &opts.skip, opts.bench_repo.is_none())?;
+        fresh_run(
+            &tree,
+            &opts.output,
+            &opts.skip,
+            opts.bench_repo.is_none(),
+            &opts.only,
+        )?;
         return Ok(Outcome::Pass);
     }
     let measured: Run = if let Some(path) = &opts.from_run {
         read_run(path)?
     } else {
-        fresh_run(&repo, &opts.output, &opts.skip, true)?
+        fresh_run(&repo, &opts.output, &opts.skip, true, &[])?
     };
     validate_run(&measured)?;
     let platform = machine_key(&measured);
@@ -1163,5 +1235,8 @@ fn main() {
 }
 
 mod memory;
+mod only;
+#[cfg(test)]
+mod only_tests;
 #[cfg(test)]
 mod tests;

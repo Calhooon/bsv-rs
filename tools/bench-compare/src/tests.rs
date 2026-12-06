@@ -46,7 +46,7 @@ fn refuses_partial_or_invalid_samples() {
     }
 }
 
-fn fixture() -> Run {
+pub(super) fn fixture() -> Run {
     let mut benchmarks = BTreeMap::new();
     for id in required_ids() {
         benchmarks.insert(
@@ -74,6 +74,7 @@ fn fixture() -> Run {
             }))).collect(),
             benchmarks,
             skipped: Vec::new(),
+            only: Vec::new(),
         }
 }
 
