@@ -204,7 +204,7 @@ fn the_migration_forms_compile_and_answer_as_written_101() {
 }
 
 /// The opening paragraph of the rustdoc above `declaration` in
-/// `src/transaction/transaction.rs`: the `///` lines from the block's start
+/// `src/transaction/transaction/beef_doors.rs`: the `///` lines from the block's start
 /// to its earliest empty one.
 fn opening_doc_paragraph(source: &str, declaration: &str) -> String {
     let at = source
@@ -230,7 +230,7 @@ fn opening_doc_paragraph(source: &str, declaration: &str) -> String {
 fn the_linking_doors_open_with_the_budget_and_name_the_subject_door_101() {
     let source = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/transaction/transaction.rs"
+        "/src/transaction/transaction/beef_doors.rs"
     ))
     .expect("the source is read");
     for declaration in ["pub fn from_beef(", "pub fn from_atomic_beef("] {

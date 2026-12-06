@@ -1,0 +1,351 @@
+//! `Transaction`'s signing and fee doors, with the size and the totals they read.
+
+use super::{ChangeDistribution, Transaction};
+use crate::script::SigningContext;
+use crate::Result;
+
+impl Transaction {
+    /// Signs the transaction by hydrating unlocking scripts from templates.
+    ///
+    /// Each input that has an `unlocking_script_template` is signed by it, in
+    /// input order; a template that asks a wallet is awaited in its turn.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - Any output is missing a satoshi amount (except change outputs)
+    /// - Change outputs haven't been computed (call `fee()` first)
+    /// - An input's `source_txid` (64 hex digits) is not the id of its linked
+    ///   source, and that source has an input or a merkle path (#848, the
+    ///   reference's refusal and words, `Transaction.ts:964-984`); no template
+    ///   runs and no field moves
+    /// - Template signing fails: the signing ends at that input, the unlocking
+    ///   scripts of the inputs before it stay written, and every template stays
+    ///   on its input, so the transaction can be signed again
+    pub async fn sign(&mut self) -> Result<()> {
+        // Validate all outputs have amounts
+        for output in self.outputs() {
+            if output.satoshis.is_none() {
+                if output.change {
+                    return Err(crate::Error::TransactionError(
+                        "There are still change outputs with uncomputed amounts. Use the fee() \
+                         method to compute the change amounts and transaction fees prior to signing."
+                            .to_string(),
+                    ));
+                } else {
+                    return Err(crate::Error::TransactionError(
+                        "One or more transaction outputs is missing an amount. Ensure all output \
+                         amounts are provided before signing."
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+
+        // No complete source linked under another txid is signed (#848).
+        super::source_link::refuse_at_sign(self.inputs())?;
+
+        // Sign each input with a template
+        let raw_tx = self.to_binary();
+
+        for i in 0..self.inputs().len() {
+            if self.inputs()[i].unlocking_script_template.is_some() {
+                // Get source data for signing context
+                let source_satoshis = self.inputs()[i].source_satoshis().ok_or_else(|| {
+                    crate::Error::TransactionError(format!(
+                        "Input {} is missing source satoshis for signing",
+                        i
+                    ))
+                })?;
+
+                // Clone the locking script to avoid borrow issues
+                let locking_script = self.inputs()[i]
+                    .source_locking_script()
+                    .ok_or_else(|| {
+                        crate::Error::TransactionError(format!(
+                            "Input {} is missing source locking script for signing",
+                            i
+                        ))
+                    })?
+                    .clone();
+
+                // The template stays on its input: it begins the signing
+                // from the context, and what it answers is awaited after the
+                // borrow ends, one input after another (a wallet's signature).
+                let context =
+                    SigningContext::new(&raw_tx, i, source_satoshis, locking_script.as_script());
+                let Some(template) = &self.inputs()[i].unlocking_script_template else {
+                    continue;
+                };
+                let signing = template.begin(&context);
+                self.inputs_mut()[i].unlocking_script = Some(signing.finish().await?);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Computes fees and distributes change, as the reference's `fee` does
+    /// (`ts-stack@edf6e03` `Transaction.ts:770-862`).
+    ///
+    /// # Arguments
+    ///
+    /// * `fee_sats` - The fee in satoshis. If `None`, one satoshi per byte of
+    ///   [`Transaction::estimate_size`], where the reference's default is its
+    ///   live fee policy (a stated difference, #871).
+    /// * `change_distribution` - How to distribute change among change outputs.
+    ///
+    /// # Errors
+    ///
+    /// In the reference's order and words (#871): a fee past 21e14 satoshis;
+    /// then for each input in turn, no source transaction, a source output
+    /// that does not exist, a source output with no amount or one past 21e14,
+    /// an input total past 21e14; then for each output that is not a change
+    /// output, no amount or one past 21e14, an output total past 21e14; then
+    /// inputs that cannot pay the outputs and the fee
+    /// (`Transaction inputs are insufficient for the requested outputs and fee.`).
+    /// The transaction is unchanged on `Err`.
+    pub async fn fee(
+        &mut self,
+        fee_sats: Option<u64>,
+        change_distribution: ChangeDistribution,
+    ) -> Result<()> {
+        let fee = super::amount::require_satoshi_amount(
+            Some(fee_sats.unwrap_or_else(|| self.estimate_size() as u64)),
+            "Computed transaction fee",
+        )?;
+        let change = self.calculate_change(fee)?;
+
+        if change == 0 {
+            // Remove change outputs if no change
+            self.outputs_mut().retain(|o| !o.change);
+            return Ok(());
+        }
+
+        // Distribute change
+        self.distribute_change(change, change_distribution);
+
+        Ok(())
+    }
+
+    /// The input total of every source output, each checked as an amount
+    /// (`Input N source amount`), refused where an input has no source
+    /// transaction (`missing_source`, the caller's words) or names a source
+    /// output that does not exist (`Transaction.ts:836-848`, `:904-919`).
+    fn source_total(&self, missing_source: &str) -> Result<u64> {
+        let mut total: u64 = 0;
+        for (index, input) in self.inputs().iter().enumerate() {
+            // The output held aside, or the one at `source_output_index` of a
+            // linked source (source wins); an input with a linked source whose
+            // output index is out of bounds keeps the reference's refusal.
+            let output = match (&input.source_transaction, &input.source_output) {
+                (Some(_), _) => input.spent_output().ok_or_else(|| {
+                    crate::Error::TransactionError(format!(
+                        "Input {index} references a source output that does not exist."
+                    ))
+                })?,
+                (None, Some(output)) => output,
+                (None, None) => {
+                    return Err(crate::Error::TransactionError(missing_source.to_string()))
+                }
+            };
+            let amount = super::amount::require_satoshi_amount(
+                output.satoshis,
+                &format!("Input {index} source amount"),
+            )?;
+            total = super::amount::add_amount(total, amount, "Transaction input total")?;
+        }
+        Ok(total)
+    }
+
+    /// The reference's `#calculateChange` (`Transaction.ts:832-862`): the
+    /// inputs less the outputs that are not change less `fee`, refused when
+    /// the inputs cannot pay them (#871; saturated to 0 until then).
+    fn calculate_change(&self, fee: u64) -> Result<u64> {
+        let total_in = self.source_total(
+            "Source transactions are required for all inputs during fee computation",
+        )?;
+        let mut total_out: u64 = 0;
+        for (index, output) in self.outputs().iter().enumerate() {
+            if !output.change {
+                let amount = super::amount::require_satoshi_amount(
+                    output.satoshis,
+                    &format!("Output {index} amount"),
+                )?;
+                total_out =
+                    super::amount::add_amount(total_out, amount, "Transaction output total")?;
+            }
+        }
+        // Both at most 21e14: the sum fits.
+        if total_out + fee > total_in {
+            return Err(crate::Error::TransactionError(
+                "Transaction inputs are insufficient for the requested outputs and fee."
+                    .to_string(),
+            ));
+        }
+        Ok(total_in - total_out - fee)
+    }
+
+    /// Distributes change among change outputs, as the reference's
+    /// `#distributeChange` does (`ts-stack@edf6e03` `Transaction.ts:864-897`):
+    /// equal, `floor(change / n)` to each and the remainder to the last; random,
+    /// a Benford portion of what remains to each but the last, the rest to the
+    /// last. An output may receive 0 satoshis, as there (#868).
+    fn distribute_change(&mut self, change: u64, distribution: ChangeDistribution) {
+        let change_outputs: Vec<usize> = (0..self.outputs().len())
+            .filter(|&i| self.outputs()[i].change)
+            .collect();
+        let Some((&last, rest)) = change_outputs.split_last() else {
+            return;
+        };
+        let per_output = change / change_outputs.len() as u64;
+        let mut remaining = change;
+        for &idx in rest {
+            let portion = match distribution {
+                ChangeDistribution::Equal => per_output,
+                ChangeDistribution::Random => Self::benford_number(remaining),
+            };
+            self.outputs_mut()[idx].satoshis = Some(portion);
+            remaining -= portion;
+        }
+        self.outputs_mut()[last].satoshis = Some(remaining);
+    }
+
+    /// The reference's `#benfordNumber(0, max)`: `floor(max * log10(1 + 1/d) / log10(10))`
+    /// for a digit `d` of 1 to 9, never above `max` (the factor is at most log10(2)).
+    /// The digit is drawn by `gen_range`, where the reference takes `Random(1)[0] % 9 + 1`.
+    /// Until #868 it divided by `log10(1)`, zero.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "scaled float within u64 range"
+    )]
+    fn benford_number(max: u64) -> u64 {
+        use rand::Rng;
+        let d: f64 = rand::thread_rng().gen_range(1..=9) as f64;
+        let factor = (1.0 + 1.0 / d).log10() / 10_f64.log10();
+        (max as f64 * factor).floor() as u64
+    }
+
+    /// Returns the current fee based on inputs and outputs, as the
+    /// reference's `getFee` (`Transaction.ts:899-933`).
+    ///
+    /// # Errors
+    ///
+    /// In the reference's order and words (#871): for each input, no source
+    /// transaction, a source output that does not exist, a source amount
+    /// absent or past 21e14, an input total past 21e14; then for each output,
+    /// a change output's included, no amount or one past 21e14, an output
+    /// total past 21e14. Where the outputs exceed the inputs the answer is 0,
+    /// where the reference answers a negative number (stated: a `u64`, and
+    /// `fee` refuses that transaction).
+    pub fn get_fee(&self) -> Result<u64> {
+        let total_in = self.source_total(
+            "Source transactions or sourceSatoshis are required for all inputs to calculate fee",
+        )?;
+        let mut total_out: u64 = 0;
+        for (index, output) in self.outputs().iter().enumerate() {
+            let amount = super::amount::require_satoshi_amount(
+                output.satoshis,
+                &format!("Output {index} amount"),
+            )?;
+            total_out = super::amount::add_amount(total_out, amount, "Transaction output total")?;
+        }
+        Ok(total_in.saturating_sub(total_out))
+    }
+
+    /// Estimates the transaction size in bytes.
+    pub fn estimate_size(&self) -> usize {
+        // An input with neither script nor template counts a script of 0 bytes.
+        let inputs: Vec<usize> = self
+            .inputs()
+            .iter()
+            .map(|input| {
+                input
+                    .unlocking_script
+                    .as_ref()
+                    .map(|s| s.to_binary().len())
+                    .or_else(|| {
+                        input
+                            .unlocking_script_template
+                            .as_ref()
+                            .map(|t| t.estimate_length())
+                    })
+                    .unwrap_or(0)
+            })
+            .collect();
+        let outputs: Vec<usize> = self
+            .outputs()
+            .iter()
+            .map(|o| o.locking_script.to_binary().len())
+            .collect();
+        super::transaction_size(&inputs, &outputs)
+    }
+
+    /// Returns the number of inputs.
+    pub fn input_count(&self) -> usize {
+        self.inputs().len()
+    }
+
+    /// Returns the number of outputs.
+    pub fn output_count(&self) -> usize {
+        self.outputs().len()
+    }
+
+    /// Returns true if this is a coinbase transaction.
+    ///
+    /// A coinbase transaction has exactly one input with a null TXID
+    /// (all zeros) and output index of 0xFFFFFFFF.
+    pub fn is_coinbase(&self) -> bool {
+        if self.inputs().len() != 1 {
+            return false;
+        }
+        let input = &self.inputs()[0];
+        if input.source_output_index != 0xFFFFFFFF {
+            return false;
+        }
+        // Check if source TXID is all zeros
+        input.source_txid.is_some_and(|txid| txid.is_null())
+    }
+
+    /// Returns true if this transaction has any data-only outputs (OP_RETURN).
+    ///
+    /// Checks each output's locking script using `Script::is_data()`.
+    pub fn has_data_outputs(&self) -> bool {
+        self.outputs()
+            .iter()
+            .any(|o| o.locking_script.as_script().is_data())
+    }
+
+    /// Returns the total satoshis of all inputs that have source transaction data.
+    ///
+    /// Returns an error if any input is missing its source transaction, since
+    /// the satoshi value cannot be determined without it.
+    pub fn total_input_satoshis(&self) -> Result<u64> {
+        let mut total: u64 = 0;
+        for (i, input) in self.inputs().iter().enumerate() {
+            match input.source_satoshis() {
+                Some(sats) => {
+                    total = total.checked_add(sats).ok_or_else(|| {
+                        crate::Error::TransactionError("Input satoshis overflow".to_string())
+                    })?;
+                }
+                None => {
+                    return Err(crate::Error::TransactionError(format!(
+                        "Input {} is missing source transaction data",
+                        i
+                    )));
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    /// Returns the total satoshis of all outputs.
+    pub fn total_output_satoshis(&self) -> u64 {
+        // Saturating: a sum past `u64` panicked in a debug build (#868's class).
+        self.outputs()
+            .iter()
+            .filter_map(|o| o.satoshis)
+            .fold(0, u64::saturating_add)
+    }
+}

@@ -381,13 +381,13 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("script/templates/p2pkh.rs lock_from_address", |s| {
             script::templates::P2PKH::lock_from_address(s)
         }),
-        door!("transaction/transaction.rs from_hex", |s| {
+        door!("transaction/transaction/reader.rs from_hex", |s| {
             transaction::Transaction::from_hex(s)
         }),
-        door!("transaction/transaction.rs from_hex_ef", |s| {
+        door!("transaction/transaction/reader.rs from_hex_ef", |s| {
             transaction::Transaction::from_hex_ef(s)
         }),
-        door!("transaction/transaction.rs add_p2pkh_output", |s| {
+        door!("transaction/transaction/builder.rs add_p2pkh_output", |s| {
             transaction::Transaction::new().add_p2pkh_output(s, Some(1))
         }),
         door!("transaction/tx_json.rs from_json", |s| {
@@ -626,9 +626,10 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("compat/ecies.rs decrypt_shared_base64", |s| {
             compat::ecies::decrypt_shared_base64(s, key, public)
         }),
-        door!("transaction/transaction.rs add_hash_puzzle_output", |s| {
-            transaction::Transaction::new().add_hash_puzzle_output(s, s, 1)
-        }),
+        door!(
+            "transaction/transaction/builder.rs add_hash_puzzle_output",
+            |s| { transaction::Transaction::new().add_hash_puzzle_output(s, s, 1) }
+        ),
         door!("wallet/wire/writer.rs write_string", |s| {
             wallet::wire::WireWriter::new()
                 .write_string(s)
