@@ -32,7 +32,7 @@ class Plan(unittest.TestCase):
         chosen = proof_plan.plan("cut", "")
         self.assertEqual((chosen["cut"], chosen["kinds"]), ("true", "moved-to-helper,new-function"))
 
-    def test_the_cut_label_runs_the_listing_check_alone_and_says_so(self):
+    def test_the_cut_label_runs_the_listing_check_and_the_extraction_check(self):
         out = os.path.join(os.environ.get("TMPDIR", "."), f"proof-plan-{os.getpid()}.txt")
         printed = io.StringIO()
         old = {key: os.environ.get(key) for key in ("LABELS", "BODY")}
@@ -49,7 +49,8 @@ class Plan(unittest.TestCase):
                     os.environ[key] = value
             os.remove(out)
         self.assertIn("P3 (kinds: moved-to-helper,new-function)", printed.getvalue())
-        self.assertIn("no extraction check (a later change)", printed.getvalue())
+        self.assertIn("the extraction check", printed.getvalue())
+        self.assertNotIn("no extraction check", printed.getvalue())
         self.assertNotIn("C1", printed.getvalue())
 
     def test_a_lint_label_without_declared_lints_is_refused(self):

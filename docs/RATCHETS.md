@@ -114,29 +114,42 @@ counter cannot read 0 once a lint is declined) are in
 
 ## The proofs for a lint slice or a function cut (#1187)
 
-Each is a script under `.github/scripts` with its tests (`test_proof_*.py`:
-planted faults it must refuse, honest changes it must pass), run on every pull
-request by the Test Suite's plan step; the `proof` job of
-[proof.yml](../.github/workflows/proof.yml) runs them on a pull request whose
-labels ask (`lint`: P2 and P3; `cut`: P3 alone, with the cut's two kinds
-`moved-to-helper` and `new-function`), reads the body's `Proof-lints:` and
-`Proof-mutant-kinds:` lines, prints which ran and is green when no label asks.
-No branch protection requires it, and the two labels must exist on the
-repository before the job is used. A check that a function cut keeps the order
-of its old statements is not part of these tools: it is a later change, and
-under `cut` the job says so. By hand:
+P2 and P3 are scripts under `.github/scripts` with their tests
+(`test_proof_*.py`: planted faults they must refuse, honest changes they must
+pass), run on every pull request by the Test Suite's plan step; the extraction
+check is the tool `tools/extract-check` (#1317), its own crate and lockfile,
+whose format, lints and tests the lint job's ratchet step runs. The `proof` job
+of [proof.yml](../.github/workflows/proof.yml) runs them on a pull request
+whose labels ask (`lint`: P2 and P3; `cut`: P3, with the cut's two kinds
+`moved-to-helper` and `new-function`, and the extraction check), reads the
+body's `Proof-lints:` and `Proof-mutant-kinds:` lines, prints which ran and is
+green when no label asks. No branch protection requires it, and the two labels
+must exist on the repository before the job is used. By hand:
 
 ```sh
 tools/ratchet/run --revision BASE --details "$D/base"; tools/ratchet/run --details "$D/head"
 python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT,LINT     # P2
 (cd BASE_WORKTREE && cargo mutants --list) > "$D/m-base"; cargo mutants --list > "$D/m-head"
 python3 -B .github/scripts/proof_mutant_listing.py "$D/m-base" "$D/m-head" --declare KIND --files $(git diff --name-only BASE)  # P3
+cargo run --locked --manifest-path tools/extract-check/Cargo.toml -- --base BASE --head HEAD   # the extraction check
 ```
 
 What each does not prove is in its header: P2 no behaviour and no site's
 line; P3 no expression's meaning (two rewrites with one listing) and no kill,
-and it has no kind for a function moved to another file. Neither says that a
-cut keeps the order of its refusals.
+and it has no kind for a function moved to another file.
+
+The extraction check, by hand (ten lines):
+
+1. `--base` and `--head` are commits; `--file PATH` judges one file; `--guard NAME` adds a guard type or method.
+2. For every function whose body differs, it puts each function the head adds back at its call and compares the result with the base's body as token trees (comments and layout aside).
+3. It puts a call back only in the shapes its header (`tools/extract-check/src/lib.rs`) lists: plain arguments bound to parameters of their own names, a whole statement, one `let` or the tail, `?` only through the caller's own `Result` type; every other shape is refused.
+4. Each function prints `PASS <place> (locals whose drop moved: ...; parameters passed by reference: ...; types the added functions' signatures write: ...; macros read as written: ...)` or `REFUSED (<place>: <reason>)`; any refusal, or nothing judged, exits 1. A refused cut is read by a person.
+5. A PASS says that, its calls put back, the cut function's body is the old body token for token: the old statements in the old order. It is the old program unless one of the listed things changes what a token means; a reader judges each list.
+6. It does not say when a local that now lives in an added function (a receiver taken by value among them) is dropped: each PASS lists those locals, and a reader checks any that holds a guard, a lock or a file the guard list does not name.
+7. It does not compare a parameter's type with its argument's, nor a type the added function's signature writes with one the base inferred (an integer literal's width, an `as _`): a value passed by reference where the base used it in place, and every parameter type and the return type of an added function called in a `let`, are listed with the PASS (a tail or `?;` call's return type is compared with the caller's as written).
+8. Macros are compared as written, not as expanded: every macro an added function calls, one inside another macro's or an attribute's tokens among them, is listed with the PASS by the path it is called by, and so is every attribute on its code the compiler does not read itself; a standard macro the tool knows is not listed when called by its name alone or after `std::`, `core::` or `alloc::`, unless the file defines or imports a macro of that name (a macro of that name brought by a glob import, by `#[macro_use]` or by a `macro_rules!` of another file in textual scope is not read: a test of the tool fails if a file under `src/` defines a `macro_rules!` of a standard name or carries a `#[macro_use]`). A generic or `impl Trait` added function is refused.
+9. It judges the files under `src/` (another changed file is printed `NOT JUDGED`), one file at a time: a function moved to a new file is refused, and an added name that a glob import in another file now resolves to is not searched.
+10. Its tests are the red corpus (`tests/corpus.rs`), the lists a PASS prints (`tests/lists.rs`), a test for each refusal the corpus does not reach (`tests/rules.rs`), the command over a Git repository of its own (`tests/cli.rs`) and a property test against a plain expansion of generated cuts (`tests/property.rs`); a test reaches every place in the tool that writes a refusal.
 
 ## Mutation floors (#602)
 

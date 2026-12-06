@@ -1,10 +1,14 @@
 name: proof
 
 # The proofs a lint slice or a function cut is judged by before a reader reads it (#1187):
-# P2, the per-lint cell check, and P3, the mutant listing check, for the label `lint`; P3 alone,
-# with the cut's two kinds, for the label `cut` (a check of a cut's statement order is a later
-# change). Each is a script under .github/scripts with its own tests (test_proof_*.py, run
-# by the Test Suite's plan step on every pull request). The job reads the pull request's
+# P2, the per-lint cell check, and P3, the mutant listing check, for the label `lint`; P3, with
+# the cut's two kinds, and the extraction check for the label `cut`. P2 and P3 are scripts under
+# .github/scripts with their own tests (test_proof_*.py, run by the Test Suite's plan step on
+# every pull request); the extraction check is the tool tools/extract-check (#1317), whose own
+# tests the lint job's ratchet step runs. It puts each function a cut adds back at its call and
+# compares every changed function under src/ with the base's as token trees: PASS where the
+# put-back body is the old body token for token (with the lists a reader judges, the tool's
+# header), every shape it cannot put back REFUSED for a reader. The job reads the pull request's
 # labels and its body's `Proof-lints:` and `Proof-mutant-kinds:` lines (proof_plan.py),
 # prints which proofs ran, and is green when no label asks for one. No branch protection
 # requires it: it judges what a label asks, and a pull request without the label is not judged
@@ -109,6 +113,16 @@ jobs:
           mapfile -t files < <(git diff --name-only "$BASE" HEAD)
           python3 -B .github/scripts/proof_mutant_listing.py "$RUNNER_TEMP/mutants-base.txt" "$RUNNER_TEMP/mutants-head.txt" --declare "$KINDS" --files "${files[@]}"
 
+      # run whatever P3 answered, so a cut's two verdicts are read together
+      - name: The extraction check
+        if: ${{ !cancelled() && steps.plan.outputs.cut == 'true' }}
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/extract-check-target
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          set -euo pipefail
+          cargo run --locked --quiet --manifest-path tools/extract-check/Cargo.toml -- --base "$BASE" --head HEAD
+
       - name: Which proofs ran
         if: ${{ !cancelled() }}
         env:
@@ -118,5 +132,5 @@ jobs:
           if [ "$LINT" != true ] && [ "$CUT" != true ]; then
             echo "no label asks for a proof: nothing ran, the job is green"
           else
-            echo "lint: $LINT (P2, P3); cut: $CUT (P3; the extraction check is a later change); each step's PASS or FAIL line is above"
+            echo "lint: $LINT (P2, P3); cut: $CUT (P3, the extraction check); each step's PASS, FAIL or REFUSED lines are above"
           fi
