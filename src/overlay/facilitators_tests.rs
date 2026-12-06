@@ -15,7 +15,8 @@ fn test_parse_json_output_list() {
         ]
     });
 
-    let answer = parse_json_lookup_answer(json, 4096).unwrap();
+    let body = serde_json::to_vec(&json).unwrap();
+    let answer = super::answer_body::read_json_answer(&body, 4096).unwrap();
     match answer {
         LookupAnswer::OutputList { outputs } => {
             assert_eq!(outputs.len(), 1);
@@ -34,7 +35,8 @@ fn test_parse_json_freeform() {
         "result": {"key": "value"}
     });
 
-    let answer = parse_json_lookup_answer(json, 4096).unwrap();
+    let body = serde_json::to_vec(&json).unwrap();
+    let answer = super::answer_body::read_json_answer(&body, 4096).unwrap();
     match answer {
         LookupAnswer::Freeform { result } => {
             assert_eq!(result["key"], "value");
@@ -50,7 +52,8 @@ fn test_parse_json_missing_type_is_malformed() {
         "outputs": []
     });
 
-    let err = parse_json_lookup_answer(json, 4096).unwrap_err();
+    let body = serde_json::to_vec(&json).unwrap();
+    let err = super::answer_body::read_json_answer(&body, 4096).unwrap_err();
     assert!(
         err.to_string().contains("Malformed lookup response"),
         "{err}"

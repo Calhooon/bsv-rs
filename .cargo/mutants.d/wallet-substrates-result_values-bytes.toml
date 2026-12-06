@@ -3,7 +3,7 @@
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
   # src/wallet/substrates/result_values/bytes.rs:71:9 (the arm `Ok((Some(bytes), _))` of `read`
-  # deleted), 117:17 (the arm `(Some(bytes), Some(n))` of the visitor deleted) and 98:9
+  # deleted), 119:17 (the arm `(Some(bytes), Some(n))` of the visitor deleted) and 100:9
   # (`expecting` replaced by `Ok(())`). `read` has two readings of one array: the visitor, which
   # holds no `Value` per byte, and the fallback through `byte_fields::byte_array`. Both take an
   # entry as a byte exactly when it is a number from 0 to 255 with no fraction (`-0` and `1.0`
@@ -15,6 +15,6 @@ exclude_re = [
   # readings' agreement is pinned by tests/wallet_http_json_result_values_408.rs. Three
   # independent reads accept the three as equivalent.
   '^src/wallet/substrates/result_values/bytes\.rs:71:9: delete match arm Ok\(\(Some\(bytes\), _\)\) in read$',
-  '''^src/wallet/substrates/result_values/bytes\.rs:117:17: delete match arm \(Some\(bytes\), Some\(n\)\) in <impl Visitor<'de> for ByteArray>::visit_seq$''',
-  '''^src/wallet/substrates/result_values/bytes\.rs:98:9: replace <impl Visitor<'de> for ByteArray>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$''',
+  '''^src/wallet/substrates/result_values/bytes\.rs:119:17: delete match arm \(Some\(bytes\), Some\(n\)\) in <impl Visitor<'de> for ByteArray>::visit_seq$''',
+  '''^src/wallet/substrates/result_values/bytes\.rs:100:9: replace <impl Visitor<'de> for ByteArray>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$''',
 ]

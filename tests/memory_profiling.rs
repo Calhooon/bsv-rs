@@ -1434,3 +1434,73 @@ fn test_749_shared_budget_caps_concurrent_peak() {
         without_peaks[0],
     );
 }
+
+/// A JSON lookup answer whose output's `beef` is a large historical object
+/// form is read through the overlay facilitator at the cost of its bytes, no
+/// value per byte (#1457, the overlay twin of #697/#1305). The body keeps the
+/// member as `{"0":7,"1":7,..}`; the facilitator streams the member to its
+/// bytes, holding the member's bytes and not a value per element. The peak
+/// counts the mock's copy of the body, the client's and the read's, so it is
+/// the transport's too; a value tree of the beef is more than the bound below.
+/// Judge with `cargo test --test memory_profiling --all-features --
+/// --test-threads=1`.
+#[cfg(all(feature = "overlay", feature = "http"))]
+#[test]
+fn a_lookup_answers_object_form_beef_reads_at_the_cost_of_its_bytes_1457() {
+    use bsv_rs::overlay::{
+        HttpsOverlayLookupFacilitator, LookupAnswer, LookupQuestion, OverlayLookupFacilitator,
+    };
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let _serial = serial();
+    // A 1 MiB beef in the historical object form `{"0":7,..}`.
+    const BEEF: usize = 1024 * 1024;
+    let mut members = String::with_capacity(BEEF * 9);
+    for i in 0..BEEF {
+        if i != 0 {
+            members.push(',');
+        }
+        members.push_str(&format!("\"{i}\":7"));
+    }
+    let body =
+        format!(r#"{{"type":"output-list","outputs":[{{"beef":{{{members}}},"outputIndex":0}}]}}"#);
+    drop(members);
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let peak = runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/lookup"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body.clone(), "application/json"))
+            .mount(&server)
+            .await;
+        let facilitator = HttpsOverlayLookupFacilitator::new(true);
+        let question = LookupQuestion::new("ls_demo", serde_json::json!({ "name": "alice" }));
+        let _profiler = dhat::Profiler::builder().testing().build();
+        let answer = facilitator
+            .lookup(&server.uri(), &question, Some(30_000))
+            .await
+            .unwrap();
+        let LookupAnswer::OutputList { outputs } = answer else {
+            panic!("expected an output list");
+        };
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].beef.len(), BEEF);
+        assert!(outputs[0].beef.iter().all(|&b| b == 7));
+        dhat::HeapStats::get().max_bytes as u64
+    });
+
+    println!(
+        "\n=== a lookup answer's {BEEF} B object-form beef ({} B of text): peak {peak} B ===",
+        body.len()
+    );
+    assert!(
+        peak < 6 * body.len() as u64,
+        "the object-form beef was held as a value per byte: peak {peak} B for {} B of text",
+        body.len()
+    );
+}

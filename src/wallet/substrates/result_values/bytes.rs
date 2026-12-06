@@ -69,9 +69,11 @@ pub(super) fn read(
             return Err(invalid(call, field, &format!("at most {maximum} bytes")));
         }
         Ok((Some(bytes), _)) => Some(bytes),
-        _ => serde_json::from_str(raw.get())
-            .ok()
-            .and_then(|value| byte_fields::byte_array(&value)),
+        // The historical object form (and any element the array seed could not
+        // read) streamed to its bytes with no Value per element (#1457,
+        // following #365): `byte_fields::read_byte_member` reads what
+        // `byte_array` reads of this member, pinned equal by a property test.
+        _ => byte_fields::read_byte_member(raw, byte_fields::MAX_BYTES),
     }
     .ok_or_else(|| invalid(call, field, "an array of bytes"))?;
     bounds(bytes.len(), call, field, exact, Some(maximum))?;

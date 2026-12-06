@@ -202,6 +202,167 @@ fn the_counting_pass_and_the_tree_path_agree_815() {
     }
 }
 
+/// The streaming tree path (#1457) accepts what a plain whole-`Value` reader
+/// accepts and produces the same answer, over every answer shape and every
+/// byte-member form an output carries. The oracle reads the body as a
+/// `serde_json::Value` and the bytes through `byte_array` (the plainest form,
+/// sharing no code with the streaming door: it holds a value per byte, which is
+/// the cost the streaming door avoids), and returns `Some(answer)` where it
+/// accepts and `None` where it refuses; the streaming door and the oracle agree
+/// on which inputs are answers and on the answer itself. The outputs cover the
+/// array and the historical object byte forms in order and out, a repeat, a
+/// gap, an empty object context, a non-byte and an out-of-range value, a txid
+/// in each form.
+#[test]
+fn the_streaming_tree_path_answers_what_the_value_reader_answered_1457() {
+    use crate::overlay::types::OutputListItem;
+    use serde_json::Value;
+
+    // The oracle's byte field: an empty object is empty bytes, else `byte_array`
+    // off a materialized value (`read_lookup_byte_field`'s plain twin).
+    fn byte_field(value: &Value) -> Option<Vec<u8>> {
+        match value.as_object() {
+            Some(object) if object.is_empty() => Some(Vec::new()),
+            _ => crate::wallet::substrates::byte_fields::byte_array(value),
+        }
+    }
+    fn index(value: &Value) -> Option<u32> {
+        if let Some(n) = value.as_u64() {
+            return u32::try_from(n).ok();
+        }
+        let n = value
+            .as_f64()
+            .filter(|n| (0.0..=f64::from(u32::MAX)).contains(n) && n.fract() == 0.0)?;
+        num_traits::ToPrimitive::to_u32(&n)
+    }
+    fn output(item: &Value) -> Option<OutputListItem> {
+        let item = item.as_object()?;
+        let beef = byte_field(item.get("beef")?)
+            .filter(|b| !b.is_empty() && b.len() <= 32 * 1024 * 1024)?;
+        let output_index = index(item.get("outputIndex")?)?;
+        let context = match item.get("context") {
+            None => None,
+            Some(v) => Some(byte_field(v).filter(|c| c.len() <= 1024 * 1024)?),
+        };
+        let txid = match item.get("txid") {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()))?
+                    .to_owned(),
+            ),
+        };
+        Some(OutputListItem {
+            beef,
+            output_index,
+            context,
+            txid,
+        })
+    }
+    let oracle = |text: &str, max: usize| -> Option<LookupAnswer> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        let object = value.as_object()?;
+        match object.get("type")?.as_str()? {
+            "output-list" => {
+                let items = object.get("outputs")?.as_array()?;
+                if items.len() > max || items.len() > 4096 {
+                    return None;
+                }
+                let outputs = items.iter().map(output).collect::<Option<_>>()?;
+                Some(LookupAnswer::OutputList { outputs })
+            }
+            "freeform" => object.get("result").map(|result| LookupAnswer::Freeform {
+                result: result.clone(),
+            }),
+            "formula" => {
+                let formulas = object
+                    .get("formulas")
+                    .and_then(|f| serde_json::from_value(f.clone()).ok())
+                    .unwrap_or_default();
+                Some(LookupAnswer::Formula { formulas })
+            }
+            _ => None,
+        }
+    };
+    let hex64 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    // Byte members in every shape the reader must agree on.
+    let beefs = [
+        "[1]",
+        "[1,2,255]",
+        "[1.0,-0,2e0]",
+        "[]",
+        "[256]",
+        "[1,\"x\"]",
+        r#"{"0":1}"#,
+        r#"{"0":1,"1":2}"#,
+        r#"{"1":2,"0":1}"#,
+        r#"{"0":9,"0":1}"#,
+        r#"{"0":1,"2":3}"#,
+        r#"{"0":1,"x":2}"#,
+        r#"{"0":256}"#,
+        "{}",
+        "5",
+        "\"0102\"",
+    ];
+    let mut outputs = Vec::new();
+    for beef in beefs {
+        outputs.push(format!(r#"{{"beef":{beef},"outputIndex":0}}"#));
+        outputs.push(format!(
+            r#"{{"beef":[1],"outputIndex":0,"context":{beef}}}"#
+        ));
+    }
+    // outputIndex and txid forms.
+    for extra in [
+        r#""outputIndex":4294967295"#,
+        r#""outputIndex":1.0"#,
+        r#""outputIndex":-1"#,
+        r#""outputIndex":5000000000"#,
+    ] {
+        outputs.push(format!(r#"{{"beef":[1],{extra}}}"#));
+    }
+    for txid in [
+        format!(r#""{hex64}""#),
+        r#""deadbeef""#.to_owned(),
+        "5".to_owned(),
+        "null".to_owned(),
+        format!(r#""{}""#, hex64.to_uppercase()),
+    ] {
+        outputs.push(format!(r#"{{"beef":[1],"outputIndex":0,"txid":{txid}}}"#));
+    }
+    let mut answers: Vec<String> = Vec::new();
+    for item in &outputs {
+        answers.push(format!(r#"{{"type":"output-list","outputs":[{item}]}}"#));
+        answers.push(format!(
+            r#"{{"type":"output-list","outputs":[{item},{item}]}}"#
+        ));
+        // type after outputs, a repeated type, an extra member.
+        answers.push(format!(r#"{{"outputs":[{item}],"type":"output-list"}}"#));
+        answers.push(format!(
+            r#"{{"type":"output-list","outputs":[{item}],"extra":{{"a":1}}}}"#
+        ));
+    }
+    // Freeform, formula, and the shapes of `bodies()`.
+    answers.push(r#"{"type":"freeform","result":{"a":[1,2,3]}}"#.to_owned());
+    answers.push(r#"{"type":"freeform","result":null}"#.to_owned());
+    answers
+        .push(r#"{"type":"formula","formulas":[{"outpoint":"a.0","historyFn":"f"}]}"#.to_owned());
+    answers.push(r#"{"type":"other"}"#.to_owned());
+    for (body, _) in bodies() {
+        answers.push(body);
+    }
+    for body in answers {
+        for max in [10, 4096, 8192] {
+            let shown = &body[..body.len().min(90)];
+            // The streaming door's answer (its `Err` is the body's refusal), the
+            // oracle's answer (`None` is the body's refusal): the two agree on
+            // which inputs are answers and on the answer itself.
+            let door = tree_path(&body, max).ok().map(|a| format!("{a:?}"));
+            let plain = oracle(&body, max).map(|a| format!("{a:?}"));
+            assert_eq!(door, plain, "{shown} under {max}");
+        }
+    }
+}
+
 /// One cell of `tests/vectors/lookup_header_trim_815.json`: the header text
 /// the reference's `headers.get` handed over, the pad as a code point.
 fn padded(cell: &serde_json::Value, body: &str) -> String {
