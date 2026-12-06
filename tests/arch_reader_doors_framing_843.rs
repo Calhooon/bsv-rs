@@ -129,12 +129,12 @@ const ROWS: &[(&str, &str, Class)] = &[
         Probed,
     ),
     (
-        "auth/transports/http.rs",
+        "auth/transports/http/payload.rs",
         "HttpRequest::from_payload",
         Tested(HTTP, "an_http_request_refuses_a_trailing_byte_843"),
     ),
     (
-        "auth/transports/http.rs",
+        "auth/transports/http/payload.rs",
         "HttpResponse::from_payload",
         Tested(HTTP, "an_http_response_refuses_a_trailing_byte_843"),
     ),
