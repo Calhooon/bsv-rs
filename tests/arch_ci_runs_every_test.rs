@@ -555,12 +555,21 @@ fn reached_refusals(ci: &str, table: &[(String, Vec<String>)]) -> Vec<String> {
             "python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'",
             "the fragments' script's own tests: the refusals, the order, the fold",
         ),
+        (
+            "python3 -B .github/scripts/guides_check.py --check",
+            "every file and item a module guide names is in the tree, no line count stated, #1329",
+        ),
+        (
+            "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
+            "the guides check's own tests on their planted faults, #1329",
+        ),
     ] {
         if !ci.contains(needle) {
             errors.push(format!("ci.yml: no `{needle}` ({why})"));
         }
     }
     errors.extend(changelog_place_refusals(ci));
+    errors.extend(guides_place_refusals(ci));
     if ci
         .lines()
         .take_while(|l| !l.starts_with("jobs:"))
@@ -629,6 +638,78 @@ fn changelog_place_refusals(ci: &str) -> Vec<String> {
         }
     }
     errors
+}
+
+/// The guides check's two lines (#1329), held to the plan step as the changelog's are: a pull
+/// request that changes a guide (`CLAUDE.md`) alone is docs only and runs nothing after its plan.
+const GUIDES_PLAN_LINES: [&str; 2] = [
+    "python3 -B .github/scripts/guides_check.py --check",
+    "python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'",
+];
+
+/// `changelog_place_refusals`' rule for the guides check's lines: each a command of the plan
+/// step between the event's `fi` and the plan, at the `fi`'s depth. A missing step or bound is
+/// `changelog_place_refusals`' refusal already.
+fn guides_place_refusals(ci: &str) -> Vec<String> {
+    let Some(at) = ci.find(PLAN_STEP) else {
+        return Vec::new();
+    };
+    let step = &ci[at..];
+    let step = step
+        .match_indices("\n      - name:")
+        .next()
+        .map_or(step, |(end, _)| &step[..end]);
+    let raw: Vec<&str> = step.lines().collect();
+    let lines: Vec<&str> = raw.iter().map(|l| l.trim()).collect();
+    let depth = |i: usize| raw[i].len() - raw[i].trim_start().len();
+    let event = lines
+        .iter()
+        .position(|l| l.starts_with("if [ \"$EVENT\" != pull_request ]"));
+    let from = event.and_then(|e| lines[e..].iter().position(|l| *l == "fi").map(|i| e + i));
+    let to = lines
+        .iter()
+        .position(|l| !l.starts_with('#') && l.contains("affected_tests.py plan "));
+    let (Some(from), Some(to)) = (from, to) else {
+        return Vec::new();
+    };
+    GUIDES_PLAN_LINES
+        .into_iter()
+        .filter(|needle| {
+            ci.contains(needle)
+                && !lines
+                    .iter()
+                    .position(|l| l == needle)
+                    .is_some_and(|i| from < i && i < to && depth(i) == depth(from))
+        })
+        .map(|needle| {
+            format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that changes a guide alone is docs only and runs nothing after its plan")
+        })
+        .collect()
+}
+
+#[test]
+fn the_guides_checks_lines_stand_in_the_plan_step_ahead_of_the_plan() {
+    let table = feature_table(MANIFEST);
+    assert_eq!(reached_refusals(REACHED_CI, &table), Vec::<String>::new());
+    for needle in GUIDES_PLAN_LINES {
+        let line = format!("          {needle}\n");
+        assert_eq!(REACHED_CI.matches(&line).count(), 1);
+        // dropped: the needle loop's refusal
+        let dropped = REACHED_CI.replace(&line, "");
+        assert!(reached_refusals(&dropped, &table)
+            .iter()
+            .any(|e| e.starts_with(&format!("ci.yml: no `{needle}`"))));
+        // moved behind the plan, after the label's `fi`
+        let moved = dropped.replace(
+            "          fi\n      - name: Check",
+            &format!("          fi\n          {needle}\n      - name: Check"),
+        );
+        assert_ne!(moved, dropped);
+        assert_eq!(
+            reached_refusals(&moved, &table),
+            [format!("ci.yml: `{needle}` is no command of the plan step between the event's `fi` and the plan (`affected_tests.py plan`): a pull request that changes a guide alone is docs only and runs nothing after its plan")]
+        );
+    }
 }
 
 /// Speed loop three (#672): in the Test Suite job exactly one step runs the lib's unit tests (the
@@ -1148,6 +1229,8 @@ const REACHED_CI: &str = r#"
           python3 -B -m unittest discover -s .github/scripts -p 'test_rows_from_sources.py'
           python3 -B .github/scripts/public_surface.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_public_surface.py'
+          python3 -B .github/scripts/guides_check.py --check
+          python3 -B -m unittest discover -s .github/scripts -p 'test_guides_check.py'
           python3 -B -m unittest discover -s .github/scripts -p 'test_line_summary.py'
           python3 -B .github/scripts/changelog_fragments.py --check
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_fragments.py'

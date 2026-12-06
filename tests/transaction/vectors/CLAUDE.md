@@ -241,5 +241,4 @@ All constants and types are accessed via their respective submodules (e.g., `vec
 ## Related
 
 - `src/transaction/CLAUDE.md` - Transaction module implementation
-- `tests/transaction/CLAUDE.md` - Transaction test module documentation
 - `CLAUDE.md` - Root project documentation
