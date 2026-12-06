@@ -124,7 +124,7 @@ def test_skips(surface):
     if surface == "merkle":
         # The three randomized equivalence runs are exercised by the full CI
         # library gate, not repeated for every mutation in the nightly loop.
-        skip.append("transaction::merkle_path::linear_root_equivalence_tests::")
+        skip.append("transaction::merkle_path::linear_unit_tests::linear_root_equivalence_tests::")
     return sorted(set(skip))
 
 
