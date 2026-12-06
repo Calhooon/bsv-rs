@@ -762,7 +762,7 @@ const PARAMETER_BLOCKS: &[(&str, &[&str])] = &[
 /// gone, or whose field has a `with_<field>` too, fails.
 const NAMED_SETTERS: &[(&str, &str, &str)] = &[
     (
-        "src/identity/types.rs:IdentityClientConfig",
+        "src/identity/config.rs:IdentityClientConfig",
         "network_preset",
         "with_network",
     ),

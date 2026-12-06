@@ -1954,8 +1954,9 @@ class IdentitySurface907(unittest.TestCase):
                        if not nightly.is_test_only(str(p)))
         self.assertIn("src/identity/contacts_actions.rs", files)
         self.assertEqual({f: measured.get(f) for f in files}, {f: "identity" for f in files})
-        # 26 since #1187's split of `client.rs` added `client_display.rs` and `client_lookup.rs`.
-        self.assertEqual(len(files), 26)
+        # 26 since #1187's split of `client.rs` added `client_display.rs` and `client_lookup.rs`;
+        # 27 since its split of `types.rs` added `config.rs`.
+        self.assertEqual(len(files), 27)
         self.assertFalse(any(nightly.is_gate_path(f) for f in files))
 
     def test_the_identity_surface_keeps_its_own_unit_tests_907(self):
@@ -3455,9 +3456,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `identity/client_display.rs` and `identity/client_lookup.rs` joined the identity set
         # (24 files to 26): their items moved whole from `identity/client.rs`, whose listed
         # mutants are the same texts over the three files before and after.
+        # `identity/config.rs` joined the identity set (26 files to 27): the two configuration
+        # types moved whole from `identity/types.rs`, whose 62 listed mutants are 53 there and
+        # 9 in the new file, the same texts; the set lists 1,010 before and after.
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
                          {"script": 59, "beef": 46, "merkle": 7, "wire": 20,
-                          "substrates": 23, "identity": 26})
+                          "substrates": 23, "identity": 27})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire
         # set with 88 of `wire/encoding.rs`'s 187, the set's 746 unmoved.
