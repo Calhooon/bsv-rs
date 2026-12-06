@@ -167,9 +167,9 @@ Every flag byte and optional scalar of the 28 methods is set beside the referenc
 
 ```rust
 pub(crate) mod counterparty_codes {
-    pub const UNDEFINED: u8 = 0;   // None
-    pub const SELF: u8 = 11;       // Counterparty::Self_
-    pub const ANYONE: u8 = 12;     // Counterparty::Anyone
+    pub(super) const UNDEFINED: u8 = 0;   // None
+    pub(super) const SELF: u8 = 11;       // Counterparty::Self_
+    pub(super) const ANYONE: u8 = 12;     // Counterparty::Anyone
     // Other values: first byte of 33-byte compressed public key
 }
 ```
@@ -178,15 +178,15 @@ pub(crate) mod counterparty_codes {
 
 ```rust
 pub(crate) mod status_codes {
-    pub const COMPLETED: i8 = 1;
-    pub const UNPROCESSED: i8 = 2;
-    pub const SENDING: i8 = 3;
-    pub const UNPROVEN: i8 = 4;
-    pub const UNSIGNED: i8 = 5;
-    pub const NOSEND: i8 = 6;
-    pub const NONFINAL: i8 = 7;
-    pub const FAILED: i8 = 8;
-    pub const UNKNOWN: i8 = -1;
+    pub(super) const COMPLETED: i8 = 1;
+    pub(super) const UNPROCESSED: i8 = 2;
+    pub(super) const SENDING: i8 = 3;
+    pub(super) const UNPROVEN: i8 = 4;
+    pub(super) const UNSIGNED: i8 = 5;
+    pub(super) const NOSEND: i8 = 6;
+    pub(super) const NONFINAL: i8 = 7;
+    pub(super) const FAILED: i8 = 8;
+    pub(super) const UNKNOWN: i8 = -1;
 }
 ```
 

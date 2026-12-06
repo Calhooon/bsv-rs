@@ -466,6 +466,33 @@ Clippy's `wrong_self_convention` reads the receiver alone. **Allowlist:**
 the reference's file, and this crate's older associated functions and
 helpers kept so no caller breaks. A row that matches no such function fails.
 
+## 12. A public item is a reviewed line within a budget
+
+The library denies `unreachable_pub` (`src/lib.rs`, outside `cfg(test)`), so
+an item written `pub` is one a caller outside the crate can reach and an item
+only the crate uses is written `pub(super)` or `pub(crate)`; the compiler
+holds it in every build of the library, each Clippy slice and wasm32 slice
+among them.
+`tests/arch_public_surface_budget_1331.rs` holds the attribute (once, in
+`lib.rs`, not in a comment), refuses the lint's name anywhere else under
+`src/` (an `allow` or an `expect` of it), and holds the count of item lines
+of `docs/public-surface.txt` to `PUBLIC_ITEMS`: a public item added raises the
+budget in the commit that adds its line, one removed lowers it in the commit
+that removes its line. **Allowlist:** none; the budget is the one figure.
+
+## 13. The `Error` enum grows by typed payloads
+
+`tests/arch_error_variants_1331.rs` reads the variants of `Error` in
+`src/error.rs` (every `cfg` arm, so the count is the same under every
+feature) and holds two caps: `ERROR_VARIANTS`, every variant, and
+`STRING_VARIANTS`, the variants whose payload is an untyped `String` (a tuple
+of one `String`, or a struct whose one field is one). A module's new errors
+arrive as a typed enum of the module carried by one variant; a count above its
+cap fails naming the variants, and a cap above its count fails too, so the cap
+falls in the commit that types or removes a variant. As a check of the
+reading, the variants are as many as the enum's `#[error(` attributes.
+**Allowlist:** none; the two caps are the figures.
+
 ## Feature and wasm builds
 
 The `features` job (`features.yml`, on dispatch and before every tag) builds cargo-hack **0.6.45** from source using its release

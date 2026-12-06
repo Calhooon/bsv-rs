@@ -676,33 +676,33 @@ pub trait WalletWire: Send + Sync {
 /// Counterparty wire encoding constants, read by the codec alone.
 pub(crate) mod counterparty_codes {
     /// Counterparty is undefined/null.
-    pub const UNDEFINED: u8 = 0;
+    pub(super) const UNDEFINED: u8 = 0;
     /// Counterparty is "self".
-    pub const SELF: u8 = 11;
+    pub(super) const SELF: u8 = 11;
     /// Counterparty is "anyone".
-    pub const ANYONE: u8 = 12;
+    pub(super) const ANYONE: u8 = 12;
 }
 
 /// Action status wire encoding, read by the codec alone.
 pub(crate) mod status_codes {
     /// Status code for "completed".
-    pub const COMPLETED: i8 = 1;
+    pub(super) const COMPLETED: i8 = 1;
     /// Status code for "unprocessed".
-    pub const UNPROCESSED: i8 = 2;
+    pub(super) const UNPROCESSED: i8 = 2;
     /// Status code for "sending".
-    pub const SENDING: i8 = 3;
+    pub(super) const SENDING: i8 = 3;
     /// Status code for "unproven".
-    pub const UNPROVEN: i8 = 4;
+    pub(super) const UNPROVEN: i8 = 4;
     /// Status code for "unsigned".
-    pub const UNSIGNED: i8 = 5;
+    pub(super) const UNSIGNED: i8 = 5;
     /// Status code for "nosend".
-    pub const NOSEND: i8 = 6;
+    pub(super) const NOSEND: i8 = 6;
     /// Status code for "nonfinal".
-    pub const NONFINAL: i8 = 7;
+    pub(super) const NONFINAL: i8 = 7;
     /// Status code for "failed".
-    pub const FAILED: i8 = 8;
+    pub(super) const FAILED: i8 = 8;
     /// Status code for unknown/undefined.
-    pub const UNKNOWN: i8 = -1;
+    pub(super) const UNKNOWN: i8 = -1;
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ pub(super) struct Output {
 }
 
 impl Input {
-    pub fn outpoint(&self) -> String {
+    pub(super) fn outpoint(&self) -> String {
         format!("{}.{}", self.txid, self.index)
     }
 }
@@ -279,7 +279,7 @@ impl Envelope {
         (seen.len() == self.transactions.len()).then_some(tx)
     }
 
-    pub fn subject(mut self, expected: Option<&str>) -> Option<Transaction> {
+    pub(super) fn subject(mut self, expected: Option<&str>) -> Option<Transaction> {
         let id = if let Some(tx) = self.partial_atomic_subject() {
             tx.txid.clone()
         } else if let Some(id) = expected

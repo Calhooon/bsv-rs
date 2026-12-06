@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 pub(super) struct RetryBudget(Arc<Mutex<Option<u32>>>);
 
 impl RetryBudget {
-    pub fn new(counter: Option<u32>) -> Self {
+    pub(super) fn new(counter: Option<u32>) -> Self {
         Self(Arc::new(Mutex::new(counter)))
     }
 
-    pub fn enter(&self) -> Result<()> {
+    pub(super) fn enter(&self) -> Result<()> {
         let mut counter = self
             .0
             .lock()
@@ -27,7 +27,7 @@ impl RetryBudget {
 
     /// Whether the counter is set and has no attempt left, so the next
     /// [`Self::enter`] refuses.
-    pub fn spent(&self) -> bool {
+    pub(super) fn spent(&self) -> bool {
         matches!(
             *self
                 .0
@@ -37,7 +37,7 @@ impl RetryBudget {
         )
     }
 
-    pub fn initialize(&self) {
+    pub(super) fn initialize(&self) {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
