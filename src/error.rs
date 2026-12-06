@@ -222,18 +222,33 @@ pub enum Error {
     /// apart from a malformed answer (`BeefError`) and from a missing txid. The
     /// bound is lifted with [`BeefLinkLimits::unbounded`](crate::transaction::BeefLinkLimits::unbounded).
     ///
-    /// The same variant is the refusal of the opt-in parse budget
-    /// ([`BeefParseBudget`](crate::transaction::BeefParseBudget), new in 0.9 and
-    /// off unless a caller sets one) at every door that takes one, a raw
-    /// transaction's
-    /// (`Transaction::from_binary_with_parse_budget`) included, where nothing
-    /// is linked: its text then opens with `BEEF link resource limit` and
-    /// speaks of a BEEF, and is read as "not judged here" all the same. A
-    /// caller reads the class by the variant or by [`Error::is_decline`],
-    /// never by the words.
+    /// This variant is also the refusal of the opt-in parse budget's fixed and
+    /// shared forms (`per_parse_bytes` and `shared` of
+    /// [`BeefParseBudget`](crate::transaction::BeefParseBudget)), the absolute
+    /// bounds, at every door that takes one. The parse budget's PROPORTIONAL
+    /// form (`per_element_overhead_multiple`) refuses with its own variant,
+    /// [`BeefParseResourceLimit`](Self::BeefParseResourceLimit), so a caller
+    /// tells a proportional parse refusal from a link or absolute-budget refusal
+    /// by the variant. Both are declines ([`Error::is_decline`]).
     #[cfg(feature = "transaction")]
     #[error("BEEF link resource limit: {0}")]
     BeefResourceLimit(String),
+
+    /// Reading one element of a BEEF, BUMP or raw transaction in memory would
+    /// add more per-element struct overhead than its own wire bytes allow under
+    /// the opt-in parse budget's PROPORTIONAL form (`per_element_overhead_multiple`
+    /// of [`BeefParseBudget`](crate::transaction::BeefParseBudget)), at a door
+    /// that takes one (bsv-rs #1293). A RESOURCE decline of its own class, never
+    /// read as an invalid or an absent BEEF: the reader refuses before the
+    /// allocation that would cross the budget, so a caller tells this refusal
+    /// apart from a malformed answer ([`BeefError`](Self::BeefError)), from a
+    /// missing txid, and from the link and absolute-budget bound
+    /// ([`BeefResourceLimit`](Self::BeefResourceLimit)). The budget is off by
+    /// default; a caller reads the class by the variant or by
+    /// [`Error::is_decline`].
+    #[cfg(feature = "transaction")]
+    #[error("BEEF parse resource limit: {0}")]
+    BeefParseResourceLimit(String),
 
     /// Fee model error.
     #[cfg(feature = "transaction")]
