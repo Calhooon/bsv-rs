@@ -23,7 +23,22 @@ tools/ratchet/run             # one JSON object on stdout; progress on stderr
 tools/ratchet/run --check     # exit 1 for increases, exit 2 for tool errors
 tools/ratchet/run --check --against COMMIT # also protect the baseline itself
 tools/ratchet/run --revision COMMIT  # measure the committed tree
+tools/ratchet/run --details DIR      # also write the sites behind each counter
 ```
+
+`--details DIR` (any mode) writes one JSON file per counter into `DIR`, which
+must be outside the checkout: `pedantic_warnings.json`,
+`cognitive_complexity_over_25.json` and `missing_docs.json` (each diagnostic's
+lint, file, line, column and message), `functions_over_60.json` (path, name,
+line, lines), `unwrap_expect.json` (path, line, call),
+`duplicate_windows_40.json` (each excess window's path and line, and its
+earliest occurrence's) and `files_over_800.json`. The lists are collected by
+the walks that count, never feed a count, and each list's length is compared
+with its counter before anything is written (a difference is exit 2); the
+snapshot printed is byte for byte the one printed without the flag
+(`the_details_list_every_counted_site_and_move_no_count`). A line number is
+where the site stood in that tree; compare two trees by (lint, file) cells, as
+P2 does, never by line.
 
 The runner uses Rust **1.95.0**, including its Clippy and rustdoc, and the
 tool's committed Cargo.lock. It builds the library from a temporary copy,
@@ -76,6 +91,32 @@ and a proposed target for them, and an open point about how
 `pedantic_warnings` is measured (a forced warning ignores an `allow`, so the
 counter cannot read 0 once a lint is declined) are in
 [census/health-2026-12-05.md](census/health-2026-12-05.md).
+
+## The proofs for a lint slice or a function cut (#1187)
+
+Each is a script under `.github/scripts` with its tests (`test_proof_*.py`:
+planted faults it must refuse, honest changes it must pass), run on every pull
+request by the Test Suite's plan step; the `proof` job of
+[proof.yml](../.github/workflows/proof.yml) runs them on a pull request whose
+labels ask (`lint`: P2 and P3; `cut`: P3 alone, with the cut's two kinds
+`moved-to-helper` and `new-function`), reads the body's `Proof-lints:` and
+`Proof-mutant-kinds:` lines, prints which ran and is green when no label asks.
+No branch protection requires it, and the two labels must exist on the
+repository before the job is used. A check that a function cut keeps the order
+of its old statements is not part of these tools: it is a later change, and
+under `cut` the job says so. By hand:
+
+```sh
+tools/ratchet/run --revision BASE --details "$D/base"; tools/ratchet/run --details "$D/head"
+python3 -B .github/scripts/proof_lint_cells.py "$D/base" "$D/head" --declare LINT,LINT     # P2
+(cd BASE_WORKTREE && cargo mutants --list) > "$D/m-base"; cargo mutants --list > "$D/m-head"
+python3 -B .github/scripts/proof_mutant_listing.py "$D/m-base" "$D/m-head" --declare KIND --files $(git diff --name-only BASE)  # P3
+```
+
+What each does not prove is in its header: P2 no behaviour and no site's
+line; P3 no expression's meaning (two rewrites with one listing) and no kill,
+and it has no kind for a function moved to another file. Neither says that a
+cut keeps the order of its refusals.
 
 ## Mutation floors (#602)
 

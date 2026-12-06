@@ -531,6 +531,10 @@ jobs:
           # written into CHANGELOG.md was (tests/arch_ci_runs_every_test.rs holds the three
           # lines' place: in this step, ahead of the plan)
           python3 -B -m unittest discover -s .github/scripts -p 'test_changelog_breaks.py'
+          # the proof tools of #1187 (the per-lint cell check, the mutant listing check and the
+          # plan of their job, proof.yml) on their planted faults and honest changes; nothing
+          # built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run

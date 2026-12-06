@@ -1,7 +1,8 @@
+use crate::details::{Details, Diagnostic};
 use crate::model::Metrics;
 use crate::{tree, Result, TOOLCHAIN};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -28,9 +29,13 @@ fn command(root: &Path, source: &Path) -> Result<Command> {
     Ok(command)
 }
 
+/// The key a diagnostic is counted by (its code, and its primary sites with its message) and
+/// the site `--details` lists for it.
+type Found = BTreeMap<(String, String), Diagnostic>;
+
 /// Only root-library diagnostics count; a unique primary site is one warning.
-fn diagnostics(bytes: &[u8]) -> Result<BTreeSet<(String, String)>> {
-    let mut found = BTreeSet::new();
+fn diagnostics(bytes: &[u8]) -> Result<Found> {
+    let mut found = BTreeMap::new();
     for line in bytes
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
@@ -52,24 +57,44 @@ fn diagnostics(bytes: &[u8]) -> Result<BTreeSet<(String, String)>> {
             continue;
         };
         let mut sites = Vec::new();
+        let mut primary = Vec::new();
         if let Some(spans) = diagnostic["spans"].as_array() {
             for span in spans.iter().filter(|span| span["is_primary"] == true) {
                 sites.push(format!(
                     "{}:{}:{}",
                     span["file_name"], span["line_start"], span["column_start"]
                 ));
+                primary.push((
+                    span["file_name"].as_str().unwrap_or_default().to_string(),
+                    span["line_start"].as_u64().unwrap_or_default(),
+                    span["column_start"].as_u64().unwrap_or_default(),
+                ));
             }
         }
         sites.sort();
-        found.insert((
-            code.into(),
-            format!("{}:{}", sites.join(";"), diagnostic["message"]),
-        ));
+        primary.sort();
+        let (file, line, column) = primary.into_iter().next().unwrap_or_default();
+        let site = Diagnostic {
+            lint: code.into(),
+            file,
+            line: usize::try_from(line)?,
+            column: usize::try_from(column)?,
+            message: diagnostic["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        };
+        found
+            .entry((
+                code.into(),
+                format!("{}:{}", sites.join(";"), diagnostic["message"]),
+            ))
+            .or_insert(site);
     }
     Ok(found)
 }
 
-fn run(mut command: Command, label: &str) -> Result<BTreeSet<(String, String)>> {
+fn run(mut command: Command, label: &str) -> Result<Found> {
     eprintln!("ratchet: {label}");
     let output = command.output()?;
     if !output.status.success() {
@@ -85,7 +110,14 @@ fn run(mut command: Command, label: &str) -> Result<BTreeSet<(String, String)>> 
     diagnostics(&output.stdout)
 }
 
-pub fn measure(source: &Path, root: &Path, metrics: &mut Metrics) -> Result<()> {
+/// The compiler counters, and in `details` the diagnostics behind them. The counts are made by
+/// the same lines whether or not a caller writes the sites.
+pub fn measure(
+    source: &Path,
+    root: &Path,
+    metrics: &mut Metrics,
+    details: &mut Details,
+) -> Result<()> {
     let config = source.join("ratchet-clippy");
     std::fs::create_dir(&config)?;
     let original = match std::fs::read_to_string(source.join("clippy.toml")) {
@@ -124,13 +156,20 @@ pub fn measure(source: &Path, root: &Path, metrics: &mut Metrics) -> Result<()> 
         .env("CLIPPY_CONF_DIR", &config);
     let clippy = run(clippy, "cargo clippy (pedantic, cognitive complexity >25)")?;
     metrics.cognitive_complexity_over_25 = clippy
-        .iter()
+        .keys()
         .filter(|(code, _)| code == "clippy::cognitive_complexity")
         .count();
     metrics.pedantic_warnings = clippy
-        .iter()
+        .keys()
         .filter(|(code, _)| code.starts_with("clippy::") && code != "clippy::cognitive_complexity")
         .count();
+    for ((code, _), site) in &clippy {
+        if code == "clippy::cognitive_complexity" {
+            details.cognitive_complexity_over_25.push(site.clone());
+        } else if code.starts_with("clippy::") {
+            details.pedantic_warnings.push(site.clone());
+        }
+    }
 
     let mut doc = command(root, source)?;
     doc.args([
@@ -147,9 +186,14 @@ pub fn measure(source: &Path, root: &Path, metrics: &mut Metrics) -> Result<()> 
     );
     let doc = run(doc, "cargo doc (missing_docs)")?;
     metrics.missing_docs = doc
-        .iter()
+        .keys()
         .filter(|(code, _)| code == "missing_docs")
         .count();
+    details.missing_docs.extend(
+        doc.iter()
+            .filter(|((code, _), _)| code == "missing_docs")
+            .map(|(_, site)| site.clone()),
+    );
     Ok(())
 }
 
@@ -177,10 +221,28 @@ mod tests {
         code.push_str("value\n}\n");
         std::fs::write(fixture.path.join("src/lib.rs"), code)?;
         let mut metrics = Metrics::default();
-        measure(&fixture.path, &std::env::current_dir()?, &mut metrics)?;
+        let mut details = Details::default();
+        measure(
+            &fixture.path,
+            &std::env::current_dir()?,
+            &mut metrics,
+            &mut details,
+        )?;
         assert!(metrics.cognitive_complexity_over_25 > 0);
         assert!(metrics.missing_docs >= 2);
         assert!(metrics.pedantic_warnings > 0);
+        // every counted diagnostic is listed, at a file of the library
+        assert_eq!(
+            details.cognitive_complexity_over_25.len(),
+            metrics.cognitive_complexity_over_25
+        );
+        assert_eq!(details.missing_docs.len(), metrics.missing_docs);
+        assert_eq!(details.pedantic_warnings.len(), metrics.pedantic_warnings);
+        assert!(details
+            .pedantic_warnings
+            .iter()
+            .chain(&details.missing_docs)
+            .all(|site| site.file == "src/lib.rs" && site.line > 0));
         Ok(())
     }
 
@@ -196,7 +258,18 @@ mod tests {
         let mut binary = diagnostic.clone();
         binary["target"]["kind"] = json!(["bin"]);
         let bytes = format!("{diagnostic}\n{diagnostic}\n{dependency}\n{binary}\n");
-        assert_eq!(diagnostics(bytes.as_bytes())?.len(), 1);
+        let found = diagnostics(bytes.as_bytes())?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found.values().next(),
+            Some(&Diagnostic {
+                lint: "missing_docs".into(),
+                file: "src/lib.rs".into(),
+                line: 2,
+                column: 1,
+                message: "missing documentation".into(),
+            })
+        );
         assert!(diagnostics(b"not json\n").is_err());
         Ok(())
     }

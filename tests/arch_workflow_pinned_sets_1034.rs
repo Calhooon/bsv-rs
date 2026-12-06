@@ -516,7 +516,7 @@ fn each_kind_of_change_is_refused_by_its_pin_in_any_file_and_at_any_level_1034()
 }
 
 /// The groups of every workflow: `(file, path, value)`, a group's name folded for case.
-const GROUPS: [(&str, &str, &str); 28] = [
+const GROUPS: [(&str, &str, &str); 30] = [
     ("advisories.yml", "concurrency/cancel-in-progress", "false"),
     ("advisories.yml", "concurrency/group", "advisories"),
     ("bench.yml", "concurrency/cancel-in-progress", "false"),
@@ -535,6 +535,8 @@ const GROUPS: [(&str, &str, &str); 28] = [
     ("msrv.yml", "concurrency/group", "msrv-${{ github.event_name }}-${{ github.ref }}"),
     ("nightly.yml", "concurrency/cancel-in-progress", "false"),
     ("nightly.yml", "concurrency/group", "nightly-${{ github.ref }}${{ (inputs.probe_file != '' || inputs.probe_base != '') && format(' probe {0} {1}', inputs.probe_head || inputs.commit || github.sha, inputs.probe_file) || '' }}"),
+    ("proof.yml", "concurrency/cancel-in-progress", "true"),
+    ("proof.yml", "concurrency/group", "proof-${{ github.event.pull_request.number }}"),
     ("release.yml", "concurrency/cancel-in-progress", "false"),
     ("release.yml", "concurrency/group", "release-${{ github.ref }}"),
     ("sibling-judge.yml", "concurrency/cancel-in-progress", "false"),
@@ -597,7 +599,7 @@ const CALLS: [(&str, &str, &str); 10] = [
 ];
 /// Every file's events, and every pair under `workflow_run`, `workflow_call`,
 /// `workflow_dispatch` and `repository_dispatch`.
-const TRIGGERS: [(&str, &str, &str); 70] = [
+const TRIGGERS: [(&str, &str, &str); 71] = [
     ("advisories.yml", "on", "schedule"),
     ("advisories.yml", "on", "workflow_dispatch"),
     ("bench.yml", "on", "workflow_call"),
@@ -758,6 +760,7 @@ const TRIGGERS: [(&str, &str, &str); 70] = [
         "on/workflow_dispatch/inputs/weekly/type",
         "boolean",
     ),
+    ("proof.yml", "on", "pull_request"),
     ("release.yml", "on", "push"),
     ("sibling-judge.yml", "on", "workflow_dispatch"),
     ("sibling-judge.yml", "on", "workflow_run"),
@@ -826,7 +829,7 @@ const TRIGGERS: [(&str, &str, &str); 70] = [
     ("weekly.yml", "on", "workflow_dispatch"),
 ];
 /// Every permission stated, and each job that takes the repository's default (none).
-const PERMISSIONS: [(&str, &str, &str); 78] = [
+const PERMISSIONS: [(&str, &str, &str); 79] = [
     ("advisories.yml", "permissions/contents", "read"),
     ("advisories.yml", "permissions/issues", "write"),
     ("bench.yml", "permissions/contents", "read"),
@@ -875,6 +878,7 @@ const PERMISSIONS: [(&str, &str, &str); 78] = [
     ("nightly.yml", "jobs/source/permissions/actions", "read"),
     ("nightly.yml", "jobs/source/permissions/contents", "read"),
     ("nightly.yml", "permissions", "{}"),
+    ("proof.yml", "permissions/contents", "read"),
     (
         "release.yml",
         "jobs/attest/permissions/attestations",
@@ -1002,7 +1006,7 @@ const PERMISSIONS: [(&str, &str, &str); 78] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 517] = [
+static EXPRESSIONS: [(&str, &str, &str); 538] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1378,6 +1382,27 @@ static EXPRESSIONS: [(&str, &str, &str); 517] = [
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_BASE", "${{ inputs.probe_base }}"),
     ("nightly.yml", "jobs/source/steps/[9]/env/PROBE_FILE", "${{ inputs.probe_file }}"),
     ("nightly.yml", "jobs/source/steps/[9]/if", "${{ steps.diff.outputs.skip != 'true' }}"),
+    ("proof.yml", "concurrency/group", "${{ github.event.pull_request.number }}"),
+    ("proof.yml", "jobs/proof/steps/[0]/with/ref", "${{ github.event.pull_request.head.sha }}"),
+    ("proof.yml", "jobs/proof/steps/[1]/env/BASE_SHA", "${{ github.event.pull_request.base.sha }}"),
+    ("proof.yml", "jobs/proof/steps/[1]/env/BODY", "${{ github.event.pull_request.body }}"),
+    ("proof.yml", "jobs/proof/steps/[1]/env/HEAD_SHA", "${{ github.event.pull_request.head.sha }}"),
+    ("proof.yml", "jobs/proof/steps/[1]/env/LABELS", "${{ join(github.event.pull_request.labels.*.name, ',') }}"),
+    ("proof.yml", "jobs/proof/steps/[2]/if", "steps.plan.outputs.lint == 'true'"),
+    ("proof.yml", "jobs/proof/steps/[3]/if", "steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'"),
+    ("proof.yml", "jobs/proof/steps/[4]/if", "steps.plan.outputs.lint == 'true'"),
+    ("proof.yml", "jobs/proof/steps/[4]/with/cache-directories", "${{ runner.temp }}"),
+    ("proof.yml", "jobs/proof/steps/[5]/env/BASE", "${{ steps.plan.outputs.base }}"),
+    ("proof.yml", "jobs/proof/steps/[5]/env/CARGO_TARGET_DIR", "${{ runner.temp }}"),
+    ("proof.yml", "jobs/proof/steps/[5]/env/LINTS", "${{ steps.plan.outputs.lints }}"),
+    ("proof.yml", "jobs/proof/steps/[5]/env/TMPDIR", "${{ runner.temp }}"),
+    ("proof.yml", "jobs/proof/steps/[5]/if", "steps.plan.outputs.lint == 'true'"),
+    ("proof.yml", "jobs/proof/steps/[6]/env/BASE", "${{ steps.plan.outputs.base }}"),
+    ("proof.yml", "jobs/proof/steps/[6]/env/KINDS", "${{ steps.plan.outputs.kinds }}"),
+    ("proof.yml", "jobs/proof/steps/[6]/if", "steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'"),
+    ("proof.yml", "jobs/proof/steps/[7]/env/CUT", "${{ steps.plan.outputs.cut }}"),
+    ("proof.yml", "jobs/proof/steps/[7]/env/LINT", "${{ steps.plan.outputs.lint }}"),
+    ("proof.yml", "jobs/proof/steps/[7]/if", "${{ !cancelled() }}"),
     ("release.yml", "concurrency/group", "${{ github.ref }}"),
     ("release.yml", "jobs/attest/steps/[0]/with/path", "${{ runner.temp }}"),
     ("release.yml", "jobs/attest/steps/[2]/with/subject-path", "${{ steps.names.outputs.crate }}"),
