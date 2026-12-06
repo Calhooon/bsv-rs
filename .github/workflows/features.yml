@@ -1,7 +1,8 @@
 name: Features
 
-# Every feature builds alone, the six wasm32 library slices other than the required
-# `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), the unit and
+# Every feature builds alone (and every test, bench and example under each feature and
+# each slice ci.yml's Clippy step names), the six wasm32 library slices other than the
+# required `wasm32 (combined)` (a step of ci.yml's `checks`, on every event), the unit and
 # integration tests run on a 32-bit target (#96), and the same tests run with the unstable
 # `a8-read-in-place` on (#601). Off the push run (ci.yml runs the required
 # set, nothing more; the owner's word of 2026-10-27); on demand (`gh workflow run features.yml
@@ -47,6 +48,26 @@ jobs:
 
       - name: Check every feature without dev dependencies
         run: PATH="$RUNNER_TEMP/tools/bin:$PATH" cargo hack check --each-feature --no-dev-deps
+
+      # Every test, bench and example builds under each feature alone and under each slice
+      # ci.yml's Clippy step names: a target a slice cannot build carries the gate that skips
+      # it (`#![cfg(feature = ...)]` at a test's head, `required-features` for a bench or an
+      # example), and the workflow's -Dwarnings holds the dead code a slice's test build
+      # leaves. The slices are the Clippy step's, held by tests/arch_feature_gated_targets.rs.
+      - name: Build every test, bench and example under each feature and each Clippy slice
+        run: |
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" cargo hack check --each-feature --clean-per-run --tests --benches --examples
+          cargo check --all-features --tests --benches --examples
+          cargo clean -p bsv-rs
+          for slice in primitives block compat totp script transaction wallet full \
+                       "auth,wallet,transaction,overlay,socketio,wasm" "wallet,auth,transaction,wasm" \
+                       "transaction,wasm" "overlay,wasm" "auth,socketio,wasm" \
+                       "transaction,http" "wallet,http" "full,a8-read-in-place"; do
+            echo "::group::$slice"
+            cargo check --no-default-features --features "$slice" --tests --benches --examples
+            cargo clean -p bsv-rs
+            echo "::endgroup::"
+          done
 
   # The six library slices the Workers consume beside the combined one, not full applications.
   # Each cell is the set a consumer line of docs/DEPENDENTS.md links, with default features off

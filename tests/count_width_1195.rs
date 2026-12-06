@@ -9,6 +9,7 @@
 //! Both witnesses are refusals on every width; a 64-bit host reaches them
 //! because the value fits its index, and these tests state that same answer,
 //! read on a 32-bit target under the interpreter, a local check CI does not run yet.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 use bsv_rs::script::{
     LockingScript, ProtocolEra, ScriptFlags, Spend, SpendParams, UnlockingScript,

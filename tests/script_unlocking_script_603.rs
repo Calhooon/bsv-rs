@@ -21,6 +21,7 @@
 //! --corpus all`) moved no verdict: the harness builds its unlocking script
 //! with `from_binary` and the interpreter reads it through `chunks`,
 //! `as_script` and `is_push_only`. The vectors below reach the accessors.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};

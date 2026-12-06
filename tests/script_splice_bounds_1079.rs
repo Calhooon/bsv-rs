@@ -20,6 +20,7 @@
 //! verdict and words, and the vector's pin column says what moved. Under a
 //! word nothing moves: the node's reading of 0.3.33 (bsv-rs#41,
 //! `tests/script_int64_operand_witness.rs`).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{LockingScript, Spend, SpendParams, UnlockingScript};

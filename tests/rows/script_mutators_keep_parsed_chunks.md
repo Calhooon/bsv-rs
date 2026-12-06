@@ -1,1 +1,1 @@
-| `script_mutators_keep_parsed_chunks.rs` | 6 | default | `script` | Every in-place `Script` mutator parses before it invalidates the byte cache (0.3.25). The script writer and the truncated-push scan it reaches are in `src/script/script_bytes.rs` (#1187). |
+| `script_mutators_keep_parsed_chunks.rs` | 6 | `script` | `script` | Every in-place `Script` mutator parses before it invalidates the byte cache (0.3.25). The script writer and the truncated-push scan it reaches are in `src/script/script_bytes.rs` (#1187). |

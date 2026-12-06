@@ -2,6 +2,7 @@
 //!
 //! These tests validate that all modules work together correctly,
 //! testing complete workflows from key generation to transaction signing.
+#![cfg(feature = "primitives")]
 
 use bsv_rs::primitives::bsv::schnorr::Schnorr;
 use bsv_rs::primitives::bsv::shamir::{split_private_key, split_private_key_with, KeyShares};

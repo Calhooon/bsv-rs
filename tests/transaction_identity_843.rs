@@ -12,6 +12,7 @@
 //! adversary's probes A to E and #843's `lock_time = 7` table as the nearest
 //! cells the tip can express (on the base each answered the stale value:
 //! `docs/lanes/break-tx-fields.md`, the RED output).
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::{from_hex, sha256d, to_hex, PrivateKey};

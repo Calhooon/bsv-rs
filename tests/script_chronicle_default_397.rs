@@ -3,6 +3,7 @@
 //! unmodified ts-stack@edf6e03 under Node 22 by the adjacent support recorder.
 //! The reference catches the hash gate's own error (Spend.ts:586-591) at
 //! :622-625 and exposes its DER wrapper's text, the visible words pinned here.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::bsv::sighash::{

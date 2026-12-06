@@ -9,6 +9,7 @@
 //! `find_atomic_transaction` answers an overrun of its own meter, which
 //! charges the repeats alone, never `Ok(None)`, which means the BEEF holds no
 //! such transaction. Built by this crate's own writer; hermetic.
+#![cfg(feature = "transaction")]
 
 use bsv_rs::script::LockingScript;
 use bsv_rs::transaction::{Beef, BeefLinkLimits, Transaction, TransactionInput, TransactionOutput};

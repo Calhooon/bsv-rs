@@ -3,6 +3,7 @@
 //! variable marks the child) and compares one hash from each; a constant key
 //! fails it. It spawns its own binary, as every runner of the test matrix can;
 //! no network, no file.
+#![cfg(feature = "primitives")]
 #![allow(clippy::expect_used)] // A child that does not answer is a test failure.
 
 use std::hash::BuildHasher;

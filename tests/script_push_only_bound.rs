@@ -3,6 +3,7 @@
 //! prefix before a later non-push opcode is not push-only, and a script of
 //! pushes alone is push-only, as `beta` answers both. Within the ceiling every
 //! ordinary script's answer is unchanged.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::script::{LockingScript, UnlockingScript};

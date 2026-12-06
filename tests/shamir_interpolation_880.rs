@@ -20,6 +20,7 @@
 //!   threshold three times at least); and 64 of 64, 128 of 128, 254 of 255
 //!   and 255 of 255 once each, honest. The share count is the threshold plus
 //!   `k % 3`.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::time::{Duration, Instant};

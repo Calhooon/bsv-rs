@@ -10,6 +10,7 @@
 //! push data is a <=1x copy of the input the caller already bounds and is not
 //! charged. The no-budget and shared-budget verdict pins (which do not measure
 //! heap) live in `script_chunk_spend_budget.rs`.
+#![cfg(feature = "script")]
 #![allow(clippy::result_large_err)]
 // ScriptEvaluationError is 192 B; boxing the public type would break the API (a test-only closure)
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code

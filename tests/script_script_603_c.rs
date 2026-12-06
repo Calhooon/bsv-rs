@@ -33,6 +33,7 @@
 //! compared with the corpus's bytes and the reference's.
 //! `tests/vectors/script_writers_603_c.json` is the recording, written by
 //! `tests/support/script_writers_603_c.mjs`.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};

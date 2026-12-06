@@ -326,7 +326,7 @@ pub(crate) use public::public_outward_client_builder;
 #[cfg(all(test, feature = "storage"))]
 pub(crate) use public::public_outward_client_over;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "transaction"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 mod tests {
     use super::*;

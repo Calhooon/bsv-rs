@@ -18,6 +18,7 @@
 //! `transaction/beef.go:739-745`).
 //! Every fixture is built by this crate's own writer; nothing leaves the
 //! process.
+#![cfg(feature = "transaction")]
 
 use bsv_rs::script::{LockingScript, UnlockingScript};
 use bsv_rs::transaction::{

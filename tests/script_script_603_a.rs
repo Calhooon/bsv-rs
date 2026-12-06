@@ -30,6 +30,7 @@
 //! anywhere, `-=` past the first tokens), so every `from_asm` case runs in a child process of this test
 //! binary that the parent kills after a deadline: a parse that does not end is
 //! a failed test, never a hung one.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::io::Read;

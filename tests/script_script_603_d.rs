@@ -45,6 +45,7 @@
 //! loop that never ends is a failure of this test, never a timeout counted as
 //! caught. Under `cargo mutants` the three still read TIMEOUT: the library's
 //! own `script::spend` unit tests run first and hang on them.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::sync::mpsc;

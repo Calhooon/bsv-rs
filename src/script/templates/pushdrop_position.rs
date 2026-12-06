@@ -142,8 +142,10 @@ fn reference_field_len(chunk: &crate::script::ScriptChunk) -> usize {
 /// A locking script of 2,100,000 `OP_NOP`s, more one-byte opcodes than the
 /// decoders' default chunk ceiling native and on wasm32, written by this
 /// crate's writer and read back from its bytes, so it holds no chunks yet:
-/// the answer-token doors' resource tests read it.
+/// the answer-token doors' resource tests read it (the key-value store's
+/// and the storage downloader's, so it is built where one of them is).
 #[cfg(test)]
+#[cfg(any(feature = "kvstore", feature = "storage"))]
 pub(crate) fn many_opcode_script() -> LockingScript {
     let mut written = crate::script::Script::new();
     for _ in 0..2_100_000 {

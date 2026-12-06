@@ -12,6 +12,7 @@
 //! after the value's read and a left shift's size test (`big_int.cpp:359-369`,
 //! `383-393`; `SCRIPT_ERR_BIG_INT`, `interpreter.cpp:1819-1821` at v1.2.2),
 //! pinned by `tests/script_shift_count_witness.rs`.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::op::{OP_1, OP_DROP, OP_NOP7, OP_NOP8};

@@ -27,6 +27,7 @@
 //! `corpus/`, `lean/` and `spec/` name no PushDrop. A full-corpus run of each
 //! of the eleven mutants (`harness/run --impl bsv-rs --corpus all --spec
 //! recorded`) moved no verdict, so the vectors below come from the reference.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::{from_hex, PublicKey};

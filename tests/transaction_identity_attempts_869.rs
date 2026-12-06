@@ -11,6 +11,7 @@
 //! door hands out. An input whose `source_txid` differs from its linked
 //! source's id keeps the law (the serializer reads the text); whether the
 //! two agree is #848's coherence, not judged here.
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::{sha256d, to_hex};

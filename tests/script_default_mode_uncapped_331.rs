@@ -8,6 +8,7 @@
 //! that figure passes `Some(32_000_000)`.
 //!
 //! Every row names what it allocates; the largest is 40 MB plus the script.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::script::evaluation_error::ScriptEvaluationError;

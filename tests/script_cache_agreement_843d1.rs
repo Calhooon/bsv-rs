@@ -27,6 +27,7 @@
 //!   chunks and given the same edits (the door parses before it empties).
 //!
 //! Each door, builder and read is counted over the run and held to a floor.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use std::collections::BTreeMap;

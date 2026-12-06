@@ -19,7 +19,7 @@
 //! the outputs read before the inputs (`:1367`). Until the fold the unlinked
 //! input was judged against another input's source when one was reachable,
 //! `Ok(true)`, and an absent amount was read as 0.
-#![cfg(feature = "transaction")]
+#![cfg(feature = "wallet")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use std::sync::atomic::{AtomicUsize, Ordering};

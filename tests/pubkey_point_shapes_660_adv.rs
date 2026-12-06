@@ -20,6 +20,7 @@
 //! Which x have a square root and which point has y = 1 are computed with
 //! Euler's criterion and a cube root modulo p; the derivation is in the file's
 //! comments at each constant.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::bsv::sighash::{

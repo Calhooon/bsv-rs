@@ -12,6 +12,7 @@
 //! without the corpus still pins them: in the default mode at versions 1
 //! and 2, with the reference's words, and under the block word, which read
 //! them so already (0.3.33, bsv-rs#41).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{

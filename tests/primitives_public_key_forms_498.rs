@@ -5,6 +5,7 @@
 //! `support/public_key_forms_498.mjs`. The keeper's word (2026-10-30 05:1xZ):
 //! accept as the reference does, the question upstream; strictness returns on
 //! the upstream's answer, and `PublicKey::from_bytes` is the strict reading.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::{from_hex, PublicKey};

@@ -15,6 +15,7 @@
 //! `#resolveInputSource` never replaces a linked source and its walk visits
 //! by the source's id (`ts-stack@edf6e03` `Beef.ts:649-679`). Until the fold
 //! the second input was handed the first one's stub.
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::script::LockingScript;

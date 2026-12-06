@@ -4,6 +4,7 @@
 //! came back EMPTY after `set_chunk_opcode` / `write_*` / `find_and_delete` /
 //! `remove_codeseparators`. A mutation census downstream tested a zero-byte lock and read it as
 //! a clean result (bolt-rs, 2026-08; btg-token #11).
+#![cfg(feature = "script")]
 use bsv_rs::script::Script;
 
 fn p2pkh() -> Vec<u8> {

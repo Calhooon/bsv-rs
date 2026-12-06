@@ -7,6 +7,7 @@
 //! the legacy door, `recover_private_key_from_legacy_backup`, through the same
 //! scans. Every refusal cell is paired with honest controls built by this
 //! crate's own writer, at several thresholds and in several orders.
+#![cfg(feature = "primitives")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use std::time::Instant;

@@ -104,7 +104,9 @@ impl Beef {
 
     /// The entries the atomic doors' loops visited on this thread since the
     /// last call, for a test outside this module ([`cost::Cost`]).
-    #[cfg(test)]
+    /// Its one reader is the binary lookup answer's tests, on `overlay` and
+    /// `http`.
+    #[cfg(all(test, feature = "overlay", feature = "http"))]
     pub(crate) fn atomic_cost_taken() -> cost::Cost {
         cost::take()
     }

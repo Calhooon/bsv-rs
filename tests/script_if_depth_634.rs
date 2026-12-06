@@ -32,6 +32,7 @@
 //! verdicts are pinned in every mode, and pinned not to
 //! depend on the chunking: the interpreter reaches a stray `OP_ENDIF` (and
 //! refuses the script) before any `OP_RETURN` the readers fold differently.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::{from_hex, to_hex};

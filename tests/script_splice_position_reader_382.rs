@@ -21,6 +21,7 @@
 //! `:1930`); the size's refusals are the reference's words in its order
 //! (`:1931-1950`). Under a word nothing moves: the node's fixed-width reading
 //! of 0.3.33 (bsv-rs#41, `tests/script_int64_operand_witness.rs`).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::from_hex;
 use bsv_rs::script::{

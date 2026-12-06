@@ -17,6 +17,7 @@
 //! - `script.rs:289:32` (`<` to `<=`): `Script::write_bin` of exactly 2^32
 //!   bytes panics in its documented words, as no `OP_PUSHDATA4` length
 //!   writes it (run by hand: a 4 GiB slice).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::ec::PrivateKey;

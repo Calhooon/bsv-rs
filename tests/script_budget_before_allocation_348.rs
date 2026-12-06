@@ -33,6 +33,7 @@
 //! the target's live bound no longer separates from the base: that bound
 //! carries ten budgets for an arithmetic opcode's working set since this
 //! change (the keeper's word: the working set is not charged).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 use bsv_rs::primitives::bsv::sighash::TxOutput;
 use bsv_rs::primitives::from_hex;

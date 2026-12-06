@@ -13,6 +13,7 @@
 //! parsed where the caller holds it, `Txid::from_hex(text)?` (the helpers
 //! below): every text they refused is refused there, in its words, where the
 //! builders refused it in theirs until then (the last test).
+#![cfg(feature = "transaction")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code
 
 use bsv_rs::primitives::PrivateKey;

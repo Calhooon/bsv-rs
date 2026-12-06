@@ -25,6 +25,7 @@
 //! The vector is `vectors/p2pk_hybrid_625.json`, written by
 //! `support/p2pk_hybrid_625.mjs` under Node v22.18.0; the key is the corpus's
 //! `key("a")`, whose y is odd.
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::bsv::sighash::{parse_transaction, TxOutput};

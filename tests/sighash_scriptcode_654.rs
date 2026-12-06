@@ -19,6 +19,7 @@
 //! `tests/vectors/sighash_scriptcode_654.json` records them with the verdicts
 //! of this crate, of the sibling's Lean evaluator (the node's rules) and of
 //! the TypeScript reference's default `Spend` (`tests/support/sighash_scriptcode_654.mjs`).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bsv_rs::primitives::bsv::sighash::{

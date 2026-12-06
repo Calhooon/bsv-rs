@@ -18,6 +18,7 @@
 //! tree before the fix and after it; and the invariant as a property over
 //! generated scripts, each template in its writer's form and in the three
 //! other framings, with a floor per shape (RED before the fix).
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code: a failed unwrap is the test failing
 
 use bsv_rs::primitives::ec::PrivateKey;

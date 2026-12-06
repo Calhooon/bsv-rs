@@ -7,6 +7,7 @@
 //! conditionals would execute a branch the conditionals skip and move one of
 //! these verdicts.
 
+#![cfg(feature = "script")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 use bsv_rs::primitives::bsv::sighash::TxOutput;
 use bsv_rs::script::op::{OP_0, OP_1, OP_ENDIF, OP_IF};
