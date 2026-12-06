@@ -1006,7 +1006,7 @@ const PERMISSIONS: [(&str, &str, &str); 79] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 538] = [
+static EXPRESSIONS: [(&str, &str, &str); 539] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1230,6 +1230,7 @@ static EXPRESSIONS: [(&str, &str, &str); 538] = [
     ("features.yml", "jobs/tests-a8-read-in-place/env/BSV_NODE_DIR", "${{ github.workspace }}"),
     ("features.yml", "jobs/wasm32-slices/env/SLICE_NAME", "${{ matrix.consumer }}"),
     ("features.yml", "jobs/wasm32-slices/name", "${{ matrix.consumer }}"),
+    ("features.yml", "jobs/wasm32-slices/steps/[6]/with/name", "${{ matrix.consumer }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/GH_TOKEN", "${{ github.token }}"),
     ("front-pages.yml", "jobs/check/steps/[2]/env/WAIT", "${{ inputs.wait }}"),
     ("machete.yml", "concurrency/group", "${{ github.event_name }}"),

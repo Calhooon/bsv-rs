@@ -535,6 +535,9 @@ jobs:
           # plan of their job, proof.yml) on their planted faults and honest changes; nothing
           # built
           python3 -B -m unittest discover -s .github/scripts -p 'test_proof_*.py'
+          # the wasm32 size record's script (#96) on a planted module of known length; nothing
+          # built
+          python3 -B -m unittest discover -s .github/scripts -p 'test_wasm_sizes.py'
           plan="$RUNNER_TEMP/affected.json"
           echo "file=$plan" >> "$GITHUB_OUTPUT"
           # read live at the job's start; a failed read fails the job, never a narrower run
@@ -1149,12 +1152,13 @@ jobs:
 
       # The combined library slice the Workers consume (the slice CLAUDE.md rule 6 names), on
       # every event; the other six slices are features.yml's. A step, not a matrix: one consumer
-      # here. Keep dead code in a diagnostic cdylib so the size is not an empty module; #96 will
-      # define the deployment artifact and its size budget. `http` is native-only (#152): the
-      # slice with it stops at build.rs, one message. Then every module `full` names on the same
-      # target (#96): storage, registry, kvstore and identity, with compat and totp, are in no
-      # consumer slice, so no other step of a pull request builds them for wasm32. The combined
-      # slice's dependencies are built already; the line compiles this crate alone once more
+      # here. `http` is native-only (#152): the slice with it stops at build.rs, one message.
+      # Then every module `full` names on the same target (#96): storage, registry, kvstore and
+      # identity, with compat and totp, are in no consumer slice, so no other step of a pull
+      # request builds them for wasm32. Last, the slice's size, printed by
+      # .github/scripts/wasm_sizes.py: the release cdylib with dead code kept, measured on the set
+      # docs/wasm-budgets.json gives `combined` (held to SLICE_FEATURES by
+      # tests/arch_wasm32_consumer_cells.rs, #96); a release build, so its dependencies are built once more
       - name: wasm32 (combined)
         id: wasm32
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -1176,9 +1180,7 @@ jobs:
             echo '::error::the wasm32 build with http failed past the build script (#152)'
             exit 1
           fi
-          cargo rustc --lib --crate-type cdylib --target wasm32-unknown-unknown --no-default-features --features "$SLICE_FEATURES" -- -C link-dead-code=yes
-          bytes=$(wc -c < target/wasm32-unknown-unknown/debug/bsv_rs.wasm)
-          printf 'combined: %s bytes (debug cdylib, dead code retained)\n' "$bytes"
+          python3 -B .github/scripts/wasm_sizes.py measure combined
 
       - name: Every gate passed
         if: ${{ !cancelled() }}
