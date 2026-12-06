@@ -1,7 +1,7 @@
 #![cfg(test)]
 
-//! BIP-32 test vector 4 (#1074), beside vectors 1 and 2 in `bip32.rs`'s own
-//! tests (moved here for the file-size ratchet). The key at m/0H begins with a
+//! BIP-32 test vector 4 (#1074), moved here for the file-size ratchet; vectors 1
+//! and 2 are in `bip32_tests.rs`, with the other tests of `bip32.rs`. The key at m/0H begins with a
 //! zero byte, so its hardened child m/0H/1H is right only when the parent key is
 //! written as the full 32 bytes of ser256 in the HMAC data
 //! (0x00 || ser256(k) || ser32(i)).

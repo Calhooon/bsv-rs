@@ -13,8 +13,10 @@ The `compat` module provides implementations of Bitcoin compatibility standards 
 |------|---------|
 | `mod.rs` | Module declaration and re-exports |
 | `base58.rs` | Base58 encoding wrapper (~133 lines) |
-| `bip32.rs` | BIP-32 HD key derivation (~1500 lines) |
+| `bip32.rs` | BIP-32 HD key derivation: the constants, `Network`, `ExtendedKey` and its impl, `generate_hd_key_from_mnemonic` (~680 lines) |
 | `bip32_format.rs` | `ExtendedKey`'s two formatters side by side (the secret Debug fold, 2026-11-10): `Debug` (depth, child number, private or not) and `Display` (the serialization, documented as revealing a private key); `#[path]` child of `bip32.rs` |
+| `bip32_helpers.rs` | The four helpers `generate_hd_key`, `generate_key_pair_strings`, `derive_addresses_for_path` and `derive_public_keys_for_path`; `#[path]` child of `bip32.rs`, which re-exports them at `compat::bip32` (moved for the file-size ceiling, #1187) |
+| `bip32_tests.rs` | The unit tests of `bip32.rs` (vectors 1 and 2, parsing, path forms, the helpers): the old `mod tests` whole under the `#[cfg(test)]` `#[path]` child `unit_tests` (moved for the file-size ceiling, #1187); it and `bip32_vector4_tests.rs` compile only while `bip32.rs` declares them, which `tests/compat_integration_tests.rs` pins (`bip32_declares_both_of_its_unit_test_files_1187`) |
 | `bip32_vector4_tests.rs` | BIP-32 test vector 4 (#1074): the master, `m/0H` (a parent key with a leading zero byte) and `m/0H/1H`; `#[path]` test child of `bip32.rs`, apart for the file-size ratchet |
 | `bip39/` | BIP-39 mnemonic submodule (see `bip39/CLAUDE.md`) |
 | `bsm.rs` | Bitcoin Signed Message (~713 lines) |
@@ -118,7 +120,7 @@ pub fn derive_public_keys_for_path(key: &ExtendedKey, base_path: &str, start: u3
 
 ### Test vectors
 
-The unit tests pin BIP-32's test vectors by their serialized keys: 1 and 2 in `bip32.rs`, 4 in `bip32_vector4_tests.rs`. Vector 4 (#1074) is the parent private key with a leading zero byte: the key at `m/0H` begins with `00`, so `m/0H/1H` is right only when the hardened data writes the parent key as the full 32 bytes of `ser256` (`0x00 || ser256(k) || ser32(i)`), as `derive_child` does from `self.key[1..33]`.
+The unit tests pin BIP-32's test vectors by their serialized keys: 1 and 2 in `bip32_tests.rs`, 4 in `bip32_vector4_tests.rs`. Vector 4 (#1074) is the parent private key with a leading zero byte: the key at `m/0H` begins with `00`, so `m/0H/1H` is right only when the hardened data writes the parent key as the full 32 bytes of `ser256` (`0x00 || ser256(k) || ser32(i)`), as `derive_child` does from `self.key[1..33]`.
 
 ### Path Notation
 
