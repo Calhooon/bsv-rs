@@ -27,6 +27,12 @@ enum Kind<'a> {
         children: Vec<usize>,
     },
     Object(SeededIndexMap<String, Member<'a>>),
+    /// An in-order historical byte object `{"0": b0, "1": b1, ..}` held as its
+    /// bytes alone, no map entry per byte (#1457). Its observable `bytes`,
+    /// `check` node count and `normalized` text match the `Object` map form it
+    /// replaces; an object that is not a pure in-order byte object stays an
+    /// `Object`.
+    ByteObject(Vec<u8>),
 }
 
 struct Node<'a> {
@@ -49,6 +55,11 @@ struct Frame<'a> {
     kind: Kind<'a>,
     key: Option<String>,
     keys_valid: bool,
+    /// An object's in-order byte values accumulated compactly while it is still
+    /// a pure byte object (#1457); unrolled into `kind`'s map on a break.
+    bytes: Vec<u8>,
+    /// True while this object frame is still a candidate in-order byte object.
+    byte_object: bool,
 }
 
 impl<'a> Frame<'a> {
@@ -67,19 +78,52 @@ impl<'a> Frame<'a> {
             },
             key: None,
             keys_valid: true,
+            bytes: Vec::new(),
+            byte_object: opener == b'{',
         }
     }
 
     fn finish(mut self, _end: usize) -> Node<'a> {
-        if let Kind::Object(fields) = &mut self.kind {
-            fields.sort_by(|a, _, b, _| key_order(a).cmp(&key_order(b)));
-        }
+        let kind = if self.byte_object {
+            // A pure in-order byte object (an empty object is `ByteObject([])`,
+            // which `bytes` reads as no byte object, as the empty map was).
+            Kind::ByteObject(std::mem::take(&mut self.bytes))
+        } else {
+            if let Kind::Object(fields) = &mut self.kind {
+                fields.sort_by(|a, _, b, _| key_order(a).cmp(&key_order(b)));
+            }
+            std::mem::replace(
+                &mut self.kind,
+                Kind::Array {
+                    length: 0,
+                    bytes: false,
+                    children: Vec::new(),
+                },
+            )
+        };
         Node {
             #[cfg(feature = "http")]
             range: self.start.._end,
-            kind: self.kind,
+            kind,
             keys_valid: self.keys_valid,
         }
+    }
+
+    /// Move the accumulated in-order bytes into the object's map as `Byte`
+    /// members and leave the candidate; the common general object breaks on its
+    /// first non-index key with nothing accumulated.
+    fn unroll(&mut self) {
+        let bytes = std::mem::take(&mut self.bytes);
+        if let Kind::Object(fields) = &mut self.kind {
+            for (index, byte) in bytes.into_iter().enumerate() {
+                // The prefix bytes become `Scalar` members holding their decimal
+                // text (a static, so it needs no allocation and reads as any
+                // scalar byte does), as the object read token for token before
+                // the compaction.
+                fields.insert(index.to_string(), Member::Scalar(byte_text(byte)));
+            }
+        }
+        self.byte_object = false;
     }
 
     fn capture_key(&mut self, token: &str) -> bool {
@@ -95,23 +139,38 @@ impl<'a> Frame<'a> {
     }
 
     fn push(&mut self, member: Member<'a>) {
-        match &mut self.kind {
-            Kind::Array {
-                length,
-                bytes,
-                children,
-            } => {
-                *length += 1;
-                *bytes &= matches!(&member, Member::Scalar(text) if is_byte(text));
-                if let Member::Container(index) = member {
-                    children.push(index);
+        if let Kind::Array {
+            length,
+            bytes,
+            children,
+        } = &mut self.kind
+        {
+            *length += 1;
+            *bytes &= matches!(&member, Member::Scalar(text) if is_byte(text));
+            if let Member::Container(index) = member {
+                children.push(index);
+            }
+            return;
+        }
+        let Some(key) = self.key.take() else {
+            return;
+        };
+        // While this object is still a pure byte object, accumulate the next
+        // in-order byte value compactly; on the first break (a non-index key, a
+        // non-byte value, a container) unroll the prefix and insert the member.
+        if self.byte_object {
+            if let Member::Scalar(text) = member {
+                if self.keys_valid && key == self.bytes.len().to_string() {
+                    if let Some(byte) = byte_value(text) {
+                        self.bytes.push(byte);
+                        return;
+                    }
                 }
             }
-            Kind::Object(fields) => {
-                if let Some(key) = self.key.take() {
-                    fields.insert(key, member);
-                }
-            }
+            self.unroll();
+        }
+        if let Kind::Object(fields) = &mut self.kind {
+            fields.insert(key, member);
         }
     }
 }
@@ -132,8 +191,29 @@ pub(in crate::wallet::substrates) struct Snapshot<'a> {
 }
 
 fn is_byte(text: &str) -> bool {
-    text.parse::<f64>()
-        .is_ok_and(|n| n.fract() == 0.0 && (0.0..=255.0).contains(&n))
+    byte_value(text).is_some()
+}
+
+/// `is_byte`'s value: a JSON number that is an integer `0` to `255` (an integral
+/// float `1.0`, `-0`, `2e0` included, as `isByte` reads one), else `None`. The
+/// value is used only for an in-order byte object's compact bytes and never
+/// grows the accept set `is_byte` already checked (`byte_fields::byte`).
+fn byte_value(text: &str) -> Option<u8> {
+    let n = text
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.fract() == 0.0 && (0.0..=255.0).contains(n))?;
+    // The first byte not below it is its value, as `byte_fields::byte` reads
+    // one, with no cast.
+    (0..=u8::MAX).find(|&b| f64::from(b) >= n)
+}
+
+/// The decimal text `"0"` to `"255"` of a byte, a static so an unrolled byte
+/// member needs no allocation and reads as any scalar byte token does.
+fn byte_text(byte: u8) -> &'static str {
+    static BYTE_STRINGS: std::sync::LazyLock<[String; 256]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(|i| i.to_string()));
+    BYTE_STRINGS[usize::from(byte)].as_str()
 }
 
 fn token_end(text: &[u8], start: usize) -> usize {
@@ -217,6 +297,7 @@ impl<'a> Snapshot<'a> {
                 bytes: true,
                 ..
             } => Some(*length),
+            Kind::ByteObject(bytes) if historical && !bytes.is_empty() => Some(bytes.len()),
             Kind::Object(fields) if historical && !fields.is_empty() => fields
                 .iter()
                 .enumerate()
@@ -239,6 +320,12 @@ impl<'a> Snapshot<'a> {
                 return Err(invalid(call, "value", "an object"));
             }
             match &self.nodes[index].kind {
+                Kind::ByteObject(bytes) => {
+                    // A non-historical in-order byte object: a node per byte, as
+                    // the map had, its index keys never unsafe and no child.
+                    walk.nodes += bytes.len();
+                    check_nodes(walk.nodes, MAX_NODES + 2, call)?;
+                }
                 Kind::Array {
                     length, children, ..
                 } => {
@@ -325,8 +412,25 @@ impl<'a> Snapshot<'a> {
     ) {
         let node = &self.nodes[index];
         match &node.kind {
+            Kind::ByteObject(bytes) if historical && !bytes.is_empty() => {
+                output.push_str(&format!("{bytes:?}"));
+            }
+            Kind::ByteObject(bytes) => {
+                // Non-historical (or empty): the object `{"0":b0,..}` the map
+                // form wrote, emitted here whole as it has no container child.
+                output.push('{');
+                for (index, byte) in bytes.iter().enumerate() {
+                    if index != 0 {
+                        output.push(',');
+                    }
+                    output.push_str(&serde_json::to_string(&index.to_string()).unwrap_or_default());
+                    output.push(':');
+                    output.push_str(&byte.to_string());
+                }
+                output.push('}');
+            }
             Kind::Object(fields) if historical && self.bytes(index, true).is_some() => {
-                let values: Vec<_> = fields
+                let values: Vec<u8> = fields
                     .values()
                     .filter_map(|v| match v {
                         Member::Scalar(text) => text.parse::<f64>().ok().and_then(|n| n.to_u8()),
@@ -376,13 +480,23 @@ impl<'a> Snapshot<'a> {
 
     #[cfg(feature = "http")]
     fn write_raw(&self, text: &str, reference: &[(Range<usize>, String)], output: &mut String) {
-        let start = text.as_ptr() as usize - self.text.as_ptr() as usize;
-        if let Some((_, value)) = reference
-            .iter()
-            .find(|(range, _)| range.start == start && range.len() == text.len())
-        {
-            output.push_str(value);
-            return;
+        // The reference edit is keyed by this text's byte offset within the
+        // body; a slice that is not part of the body (an unrolled byte member's
+        // static text) has no offset and takes the plain spelling path.
+        let within = {
+            let base = self.text.as_ptr() as usize;
+            (text.as_ptr() as usize)
+                .checked_sub(base)
+                .filter(|&start| start + text.len() <= self.text.len())
+        };
+        if let Some(start) = within {
+            if let Some((_, value)) = reference
+                .iter()
+                .find(|(range, _)| range.start == start && range.len() == text.len())
+            {
+                output.push_str(value);
+                return;
+            }
         }
         let mut offset = 0;
         while let Some(byte) = text.as_bytes().get(offset) {
