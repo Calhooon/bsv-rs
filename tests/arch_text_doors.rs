@@ -144,7 +144,17 @@ const CUTS_NO_TEXT: &[(&str, &str, &str)] = &[
     ),
     (
         "wallet/wire/transceiver.rs",
-        "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output acquire_certificate list_certificates prove_certificate relinquish_certificate get_header wait_for_authentication",
+        "get_public_key encrypt decrypt create_hmac verify_hmac create_signature verify_signature is_authenticated get_height get_network get_version",
+        SENDS,
+    ),
+    (
+        "wallet/wire/transceiver_actions.rs",
+        "create_action sign_action abort_action list_actions internalize_action list_outputs relinquish_output",
+        SENDS,
+    ),
+    (
+        "wallet/wire/transceiver_certificates.rs",
+        "acquire_certificate list_certificates prove_certificate relinquish_certificate get_header wait_for_authentication",
         SENDS,
     ),
     ("wallet/wire/writer.rs", "write_signed_var_int", NAMES),

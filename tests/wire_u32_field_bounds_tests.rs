@@ -278,7 +278,8 @@ async fn a_header_height_above_u32_max_is_refused_not_truncated() {
 }
 
 // ============================================================================
-// transceiver.rs: totalActions, totalOutputs, totalCertificates (two)
+// transceiver_actions.rs, transceiver_certificates.rs and discovery.rs:
+// totalActions, totalOutputs, totalCertificates (two)
 // ============================================================================
 
 /// Answers every call with the success byte and `body`.

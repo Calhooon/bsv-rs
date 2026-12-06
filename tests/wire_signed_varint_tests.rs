@@ -222,7 +222,8 @@ async fn bytes_of(field: Field, value: Option<i64>) -> Vec<u8> {
 }
 
 // ============================================================================
-// The writers: transceiver.rs and writer.rs
+// The writers: the transceiver's files (transceiver_actions.rs,
+// transceiver_certificates.rs, discovery.rs) and writer.rs
 // ============================================================================
 
 #[tokio::test]
