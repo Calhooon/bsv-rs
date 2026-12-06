@@ -11,7 +11,8 @@ This module provides transport layer implementations for sending and receiving a
 |------|---------|
 | `mod.rs` | Module root with exports and usage examples |
 | `fetch_client.rs` | #423 native fallback I/O adapter (the alias `NativeFetchClient` crate-private since #843dforeign); Content-Length and streamed chunks bounded by the client's response limit before buffering; the default client bounds its connect phase and every exchange runs under a 30 s idle gap (`crate::util::idle_gap`; after a body's last chunk until the answer's first byte, the gap plus `min(body length, 16 MiB) / 8,000 B/s` for the buffered bytes to drain), no total, a caller's client (`AuthFetch::with_client`) under its own bounds alone (#1162); its tests `fetch_client_tests.rs` |
-| `http.rs` | Transport trait, HTTP transport, mock transport, BRC-104 payload types |
+| `http.rs` | Transport trait, HTTP transport, mock transport; re-exports the payload types of `http/payload.rs` |
+| `http/payload.rs` | The BRC-104 general payload types `HttpRequest` and `HttpResponse` and their varint codec (`take`, `read_varint`, `write_varint`), moved unchanged from `http.rs` with their unit tests (#1187) |
 | `http/client.rs` | The HTTP transport's client (`http` feature, #320): `default_client` (`new`'s), `with_client`, `refuse_redirect` |
 | `http/handshake.rs` | Handshake send/status/JSON words (#410), an empty 2xx answer to a non-initial message `Ok` unparsed (#1071), bounded body and certificate-header text retained before its typed parse (#416) and the Peer's ordered re-serialization (#426) |
 | `http/body.rs` | #416: streaming caps, Content-Length check, 1 MiB handshake / 16 MiB application defaults, configurable through positive-safe-integer builders |
@@ -338,7 +339,7 @@ async fn test_auth_flow() {
 
 ### Varint Encoding (Internal)
 
-The module uses Bitcoin-style varint encoding for payload serialization:
+The module uses Bitcoin-style varint encoding for payload serialization (in `http/payload.rs`):
 
 | Function | Purpose |
 |----------|---------|

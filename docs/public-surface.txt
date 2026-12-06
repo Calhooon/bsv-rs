@@ -238,17 +238,11 @@ auth/transports/http.rs			impl std::fmt::Debug for SimplifiedFetchTransport
 auth/transports/http.rs			pub mod headers
 auth/transports/http.rs			pub struct SimplifiedFetchTransport
 auth/transports/http.rs			pub type TransportCallback = dyn Fn(AuthMessage) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>> + Send + Sync
+auth/transports/http.rs			pub use payload::{HttpRequest, HttpResponse}
 auth/transports/http.rs		#[async_trait]	impl Transport for MockTransport
 auth/transports/http.rs		#[async_trait]	impl Transport for SimplifiedFetchTransport
 auth/transports/http.rs		#[async_trait]	pub trait Transport: Send + Sync
-auth/transports/http.rs		#[derive(Clone)]	pub struct HttpRequest
-auth/transports/http.rs		#[derive(Clone)]	pub struct HttpResponse
 auth/transports/http.rs		#[derive(Default)]	pub struct MockTransport
-auth/transports/http.rs	impl HttpRequest		pub fn from_payload(payload: &[u8]) -> Result<Self>
-auth/transports/http.rs	impl HttpRequest		pub fn to_payload(&self) -> Vec<u8>
-auth/transports/http.rs	impl HttpRequest		pub fn url_postfix(&self) -> String
-auth/transports/http.rs	impl HttpResponse		pub fn from_payload(payload: &[u8]) -> Result<Self>
-auth/transports/http.rs	impl HttpResponse		pub fn to_payload(&self) -> Vec<u8>
 auth/transports/http.rs	impl MockTransport		pub async fn clear_sent(&self)
 auth/transports/http.rs	impl MockTransport		pub async fn get_sent_messages(&self) -> Vec<AuthMessage>
 auth/transports/http.rs	impl MockTransport		pub async fn queue_response(&self, message: AuthMessage)
@@ -266,16 +260,6 @@ auth/transports/http.rs	mod headers		pub const REQUEST_ID: &str
 auth/transports/http.rs	mod headers		pub const SIGNATURE: &str
 auth/transports/http.rs	mod headers		pub const VERSION: &str
 auth/transports/http.rs	mod headers		pub const YOUR_NONCE: &str
-auth/transports/http.rs	struct HttpRequest		pub body: Vec<u8>
-auth/transports/http.rs	struct HttpRequest		pub headers: Vec<(String, String)>
-auth/transports/http.rs	struct HttpRequest		pub method: String
-auth/transports/http.rs	struct HttpRequest		pub path: String
-auth/transports/http.rs	struct HttpRequest		pub request_id: [u8; 32]
-auth/transports/http.rs	struct HttpRequest		pub search: String
-auth/transports/http.rs	struct HttpResponse		pub body: Vec<u8>
-auth/transports/http.rs	struct HttpResponse		pub headers: Vec<(String, String)>
-auth/transports/http.rs	struct HttpResponse		pub request_id: [u8; 32]
-auth/transports/http.rs	struct HttpResponse		pub status: u16
 auth/transports/http.rs	trait Transport: Send + Sync		async fn send(&self, message: &AuthMessage) -> Result<()>
 auth/transports/http.rs	trait Transport: Send + Sync		fn clear_callback(&self)
 auth/transports/http.rs	trait Transport: Send + Sync		fn set_callback(&self, callback: Box<TransportCallback>)
@@ -283,6 +267,23 @@ auth/transports/http/body.rs			impl Default for ResponseLimits
 auth/transports/http/body.rs	impl SimplifiedFetchTransport		pub fn with_max_handshake_response_bytes(mut self, bytes: usize) -> Result<Self>
 auth/transports/http/body.rs	impl SimplifiedFetchTransport		pub fn with_max_response_bytes(mut self, bytes: usize) -> Result<Self>
 auth/transports/http/client.rs	impl SimplifiedFetchTransport		pub fn with_client(base_url: &str, client: reqwest::Client) -> Self
+auth/transports/http/payload.rs		#[derive(Clone)]	pub struct HttpRequest
+auth/transports/http/payload.rs		#[derive(Clone)]	pub struct HttpResponse
+auth/transports/http/payload.rs	impl HttpRequest		pub fn from_payload(payload: &[u8]) -> Result<Self>
+auth/transports/http/payload.rs	impl HttpRequest		pub fn to_payload(&self) -> Vec<u8>
+auth/transports/http/payload.rs	impl HttpRequest		pub fn url_postfix(&self) -> String
+auth/transports/http/payload.rs	impl HttpResponse		pub fn from_payload(payload: &[u8]) -> Result<Self>
+auth/transports/http/payload.rs	impl HttpResponse		pub fn to_payload(&self) -> Vec<u8>
+auth/transports/http/payload.rs	struct HttpRequest		pub body: Vec<u8>
+auth/transports/http/payload.rs	struct HttpRequest		pub headers: Vec<(String, String)>
+auth/transports/http/payload.rs	struct HttpRequest		pub method: String
+auth/transports/http/payload.rs	struct HttpRequest		pub path: String
+auth/transports/http/payload.rs	struct HttpRequest		pub request_id: [u8; 32]
+auth/transports/http/payload.rs	struct HttpRequest		pub search: String
+auth/transports/http/payload.rs	struct HttpResponse		pub body: Vec<u8>
+auth/transports/http/payload.rs	struct HttpResponse		pub headers: Vec<(String, String)>
+auth/transports/http/payload.rs	struct HttpResponse		pub request_id: [u8; 32]
+auth/transports/http/payload.rs	struct HttpResponse		pub status: u16
 auth/transports/mod.rs			pub mod http
 auth/transports/mod.rs			pub use http::{ headers, HttpRequest, HttpResponse, MockTransport, SimplifiedFetchTransport, Transport, TransportCallback}
 auth/transports/mod.rs		#[cfg(feature = "socketio")]	pub mod socketio
