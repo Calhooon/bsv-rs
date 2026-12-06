@@ -57,6 +57,12 @@ Session nonces are 48 bytes encoded as base64: 16 random bytes and the full
 and Peer intake, read this 48-byte form alone, as the reference's `verifyNonce`
 reads it (`verifyNonce.ts:58` at `ts-stack@57c5f13`, `buffer.length !== 48`);
 Peer intake has read it alone since #445, the standalone helpers since #1244.
+`verify_nonce`, `validate_nonce_format` and `get_nonce_random` also read the one
+canonical base64 spelling, the one `to_base64` writes, as `verifyNonce` does
+(`verifyNonce.ts:45-58`, the round-trip `toBase64(buffer) !== nonce` beside the
+length check): `from_base64` strips whitespace and maps the URL-safe alphabet,
+so the doors re-encode the decode and require it equal the given text, a
+non-canonical spelling the `InvalidNonce` verdict (#1288).
 Later message nonces contain 32 random bytes. `received_message.rs` checks all
 required nonce fields, their canonical text and decoded lengths in
 `AuthMessageValidation.ts:355-389` order.
