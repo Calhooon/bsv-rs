@@ -372,7 +372,7 @@ fn every_public_text_door_answers_every_string_of_the_family() {
         door!("script/address.rs is_valid_address", |s| {
             script::Address::is_valid_address(s)
         }),
-        door!("script/op.rs name_to_opcode", |s| {
+        door!("script/op/names.rs name_to_opcode", |s| {
             script::op::name_to_opcode(s)
         }),
         door!("script/flags.rs from_names", |s| {
