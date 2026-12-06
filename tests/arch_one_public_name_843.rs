@@ -93,6 +93,8 @@ const PRIVATE_MODULES: &[(&str, &str)] = &[
     ("src/wallet/types.rs", "hex_txid_vec_option"),
     ("src/wallet/types/json_forms.rs", "hex_txid_option"),
     ("src/wallet/types/json_forms.rs", "base64_bytes"),
+    ("src/wallet/types/json_forms.rs", "byte_array_option"),
+    ("src/wallet/types/json_forms.rs", "review_txid"),
 ];
 
 fn test_file(path: &str) -> bool {

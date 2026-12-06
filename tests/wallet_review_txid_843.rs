@@ -32,13 +32,13 @@ fn read(value: Value) -> Result<ReviewActionResult, String> {
 
 #[test]
 fn a_review_made_before_construction_holds_no_txid_and_its_json_is_the_empty_text_843() {
-    // The reference wallet's answer (`createAction.ts:588`), its BEEF in
-    // this type's hex form.
+    // The reference wallet's answer (`createAction.ts:588`), its BEEF an
+    // array of byte numbers, the reference's `BEEF`.
     let answered = json!({
         "txid": "",
         "status": "doubleSpend",
         "competingTxs": [COMPETING],
-        "competingBeef": "0102",
+        "competingBeef": [1, 2],
     });
     let result = read(answered.clone()).unwrap();
     assert_eq!(result.txid, None);
@@ -54,7 +54,7 @@ fn a_review_made_before_construction_holds_no_txid_and_its_json_is_the_empty_tex
     assert_eq!(
         serde_json::to_string(&result).unwrap(),
         format!(
-            r#"{{"txid":"","status":"doubleSpend","competingTxs":["{COMPETING}"],"competingBeef":"0102"}}"#
+            r#"{{"txid":"","status":"doubleSpend","competingTxs":["{COMPETING}"],"competingBeef":[1,2]}}"#
         )
     );
 

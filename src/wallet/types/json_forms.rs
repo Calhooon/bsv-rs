@@ -125,3 +125,78 @@ impl<'de> Deserialize<'de> for KeyringRevealer {
         }
     }
 }
+
+/// Serde helper for optional bytes as BRC-100's `BEEF`, an array of byte
+/// numbers (`ts-stack@a970d46b` `Wallet.interfaces.ts:357`, read by
+/// `byteArray` in the toolbox's `WalletErrorFromJson.ts:62-81` and by name
+/// through `walletByteFieldNames`, `BRC100ByteEncoding.ts:5-23`): written as
+/// the array; read from the array or from the hex text this crate wrote
+/// through 0.9.1, so nothing it wrote becomes unreadable by it.
+/// Use with `#[serde(with = "byte_array_option", skip_serializing_if = "Option::is_none", default)]`.
+pub(crate) mod byte_array_option {
+    use serde::de::{Error, SeqAccess, Visitor};
+    use serde::{Deserializer, Serialize, Serializer};
+    use std::fmt;
+
+    /// Serializes the bytes as one array of byte numbers, or none.
+    pub fn serialize<S: Serializer>(value: &Option<Vec<u8>>, to: S) -> Result<S::Ok, S::Error> {
+        value.serialize(to)
+    }
+
+    /// Deserializes an array of byte numbers, or the older hex text, or
+    /// none, into the bytes.
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<u8>>, D::Error> {
+        from.deserialize_option(OptionalBytes)
+    }
+
+    /// Reads none, or one value through [`Bytes`].
+    struct OptionalBytes;
+
+    impl<'de> Visitor<'de> for OptionalBytes {
+        type Value = Option<Vec<u8>>;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("an array of byte numbers, a hex text or null")
+        }
+
+        fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D: Deserializer<'de>>(self, from: D) -> Result<Self::Value, D::Error> {
+            from.deserialize_any(Bytes).map(Some)
+        }
+    }
+
+    /// Reads the array of byte numbers through `visit_seq` and the hex text
+    /// through `visit_str`, with no intermediate value.
+    struct Bytes;
+
+    impl<'de> Visitor<'de> for Bytes {
+        type Value = Vec<u8>;
+
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("an array of byte numbers or a hex text")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut bytes = Vec::new();
+            while let Some(byte) = seq.next_element::<u8>()? {
+                bytes.push(byte);
+            }
+            Ok(bytes)
+        }
+
+        fn visit_str<E: Error>(self, text: &str) -> Result<Self::Value, E> {
+            hex::decode(text).map_err(E::custom)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "json_forms_tests.rs"]
+mod tests;

@@ -297,7 +297,7 @@ pub use certificates::{
 // =============================================================================
 
 mod json_forms;
-use json_forms::{base64_bytes, hex_txid_option, review_txid};
+use json_forms::{base64_bytes, byte_array_option, hex_txid_option, review_txid};
 mod linkage;
 pub use linkage::{
     KeyLinkageResult, RevealCounterpartyKeyLinkageResult, RevealSpecificKeyLinkageResult,
