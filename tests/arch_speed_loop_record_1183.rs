@@ -310,7 +310,8 @@ fn planted(doc: &str, from: &str, to: &str) -> String {
 fn a_record_out_of_form_is_refused_1183() {
     let doc = read(RECORD);
     let tool = tool();
-    let entry = "| 2026-12-04 | A change, pull request #1 | `script_spend/seed_block` | \
+    // Dated after every entry the record will hold, so the plant stands last by date.
+    let entry = "| 2099-12-04 | A change, pull request #1 | `script_spend/seed_block` | \
                  `0123abc` | `4567def` | -8.0% (2.00 to 1.84 ms), then -7.5% | `KEEP` | \
                  a folder |\n";
     let with = |row: &str| {
@@ -374,19 +375,19 @@ fn a_record_out_of_form_is_refused_1183() {
             "is `DECLINE` with neither figures nor",
         ),
         (
-            with(&entry.replace("2026-12-04", "4 December")),
+            with(&entry.replace("2099-12-04", "4 December")),
             "is not YYYY-MM-DD",
         ),
         (
-            with(&entry.replace("2026-12-04", "2026-12-02")),
+            with(&entry.replace("2099-12-04", "2026-12-02")),
             "stands under a later entry",
         ),
         (
-            with(&entry.replace("2026-12-04", "2026-13-04")),
+            with(&entry.replace("2099-12-04", "2099-13-04")),
             "is not YYYY-MM-DD",
         ),
         (
-            with(&entry.replace("2026-12-04", "2026-12-32")),
+            with(&entry.replace("2099-12-04", "2099-12-32")),
             "is not YYYY-MM-DD",
         ),
         (

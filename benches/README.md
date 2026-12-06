@@ -583,6 +583,22 @@ The median is tighter than the earlier recording's and the tail wider (15
 rows over 5% where the recording of 2026-11-30 read 2: a flagged Shamir row
 is read as a change only when a second run flags it again).
 
+One row of the Apple M1 entry was recorded again on 2026-12-06, alone:
+`Memory/Shamir/recover_3_of_5`, whose bench now splits a fixed key with fixed
+draws, where it split a key drawn once a process (#1347), so its input is the
+same in every run. Its figures are the third of four narrowed runs of that
+tree (`--measure --only`, the entry's lockfile and toolchain, the one-minute
+load under 2 before each), whose medians agreed within 0.21%; the four runs of
+the tree before it spread 10.5%. The entry's other rows and members (its
+source commit, its recording time) are those of 2026-12-03. The Linux entry
+keeps the row as it recorded it, from a key drawn in that run. The
+two split rows of `Memory/Shamir` now split the fixed key too; their figures
+were taken with a drawn key and are not recorded again. The rows of `Shamir
+Secret Sharing` in `benches/primitives_bench.rs` read a fixed key the same
+way, every recovery row from shares split with fixed draws; their figures in
+both entries were taken with a drawn key and are not recorded again by
+this change.
+
 The recording of 2026-11-30 (`1cff1a8a`, three runs at loads 1.77, 1.99 and
 1.56) read a median p50 spread of 0.73% and a median p99 spread of 0.96%. A
 fourth run of that commit, compared with its own entry by the plain gate

@@ -215,8 +215,8 @@
           "samples": 100
         },
         "Memory/Shamir/recover_3_of_5": {
-          "p50_ns": 59905.2075,
-          "p99_ns": 60231.700814814816,
+          "p50_ns": 59168.265219155845,
+          "p99_ns": 59594.858630237686,
           "samples": 100
         },
         "Memory/Shamir/split_3_of_5": {
