@@ -1,4 +1,4 @@
-//! `src/script/script.rs`'s truncated-push index (`truncated_push_index`,
+//! `src/script/script_bytes.rs`'s truncated-push index (`truncated_push_index`,
 //! read through `Script::truncated_push` and `Spend`), shard D of #603: the
 //! 27 mutants the widened oracle left (run 41327640129,
 //! `docs/census/mutants-2026-11-01.md`), killed here on the sibling
