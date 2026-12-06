@@ -85,9 +85,6 @@ thiserror = "1.0"
 # Async traits
 async-trait = "0.1"
 
-# Lazy initialization
-lazy_static = "1.4"
-
 # BIP-39's NFKD form of a mnemonic, a passphrase and a wordlist (optional, for compat)
 unicode-normalization = { version = "0.1", optional = true }
 # The shared wallet result identity grammar and NFD folding (#432, #495).
