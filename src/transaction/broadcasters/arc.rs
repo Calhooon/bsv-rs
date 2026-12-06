@@ -172,9 +172,9 @@ mod verdict {
             Some(Value::String(word)) if bounded_text(word, MAX_ARC_STATUS_BYTES, false) => {
                 word.clone()
             }
-            Some(value) => safe_integer(value)
-                .map(|n| n.to_string())
-                .unwrap_or_else(|| "UNKNOWN".to_string()),
+            Some(value) => {
+                safe_integer(value).map_or_else(|| "UNKNOWN".to_string(), |n| n.to_string())
+            }
             None => "UNKNOWN".to_string(),
         }
     }
@@ -478,7 +478,7 @@ impl Broadcaster for ArcBroadcaster {
             .json(&ArcRequest { raw_tx });
 
         if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {}", api_key));
+            request = request.header("Authorization", format!("Bearer {api_key}"));
         }
 
         let response = request

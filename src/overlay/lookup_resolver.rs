@@ -82,7 +82,7 @@ fn preset_trackers(preset: NetworkPreset) -> Vec<String> {
     preset
         .slap_trackers()
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect()
 }
 
@@ -226,7 +226,9 @@ impl LookupResolver {
         // Check for in-flight request (request coalescing)
         let maybe_receiver = {
             let in_flight = self.hosts_in_flight.read().await;
-            in_flight.get(service).map(|tx| tx.subscribe())
+            in_flight
+                .get(service)
+                .map(tokio::sync::watch::Sender::subscribe)
         };
 
         if let Some(mut receiver) = maybe_receiver {
@@ -334,7 +336,7 @@ impl LookupResolver {
         // advertisement's ancestry is not used, so link nothing and do not meet
         // the #749 re-materialization bound on an untrusted answer's ancestry.
         let tx = Transaction::from_beef_subject(&output.beef, None)
-            .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {}", e)))?;
+            .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {e}")))?;
 
         // A hint that, lower-cased, is not the subject's txid skips the
         // output before it is read, as the reference's does
@@ -389,7 +391,7 @@ impl LookupResolver {
     /// This matches the TypeScript SDK's memoization strategy.
     fn beef_key(beef: &[u8]) -> String {
         beef.iter()
-            .map(|b| b.to_string())
+            .map(std::string::ToString::to_string)
             .collect::<Vec<_>>()
             .join(",")
     }

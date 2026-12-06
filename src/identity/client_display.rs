@@ -142,7 +142,7 @@ impl<W: WalletInterface> IdentityClient<W> {
             Some(KnownCertificateType::IdentiCert) => {
                 let first = dv::field(decrypted, "firstName", "")?;
                 let last = dv::field(decrypted, "lastName", "")?;
-                let name = format!("{} {}", first, last).trim().to_string();
+                let name = format!("{first} {last}").trim().to_string();
                 let name = if name.is_empty() {
                     DefaultIdentityValues::NAME.to_string()
                 } else {
@@ -223,7 +223,7 @@ impl<W: WalletInterface> IdentityClient<W> {
         // caller's text since #843, so the cut is by character, never a byte)
         let abbreviated_key = match subject.char_indices().nth(10) {
             Some((cut, _)) => format!("{}...", &subject[..cut]),
-            None => subject.to_string(),
+            None => subject.clone(),
         };
 
         // parseIdentity's final record (`IdentityClient.ts:1163-1171`): each
@@ -276,7 +276,7 @@ impl<W: WalletInterface> IdentityClient<W> {
         let full_name = {
             let first = dv::field(decrypted, "firstName", "")?;
             let last = dv::field(decrypted, "lastName", "")?;
-            format!("{} {}", first, last).trim().to_string()
+            format!("{first} {last}").trim().to_string()
         };
         let name = [
             dv::field(decrypted, "name", "")?,
@@ -308,10 +308,10 @@ impl<W: WalletInterface> IdentityClient<W> {
                 DefaultIdentityValues::BADGE_LABEL.to_string()
             };
 
-        let badge_icon = if !certifier_info.icon_url.is_empty() {
-            certifier_info.icon_url.clone()
-        } else {
+        let badge_icon = if certifier_info.icon_url.is_empty() {
             DefaultIdentityValues::BADGE_ICON_URL.to_string()
+        } else {
+            certifier_info.icon_url.clone()
         };
 
         Ok((

@@ -177,7 +177,7 @@ impl WalletWire for HttpWalletWire {
         let response = request
             .send()
             .await
-            .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {}", e)))?;
+            .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
 
         if response.status().is_redirection() {
             return Err(super::origin::redirect_refused(
@@ -201,7 +201,7 @@ impl WalletWire for HttpWalletWire {
             .await
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default();
-            let detail = format!("HTTP {} for {}: {}", code, call_name, body);
+            let detail = format!("HTTP {code} for {call_name}: {body}");
             let status = Some(code.as_u16());
             return Err(match (fault, code) {
                 (

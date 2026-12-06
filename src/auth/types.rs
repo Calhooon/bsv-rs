@@ -274,11 +274,11 @@ impl AuthMessage {
                 //             keyID(session.SessionNonce, message.InitialNonce) on initiator
                 let your = self.your_nonce.as_deref().unwrap_or("");
                 let initial = self.initial_nonce.as_deref().unwrap_or("");
-                format!("{} {}", your, initial)
+                format!("{your} {initial}")
             }
             _ => {
                 // For other messages: "{nonce} {peer_session_nonce}"
-                format!("{} {}", nonce, peer_nonce)
+                format!("{nonce} {peer_nonce}")
             }
         }
     }

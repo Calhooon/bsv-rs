@@ -400,7 +400,7 @@ impl<W: WalletInterface> RegistryClient<W> {
         query: &impl serde::Serialize,
     ) -> Result<Vec<OutputListItem>> {
         let query_json = serde_json::to_value(query)
-            .map_err(|e| Error::RegistryError(format!("Failed to serialize query: {}", e)))?;
+            .map_err(|e| Error::RegistryError(format!("Failed to serialize query: {e}")))?;
         let question = LookupQuestion::new(definition_type.lookup_service(), query_json);
         match self.resolver.query(&question, None).await? {
             LookupAnswer::OutputList { outputs } => Ok(outputs),

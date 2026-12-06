@@ -129,7 +129,7 @@ pub fn get_url_for_hash(hash: &[u8]) -> Result<String> {
 
     // Encode with Base58
     let encoded = to_base58(&payload);
-    Ok(format!("{}{}", UHRP_PREFIX, encoded))
+    Ok(format!("{UHRP_PREFIX}{encoded}"))
 }
 
 /// Generate a UHRP URL for file content.

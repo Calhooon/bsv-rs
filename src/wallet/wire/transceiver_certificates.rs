@@ -28,7 +28,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Type (base64 -> bytes)
         let type_bytes = from_base64(&args.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
         writer.write_bytes(&type_bytes);
 
         // Certifier (hex -> bytes)
@@ -55,7 +55,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
             // Serial number
             if let Some(serial) = &args.serial_number {
                 let serial_bytes = from_base64(serial).map_err(|e| {
-                    Error::WalletError(format!("invalid serial_number base64: {}", e))
+                    Error::WalletError(format!("invalid serial_number base64: {e}"))
                 })?;
                 writer.write_bytes(&serial_bytes);
             } else {
@@ -104,7 +104,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
                 for (key, value) in keyring {
                     writer.write_string(key);
                     let value_bytes = from_base64(value).map_err(|e| {
-                        Error::WalletError(format!("invalid keyring value base64: {}", e))
+                        Error::WalletError(format!("invalid keyring value base64: {e}"))
                     })?;
                     writer.write_var_int(value_bytes.len() as u64);
                     writer.write_bytes(&value_bytes);
@@ -155,15 +155,14 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         // Types
         writer.write_var_int(args.types.len() as u64);
         for cert_type in &args.types {
-            let bytes = from_base64(cert_type).map_err(|e| {
-                Error::WalletError(format!("invalid certificate type base64: {}", e))
-            })?;
+            let bytes = from_base64(cert_type)
+                .map_err(|e| Error::WalletError(format!("invalid certificate type base64: {e}")))?;
             writer.write_bytes(&bytes);
         }
 
         // Limit and offset
-        writer.write_optional_var_int(args.limit.map(|v| v as u64));
-        writer.write_optional_var_int(args.offset.map(|v| v as u64));
+        writer.write_optional_var_int(args.limit.map(u64::from));
+        writer.write_optional_var_int(args.offset.map(u64::from));
 
         // Privileged params
         super::write_privileged_params(
@@ -245,7 +244,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Certificate type
         let type_bytes = from_base64(&args.certificate.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
         writer.write_bytes(&type_bytes);
 
         // Subject
@@ -254,7 +253,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Serial number
         let serial_bytes = from_base64(&args.certificate.serial_number)
-            .map_err(|e| Error::WalletError(format!("invalid serial_number base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid serial_number base64: {e}")))?;
         writer.write_bytes(&serial_bytes);
 
         // Certifier
@@ -312,12 +311,12 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
 
         // Type
         let type_bytes = from_base64(&args.certificate_type)
-            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid certificate_type base64: {e}")))?;
         writer.write_bytes(&type_bytes);
 
         // Serial number
         let serial_bytes = from_base64(&args.serial_number)
-            .map_err(|e| Error::WalletError(format!("invalid serial_number base64: {}", e)))?;
+            .map_err(|e| Error::WalletError(format!("invalid serial_number base64: {e}")))?;
         writer.write_bytes(&serial_bytes);
 
         // Certifier
@@ -345,7 +344,7 @@ impl<T: WalletWire> WalletWireTransceiver<T> {
         originator: Option<&str>,
     ) -> Result<GetHeaderResult, Error> {
         let mut writer = WireWriter::new();
-        writer.write_var_int(args.height as u64);
+        writer.write_var_int(u64::from(args.height));
 
         let response = self
             .transmit(

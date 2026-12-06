@@ -17,14 +17,13 @@ use crate::primitives::ec::PublicKey;
 pub fn generate_hd_key(seed_length: usize, network: Network) -> Result<ExtendedKey> {
     if !(MIN_SEED_BYTES..=MAX_SEED_BYTES).contains(&seed_length) {
         return Err(Error::InvalidExtendedKey(format!(
-            "Seed length must be between {} and {} bytes, got {}",
-            MIN_SEED_BYTES, MAX_SEED_BYTES, seed_length
+            "Seed length must be between {MIN_SEED_BYTES} and {MAX_SEED_BYTES} bytes, got {seed_length}"
         )));
     }
 
     let mut seed = vec![0u8; seed_length];
     getrandom::getrandom(&mut seed)
-        .map_err(|e| Error::CryptoError(format!("Failed to generate random seed: {}", e)))?;
+        .map_err(|e| Error::CryptoError(format!("Failed to generate random seed: {e}")))?;
 
     ExtendedKey::new_master(&seed, network)
 }

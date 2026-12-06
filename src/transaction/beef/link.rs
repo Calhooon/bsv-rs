@@ -472,25 +472,22 @@ impl Beef {
             } else {
                 0
             };
-            let next_input = match proven {
-                Some(mp) => {
-                    // The BUMP is cloned into this proven transaction, one deep
-                    // copy per distinct proven txid. One copy is in the BEEF's
-                    // own bytes, so it does not count toward the wire bound (the
-                    // first full link is free); but a BEEF of K parents sharing
-                    // one K-leaf BUMP holds K heap copies of that O(K) path, the
-                    // shared-proof amplification, which the heap bound must see
-                    // (bsv-rs #749 fold / fold-c).
-                    meter.charge(0, bump_heap(mp), form_heap)?;
-                    tx.merkle_path = Some(mp.clone());
-                    tx.inputs().len()
-                }
-                None => {
-                    // Unproven: nothing to the wire or shared-parent heap bounds
-                    // (unchanged), its whole-node heap to the form dimension.
-                    meter.charge(0, 0, form_heap)?;
-                    0
-                }
+            let next_input = if let Some(mp) = proven {
+                // The BUMP is cloned into this proven transaction, one deep
+                // copy per distinct proven txid. One copy is in the BEEF's
+                // own bytes, so it does not count toward the wire bound (the
+                // first full link is free); but a BEEF of K parents sharing
+                // one K-leaf BUMP holds K heap copies of that O(K) path, the
+                // shared-proof amplification, which the heap bound must see
+                // (bsv-rs #749 fold / fold-c).
+                meter.charge(0, bump_heap(mp), form_heap)?;
+                tx.merkle_path = Some(mp.clone());
+                tx.inputs().len()
+            } else {
+                // Unproven: nothing to the wire or shared-parent heap bounds
+                // (unchanged), its whole-node heap to the form dimension.
+                meter.charge(0, 0, form_heap)?;
+                0
             };
             Ok(Frame { tx, next_input })
         };

@@ -46,7 +46,7 @@ impl PublicKey {
             ));
         }
         let encoded = k256::Sec1Point::from_bytes(bytes)
-            .map_err(|e| Error::InvalidPublicKey(format!("Invalid public key encoding: {}", e)))?;
+            .map_err(|e| Error::InvalidPublicKey(format!("Invalid public key encoding: {e}")))?;
 
         let point = AffinePoint::from_sec1_point(&encoded);
         if point.is_none().into() {

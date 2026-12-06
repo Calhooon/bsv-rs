@@ -39,8 +39,7 @@ impl std::str::FromStr for QueryMode {
             "any" => Ok(QueryMode::Any),
             "all" => Ok(QueryMode::All),
             _ => Err(crate::Error::WalletError(format!(
-                "Invalid query mode: expected 'any' or 'all', got '{}'",
-                s
+                "Invalid query mode: expected 'any' or 'all', got '{s}'"
             ))),
         }
     }
@@ -87,8 +86,7 @@ impl std::str::FromStr for OutputInclude {
             "locking scripts" => Ok(OutputInclude::LockingScripts),
             "entire transactions" => Ok(OutputInclude::EntireTransactions),
             _ => Err(crate::Error::WalletError(format!(
-                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got '{}'",
-                s
+                "Invalid output include mode: expected 'locking scripts' or 'entire transactions', got '{s}'"
             ))),
         }
     }

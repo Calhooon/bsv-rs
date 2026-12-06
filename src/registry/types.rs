@@ -135,7 +135,7 @@ impl std::str::FromStr for DefinitionType {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::try_from_str(s).ok_or_else(|| {
-            crate::Error::InvalidDefinitionData(format!("Unknown definition type: {}", s))
+            crate::Error::InvalidDefinitionData(format!("Unknown definition type: {s}"))
         })
     }
 }

@@ -63,22 +63,17 @@ impl MerklePath {
                 let at = &mut index[h];
                 let level = &mut compound.path[h];
                 for other_leaf in other_level {
-                    match at.get(&other_leaf.offset) {
-                        Some(&i) => {
-                            // A held hash the other path flags is flagged; a
-                            // held duplicate stays one, as `combine_verified`
-                            // keeps it.
-                            let leaf = &mut level[i];
-                            if let (MerkleNode::Hash(hash), true) =
-                                (&leaf.node, other_leaf.is_txid())
-                            {
-                                leaf.node = MerkleNode::Txid(hash.as_txid());
-                            }
+                    if let Some(&i) = at.get(&other_leaf.offset) {
+                        // A held hash the other path flags is flagged; a
+                        // held duplicate stays one, as `combine_verified`
+                        // keeps it.
+                        let leaf = &mut level[i];
+                        if let (MerkleNode::Hash(hash), true) = (&leaf.node, other_leaf.is_txid()) {
+                            leaf.node = MerkleNode::Txid(hash.as_txid());
                         }
-                        None => {
-                            at.insert(other_leaf.offset, level.len());
-                            level.push(other_leaf.clone());
-                        }
+                    } else {
+                        at.insert(other_leaf.offset, level.len());
+                        level.push(other_leaf.clone());
                     }
                 }
             }

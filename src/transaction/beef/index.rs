@@ -98,20 +98,18 @@ impl Beef {
     ) -> Result<R> {
         let idx = self
             .position(&txid)
-            .ok_or_else(|| Error::BeefError(format!("{} does not exist in this Beef", txid)))?;
+            .ok_or_else(|| Error::BeefError(format!("{txid} does not exist in this Beef")))?;
         let entry = &self.txs()[idx];
         let mut tx = match (entry.tx(), entry.raw_tx()) {
             (Some(tx), _) => tx.clone(),
             (None, Some(raw)) => Transaction::from_binary(raw).map_err(|e| {
                 Error::BeefError(format!(
-                    "{} is held in this Beef as raw bytes that do not parse as a transaction: {}",
-                    txid, e
+                    "{txid} is held in this Beef as raw bytes that do not parse as a transaction: {e}"
                 ))
             })?,
             (None, None) => {
                 return Err(Error::BeefError(format!(
-                    "{} is held in this Beef as a txid alone, with no transaction to edit",
-                    txid
+                    "{txid} is held in this Beef as a txid alone, with no transaction to edit"
                 )))
             }
         };
@@ -143,8 +141,7 @@ impl Beef {
         };
         if self.position(&new_txid).is_some_and(|other| other != idx) {
             return Err(Error::BeefError(format!(
-                "the edited transaction {} is already held in this Beef by another entry",
-                new_txid
+                "the edited transaction {new_txid} is already held in this Beef by another entry"
             )));
         }
         let edited = if held_raw {

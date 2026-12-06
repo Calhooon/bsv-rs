@@ -32,13 +32,12 @@ impl Transaction {
                          method to compute the change amounts and transaction fees prior to signing."
                             .to_string(),
                     ));
-                } else {
-                    return Err(crate::Error::TransactionError(
-                        "One or more transaction outputs is missing an amount. Ensure all output \
-                         amounts are provided before signing."
-                            .to_string(),
-                    ));
                 }
+                return Err(crate::Error::TransactionError(
+                    "One or more transaction outputs is missing an amount. Ensure all output \
+                     amounts are provided before signing."
+                        .to_string(),
+                ));
             }
         }
 
@@ -53,8 +52,7 @@ impl Transaction {
                 // Get source data for signing context
                 let source_satoshis = self.inputs()[i].source_satoshis().ok_or_else(|| {
                     crate::Error::TransactionError(format!(
-                        "Input {} is missing source satoshis for signing",
-                        i
+                        "Input {i} is missing source satoshis for signing"
                     ))
                 })?;
 
@@ -63,8 +61,7 @@ impl Transaction {
                     .source_locking_script()
                     .ok_or_else(|| {
                         crate::Error::TransactionError(format!(
-                            "Input {} is missing source locking script for signing",
-                            i
+                            "Input {i} is missing source locking script for signing"
                         ))
                     })?
                     .clone();
@@ -221,7 +218,7 @@ impl Transaction {
     )]
     fn benford_number(max: u64) -> u64 {
         use rand::Rng;
-        let d: f64 = rand::thread_rng().gen_range(1..=9) as f64;
+        let d: f64 = f64::from(rand::thread_rng().gen_range(1..=9));
         let factor = (1.0 + 1.0 / d).log10() / 10_f64.log10();
         (max as f64 * factor).floor() as u64
     }
@@ -331,8 +328,7 @@ impl Transaction {
                 }
                 None => {
                     return Err(crate::Error::TransactionError(format!(
-                        "Input {} is missing source transaction data",
-                        i
+                        "Input {i} is missing source transaction data"
                     )));
                 }
             }

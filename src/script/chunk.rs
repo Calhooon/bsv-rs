@@ -75,9 +75,10 @@ impl ScriptChunk {
     pub fn to_asm(&self) -> String {
         match &self.data {
             Some(data) => to_hex(data),
-            None => opcode_to_name(self.op)
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("OP_UNKNOWN{}", self.op)),
+            None => opcode_to_name(self.op).map_or_else(
+                || format!("OP_UNKNOWN{}", self.op),
+                std::string::ToString::to_string,
+            ),
         }
     }
 }

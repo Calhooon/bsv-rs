@@ -262,7 +262,7 @@ impl<W: WalletInterface + Clone> IdentityClient<W> {
 
         // Parse the transaction from atomic BEEF
         let tx = Transaction::from_atomic_beef(&tx_bytes).map_err(|e| {
-            Error::IdentityError(format!("Failed to parse transaction from BEEF: {}", e))
+            Error::IdentityError(format!("Failed to parse transaction from BEEF: {e}"))
         })?;
 
         // Create the broadcaster for tm_identity topic (its facilitator the

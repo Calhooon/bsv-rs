@@ -239,16 +239,12 @@ pub fn is_overlay_admin_token(script: &LockingScript) -> bool {
 
 /// Check if a locking script is a SHIP advertisement.
 pub fn is_ship_token(script: &LockingScript) -> bool {
-    decode_overlay_admin_token(script)
-        .map(|t| t.protocol == Protocol::Ship)
-        .unwrap_or(false)
+    decode_overlay_admin_token(script).is_ok_and(|t| t.protocol == Protocol::Ship)
 }
 
 /// Check if a locking script is a SLAP advertisement.
 pub fn is_slap_token(script: &LockingScript) -> bool {
-    decode_overlay_admin_token(script)
-        .map(|t| t.protocol == Protocol::Slap)
-        .unwrap_or(false)
+    decode_overlay_admin_token(script).is_ok_and(|t| t.protocol == Protocol::Slap)
 }
 
 #[cfg(test)]

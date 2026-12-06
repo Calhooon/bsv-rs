@@ -177,7 +177,7 @@ impl U256 {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
         for (i, limb) in limbs.iter_mut().enumerate() {
-            let sum = self.0[i] as u128 + other.0[i] as u128 + carry;
+            let sum = u128::from(self.0[i]) + u128::from(other.0[i]) + carry;
             *limb = sum as u64;
             carry = sum >> 64;
         }
@@ -212,7 +212,7 @@ impl U256 {
         let mut limbs = [0; 4];
         let mut carry = 0u128;
         for (i, limb) in limbs.iter_mut().enumerate() {
-            let product = self.0[i] as u128 * other as u128 + carry;
+            let product = u128::from(self.0[i]) * u128::from(other) + carry;
             *limb = product as u64;
             carry = product >> 64;
         }

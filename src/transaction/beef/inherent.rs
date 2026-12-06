@@ -250,10 +250,10 @@ impl Beef {
         // so we also parse their raw tx bytes to recover the full reference graph.
         let mut referenced_as_input: SeededHashSet<Txid> = SeededHashSet::default();
         for tx in self.txs() {
-            let input_refs: Vec<Txid> = if !tx.input_txids().is_empty() {
-                tx.input_txids().to_vec()
-            } else {
+            let input_refs: Vec<Txid> = if tx.input_txids().is_empty() {
                 in_memory::spent_txids(tx)
+            } else {
+                tx.input_txids().to_vec()
             };
             for input_txid in &input_refs {
                 if all_txids.contains(input_txid) {
@@ -694,12 +694,12 @@ impl Beef {
         for (i, tx) in self.txs().iter().enumerate() {
             log.push_str(&format!("  TX {}\n    txid: {}\n", i, tx.txid()));
             if let Some(bump_idx) = tx.bump_index_as_written() {
-                log.push_str(&format!("    bumpIndex: {}\n", bump_idx));
+                log.push_str(&format!("    bumpIndex: {bump_idx}\n"));
             }
             if tx.is_txid_only() {
                 log.push_str("    txidOnly\n");
             } else {
-                let length = tx.raw_tx().map(|r| r.len()).unwrap_or(0);
+                let length = tx.raw_tx().map_or(0, <[u8]>::len);
                 log.push_str(&format!("    rawTx length={length}\n"));
             }
             if !tx.input_txids().is_empty() {

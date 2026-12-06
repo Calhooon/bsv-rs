@@ -246,7 +246,7 @@ impl HostReputationTracker {
                 host: host_name,
                 old_rank,
                 new_rank,
-                reason: format!("success (latency: {}ms)", latency_ms),
+                reason: format!("success (latency: {latency_ms}ms)"),
             });
         }
     }
@@ -312,7 +312,7 @@ impl HostReputationTracker {
                 host: host_name,
                 old_rank,
                 new_rank,
-                reason: format!("failure ({})", reason_str),
+                reason: format!("failure ({reason_str})"),
             });
         }
     }
@@ -476,7 +476,8 @@ impl HostReputationTracker {
             .avg_latency_ms
             .unwrap_or(self.config.default_latency_ms);
 
-        let failure_penalty = (entry.consecutive_failures as f64) * self.config.failure_penalty_ms;
+        let failure_penalty =
+            f64::from(entry.consecutive_failures) * self.config.failure_penalty_ms;
 
         let backoff_penalty = if entry.backoff_until > now {
             ((entry.backoff_until - now) as f64) / 100.0

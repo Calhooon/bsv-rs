@@ -95,7 +95,7 @@ impl Cursor {
         let held = &self.index.deferred.held;
         let metered = self.index.script_work.txid.is_some();
         w.write_bytes(CURSOR_MAGIC_BSC6);
-        w.write_u8(self.index.check_spends as u8);
+        w.write_u8(u8::from(self.index.check_spends));
         put_hash(&mut w, &self.subject);
         w.write_u64_le(self.frame.pos);
         w.write_u64_le(self.frame.k);
@@ -144,7 +144,7 @@ impl Cursor {
             w.write_u64_le(entry.at);
             // BSC6 flags byte: bit 1 the raw bit, bit 0 the ambiguous-length
             // set-aside mark (CVE-2017-12842), set only on a raw entry.
-            w.write_u8(((entry.raw as u8) << 1) | u8::from(entry.proof_set_aside));
+            w.write_u8((u8::from(entry.raw) << 1) | u8::from(entry.proof_set_aside));
             match entry.coinbase_height {
                 Some(height) => {
                     w.write_u8(1);
@@ -160,7 +160,7 @@ impl Cursor {
                 }
                 Some(outputs) => {
                     w.write_var_int(outputs.len() as u64);
-                    for slot in outputs.iter() {
+                    for slot in outputs {
                         match slot {
                             None => {
                                 w.write_u8(0);
@@ -188,7 +188,7 @@ impl Cursor {
         for (txid, entry) in edges {
             w.write_bytes(txid);
             w.write_var_int(entry.prevs.len() as u64);
-            for prev in entry.prevs.iter() {
+            for prev in &entry.prevs {
                 w.write_bytes(prev);
             }
         }

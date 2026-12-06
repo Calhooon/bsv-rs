@@ -368,7 +368,7 @@ impl LivePolicy {
         let mut request = self.client.get(&self.config.policy_url);
 
         if let Some(ref api_key) = self.config.api_key {
-            request = request.header("Authorization", format!("Bearer {}", api_key));
+            request = request.header("Authorization", format!("Bearer {api_key}"));
         }
 
         // A fault of the way is the one classifier's class (#98), in the
@@ -382,7 +382,7 @@ impl LivePolicy {
                 fault::fault_or(
                     fault::error_fault(&e),
                     None,
-                    format!("Policy fetch failed: {}", e),
+                    format!("Policy fetch failed: {e}"),
                     crate::Error::FeeModelError,
                 )
             })?;
@@ -392,7 +392,7 @@ impl LivePolicy {
             return Err(fault::fault_or(
                 fault::status_fault(status, response.headers()),
                 Some(status),
-                format!("Policy endpoint returned HTTP {}", status),
+                format!("Policy endpoint returned HTTP {status}"),
                 crate::Error::FeeModelError,
             ));
         }
@@ -413,14 +413,14 @@ impl LivePolicy {
                 fault::fault_or(
                     fault::error_fault(&e),
                     None,
-                    format!("Failed to parse policy: {}", e),
+                    format!("Failed to parse policy: {e}"),
                     crate::Error::FeeModelError,
                 )
             },
         )
         .await?;
         let policy: Policy = serde_json::from_slice(&bytes)
-            .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {}", e)))?;
+            .map_err(|e| crate::Error::FeeModelError(format!("Failed to parse policy: {e}")))?;
 
         // Try to extract the fee rate from various possible locations
         let mining_fee = policy

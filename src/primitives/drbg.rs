@@ -79,7 +79,7 @@ impl HmacDrbg {
     fn update(&mut self, provided_data: Option<&[u8]>) {
         // Step 1: K = HMAC(K, V || 0x00 || provided_data)
         let mut input =
-            Vec::with_capacity(self.hash_len + 1 + provided_data.map_or(0, |d| d.len()));
+            Vec::with_capacity(self.hash_len + 1 + provided_data.map_or(0, <[u8]>::len));
         input.extend_from_slice(&self.v);
         input.push(0x00);
         if let Some(data) = provided_data {
