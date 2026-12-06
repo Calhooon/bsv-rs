@@ -34,11 +34,19 @@
 //! node ([`link_weight`](super::link_weight)); a growth in a struct past the
 //! bounds those const assertions keep fails the build rather than loosening the
 //! accounting.
+//!
+//! The pre-scan reads every count, length, leaf count, block height and leaf
+//! offset at the full varint width the decoder reads it at (`u64`), narrowing
+//! to the platform index (`saturating_usize`) only where a byte read needs
+//! one (a script's length). The charge arithmetic is `u64` and saturates. So
+//! the pre-scan reaches the same frames the decoder reaches on a 64-bit and a
+//! 32-bit target alike, and a frame the decoder admits is charged, not read as
+//! unreadable because a value sat past the platform index.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::primitives::Reader;
+use crate::primitives::{saturating_usize, Reader};
 use crate::transaction::beef_stream::Leaf;
 use crate::transaction::beef_tx::{ATOMIC_BEEF, BEEF_V1, BEEF_V2};
 use crate::transaction::merkle_path::{MerkleHash, MerklePath, MerklePathLeaf};
@@ -390,7 +398,7 @@ pub(crate) fn charge_frame(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
     if version != BEEF_V1 && version != BEEF_V2 {
         return Ok(());
     }
-    let Ok(bump_count) = r.read_var_int_num() else {
+    let Ok(bump_count) = r.read_var_int() else {
         return Ok(());
     };
     for _ in 0..bump_count {
@@ -412,7 +420,7 @@ pub(crate) fn charge_frame(bin: &[u8], meter: &mut ParseMeter) -> Result<()> {
 /// entry framing, counting a transaction's inputs and outputs without building
 /// anything; a frame whose bytes this scan cannot read is left to the decoder.
 fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Result<()> {
-    let Ok(tx_count) = r.read_var_int_num() else {
+    let Ok(tx_count) = r.read_var_int() else {
         return Ok(());
     };
     for _ in 0..tx_count {
@@ -430,7 +438,7 @@ fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Resu
                 }
                 // RawTxAndBumpIndex: a bump index varint, then the raw tx.
                 1 => {
-                    if r.read_var_int_num().is_err() {
+                    if r.read_var_int().is_err() {
                         return Ok(());
                     }
                     match scan_one_tx(r) {
@@ -453,7 +461,7 @@ fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Resu
             let Ok(has_bump) = r.read_u8() else {
                 return Ok(());
             };
-            if has_bump != 0 && r.read_var_int_num().is_err() {
+            if has_bump != 0 && r.read_var_int().is_err() {
                 return Ok(());
             }
         }
@@ -469,21 +477,21 @@ fn scan_tx_section(r: &mut Reader, version: u32, meter: &mut ParseMeter) -> Resu
 /// script, every read bounded by the bytes.
 fn scan_one_tx(r: &mut Reader) -> Option<u64> {
     r.read_bytes(4).ok()?; // version
-    let n_in = r.read_var_int_num().ok()?;
+    let n_in = r.read_var_int().ok()?;
     for _ in 0..n_in {
         r.read_bytes(36).ok()?; // outpoint: 32-byte txid + 4-byte vout
-        let script_len = r.read_var_int_num().ok()?;
-        r.read_bytes(script_len).ok()?;
+        let script_len = r.read_var_int().ok()?;
+        r.read_bytes(saturating_usize(script_len)).ok()?;
         r.read_bytes(4).ok()?; // sequence
     }
-    let n_out = r.read_var_int_num().ok()?;
+    let n_out = r.read_var_int().ok()?;
     for _ in 0..n_out {
         r.read_bytes(8).ok()?; // amount
-        let script_len = r.read_var_int_num().ok()?;
-        r.read_bytes(script_len).ok()?;
+        let script_len = r.read_var_int().ok()?;
+        r.read_bytes(saturating_usize(script_len)).ok()?;
     }
     r.read_bytes(4).ok()?; // lock time
-    Some(tx_entry_heap(n_in as u64, n_out as u64))
+    Some(tx_entry_heap(n_in, n_out))
 }
 
 /// The leaf count of the one BUMP at `r`, advancing the reader past it; `None`
@@ -493,13 +501,13 @@ fn scan_one_tx(r: &mut Reader) -> Option<u64> {
 /// duplicate, a 32-byte hash), counting leaves without building anything, every
 /// read bounded by the bytes.
 fn scan_one_bump(r: &mut Reader) -> Option<u64> {
-    let _block_height = r.read_var_int_num().ok()?;
+    let _block_height = r.read_var_int().ok()?;
     let tree_height = r.read_u8().ok()? as usize;
     let mut leaves: u64 = 0;
     for _ in 0..tree_height {
-        let n_leaves = r.read_var_int_num().ok()?;
+        let n_leaves = r.read_var_int().ok()?;
         for _ in 0..n_leaves {
-            let _offset = r.read_var_int_num().ok()?;
+            let _offset = r.read_var_int().ok()?;
             match r.read_u8().ok()? {
                 // A duplicate leaf carries no hash (flag `01`).
                 1 => {}

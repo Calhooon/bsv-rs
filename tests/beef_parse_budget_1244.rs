@@ -219,3 +219,105 @@ fn a_shared_pool_bounds_a_parse_and_is_whole_after_it_1244() {
         "the pool is whole again once the admitted parse returns"
     );
 }
+
+// Past a 32-bit platform index, within the `u64` the decoder reads and the
+// writer writes. On a 32-bit build the premise is held by a `const` assertion,
+// so a target check proves it where this host cannot run a 32-bit target; the
+// decline it drives is observable only on a 32-bit `usize`, the 32-bit test job
+// its run (#1457).
+const WIDE_OFFSET: u64 = 1u64 << 32;
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(WIDE_OFFSET > usize::MAX as u64);
+
+/// A one-level BUMP carrying two hash leaves, one at a wide offset, serialized
+/// by this crate's BUMP writer.
+fn wide_offset_bump_bytes() -> Vec<u8> {
+    let hash = MerkleHash::from_wire_bytes([0x11; 32]);
+    let path = MerklePath {
+        block_height: 800_000,
+        path: vec![vec![
+            MerklePathLeaf::new(WIDE_OFFSET, hash),
+            MerklePathLeaf::new(WIDE_OFFSET + 1, hash),
+        ]],
+    };
+    path.to_binary().expect("the writer writes any offset")
+}
+
+/// The opt-in parse budget reaches a BUMP leaf whose offset sits at the full
+/// varint width (#1457): the pre-scan reads each count, length, leaf count,
+/// block height and leaf offset at the width the decoder reads it at (a `u64`;
+/// a BUMP leaf offset is `MerklePathLeaf::offset`, read by the reference as a
+/// number, `MerklePath.ts:125`), narrowing to the platform index only where a
+/// byte read needs one. So a caller's cap declines a BUMP whose leaf offset
+/// sits past a 32-bit index at the standalone door (the decline is the
+/// pre-scan's, before the decoder, so the BUMP's own tree validity does not
+/// bear on the charge), and an unbounded budget reads it as the plain reader.
+#[test]
+fn a_cap_declines_a_wide_offset_bump_at_the_standalone_door_1457() {
+    let bytes = wide_offset_bump_bytes();
+
+    let capped = MerklePath::from_binary_with_parse_budget(
+        &bytes,
+        &BeefParseBudget::per_parse_bytes(Some(0)),
+    );
+    assert!(
+        matches!(capped, Err(ref e) if e.is_decline()),
+        "a zero cap declines the BUMP whatever its leaf offset width"
+    );
+
+    let unbounded =
+        MerklePath::from_binary_with_parse_budget(&bytes, &BeefParseBudget::unbounded());
+    let plain = MerklePath::from_binary(&bytes);
+    assert_eq!(
+        unbounded.is_ok(),
+        plain.is_ok(),
+        "the unbounded budget is the plain reader"
+    );
+}
+
+/// The whole-frame pre-scan reaches the wide-offset BUMP's leaves at the full
+/// varint width, so a zero cap declines at the BEEF door and at the `from_beef`
+/// door, where an unbounded budget reads the frame as the plain reader does
+/// (#1457).
+#[test]
+fn a_cap_declines_a_wide_offset_bump_in_a_beef_1457() {
+    let mut tx = Transaction::new();
+    tx.add_input(TransactionInput::new("22".repeat(32).parse().unwrap(), 0))
+        .unwrap();
+    tx.add_output(TransactionOutput::new(1, LockingScript::new()))
+        .unwrap();
+
+    let hash = MerkleHash::from_wire_bytes([0x33; 32]);
+    let path = MerklePath {
+        block_height: 800_000,
+        path: vec![vec![
+            MerklePathLeaf::new(WIDE_OFFSET, hash),
+            MerklePathLeaf::new(WIDE_OFFSET + 1, hash),
+        ]],
+    };
+
+    let mut beef = Beef::new();
+    beef.merge_bump(path);
+    beef.merge_raw_tx(tx.to_binary(), Some(0)).unwrap();
+    let bytes = beef.to_binary().expect("the writer writes the frame");
+
+    let zero = BeefParseBudget::per_parse_bytes(Some(0));
+    assert!(
+        matches!(Beef::from_binary_with_parse_budget(&bytes, &zero), Err(ref e) if e.is_decline()),
+        "a zero cap declines the BEEF frame at its door"
+    );
+    assert!(
+        matches!(
+            Transaction::from_beef_with_parse_budget(&bytes, None, &zero),
+            Err(ref e) if e.is_decline()
+        ),
+        "a zero cap declines the frame at the from_beef door"
+    );
+
+    let unbounded = BeefParseBudget::unbounded();
+    assert_eq!(
+        Beef::from_binary_with_parse_budget(&bytes, &unbounded).is_ok(),
+        Beef::from_binary(&bytes).is_ok(),
+        "the unbounded budget is the plain reader"
+    );
+}
