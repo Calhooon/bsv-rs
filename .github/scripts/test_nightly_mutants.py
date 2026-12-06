@@ -3447,8 +3447,12 @@ class EverySplitFileStaysInItsSurface705(unittest.TestCase):
         # `script/op/names.rs` joined the script set (58 files to 59): the name tables and
         # their two readers moved whole from `op.rs`, whose 6 listed mutants (the readers')
         # are all in the new file, the same texts; `op.rs` lists none after.
+        # `wire/transceiver_actions.rs` and `wire/transceiver_certificates.rs` joined the wire
+        # set (18 files to 20): their calls moved whole from `wire/transceiver.rs`, whose 51
+        # listed mutants are 23 there, 18 and 10 in the new files, the same texts; the set
+        # lists 747 before and after (one above the constant's 746, older than the split).
         self.assertEqual(dict(Counter(nightly.measured_files().values())),
-                         {"script": 59, "beef": 46, "merkle": 7, "wire": 18,
+                         {"script": 59, "beef": 46, "merkle": 7, "wire": 20,
                           "substrates": 23, "identity": 24})
         # The listing itself, figure for figure (cargo-mutants 27.1.0, `--list`, at 2183a04e).
         # Listed again at #1187's split of the wire codec: `wire/writer.rs` joined the wire

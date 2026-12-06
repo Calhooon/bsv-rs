@@ -127,6 +127,11 @@ fn transceiver<V: Values, T: WalletWire>(v: &V) {
     send(transceiver.get_height(v.any()));
     send(transceiver.get_network(v.any()));
     send(transceiver.get_version(v.any()));
+}
+
+// src/wallet/wire/transceiver_actions.rs
+fn transceiver_actions<V: Values, T: WalletWire>(v: &V) {
+    let transceiver = v.any::<&WalletWireTransceiver<T>>();
     send(transceiver.create_action(v.any(), v.any()));
     send(transceiver.sign_action(v.any(), v.any()));
     send(transceiver.abort_action(v.any(), v.any()));
@@ -134,6 +139,11 @@ fn transceiver<V: Values, T: WalletWire>(v: &V) {
     send(transceiver.internalize_action(v.any(), v.any()));
     send(transceiver.list_outputs(v.any(), v.any()));
     send(transceiver.relinquish_output(v.any(), v.any()));
+}
+
+// src/wallet/wire/transceiver_certificates.rs
+fn transceiver_certificates<V: Values, T: WalletWire>(v: &V) {
+    let transceiver = v.any::<&WalletWireTransceiver<T>>();
     send(transceiver.acquire_certificate(v.any(), v.any()));
     send(transceiver.list_certificates(v.any(), v.any()));
     send(transceiver.prove_certificate(v.any(), v.any()));

@@ -96,6 +96,8 @@ mod requests;
 mod result_validation;
 mod results;
 mod transceiver;
+mod transceiver_actions;
+mod transceiver_certificates;
 mod txid_codec;
 mod validation;
 mod writer;

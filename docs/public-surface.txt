@@ -4802,32 +4802,32 @@ wallet/wire/reader.rs	impl<'a> WireReader<'a>		pub fn remaining(&self) -> usize
 wallet/wire/requests.rs			macro_rules! from_key_related { ($ty:ident { $($field:ident),* }, $key:expr, $seek:expr) => {{ let key: KeyRelated = $key; $ty { $($field)* protocol_id: key.protocol_id, key_id: key.key_id, counterparty: key.counterparty, privileged: key.privileged, privileged_reason: key.privileged_reason, seek_permission: $seek} }}; }
 wallet/wire/transceiver.rs			macro_rules! write_key_related { ($writer:ident, $args:ident) => { super::write_key_related_params(&mut $writer, &$args.protocol_id, &$args.key_id, $args.counterparty.as_ref(), $args.privileged, $args.privileged_reason.as_deref()) }; }
 wallet/wire/transceiver.rs			pub struct WalletWireTransceiver<T: WalletWire>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn abort_action(&self, args: AbortActionArgs, originator: Option<&str>) -> Result<AbortActionResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn acquire_certificate(&self, args: AcquireCertificateArgs, originator: Option<&str>) -> Result<WalletCertificate, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn create_action(&self, args: CreateActionArgs, originator: Option<&str>) -> Result<CreateActionResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn create_hmac(&self, args: CreateHmacArgs, originator: Option<&str>) -> Result<CreateHmacResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn create_signature(&self, args: CreateSignatureArgs, originator: Option<&str>) -> Result<CreateSignatureResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn decrypt(&self, args: DecryptArgs, originator: Option<&str>) -> Result<DecryptResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn encrypt(&self, args: EncryptArgs, originator: Option<&str>) -> Result<EncryptResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_header(&self, args: GetHeaderArgs, originator: Option<&str>) -> Result<GetHeaderResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_height(&self, originator: Option<&str>) -> Result<u64, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_network(&self, originator: Option<&str>) -> Result<Network, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_public_key(&self, args: GetPublicKeyArgs, originator: Option<&str>) -> Result<GetPublicKeyResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_version(&self, originator: Option<&str>) -> Result<String, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn internalize_action(&self, args: InternalizeActionArgs, originator: Option<&str>) -> Result<InternalizeActionResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn is_authenticated(&self, originator: Option<&str>) -> Result<bool, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_actions(&self, args: ListActionsArgs, originator: Option<&str>) -> Result<ListActionsResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_certificates(&self, args: ListCertificatesArgs, originator: Option<&str>) -> Result<ListCertificatesResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_outputs(&self, args: ListOutputsArgs, originator: Option<&str>) -> Result<ListOutputsResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn prove_certificate(&self, args: ProveCertificateArgs, originator: Option<&str>) -> Result<ProveCertificateResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn relinquish_certificate(&self, args: RelinquishCertificateArgs, originator: Option<&str>) -> Result<RelinquishCertificateResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn relinquish_output(&self, args: RelinquishOutputArgs, originator: Option<&str>) -> Result<RelinquishOutputResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn sign_action(&self, args: SignActionArgs, originator: Option<&str>) -> Result<SignActionResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn verify_hmac(&self, args: VerifyHmacArgs, originator: Option<&str>) -> Result<VerifyHmacResult, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn verify_signature(&self, args: VerifySignatureArgs, originator: Option<&str>) -> Result<VerifySignatureResult, Error>
-wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub fn new(wire: T) -> Self
 wallet/wire/transceiver.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub fn wire(&self) -> &T
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn abort_action(&self, args: AbortActionArgs, originator: Option<&str>) -> Result<AbortActionResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn create_action(&self, args: CreateActionArgs, originator: Option<&str>) -> Result<CreateActionResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn internalize_action(&self, args: InternalizeActionArgs, originator: Option<&str>) -> Result<InternalizeActionResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_actions(&self, args: ListActionsArgs, originator: Option<&str>) -> Result<ListActionsResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_outputs(&self, args: ListOutputsArgs, originator: Option<&str>) -> Result<ListOutputsResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn relinquish_output(&self, args: RelinquishOutputArgs, originator: Option<&str>) -> Result<RelinquishOutputResult, Error>
+wallet/wire/transceiver_actions.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn sign_action(&self, args: SignActionArgs, originator: Option<&str>) -> Result<SignActionResult, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn acquire_certificate(&self, args: AcquireCertificateArgs, originator: Option<&str>) -> Result<WalletCertificate, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn get_header(&self, args: GetHeaderArgs, originator: Option<&str>) -> Result<GetHeaderResult, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn list_certificates(&self, args: ListCertificatesArgs, originator: Option<&str>) -> Result<ListCertificatesResult, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn prove_certificate(&self, args: ProveCertificateArgs, originator: Option<&str>) -> Result<ProveCertificateResult, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn relinquish_certificate(&self, args: RelinquishCertificateArgs, originator: Option<&str>) -> Result<RelinquishCertificateResult, Error>
+wallet/wire/transceiver_certificates.rs	impl<T: WalletWire> WalletWireTransceiver<T>		pub async fn wait_for_authentication(&self, originator: Option<&str>) -> Result<bool, Error>
 wallet/wire/validation.rs			impl From<Error> for Refusal
 wallet/wire/writer.rs			impl Default for WireWriter
 wallet/wire/writer.rs	impl WireWriter		pub fn as_bytes(&self) -> &[u8]
