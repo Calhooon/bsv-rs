@@ -409,6 +409,19 @@ fn the_wallet_substrates_default_client_bounds_its_connect_alone_1162() {
         !carries_a_total(&text),
         "the wallet substrates' default client must carry no total timeout"
     );
+    // The keepalive is written out explicitly (idle, interval and probe
+    // count), so a later reqwest default does not silently change it (#1388);
+    // RED on a tree whose builder drops a keepalive call.
+    for needle in [
+        ".tcp_keepalive(",
+        ".tcp_keepalive_interval(",
+        ".tcp_keepalive_retries(",
+    ] {
+        assert!(
+            builder_carries(&text, needle),
+            "the wallet substrates' default client must write out {needle}"
+        );
+    }
     // And neither substrate builds its default client with a bare Client::new().
     for f in [
         "wallet/substrates/http_json.rs",

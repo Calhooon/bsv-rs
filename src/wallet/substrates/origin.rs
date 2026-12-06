@@ -2,10 +2,44 @@
 //! `normalizeWalletHttpBaseUrl` and `toOriginHeader`
 //! (`ts-stack@edf6e03` `packages/sdk/src/wallet/substrates/utils/toOriginHeader.ts`)
 //! and the native client they build.
+//!
+//! # The client a call is made on (#1388)
+//!
+//! The one a caller gave to `with_client`, used as given, or, for a
+//! substrate built by `new`, the pooled client of the tokio runtime the call
+//! runs on ([`CallClient`]).
+//!
+//! One pooled client a runtime, because a pooled connection is driven by a
+//! task of the runtime that opened it. So the key is the runtime, read where
+//! the call runs and never where the substrate was built: a substrate built
+//! under one runtime and called under another takes the client of the
+//! runtime that calls. Calls under one runtime share its pool whichever
+//! substrate built by `new` makes them, on whichever of the runtime's
+//! threads.
+//!
+//! A kept client is handed out only while its runtime is shown running. Each
+//! entry carries a witness the runtime is running, a token held by a task the
+//! store spawns on that runtime, which the runtime drops when it stops (a
+//! runtime drops its tasks on shutdown). tokio's identifier is unique among
+//! running runtimes but may be reused once a runtime stops, so a key a later
+//! runtime reuses never takes an earlier runtime's client: the earlier
+//! entry's witness no longer shows its runtime running, and the later runtime
+//! is given a client of its own.
+//!
+//! The store is the process's and holds at most [`MAX_RUNTIME_CLIENTS`]
+//! clients, the one used longest ago leaving for a new runtime's. A runtime
+//! whose client has left, or that never had one, is given a new client and
+//! opens a connection: an absent entry costs a connection, never a wait. A
+//! call with no running runtime current builds a client of its own, kept
+//! nowhere.
 
 use crate::wallet::validation::trim_js;
 use crate::Error;
 use reqwest::{Client, Url};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+use tokio::runtime::{Handle, Id};
+use tokio::task::AbortHandle;
 
 /// The base URL's bound in UTF-16 units, as the reference measures it.
 const MAX_BASE_URL_LENGTH: usize = 2048;
@@ -82,15 +116,25 @@ fn has_scheme(value: &str) -> bool {
 /// `redirect: 'error'`. A client handed to `with_client` is used as given.
 ///
 /// Its connect phase is bounded ([`DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS`],
-/// 30 s), so a wallet host that never accepts the connection yields a bounded
-/// transport error. A wallet call can wait on its user
-/// (`waitForAuthentication` until the user signs in, `createAction` until the
-/// user approves), as the reference's `HTTPWalletJSON` and `HTTPWalletWire` (a
-/// plain `fetch`) and go-sdk's substrates (`http.DefaultClient`) allow, so a
-/// total bound is a caller's client's, supplied through the substrates'
-/// `with_client`; that client should follow no redirect either
+/// 30 s). TCP keepalive is written out at the values the library already set
+/// ([`WALLET_HTTP_KEEPALIVE_IDLE_MS`], [`WALLET_HTTP_KEEPALIVE_INTERVAL_MS`],
+/// [`WALLET_HTTP_KEEPALIVE_RETRIES`]), so a later default of the HTTP library
+/// does not change it. The request itself is not bounded by a total by
+/// default: a wallet call can wait on its user (`waitForAuthentication` until
+/// the user signs in, `createAction` until the user approves), and the
+/// reference's `HTTPWalletJSON` and `HTTPWalletWire` (a plain `fetch`) and
+/// go-sdk's substrates (`http.DefaultClient`) set none either. A caller who
+/// wants a ceiling on a call sets a deadline on the substrate
+/// ([`crate::wallet::substrates::HttpWalletJson::with_deadline`]), or supplies
+/// a client built with a total bound through the substrates' `with_client`; a
+/// `with_client` client should follow no redirect either
 /// (`reqwest::redirect::Policy::none()`), as one that follows a redirect
 /// reaches its target before this crate's refusal reads the status.
+///
+/// A substrate built by `new` does not keep this client: each of its calls
+/// takes the pooled one of the runtime it runs on (#1388, [`CallClient`]),
+/// and this builds the client that store keeps for a runtime, or the client
+/// of a call with no runtime.
 pub(super) fn default_client() -> Result<Client, Error> {
     default_client_with_connect_timeout(DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS)
 }
@@ -98,17 +142,228 @@ pub(super) fn default_client() -> Result<Client, Error> {
 /// The default client's connect timeout, in milliseconds (30 s).
 pub(super) const DEFAULT_WALLET_HTTP_CONNECT_TIMEOUT_MS: u64 = 30_000;
 
-/// Builds the default wallet HTTP client with a connect timeout alone, so a
-/// new request site on it cannot forget the connect bound. Factored out so a
-/// test can build the same client with a small bound.
+/// The default client's TCP keepalive idle time, in milliseconds: the time a
+/// connection sits idle before a keepalive probe is sent. Written out at
+/// reqwest 0.12's connector default (`src/async_impl/client.rs`,
+/// `tcp_keepalive: Some(15 s)`), so a later reqwest default does not silently
+/// change the wallet client's keepalive. Set on every platform.
+pub(super) const WALLET_HTTP_KEEPALIVE_IDLE_MS: u64 = 15_000;
+
+/// The default client's TCP keepalive interval, in milliseconds: the time
+/// between probes once they begin. Reqwest 0.12's connector default
+/// (`tcp_keepalive_interval: Some(15 s)`). Set on every platform.
+pub(super) const WALLET_HTTP_KEEPALIVE_INTERVAL_MS: u64 = 15_000;
+
+/// The default client's TCP keepalive probe count: the number of unanswered
+/// probes before the connection is dropped. Reqwest 0.12's connector default
+/// (`tcp_keepalive_retries: Some(3)`). Set on Linux and macOS; on Windows the
+/// probe count is a system value that this count cannot set (socket2's
+/// `TcpKeepalive::with_retries` is not compiled there), so there the idle and
+/// interval are written out and the probe count is the system's.
+pub(super) const WALLET_HTTP_KEEPALIVE_RETRIES: u32 = 3;
+
+/// Builds the default wallet HTTP client with a connect timeout and the
+/// keepalive written out, so a new request site on it cannot forget the
+/// connect bound or the keepalive. Factored out so a test can build the same
+/// client with a small connect bound.
 pub(super) fn default_client_with_connect_timeout(
     connect_timeout_ms: u64,
 ) -> Result<Client, Error> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(std::time::Duration::from_millis(connect_timeout_ms))
+        .connect_timeout(Duration::from_millis(connect_timeout_ms))
+        .tcp_keepalive(Duration::from_millis(WALLET_HTTP_KEEPALIVE_IDLE_MS))
+        .tcp_keepalive_interval(Duration::from_millis(WALLET_HTTP_KEEPALIVE_INTERVAL_MS))
+        .tcp_keepalive_retries(WALLET_HTTP_KEEPALIVE_RETRIES)
         .build()
         .map_err(|e| Error::WalletError(format!("failed to build the HTTP client: {e}")))
+}
+
+/// The runtimes whose pooled client the process keeps at one time. A process
+/// running more than eight runtimes that call in rotation rebuilds a client
+/// (and opens a connection) on each call past the cap; a caller in that layout
+/// passes its own client through `with_client`.
+pub(super) const MAX_RUNTIME_CLIENTS: usize = 8;
+
+/// Each kept runtime's client, under a witness its runtime is running.
+static RUNTIME_CLIENTS: Mutex<Kept<Id, Client>> = Mutex::new(Kept(Vec::new()));
+
+/// The client a substrate makes its calls on.
+#[derive(Clone)]
+pub(super) enum CallClient {
+    /// A caller's client, handed to `with_client`: used as given.
+    Given(Client),
+    /// `new`'s: the pooled client of the runtime each call runs on.
+    OfTheRuntime,
+}
+
+impl CallClient {
+    /// The client for a call made now, read where the call is polled.
+    pub(super) fn for_call(&self) -> Result<Client, Error> {
+        match self {
+            Self::Given(client) => Ok(client.clone()),
+            Self::OfTheRuntime => match Handle::try_current() {
+                Ok(runtime) => of_the_runtime(
+                    &RUNTIME_CLIENTS,
+                    &runtime,
+                    MAX_RUNTIME_CLIENTS,
+                    default_client,
+                ),
+                Err(_) => default_client(),
+            },
+        }
+    }
+
+    /// The runtime an `OfTheRuntime` call would key on, read where it is
+    /// read for the call itself; `None` for a caller's own client or with no
+    /// running runtime current. The seam the cross-runtime tests read.
+    #[cfg(test)]
+    pub(super) fn keyed_runtime(&self) -> Option<Id> {
+        match self {
+            Self::Given(_) => None,
+            Self::OfTheRuntime => Handle::try_current().ok().map(|runtime| runtime.id()),
+        }
+    }
+}
+
+/// The value `store` keeps for the running `handle`'s runtime, built by
+/// `build` and kept under a fresh witness when the store has none still shown
+/// running. The process's store is [`RUNTIME_CLIENTS`]; a test hands its own.
+fn of_the_runtime<V: Clone>(
+    store: &Mutex<Kept<Id, V>>,
+    handle: &Handle,
+    cap: usize,
+    build: impl FnOnce() -> Result<V, Error>,
+) -> Result<V, Error> {
+    let runtime = handle.id();
+    if let Some((kept, _)) = lock(store).take(runtime, &Weak::new(), None, None, cap) {
+        return Ok(kept);
+    }
+    // Built outside the lock; a value that could not be built is not kept.
+    let built = build()?;
+    Ok(keep_built(store, handle, cap, built))
+}
+
+/// Keeps `built` for `handle`'s runtime under a fresh witness, or answers the
+/// value another call kept for it earlier. The witness's task ends with its
+/// entry: a witness whose value is not stored (a racing call kept one earlier)
+/// is ended here, and an entry the store lets go of ends its own.
+fn keep_built<V: Clone>(store: &Mutex<Kept<Id, V>>, handle: &Handle, cap: usize, built: V) -> V {
+    let (alive, task) = runtime_witness(handle);
+    match lock(store).take(handle.id(), &alive, Some(&built), Some(&task), cap) {
+        Some((value, true)) => value,
+        Some((value, false)) => {
+            task.abort();
+            value
+        }
+        None => {
+            task.abort();
+            built
+        }
+    }
+}
+
+/// A witness that `handle`'s runtime is running: a token held by a task
+/// spawned on it, which the runtime drops when it stops, so the returned
+/// [`Weak`] stops upgrading then. Relies only on tokio dropping a runtime's
+/// tasks on shutdown. The task is ended by its [`AbortHandle`] when the
+/// entry it witnesses leaves the store, so no task outlives its entry.
+fn runtime_witness(handle: &Handle) -> (Weak<()>, AbortHandle) {
+    let token = Arc::new(());
+    let alive = Arc::downgrade(&token);
+    let task = handle.spawn(async move {
+        let _running = token;
+        std::future::pending::<()>().await;
+    });
+    (alive, task.abort_handle())
+}
+
+/// The store, locked. The lock is held for one `take` alone, never across an
+/// await, and a poisoned one is read as it stands: every state of the list is
+/// whole.
+fn lock<V>(store: &Mutex<Kept<Id, V>>) -> std::sync::MutexGuard<'_, Kept<Id, V>> {
+    store.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One kept value: its key, the witness its runtime is running, the value and
+/// the witness's task, ended when the entry leaves.
+type Entry<K, V> = (K, Weak<()>, V, Option<AbortHandle>);
+
+/// At most `cap` values by key, the one taken longest ago in front; each
+/// under a witness its runtime is running, read before it is handed out.
+struct Kept<K, V>(Vec<Entry<K, V>>);
+
+impl<K: PartialEq, V: Clone> Kept<K, V> {
+    /// The value kept for `key` whose witness still shows its runtime
+    /// running, moved to the back as the one taken last, with `false`. An
+    /// entry whose witness no longer upgrades is dropped as if absent, so a
+    /// key a later runtime reuses never takes a stopped runtime's value. With
+    /// none kept running, `new` is kept under `alive` and `task` and answered
+    /// with `true` (the front one leaving a full store, its task ended), and
+    /// `None` when there is no `new`.
+    fn take(
+        &mut self,
+        key: K,
+        alive: &Weak<()>,
+        new: Option<&V>,
+        task: Option<&AbortHandle>,
+        cap: usize,
+    ) -> Option<(V, bool)> {
+        if let Some(at) = self.0.iter().position(|(kept, _, _, _)| *kept == key) {
+            if self.0[at].1.upgrade().is_some() {
+                let entry = self.0.remove(at);
+                let value = entry.2.clone();
+                self.0.push(entry);
+                return Some((value, false));
+            }
+            // The runtime that built this entry has stopped: drop the stale
+            // entry and build a new one for the runtime asking now.
+            end(self.0.remove(at));
+        }
+        let new = new?;
+        if self.0.len() >= cap {
+            end(self.0.remove(0));
+        }
+        self.0
+            .push((key, alive.clone(), new.clone(), task.cloned()));
+        Some((new.clone(), true))
+    }
+}
+
+/// An entry leaving the store: its witness's task is ended with it.
+fn end<K, V>(entry: Entry<K, V>) {
+    if let Some(task) = entry.3 {
+        task.abort();
+    }
+}
+
+/// Runs `call`'s network future under the caller's `deadline`, when one is
+/// set, and answers [`Error::WalletDeadlineExceeded`] if it passes. With no
+/// deadline the future runs as it is: a wallet call waits on its user. The
+/// future is polled once; a call cut at the deadline is not sent again, so
+/// nothing is sent twice.
+pub(super) async fn within_deadline<T>(
+    deadline: Option<Duration>,
+    call: &str,
+    future: impl std::future::Future<Output = Result<T, Error>> + Send,
+) -> Result<T, Error> {
+    match deadline {
+        None => future.await,
+        Some(deadline) => match tokio::time::timeout(deadline, future).await {
+            Ok(result) => result,
+            Err(_elapsed) => Err(Error::WalletDeadlineExceeded {
+                call: call.to_string(),
+                deadline_ms: deadline_ms(deadline),
+            }),
+        },
+    }
+}
+
+/// The deadline in whole milliseconds, saturated to `u64::MAX` rather than
+/// overflowing: a `Duration` whose milliseconds exceed `u64::MAX` reports the
+/// ceiling, never a panic.
+fn deadline_ms(deadline: Duration) -> u64 {
+    u64::try_from(deadline.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// A redirect is refused, as the reference's `redirect: 'error'` refuses it:
@@ -116,6 +371,10 @@ pub(super) fn default_client_with_connect_timeout(
 pub(super) fn redirect_refused(status: reqwest::StatusCode, call: &str) -> Error {
     Error::WalletError(format!("HTTP {status} for {call}: a redirect is refused"))
 }
+
+#[cfg(test)]
+#[path = "runtime_client_tests.rs"]
+mod runtime_client_tests;
 
 #[cfg(test)]
 mod tests {
@@ -289,6 +548,29 @@ mod tests {
             !client.contains("TotalTimeout") && !client.contains("read_timeout"),
             "the default wallet client must carry no total request timeout: {client}"
         );
+    }
+
+    #[test]
+    fn the_default_wallet_client_writes_out_the_keepalive_the_library_sets_1388() {
+        // The keepalive is written out at reqwest 0.12's connector defaults
+        // (`src/async_impl/client.rs`: idle 15 s, interval 15 s, 3 probes), so
+        // a later reqwest default does not silently change it; it is not
+        // tightened. reqwest's `Client` Debug does not surface keepalive, so
+        // this pins the three constants against those defaults and that the
+        // default client builds with them written out.
+        assert_eq!(WALLET_HTTP_KEEPALIVE_IDLE_MS, 15_000);
+        assert_eq!(WALLET_HTTP_KEEPALIVE_INTERVAL_MS, 15_000);
+        assert_eq!(WALLET_HTTP_KEEPALIVE_RETRIES, 3);
+        default_client().expect("the default client builds with the keepalive written out");
+    }
+
+    // A deadline reports whole milliseconds, and one whose milliseconds exceed
+    // `u64::MAX` saturates to the ceiling rather than overflowing (#1388).
+    #[test]
+    fn a_deadlines_milliseconds_saturate_rather_than_overflow_1388() {
+        assert_eq!(deadline_ms(Duration::from_millis(300)), 300);
+        assert_eq!(deadline_ms(Duration::ZERO), 0);
+        assert_eq!(deadline_ms(Duration::from_secs(u64::MAX)), u64::MAX);
     }
 
     // A wallet host that answers after a wait longer than the client's connect

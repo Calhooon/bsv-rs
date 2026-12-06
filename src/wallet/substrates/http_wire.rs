@@ -3,11 +3,13 @@
 //! This module provides an HTTP-based implementation of the [`WalletWire`] trait,
 //! enabling wallet communication over HTTP using the efficient binary wire protocol.
 
+use super::origin::CallClient;
 use crate::transaction::broadcasters::transport_fault as fault;
 use crate::wallet::validation::validate_originator;
 use crate::wallet::wire::{WalletCall, WalletWire};
 use crate::{Error, TransportFault};
 use reqwest::{Client, StatusCode};
+use std::time::Duration;
 
 /// HTTP transport for the WalletWire binary protocol.
 ///
@@ -52,9 +54,10 @@ use reqwest::{Client, StatusCode};
 /// let version = wallet.get_version("myapp.example.com").await?;
 /// ```
 pub struct HttpWalletWire {
-    client: Client,
+    client: CallClient,
     base_url: String,
     originator: Option<String>,
+    deadline: Option<Duration>,
 }
 
 /// The reference's `MAX_WALLET_WIRE_FRAME_BYTES` (`WalletWire.ts:9`): the
@@ -65,11 +68,14 @@ impl HttpWalletWire {
     /// Creates a wire to the wallet at `base_url` (default
     /// `http://localhost:3301`) on a client that follows no redirect.
     ///
+    /// A wire built by `new` keeps no client of its own: the client is built
+    /// lazily per tokio runtime, when a call runs, not here (#1388).
+    ///
     /// # Errors
     ///
     /// The originator and the base URL refused as the type's doc says.
     pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error> {
-        Self::with_client(super::origin::default_client()?, originator, base_url)
+        Self::validated(originator, base_url, CallClient::OfTheRuntime)
     }
 
     /// Creates a wire on `client`, used as given (its redirect policy too).
@@ -82,12 +88,24 @@ impl HttpWalletWire {
         originator: Option<String>,
         base_url: Option<String>,
     ) -> Result<Self, Error> {
+        Self::validated(originator, base_url, CallClient::Given(client))
+    }
+
+    /// The wire on `client`, the originator validated and then the base URL
+    /// normalized, with no deadline (a wallet call waits on its user by
+    /// default).
+    fn validated(
+        originator: Option<String>,
+        base_url: Option<String>,
+        client: CallClient,
+    ) -> Result<Self, Error> {
         let originator = validate_originator(originator.as_deref())?;
         let base_url = base_url.as_deref().unwrap_or(super::DEFAULT_WIRE_URL);
         Ok(Self {
             client,
             base_url: super::origin::normalize_wallet_http_base_url(base_url)?,
             originator,
+            deadline: None,
         })
     }
 
@@ -168,67 +186,98 @@ impl WalletWire for HttpWalletWire {
         // The frame's originator raw, empty when it has none
         let request = self
             .client
+            .for_call()?
             .post(&url)
             .header("Content-Type", "application/octet-stream")
             .header("Origin", originator.unwrap_or_default())
             .body(payload.to_vec());
 
-        // Send request
-        let response = request
-            .send()
-            .await
-            .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
+        // The caller's deadline, when set, bounds the whole call (send and
+        // answer); off by default (a wallet call waits on its user).
+        super::origin::within_deadline(self.deadline, call_name, async {
+            let response = request
+                .send()
+                .await
+                .map_err(|e| fault::wallet_error(&e, format!("HTTP request failed: {e}")))?;
+            if response.status().is_redirection() {
+                return Err(super::origin::redirect_refused(
+                    response.status(),
+                    call_name,
+                ));
+            }
+            // Check status: the wire has no busy word, so a fault is the
+            // status's, read before the body
+            if !response.status().is_success() {
+                let code = response.status();
+                let fault = fault::status_fault(code, response.headers());
+                // Bound the error body before buffering it (the shared
+                // wallet-substrate reader): an over-bound body is refused before the
+                // allocation it would need.
+                let body = super::result_values::response_bytes(
+                    response,
+                    "HTTPWalletWire",
+                    "failed to read response body",
+                )
+                .await
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+                let detail = format!("HTTP {code} for {call_name}: {body}");
+                let status = Some(code.as_u16());
+                return Err(match (fault, code) {
+                    (
+                        Some(fault @ TransportFault::RateLimited { .. }),
+                        StatusCode::TOO_MANY_REQUESTS,
+                    ) => Error::TransportFault {
+                        fault,
+                        status,
+                        detail,
+                    },
+                    (Some(_), _) => Error::WalletTransport { status, detail },
+                    (None, _) => Error::WalletError(detail),
+                });
+            }
 
-        if response.status().is_redirection() {
-            return Err(super::origin::redirect_refused(
-                response.status(),
-                call_name,
-            ));
-        }
-        // Check status: the wire has no busy word, so a fault is the
-        // status's, read before the body
-        if !response.status().is_success() {
-            let code = response.status();
-            let fault = fault::status_fault(code, response.headers());
-            // Bound the error body before buffering it (the shared
-            // wallet-substrate reader): an over-bound body is refused before the
+            // Return response bytes, bounded before buffering (the shared
+            // wallet-substrate reader `result_values::response_bytes`, the same the
+            // JSON substrate uses): an over-bound body is refused before the
             // allocation it would need.
-            let body = super::result_values::response_bytes(
+            let bytes = super::result_values::response_bytes(
                 response,
                 "HTTPWalletWire",
                 "failed to read response body",
             )
-            .await
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .unwrap_or_default();
-            let detail = format!("HTTP {code} for {call_name}: {body}");
-            let status = Some(code.as_u16());
-            return Err(match (fault, code) {
-                (
-                    Some(fault @ TransportFault::RateLimited { .. }),
-                    StatusCode::TOO_MANY_REQUESTS,
-                ) => Error::TransportFault {
-                    fault,
-                    status,
-                    detail,
-                },
-                (Some(_), _) => Error::WalletTransport { status, detail },
-                (None, _) => Error::WalletError(detail),
-            });
-        }
+            .await?;
 
-        // Return response bytes, bounded before buffering (the shared
-        // wallet-substrate reader `result_values::response_bytes`, the same the
-        // JSON substrate uses): an over-bound body is refused before the
-        // allocation it would need.
-        let bytes = super::result_values::response_bytes(
-            response,
-            "HTTPWalletWire",
-            "failed to read response body",
-        )
-        .await?;
+            Ok(bytes)
+        })
+        .await
+    }
+}
 
-        Ok(bytes)
+/// The caller deadline (#1388), its own `impl` block so the knob sits apart
+/// from the shared accessors.
+impl HttpWalletWire {
+    /// Sets a deadline on every call this wire makes: a call that is not
+    /// answered within `deadline` is cut and answers
+    /// [`Error::WalletDeadlineExceeded`], whose outcome is unknown (the wallet
+    /// may still carry out the call). Off by default; the crate does not
+    /// repeat a cut call. A caller that repeats it may act twice. The deadline
+    /// bounds the whole call (send and answer); the connect bound and the
+    /// no-total-bound default are unchanged. The deadline uses the running
+    /// runtime's timer, so set it on a runtime built with time enabled
+    /// (`enable_time` or `enable_all`), as the default multi-thread,
+    /// `#[tokio::main]` and `#[tokio::test]` runtimes are.
+    #[must_use]
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    /// Returns the deadline set with [`Self::with_deadline`], or `None` when
+    /// none is set (the default).
+    #[must_use]
+    pub fn deadline(&self) -> Option<Duration> {
+        self.deadline
     }
 }
 

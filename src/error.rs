@@ -332,6 +332,29 @@ pub enum Error {
         detail: String,
     },
 
+    /// A wallet call was cut at a deadline the caller set: its outcome is unknown.
+    ///
+    /// The HTTP wallet substrates ([`crate::wallet::substrates::HttpWalletJson`],
+    /// [`crate::wallet::substrates::HttpWalletWire`]) take no total bound by
+    /// default (a wallet call waits on its user). A caller that wants a hard
+    /// ceiling sets one with the substrate's `with_deadline`; a call that
+    /// passes it is cut and answers this, in milliseconds. It differs from
+    /// [`Error::WalletTransport`] (the way to the wallet failed, no answer
+    /// arrived) and from [`Error::WalletRefusal`] (the wallet answered a
+    /// refusal): the request may have been sent and was not answered in time,
+    /// so the wallet may still carry out the call. The crate does not repeat the
+    /// call; a caller that repeats it may act twice.
+    #[cfg(feature = "wallet")]
+    #[error(
+        "{call} was cut at its {deadline_ms} ms deadline; the wallet may still carry out the call"
+    )]
+    WalletDeadlineExceeded {
+        /// The wallet call that was cut, by its method name.
+        call: String,
+        /// The deadline the caller set, in milliseconds.
+        deadline_ms: u64,
+    },
+
     /// A transport fault with its class: no answer in the far side's word.
     ///
     /// The auth transports answer it for a connection error, a timeout and
