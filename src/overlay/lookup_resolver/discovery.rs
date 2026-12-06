@@ -1,5 +1,5 @@
 //! `LookupResolver::find_competent_hosts`, the SLAP discovery (moved here
-//! from `lookup_resolver.rs`, which sits near the ratchet's 800-line bound),
+//! from `lookup_resolver.rs`, which sat near the ratchet's 800-line bound),
 //! in the trackers' answer order within the reference's bounds (#785) and
 //! under the lookup limits (#775): `ts-stack@edf6e03`
 //! `packages/sdk/src/overlay-tools/LookupDiscovery.ts:62-78,82-95,103-108`

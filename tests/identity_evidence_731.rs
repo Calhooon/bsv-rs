@@ -12,9 +12,9 @@
 //! (the later entry the index's, `Beef.ts:516-524`; `findAtomicTransaction`
 //! undefined, `:120-121`), txid-only then raw read. The skip shapes are
 //! GREEN at this door whatever `evidence.rs` does: `LookupResolver` runs
-//! `Transaction::from_beef(&output.beef, None)` before any parser
-//! (`src/overlay/lookup_resolver.rs:465`, `get_or_cache_tx_id`, called from
-//! `src/overlay/lookup_resolver/query.rs:145`; the same index) and drops the
+//! `Transaction::from_beef_subject(beef, None)` before any parser
+//! (`src/overlay/lookup_resolver.rs:419`, in `get_or_cache_tx_id`, called from
+//! `src/overlay/lookup_resolver/query.rs:275`; the same index) and drops the
 //! output there, as the reference's `resolveTxIdForOutput` does
 //! (`LookupResolver.ts:2232-2239`). The parser's own verdict, code and line
 //! are the unit pin of `src/identity/evidence_731_tests.rs` (#728's lesson).

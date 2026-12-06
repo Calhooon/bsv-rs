@@ -791,7 +791,7 @@ const DOC_PINS: [&str; 100] = [
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupLimits",
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupQueryOptions",
     "src/overlay/lookup_limits.rs - overlay::lookup_limits::LookupRequestOptions",
-    "src/overlay/lookup_resolver.rs - overlay::lookup_resolver::LookupResolverConfig",
+    "src/overlay/lookup_resolver/config.rs - overlay::lookup_resolver::config::LookupResolverConfig",
     "src/overlay/rank_change_receiver.rs - overlay::rank_change_receiver::RankChangeEvent",
     "src/overlay/reputation_config.rs - overlay::reputation_config::ReputationConfig",
     "src/overlay/topic_broadcaster.rs - overlay::topic_broadcaster::RequireAck",
