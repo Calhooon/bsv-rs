@@ -4,7 +4,7 @@
 //! including configuration, entries, tokens, queries, and operation options.
 //! These types are designed to be API-compatible with the TypeScript and Go BSV SDKs.
 
-use crate::transaction::Txid;
+use crate::transaction::{BeefParseBudget, Txid};
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -44,6 +44,10 @@ pub struct KVStoreConfig {
     pub originator: Option<String>,
     /// Whether to encrypt values (LocalKVStore only).
     pub encrypt: bool,
+    /// The in-memory parse budget applied when a store output's BEEF is
+    /// read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a
+    /// read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(KVStoreConfig, bsv_rs::kvstore::KVStoreConfig);
@@ -57,6 +61,7 @@ impl Default for KVStoreConfig {
             topics: vec!["tm_kvstore".to_string()],
             originator: None,
             encrypt: true,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -100,6 +105,13 @@ impl KVStoreConfig {
     /// Sets whether to encrypt values.
     pub fn with_encrypt(mut self, encrypt: bool) -> Self {
         self.encrypt = encrypt;
+        self
+    }
+
+    /// Sets the in-memory parse budget for a store output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
         self
     }
 }

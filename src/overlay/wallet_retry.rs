@@ -13,7 +13,7 @@
 
 use crate::overlay::TopicBroadcaster;
 use crate::primitives::SeededHashSet;
-use crate::transaction::{BeefLinkLimits, Transaction, Txid};
+use crate::transaction::{BeefLinkLimits, BeefParseBudget, Transaction, Txid};
 use crate::wallet::ReviewActionResultStatus;
 use crate::{Error, Result};
 use std::future::Future;
@@ -89,6 +89,7 @@ async fn synchronize(
     broadcaster: &TopicBroadcaster,
     refused: fn(String) -> Error,
     limits: &BeefLinkLimits,
+    budget: &BeefParseBudget,
 ) -> Result<()> {
     let mut synchronized = SeededHashSet::default();
     for item in evidence {
@@ -105,8 +106,13 @@ async fn synchronize(
                 .ok()
                 .filter(|_| !txid.bytes().any(|b| b.is_ascii_uppercase()))
                 .ok_or_else(malformed)?;
-            let competing = Transaction::from_beef_with_limits(item.beef, Some(named), limits)
-                .map_err(|_| malformed())?;
+            let competing = Transaction::from_beef_with_limits_and_parse_budget(
+                item.beef,
+                Some(named),
+                limits,
+                budget,
+            )
+            .map_err(|_| malformed())?;
             if competing.id() != *txid {
                 return Err(refused(
                     "Wallet competing transaction evidence does not match its transaction ID."
@@ -147,6 +153,7 @@ pub(crate) async fn with_wallet_double_spend_retry<T, F, Fut, B>(
     broadcaster: B,
     refused: fn(String) -> Error,
     limits: BeefLinkLimits,
+    budget: BeefParseBudget,
 ) -> Result<T>
 where
     B: Fn() -> Result<Arc<TopicBroadcaster>>,
@@ -166,7 +173,7 @@ where
             return Err(error);
         };
         let broadcaster = broadcaster()?;
-        synchronize(&evidence, &broadcaster, refused, &limits).await?;
+        synchronize(&evidence, &broadcaster, refused, &limits, &budget).await?;
         attempt += 1;
     }
 }

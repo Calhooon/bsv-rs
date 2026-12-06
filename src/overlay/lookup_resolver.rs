@@ -13,7 +13,7 @@ use crate::overlay::{
     types::{NetworkPreset, OutputListItem, Protocol},
 };
 use crate::primitives::SeededHashMap;
-use crate::transaction::Transaction;
+use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
 use std::sync::Arc;
 use tokio::sync::{watch, RwLock};
@@ -75,6 +75,9 @@ pub struct LookupResolver {
     /// Outputs merged whose host's `txid` hint disagreed with the BEEF's
     /// subject (#796), read by `txid_hint_contradictions`.
     hint_contradictions: std::sync::atomic::AtomicU64,
+    /// The in-memory parse budget applied to a lookup output's BEEF
+    /// (bsv-rs#1244), the configuration's; `unbounded` by default.
+    beef_parse_budget: BeefParseBudget,
 }
 
 /// A preset's own SLAP trackers, as text.
@@ -160,9 +163,13 @@ impl LookupResolver {
         additional_hosts: SeededHashMap<String, Vec<String>>,
     ) -> Self {
         let facilitator = config.facilitator.unwrap_or_else(|| {
-            Arc::new(HttpsOverlayLookupFacilitator::new(
-                config.network_preset.allow_http(),
-            ))
+            // The default facilitator parses the binary aggregated answer's
+            // BEEF under the configured parse budget (bsv-rs#1244); a
+            // caller-injected facilitator carries its own, a stated residue.
+            Arc::new(
+                HttpsOverlayLookupFacilitator::new(config.network_preset.allow_http())
+                    .with_beef_parse_budget(config.beef_parse_budget.clone()),
+            )
         });
         Self {
             facilitator,
@@ -180,6 +187,7 @@ impl LookupResolver {
             limits: config.limits,
             hosts_in_flight: RwLock::new(SeededHashMap::default()),
             hint_contradictions: std::sync::atomic::AtomicU64::new(0),
+            beef_parse_budget: config.beef_parse_budget,
         }
     }
 
@@ -333,8 +341,9 @@ impl LookupResolver {
         // The subject alone (its txid and the output read below): a SLAP
         // advertisement's ancestry is not used, so link nothing and do not meet
         // the #749 re-materialization bound on an untrusted answer's ancestry.
-        let tx = Transaction::from_beef_subject(&output.beef, None)
-            .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {}", e)))?;
+        let tx =
+            Transaction::from_beef_subject_with_budget(&output.beef, None, &self.beef_parse_budget)
+                .map_err(|e| Error::OverlayError(format!("Failed to parse BEEF: {}", e)))?;
 
         // A hint that, lower-cased, is not the subject's txid skips the
         // output before it is read, as the reference's does
@@ -416,7 +425,8 @@ impl LookupResolver {
         // link nothing and do not meet the #749 re-materialization bound on an
         // untrusted answer's ancestry (the subject's txid is the same linked or
         // not).
-        let tx = Transaction::from_beef_subject(beef, None).ok()?;
+        let tx =
+            Transaction::from_beef_subject_with_budget(beef, None, &self.beef_parse_budget).ok()?;
         let tx_id = tx.id();
 
         // Update cache

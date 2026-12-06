@@ -13,7 +13,8 @@ use crate::overlay::{
 };
 use crate::primitives::{SeededHashMap, SeededHashSet};
 use crate::transaction::{
-    BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus, Broadcaster, Transaction,
+    BeefParseBudget, BroadcastFailure, BroadcastResponse, BroadcastResult, BroadcastStatus,
+    Broadcaster, Transaction,
 };
 use crate::Result;
 use async_trait::async_trait;
@@ -155,6 +156,10 @@ pub struct TopicBroadcasterConfig {
     /// discovery admits a host in; a key that is no such URL, or a second
     /// key of one origin, refuses [`TopicBroadcaster::new`] (#804).
     pub require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
+    /// The in-memory parse budget applied when a discovered output's BEEF is
+    /// read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a
+    /// read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -171,6 +176,7 @@ impl Default for TopicBroadcasterConfig {
             require_ack_from_all_hosts: RequireAck::None,
             require_ack_from_any_host: RequireAck::All,
             require_ack_from_specific_hosts: SeededHashMap::default(),
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -220,6 +226,13 @@ impl TopicBroadcasterConfig {
         self.require_ack_from_specific_hosts = value.into_iter().collect();
         self
     }
+
+    /// Sets the in-memory parse budget for a discovered output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
+    }
 }
 
 /// Broadcasts transactions to SHIP overlay topics.
@@ -235,6 +248,9 @@ pub struct TopicBroadcaster {
     require_ack_from_specific_hosts: SeededHashMap<String, RequireAck>,
     network_preset: NetworkPreset,
     interested_hosts: cache::InterestedHostsCache,
+    /// The in-memory parse budget applied to a discovered output's BEEF
+    /// (bsv-rs#1244), the configuration's; `unbounded` by default.
+    beef_parse_budget: BeefParseBudget,
 }
 
 impl TopicBroadcaster {
@@ -318,6 +334,7 @@ impl TopicBroadcaster {
             require_ack_from_specific_hosts,
             network_preset: config.network_preset,
             interested_hosts: cache::InterestedHostsCache::new(),
+            beef_parse_budget: config.beef_parse_budget,
         })
     }
 
@@ -543,7 +560,7 @@ impl TopicBroadcaster {
         // Admitted as the reference's `#fetchInterestedHosts` admits them
         // (`SHIPBroadcaster.ts:737-786`, #804; the authentication, `:775`,
         // since #544)
-        discovery::interested_hosts(&self.topics, answer)
+        discovery::interested_hosts(&self.topics, answer, &self.beef_parse_budget)
     }
 
     fn network_preset_str(&self) -> &'static str {

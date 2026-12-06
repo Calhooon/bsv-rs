@@ -278,8 +278,10 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             || self.remove_internal(key, &controller, &options),
             || self.topic_broadcaster(),
             Error::KvStoreError,
-            // The default limits reproduce today's link exactly (bsv-rs #749).
+            // The default limits reproduce today's link exactly (bsv-rs #749);
+            // the configured parse budget bounds the base parse (bsv-rs#1244).
             crate::transaction::BeefLinkLimits::default(),
+            self.config.beef_parse_budget.clone(),
         )
         .await;
 
@@ -482,7 +484,11 @@ impl<W: WalletInterface> GlobalKVStore<W> {
             LookupAnswer::OutputList { outputs } => {
                 for output in outputs {
                     // Reads only this output's own script; link nothing (#749 fold2, ruling 1).
-                    let tx = match Transaction::from_beef_subject(&output.beef, None) {
+                    let tx = match Transaction::from_beef_subject_with_budget(
+                        &output.beef,
+                        None,
+                        &self.config.beef_parse_budget,
+                    ) {
                         Ok(tx) => tx,
                         Err(_) => continue,
                     };

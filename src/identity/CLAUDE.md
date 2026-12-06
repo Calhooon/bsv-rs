@@ -409,6 +409,7 @@ pub struct IdentityClientConfig {
     pub token_amount: u64,              // Satoshis for revelation outputs (default: 1)
     pub output_index: u32,              // Output index for identity token (default: 0)
     pub originator: Option<String>,     // Application originator; None: none to the wallet (#318, #329)
+    pub beef_parse_budget: BeefParseBudget, // #1390: forwarded to a lookup output's BEEF read; unbounded by default
 }
 
 // #[non_exhaustive] since #843d8c: no struct literal outside the crate; with_protocol_id, with_key_id, with_output_index beside these (ContactsManagerConfig: with_protocol_id, with_basket)
@@ -430,6 +431,7 @@ pub struct ContactsManagerConfig {
     pub protocol_id: (u8, String),  // Default: (2, "contact"), the reference's; every contact key derives under it (#542)
     pub basket: String,             // Default: "contacts"
     pub originator: Option<String>, // Application originator; None: none to the wallet (#329)
+    pub beef_parse_budget: BeefParseBudget, // #1390: forwarded to a contact's BEEF read; unbounded by default
 }
 
 // `with_protocol_id`, `with_basket`, `with_originator`: each takes `self`

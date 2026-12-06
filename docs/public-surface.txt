@@ -850,8 +850,10 @@ identity/config.rs			impl Default for IdentityClientConfig
 identity/config.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct ContactsManagerConfig
 identity/config.rs		#[derive(Debug, Clone)] #[non_exhaustive]	pub struct IdentityClientConfig
 identity/config.rs	impl ContactsManagerConfig		pub fn with_basket(mut self, basket: String) -> Self
+identity/config.rs	impl ContactsManagerConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 identity/config.rs	impl ContactsManagerConfig		pub fn with_originator(mut self, originator: impl Into<String>) -> Self
 identity/config.rs	impl ContactsManagerConfig		pub fn with_protocol_id(mut self, protocol_id: (u8, String)) -> Self
+identity/config.rs	impl IdentityClientConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 identity/config.rs	impl IdentityClientConfig		pub fn with_key_id(mut self, key_id: String) -> Self
 identity/config.rs	impl IdentityClientConfig		pub fn with_network(mut self, network: NetworkPreset) -> Self
 identity/config.rs	impl IdentityClientConfig		pub fn with_originator(mut self, originator: impl Into<String>) -> Self
@@ -859,8 +861,10 @@ identity/config.rs	impl IdentityClientConfig		pub fn with_output_index(mut self,
 identity/config.rs	impl IdentityClientConfig		pub fn with_protocol_id(mut self, protocol_id: (u8, String)) -> Self
 identity/config.rs	impl IdentityClientConfig		pub fn with_token_amount(mut self, amount: u64) -> Self
 identity/config.rs	struct ContactsManagerConfig		pub basket: String
+identity/config.rs	struct ContactsManagerConfig		pub beef_parse_budget: BeefParseBudget
 identity/config.rs	struct ContactsManagerConfig		pub originator: Option<String>
 identity/config.rs	struct ContactsManagerConfig		pub protocol_id: (u8, String)
+identity/config.rs	struct IdentityClientConfig		pub beef_parse_budget: BeefParseBudget
 identity/config.rs	struct IdentityClientConfig		pub key_id: String
 identity/config.rs	struct IdentityClientConfig		pub network_preset: NetworkPreset
 identity/config.rs	struct IdentityClientConfig		pub originator: Option<String>
@@ -1080,6 +1084,7 @@ kvstore/types.rs		#[derive(Debug, Clone, Default, Serialize, Deserialize)]	pub s
 kvstore/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct KVStoreEntry
 kvstore/types.rs		#[derive(Debug, Clone, Serialize, Deserialize)]	pub struct KVStoreToken
 kvstore/types.rs	impl KVStoreConfig		pub fn new() -> Self
+kvstore/types.rs	impl KVStoreConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 kvstore/types.rs	impl KVStoreConfig		pub fn with_encrypt(mut self, encrypt: bool) -> Self
 kvstore/types.rs	impl KVStoreConfig		pub fn with_originator(mut self, originator: impl Into<String>) -> Self
 kvstore/types.rs	impl KVStoreConfig		pub fn with_protocol_id(mut self, protocol_id: impl Into<String>) -> Self
@@ -1112,6 +1117,7 @@ kvstore/types.rs	impl KvProtocolFields		pub const PROTOCOL_ID: usize
 kvstore/types.rs	impl KvProtocolFields		pub const SIGNATURE: usize
 kvstore/types.rs	impl KvProtocolFields		pub const TAGS: usize
 kvstore/types.rs	impl KvProtocolFields		pub const VALUE: usize
+kvstore/types.rs	struct KVStoreConfig		pub beef_parse_budget: BeefParseBudget
 kvstore/types.rs	struct KVStoreConfig		pub encrypt: bool
 kvstore/types.rs	struct KVStoreConfig		pub originator: Option<String>
 kvstore/types.rs	struct KVStoreConfig		pub protocol_id: String
@@ -1204,6 +1210,7 @@ overlay/facilitators.rs	impl HttpsOverlayBroadcastFacilitator		pub fn new(allow_
 overlay/facilitators.rs	impl HttpsOverlayBroadcastFacilitator		pub fn timeout_ms(&self) -> u64
 overlay/facilitators.rs	impl HttpsOverlayBroadcastFacilitator		pub fn with_timeout_ms(mut self, timeout_ms: u64) -> Self
 overlay/facilitators.rs	impl HttpsOverlayLookupFacilitator		pub fn new(allow_http: bool) -> Self
+overlay/facilitators.rs	impl HttpsOverlayLookupFacilitator		pub fn with_beef_parse_budget(mut self, value: crate::transaction::BeefParseBudget) -> Self
 overlay/facilitators.rs	trait OverlayBroadcastFacilitator: Send + Sync		async fn send(&self, url: &str, tagged_beef: &TaggedBEEF) -> Result<Steak>
 overlay/facilitators.rs	trait OverlayLookupFacilitator: Send + Sync		async fn lookup(&self, url: &str, question: &LookupQuestion, timeout_ms: Option<u64>) -> Result<LookupAnswer>
 overlay/facilitators.rs	trait OverlayLookupFacilitator: Send + Sync		async fn lookup_bounded(&self, url: &str, question: &LookupQuestion, query_text: Option<&RawValue>, timeout_ms: Option<u64>, options: &LookupRequestOptions) -> Result<LookupAnswer>
@@ -1229,10 +1236,12 @@ overlay/historian.rs	impl<T, C> HistorianConfig<T, C>		pub fn with_interpreter_v
 overlay/historian.rs	impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>		pub async fn build_history(&self, start_transaction: &Transaction, context: Option<&C>) -> Result<Vec<T>>
 overlay/historian.rs	impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>		pub async fn build_history_from_beef(&self, beef: &[u8], txid: Option<Txid>, context: Option<&C>) -> Result<Vec<T>>
 overlay/historian.rs	impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>		pub fn new(interpreter: InterpreterFn<T, C>, config: HistorianConfig<T, C>) -> Self
+overlay/historian.rs	impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 overlay/historian.rs	impl<T: Clone + Send + Sync + 'static, C: Send + Sync + 'static> Historian<T, C>		pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn build_history(&self, start_transaction: &Transaction, context: Option<&C>) -> Vec<T>
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn build_history_from_beef(&self, beef: &[u8], txid: Option<Txid>, context: Option<&C>) -> Result<Vec<T>>
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn new<F>(interpreter: F) -> Self where F: Fn(&Transaction, u32, Option<&C>) -> Option<T> + Send + Sync + 'static,
+overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn with_debug(mut self, debug: bool) -> Self
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn with_link_limits(mut self, link_limits: BeefLinkLimits) -> Self
 overlay/historian.rs	impl<T: Clone + Send + Sync, C: Send + Sync> SyncHistorian<T, C>		pub fn with_version(mut self, version: impl Into<String>) -> Self
@@ -1321,6 +1330,7 @@ overlay/lookup_resolver.rs	impl LookupResolver		pub fn new(config: LookupResolve
 overlay/lookup_resolver/config.rs			impl Default for LookupResolverConfig
 overlay/lookup_resolver/config.rs		#[derive(Clone)] #[non_exhaustive]	pub struct LookupResolverConfig
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_additional_hosts(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
+overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayLookupFacilitator>>) -> Self
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_host_overrides(mut self, value: Option<std::collections::HashMap<String, Vec<String>>>) -> Self
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_hosts_cache_max_entries(mut self, value: usize) -> Self
@@ -1331,6 +1341,7 @@ overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_slap_tr
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_tx_memo_max_entries(mut self, value: usize) -> Self
 overlay/lookup_resolver/config.rs	impl LookupResolverConfig		pub fn with_tx_memo_ttl_ms(mut self, value: u64) -> Self
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub additional_hosts: Option<SeededHashMap<String, Vec<String>>>
+overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub beef_parse_budget: BeefParseBudget
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub facilitator: Option<Arc<dyn OverlayLookupFacilitator>>
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub host_overrides: Option<SeededHashMap<String, Vec<String>>>
 overlay/lookup_resolver/config.rs	struct LookupResolverConfig		pub hosts_cache_max_entries: usize
@@ -1421,12 +1432,14 @@ overlay/topic_broadcaster.rs	enum RequireAck		Some(Vec<String>)
 overlay/topic_broadcaster.rs	impl TopicBroadcaster		pub async fn broadcast_tx(&self, tx: &Transaction) -> BroadcastResult
 overlay/topic_broadcaster.rs	impl TopicBroadcaster		pub async fn find_interested_hosts(&self) -> Result<SeededHashMap<String, SeededHashSet<String>>>
 overlay/topic_broadcaster.rs	impl TopicBroadcaster		pub fn new(topics: Vec<String>, config: TopicBroadcasterConfig) -> Result<Self>
+overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_facilitator(mut self, value: Option<Arc<dyn OverlayBroadcastFacilitator>>) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_network_preset(mut self, value: NetworkPreset) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_require_ack_from_all_hosts(mut self, value: RequireAck) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_require_ack_from_any_host(mut self, value: RequireAck) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_require_ack_from_specific_hosts(mut self, value: impl IntoIterator<Item = (String, RequireAck)>) -> Self
 overlay/topic_broadcaster.rs	impl TopicBroadcasterConfig		pub fn with_resolver(mut self, value: Option<Arc<LookupResolver>>) -> Self
+overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub beef_parse_budget: BeefParseBudget
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub facilitator: Option<Arc<dyn OverlayBroadcastFacilitator>>
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub network_preset: NetworkPreset
 overlay/topic_broadcaster.rs	struct TopicBroadcasterConfig		pub require_ack_from_all_hosts: RequireAck
@@ -1963,6 +1976,7 @@ registry/client.rs			impl Default for RegistryClientConfig
 registry/client.rs			pub struct RegistryClient<W: WalletInterface>
 registry/client.rs		#[derive(Clone)] #[non_exhaustive]	pub struct RegistryClientConfig
 registry/client.rs	impl RegistryClientConfig		pub fn new() -> Self
+registry/client.rs	impl RegistryClientConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 registry/client.rs	impl RegistryClientConfig		pub fn with_delayed_broadcast(mut self, accept: bool) -> Self
 registry/client.rs	impl RegistryClientConfig		pub fn with_network(mut self, preset: NetworkPreset) -> Self
 registry/client.rs	impl RegistryClientConfig		pub fn with_originator(mut self, originator: impl Into<String>) -> Self
@@ -1974,6 +1988,7 @@ registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub async fn reso
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub fn new(wallet: W, config: RegistryClientConfig) -> Self
 registry/client.rs	impl<W: WalletInterface> RegistryClient<W>		pub fn set_network(&mut self, network: NetworkPreset)
 registry/client.rs	struct RegistryClientConfig		pub accept_delayed_broadcast: bool
+registry/client.rs	struct RegistryClientConfig		pub beef_parse_budget: BeefParseBudget
 registry/client.rs	struct RegistryClientConfig		pub network_preset: NetworkPreset
 registry/client.rs	struct RegistryClientConfig		pub originator: Option<String>
 registry/client.rs	struct RegistryClientConfig		pub resolver: Option<Arc<LookupResolver>>
@@ -2823,10 +2838,12 @@ storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub async 
 storage/downloader.rs	impl StorageDownloader	#[cfg(feature = "http")]	pub fn with_max_download_bytes(mut self, max_download_bytes: usize) -> Result<Self>
 storage/downloader.rs	impl StorageDownloader	#[cfg(not(feature = "http"))]	pub async fn download(&self, _uhrp_url: &str) -> Result<DownloadResult>
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_allow_http(mut self, allow_http: bool) -> Self
+storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_network_preset(mut self, network_preset: NetworkPreset) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_resolver(mut self, resolver: Option<Arc<LookupResolver>>) -> Self
 storage/downloader.rs	impl StorageDownloaderConfig		pub fn with_timeout_ms(mut self, timeout_ms: Option<u64>) -> Self
 storage/downloader.rs	struct StorageDownloaderConfig		pub allow_http: bool
+storage/downloader.rs	struct StorageDownloaderConfig		pub beef_parse_budget: BeefParseBudget
 storage/downloader.rs	struct StorageDownloaderConfig		pub network_preset: NetworkPreset
 storage/downloader.rs	struct StorageDownloaderConfig		pub resolver: Option<Arc<LookupResolver>>
 storage/downloader.rs	struct StorageDownloaderConfig		pub timeout_ms: Option<u64>
@@ -3018,6 +3035,7 @@ transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn unbounded() -> Sel
 transaction/beef/parse_budget.rs	impl MerklePath		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_atomic_beef_with_parse_budget(beef: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_subject_with_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_with_limits_and_parse_budget(beef: &[u8], txid: Option<Txid>, limits: &crate::transaction::BeefLinkLimits, budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_beef_with_parse_budget(beef: &[u8], txid: Option<Txid>, budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/parse_budget.rs	impl Transaction		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
 transaction/beef/proof_fold.rs	impl Beef	#[cfg(any(test, feature = "internal-test-doors"))]	pub fn merge_beefs_for_fuzz(sources: &[Beef]) -> (Beef, Result<()>)
@@ -4130,6 +4148,7 @@ wallet/substrates/http_json.rs	impl HttpWalletJson		pub async fn wait_for_authen
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn base_url(&self) -> &str
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn new(originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn originator(&self) -> Option<&str>
+wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self
 wallet/substrates/http_json.rs	impl HttpWalletJson		pub fn with_client(client: Client, originator: Option<String>, base_url: Option<String>) -> Result<Self, Error>
 wallet/substrates/http_json/key_requests.rs			macro_rules! key_params { ($args:expr) => { JsonKeyParams { protocol_id: protocol_to_json(&$args.protocol_id), key_id: $args.key_id, counterparty: $args.counterparty.as_ref().map(counterparty_to_string)} }; }
 wallet/substrates/http_json/key_requests.rs			macro_rules! permission { ($args:expr) => { JsonPermission { privileged: $args.privileged, privileged_reason: $args.privileged_reason, seek_permission: $args.seek_permission} }; }

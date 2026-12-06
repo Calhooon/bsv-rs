@@ -1,6 +1,7 @@
 //! The identity client's and the contacts manager's configuration types.
 
 use crate::overlay::NetworkPreset;
+use crate::transaction::BeefParseBudget;
 
 // ============================================================================
 // Client Configuration
@@ -37,6 +38,10 @@ pub struct IdentityClientConfig {
     pub output_index: u32,
     /// Originator domain for audit trails.
     pub originator: Option<String>,
+    /// The in-memory parse budget applied when a lookup output's BEEF is
+    /// read (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a
+    /// read is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -53,6 +58,7 @@ impl Default for IdentityClientConfig {
             token_amount: 1,
             output_index: 0,
             originator: None,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -100,6 +106,13 @@ impl IdentityClientConfig {
         self.token_amount = amount;
         self
     }
+
+    /// Sets the in-memory parse budget for a lookup output's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
+    }
 }
 
 // ============================================================================
@@ -131,6 +144,10 @@ pub struct ContactsManagerConfig {
     pub basket: String,
     /// Originator domain for audit trails.
     pub originator: Option<String>,
+    /// The in-memory parse budget applied when a contact's BEEF is read
+    /// (bsv-rs#1244): [`BeefParseBudget::unbounded`] by default, so a read
+    /// is unchanged unless a caller sets a budget.
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(
@@ -144,6 +161,7 @@ impl Default for ContactsManagerConfig {
             protocol_id: (2, "contact".to_string()),
             basket: "contacts".to_string(),
             originator: None,
+            beef_parse_budget: BeefParseBudget::unbounded(),
         }
     }
 }
@@ -160,6 +178,13 @@ impl ContactsManagerConfig {
     #[must_use]
     pub fn with_basket(mut self, basket: String) -> Self {
         self.basket = basket;
+        self
+    }
+
+    /// Sets the in-memory parse budget for a contact's BEEF.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
         self
     }
 }

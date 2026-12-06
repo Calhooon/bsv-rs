@@ -291,6 +291,8 @@ pub struct KVStoreConfig {
     pub originator: Option<String>,
     /// Whether to encrypt values (LocalKVStore only, default: true)
     pub encrypt: bool,
+    /// Parse budget forwarded to a store output's BEEF read; unbounded by default (#1390)
+    pub beef_parse_budget: BeefParseBudget,
 }
 
 impl KVStoreConfig {
@@ -298,6 +300,7 @@ impl KVStoreConfig {
     pub fn with_protocol_id(self, id: impl Into<String>) -> Self;
     pub fn with_service_name(self, name: impl Into<String>) -> Self;
     pub fn with_token_amount(self, amount: u64) -> Self;
+    pub fn with_beef_parse_budget(self, value: BeefParseBudget) -> Self; // #1390
     pub fn with_topics(self, topics: Vec<String>) -> Self;
     pub fn with_originator(self, originator: impl Into<String>) -> Self;
     pub fn with_encrypt(self, encrypt: bool) -> Self;

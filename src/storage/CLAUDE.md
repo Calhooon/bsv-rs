@@ -201,6 +201,7 @@ pub struct StorageDownloaderConfig {
     pub network_preset: NetworkPreset,         // Mainnet/Testnet/Local
     pub resolver: Option<Arc<LookupResolver>>, // Custom resolver (optional)
     pub timeout_ms: Option<u64>,               // Opt-in total on the lookup and each GET (ms)
+    pub beef_parse_budget: BeefParseBudget,    // #1390: forwarded to a lookup output's BEEF read; unbounded by default
 }
 
 impl Default for StorageDownloaderConfig {

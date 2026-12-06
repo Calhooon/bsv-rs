@@ -1346,19 +1346,19 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertEqual(planned["mode"], "complete")
         self.assertIn("Cargo.toml changed", planned["why_complete"])
         self.assertEqual(planned["lockfile"], "generate")
-        self.assertEqual(sum(1 for m in planned["matrix"]), 9 + 4 + 1 + 3 + 8)
+        self.assertEqual(sum(1 for m in planned["matrix"]), 10 + 4 + 1 + 3 + 8)
         self.assertEqual(planned["max_parallel"], nightly.SHARED_PARALLEL)
         self.assertEqual(self.plan(record=False)["why_complete"],
                          "no record of a complete run on the line to carry from")
         self.assertEqual(self.plan(mode="complete")["mode"], "complete")
 
-    def test_the_complete_run_is_twenty_six_shards_under_the_cap(self):
+    def test_the_complete_run_is_twenty_seven_shards_under_the_cap(self):
         # The method's twenty and the ceiling's three more (#703's second fold), the
-        # identity surface's one (#907 line 4), which moves no other surface's count, and
-        # the BEEF surface's fourth and the script surface's ninth (#705's fold, the slope
-        # over each set as it is).
+        # identity surface's one (#907 line 4), which moves no other surface's count, the
+        # BEEF surface's fourth and the script surface's ninth and tenth (#705's fold and
+        # the slope over each set as it is).
         self.assertEqual(nightly.SLOT_LIMIT, 20)
-        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 26)
+        self.assertEqual(sum(nightly.COMPLETE_SHARDS.values()), 27)
         self.assertEqual(set(nightly.COMPLETE_SHARDS), set(nightly.SURFACES))
         # #791 at the account's sixty slots (2026-12-02): forty inside the run's window,
         # twenty otherwise, the input's bound the forty; twenty always left to pull
@@ -1433,7 +1433,7 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertIn("max_parallel_reason=at 07:00Z, inside this crate's window (bsv-rs: the "
                       "complete run's 01:00Z slot, the incremental night's 07:00Z and the pin-chain dispatches, 01:00Z to 09:00Z); the "
                       "waves of 40 projected from the plan estimates end at 07:35Z: every "
-                      "wave ends by 09:00Z, all 25 shards at 40", lines)
+                      "wave ends by 09:00Z, all 26 shards at 40", lines)
         # #791's tail: none on the fixture's estimates, the tail job's matrix empty.
         self.assertIn("shards_tail=0", lines)
         self.assertIn("max_parallel_tail=20", lines)
@@ -1453,45 +1453,46 @@ class ReachRuleFixture(unittest.TestCase):
     def test_a_complete_run_tails_the_waves_projected_past_the_window_at_twenty_791(self):
         self.with_record()
         at = lambda h, m=0: datetime(2026, 11, 5, h, m, tzinfo=timezone.utc)  # noqa: E731
-        # The record's 25 shards are one wave of forty, its longest wire 2/3's 244.8
+        # The record's 26 shards are one wave of forty, its longest wire 2/3's 244.8
         # minutes: a run dispatched by 04:55Z ends by 09:00Z whole at forty.
         for clock, ends in (((1, 0), "05:04Z"), ((4, 55), "08:59Z")):
             planned = self.plan(mode="complete", at=at(*clock))
             self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
                               planned["max_parallel"], planned["max_parallel_fuzz"]),
-                             (25, 0, 40, 40))
+                             (26, 0, 40, 40))
             self.assertTrue(planned["max_parallel_reason"].endswith(
                 f"the waves of 40 projected from docs/census/mutants-2026-11-04.json end at "
-                f"{ends}: every wave ends by 09:00Z, all 25 shards at 40"),
+                f"{ends}: every wave ends by 09:00Z, all 26 shards at 40"),
                 planned["max_parallel_reason"])
         # A minute later the wave ends at 09:00.8Z, past the end: the whole run at twenty.
         planned = self.plan(mode="complete", at=at(4, 56))
         self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
-                          planned["max_parallel"], planned["max_parallel_fuzz"]), (25, 0, 20, 20))
+                          planned["max_parallel"], planned["max_parallel_fuzz"]), (26, 0, 20, 20))
         self.assertTrue(planned["max_parallel_reason"].endswith(
             "end at 09:00Z: the opening wave ends past the window, every one of the "
-            "25 shards at 20"), planned["max_parallel_reason"])
-        # Waves of 14 by the input: the opening wave's longest is script 0/8's 212.8
+            "26 shards at 20"), planned["max_parallel_reason"])
+        # Waves of 14 by the input: the opening wave's longest is a script shard's 212.8
         # minutes, the second's wire 2/3's 244.8. At 03:00Z the second wave ends at
-        # 10:37Z: its eleven shards are the tail, at the run's own fourteen (under twenty).
+        # 10:37Z: its twelve shards are the tail, at the run's own fourteen (under twenty).
         planned = self.plan(mode="complete", at=at(3), max_parallel="14")
         self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
                           planned["max_parallel"], planned["max_parallel_tail"],
-                          planned["max_parallel_fuzz"]), (14, 11, 14, 14, 14))
+                          planned["max_parallel_fuzz"]), (14, 12, 14, 14, 14))
         self.assertEqual(self.labels(planned["matrix_window"] + planned["matrix_tail"]),
                          self.labels(planned["matrix"]))
         self.assertEqual(self.labels(planned["matrix_tail"]),
-                         [f"wire-{i}-3" for i in range(3)] + [f"substrates-{i}-8" for i in range(8)])
+                         ["merkle-0-1"] + [f"wire-{i}-3" for i in range(3)]
+                         + [f"substrates-{i}-8" for i in range(8)])
         self.assertEqual(planned["max_parallel_reason"],
                          "the dispatch input heavy_max_parallel=14; the waves of 14 "
                          "projected from docs/census/mutants-2026-11-04.json end at 06:32Z, "
                          "10:37Z (the input sets the window's waves; the tail stays 14): the "
-                         "14 shards of the waves ending by 09:00Z at 14, the 11 after "
+                         "14 shards of the waves ending by 09:00Z at 14, the 12 after "
                          "them the tail at 14")
         # At 01:22Z both waves of 14 end by 09:00Z (04:54Z, 08:59Z); a minute later the
         # second ends at 09:00.6Z, past the end.
         self.assertEqual(self.plan(mode="complete", at=at(1, 22), max_parallel="14")["shards_tail"], 0)
-        self.assertEqual(self.plan(mode="complete", at=at(1, 23), max_parallel="14")["shards_tail"], 11)
+        self.assertEqual(self.plan(mode="complete", at=at(1, 23), max_parallel="14")["shards_tail"], 12)
 
     def test_outside_the_window_no_tail_and_twenty_791(self):
         self.with_record()
@@ -1507,18 +1508,18 @@ class ReachRuleFixture(unittest.TestCase):
     def test_the_input_sets_the_windows_waves_and_the_tail_stays_twenty_791(self):
         self.with_record()
         at = datetime(2026, 11, 5, 3, 0, tzinfo=timezone.utc)
-        # Waves of 30 by the input: the opening one's 25 shards end at 07:04Z, no tail;
-        # waves of 22: the three substrates shards after the opening wave end at 10:59Z,
+        # Waves of 30 by the input: the opening one's 26 shards end at 07:04Z, no tail;
+        # waves of 22: the four substrates shards after the opening wave end at 10:59Z,
         # the tail at the shared twenty, under the input.
         planned = self.plan(mode="complete", at=at, max_parallel="22")
         self.assertEqual((len(planned["matrix_window"]), planned["shards_tail"],
                           planned["max_parallel"], planned["max_parallel_tail"],
-                          planned["max_parallel_fuzz"]), (22, 3, 22, 20, 20))
+                          planned["max_parallel_fuzz"]), (22, 4, 22, 20, 20))
         self.assertEqual(planned["max_parallel_reason"],
                          "the dispatch input heavy_max_parallel=22; the waves of 22 projected "
                          "from docs/census/mutants-2026-11-04.json end at 07:04Z, 10:59Z (the "
                          "input sets the window's waves; the tail stays 20): the 22 shards of "
-                         "the waves ending by 09:00Z at 22, the 3 after them the tail at 20")
+                         "the waves ending by 09:00Z at 22, the 4 after them the tail at 20")
         # Outside the window the input is the whole run's figure, as before the fold.
         outside = self.plan(mode="complete", at=OUTSIDE, max_parallel="40")
         self.assertEqual((outside["max_parallel"], outside["shards_tail"]), (40, 0))
@@ -1539,7 +1540,7 @@ class ReachRuleFixture(unittest.TestCase):
         self.assertEqual((late["max_parallel"], late["shards_tail"], late["max_parallel_fuzz"]),
                          (6, 0, 6))
         self.assertTrue(late["max_parallel_reason"].endswith(
-            "the opening wave ends past the window, every one of the 25 shards at 6"),
+            "the opening wave ends past the window, every one of the 26 shards at 6"),
             late["max_parallel_reason"])
 
     def test_a_shard_the_record_does_not_name_reads_as_its_surfaces_longest_791(self):

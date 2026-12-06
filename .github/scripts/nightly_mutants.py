@@ -1495,12 +1495,14 @@ SLOT_LIMIT = 20
 # four, 272 (green to 349 targets). The script surface takes nine, one more than the
 # method gives, for the same reason before it fails: 261 targets on `beta` at 49e2e4d1
 # (136 then), its eight shards 359 minutes each by the slope, one minute under the job's
-# 360; at nine, 319 (green to 296 targets). Re-running the method over every surface's
-# set as it is gives 36 shards (12, 6, 1, 5, 11, 1, the two-part ceiling deciding), a
-# change of the run's cost left to a decision of its own; the record of 2026-11-04 ran
-# the BEEF shards in 127 to 147 minutes at three.
-SLOPE_RAISED = {"script": 9, "beef": 4}
-COMPLETE_SHARDS = {"script": 9, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
+# 360; at nine, 319 (green to 296 targets), its nine shards 359 minutes each by the slope
+# at 296, one minute under the job's 360. The script set has grown past 296, so the
+# surface takes ten: at ten, 324 a shard by the slope (green to 331 targets). Re-running
+# the method over every surface's set as it is gives 36 shards (12, 6, 1, 5, 11, 1, the
+# two-part ceiling deciding), a change of the run's cost left to a decision of its own;
+# the record of 2026-11-04 ran the BEEF shards in 127 to 147 minutes at three.
+SLOPE_RAISED = {"script": 10, "beef": 4}
+COMPLETE_SHARDS = {"script": 10, "beef": 4, "merkle": 1, "wire": 3, "substrates": 8,
                    "identity": 1}
 ESTIMATE_TARGETS = {"script": 136, "beef": 104, "merkle": 104, "wire": 134, "substrates": 134,
                     "identity": 53}

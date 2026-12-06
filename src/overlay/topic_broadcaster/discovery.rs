@@ -8,7 +8,7 @@ use crate::overlay::{
     types::{LookupAnswer, OutputListItem, Protocol},
 };
 use crate::primitives::{SeededHashMap, SeededHashSet, SeededState};
-use crate::transaction::Transaction;
+use crate::transaction::{BeefParseBudget, Transaction};
 use crate::{Error, Result};
 
 /// `MAX_SHIP_HOSTS` (`:97`): the hosts a discovery admits, and the
@@ -70,6 +70,7 @@ fn txid_hex(hint: &str) -> bool {
 pub(super) fn interested_hosts(
     topics: &[String],
     answer: LookupAnswer,
+    budget: &BeefParseBudget,
 ) -> Result<SeededHashMap<String, SeededHashSet<String>>> {
     let outputs = match answer {
         LookupAnswer::OutputList { outputs } if outputs.len() <= MAX_SHIP_ADVERTISEMENTS => outputs,
@@ -88,7 +89,7 @@ pub(super) fn interested_hosts(
         if total_beef_bytes > MAX_SHIP_TOTAL_ADVERTISEMENT_BEEF_BYTES {
             continue;
         }
-        if let Some((host, topic)) = admitted(topics, output) {
+        if let Some((host, topic)) = admitted(topics, output, budget) {
             results.entry(host).or_default().insert(topic);
             if results.len() >= MAX_SHIP_HOSTS {
                 break;
@@ -103,9 +104,13 @@ pub(super) fn interested_hosts(
 /// lower-cased, is not its txid; the output at the index, exactly 1
 /// satoshi; the token authenticated as SHIP (#544); a topic of ours; the
 /// host the advertised domain's endpoint origin, `http:` never allowed.
-fn admitted(topics: &[String], output: &OutputListItem) -> Option<(String, String)> {
+fn admitted(
+    topics: &[String],
+    output: &OutputListItem,
+    budget: &BeefParseBudget,
+) -> Option<(String, String)> {
     // Reads only this output's own script / txid; link nothing (#749 fold2, ruling 1).
-    let tx = Transaction::from_beef_subject(&output.beef, None).ok()?;
+    let tx = Transaction::from_beef_subject_with_budget(&output.beef, None, budget).ok()?;
     if let Some(hint) = &output.txid {
         if hint.to_ascii_lowercase() != tx.id() {
             return None;
@@ -234,7 +239,11 @@ mod tests {
             result: case["answer"]["result"].clone(),
         };
         assert_eq!(
-            interested_hosts(&["tm_ship_discovery".to_string()], answer),
+            interested_hosts(
+                &["tm_ship_discovery".to_string()],
+                answer,
+                &BeefParseBudget::unbounded()
+            ),
             Err(Error::OverlayError(
                 case["refusal"].as_str().unwrap().to_string()
             ))

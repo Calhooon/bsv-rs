@@ -463,3 +463,7 @@ Both JSON and wire protocols use identical message formats across SDKs.
 - `../wire/CLAUDE.md` - Wire protocol documentation
 - `../CLAUDE.md` - Wallet module documentation
 - `../../CLAUDE.md` - Project root documentation
+
+## Parse budget on the HTTP JSON substrate (#1390)
+
+`HttpWalletJson` carries `beef_parse_budget: BeefParseBudget` (bsv-rs#1244), `unbounded` by default, with a `with_beef_parse_budget` setter; it is forwarded through `answer::refusal` to `review_actions::read` for the two review-answer BEEF reads (the internalize remittance subject and the competing double-spend evidence). The substrate's inline test module moved to `http_json/tests.rs` to keep the file under its line ceiling. A read is unchanged unless a caller sets a budget.

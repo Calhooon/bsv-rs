@@ -2,7 +2,7 @@
 # `.cargo/mutants.toml` states the list's rule. An entry of another source lives in that
 # source's file (`mutants_entries.py` refuses it here).
 exclude_re = [
-  # src/identity/contacts_actions.rs:11:42, `(1 << 53) - 1` written `+` (2^53 + 1) and `/`
+  # src/identity/contacts_actions.rs:12:42, `(1 << 53) - 1` written `+` (2^53 + 1) and `/`
   # (2^53), `MAX_SAFE_SATOSHIS`, read only by `listed_source`'s filter on a source output's
   # satoshis (#705, the complete run 46886154726 at 6d0e5577). The output is read from the
   # listing's BEEF by `Transaction::from_beef_subject`, whose reader refuses an output past the
@@ -11,9 +11,9 @@ exclude_re = [
   # `a_beef_whose_transaction_carries_such_an_output_is_refused_by_both_readers_844`), so no
   # value between 2^53 - 1 and 2^53 + 1 meets the comparison. Three independent reads accept it
   # as equivalent.
-  '^src/identity/contacts_actions\.rs:11:42: replace - with \+$',
-  '^src/identity/contacts_actions\.rs:11:42: replace - with /$',
-  # src/identity/contacts_actions.rs:63:28, `plaintext.len() > MAX_PLAINTEXT` written `==` and
+  '^src/identity/contacts_actions\.rs:12:42: replace - with \+$',
+  '^src/identity/contacts_actions\.rs:12:42: replace - with /$',
+  # src/identity/contacts_actions.rs:64:28, `plaintext.len() > MAX_PLAINTEXT` written `==` and
   # `>=` in `contact_lock` (#705). Every record `contact_lock` is given is built by
   # `record::validate` (`record_of` and the 0.8 reader alike), whose bounds keep its JSON near
   # 51,000 bytes at most: seven display fields of at most 7,966 bytes of input, written at most
@@ -24,11 +24,11 @@ exclude_re = [
   # `ContactsManager.ts:32`). Its pin: src/identity/contacts_tests.rs
   # `the_largest_valid_record_is_under_the_plaintext_bound_705`. Three independent reads accept
   # it as equivalent.
-  '''^src/identity/contacts_actions\.rs:63:28: replace > with == in ContactsManager<W>::contact_lock$''',
-  '''^src/identity/contacts_actions\.rs:63:28: replace > with >= in ContactsManager<W>::contact_lock$''',
-  # src/identity/contacts_actions.rs:503:36, `SIGHASH_ALL | SIGHASH_FORKID` written `^` in
+  '''^src/identity/contacts_actions\.rs:64:28: replace > with == in ContactsManager<W>::contact_lock$''',
+  '''^src/identity/contacts_actions\.rs:64:28: replace > with >= in ContactsManager<W>::contact_lock$''',
+  # src/identity/contacts_actions.rs:509:36, `SIGHASH_ALL | SIGHASH_FORKID` written `^` in
   # `sign_bound` (#705): the two constants' bits are disjoint (0x01 and 0x40), so `^` and `|`
   # are the same word, 0x41, the template.rs:235:36 entry's rule. Three independent reads accept
   # it as equivalent.
-  '''^src/identity/contacts_actions\.rs:503:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
+  '''^src/identity/contacts_actions\.rs:509:36: replace \| with \^ in ContactsManager<W>::sign_bound$''',
 ]

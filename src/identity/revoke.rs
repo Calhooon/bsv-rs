@@ -99,8 +99,10 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
                 || self.spend(revelation, &broadcaster),
                 || Ok(broadcaster.clone()),
                 Error::IdentityError,
-                // The default limits reproduce today's link exactly (bsv-rs #749).
+                // The default limits reproduce today's link exactly (bsv-rs #749);
+                // the configured parse budget bounds the base parse (bsv-rs#1244).
                 crate::transaction::BeefLinkLimits::default(),
+                self.config.beef_parse_budget.clone(),
             )
             .await?;
         }
@@ -191,7 +193,8 @@ impl<W: WalletInterface + ?Sized> Revocation<'_, W> {
         // the input ancestry; the subject door links nothing, so an overlay
         // lookup answer cannot make this call re-materialize an ancestry it does
         // not use (bsv-rs #749).
-        let tx = Transaction::from_beef_subject(&output.beef, None).ok()?;
+        let budget = &self.config.beef_parse_budget;
+        let tx = Transaction::from_beef_subject_with_budget(&output.beef, None, budget).ok()?;
         let source = tx.outputs().get(output.output_index as usize)?;
         let token = decode_revocation_token(&source.locking_script)?;
         if token.fields.len() != 2

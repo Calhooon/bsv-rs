@@ -118,6 +118,9 @@ pub struct HttpsOverlayLookupFacilitator {
     client: reqwest::Client,
     #[allow(dead_code)]
     allow_http: bool,
+    #[allow(dead_code)]
+    // the binary answer's BEEF parse budget, the resolver's config (bsv-rs#1244)
+    beef_parse_budget: crate::transaction::BeefParseBudget,
 }
 
 impl HttpsOverlayLookupFacilitator {
@@ -145,7 +148,16 @@ impl HttpsOverlayLookupFacilitator {
                 crate::outward_client::public_outward_client()
             },
             allow_http,
+            beef_parse_budget: crate::transaction::BeefParseBudget::unbounded(),
         }
+    }
+
+    /// Sets the in-memory parse budget for the binary aggregated answer's BEEF
+    /// (bsv-rs#1244), `unbounded` by default; the resolver sets it from config.
+    #[must_use]
+    pub fn with_beef_parse_budget(mut self, value: crate::transaction::BeefParseBudget) -> Self {
+        self.beef_parse_budget = value;
+        self
     }
 }
 
@@ -270,7 +282,11 @@ impl OverlayLookupFacilitator for HttpsOverlayLookupFacilitator {
 
             if binary {
                 // Binary response - parse as output list with outpoints and BEEF
-                parse_binary_lookup_response(&payload, options)
+                binary_answer::parse_binary_lookup_response(
+                    &payload,
+                    options,
+                    &self.beef_parse_budget,
+                )
             } else {
                 // JSON: strict UTF-8 less one leading BOM, the count judged
                 // before the tree (`:847-866`, #815)
@@ -656,106 +672,6 @@ fn lookup_output_index(value: &serde_json::Value) -> Option<u32> {
         .as_f64()
         .filter(|n| (0.0..=f64::from(u32::MAX)).contains(n) && n.fract() == 0.0)?;
     Some(n as u32)
-}
-
-/// Parse binary lookup response (compact outpoints + BEEF format): the
-/// outpoints, then one BEEF, each output carrying the Atomic BEEF of its
-/// outpoint's txid and that txid as its hint
-/// ([`binary_answer::atomic_outputs`], `LookupResolver.ts:876-936`).
-///
-/// An outpoint count above `options.max_outputs` is refused before any
-/// outpoint is read (`ts-stack@edf6e03` `LookupResolver.ts:877-883`), and
-/// each outpoint's Atomic BEEF and context bytes, summed over the outputs,
-/// once they pass `options.max_response_bytes` (`:929-932`); each
-/// [`Error::OverlayResourceLimit`] (#775), the reference's
-/// reputation-neutral `LookupResourceLimitError`, and the only two neutral
-/// refusals of this path. Every other refusal is an
-/// [`Error::OverlayError`] the resolver records against the host, as the
-/// reference's plain `Error`s are (`throwTrackedLookupFailure`,
-/// `:2408-2419`): an output index past `0xffffffff` (`:888`, `Overlay output
-/// index is out of range.`), a context past 1 MiB (`:889-891`, `Overlay
-/// output context exceeds the maximum permitted size.`, checked before the
-/// context is read), a BEEF that does not parse (`:900`), an outpoint whose
-/// txid the BEEF lacks, and the 64 MiB of generated Atomic BEEF (`:926`).
-#[cfg(feature = "http")]
-fn parse_binary_lookup_response(
-    data: &[u8],
-    options: &LookupRequestOptions,
-) -> Result<LookupAnswer> {
-    use crate::primitives::{bounded_capacity, Reader};
-
-    let mut reader = Reader::new(data);
-
-    // Read number of outpoints
-    let n_outpoints = reader
-        .read_var_int()
-        .map_err(|e| Error::OverlayError(format!("Failed to read outpoint count: {}", e)))?;
-    // Compared before the cast: on wasm32 a `usize` is 32 bits
-    if n_outpoints > options.max_outputs as u64 {
-        return Err(resource_limit("maxOutputs"));
-    }
-    let n_outpoints = crate::primitives::saturating_usize(n_outpoints);
-
-    // Each outpoint is >= 34 bytes (txid 32 + vout varint 1 + context len 1);
-    // bound the pre-allocation so a bogus count cannot OOM-abort before any read.
-    let mut outpoints = Vec::with_capacity(bounded_capacity(n_outpoints, reader.remaining(), 34));
-
-    for _ in 0..n_outpoints {
-        // Read 32-byte txid
-        let txid_bytes = reader
-            .read_bytes(32)
-            .map_err(|e| Error::OverlayError(format!("Failed to read txid: {}", e)))?;
-        // Display order: the txid as its hex text reads (the reference's `toHex`).
-        let txid = crate::wallet::wire::read_txid(txid_bytes)
-            .ok_or_else(|| Error::OverlayError("Failed to read txid".into()))?;
-
-        // Read output index: past `0xffffffff` the whole answer refused in
-        // the reference's words (`:888`, a plain `Error`, a host failure),
-        // never cut to its low 32 bits
-        let output_index = reader
-            .read_var_int()
-            .map_err(|e| Error::OverlayError(format!("Failed to read output index: {}", e)))?;
-        let output_index = u32::try_from(output_index)
-            .map_err(|_| Error::OverlayError("Overlay output index is out of range.".into()))?;
-
-        // Read context length and data: past 1 MiB the whole answer refused
-        // in the reference's words before the context is read or held
-        // (`:889-891`, a plain `Error`, a host failure), the JSON reader's
-        // bound
-        let context_len = reader
-            .read_var_int()
-            .map_err(|e| Error::OverlayError(format!("Failed to read context length: {}", e)))?;
-        if context_len > MAX_LOOKUP_CONTEXT_BYTES as u64 {
-            return Err(Error::OverlayError(
-                "Overlay output context exceeds the maximum permitted size.".into(),
-            ));
-        }
-        let context_len = crate::primitives::saturating_usize(context_len);
-
-        let context = if context_len > 0 {
-            Some(
-                reader
-                    .read_bytes(context_len)
-                    .map_err(|e| Error::OverlayError(format!("Failed to read context: {}", e)))?
-                    .to_vec(),
-            )
-        } else {
-            None
-        };
-
-        outpoints.push((txid, output_index, context));
-    }
-
-    // The rest is the BEEF: parsed once, each output carrying the Atomic
-    // BEEF of its own outpoint's txid (`:900-936`; #735's fold), the
-    // extracted bytes bounded by `options.max_response_bytes` (#775)
-    let outputs = binary_answer::atomic_outputs(
-        outpoints,
-        reader.read_remaining(),
-        options.max_response_bytes,
-    )?;
-
-    Ok(LookupAnswer::OutputList { outputs })
 }
 
 /// Encode a u64 as a Bitcoin-style varint.

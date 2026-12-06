@@ -4,6 +4,7 @@ use super::spend::{self, SpendWords};
 use super::*;
 use crate::script::templates::{LockPosition, PushDrop};
 use crate::script::LockingScript;
+use crate::transaction::BeefParseBudget;
 use crate::wallet::{AbortActionArgs, ListOutputsResult, Outpoint, WalletOutput};
 
 /// `Number.isSafeInteger`'s bound on a source's satoshis
@@ -110,6 +111,7 @@ impl<W: WalletInterface> ContactsManager<W> {
     pub(super) fn listed_source(
         existing: &ListOutputsResult,
         output: &WalletOutput,
+        budget: &BeefParseBudget,
     ) -> Result<ListedSource> {
         let refused = |words: &str| Error::IdentityError(words.into());
         let beef = existing
@@ -120,7 +122,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         let txid = output.outpoint.txid;
         // Only the listed output's own id and output are read, never the input
         // ancestry, so the subject door links nothing (bsv-rs #749).
-        let tx = Transaction::from_beef_subject(beef, Some(txid))?;
+        let tx = Transaction::from_beef_subject_with_budget(beef, Some(txid), budget)?;
         if tx.txid() != txid {
             return Err(refused("Contact source transaction ID mismatch"));
         }
@@ -155,7 +157,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         output: &WalletOutput,
     ) -> Result<(String, String, ListedSource)> {
         let key_id = record::read_key_id(output.custom_instructions.as_deref())?;
-        let source = Self::listed_source(existing, output)?;
+        let source = Self::listed_source(existing, output, &self.config.beef_parse_budget)?;
         let stored = self.open_contact(&source.lock, &key_id).await?;
         Ok((key_id, stored.identity_key, source))
     }
@@ -268,7 +270,11 @@ impl<W: WalletInterface> ContactsManager<W> {
         signing: Protocol,
     ) -> Result<()> {
         let (index, key_id) = found;
-        let source = Self::listed_source(existing, &existing.outputs[index])?;
+        let source = Self::listed_source(
+            existing,
+            &existing.outputs[index],
+            &self.config.beef_parse_budget,
+        )?;
         let beef = existing.beef.as_deref().unwrap_or_default();
         let instructions = serde_json::json!({ "keyID": key_id }).to_string();
         let args = edit_action(
@@ -399,7 +405,7 @@ impl<W: WalletInterface> ContactsManager<W> {
         key_id: String,
         signing: Protocol,
     ) -> Result<()> {
-        let source = Self::listed_source(existing, output)?;
+        let source = Self::listed_source(existing, output, &self.config.beef_parse_budget)?;
         self.delete_spend(existing, output, &source, key_id, signing)
             .await
     }

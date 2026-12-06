@@ -87,6 +87,7 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
         DefinitionType::Basket,
         BasketDefinitionData::from_pushdrop_fields,
         |_| true,
+        &BeefParseBudget::unbounded(),
     );
     assert_eq!(
         defs.len(),
@@ -94,6 +95,90 @@ async fn the_relocated_registry_reader_links_nothing_on_a_hostile_answer() {
         "the relocated reader surfaced the signed definition from an answer a linking reader drops"
     );
     assert_eq!(defs[0].basket_id, "basket749");
+}
+
+/// `read_definitions` (the resolve path) reads each answered output's subject
+/// under the configured parse budget (bsv-rs#1390): a validly signed basket
+/// definition at the subject output of a disproportionate answer is surfaced
+/// under an unbounded budget and dropped under a budget below the answer's
+/// per-element overhead, where an honest answer is surfaced under either. RED
+/// without the budget (the parse through the plain `from_beef_subject`, which
+/// reads the disproportionate answer whatever the budget).
+#[tokio::test]
+async fn read_definitions_reads_under_its_parse_budget_1390() {
+    use crate::primitives::PrivateKey;
+    use crate::script::LockingScript;
+    use crate::transaction::{Beef, Transaction, TransactionInput, TransactionOutput};
+    use crate::wallet::ProtoWallet;
+
+    let operator = ProtoWallet::new(Some(PrivateKey::from_hex(&"a5".repeat(32)).unwrap()));
+    let operator_hex = operator.identity_key().to_hex();
+
+    // An answer whose subject carries the signed basket definition at output 0
+    // and `extra` further empty-script outputs: its per-element struct overhead
+    // grows with the output count while a valid definition sits at the subject.
+    async fn answer(operator: &ProtoWallet, operator_hex: &str, extra: u32) -> Vec<u8> {
+        let fields = BasketDefinitionData::new("basket1390", "Basket 1390")
+            .with_icon_url("https://icon-1390.example")
+            .with_description("the parse-budget basket")
+            .with_documentation_url("https://docs-1390.example")
+            .to_pushdrop_fields(operator_hex);
+        let script =
+            crate::registry::token::lock_definition(operator, DefinitionType::Basket, fields, None)
+                .await
+                .expect("a valid signed basket definition");
+        let mut subject = Transaction::new();
+        subject
+            .add_input(TransactionInput::new("11".repeat(32).parse().unwrap(), 0))
+            .unwrap();
+        subject
+            .add_output(TransactionOutput::new(1, script))
+            .unwrap();
+        for _ in 0..extra {
+            subject
+                .add_output(TransactionOutput::new(1, LockingScript::new()))
+                .unwrap();
+        }
+        let mut beef = Beef::new();
+        beef.merge_raw_tx(subject.to_binary(), None).unwrap();
+        beef.to_binary().unwrap()
+    }
+
+    let item = |beef: Vec<u8>| OutputListItem {
+        beef,
+        output_index: 0,
+        context: None,
+        txid: None,
+    };
+    let read = |beef: Vec<u8>, budget: &BeefParseBudget| {
+        read_definitions(
+            vec![item(beef)],
+            DefinitionType::Basket,
+            BasketDefinitionData::from_pushdrop_fields,
+            |_| true,
+            budget,
+        )
+    };
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+
+    let big = answer(&operator, &operator_hex, 4000).await;
+    assert_eq!(
+        read(big.clone(), &BeefParseBudget::unbounded()).len(),
+        1,
+        "an unbounded budget reads the subject and surfaces the definition"
+    );
+    assert_eq!(
+        read(big, &low).len(),
+        0,
+        "a budget below the answer's per-element overhead drops the output before it is read"
+    );
+
+    let honest = answer(&operator, &operator_hex, 0).await;
+    assert_eq!(
+        read(honest, &low).len(),
+        1,
+        "an honest answer is surfaced under the low budget too"
+    );
 }
 
 #[test]

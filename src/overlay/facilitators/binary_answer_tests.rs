@@ -60,14 +60,22 @@ fn the_bound_is_the_references_64_mib_735() {
 fn generated_bytes_past_the_bound_refuse_the_answer_in_the_references_words_735() {
     let (bytes, a, b, la, lb) = two();
     let outpoints = || vec![(a, 0, None), (b, 0, None)];
-    let read = atomic_outputs_within(outpoints(), &bytes, la + lb, usize::MAX).unwrap();
+    let read = atomic_outputs_within(
+        outpoints(),
+        &bytes,
+        la + lb,
+        usize::MAX,
+        &BeefParseBudget::unbounded(),
+    )
+    .unwrap();
     assert_eq!(read.len(), 2);
     assert_eq!(
         words(atomic_outputs_within(
             outpoints(),
             &bytes,
             la + lb - 1,
-            usize::MAX
+            usize::MAX,
+            &BeefParseBudget::unbounded()
         )),
         "Aggregated overlay BEEF exceeds the maximum permitted size."
     );
@@ -80,7 +88,14 @@ fn generated_bytes_past_the_bound_refuse_the_answer_in_the_references_words_735(
 fn a_txid_named_twice_is_generated_and_counted_once_735() {
     let (bytes, a, _, la, _) = two();
     let outpoints = vec![(a, 0, None), (a, 0, Some(vec![7])), (a, 0, None)];
-    let read = atomic_outputs_within(outpoints, &bytes, la, usize::MAX).unwrap();
+    let read = atomic_outputs_within(
+        outpoints,
+        &bytes,
+        la,
+        usize::MAX,
+        &BeefParseBudget::unbounded(),
+    )
+    .unwrap();
     assert_eq!(read.len(), 3);
     assert!(read.iter().all(|o| o.beef == read[0].beef));
     let hint = a.to_string();
@@ -100,10 +115,24 @@ fn extracted_bytes_count_each_outpoints_atomic_beef_and_context_775() {
     let outpoints = || vec![(a, 0, Some(vec![1, 2, 3])), (a, 1, None), (b, 0, None)];
     let total = la + 3 + la + lb;
     assert!(total < 3 * bytes.len() + 3);
-    let read = atomic_outputs_within(outpoints(), &bytes, usize::MAX, total).unwrap();
+    let read = atomic_outputs_within(
+        outpoints(),
+        &bytes,
+        usize::MAX,
+        total,
+        &BeefParseBudget::unbounded(),
+    )
+    .unwrap();
     assert_eq!(read.len(), 3);
     assert_eq!(
-        atomic_outputs_within(outpoints(), &bytes, usize::MAX, total - 1).unwrap_err(),
+        atomic_outputs_within(
+            outpoints(),
+            &bytes,
+            usize::MAX,
+            total - 1,
+            &BeefParseBudget::unbounded()
+        )
+        .unwrap_err(),
         Error::OverlayResourceLimit("maxResponseBytes".into())
     );
 }
@@ -138,7 +167,8 @@ fn the_answers_closures_share_one_preparation_of_its_beef_817() {
         .collect();
 
     Beef::atomic_cost_taken();
-    let read = atomic_outputs(outpoints, &bytes, usize::MAX).unwrap();
+    let read =
+        atomic_outputs(outpoints, &bytes, usize::MAX, &BeefParseBudget::unbounded()).unwrap();
     let cost = Beef::atomic_cost_taken();
     assert_eq!(cost.passes(), 32 + 32);
     assert_eq!(cost.loops(), (32, 32));
@@ -155,10 +185,75 @@ fn the_answers_closures_share_one_preparation_of_its_beef_817() {
 fn an_answer_of_no_outpoint_prepares_nothing_817() {
     let (bytes, ..) = two();
     Beef::atomic_cost_taken();
-    assert!(atomic_outputs(Vec::new(), &bytes, usize::MAX)
-        .unwrap()
-        .is_empty());
+    assert!(atomic_outputs(
+        Vec::new(),
+        &bytes,
+        usize::MAX,
+        &BeefParseBudget::unbounded()
+    )
+    .unwrap()
+    .is_empty());
     let cost = Beef::atomic_cost_taken();
     assert_eq!(cost.passes(), 0);
     assert_eq!(cost.loops(), (0, 0));
+}
+
+/// A proven transaction carrying `extra` further empty outputs beside its
+/// token output, so its per-element struct overhead is disproportionate to
+/// its wire bytes; the whole aggregated-answer parse reads it.
+fn proven_fat(beef: &mut Beef, byte: &str, height: u32, extra: u32) -> Txid {
+    let mut input = TransactionInput::new(byte.repeat(32).parse().unwrap(), 0);
+    input.set_unlocking_script(UnlockingScript::from_hex("").unwrap());
+    let mut tx = Transaction::new();
+    tx.add_input(input).unwrap();
+    tx.add_output(TransactionOutput::new(
+        1,
+        LockingScript::from_hex("51").unwrap(),
+    ))
+    .unwrap();
+    for _ in 0..extra {
+        tx.add_output(TransactionOutput::new(1, LockingScript::new()))
+            .unwrap();
+    }
+    let path = MerklePath::new(height, vec![vec![MerklePathLeaf::new_txid(0, tx.txid())]]).unwrap();
+    let index = beef.merge_bump(path);
+    beef.merge_raw_tx(tx.to_binary(), Some(index)).unwrap();
+    tx.txid()
+}
+
+/// The aggregated-answer parse reads the whole answer under the budget the
+/// facilitator carries from the resolver's configuration (bsv-rs#1244): an
+/// unbounded budget reads a disproportionate answer, a budget below its
+/// per-element overhead declines it, an honest answer passes either. RED
+/// without the budget (the parse through the plain `Beef::from_binary`).
+#[test]
+fn the_aggregated_parse_reads_under_its_budget_1390() {
+    use crate::transaction::BeefParseBudget;
+    let low = BeefParseBudget::per_parse_bytes(Some(4 * 1024));
+    // Disproportionate: a fat transaction's struct overhead passes the low budget.
+    let mut big_beef = Beef::new();
+    let a = proven_fat(&mut big_beef, "11", 900, 4000);
+    let big = big_beef.to_binary().unwrap();
+    assert!(
+        atomic_outputs(
+            vec![(a, 0, None)],
+            &big,
+            usize::MAX,
+            &BeefParseBudget::unbounded()
+        )
+        .is_ok(),
+        "an unbounded budget reads the disproportionate answer, as before"
+    );
+    assert!(
+        atomic_outputs(vec![(a, 0, None)], &big, usize::MAX, &low).is_err(),
+        "a budget below the answer's per-element overhead declines it (RED without the lever)"
+    );
+    // Honest: one output, read under the low budget too.
+    let mut ok_beef = Beef::new();
+    let b = proven(&mut ok_beef, "22", 901);
+    let ok = ok_beef.to_binary().unwrap();
+    assert!(
+        atomic_outputs(vec![(b, 0, None)], &ok, usize::MAX, &low).is_ok(),
+        "an honest answer passes the low budget: no valid answer refused for its size"
+    );
 }

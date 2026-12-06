@@ -172,7 +172,10 @@ impl<W: WalletInterface + std::fmt::Debug> LocalKVStore<W> {
         if listed.outputs.is_empty() {
             return Ok(Vec::new());
         }
-        let beef = Beef::from_binary(beef_bytes(listed)?)?;
+        let beef = Beef::from_binary_with_parse_budget(
+            beef_bytes(listed)?,
+            &self.config.beef_parse_budget,
+        )?;
         let public_key = self
             .wallet
             .get_public_key(

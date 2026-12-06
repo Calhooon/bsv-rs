@@ -15,7 +15,7 @@ use crate::registry::types::{
 };
 use crate::registry::{token, REGISTRANT_TOKEN_AMOUNT};
 use crate::script::LockingScript;
-use crate::transaction::{Beef, BeefTx, Transaction, Txid};
+use crate::transaction::{Beef, BeefParseBudget, BeefTx, Transaction, Txid};
 use crate::{Error, Result};
 use std::sync::Arc;
 
@@ -114,13 +114,16 @@ fn record_of(
 /// type's: such a text is refused where it is parsed. The operator is judged after it, by
 /// [`owned_by`], as the reference asks the wallet's identity key after the
 /// parse (`:496-499`).
-pub(super) fn authenticate_record(record: &RegistryRecord) -> Result<RegistryRecord> {
+pub(super) fn authenticate_record(
+    record: &RegistryRecord,
+    budget: &BeefParseBudget,
+) -> Result<RegistryRecord> {
     let definition_type = record.get_definition_type();
     let txid = record.txid();
     let output_index = record.output_index();
 
     let beef_bytes = registry_beef(record.token.beef.clone())?;
-    let beef = Beef::from_binary(&beef_bytes)?;
+    let beef = Beef::from_binary_with_parse_budget(&beef_bytes, budget)?;
     let transaction = subject(&beef, txid)?;
 
     let source = usize::try_from(output_index)
@@ -179,9 +182,9 @@ impl ListedBeef {
     /// `Transaction.fromBEEF` throws there (`RegistryClient.ts:425-426`). The
     /// listing's bytes are held once in a shared buffer, judged by the one
     /// bound `authenticate_record` reads.
-    pub(super) fn read(beef: Option<Vec<u8>>) -> Option<Self> {
+    pub(super) fn read(beef: Option<Vec<u8>>, budget: &BeefParseBudget) -> Option<Self> {
         let bytes = registry_beef(beef).ok()?;
-        let beef = Beef::from_binary(&bytes).ok()?;
+        let beef = Beef::from_binary_with_parse_budget(&bytes, budget).ok()?;
         Some(Self { bytes, beef })
     }
 

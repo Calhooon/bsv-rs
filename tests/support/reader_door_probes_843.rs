@@ -522,6 +522,20 @@ pub fn run() -> Vec<Outcome> {
         ),
         bytes(
             "transaction/beef/parse_budget.rs",
+            "Transaction::from_beef_with_limits_and_parse_budget",
+            &beef,
+            |b| {
+                Transaction::from_beef_with_limits_and_parse_budget(
+                    b,
+                    Some(txid),
+                    &limits,
+                    &pbudget,
+                )
+                .is_ok()
+            },
+        ),
+        bytes(
+            "transaction/beef/parse_budget.rs",
             "Transaction::from_binary_with_parse_budget",
             &tx_bytes,
             |b| Transaction::from_binary_with_parse_budget(b, &pbudget).is_ok(),
