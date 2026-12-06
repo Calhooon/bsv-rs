@@ -15,6 +15,12 @@ pub struct TestWallet {
     /// The `server hmac` HMACs asked for: the handshake's nonces and a
     /// payment's derivation suffix (#1084).
     pub nonces: Arc<Mutex<usize>>,
+    /// The txid `create_action` reports beside its bytes (#1060); none by default.
+    pub reported_txid: Arc<Mutex<Option<Txid>>>,
+    /// The bytes `create_action` answers as its transaction (#1060); `01 02 03` by default.
+    pub action_tx: Arc<Mutex<Vec<u8>>>,
+    /// Refuse the identity key once an action is made (#1060); off by default.
+    pub identity_fails_after_action: Arc<Mutex<bool>>,
 }
 impl TestWallet {
     pub fn new(row: Value) -> Self {
@@ -24,6 +30,9 @@ impl TestWallet {
             actions: Arc::default(),
             payment_keys: Arc::default(),
             nonces: Arc::default(),
+            reported_txid: Arc::default(),
+            action_tx: Arc::new(Mutex::new(vec![1, 2, 3])),
+            identity_fails_after_action: Arc::default(),
         }
     }
 }
@@ -58,6 +67,12 @@ impl WalletInterface for TestWallet {
             return Ok(GetPublicKeyResult {
                 public_key: call["result"]["publicKey"].as_str().unwrap().into(),
             });
+        }
+        if args.identity_key
+            && *self.identity_fails_after_action.lock().unwrap()
+            && !self.actions.lock().unwrap().is_empty()
+        {
+            return Err(bsv_rs::Error::WalletError("identity key refused".into()));
         }
         WalletInterface::get_public_key(&self.inner, args, originator).await
     }
@@ -124,7 +139,8 @@ impl WalletInterface for TestWallet {
                 .unwrap()
                 .push(serde_json::to_value(args).unwrap());
             Ok(CreateActionResult {
-                tx: Some(vec![1, 2, 3]),
+                tx: Some(self.action_tx.lock().unwrap().clone()),
+                txid: *self.reported_txid.lock().unwrap(),
                 ..Default::default()
             })
         }

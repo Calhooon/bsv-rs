@@ -1089,13 +1089,13 @@ fn the_scan_reads_every_form_by_name_843d8a() {
         set(KEY_ARGS),
         "the key_args! structs"
     );
-    assert_eq!(public.len(), 205, "all-public structs under src/");
+    assert_eq!(public.len(), 206, "all-public structs under src/");
     assert_eq!(
         public.iter().filter(|f| f.attributed).count(),
-        56,
+        57,
         "attributed"
     );
-    assert_eq!(ROWS.len() + 56, public.len(), "every other one a row");
+    assert_eq!(ROWS.len() + 57, public.len(), "every other one a row");
 }
 
 /// Each row of [`NAMED_SETTERS`] names an attributed struct, a `pub` field of

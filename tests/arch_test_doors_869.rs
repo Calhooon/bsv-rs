@@ -92,6 +92,7 @@ fn the_doors_that_read_an_http_module_are_built_under_http_1166() {
 /// `src/script/spend/program.rs` and their two re-exports from
 /// `src/script/spend/mod.rs` and `src/script/mod.rs`.
 const DOORS: &[(&str, &str)] = &[
+    ("src/auth/clients/mod.rs", "named_wait_for_test"),
     (
         "src/auth/transports/websocket_transport.rs",
         "upgrade_answer_for_test",

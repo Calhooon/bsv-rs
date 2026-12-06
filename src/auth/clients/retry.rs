@@ -25,6 +25,18 @@ impl RetryBudget {
         Ok(())
     }
 
+    /// Whether the counter is set and has no attempt left, so the next
+    /// [`Self::enter`] refuses.
+    pub fn spent(&self) -> bool {
+        matches!(
+            *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            Some(0)
+        )
+    }
+
     pub fn initialize(&self) {
         self.0
             .lock()
