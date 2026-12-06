@@ -992,3 +992,19 @@ fn the_ecdh_shared_secret_is_not_printed_by_debug_843d6() {
         );
     }
 }
+
+/// A paid request's handed-back payment (#1060): the `x-bsv-payment`
+/// header's text carries the signed payment transaction, so `Debug` of the
+/// record, and of the error that holds it, writes it as `<redacted>`.
+#[cfg(feature = "auth")]
+#[test]
+fn a_handed_back_payment_prints_no_header_1060() {
+    let transaction = bsv_rs::primitives::to_base64(&[1, 2, 3, 4]);
+    let header = format!(r#"{{"transaction":"{transaction}"}}"#);
+    let record = bsv_rs::UnresolvedPayment::new(None, header, "gave up");
+    let error = Error::PaymentUnresolved(Box::new(record.clone()));
+    for shown in both(&record).into_iter().chain(both(&error)) {
+        assert!(!shown.contains(&transaction), "{shown}");
+        assert_eq!(shown.matches("<redacted>").count(), 1, "{shown}");
+    }
+}

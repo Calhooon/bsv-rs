@@ -56,6 +56,25 @@ pub struct AuthFetchOptions {
     pub payment_retry_attempts: Option<u32>,
     /// Caller labels appended after the automatic `brc105 <hex> <hex>` label.
     pub labels: Vec<String>,
+    /// The longest single wait, in milliseconds, this request accepts from a
+    /// signed 503 that answers its payment and names one (#1060). `None`
+    /// (the default) returns such a 503 to the caller, as every other signed
+    /// answer. `Some(ceiling)`: the client waits the named time and presents
+    /// the identical `x-bsv-payment` header again, inside
+    /// `payment_retry_attempts` and the request's retry counter (three once a
+    /// payment is made, when `retry_counter` is unset; one a presentation),
+    /// with one payment action in all, so more than three presentations need
+    /// both raised; a named wait above the ceiling, or above 2,147,483,647 ms
+    /// (the longest delay every target's timer holds), gives up with
+    /// [`crate::Error::PaymentUnresolved`], as spent attempts do. The wait is
+    /// read from the signed body alone: a JSON object whose
+    /// `retryAfterSeconds` is a non-negative integer and whose `retryable`,
+    /// when present and not `null`, is `true`. No header names a wait. A
+    /// payment the caller presents itself (an `x-bsv-payment` header in
+    /// `headers`) is not waited for: a signed 503 answering it is returned,
+    /// and a 402 answering it is refused before any wallet call, no new
+    /// payment authorized.
+    pub payment_wait_ceiling_ms: Option<u64>,
 }
 
 crate::util::non_exhaustive::assert_no_drop!(AuthFetchOptions, bsv_rs::auth::AuthFetchOptions);
@@ -100,6 +119,14 @@ impl AuthFetchOptions {
     #[must_use]
     pub fn with_labels(mut self, value: Vec<String>) -> Self {
         self.labels = value;
+        self
+    }
+
+    /// Sets the longest single wait, in milliseconds, accepted from a signed
+    /// 503 that names one (`None`: such a 503 is returned).
+    #[must_use]
+    pub fn with_payment_wait_ceiling_ms(mut self, value: Option<u64>) -> Self {
+        self.payment_wait_ceiling_ms = value;
         self
     }
 }
@@ -274,10 +301,17 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
     /// or 504, is [`crate::Error::TransportFault`] (#98); a host that never
     /// answers the connect inside the fallback's idle gap is read
     /// `MayHaveBeenReceived`, the gap's watcher starting before the connect
-    /// bound.
+    /// bound. A paid request that gives up after its payment action (attempts
+    /// spent, payment requirements changed, a signed wait above
+    /// [`AuthFetchOptions::payment_wait_ceiling_ms`], or a wallet failure
+    /// after the action) is [`crate::Error::PaymentUnresolved`], whose record
+    /// hands back the payment's id and the `x-bsv-payment` header's text
+    /// (#1060).
     pub async fn fetch(&self, url: &str, options: AuthFetchOptions) -> Result<Response> {
         let retry = RetryBudget::new(options.retry_counter);
-        self.fetch_inner(url, options, None, retry).await
+        self.fetch_inner(url, options, None, retry)
+            .await
+            .map(|answer| answer.response)
     }
 
     pub(super) async fn fetch_inner(
@@ -286,17 +320,24 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
         options: AuthFetchOptions,
         payment: Option<PaymentContext>,
         retry: RetryBudget,
-    ) -> Result<Response> {
+    ) -> Result<Answer> {
         retry.enter()?;
         let parsed = url::Url::parse(url).map_err(|_| Error::AuthError("Invalid URL".into()))?;
         let origin = parsed.origin().ascii_serialization();
         let state = self.get_peer(&origin).await?;
-        let response = if *state.mutual.read().await == Some(false) {
-            self.fallback(url, &options, &state).await?
+        let unsigned = |response| Answer {
+            response,
+            signed: false,
+        };
+        let answer = if *state.mutual.read().await == Some(false) {
+            unsigned(self.fallback(url, &options, &state).await?)
         } else {
             let payload = super::request::serialize(&parsed, &options)?;
             match self.authenticated(&state, &payload).await {
-                Ok(response) => response,
+                Ok(response) => Answer {
+                    response,
+                    signed: true,
+                },
                 Err(error) => {
                     if Self::stale(&error, &state).await {
                         self.peers.lock().await.remove(&origin);
@@ -307,18 +348,18 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
                         .to_string()
                         .contains("HTTP server failed to authenticate")
                     {
-                        self.fallback(url, &options, &state).await?
+                        unsigned(self.fallback(url, &options, &state).await?)
                     } else {
                         return Err(error);
                     }
                 }
             }
         };
-        if response.status == 402 {
-            self.pay_and_retry(url, options, response, payment, retry)
+        if answer.response.status == 402 {
+            self.pay_and_retry(url, options, answer.response, payment, retry)
                 .await
         } else {
-            Ok(response)
+            Ok(answer)
         }
     }
 
@@ -418,6 +459,17 @@ impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T> {
             })
             .await
     }
+}
+
+/// An answer with how it arrived: `signed` when the peer authenticated it,
+/// `false` for the unauthenticated fallback's. The paid loop reads a wait
+/// from a signed answer alone (#1060). The fallback answers no 503 today (it
+/// reads a 503 as a fault of the way, `fallback.rs`), so the flag guards a
+/// later change; `named_wait`'s unit tests pin its reading.
+#[derive(Debug)]
+pub(super) struct Answer {
+    pub response: Response,
+    pub signed: bool,
 }
 
 struct Pending<'a>(&'a AtomicUsize);

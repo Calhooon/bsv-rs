@@ -32,6 +32,15 @@ pub const BEEF_V2: u32 = 0xEFBE0002;
 /// Atomic BEEF format marker.
 pub const ATOMIC_BEEF: u32 = 0x01010101;
 
+/// The subject an Atomic BEEF names in its prefix (`01010101`, then the
+/// subject's 32 bytes in wire order), read from the prefix alone: the frame
+/// behind it is not parsed. `None` for bytes that carry no such prefix.
+#[cfg(feature = "auth")]
+pub(crate) fn atomic_prefix_subject(bytes: &[u8]) -> Option<super::Txid> {
+    let subject = bytes.strip_prefix(&ATOMIC_BEEF.to_le_bytes())?.get(..32)?;
+    Some(super::Txid::from_wire_bytes(subject.try_into().ok()?))
+}
+
 /// Transaction data format in BEEF.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -525,6 +534,24 @@ mod tests {
 
     // Simple P2PKH transaction hex
     const TEST_TX_HEX: &str = "0100000001c997a5e56e104102fa209c6a852dd90660a20b2d9c352423edce25857fcd3704000000004847304402204e45e16932b8af514961a1d3a1a25fdf3f4f7732e9d624c6c61548ab5fb8cd410220181522ec8eca07de4860a4acdd12909d831cc56cbbac4622082221a8768d1d0901ffffffff0200ca9a3b00000000434104ae1a62fe09c5f51b13905f07f06b99a2f7159b2225f374cd378d71302fa28414e7aab37397f554a7df5f142c21c1b7303b8a0626f1baded5c72a704f7e6cd84cac00286bee0000000043410411db93e1dcdb8a016b49840f8c53bc1eb68a382e97b1482ecad7b148a6909a5cb2e0eaddfb84ccf9744464f82e160bfa9b8b64f9d4c03f999b8643f656b412a3ac00000000";
+
+    // #1060: the subject is read from the prefix alone, in wire order, on an
+    // Atomic BEEF this crate's writer wrote; bytes that carry no whole prefix
+    // name none.
+    #[cfg(feature = "auth")]
+    #[test]
+    fn an_atomic_prefix_names_its_subject_1060() {
+        let tx = Transaction::from_hex(TEST_TX_HEX).unwrap();
+        let subject = tx.txid();
+        let mut beef = crate::transaction::Beef::new();
+        beef.merge_transaction(tx);
+        let atomic = beef.to_binary_atomic(subject).unwrap();
+        assert_eq!(atomic_prefix_subject(&atomic), Some(subject));
+        assert_eq!(atomic_prefix_subject(&atomic[..36]), Some(subject));
+        assert_eq!(atomic_prefix_subject(&atomic[..35]), None);
+        assert_eq!(atomic_prefix_subject(&atomic[4..]), None);
+        assert_eq!(atomic_prefix_subject(&[]), None);
+    }
 
     #[test]
     fn test_from_tx() {

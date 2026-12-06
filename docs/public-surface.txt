@@ -106,6 +106,7 @@ auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_headers(mut self, 
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_labels(mut self, value: Vec<String>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_method(mut self, value: Option<String>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_payment_retry_attempts(mut self, value: Option<u32>) -> Self
+auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_payment_wait_ceiling_ms(mut self, value: Option<u64>) -> Self
 auth/clients/auth_fetch.rs	impl AuthFetchOptions		pub fn with_retry_counter(mut self, value: Option<u32>) -> Self
 auth/clients/auth_fetch.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub async fn fetch(&self, url: &str, options: AuthFetchOptions) -> Result<Response>
 auth/clients/auth_fetch.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub fn with_max_response_bytes(mut self, bytes: usize) -> Result<Self>
@@ -119,12 +120,14 @@ auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub headers: SeededIndexMap<
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub labels: Vec<String>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub method: Option<String>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub payment_retry_attempts: Option<u32>
+auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub payment_wait_ceiling_ms: Option<u64>
 auth/clients/auth_fetch.rs	struct AuthFetchOptions		pub retry_counter: Option<u32>
 auth/clients/labels.rs	impl AuthFetchOptions		pub fn payment_labels(&self, derivation_prefix: &str, derivation_suffix: &str) -> Result<Vec<String>>
 auth/clients/mod.rs			pub mod auth_fetch
 auth/clients/mod.rs			pub use auth_fetch::{AuthFetch, AuthFetchOptions}
 auth/clients/mod.rs			pub use payment::{parse_known_txids_header, payment_transports_header}
 auth/clients/mod.rs			pub use response::Response
+auth/clients/mod.rs		#[cfg(any(test, feature = "internal-test-doors"))]	pub fn named_wait_for_test(status: u16, body: &[u8], signed: bool, ceiling_ms: Option<u64>) -> Option<(bool, u64)>
 auth/clients/payment.rs			pub fn parse_known_txids_header(value: Option<&str>) -> Option<Vec<Txid>>
 auth/clients/payment.rs			pub fn payment_transports_header(advertisement: Option<&str>) -> Result<(bool, bool)>
 auth/clients/response.rs		#[derive(Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct Response
@@ -138,6 +141,7 @@ auth/clients/response.rs	struct Response		pub status: u16
 auth/clients/retry.rs	impl RetryBudget		pub fn enter(&self) -> Result<()>
 auth/clients/retry.rs	impl RetryBudget		pub fn initialize(&self)
 auth/clients/retry.rs	impl RetryBudget		pub fn new(counter: Option<u32>) -> Self
+auth/clients/retry.rs	impl RetryBudget		pub fn spent(&self) -> bool
 auth/clients/shared_wallet.rs		#[async_trait::async_trait]	impl<W: WalletInterface> WalletInterface for SharedWallet<W>
 auth/clients/state.rs			impl Drop for CertificatePending<'_>
 auth/clients/state.rs	impl<W: WalletInterface + 'static, T: Transport + 'static> AuthFetch<W, T>		pub async fn send_certificate_request(&self, base_url: &str, certificates_to_request: RequestedCertificateSet) -> Result<Vec<VerifiableCertificate>>
@@ -664,6 +668,7 @@ compat/mod.rs			pub mod ecies
 compat/mod.rs			pub use bip32::{ derive_addresses_for_path, derive_public_keys_for_path, generate_hd_key, generate_hd_key_from_mnemonic, generate_key_pair_strings, ExtendedKey, Network, HARDENED_KEY_START}
 compat/mod.rs			pub use bip39::{Language, Mnemonic, WordCount}
 error.rs			pub type Result<T> = std::result::Result<T, Error>
+error.rs		#[cfg(feature = "auth")]	pub use unresolved_payment::UnresolvedPayment
 error.rs		#[cfg(feature = "transaction")]	impl std::fmt::Display for TransportFault
 error.rs		#[cfg(feature = "transaction")] #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum TransportFault
 error.rs		#[cfg(feature = "wallet")]	pub use wallet_fault::{AbortAcceptance, AbortKind, WalletFault, WalletFaultFamily}
@@ -694,6 +699,7 @@ error.rs	enum Error		PointAtInfinity
 error.rs	enum Error		ReaderUnderflow { needed: usize, available: usize}
 error.rs	enum Error	#[cfg(feature = "auth")]	AuthError(String)
 error.rs	enum Error	#[cfg(feature = "auth")]	CertificateValidationError(String)
+error.rs	enum Error	#[cfg(feature = "auth")]	PaymentUnresolved(Box<UnresolvedPayment>)
 error.rs	enum Error	#[cfg(feature = "auth")]	SessionNotFound(String)
 error.rs	enum Error	#[cfg(feature = "auth")]	TransportError(String)
 error.rs	enum Error	#[cfg(feature = "compat")]	EciesDecryptionFailed(String)
@@ -759,6 +765,12 @@ error.rs	enum Error	#[cfg(feature = "wallet")]	WalletReviewActions(Box<crate::wa
 error.rs	enum Error	#[cfg(feature = "wallet")]	WalletTransport { status: Option<u16>, detail: String}
 error/decline.rs			macro_rules! classed { ($value:expr; $($(#[$cfg:meta])? $answer:literal: $($variant:ident)|+;)+) => { match $value { $($(#[$cfg])? $(Error::$variant { .. })|+ => $answer)+ } }; }
 error/decline.rs	impl Error		pub fn is_decline(&self) -> bool
+error/unresolved_payment.rs			impl std::fmt::Debug for UnresolvedPayment
+error/unresolved_payment.rs		#[derive(Error, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct UnresolvedPayment
+error/unresolved_payment.rs	impl UnresolvedPayment		pub fn new(txid: Option<Txid>, header: impl Into<String>, message: impl Into<String>) -> Self
+error/unresolved_payment.rs	struct UnresolvedPayment		pub header: String
+error/unresolved_payment.rs	struct UnresolvedPayment		pub message: String
+error/unresolved_payment.rs	struct UnresolvedPayment		pub txid: Option<Txid>
 error/wallet_fault.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive]	pub enum WalletFaultFamily
 error/wallet_fault.rs		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)] #[non_exhaustive]	pub enum AbortKind
 error/wallet_fault.rs		#[derive(Error, Debug, Clone, PartialEq, Eq)] #[non_exhaustive]	pub struct AbortAcceptance
@@ -1135,6 +1147,7 @@ lib.rs		#![cfg_attr(docsrs, feature(doc_cfg))] #![cfg_attr(not(test), deny(clipp
 lib.rs		#[cfg(all(doctest, feature = "wallet"))]	pub struct WalletCallMacroDocTests
 lib.rs		#[cfg(feature = "auth")]	pub mod auth
 lib.rs		#[cfg(feature = "auth")]	pub use auth::{ AuthMessage, Certificate, MasterCertificate, MessageType, Peer, PeerOptions, PeerSession, RequestedCertificateSet, RequestedCertificateTypes, SessionManager, SessionManagerHandle, SimplifiedFetchTransport, Transport, VerifiableCertificate}
+lib.rs		#[cfg(feature = "auth")]	pub use error::UnresolvedPayment
 lib.rs		#[cfg(feature = "block")]	pub mod block
 lib.rs		#[cfg(feature = "compat")]	pub mod compat
 lib.rs		#[cfg(feature = "compat")]	pub use compat::{Language, Mnemonic, WordCount}

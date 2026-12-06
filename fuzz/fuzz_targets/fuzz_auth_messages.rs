@@ -10,13 +10,15 @@
 //! certificate from bytes and from JSON; a requested certificate set (its
 //! JSON a fixed point, `types` in insertion order, #288; both validators,
 //! `Peer`'s the reference's, #294); the
-//! auth headers; a 402's payment-transport header (#1084); a nonce's format
+//! auth headers; a 402's payment-transport header (#1084); the wait a paid
+//! answer's body names (#1060, through a test door); a nonce's format
 //! and its verification under both sets of HMAC inputs (#1098). The assertion
 //! is that each returns; the target also checks round trips: a payload, a
 //! certificate and a frame that
 //! parse encode to bytes that parse back to the same encoding.
 use bsv_rs::auth::clients::{
-    parse_known_txids_header, payment_transports_header, AuthFetchOptions, Response,
+    named_wait_for_test, parse_known_txids_header, payment_transports_header, AuthFetchOptions,
+    Response,
 };
 use bsv_rs::auth::transports::socketio::codec::{
     decode_event_args_text, decode_polling_batch, EngineIoPacket, SocketIoPacket,
@@ -158,6 +160,16 @@ fuzz_target!(|data: &[u8]| {
             text
         );
     }
+
+    // A paid answer's body (#1060): a wait within a ceiling is inside it and
+    // inside the timer's bound; an unsigned answer and no ceiling name none.
+    for ceiling in [Some(0), Some(60_000), Some(u64::MAX)] {
+        if let Some((true, wait)) = named_wait_for_test(503, data, true, ceiling) {
+            assert!(wait <= ceiling.unwrap_or(0).min(2_147_483_647));
+        }
+        assert_eq!(named_wait_for_test(503, data, false, ceiling), None);
+    }
+    assert_eq!(named_wait_for_test(503, data, true, None), None);
 
     let Ok(text) = std::str::from_utf8(data) else {
         return;

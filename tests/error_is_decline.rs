@@ -313,6 +313,11 @@ fn a_transport_or_wait_failure_is_not_a_decline() {
     ];
     #[cfg(feature = "auth")]
     near.push(Error::TransportError("x".into()));
+    // A paid request that gave up with its payment handed back (#1060).
+    #[cfg(feature = "auth")]
+    near.push(Error::PaymentUnresolved(Box::new(
+        bsv_rs::UnresolvedPayment::new(None, String::new(), String::new()),
+    )));
     for e in &near {
         assert!(!e.is_decline(), "{e:?}");
     }

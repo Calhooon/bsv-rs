@@ -59,9 +59,12 @@ require `http`. The declared minimum Rust is `Cargo.toml`'s `rust-version`.
 With `auth` and native `http`, `auth::AuthFetch` wraps a `Peer` and the BRC-104
 transport, correlates responses, exchanges certificates, and handles bounded
 BRC-105 payments using the supplied wallet. `AuthFetchOptions` carries method,
-headers, body bytes, retry limits and payment labels; the returned `Response`
-owns its status, headers and body. The wallet's `create_action` policy authorizes
-payments. Wasm embedders use `auth` with their own transport factory and `wasm`.
+headers, body bytes, retry limits, payment labels and an opt-in ceiling on the
+wait a signed 503 may name; a paid request that gives up answers
+`Error::PaymentUnresolved`, whose record hands back the payment's id and header;
+the returned `Response` owns its status, headers and body. The wallet's
+`create_action` policy authorizes payments. Wasm embedders use `auth` with
+their own transport factory and `wasm`.
 The [#423 entry in the changelog](CHANGELOG.md) records the exact reference
 behavior, including the certificate-request intake limitation.
 

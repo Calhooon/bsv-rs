@@ -48,6 +48,7 @@ async fn pay(transports: Option<&str>, method: Option<&str>) -> Result<Response>
             RetryBudget::new(None),
         )
         .await
+        .map(|answer| answer.response)
 }
 
 fn refusal(text: &str) -> crate::Error {

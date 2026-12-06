@@ -68,7 +68,7 @@ impl Error {
                 | InvalidDerivationPath | EciesInvalidPlaintext | EciesDecryptionFailed
                 | EciesHmacMismatch;
             #[cfg(feature = "totp")] false: TotpError;
-            #[cfg(feature = "auth")] false: AuthError | SessionNotFound
+            #[cfg(feature = "auth")] false: AuthError | PaymentUnresolved | SessionNotFound
                 | CertificateValidationError | TransportError;
             #[cfg(feature = "overlay")] false: OverlayError | OverlayLookupRejected | NoHostsFound
                 | OverlayBroadcastFailed;
