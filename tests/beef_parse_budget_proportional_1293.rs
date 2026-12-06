@@ -18,6 +18,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test code
 
 use bsv_rs::script::LockingScript;
+use bsv_rs::transaction::beef_stream::Leaf;
 use bsv_rs::transaction::{
     Beef, BeefParseBudget, MerkleHash, MerklePath, MerklePathLeaf, Transaction, TransactionInput,
     TransactionOutput, BEEF_V2,
@@ -331,9 +332,11 @@ fn a_txid_only_entry_is_admitted_at_the_documented_multiple_1293() {
 }
 
 /// An honest BUMP whose siblings below the top are duplicates (the proof of the
-/// last transaction of a block of 2^19 + 1, at block height 800,000, the top
-/// sibling a hash) is admitted at a multiple above its figure and refused at 16
-/// (bsv-rs #1293): a multiple under a kind's figure refuses valid input.
+/// last transaction of a block of 2^19 + 1, at block height 0, the shortest
+/// height varint, the top sibling a hash) is admitted at its figure, computed
+/// from the structs' sizes on the target the test runs on, and refused one
+/// under it and at 16, under the figure on every target (bsv-rs #1293): a
+/// multiple under a kind's figure refuses valid input.
 #[test]
 fn a_deep_honest_bump_of_duplicate_siblings_is_refused_under_its_figure_1293() {
     let h = 20u32;
@@ -349,17 +352,21 @@ fn a_deep_honest_bump_of_duplicate_siblings_is_refused_under_its_figure_1293() {
         0,
         MerkleHash::from_wire_bytes([9; 32]),
     )]);
-    let bytes = MerklePath::new(800_000, path).unwrap().to_binary().unwrap();
+    let bytes = MerklePath::new(0, path).unwrap().to_binary().unwrap();
     assert!(MerklePath::from_binary(&bytes).is_ok(), "a valid BUMP");
-    assert!(MerklePath::from_binary_with_parse_budget(
-        &bytes,
-        &BeefParseBudget::per_element_overhead_multiple(K)
-    )
-    .is_ok());
-    assert!(is_parse_limit(&MerklePath::from_binary_with_parse_budget(
-        &bytes,
-        &BeefParseBudget::per_element_overhead_multiple(16)
-    )));
+    let per_leaf = core::mem::size_of::<Leaf>()
+        + core::mem::size_of::<MerklePathLeaf>()
+        + core::mem::size_of::<MerkleHash>();
+    let figure = (u64::from(h + 1) * per_leaf as u64).div_ceil(bytes.len() as u64);
+    assert!(figure > 16, "the figure of this BUMP is above 16");
+    for (k, admitted) in [(K, true), (figure, true), (figure - 1, false), (16, false)] {
+        let r = MerklePath::from_binary_with_parse_budget(
+            &bytes,
+            &BeefParseBudget::per_element_overhead_multiple(k),
+        );
+        assert_eq!(r.is_ok(), admitted, "at {k}");
+        assert_eq!(is_parse_limit(&r), !admitted, "at {k}");
+    }
 }
 
 /// A BEEF of one raw transaction of ten ordinary outputs, then a txid-only
