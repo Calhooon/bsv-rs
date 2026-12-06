@@ -56,25 +56,32 @@ the external target directory, separate from the tool's own build.
 Ordinary measurement reads current tracked and untracked, nonignored source
 files, including uncommitted edits. `--revision` uses `git archive` instead.
 
-To lower a bound, make the source improvement and commit it, then run:
+To lower a bound, land the source improvement on its own. Then, in a pull
+request of its own whose base is the line's tip (which holds the improvement),
+run:
 
 ```sh
-tools/ratchet/run --record
+git fetch origin main
+tools/ratchet/run --record --revision origin/main
 tools/ratchet/run --check
 git add docs/ratchets.json
 git commit -m "ratchet: record the reduced code-health bounds"
 ```
 
-Use `--record` only in a PR that explicitly says it records a new baseline.
-Keep that baseline update in its own commit. `--record` requires committed
-sources, unless `--revision COMMIT` explicitly selects a committed snapshot.
-It replaces the whole baseline and records the measured commit, rather than
-editing individual limits. The record is written on a tree whose parent is
-already on the line: a landing prepared ahead of the one before it writes the
-record again once that one has merged, so the commit it names is one the line
-holds. `--check` refuses a record whose `source_commit` is not in the history
-of the commit it checks, naming that commit (exit 2); in a shallow checkout,
-where that history cannot be read, it says so in one line and refuses nothing.
+A pull request lands as one commit placed on the line's tip, so its own commit
+id is not the one the line will hold; the record names the commit under it, the
+line's tip when it is written, which every later commit of the line keeps in
+its history. Use `--record` only in a PR that explicitly says it records a new
+baseline. Keep that baseline update in its own pull request. `--record`
+requires committed sources, unless `--revision COMMIT` explicitly selects a
+committed snapshot. It replaces the whole baseline and records the measured
+commit, rather than editing individual limits. The record names a commit the
+line already holds: a landing prepared ahead of the one before it writes the
+record again once that one has merged. `--check` refuses a record whose
+`source_commit` is not in the history of the commit it checks, naming that
+commit (exit 2); in a shallow checkout, where that history cannot be read, it
+says so in one line and refuses nothing. So `--check --revision C` needs a
+record whose `source_commit` is an ancestor of `C`.
 CI's `lint` job checks out the whole history (`fetch-depth: 0`), so the check
 is read there at no extra cost. CI compares the proposed baseline with the PR
 base (or previous push; `ratchet` is a required context, so it stays on every
