@@ -153,7 +153,7 @@ fn an_action_lock_time_above_u32_max_is_refused_not_truncated() {
 }
 
 // ============================================================================
-// processor.rs: getHeaderForHeight's height
+// processor/handlers.rs: getHeaderForHeight's height
 // ============================================================================
 
 /// Answers `get_header_for_height` and records the height it was asked for;

@@ -276,7 +276,7 @@ async fn an_uncoded_refusal_raises_one_event_with_its_class_and_words() {
 /// class's code and words on the wire, as a `WalletRefusal` of the class does,
 /// so its event is the kept one: the call's name and the class's reference
 /// name, no words. Kills the deletion of the `Error::AbortAccepted(a)` arm of
-/// the kept match (`src/wallet/wire/processor.rs:253`), which falls to no event.
+/// the kept match (`src/wallet/wire/processor.rs:137`), which falls to no event.
 ///
 /// A crate-contract pin (#603, #439), counted apart, on the line quoted above
 /// (`src/wallet/wire/CLAUDE.md:85`).
@@ -305,7 +305,7 @@ async fn an_accepted_abort_of_a_coded_class_raises_the_kept_event_with_its_class
 /// `Wallet operation failed` (`:2417`), so the record's class and its message go
 /// to the one replaced event beside the call's name. Kills the deletion of the
 /// `Error::AbortAccepted(a)` arm of the replaced match
-/// (`src/wallet/wire/processor.rs:266`), which falls to the event with no class.
+/// (`src/wallet/wire/processor.rs:150`), which falls to the event with no class.
 ///
 /// A crate-contract pin (#603, #439), counted apart, on the line quoted above
 /// (`src/wallet/wire/CLAUDE.md:85`).
