@@ -183,17 +183,17 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`icon_url`, `info_url`: an overlay service's published metadata",
     ),
     (
-        "src/registry/types.rs",
+        "src/registry/types/definitions.rs",
         "BasketDefinitionData",
         "`icon_url`, `documentation_url`: an on-chain registry definition's fields",
     ),
     (
-        "src/registry/types.rs",
+        "src/registry/types/definitions.rs",
         "ProtocolDefinitionData",
         "`icon_url`, `documentation_url`: an on-chain registry definition's fields",
     ),
     (
-        "src/registry/types.rs",
+        "src/registry/types/definitions.rs",
         "CertificateDefinitionData",
         "`icon_url`, `documentation_url`: an on-chain registry definition's fields",
     ),

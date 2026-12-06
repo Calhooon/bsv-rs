@@ -379,12 +379,12 @@ const ROWS: &[(&str, &str, Class)] = &[
     ),
     ("primitives/u256.rs", "U256::from_hex", Probed),
     (
-        "registry/types.rs",
+        "registry/types/definitions.rs",
         "BasketDefinitionData::from_pushdrop_fields",
         NotAReader(FIELDS),
     ),
     (
-        "registry/types.rs",
+        "registry/types/definitions.rs",
         "CertificateDefinitionData::from_pushdrop_fields",
         NotAReader(FIELDS),
     ),
@@ -394,7 +394,7 @@ const ROWS: &[(&str, &str, Class)] = &[
         AllValue(NAME),
     ),
     (
-        "registry/types.rs",
+        "registry/types/definitions.rs",
         "ProtocolDefinitionData::from_pushdrop_fields",
         NotAReader(FIELDS),
     ),
