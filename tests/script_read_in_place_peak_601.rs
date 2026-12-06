@@ -38,7 +38,7 @@ fn the_bytes_program_holds_no_chunk_list() {
     let locking = vec![0x61u8; N]; // OP_NOP x N
     let unlocking = vec![0x51u8]; // OP_1
 
-    // Warm one-time initializers (lazy_static push tables, etc.) before any
+    // Warm one-time initializers (the `LazyLock` push tables, etc.) before any
     // profiler so the measured peak is the Spend's own heap.
     let _ = read_in_place_run_for_test(&unlocking, &locking, true);
     let _ = read_in_place_run_for_test(&unlocking, &locking, false);

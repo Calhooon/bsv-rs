@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "bsv-rs"
-version = "0.9.0-beta.12"
+version = "0.9.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -211,7 +211,6 @@ dependencies = [
  "indexmap",
  "js-sys",
  "k256",
- "lazy_static",
  "memory-stats",
  "num-bigint",
  "num-integer",
