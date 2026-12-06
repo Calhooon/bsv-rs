@@ -9,7 +9,7 @@
 
 use bsv_rs::primitives::bsv::schnorr::Schnorr;
 use bsv_rs::primitives::bsv::shamir::{
-    recover_private_key_from_legacy_backup, split_private_key, KeyShares,
+    recover_private_key_from_legacy_backup, split_private_key, split_private_key_with, KeyShares,
 };
 use bsv_rs::primitives::bsv::sighash::{
     compute_sighash, compute_sighash_for_signing, SighashCache, SighashParams, TxInput, TxOutput,
@@ -314,7 +314,9 @@ fn bench_schnorr(c: &mut Criterion) {
 fn bench_shamir(c: &mut Criterion) {
     let mut group = c.benchmark_group("Shamir Secret Sharing");
 
-    let key = PrivateKey::random();
+    // A fixed key, so every run recovers the same input (#1347): a key drawn
+    // once a process made each recovery row's input differ by run.
+    let key = PrivateKey::from_bytes(&[0x5a; 32]).unwrap();
 
     // Split key into shares
     group.bench_function("split_private_key (3 of 5)", |b| {
@@ -325,8 +327,14 @@ fn bench_shamir(c: &mut Criterion) {
         b.iter(|| split_private_key(black_box(&key), 5, 10))
     });
 
-    // Recovery
-    let shares = split_private_key(&key, 3, 5).unwrap();
+    // Recovery: the shares are split from the fixed key with fixed draws, so
+    // the recovered points are the same in every run (#1347)
+    let shares = fixed_shares(&key, 3, 5);
+    let subset = KeyShares::new(shares.points[0..3].to_vec(), 3, shares.integrity.clone());
+    assert_eq!(
+        subset.recover_private_key().unwrap().to_bytes(),
+        key.to_bytes()
+    );
 
     group.bench_function("recover_private_key (3 of 5)", |b| {
         b.iter(|| {
@@ -337,11 +345,15 @@ fn bench_shamir(c: &mut Criterion) {
 
     // Recovery at other sizes (#880): one modular inverse for the set
     for (threshold, total) in [(2, 3), (10, 20), (255, 255)] {
-        let set = split_private_key(&key, threshold, total).unwrap();
+        let set = fixed_shares(&key, threshold, total);
         let subset = KeyShares::new(
             set.points[..threshold].to_vec(),
             threshold,
             set.integrity.clone(),
+        );
+        assert_eq!(
+            subset.recover_private_key().unwrap().to_bytes(),
+            key.to_bytes()
         );
         group.bench_function(
             format!("recover_private_key ({threshold} of {total})"),
@@ -370,6 +382,23 @@ fn bench_shamir(c: &mut Criterion) {
     });
 
     group.finish();
+}
+
+/// Shares of `key` split with fixed coefficients, a fixed seed and fixed
+/// coordinate draws, so the same `threshold` and `total` give the same shares
+/// in every run (#1347).
+fn fixed_shares(key: &PrivateKey, threshold: usize, total: usize) -> KeyShares {
+    let coefficients: Vec<[u8; 32]> = (1..threshold)
+        .map(|i| [u8::try_from(i).unwrap(); 32])
+        .collect();
+    let draws: Vec<[u8; 32]> = (0..5 * total)
+        .map(|i| {
+            let mut d = [0u8; 32];
+            d[..8].copy_from_slice(&u64::try_from(i).unwrap().to_be_bytes());
+            d
+        })
+        .collect();
+    split_private_key_with(key, threshold, total, &coefficients, &[0x4c; 64], &draws).unwrap()
 }
 
 /// A backup of `key` in the form bsv-rs 0.8.5 wrote: f(1), ..., f(total) of a

@@ -13,7 +13,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // #134: bench code: a failed unwrap is the bench failing
 #![allow(missing_docs)] // #135: criterion_group! generates the bench's public function, which takes no doc
 
-use bsv_rs::primitives::bsv::shamir::split_private_key;
+use bsv_rs::primitives::bsv::shamir::{split_private_key, split_private_key_with, KeyShares};
 use bsv_rs::primitives::ec::PrivateKey;
 use bsv_rs::primitives::symmetric::SymmetricKey;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -111,7 +111,9 @@ fn bench_key_derivation_memory(c: &mut Criterion) {
 fn bench_shamir_memory(c: &mut Criterion) {
     let mut group = c.benchmark_group("Memory/Shamir");
 
-    let key = PrivateKey::random();
+    // A fixed key, so every run splits and recovers the same secret (#1347): a
+    // key drawn once a process made the recovery row's input differ by run.
+    let key = PrivateKey::from_bytes(&[0x5a; 32]).unwrap();
 
     // 3-of-5 split
     let start_rss = current_rss();
@@ -127,16 +129,21 @@ fn bench_shamir_memory(c: &mut Criterion) {
     });
     print_memory_delta("split_5_of_10", start_rss);
 
-    // Recovery
-    let shares = split_private_key(&key, 3, 5).unwrap();
+    // Recovery: the shares are split from the fixed key with fixed draws (the
+    // coefficients, the HMAC seed and the coordinate draws), so the recovered
+    // points are the same in every run, as the key is (#1347).
+    let coefficients = [[0x2a; 32], [0x3b; 32]];
+    let seed = [0x4c; 64];
+    let draws: Vec<[u8; 32]> = (1..=5u8).map(|i| [i; 32]).collect();
+    let shares = split_private_key_with(&key, 3, 5, &coefficients, &seed, &draws).unwrap();
+    let recovered = KeyShares::new(shares.points[0..3].to_vec(), 3, shares.integrity.clone())
+        .recover_private_key()
+        .unwrap();
+    assert_eq!(recovered.to_bytes(), key.to_bytes());
     let start_rss = current_rss();
     group.bench_function("recover_3_of_5", |b| {
         b.iter(|| {
-            let subset = bsv_rs::primitives::bsv::shamir::KeyShares::new(
-                shares.points[0..3].to_vec(),
-                3,
-                shares.integrity.clone(),
-            );
+            let subset = KeyShares::new(shares.points[0..3].to_vec(), 3, shares.integrity.clone());
             black_box(subset.recover_private_key())
         })
     });

@@ -93,6 +93,7 @@ Throughput benchmarks on 1KB payloads:
 - `recover_private_key_from_legacy_backup (3 of 5)`, `(255 of 255)` - The legacy reader on a backup in the form bsv-rs 0.8.5 wrote (x = 1..n, built by the bench's `legacy_backup`), read and recovered (#880)
 - `to_backup_format` - Serialize shares to backup format
 - `from_backup_format` - Deserialize shares from backup
+- Every row reads a fixed key, and every recovery row reads shares split from it with fixed draws (the bench's `fixed_shares`; the legacy rows a backup of fixed coefficients, the bench's `legacy_backup`), so every run measures the same input (#1347)
 
 #### Sighash
 - `compute_sighash (5 inputs, 5 outputs)` - BSV transaction sighash computation
@@ -143,7 +144,7 @@ Performance benchmarks with RSS (Resident Set Size) memory tracking, organized i
 |-----------------|------------|
 | Memory/Encryption | AES-GCM encrypt/decrypt at 64B, 1KB, 16KB (with throughput) |
 | Memory/KeyDerivation | BRC-42 derive_child (with counter-based unique invoice IDs), ECDH shared secret |
-| Memory/Shamir | split 3-of-5, split 5-of-10, recover 3-of-5 |
+| Memory/Shamir | split 3-of-5, split 5-of-10, recover 3-of-5; a fixed key, and the recovery's shares split from it with fixed draws, so every run measures the same input (#1347) |
 | Memory/Signing | ECDSA sign, ECDSA verify |
 
 These benchmarks provide:
