@@ -1,1 +1,1 @@
-| `compat_integration_tests.rs` | 31 | `compat` | `compat`, `primitives` | BIP-32/39, BSM, ECIES, Base58 workflows |
+| `compat_integration_tests.rs` | 32 | `compat` | `compat`, `primitives` | BIP-32/39, BSM, ECIES, Base58 workflows; `bip32_declares_both_of_its_unit_test_files_1187` fails when `src/compat/bip32.rs` stops declaring `bip32_tests.rs` or `bip32_vector4_tests.rs` (#1187) |
