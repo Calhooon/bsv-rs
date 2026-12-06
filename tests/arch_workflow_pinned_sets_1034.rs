@@ -1027,7 +1027,7 @@ const PERMISSIONS: [(&str, &str, &str); 82] = [
 /// `if` and each `${{ ... }}` of every other value (#1034's sixth fold). An expression added,
 /// removed or changed anywhere fails by this pin's name, whatever it says; a deliberate change
 /// edits this list in the same commit.
-static EXPRESSIONS: [(&str, &str, &str); 542] = [
+static EXPRESSIONS: [(&str, &str, &str); 545] = [
     ("advisories.yml", "jobs/advisories/name", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[0]/with/ref", "${{ matrix.line }}"),
     ("advisories.yml", "jobs/advisories/steps/[5]/env/GH_TOKEN", "${{ github.token }}"),
@@ -1425,9 +1425,12 @@ static EXPRESSIONS: [(&str, &str, &str); 542] = [
     ("proof.yml", "jobs/proof/steps/[6]/env/BASE", "${{ steps.plan.outputs.base }}"),
     ("proof.yml", "jobs/proof/steps/[6]/env/KINDS", "${{ steps.plan.outputs.kinds }}"),
     ("proof.yml", "jobs/proof/steps/[6]/if", "steps.plan.outputs.lint == 'true' || steps.plan.outputs.cut == 'true'"),
-    ("proof.yml", "jobs/proof/steps/[7]/env/CUT", "${{ steps.plan.outputs.cut }}"),
-    ("proof.yml", "jobs/proof/steps/[7]/env/LINT", "${{ steps.plan.outputs.lint }}"),
-    ("proof.yml", "jobs/proof/steps/[7]/if", "${{ !cancelled() }}"),
+    ("proof.yml", "jobs/proof/steps/[7]/env/BASE", "${{ steps.plan.outputs.base }}"),
+    ("proof.yml", "jobs/proof/steps/[7]/env/CARGO_TARGET_DIR", "${{ runner.temp }}"),
+    ("proof.yml", "jobs/proof/steps/[7]/if", "${{ !cancelled() && steps.plan.outputs.cut == 'true' }}"),
+    ("proof.yml", "jobs/proof/steps/[8]/env/CUT", "${{ steps.plan.outputs.cut }}"),
+    ("proof.yml", "jobs/proof/steps/[8]/env/LINT", "${{ steps.plan.outputs.lint }}"),
+    ("proof.yml", "jobs/proof/steps/[8]/if", "${{ !cancelled() }}"),
     ("release.yml", "concurrency/group", "${{ github.ref }}"),
     ("release.yml", "jobs/attest/steps/[0]/with/path", "${{ runner.temp }}"),
     ("release.yml", "jobs/attest/steps/[2]/with/subject-path", "${{ steps.names.outputs.crate }}"),

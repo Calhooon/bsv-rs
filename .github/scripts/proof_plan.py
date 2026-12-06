@@ -2,9 +2,8 @@
 """Which proofs the `proof` job runs, read from a pull request's labels and body.
 
 The label `lint` asks for P2 (the per-lint cell check) and P3 (the mutant listing check); the
-label `cut` asks for P3 alone, with the cut's two kinds (`moved-to-helper`, `new-function`): a
-check of a cut's statement order is a later change, and the plan says so when it prints. With
-neither label nothing runs and the job is green.
+label `cut` asks for P3, with the cut's two kinds (`moved-to-helper`, `new-function`), and the
+extraction check (tools/extract-check, #1317). With neither label nothing runs and the job is green.
 The body declares what a check may see move, one line each:
 
   Proof-lints: uninlined_format_args, if_not_else
@@ -70,7 +69,7 @@ def main(argv=None):
     if chosen["lint"] == "true" or chosen["cut"] == "true":
         runs += ["P3 (kinds: " + (chosen["kinds"] or "none") + ")"]
     if chosen["cut"] == "true":
-        runs += ["no extraction check (a later change)"]
+        runs += ["the extraction check"]
     print("proof: runs " + "; ".join(runs) if runs else "proof: no label asks for a proof: nothing runs")
     with open(argv[0], "a", encoding="utf-8") as handle:
         for key, value in chosen.items():
