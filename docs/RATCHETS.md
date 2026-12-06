@@ -277,3 +277,54 @@ provenance rather than trusting an issue's numbers; T6 supplies the command,
 failure path, tests and CI job. The compiler, token and baseline choices all
 have that same scope. Script/transaction conformance belongs to their code
 lanes; this lane changes neither surface.
+
+## The analyzers (#1333)
+
+Every analyzer the workflows run, one row for each analyzer a step runs: the
+command as the step runs it (where a step runs several, the one it runs
+ahead of the others), the version the workflow pins, the event that runs it,
+whether a failure gates anything, and what a pass does not prove. An analyzer
+here reads the code, its manifests, its history or the workflows and reports
+findings without running the crate's tests; compiling, testing, fuzzing,
+mutation testing and benchmarks are not rows. The checks of a mutation run's
+inputs (`mutants_entries.py`, `proof_mutant_listing.py`) are mutation
+testing's and are not rows; the per-lint cell check (`proof_lint_cells.py`)
+compares two of the ratchet's measurements, and its step is the ratchet's
+row. `stable` is the toolchain a hosted runner installs on the day of the run.
+
+`cargo test --test arch_analyzer_table` holds the table to
+`.github/workflows/`: every step that runs an analyzer it reads by its
+command (the list is the test's `ANALYZERS`) is a row, and every row names a
+step that exists (the workflow file, the job and the step's name), whose text
+holds the row's command and whose workflow names each version in the row's
+Version cell. A new analyzer step lands with its row; a new kind of analyzer
+lands with its line in `ANALYZERS` too.
+
+| Analyzer | Step | Command | Version | Event | Gates | Does not prove |
+|---|---|---|---|---|---|---|
+| rustfmt | `ci.yml` `lint` `Rustfmt` | `cargo fmt --all -- --check` | `stable` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | anything about behaviour; the two fuzz manifests are checked by the same step, the ratchet's manifest by the `ratchet` step and the comparison tool's by `bench.yml` |
+| Clippy | `ci.yml` `lint` `Clippy` | `cargo clippy --all-targets --all-features -- -D warnings` | `stable` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | a lint outside the groups the lint table of `Cargo.toml` turns on; a clean run on the next stable toolchain, whose lints differ; the targets are checked under every feature slice the step names and no other |
+| cargo-deny | `ci.yml` `lint` `deny` | `cargo-deny --locked --all-features check bans licenses sources` | `0.20.2` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | the RustSec advisories, read by `advisories.yml` and on a tag; a graph other than the three the step names |
+| duplicate versions | `ci.yml` `lint` `deny` | `python3 -B .github/scripts/duplicate_versions.py` | `python3` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | that a crate held in two versions is needed twice; only that it is a pair `docs/duplicate-versions.txt` holds |
+| rustfmt | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 fmt --manifest-path tools/ratchet/Cargo.toml -- --check` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | the format of anything but the ratchet's own crate |
+| Clippy | `ci.yml` `lint` `ratchet` | `cargo +1.95.0 clippy --locked --manifest-path tools/ratchet/Cargo.toml --all-targets -- -D warnings` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | the lints of anything but the ratchet's own crate |
+| ratchet | `ci.yml` `lint` `ratchet` | `tools/ratchet/run --check` | `1.95.0` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`lint`) | that a counter is low, only that none rose against the record or the base and that the record names a commit of the history checked; the counters are measured on the library at the record's toolchain |
+| rustdoc | `ci.yml` `checks` `Documentation` | `cargo doc --no-deps --all-features`, under `RUSTDOCFLAGS: -Dwarnings`, then the same with `--document-private-items` under `-D rustdoc::all` (private doc tests allowed) | `stable` | every pull request that is not docs only, push to a line, group of the merge queue, a dispatch and a tag | required (`checks`) | that a doc's words describe its item; a doc test's result, which the Test Suite runs |
+| gitleaks | `ci.yml` `checks` `Scan the commits the event brings` | `"$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --exit-code 1 -v --log-opts="${log_opts}" .` | `8.30.1` | every pull request, push to a line, group of the merge queue, a dispatch and a tag | required (`checks`) | a secret its rules do not match; a secret in a commit outside the range the event brings |
+| landing commit | `ci.yml` `checks` `The queued pull request is one commit carrying its landing message` | `python3 -B .github/scripts/landing_commit.py check` | `python3` | a group of the merge queue (on every other event that runs the step it judges nothing) | required (`checks`) | anything of the code; only that the queued pull request is one commit whose subject is its title and whose last line is the trailer |
+| public surface | `ci.yml` `test` `Plan the targets the change reaches` | `python3 -B .github/scripts/public_surface.py --check` | `python3` | every pull request | required (Test Suite) | that a change of the surface is additive; only that `docs/public-surface.txt` is the sources' surface, written in the same change |
+| test rows | `ci.yml` `test` `Plan the targets the change reaches` | `python3 -B .github/scripts/rows_from_sources.py --check` | `python3` | every pull request | required (Test Suite) | that a row's words describe its binary; only that every test binary has its one row and its computed cells are its source's |
+| changelog fragments | `ci.yml` `test` `Plan the targets the change reaches` | `python3 -B .github/scripts/changelog_fragments.py --check` | `python3` | every pull request | required (Test Suite) | that an entry says truly what changed; only the fragments' form and `[Unreleased]` holding the generated block alone |
+| guides | `ci.yml` `test` `Plan the targets the change reaches` | `python3 -B .github/scripts/guides_check.py --check` | `python3` | every pull request | required (Test Suite) | that a guide's words describe the code; only that every file and item a guide names is in the tree and that no guide's table states a file's line count |
+| cargo-semver-checks | `ci.yml` `semver` `Check the public API against the base line's baseline` | `"$RUNNER_TEMP/tools/bin/cargo-semver-checks" check-release --baseline-rev "$baseline" --all-features` | `0.51.0`, Rust `1.95.0` | every pull request that is not docs only, and group of the merge queue | required on `main` (`semver`) | a break the tool has no lint for (a retyped parameter, field or return: the public surface's row); a behaviour change |
+| cargo-semver-checks | `release-checks.yml` `semver` `Check the public API against the previous published version` | `cargo semver-checks check-release --baseline-rev "$baseline" --all-features` | `0.51.0`, Rust `1.95.0` | a tag, and a dispatch of `docs.yml` or of this workflow | the tag's publish | the same as the row above, against the newest version crates.io serves |
+| cargo-deny | `release.yml` `advisories` `deny, all four checks` | `cargo-deny --locked --all-features check advisories bans licenses sources` | `0.20.2` | a tag | the tag's publish | an advisory published after the tag |
+| cargo-deny | `advisories.yml` `advisories` `advisories` | `cargo-deny --color never --locked --all-features check advisories` | `0.20.2` | daily, and a dispatch | no: it opens, rewrites or closes the line's issue | anything but the RustSec database on the day of the run |
+| actionlint | `docs.yml` `actionlint` `Lint the workflows` | `"$RUNNER_TEMP/bin/actionlint" -no-color` | `1.7.12` | a tag, the weekly run and a dispatch | the tag's publish | a workflow's meaning (what a job is allowed to do, what it runs) beyond its syntax, its expressions and the shell its steps run |
+| pin grep | `docs.yml` `actionlint` `Every action pinned by a commit sha` | `grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml` | none | a tag, the weekly run and a dispatch | the tag's publish | that the pinned commit is the version its comment names |
+| cargo-machete | `machete.yml` `machete` `Run cargo-machete` | `"$RUNNER_TEMP/tools/bin/cargo-machete" --with-metadata` | `0.9.2` | a tag, the weekly run and a dispatch | the tag's publish | that a dependency it does not flag is used; it reads names, not the build |
+| cargo-hack | `features.yml` `features` `Check every feature without dev dependencies` | `cargo hack check --each-feature --no-dev-deps` | `0.6.45` | a tag, the weekly run and a dispatch | the tag's publish | a combination of two or more features |
+| cargo-hack | `features.yml` `features` `Build every test, bench and example under each feature and each Clippy slice` | `cargo hack check --each-feature --clean-per-run --tests --benches --examples` | `0.6.45` | a tag, the weekly run and a dispatch | the tag's publish | that a target runs; only that it builds |
+| ratchet | `proof.yml` `proof` `P2, the per-lint cell check` | `tools/ratchet/run --revision "$BASE" --details "$RUNNER_TEMP/p2-base"` | `1.95.0` | a pull request labelled `lint` | no | a behaviour, and a site's line (the P2 header) |
+| rustfmt | `bench.yml` `benchmarks` `Test the comparison gate` | `cargo fmt --manifest-path tools/bench-compare/Cargo.toml -- --check` | `stable` | a dispatch that compares | no | the format of anything but the comparison tool |
+| Clippy | `bench.yml` `benchmarks` `Test the comparison gate` | `cargo clippy --locked --all-targets --manifest-path tools/bench-compare/Cargo.toml -- -D warnings` | `stable` | a dispatch that compares | no | the lints of anything but the comparison tool |
