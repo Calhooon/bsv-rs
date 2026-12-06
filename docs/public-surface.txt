@@ -739,6 +739,7 @@ error.rs	enum Error	#[cfg(feature = "script")]	StackUnderflow
 error.rs	enum Error	#[cfg(feature = "script")]	UnsupportedAddress(String)
 error.rs	enum Error	#[cfg(feature = "totp")]	TotpError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	BeefError(String)
+error.rs	enum Error	#[cfg(feature = "transaction")]	BeefParseResourceLimit(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	BeefResourceLimit(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	FeeModelError(String)
 error.rs	enum Error	#[cfg(feature = "transaction")]	MerklePathError(String)
@@ -2993,6 +2994,7 @@ transaction/beef/parse_budget.rs			impl Default for BeefParseBudget
 transaction/beef/parse_budget.rs			impl Drop for SharedReservation
 transaction/beef/parse_budget.rs		#[derive(Debug, Clone)]	pub struct BeefParseBudget(ParseBudgetRepr)
 transaction/beef/parse_budget.rs	impl Beef		pub fn from_binary_with_parse_budget(bin: &[u8], budget: &BeefParseBudget) -> Result<Self>
+transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn per_element_overhead_multiple(max_overhead_per_wire_byte: u64) -> Self
 transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn per_parse_bytes(max_parse_overhead_bytes: Option<u64>) -> Self
 transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn remaining(&self) -> Option<u64>
 transaction/beef/parse_budget.rs	impl BeefParseBudget		pub fn shared(total_bytes: u64) -> Self
